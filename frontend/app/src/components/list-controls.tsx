@@ -1,5 +1,5 @@
 import { Fragment, type ComponentType, type ReactNode } from "react"
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Columns3, Search } from "lucide-react"
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Columns3, RefreshCw, Search } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -14,6 +14,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { errorMessage } from "@/lib/api/client"
 import { cn } from "@/lib/utils"
 
 /**
@@ -222,6 +223,7 @@ export function ListTable<T>({
   isLoading,
   error,
   errorLabel,
+  onRetry,
   primaryHeader,
   primarySortField,
   sortBy,
@@ -241,6 +243,8 @@ export function ListTable<T>({
   error: unknown
   /** Plural noun for the error row, e.g. "networks". */
   errorLabel: string
+  /** Refetch, offered in the error row. */
+  onRetry?: () => void
   primaryHeader: string
   primarySortField: string
   sortBy: string
@@ -293,8 +297,16 @@ export function ListTable<T>({
             ))}
           {!!error && (
             <TableRow className="hover:bg-transparent">
-              <TableCell colSpan={span} className="py-12 text-center text-destructive">
-                Could not load {errorLabel}: {error instanceof Error ? error.message : String(error)}
+              <TableCell colSpan={span} className="py-12 text-center">
+                <p className="text-destructive">
+                  Could not load {errorLabel}: {errorMessage(error)}
+                </p>
+                {onRetry && (
+                  <Button variant="outline" size="sm" className="mt-3" onClick={onRetry}>
+                    <RefreshCw className="size-3.5" />
+                    Try again
+                  </Button>
+                )}
               </TableCell>
             </TableRow>
           )}
@@ -309,8 +321,22 @@ export function ListTable<T>({
             <TableRow
               key={rowKey(row)}
               className={onRowClick && "cursor-pointer"}
+              // Opening a row was mouse-only; the row menu never carried "open".
+              tabIndex={onRowClick ? 0 : undefined}
+              role={onRowClick ? "button" : undefined}
               onClick={onRowClick && (() => onRowClick(row))}
               onDoubleClick={onRowDoubleClick && (() => onRowDoubleClick(row))}
+              onKeyDown={
+                onRowClick &&
+                ((e) => {
+                  if (e.target !== e.currentTarget) return
+                  if (e.key !== "Enter" && e.key !== " ") return
+                  e.preventDefault()
+                  // Enter keeps the tab, matching double-click, since a keyboard
+                  // user has no way to express "preview".
+                  ;(onRowDoubleClick ?? onRowClick)(row)
+                })
+              }
             >
               <TableCell>{renderPrimaryCell(row)}</TableCell>
               {columns.map((col) => (

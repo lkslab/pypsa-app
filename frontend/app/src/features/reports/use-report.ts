@@ -126,6 +126,18 @@ export function useReportDraft(source: ReportResponse | null): ReportDraft {
     [flush],
   )
 
+  // A reload or a close cannot wait for the debounce, and a failed save leaves
+  // work that exists nowhere else. Warn rather than lose it silently.
+  useEffect(() => {
+    if (!unsaved && !pending.current) return
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      void flush()
+      e.preventDefault()
+    }
+    window.addEventListener("beforeunload", onBeforeUnload)
+    return () => window.removeEventListener("beforeunload", onBeforeUnload)
+  }, [unsaved, flush])
+
   const patch = useCallback(
     (fn: (report: ReportResponse) => ReportResponse) => {
       const prev = current.current

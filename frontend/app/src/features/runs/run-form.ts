@@ -4,7 +4,7 @@
  * set", one textarea is KEY=value lines, three more are one-item-per-line — and
  * none of it needs a rendered component to be checked.
  */
-import type { RunCreate } from "@/lib/api/client"
+import type { RunCreate, RunResponse } from "@/lib/api/client"
 
 export interface RunForm {
   workflow: string
@@ -68,15 +68,52 @@ export function splitArgs(text: string): string[] {
   )
 }
 
-export type RunFormResult = { ok: true; body: RunCreate } | { ok: false; error: string }
+/**
+ * Refill the form from a run that already happened, for "run it again". The
+ * inverse of toRunCreate for everything the API echoes back; git_ref rather than
+ * git_sha, so re-running follows the branch the way the original launch did.
+ *
+ * Environment variables are not on RunResponse — the backend does not hand them
+ * back — so a re-run starts with those blank and the user re-enters any it needs.
+ */
+export function runToForm(run: RunResponse): RunForm {
+  return {
+    workflow: run.workflow,
+    gitRef: run.git_ref ?? "",
+    configfile: run.configfile ?? "",
+    backendId: run.backend?.id ?? "",
+    snakemakeArgs: (run.snakemake_args ?? []).join(" "),
+    envVars: "",
+    importNetworks: (run.import_networks ?? []).join("\n"),
+    cacheKey: run.cache?.key ?? "",
+    cacheDirs: (run.cache?.dirs ?? []).join("\n"),
+    isPublic: run.visibility === "public",
+  }
+}
+
+/** A field name the dialog can focus, so an error points at what to fix. */
+export type RunFormField = keyof RunForm
+
+export type RunFormResult =
+  | { ok: true; body: RunCreate }
+  | { ok: false; error: string; field: RunFormField }
 
 export function toRunCreate(form: RunForm): RunFormResult {
-  if (!form.workflow.trim()) return { ok: false, error: "Workflow repository URL is required" }
+  if (!form.workflow.trim())
+    return { ok: false, error: "Workflow repository URL is required", field: "workflow" }
 
   const env = parseKeyValues(form.envVars)
-  if (env === null) return { ok: false, error: "Environment variables must be KEY=value lines" }
+  if (env === null)
+    return { ok: false, error: "Environment variables must be KEY=value lines", field: "envVars" }
 
   const cacheDirs = lines(form.cacheDirs)
+  // Half a cache spec caches nothing. Silently dropping it turns a 20-minute run
+  // into a 3-hour one, so it is an error rather than a default.
+  if (form.cacheKey.trim() && !cacheDirs)
+    return { ok: false, error: "Add at least one cache directory, or clear the cache key", field: "cacheDirs" }
+  if (!form.cacheKey.trim() && cacheDirs)
+    return { ok: false, error: "Add a cache key, or clear the cache directories", field: "cacheKey" }
+
   const snakemakeArgs = splitArgs(form.snakemakeArgs)
   return {
     ok: true,

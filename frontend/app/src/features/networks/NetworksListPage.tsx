@@ -87,7 +87,7 @@ export default function NetworksListPage() {
     { sortBy: "created_at", pageSize: PAGE_SIZE, facets: ["owner", "visibility"] },
   )
   const { search, offset, sortBy, sortDir, owner, visibility } = list
-  const { data, isLoading, isFetching, error } = useNetworks(params)
+  const { data, isLoading, isFetching, error, refetch } = useNetworks(params)
   const updateNetwork = useUpdateNetwork()
 
   const total = data?.meta.total ?? 0
@@ -177,6 +177,7 @@ export default function NetworksListPage() {
             isLoading={isLoading}
             error={error}
             errorLabel="networks"
+            onRetry={refetch}
             primaryHeader="Name"
             primarySortField="name"
             sortBy={sortBy}

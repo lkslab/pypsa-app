@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react"
 import { Group, Panel, Separator, type Layout } from "react-resizable-panels"
 import { ExternalLink, X } from "lucide-react"
 import { isMac } from "@/lib/keys"
+import { useRunCompletionNotices } from "@/features/runs/use-run-notices"
 import { useActiveTaskCount } from "@/stores/tasks"
 import { revealTool } from "@/stores/docks"
 import { toggleDock, useToolCtx } from "@/tools/registry"
@@ -113,6 +114,8 @@ export function Workbench() {
 
   // VS Code layout shortcuts: mod+B / mod+J / mod+alt+B.
   const { runsEnabled, assistantEnabled } = useToolCtx()
+  // A run outlives the user's attention, so finishing has to announce itself.
+  useRunCompletionNotices(runsEnabled)
   useEffect(() => {
     const ctx = { runsEnabled, assistantEnabled }
     const onKeyDown = (e: KeyboardEvent) => {

@@ -133,13 +133,23 @@ export function useUpdateNetwork() {
           body,
         }),
       ),
-    onSuccess: (_data, { id }) => {
+    onSuccess: (_data, { id, name, visibility }) => {
+      // Visibility is security-relevant and the only on-screen trace is a 14px
+      // icon in a row, so say what changed.
+      if (visibility) toast.success(visibilityMessage("Network", visibility))
+      else if (name !== undefined) toast.success("Network renamed")
       qc.invalidateQueries({ queryKey: ["network", id] })
       invalidateNetworkLists(qc)
     },
     onError: showApiError,
   })
 }
+
+/** One sentence for "who can see this now", shared by networks and runs. */
+const visibilityMessage = (subject: string, visibility: "public" | "private") =>
+  visibility === "public"
+    ? `${subject} is now public — everyone signed in to this server can open it`
+    : `${subject} is now private`
 
 /**
  * Delete a network from either the owner or the admin surface. Both lists show
@@ -314,6 +324,7 @@ export function useDeleteReport() {
       toast.success("Report deleted")
       qc.removeQueries({ queryKey: ["report", id] })
       qc.invalidateQueries({ queryKey: ["reports"] })
+      closeDeletedTab({ kind: "report", reportId: id })
     },
     onError: showApiError,
   })
@@ -409,7 +420,8 @@ export function useSetRunVisibility() {
   return useMutation({
     mutationFn: async ({ id, visibility }: { id: string; visibility: "public" | "private" }) =>
       unwrap(await api.PATCH("/api/v1/runs/{run_id}", { params: { path: { run_id: id } }, body: { visibility } })),
-    onSuccess: (_data, { id }) => {
+    onSuccess: (_data, { id, visibility }) => {
+      toast.success(visibilityMessage("Run", visibility))
       qc.invalidateQueries({ queryKey: ["run", id] })
       invalidateRunLists(qc)
     },
@@ -443,10 +455,20 @@ export function isTerminalRun(status: string) {
   return !NON_TERMINAL.has(status)
 }
 
+/**
+ * The recent-runs list the shell watches. One set of params, so the status bar,
+ * the rail badge and the completion notices all subscribe to a single query
+ * rather than each polling their own.
+ */
+const SHELL_RUNS: RunListParams = { limit: 50, sort_by: "created_at", sort_dir: "desc" }
+
+export function useActiveRunSummaries(enabled = true) {
+  return useRuns(SHELL_RUNS, enabled).data?.data
+}
+
 /** Shell activity: in-flight runs, and whether the newest one failed. Shares the viewlet's query. */
 export function useActiveRunCount({ enabled = true } = {}) {
-  const { data } = useRuns({ limit: 50, sort_by: "created_at", sort_dir: "desc" }, enabled)
-  const runs = data?.data ?? []
+  const runs = useActiveRunSummaries(enabled) ?? []
   return {
     active: runs.filter((r) => NON_TERMINAL.has(r.status)).length,
     failed: ["FAILED", "ERROR"].includes(runs[0]?.status ?? ""),
@@ -490,6 +512,24 @@ export function useAdminBackends() {
   })
 }
 
+/**
+ * What a user owns. Deleting the user cascades to all of it (every owner FK is
+ * ON DELETE CASCADE), so the delete confirm reads these counts to say what is
+ * actually about to be destroyed.
+ */
+export function useAdminUserStats(userId: string | undefined) {
+  return useQuery({
+    queryKey: ["admin", "user-stats", userId],
+    enabled: !!userId,
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/admin/users/{user_id}/stats", {
+          params: { path: { user_id: userId! } },
+        }),
+      ),
+  })
+}
+
 // ---------- Admin users ----------
 
 /**
@@ -515,7 +555,12 @@ export function useSetUserRole() {
           body: { role },
         }),
       ),
-    onSuccess: () => invalidateUsers(qc),
+    onSuccess: (_data, { role }) => {
+      // Its siblings toast; without one the select just closes and the admin
+      // cannot tell whether a privilege change took.
+      toast.success(role === "pending" ? "Access revoked, user set to pending" : `Role set to ${role}`)
+      invalidateUsers(qc)
+    },
     onError: showApiError,
   })
 }

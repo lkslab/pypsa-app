@@ -28,6 +28,9 @@ const CancelRunConfirm = lazy(() =>
 const DeleteRunConfirm = lazy(() =>
   import("@/features/runs/confirms").then((m) => ({ default: m.DeleteRunConfirm })),
 )
+const DeleteReportConfirm = lazy(() =>
+  import("@/features/reports/confirms").then((m) => ({ default: m.DeleteReportConfirm })),
+)
 const DeleteUserConfirm = lazy(() =>
   import("@/features/admin/confirms").then((m) => ({ default: m.DeleteUserConfirm })),
 )
@@ -41,7 +44,9 @@ export function AppDialogs() {
   return (
     <Suspense fallback={null}>
       {open?.kind === "uploadNetwork" && <UploadNetworkDialog open onOpenChange={onOpenChange} />}
-      {open?.kind === "newRun" && <CreateRunDialog open onOpenChange={onOpenChange} />}
+      {open?.kind === "newRun" && (
+        <CreateRunDialog open initial={open.initial} onOpenChange={onOpenChange} />
+      )}
       {open?.kind === "renameNetwork" && (
         <RenameNetworkDialog network={open.network} open onOpenChange={onOpenChange} />
       )}
@@ -50,6 +55,9 @@ export function AppDialogs() {
       )}
       {open?.kind === "deleteRun" && <DeleteRunConfirm request={open} onOpenChange={onOpenChange} />}
       {open?.kind === "cancelRun" && <CancelRunConfirm request={open} onOpenChange={onOpenChange} />}
+      {open?.kind === "deleteReport" && (
+        <DeleteReportConfirm request={open} onOpenChange={onOpenChange} />
+      )}
       {open?.kind === "deleteUser" && <DeleteUserConfirm request={open} onOpenChange={onOpenChange} />}
     </Suspense>
   )

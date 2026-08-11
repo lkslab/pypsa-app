@@ -28,9 +28,9 @@ async function fetchComponentRows(networkId: string, component: string): Promise
   const remaining: number[] = []
   for (let off = CHUNK; off < first.total; off += CHUNK) remaining.push(off)
 
-  // ponytail: every page carries every column while the map reads about six of
+  // every page carries every column while the map reads about six of
   // them; needs a `columns` query param on the components endpoint to fix
-  // ponytail: simple worker-pool over offsets, ~4 in flight to respect rate limits
+  // simple worker-pool over offsets, ~4 in flight to respect rate limits
   let cursor = 0
   const workers = Array.from({ length: Math.min(MAX_PARALLEL, remaining.length) }, async () => {
     while (cursor < remaining.length) {

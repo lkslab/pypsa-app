@@ -27,7 +27,10 @@
   --destructive-foreground: oklch(100% 0 0);
   --border: oklch(85% 0 0);
   --input: oklch(92.2% 0 0);
-  --ring: oklch(70.8% 0 0);
+  /* Focus indicators need 3:1 against the adjacent surface (WCAG 2.4.11). The
+     old oklch(70.8%) was ~2.3:1 on white and effectively invisible at the 1px,
+     half-opacity ring the primitives draw. */
+  --ring: oklch(45% 0 0);
   --chart-1: #098754;
   --chart-2: #2993b5;
   --chart-3: #ffbf00;
@@ -73,7 +76,8 @@
   --destructive-foreground: oklch(100% 0 0);
   --border: oklch(100% 0 0 / 0.1);
   --input: oklch(100% 0 0 / 0.15);
-  --ring: oklch(55.6% 0 0);
+  /* Same rule the other way up: light enough to read against the dark surface. */
+  --ring: oklch(78% 0 0);
   --chart-1: #10b981;
   --chart-2: #38a8c9;
   --chart-3: #ffc933;

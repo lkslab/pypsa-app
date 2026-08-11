@@ -24,7 +24,7 @@ const COMMANDS = [
 
 const storageKey = (networkId: string) => `pypsa-assistant-${networkId}`
 
-// ponytail: canned handlers over cached data — swap for a real LLM endpoint when one exists
+// canned handlers over cached data — swap for a real LLM endpoint when one exists
 function answer(command: string, network: NetworkResponse | undefined): string {
   if (!network) return "I don't have the network loaded yet — try again in a moment."
   const counts = componentCounts(network.components_count) ?? {}

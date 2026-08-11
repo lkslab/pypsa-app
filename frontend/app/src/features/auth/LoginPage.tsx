@@ -28,7 +28,8 @@ export default function LoginPage() {
   if (mode === "authenticated" || mode === "single-user") return <Navigate to={next} replace />
 
   const oauthProviders = providers?.providers.filter((p) => p.type === "oauth") ?? []
-  const passwordProvider = providers?.providers.some((p) => p.type === "password")
+  // The backend labels the password provider "credentials" (backend/api/routes/auth.py).
+  const passwordProvider = providers?.providers.some((p) => p.type === "credentials")
 
   const submitPassword = async (e: FormEvent) => {
     e.preventDefault()

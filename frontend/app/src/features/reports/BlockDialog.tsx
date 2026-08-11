@@ -129,7 +129,14 @@ export function BlockDialog({ open, onOpenChange, block, onSubmit }: Props) {
           <DialogTitle>{isKpi ? "Edit metric" : "Edit block"}</DialogTitle>
         </DialogHeader>
 
-        <div className="flex flex-col gap-4">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            onSubmit(fromForm(form, base))
+            onOpenChange(false)
+          }}
+          className="flex flex-col gap-4"
+        >
           <div className="grid gap-1.5">
             <Label>Statistic</Label>
             <Select
@@ -216,7 +223,9 @@ export function BlockDialog({ open, onOpenChange, block, onSubmit }: Props) {
               type="number"
               min={0.1}
               max={1}
-              step={0.05}
+              // Any fraction in range, matching the check below. A 0.05 step
+              // makes the browser reject values like 0.33 on submit.
+              step="any"
               value={widthText}
               onChange={(e) => {
                 setWidthText(e.target.value)
@@ -265,18 +274,14 @@ export function BlockDialog({ open, onOpenChange, block, onSubmit }: Props) {
               onCheckedChange={(v) => set("niceNames", v)}
             />
           </div>
-        </div>
 
-        <DialogFooter>
-          <Button
-            onClick={() => {
-              onSubmit(fromForm(form, base))
-              onOpenChange(false)
-            }}
-          >
-            Save
-          </Button>
-        </DialogFooter>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+              Cancel
+            </Button>
+            <Button type="submit">Save</Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   )

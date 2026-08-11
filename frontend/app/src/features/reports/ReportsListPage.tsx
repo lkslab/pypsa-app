@@ -9,9 +9,10 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { ListTable, type ListColumn } from "@/components/list-controls"
 import { type ReportResponse } from "@/lib/api/client"
-import { useAllReports, useDeleteReport } from "@/lib/api/queries"
+import { useAllReports } from "@/lib/api/queries"
 import { formatRelative } from "@/lib/format"
 import { useAuth, useMayWrite } from "@/stores/auth"
+import { showDialog } from "@/stores/dialogs"
 import { openTab } from "@/stores/tabs"
 import { createReport } from "./create"
 
@@ -37,8 +38,7 @@ const COLUMNS: ListColumn<ReportResponse>[] = [
 export default function ReportsListPage() {
   const { readOnly } = useAuth()
   const mayWrite = useMayWrite()
-  const { data, isLoading, error } = useAllReports()
-  const remove = useDeleteReport()
+  const { data, isLoading, error, refetch } = useAllReports()
   // The reports API neither paginates nor sorts, so ordering is this page's own.
   const [sortBy, setSortBy] = useState("updated_at")
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc")
@@ -71,6 +71,7 @@ export default function ReportsListPage() {
           isLoading={isLoading}
           error={error}
           errorLabel="reports"
+          onRetry={refetch}
           primaryHeader="Name"
           primarySortField="name"
           sortBy={sortBy}
@@ -99,7 +100,10 @@ export default function ReportsListPage() {
                   <MoreHorizontal className="size-4" />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
-                  <DropdownMenuItem variant="destructive" onClick={() => remove.mutate(r.id)}>
+                  <DropdownMenuItem
+                    variant="destructive"
+                    onClick={() => showDialog({ kind: "deleteReport", id: r.id, label: r.name })}
+                  >
                     <Trash2 className="size-4" />
                     Delete
                   </DropdownMenuItem>

@@ -84,7 +84,7 @@ export const prosePreviewField = StateField.define<DecorationSet>({
   update(deco, tr) {
     // The reveal follows the caret as much as the text, so both rebuild it. A long
     // report parses in slices, and the tree growing is a third reason to rebuild.
-    // ponytail: build() walks the whole syntax tree per caret move; scope the
+    // build() walks the whole syntax tree per caret move; scope the
     // decoration to the viewport if a long report ever feels slow to type in
     if (tr.docChanged || tr.selection || syntaxTree(tr.state) !== syntaxTree(tr.startState)) {
       return build(tr.state)

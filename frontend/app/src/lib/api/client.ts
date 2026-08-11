@@ -42,6 +42,35 @@ export class ApiError extends Error {
   }
 }
 
+/** Sentences for the statuses a user can do something about. */
+const STATUS_MESSAGE: Record<number, string> = {
+  401: "Your session has expired. Sign in again to continue.",
+  403: "You do not have permission to do that.",
+  404: "That is no longer there.",
+  409: "Someone else changed this first. Reload to see the current version.",
+  413: "That file is too large for this server.",
+  429: "Too many requests. Wait a moment and try again.",
+}
+
+/**
+ * A failure as a sentence. Server detail strings are usually the most specific
+ * thing available and are kept, but a FastAPI 422 body is a JSON array of
+ * {loc, msg, type} — readable to nobody — so those fall back to the status.
+ */
+export function errorMessage(error: unknown): string {
+  if (error instanceof ApiError) {
+    const detail = typeof error.detail === "string" ? error.detail : ""
+    if (detail && !detail.trimStart().startsWith("[") && !detail.trimStart().startsWith("{")) {
+      return detail
+    }
+    return STATUS_MESSAGE[error.status] ?? (error.status >= 500
+      ? "The server had a problem. Try again in a moment."
+      : "That request was not accepted.")
+  }
+  if (error instanceof Error) return error.message
+  return String(error)
+}
+
 const authRedirect: Middleware = {
   async onResponse({ response, request }) {
     if (

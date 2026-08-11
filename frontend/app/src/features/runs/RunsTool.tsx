@@ -12,15 +12,23 @@ import { showDialog } from "@/stores/dialogs"
 import { openTab, useFocusedTab } from "@/stores/tabs"
 import { RunStatusBadge, RunStatusDot } from "./status"
 
-// ponytail: no paging — the tool shows the 50 newest runs, search narrows them.
+// no paging — the tool shows the 50 newest runs, search narrows them.
 // Anything more (filters, columns, cancelling) belongs on the Runs tab.
 const LIMIT = 50
 
 /** Dock header actions for the runs tool. */
 export function RunsToolActions() {
+  // Matches the networks and reports tools: a write the demo would reject is
+  // disabled here rather than failing after the form is filled in.
+  const { readOnly } = useAuth()
   return (
     <>
-      <TitleAction label="New run" icon={Plus} onClick={() => showDialog({ kind: "newRun" })} />
+      <TitleAction
+        label="New run"
+        icon={Plus}
+        disabled={readOnly}
+        onClick={() => showDialog({ kind: "newRun" })}
+      />
       <TitleAction label="Show all runs" icon={MoreHorizontal} onClick={() => openTab({ kind: "runs" })} />
     </>
   )
@@ -46,7 +54,7 @@ export default function RunsTool() {
     }),
     [debouncedSearch],
   )
-  const { data, isLoading, error } = useRuns(params, runsEnabled && mode !== "loading")
+  const { data, isLoading, error, refetch } = useRuns(params, runsEnabled && mode !== "loading")
 
   if (mode === "loading") return null
   if (!runsEnabled) {
@@ -69,7 +77,7 @@ export default function RunsTool() {
 
       <ScrollArea className="min-h-0 flex-1">
         {isLoading && <div className="px-3 py-4 text-[13px] text-muted-foreground">Loading…</div>}
-        {error && runs.length === 0 && <ErrorState error={error} className="px-3 py-4" />}
+        {error && runs.length === 0 && <ErrorState error={error} className="px-3 py-4" onRetry={refetch} />}
         {!isLoading && !error && runs.length === 0 && (
           <div className="px-3 py-4 text-[13px] text-muted-foreground">
             No runs{search ? " match this search" : " yet"}.
@@ -83,6 +91,12 @@ export default function RunsTool() {
             // Single click previews, double click keeps the tab.
             onClick={() => openTab({ kind: "run", runId: run.id }, { preview: true })}
             onDoubleClick={() => openTab({ kind: "run", runId: run.id })}
+            // The row announces itself as a button, so it has to behave like one.
+            onKeyDown={(e) => {
+              if (e.key !== "Enter" && e.key !== " ") return
+              e.preventDefault()
+              openTab({ kind: "run", runId: run.id })
+            }}
             className={cn(
               "flex h-[26px] cursor-pointer items-center gap-2 px-3 text-[13px] hover:bg-list-item-hover @[22rem]:gap-3",
               run.id === activeId && "bg-accent text-accent-foreground",

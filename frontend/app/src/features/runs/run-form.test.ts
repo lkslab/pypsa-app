@@ -28,9 +28,13 @@ describe("parseKeyValues", () => {
 })
 
 describe("toRunCreate", () => {
-  it("requires a workflow", () => {
+  it("requires a workflow, and names the field to blame", () => {
     const result = toRunCreate(form({ workflow: "   " }))
-    expect(result).toEqual({ ok: false, error: "Workflow repository URL is required" })
+    expect(result).toEqual({
+      ok: false,
+      error: "Workflow repository URL is required",
+      field: "workflow",
+    })
   })
 
   it("reports unparseable environment variables", () => {
@@ -81,13 +85,26 @@ describe("toRunCreate", () => {
     expect(body({ importNetworks: " a.nc \n\n b.nc \n" }).import_networks).toEqual(["a.nc", "b.nc"])
   })
 
-  it("omits the cache unless both a key and at least one directory are given", () => {
-    expect(body({ cacheKey: "k" }).cache).toBeNull()
-    expect(body({ cacheDirs: "./data" }).cache).toBeNull()
+  it("takes a cache only when both a key and a directory are given", () => {
     expect(body({ cacheKey: " k ", cacheDirs: " ./data \n" }).cache).toEqual({
       key: "k",
       dirs: ["./data"],
     })
+    expect(body().cache).toBeNull()
+  })
+
+  /**
+   * Half a cache spec caches nothing, and a silently dropped cache turns a
+   * 20-minute run into a 3-hour one — so it is rejected rather than ignored.
+   */
+  it("rejects a half-filled cache instead of silently dropping it", () => {
+    const noDirs = toRunCreate(form({ cacheKey: "k" }))
+    expect(noDirs.ok).toBe(false)
+    if (!noDirs.ok) expect(noDirs.field).toBe("cacheDirs")
+
+    const noKey = toRunCreate(form({ cacheDirs: "./data" }))
+    expect(noKey.ok).toBe(false)
+    if (!noKey.ok) expect(noKey.field).toBe("cacheKey")
   })
 
   it("maps the public switch onto visibility", () => {

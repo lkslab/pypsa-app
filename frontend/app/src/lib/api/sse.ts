@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 
 const MAX_LINES = 5000
 const MAX_RECONNECTS = 5
@@ -8,11 +8,20 @@ export type SseStatus = "connecting" | "open" | "done" | "error" | "idle"
 /**
  * Subscribe to a text/event-stream endpoint, keeping a bounded ring buffer of
  * received lines. Handles the backend's `done` event and reconnects with a cap.
+ *
+ * `dropped` counts lines the ring buffer discarded, because the start of a log
+ * is where the failure usually is and silently losing it reads as a short log
+ * rather than a truncated one. `reconnect` re-opens a stream that gave up.
  */
 export function useEventSource(url: string | null) {
   const [lines, setLines] = useState<string[]>([])
   const [status, setStatus] = useState<SseStatus>("idle")
+  const [dropped, setDropped] = useState(0)
+  const [nonce, setNonce] = useState(0)
   const bufferRef = useRef<string[]>([])
+  const droppedRef = useRef(0)
+
+  const reconnect = useCallback(() => setNonce((n) => n + 1), [])
 
   useEffect(() => {
     if (!url) {
@@ -20,10 +29,12 @@ export function useEventSource(url: string | null) {
       return
     }
     bufferRef.current = []
+    droppedRef.current = 0
     setLines([])
+    setDropped(0)
     setStatus("connecting")
 
-    // ponytail: a reconnect keeps the buffer, so an upstream that replays the log
+    // a reconnect keeps the buffer, so an upstream that replays the log
     // from the start duplicates lines; needs Last-Event-ID carried through the
     // backend's proxy to snakedispatch before this can dedupe
 
@@ -40,12 +51,16 @@ export function useEventSource(url: string | null) {
       if (!dirty) return
       dirty = false
       setLines([...bufferRef.current])
+      setDropped(droppedRef.current)
     }
 
     const push = (text: string) => {
       const buf = bufferRef.current
       buf.push(...text.split("\n"))
-      if (buf.length > MAX_LINES) buf.splice(0, buf.length - MAX_LINES)
+      if (buf.length > MAX_LINES) {
+        droppedRef.current += buf.length - MAX_LINES
+        buf.splice(0, buf.length - MAX_LINES)
+      }
       dirty = true
     }
 
@@ -86,7 +101,7 @@ export function useEventSource(url: string | null) {
       if (flushTimer) clearInterval(flushTimer)
       if (retryTimer) clearTimeout(retryTimer)
     }
-  }, [url])
+  }, [url, nonce])
 
-  return { lines, status }
+  return { lines, status, dropped, reconnect }
 }

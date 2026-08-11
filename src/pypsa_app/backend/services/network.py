@@ -73,7 +73,7 @@ logger = logging.getLogger(__name__)
 # HDF5 keeps process-global state and is not thread-safe, so two sync routes
 # loading netCDF files on the threadpool at once abort the process. One load at a
 # time. Reading an already-loaded network is pure pandas and stays concurrent.
-# ponytail: one global lock, per-file locks only if load contention shows up.
+# one global lock, per-file locks only if load contention shows up.
 _netcdf_load_lock = threading.Lock()
 
 

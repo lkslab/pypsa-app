@@ -2,15 +2,21 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import {
   ArrowDownToLine,
   Ban,
+  CircleAlert,
+  Copy,
   Download,
   ExternalLink,
   FileText,
   Globe,
   Loader2,
   Lock,
+  RefreshCw,
+  RotateCcw,
   Trash2,
 } from "lucide-react"
+import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Switch } from "@/components/ui/switch"
 import {
@@ -37,34 +43,86 @@ import { formatBytes, formatDate } from "@/lib/format"
 import { showDialog } from "@/stores/dialogs"
 import { useTabEntry, useTabField } from "@/stores/tab-context"
 import { openTab } from "@/stores/tabs"
+import { runToForm } from "./run-form"
 import { RunProgress, RunStatusBadge } from "./status"
 import { ruleColumns } from "./workflow-table"
 
+const STREAM_LABEL: Record<string, string> = {
+  open: "streaming",
+  connecting: "connecting…",
+  done: "stream ended",
+  error: "stream unavailable",
+}
+
 /** Mounted only while the logs tab is showing, so the stream opens with it. */
 function LogViewer({ runId }: { runId: string }) {
-  const { lines, status } = useEventSource(`/api/v1/runs/${runId}/logs`)
+  const { lines, status, dropped, reconnect } = useEventSource(`/api/v1/runs/${runId}/logs`)
   const [autoscroll, setAutoscroll] = useState(true)
-  const bottomRef = useRef<HTMLDivElement>(null)
+  const [wrap, setWrap] = useState(true)
+  const [query, setQuery] = useState("")
+  const [copied, setCopied] = useState(false)
+  const scrollRef = useRef<HTMLDivElement>(null)
+
+  // Keep the original line numbers so a filtered view still says where a hit is.
+  const shown = useMemo(() => {
+    const numbered = lines.map((line, i) => [i + 1, line] as const)
+    if (!query.trim()) return numbered
+    const needle = query.toLowerCase()
+    return numbered.filter(([, line]) => line.toLowerCase().includes(needle))
+  }, [lines, query])
 
   useEffect(() => {
-    if (autoscroll) bottomRef.current?.scrollIntoView({ behavior: "instant" })
-  }, [lines, autoscroll])
+    if (autoscroll && scrollRef.current) {
+      scrollRef.current.scrollTop = scrollRef.current.scrollHeight
+    }
+  }, [shown, autoscroll])
+
+  // Reading back through a live log should not fight the tail. Scrolling away
+  // pauses autoscroll; returning to the bottom re-arms it.
+  const onScroll = () => {
+    const el = scrollRef.current
+    if (!el) return
+    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 24
+    setAutoscroll(atBottom)
+  }
+
+  const copyAll = async () => {
+    try {
+      await navigator.clipboard.writeText(shown.map(([, line]) => line).join("\n"))
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1500)
+    } catch {
+      toast.error("Could not copy to the clipboard")
+    }
+  }
 
   return (
     <div className="flex h-full flex-col">
-      <div className="flex shrink-0 items-center gap-3 border-b px-3 py-1.5 text-xs text-muted-foreground">
+      <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b px-3 py-1.5 text-xs text-muted-foreground">
         <span>
-          {status === "open" && "streaming"}
-          {status === "connecting" && "connecting…"}
-          {status === "done" && "stream ended"}
-          {status === "error" && "stream unavailable"}
+          {STREAM_LABEL[status]}
           {" · "}
-          {lines.length} lines
+          {query.trim() ? `${shown.length} of ${lines.length} lines` : `${lines.length} lines`}
         </span>
-        <label className="ml-auto flex items-center gap-2">
+        <Input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Filter lines…"
+          aria-label="Filter log lines"
+          className="h-6 w-44 text-xs"
+        />
+        <label className="flex items-center gap-1.5">
+          Wrap
+          <Switch checked={wrap} onCheckedChange={setWrap} />
+        </label>
+        <label className="ml-auto flex items-center gap-1.5">
           Autoscroll
           <Switch checked={autoscroll} onCheckedChange={setAutoscroll} />
         </label>
+        <Button variant="outline" size="sm" className="h-6 text-xs" onClick={copyAll}>
+          <Copy className="size-3" />
+          {copied ? "Copied" : "Copy"}
+        </Button>
         <Button
           variant="outline"
           size="sm"
@@ -75,18 +133,42 @@ function LogViewer({ runId }: { runId: string }) {
           Download
         </Button>
       </div>
-      <div className="min-h-0 flex-1 overflow-auto bg-surface-low p-3 font-mono text-xs leading-5">
+
+      {status === "error" && (
+        <div className="flex shrink-0 items-center gap-3 border-b border-destructive/40 bg-destructive/10 px-3 py-2 text-xs">
+          <span>The log stream stopped. Output since then is missing.</span>
+          <Button variant="outline" size="sm" className="ml-auto h-6 text-xs" onClick={reconnect}>
+            <RefreshCw className="size-3" />
+            Reconnect
+          </Button>
+        </div>
+      )}
+
+      <div
+        ref={scrollRef}
+        onScroll={onScroll}
+        className="min-h-0 flex-1 overflow-auto bg-surface-low p-3 font-mono text-xs leading-5"
+      >
+        {dropped > 0 && (
+          // The head of a Snakemake log is where the failure usually is, so a
+          // silently shortened buffer would be worse than an unread one.
+          <div className="mb-2 border-b pb-2 text-muted-foreground">
+            {dropped.toLocaleString()} earlier lines dropped from this view — download the log for
+            the full output.
+          </div>
+        )}
         {lines.length === 0 ? (
           <span className="text-muted-foreground">No log output yet.</span>
+        ) : shown.length === 0 ? (
+          <span className="text-muted-foreground">No lines match “{query}”.</span>
         ) : (
-          // ponytail: plain render of a 5000-line ring buffer; virtualize if it ever lags
-          lines.map((line, i) => (
-            <div key={i} className="whitespace-pre-wrap break-all">
+          // plain render of a 5000-line ring buffer; virtualize if it ever lags
+          shown.map(([lineNo, line]) => (
+            <div key={lineNo} className={wrap ? "whitespace-pre-wrap break-words" : "whitespace-pre"}>
               {line}
             </div>
           ))
         )}
-        <div ref={bottomRef} />
       </div>
     </div>
   )
@@ -98,6 +180,74 @@ interface WorkflowData {
   rules?: unknown[]
   rulegraph?: unknown
   errors?: string[]
+}
+
+/**
+ * Why a run failed, in the header. The reason exists in the workflow payload but
+ * used to sit behind an unmarked sub-tab, so "Failed" plus a wall of log lines
+ * was the whole explanation a user got.
+ */
+function FailureBanner({
+  runId,
+  onOpenWorkflow,
+  onOpenLogs,
+}: {
+  runId: string
+  onOpenWorkflow: () => void
+  onOpenLogs: () => void
+}) {
+  const { data } = useRunWorkflow(runId)
+  const errors = ((data ?? {}) as WorkflowData).errors ?? []
+  const [copied, setCopied] = useState(false)
+
+  // Not every failure reports a rule error, and "Failed" on its own is not an
+  // explanation — point at where the reason will be.
+  if (errors.length === 0) {
+    return (
+      <div className="flex shrink-0 items-center gap-2 border-b border-destructive/40 bg-destructive/10 px-4 py-2.5">
+        <CircleAlert className="size-4 shrink-0 text-destructive" />
+        <span className="text-sm">
+          This run failed without reporting a rule error. The reason is usually near the end of the
+          log.
+        </span>
+        <Button variant="outline" size="sm" className="ml-auto h-6 text-xs" onClick={onOpenLogs}>
+          View logs
+        </Button>
+      </div>
+    )
+  }
+
+  const text = errors.join("\n")
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1500)
+    } catch {
+      toast.error("Could not copy to the clipboard")
+    }
+  }
+
+  return (
+    <div className="shrink-0 border-b border-destructive/40 bg-destructive/10 px-4 py-2.5">
+      <div className="flex items-center gap-2">
+        <CircleAlert className="size-4 shrink-0 text-destructive" />
+        <span className="text-sm font-medium">This run failed</span>
+        <div className="ml-auto flex items-center gap-1">
+          <Button variant="outline" size="sm" className="h-6 text-xs" onClick={copy}>
+            <Copy className="size-3" />
+            {copied ? "Copied" : "Copy error"}
+          </Button>
+          <Button variant="outline" size="sm" className="h-6 text-xs" onClick={onOpenWorkflow}>
+            Rule details
+          </Button>
+        </div>
+      </div>
+      <pre className="mt-1.5 max-h-40 overflow-auto whitespace-pre-wrap break-words font-mono text-xs">
+        {text}
+      </pre>
+    </div>
+  )
 }
 
 function WorkflowTab({ runId }: { runId: string }) {
@@ -250,6 +400,7 @@ export default function RunDetailPage() {
   if (!id) return null
 
   const terminal = run ? isTerminalRun(run.status) : false
+  const failed = run?.status === "FAILED" || run?.status === "ERROR"
   const label = run?.workflow ?? id
   const writable = !!run && mayWrite(run.owner.username)
 
@@ -286,6 +437,16 @@ export default function RunDetailPage() {
               )}
               {writable && (
                 <>
+                  {terminal && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => showDialog({ kind: "newRun", initial: runToForm(run) })}
+                    >
+                      <RotateCcw className="size-4" />
+                      Run again
+                    </Button>
+                  )}
                   {!terminal && (
                     <Button
                       variant="outline"
@@ -311,10 +472,21 @@ export default function RunDetailPage() {
         )}
       </div>
 
+      {failed && (
+        <FailureBanner
+          runId={id}
+          onOpenWorkflow={() => setTab("workflow")}
+          onOpenLogs={() => setTab("logs")}
+        />
+      )}
+
       <Tabs value={tab} onValueChange={setTab} className="min-h-0 flex-1 gap-0">
         <TabsList className="m-2 shrink-0">
           <TabsTrigger value="logs">Logs</TabsTrigger>
-          <TabsTrigger value="workflow">Workflow</TabsTrigger>
+          <TabsTrigger value="workflow">
+            Workflow
+            {failed && <span className="ml-1.5 size-1.5 rounded-full bg-destructive" />}
+          </TabsTrigger>
           <TabsTrigger value="outputs">Outputs</TabsTrigger>
           <TabsTrigger value="config">Config</TabsTrigger>
         </TabsList>

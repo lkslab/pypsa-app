@@ -1,6 +1,7 @@
 import { ChevronDown, ChevronRight, type LucideIcon } from "lucide-react"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { useToolChromeStore } from "@/stores/tool-chrome"
+import { errorMessage } from "@/lib/api/client"
 import { cn } from "@/lib/utils"
 
 /** Narrow-list building blocks shared by the tools that dock in a side bar. */
@@ -76,10 +77,28 @@ export function Empty({ children }: { children: React.ReactNode }) {
 }
 
 /** A failed query, so a dead backend never reads as "nothing here yet". */
-export function ErrorState({ error, className }: { error: unknown; className?: string }) {
+export function ErrorState({
+  error,
+  className,
+  onRetry,
+}: {
+  error: unknown
+  className?: string
+  onRetry?: () => void
+}) {
   return (
-    <div className={cn("px-5 py-2 text-[13px] text-destructive", className)}>
-      Could not load: {error instanceof Error ? error.message : String(error)}
+    <div className={cn("flex flex-col items-start gap-1.5 px-5 py-2 text-[13px]", className)}>
+      <span className="text-destructive">Could not load: {errorMessage(error)}</span>
+      {/* Queries retry once and do not refetch on focus, so without this a blip
+          strands the view until the tab is closed and reopened. */}
+      {onRetry && (
+        <button
+          onClick={onRetry}
+          className="text-muted-foreground underline underline-offset-2 hover:text-foreground"
+        >
+          Try again
+        </button>
+      )}
     </div>
   )
 }

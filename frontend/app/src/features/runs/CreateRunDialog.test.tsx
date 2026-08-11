@@ -14,28 +14,32 @@ import { CreateRunDialog } from "./CreateRunDialog"
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
 }))
-const { toast } = await import("sonner")
 
 let http: FetchStub
 
+const BACKEND = { id: "b1", name: "cluster", is_active: true }
+
 beforeEach(() => {
   http = stubFetch()
-  // The dialog fetches the user's backends on open.
-  http.route("/api/v1/runs/backends", [])
+  // The dialog fetches the user's backends on open. The server refuses a launch
+  // when this list is empty, so the normal case has one.
+  http.route("/api/v1/runs/backends", [BACKEND])
   useTabStore.persist?.clearStorage?.()
   useTabStore.setState(useTabStore.getInitialState())
 })
 
-const setup = () => {
+const setup = (props: Partial<Parameters<typeof CreateRunDialog>[0]> = {}) => {
   const onOpenChange = vi.fn()
   const Wrapper = wrapper(testQueryClient())
   render(
     <Wrapper>
-      <CreateRunDialog open onOpenChange={onOpenChange} />
+      <CreateRunDialog open onOpenChange={onOpenChange} {...props} />
     </Wrapper>,
   )
   return { onOpenChange }
 }
+
+const launch = () => screen.getByRole("button", { name: /launch run/i })
 
 /** The POST the dialog sent, once one has been made. */
 const posted = () => http.requests.find((r) => r.method === "POST" && r.path === "/api/v1/runs/")
@@ -47,11 +51,25 @@ describe("CreateRunDialog", () => {
     expect(screen.getByRole("button", { name: /launch run/i })).toBeInTheDocument()
   })
 
-  it("refuses to launch without a workflow, and sends nothing", async () => {
+  it("refuses to launch without a workflow, and says so on the field", async () => {
     setup()
-    await userEvent.click(screen.getByRole("button", { name: /launch run/i }))
-    expect(toast.error).toHaveBeenCalledWith("Workflow repository URL is required")
+    await userEvent.click(launch())
+    // Inline rather than a corner toast: the message has to sit with the input
+    // it is about.
+    const alert = await screen.findByRole("alert")
+    expect(alert).toHaveTextContent("Workflow repository URL is required")
+    expect(screen.getByPlaceholderText("https://github.com/org/workflow.git")).toHaveAttribute(
+      "aria-invalid",
+    )
     expect(posted()).toBeUndefined()
+  })
+
+  it("clears a field error once the field is edited", async () => {
+    setup()
+    await userEvent.click(launch())
+    await screen.findByRole("alert")
+    await userEvent.type(screen.getByPlaceholderText("https://github.com/org/workflow.git"), "x")
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
   })
 
   it("posts the workflow the user typed", async () => {
@@ -60,7 +78,7 @@ describe("CreateRunDialog", () => {
       screen.getByPlaceholderText("https://github.com/org/workflow.git"),
       "https://example.org/wf.git",
     )
-    await userEvent.click(screen.getByRole("button", { name: /launch run/i }))
+    await userEvent.click(launch())
 
     await waitFor(() => expect(posted()).toBeDefined())
     expect(posted()?.body).toMatchObject({
@@ -78,7 +96,7 @@ describe("CreateRunDialog", () => {
     await userEvent.type(screen.getByPlaceholderText("main"), "v2")
     await userEvent.type(screen.getByPlaceholderText("--until solve_all_networks"), "--until solve")
     await userEvent.click(screen.getByRole("switch", { name: "Public run" }))
-    await userEvent.click(screen.getByRole("button", { name: /launch run/i }))
+    await userEvent.click(launch())
 
     await waitFor(() => expect(posted()).toBeDefined())
     expect(posted()?.body).toMatchObject({
@@ -96,10 +114,66 @@ describe("CreateRunDialog", () => {
     )
     await userEvent.click(screen.getByText("Advanced"))
     await userEvent.type(screen.getByLabelText(/environment variables/i), "NOT_A_PAIR")
-    await userEvent.click(screen.getByRole("button", { name: /launch run/i }))
+    await userEvent.click(launch())
 
-    expect(toast.error).toHaveBeenCalledWith("Environment variables must be KEY=value lines")
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Environment variables must be KEY=value lines",
+    )
     expect(posted()).toBeUndefined()
+  })
+
+  it("reopens Advanced when the error is hidden inside it", async () => {
+    setup()
+    await userEvent.type(
+      screen.getByPlaceholderText("https://github.com/org/workflow.git"),
+      "https://example.org/wf.git",
+    )
+    await userEvent.click(screen.getByText("Advanced"))
+    await userEvent.type(screen.getByLabelText(/environment variables/i), "NOT_A_PAIR")
+    // Collapse it again, so the offending field is off-screen at submit time.
+    await userEvent.click(screen.getByText("Advanced"))
+    await userEvent.click(launch())
+
+    // A message naming a field the user cannot see is not a message.
+    expect(await screen.findByLabelText(/environment variables/i)).toBeVisible()
+  })
+
+  it("blocks the launch when the user has no backend", async () => {
+    http.route("/api/v1/runs/backends", [])
+    setup()
+    await waitFor(() => expect(launch()).toBeDisabled())
+    expect(screen.getByText(/no compute backend is available/i)).toBeInTheDocument()
+  })
+
+  it("prefills from an earlier run when re-running", async () => {
+    setup({
+      initial: {
+        workflow: "https://example.org/wf.git",
+        gitRef: "v2",
+        configfile: "config/test.yaml",
+        backendId: "b1",
+        snakemakeArgs: "--until solve",
+        envVars: "",
+        importNetworks: "results/solved.nc",
+        cacheKey: "",
+        cacheDirs: "",
+        isPublic: false,
+      },
+    })
+    expect(screen.getByPlaceholderText("https://github.com/org/workflow.git")).toHaveValue(
+      "https://example.org/wf.git",
+    )
+    expect(screen.getByPlaceholderText("main")).toHaveValue("v2")
+    expect(screen.getByPlaceholderText("config/config.yaml")).toHaveValue("config/test.yaml")
+
+    await userEvent.click(launch())
+    await waitFor(() => expect(posted()).toBeDefined())
+    expect(posted()?.body).toMatchObject({
+      workflow: "https://example.org/wf.git",
+      git_ref: "v2",
+      configfile: "config/test.yaml",
+      import_networks: ["results/solved.nc"],
+    })
   })
 
   it("closes and opens the new run's tab once the launch succeeds", async () => {
@@ -109,7 +183,7 @@ describe("CreateRunDialog", () => {
       screen.getByPlaceholderText("https://github.com/org/workflow.git"),
       "https://example.org/wf.git",
     )
-    await userEvent.click(screen.getByRole("button", { name: /launch run/i }))
+    await userEvent.click(launch())
 
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
     const open = useTabStore.getState().groups.flatMap((g) => g.entries.map((e) => e.key))

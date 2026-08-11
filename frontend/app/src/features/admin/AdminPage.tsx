@@ -186,7 +186,7 @@ function UsersTab() {
   )
 }
 
-// ponytail: NetworksTab and RunsTab below are the same useListState -> ListControls
+// NetworksTab and RunsTab below are the same useListState -> ListControls
 // -> ListTable -> ListFooter pipeline with different columns, hook and facet count;
 // extract a shared component with a facets slot when a third admin list arrives.
 function NetworksTab() {

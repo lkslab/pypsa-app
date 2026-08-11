@@ -1,5 +1,6 @@
 import { create } from "zustand"
 import type { NetworkResponse } from "@/lib/api/client"
+import type { RunForm } from "@/features/runs/run-form"
 
 /**
  * App-level dialogs, so every surface (palette, list page, tool, admin) opens the
@@ -8,12 +9,14 @@ import type { NetworkResponse } from "@/lib/api/client"
  */
 export type DialogRequest =
   | { kind: "uploadNetwork" }
-  | { kind: "newRun" }
+  /** `initial` prefills the form, which is what "run it again" is. */
+  | { kind: "newRun"; initial?: RunForm }
   | { kind: "renameNetwork"; network: NetworkResponse }
   /** `admin` picks the /admin endpoint and cache, for the same dialog. */
   | { kind: "deleteNetwork"; id: string; label: string; admin?: boolean }
   | { kind: "deleteRun"; id: string; label: string; admin?: boolean }
   | { kind: "cancelRun"; id: string; label: string }
+  | { kind: "deleteReport"; id: string; label: string }
   | { kind: "deleteUser"; id: string; label: string }
 
 interface DialogStore {

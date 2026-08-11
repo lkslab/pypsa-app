@@ -30,13 +30,13 @@ export function NetworksToolActions() {
 /** All networks, newest first — the explorer of this app. */
 export default function NetworksTool() {
   const activeId = useFocusedNetworkId()
-  const { data, isLoading, error } = useNetworks(NETWORK_NAME_LOOKUP)
+  const { data, isLoading, error, refetch } = useNetworks(NETWORK_NAME_LOOKUP)
 
   return (
     <ScrollArea className="h-full">
       <div className="pb-2">
         {isLoading && <Empty>Loading…</Empty>}
-        {error && <ErrorState error={error} />}
+        {error && <ErrorState error={error} onRetry={refetch} />}
         {!isLoading && !error && !data?.data.length && <Empty>No networks yet.</Empty>}
         {data?.data.map((n) => (
           <Row

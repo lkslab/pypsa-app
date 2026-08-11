@@ -44,7 +44,7 @@ export function networkSummary(ids: string[], names: Map<string, string>) {
 export default function ReportsTool() {
   const focused = useFocusedTab()
   const activeId = focused?.desc.kind === "report" ? focused.desc.reportId : undefined
-  const { data, isLoading, error } = useAllReports()
+  const { data, isLoading, error, refetch } = useAllReports()
   const { data: networks } = useNetworks(NETWORK_NAME_LOOKUP)
   const names = new Map((networks?.data ?? []).map((n) => [n.id, n.name || n.filename]))
 
@@ -52,7 +52,7 @@ export default function ReportsTool() {
     <ScrollArea className="h-full">
       <div className="pb-2">
         {isLoading && <Empty>Loading…</Empty>}
-        {error && <ErrorState error={error} />}
+        {error && <ErrorState error={error} onRetry={refetch} />}
         {!isLoading && !error && !data?.length && <Empty>No reports yet.</Empty>}
         {data?.map((r) => {
           const { subtitle, title } = networkSummary(r.network_ids, names)

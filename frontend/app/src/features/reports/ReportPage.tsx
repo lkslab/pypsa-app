@@ -7,7 +7,7 @@
  * it is opened.
  */
 import { lazy, Suspense, useRef, useState } from "react"
-import { CloudOff, MoreHorizontal, Pencil, Plus, Printer, Trash2, Unplug, X } from "lucide-react"
+import { Check, CloudOff, Loader2, MoreHorizontal, Pencil, Plus, Printer, Trash2, Unplug, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -25,8 +25,9 @@ import {
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
-import { useDeleteReport, useNetwork, useReport } from "@/lib/api/queries"
+import { useNetwork, useReport } from "@/lib/api/queries"
 import { useMayWrite } from "@/stores/auth"
+import { showDialog } from "@/stores/dialogs"
 import { useTabEntry } from "@/stores/tab-context"
 import { closeDeletedTab } from "@/stores/tabs"
 import { AttachNetworksDialog } from "./AttachNetworksDialog"
@@ -46,7 +47,6 @@ export default function ReportPage() {
   const reportId = entry.desc.kind === "report" ? entry.desc.reportId : undefined
   const { data: fetched, isLoading, error } = useReport(reportId)
   const mayWrite = useMayWrite()
-  const remove = useDeleteReport()
   // The block the dialog is configuring, reached from a widget's toolbar. The
   // editor holds the text, so a save goes back through the fence it came from.
   const [editing, setEditing] = useState<ChartBlock | KpiBlock | null>(null)
@@ -131,10 +131,7 @@ export default function ReportPage() {
             <DropdownMenuItem
               variant="destructive"
               disabled={!editable}
-              onClick={() => {
-                remove.mutate(report.id)
-                closeDeletedTab({ kind: "report", reportId: report.id })
-              }}
+              onClick={() => showDialog({ kind: "deleteReport", id: report.id, label: report.name })}
             >
               <Trash2 />
               Delete report
@@ -159,10 +156,22 @@ export default function ReportPage() {
         </div>
 
         <div className="ml-auto flex items-center gap-2">
-          {draft.unsaved && (
-            <span className="flex items-center gap-1 text-xs text-muted-foreground">
+          {/* An autosaving editor needs a positive "saved" beat, or the user
+              hunts for a save button; and a failure has to look like one. */}
+          {draft.unsaved ? (
+            <span className="flex items-center gap-1 text-xs text-destructive">
               <CloudOff className="size-3" />
               Not saved
+            </span>
+          ) : draft.saving ? (
+            <span className="flex items-center gap-1 text-xs text-muted-foreground">
+              <Loader2 className="size-3 animate-spin" />
+              Saving…
+            </span>
+          ) : (
+            <span className="flex items-center gap-1 text-xs text-muted-foreground">
+              <Check className="size-3" />
+              Saved
             </span>
           )}
           {editable && (

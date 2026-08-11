@@ -164,7 +164,7 @@ export default function TablesView({ networkId }: { networkId: string }) {
                   key={rowId}
                   // While the rows are the previous component's, a click would pair
                   // this component with a row id that belongs to that one.
-                  // ponytail: guard only — scoping keepPreviousData to paging is
+                  // guard only — scoping keepPreviousData to paging is
                   // the real fix, which the per-component query key cannot express.
                   onClick={() => !isPlaceholderData && select(component, rowId)}
                   className={cn(
