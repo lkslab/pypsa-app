@@ -27,7 +27,7 @@ services:
     volumes:
     - ../data:/data
     # Serve the frontend built on the host: `npm run build` lands without an image rebuild.
-    # The image still ships a copy, so this is only an override, never a requirement.
+    # The image does not build the frontend, so this mount is the only source of it.
     - ../src/pypsa_app/backend/static/app:/app/src/pypsa_app/backend/static/app:ro
     depends_on:
       postgres:

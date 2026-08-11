@@ -9,7 +9,8 @@ and custom integrations.
 
 ## Running the App
 
-Both modes require the frontend to be running on the host. See [Frontend](#frontend) below.
+Both modes serve the frontend from the host: run `npm run build` once (containerized mode) or
+`npm run dev` (dev mode). See [Frontend](#frontend) below.
 
 ### Containerized mode (supported)
 
@@ -23,6 +24,15 @@ docker compose -f compose/compose.yaml --env-file compose/.env.local up --build
 ```
 
 API docs available at [`http://localhost:8000/docs`](http://localhost:8000/docs).
+
+The `Makefile` wraps the same command detached, with logs followed into `.compose.log`:
+
+```bash
+make up      # start
+make build   # start, rebuilding the image (Python, pyproject.toml or Dockerfile changed)
+make down    # stop
+make logs    # tail .compose.log
+```
 
 ### Dev mode (for developer convenience)
 
