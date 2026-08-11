@@ -13,10 +13,16 @@ if TYPE_CHECKING:
 
 
 class PaginationParams(BaseModel):
-    offset: int = 0
-    limit: int = 100
+    # Bounded here rather than left to the database: SQLite clamps a negative
+    # offset and postgres raises, so the same request 200s or 500s depending on
+    # the deployment. An unbounded limit is a way to ask for the whole table.
+    offset: int = Query(0, ge=0)
+    limit: int = Query(100, ge=1, le=500)
     sort_by: str | None = None
-    sort_dir: Literal["asc", "desc"] = Query("asc")
+    # None means "not asked for", so the endpoint's own default direction can
+    # apply. Defaulting to "asc" here made an explicit sort_dir indistinguishable
+    # from an absent one, and the absent case won.
+    sort_dir: Literal["asc", "desc"] | None = Query(None)
 
 
 class FilteredListParams(PaginationParams):
@@ -58,7 +64,10 @@ def apply_pagination(
     if sort_col_name not in allowed_sort_fields:
         raise HTTPException(422, f"Cannot sort by {sort_col_name!r}")
     sort_col = getattr(model, sort_col_name)
-    direction = params.sort_dir if params.sort_by else default_sort_dir
+    # An explicit sort_dir always wins. Without one, sorting by a named column
+    # ascends, and the endpoint's default column uses its default direction —
+    # newest first, which is not what "asc" would give.
+    direction = params.sort_dir or ("asc" if params.sort_by else default_sort_dir)
     sort_col = sort_col.desc() if direction == "desc" else sort_col.asc()
     query = query.order_by(sort_col)
 

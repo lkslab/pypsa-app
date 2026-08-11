@@ -7,7 +7,6 @@ import urllib.parse
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import HTTPException, status
 from pydantic import AfterValidator, HttpUrl
 
 from pypsa_app.backend.settings import settings
@@ -15,10 +14,25 @@ from pypsa_app.backend.settings import settings
 logger = logging.getLogger(__name__)
 
 
+class InvalidPathError(Exception):
+    """A path was refused. Carries the status the API layer should answer with.
+
+    Not an HTTPException: the Celery worker loads networks through the same
+    validation, and an HTTPException escaping there degrades to a generic
+    "unexpected error" instead of saying what was wrong. main.py translates
+    this one, the same way it translates SnakedispatchError.
+    """
+
+    def __init__(self, status_code: int, detail: str) -> None:
+        self.status_code = status_code
+        self.detail = detail
+        super().__init__(detail)
+
+
 def _check_exists(path: Path) -> None:
-    """Raise 404 if path does not exist."""
+    """Raise if path does not exist."""
     if not path.exists():
-        raise HTTPException(status.HTTP_404_NOT_FOUND, f"File not found: {path.name}")
+        raise InvalidPathError(404, f"File not found: {path.name}")
 
 
 def validate_path(
@@ -39,8 +53,8 @@ def validate_path(
                 "resolved_path": str(path),
             },
         )
-        raise HTTPException(
-            status.HTTP_403_FORBIDDEN,
+        raise InvalidPathError(
+            403,
             "Access denied: Path outside allowed directory",
         ) from None
 
@@ -50,7 +64,7 @@ def validate_path(
     return path
 
 
-def validate_url_external(url: str) -> None:
+def validate_external_url(url: str) -> None:
     """Verify that url does not resolve to a private or reserved address.
 
     Raises ValueError with a user-safe message on failure.
@@ -81,7 +95,7 @@ def validate_url_external(url: str) -> None:
 
 
 def _validate_external_url(url: HttpUrl) -> HttpUrl:
-    validate_url_external(str(url))
+    validate_external_url(str(url))
     return url
 
 

@@ -1,0 +1,228 @@
+/**
+ * The mutation hooks are where this module's real behaviour is: which endpoint a
+ * write lands on, which cache keys it invalidates, and which cross-store effect
+ * it triggers. None of that is visible to tsc, so it is checked here.
+ */
+import { renderHook, waitFor } from "@testing-library/react"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import { useTabStore } from "@/stores/tabs"
+import {
+  recordInvalidations,
+  stubFetch,
+  testQueryClient,
+  wrapper,
+  type FetchStub,
+} from "@/test/query-harness"
+import { ApiError } from "./client"
+import {
+  showApiError,
+  useCancelRun,
+  useCreateRun,
+  useDeleteNetwork,
+  useDeleteRun,
+  useSetRunVisibility,
+  useSetUserRole,
+  useUpdateNetwork,
+} from "./queries"
+
+vi.mock("sonner", () => ({
+  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
+}))
+const { toast } = await import("sonner")
+
+let http: FetchStub
+
+beforeEach(() => {
+  http = stubFetch()
+  useTabStore.persist?.clearStorage?.()
+  useTabStore.setState(useTabStore.getInitialState())
+})
+
+/** Render a mutation hook against a fresh client, exposing the invalidations it caused. */
+function setup<T>(hook: () => T) {
+  const client = testQueryClient()
+  const invalidated = recordInvalidations(client)
+  const { result } = renderHook(hook, { wrapper: wrapper(client) })
+  return { result, invalidated, client }
+}
+
+const keys = (invalidated: unknown[][]) => invalidated.map((k) => JSON.stringify(k))
+
+describe("useUpdateNetwork", () => {
+  it("PATCHes the network and refreshes both the item and the list", async () => {
+    const { result, invalidated } = setup(() => useUpdateNetwork())
+    result.current.mutate({ id: "n1", name: "Renamed" })
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(http.last()).toMatchObject({
+      method: "PATCH",
+      path: "/api/v1/networks/n1",
+      body: { name: "Renamed" },
+    })
+    // Both lists show the same network, so a rename has to reach the admin one too.
+    expect(keys(invalidated)).toEqual([`["network","n1"]`, `["networks"]`, `["admin","networks"]`])
+  })
+})
+
+describe("useDeleteNetwork", () => {
+  it("uses the owner endpoint by default", async () => {
+    const { result } = setup(() => useDeleteNetwork())
+    result.current.mutate({ id: "n1" })
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(http.last()?.path).toBe("/api/v1/networks/n1")
+  })
+
+  it("uses the admin endpoint when the request says so", async () => {
+    const { result } = setup(() => useDeleteNetwork())
+    result.current.mutate({ id: "n1", admin: true })
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(http.last()?.path).toBe("/api/v1/admin/networks/n1")
+  })
+
+  it("refreshes both the owner and the admin list, whichever endpoint was used", async () => {
+    const { result, invalidated } = setup(() => useDeleteNetwork())
+    result.current.mutate({ id: "n1" })
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(keys(invalidated)).toEqual([`["networks"]`, `["admin","networks"]`])
+  })
+
+  it("closes the deleted network's tab — the cross-store contract", async () => {
+    useTabStore.getState().open({ kind: "network", networkId: "n1" })
+    expect(useTabStore.getState().groups.some((g) => g.entries.some((e) => e.key.includes("n1")))).toBe(
+      true,
+    )
+
+    const { result } = setup(() => useDeleteNetwork())
+    result.current.mutate({ id: "n1" })
+
+    await waitFor(() =>
+      expect(
+        useTabStore.getState().groups.some((g) => g.entries.some((e) => e.key.includes("n1"))),
+      ).toBe(false),
+    )
+  })
+
+  it("leaves other tabs alone", async () => {
+    useTabStore.getState().open({ kind: "network", networkId: "n1" })
+    useTabStore.getState().open({ kind: "network", networkId: "n2" })
+
+    const { result } = setup(() => useDeleteNetwork())
+    result.current.mutate({ id: "n1" })
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    const open = useTabStore.getState().groups.flatMap((g) => g.entries.map((e) => e.key))
+    expect(open.some((k) => k.includes("n2"))).toBe(true)
+    expect(open.some((k) => k.includes("n1"))).toBe(false)
+  })
+})
+
+describe("useDeleteRun", () => {
+  it("mirrors the network delete, admin branch included", async () => {
+    const { result, invalidated } = setup(() => useDeleteRun())
+    result.current.mutate({ id: "r1", admin: true })
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(http.last()?.path).toBe("/api/v1/admin/runs/r1")
+    expect(keys(invalidated)).toEqual([`["runs"]`, `["admin","runs"]`])
+  })
+})
+
+describe("useCancelRun", () => {
+  it("POSTs the cancel and refreshes the list and the run", async () => {
+    const { result, invalidated } = setup(() => useCancelRun())
+    result.current.mutate("r1")
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(http.last()).toMatchObject({ method: "POST", path: "/api/v1/runs/r1/cancel" })
+    // A cancelled run changes status in the admin list as much as in the owner's.
+    expect(keys(invalidated)).toEqual([`["runs"]`, `["admin","runs"]`, `["run","r1"]`])
+  })
+})
+
+describe("useSetRunVisibility", () => {
+  it("PATCHes the visibility and refreshes both lists and the run", async () => {
+    const { result, invalidated } = setup(() => useSetRunVisibility())
+    result.current.mutate({ id: "r1", visibility: "public" })
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(http.last()).toMatchObject({
+      method: "PATCH",
+      path: "/api/v1/runs/r1",
+      body: { visibility: "public" },
+    })
+    expect(keys(invalidated)).toEqual([`["run","r1"]`, `["runs"]`, `["admin","runs"]`])
+  })
+})
+
+describe("useCreateRun", () => {
+  it("opens the new run's tab so the launch is visible", async () => {
+    http.reply({ id: "r9", status: "PENDING" })
+    const { result, invalidated } = setup(() => useCreateRun())
+    result.current.mutate({ workflow: "https://example.org/wf.git", visibility: "private" })
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(keys(invalidated)).toEqual([`["runs"]`, `["admin","runs"]`])
+    const open = useTabStore.getState().groups.flatMap((g) => g.entries.map((e) => e.key))
+    expect(open.some((k) => k.includes("r9"))).toBe(true)
+  })
+})
+
+describe("useSetUserRole", () => {
+  it("PATCHes the role endpoint and refreshes the user list", async () => {
+    const { result, invalidated } = setup(() => useSetUserRole())
+    result.current.mutate({ userId: "u1", role: "admin" })
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(http.last()).toMatchObject({
+      method: "PATCH",
+      path: "/api/v1/admin/users/u1/role",
+      body: { role: "admin" },
+    })
+    expect(keys(invalidated)).toEqual([`["admin","users"]`])
+  })
+})
+
+describe("failed writes", () => {
+  it("surfaces the server's detail as an ApiError and does not invalidate", async () => {
+    http.reply({ detail: "Network is locked" }, 409)
+    const { result, invalidated } = setup(() => useUpdateNetwork())
+    result.current.mutate({ id: "n1", name: "x" })
+
+    await waitFor(() => expect(result.current.isError).toBe(true))
+    expect(result.current.error).toBeInstanceOf(ApiError)
+    expect((result.current.error as ApiError).message).toBe("Network is locked")
+    expect(invalidated).toEqual([])
+  })
+
+  it("does not close a tab when the delete failed", async () => {
+    useTabStore.getState().open({ kind: "network", networkId: "n1" })
+    http.reply({ detail: "nope" }, 500)
+
+    const { result } = setup(() => useDeleteNetwork())
+    result.current.mutate({ id: "n1" })
+
+    await waitFor(() => expect(result.current.isError).toBe(true))
+    const open = useTabStore.getState().groups.flatMap((g) => g.entries.map((e) => e.key))
+    expect(open.some((k) => k.includes("n1"))).toBe(true)
+  })
+})
+
+describe("showApiError", () => {
+  beforeEach(() => {
+    // The failed-write cases above route through showApiError too.
+    vi.mocked(toast.error).mockClear()
+    vi.mocked(toast.warning).mockClear()
+  })
+
+  it("warns rather than errors on the demo deployment's read-only refusal", () => {
+    showApiError(new ApiError(403, "Demo deployment is read-only"))
+    expect(toast.warning).toHaveBeenCalledWith("Demo deployment is read-only")
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+
+  it("shows the message of any other failure", () => {
+    showApiError(new ApiError(500, "Boom"))
+    expect(toast.error).toHaveBeenCalledWith("Boom")
+  })
+
+  it("stringifies a thrown non-Error", () => {
+    showApiError("plain string")
+    expect(toast.error).toHaveBeenCalledWith("plain string")
+  })
+})

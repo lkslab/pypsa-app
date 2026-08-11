@@ -5,13 +5,19 @@ of the user↔backend many-to-many relationship.
 """
 
 import logging
+from collections.abc import Sequence
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.api.deps import get_db, get_user, require_permission
+from pypsa_app.backend.api.deps import (
+    get_active_user,
+    get_db,
+    get_user,
+    require_permission,
+)
 from pypsa_app.backend.api.pagination import (
     FilteredListParams,
     apply_pagination,
@@ -38,10 +44,10 @@ from pypsa_app.backend.schemas.auth import (
     UserListResponse,
     UserResponse,
     UserRoleUpdate,
+    UserStatsResponse,
 )
 from pypsa_app.backend.schemas.backend import BackendAssign, BackendResponse
-from pypsa_app.backend.schemas.common import MessageResponse
-from pypsa_app.backend.schemas.stats import UserStatsResponse
+from pypsa_app.backend.schemas.common import ListMeta, MessageResponse
 from pypsa_app.backend.services.email import send_account_approved_email
 
 router = APIRouter()
@@ -55,9 +61,9 @@ _USER_FIELD_MAP: FieldMap = {
 
 @router.get("/users", response_model=UserListResponse)
 def list_users(
+    admin: User = Depends(require_permission(Permission.USERS_MANAGE)),
     filters: FilteredListParams = Depends(),
     db: Session = Depends(get_db),
-    admin: User = Depends(require_permission(Permission.USERS_MANAGE)),
 ) -> UserListResponse:
     """List all users"""
     query = select(User)
@@ -79,15 +85,14 @@ def list_users(
     users = db.scalars(users_query).all()
 
     return UserListResponse(
-        data=users,
-        meta=list_meta(total, filters, len(users)),
+        data=[UserResponse.model_validate(u) for u in users],
+        meta=ListMeta.model_validate(list_meta(total, filters, len(users))),
     )
 
 
 @router.get("/users/{user_id}", response_model=UserResponse)
 def get_user_detail(
-    user: User = Depends(get_user),
-    _admin: User = Depends(require_permission(Permission.USERS_MANAGE)),
+    user: User = Depends(get_user(Permission.USERS_MANAGE)),
 ) -> User:
     """Get a single user by ID."""
     return user
@@ -95,9 +100,8 @@ def get_user_detail(
 
 @router.get("/users/{user_id}/stats", response_model=UserStatsResponse)
 def get_user_stats(
-    user: User = Depends(get_user),
+    user: User = Depends(get_user(Permission.USERS_MANAGE)),
     db: Session = Depends(get_db),
-    _admin: User = Depends(require_permission(Permission.USERS_MANAGE)),
 ) -> UserStatsResponse:
     """Aggregated activity stats for a single user."""
     user_id = user.id
@@ -119,12 +123,16 @@ def get_user_stats(
     runs_by_status = {str(status): count for status, count in run_rows}
     runs_total = sum(runs_by_status.values())
 
-    backend_rows = db.execute(
-        select(SnakedispatchBackend.name, func.count())
-        .join(Run, Run.backend_id == SnakedispatchBackend.id)
-        .where(Run.user_id == user_id)
-        .group_by(SnakedispatchBackend.name)
-    ).all()
+    backend_rows = (
+        db.execute(
+            select(SnakedispatchBackend.name, func.count())
+            .join(Run, Run.backend_id == SnakedispatchBackend.id)
+            .where(Run.user_id == user_id)
+            .group_by(SnakedispatchBackend.name)
+        )
+        .tuples()
+        .all()
+    )
     runs_by_backend = dict(backend_rows)
 
     max_run_created = db.scalar(
@@ -156,8 +164,8 @@ def get_user_stats(
 @router.post("/users", response_model=UserResponse, status_code=201)
 def create_user(
     body: UserCreate,
-    db: Session = Depends(get_db),
     admin: User = Depends(require_permission(Permission.USERS_MANAGE)),
+    db: Session = Depends(get_db),
 ) -> User:
     """Create a user (currently only bot role is supported)."""
     if body.role != UserRole.BOT:
@@ -184,9 +192,9 @@ def create_user(
 @router.patch("/users/{user_id}/role", response_model=UserResponse)
 def update_user_role(
     role_update: UserRoleUpdate,
-    user: User = Depends(get_user),
+    user: User = Depends(get_user(Permission.USERS_MANAGE)),
+    admin: User = Depends(get_active_user),
     db: Session = Depends(get_db),
-    admin: User = Depends(require_permission(Permission.USERS_MANAGE)),
 ) -> User:
     """Update user role"""
     if user.id == admin.id and role_update.role != UserRole.ADMIN:
@@ -211,9 +219,9 @@ def update_user_role(
 @router.post("/users/{user_id}/approve", response_model=UserResponse)
 def approve_user(
     background_tasks: BackgroundTasks,
-    user: User = Depends(get_user),
+    user: User = Depends(get_user(Permission.USERS_MANAGE)),
+    admin: User = Depends(get_active_user),
     db: Session = Depends(get_db),
-    admin: User = Depends(require_permission(Permission.USERS_MANAGE)),
 ) -> User:
     """Approve a pending user"""
     if user.role != UserRole.PENDING:
@@ -240,10 +248,10 @@ def approve_user(
 
 @router.delete("/users/{user_id}", response_model=MessageResponse)
 def delete_user(
-    user: User = Depends(get_user),
+    user: User = Depends(get_user(Permission.USERS_MANAGE)),
+    admin: User = Depends(get_active_user),
     db: Session = Depends(get_db),
-    admin: User = Depends(require_permission(Permission.USERS_MANAGE)),
-) -> dict:
+) -> MessageResponse:
     """Delete a user"""
     if user.id == admin.id:
         raise HTTPException(400, "Cannot delete yourself")
@@ -254,7 +262,7 @@ def delete_user(
 
     logger.info("User deleted: %s by %s", username, admin.username)
 
-    return {"message": f"User {username} deleted successfully"}
+    return MessageResponse(message=f"User {username} deleted successfully")
 
 
 # --- User-side many-to-many mirrors and user-scoped api-keys ---
@@ -262,8 +270,7 @@ def delete_user(
 
 @router.get("/users/{user_id}/backends", response_model=list[BackendResponse])
 def list_user_backends(
-    user: User = Depends(get_user),
-    _admin: User = Depends(require_permission(Permission.SYSTEM_MANAGE)),
+    user: User = Depends(get_user(Permission.SYSTEM_MANAGE)),
 ) -> list[SnakedispatchBackend]:
     """List backends assigned to a user."""
     return user.backends
@@ -272,10 +279,9 @@ def list_user_backends(
 @router.post("/users/{user_id}/backends", response_model=MessageResponse)
 def assign_backend_to_user(
     body: BackendAssign,
-    user: User = Depends(get_user),
+    user: User = Depends(get_user(Permission.SYSTEM_MANAGE)),
     db: Session = Depends(get_db),
-    _admin: User = Depends(require_permission(Permission.SYSTEM_MANAGE)),
-) -> dict:
+) -> MessageResponse:
     """Assign a backend to a user (mirror of POST /backends/{id}/users)."""
     backend = db.get(SnakedispatchBackend, body.backend_id)
     if not backend:
@@ -287,16 +293,17 @@ def assign_backend_to_user(
     user.backends.append(backend)
     db.commit()
     logger.info("Backend %s assigned to user %s", backend.name, user.username)
-    return {"message": f"Backend {backend.name} assigned to user {user.username}"}
+    return MessageResponse(
+        message=f"Backend {backend.name} assigned to user {user.username}"
+    )
 
 
 @router.delete("/users/{user_id}/backends/{backend_id}", response_model=MessageResponse)
 def unassign_backend_from_user(
     backend_id: UUID,
-    user: User = Depends(get_user),
+    user: User = Depends(get_user(Permission.SYSTEM_MANAGE)),
     db: Session = Depends(get_db),
-    _admin: User = Depends(require_permission(Permission.SYSTEM_MANAGE)),
-) -> dict:
+) -> MessageResponse:
     """Remove a backend from a user.
 
     Mirror of DELETE /backends/{id}/users/{user_id}.
@@ -311,16 +318,22 @@ def unassign_backend_from_user(
     user.backends.remove(backend)
     db.commit()
     logger.info("Backend %s unassigned from user %s", backend.name, user.username)
-    return {"message": f"Backend {backend.name} removed from user {user.username}"}
+    return MessageResponse(
+        message=f"Backend {backend.name} removed from user {user.username}"
+    )
 
 
 @router.get("/users/{user_id}/api-keys", response_model=list[ApiKeyResponse])
 def list_user_api_keys(
-    user: User = Depends(get_user),
+    user: User = Depends(get_user(Permission.USERS_MANAGE)),
     db: Session = Depends(get_db),
-    _admin: User = Depends(require_permission(Permission.SYSTEM_MANAGE)),
-) -> list[ApiKey]:
-    """List API keys owned by a user."""
+) -> Sequence[ApiKey]:
+    """List API keys owned by a user.
+
+    users:manage, like everything else about a user. The backend-assignment
+    routes below are system:manage instead, because a backend is infrastructure
+    and both directions of that relationship agree on it.
+    """
     return db.scalars(
         select(ApiKey)
         .where(ApiKey.user_id == user.id)

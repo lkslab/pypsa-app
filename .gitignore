@@ -1,6 +1,7 @@
 # dev
 dev
 todo.md
+.desloppify/
 
 # Data
 /data/
@@ -73,6 +74,10 @@ CLAUDE.md
 *.log
 logs/
 
+# Type-checker scratch (sandbox-local)
+.mypy-tmp/
+.mypy-cache/
+
 # Testing
 .coverage
 coverage.xml
@@ -96,11 +101,24 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
+.npm-cache/
+.uv-cache/
+.uv-tools/
+.uv-bin/
+.npmrc
+
+# Headless-browser verification harness (sandbox-local)
+.cc-out
+.puppeteer-cache/
+.chrome-tmp/
+.fc-cache/
+.fonts.conf
+.pptr-*.mjs
+.pptr-browsers/
+.shot-*.png
 
 # Frontend build outputs
-frontend/app/build/
-frontend/app/.svelte-kit/
-frontend/map/dist/
+frontend/app/dist/
 
 # Vite cache
 .vite/
@@ -109,3 +127,5 @@ frontend/.vite/
 # Backend static files
 src/pypsa_app/backend/static/app/
 src/pypsa_app/backend/static/map/
+
+scorecard.png

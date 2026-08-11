@@ -5,7 +5,6 @@ import logging
 from authlib.integrations.starlette_client import OAuthError
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
-from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -18,10 +17,11 @@ from pypsa_app.backend.auth.providers import (
 )
 from pypsa_app.backend.auth.session import attach_session_cookie, get_session_store
 from pypsa_app.backend.models import User, UserRole
-from pypsa_app.backend.ratelimit import limiter
+from pypsa_app.backend.ratelimit import get_limiter
 from pypsa_app.backend.schemas.auth import (
     AuthProviderInfo,
     AuthProvidersResponse,
+    PasswordLoginRequest,
     UserResponse,
 )
 from pypsa_app.backend.services.email import send_new_user_pending_email
@@ -42,13 +42,8 @@ def _get_admin_emails(db: Session) -> list[str]:
     ]
 
 
-class PasswordLoginRequest(BaseModel):
-    email: EmailStr
-    password: str = Field(min_length=1, max_length=128)
-
-
 @router.get("/providers", response_model=AuthProvidersResponse)
-async def get_auth_providers() -> AuthProvidersResponse:
+def get_auth_providers() -> AuthProvidersResponse:
     items: list[AuthProviderInfo] = []
     for pid in settings.enabled_oauth_providers:
         spec = OAUTH_PROVIDERS[pid]
@@ -74,7 +69,7 @@ async def oauth_login(provider: str, request: Request) -> RedirectResponse:
         raise HTTPException(
             status_code=404, detail=f"OAuth provider '{provider}' not enabled"
         )
-    client = get_oauth_client(settings, provider)
+    client = get_oauth_client(provider)
     callback_url = f"{settings.base_url}/api/v1/auth/login/{provider}/callback"
     return await client.authorize_redirect(request, callback_url)
 
@@ -91,7 +86,7 @@ async def oauth_callback(
             status_code=404, detail=f"OAuth provider '{provider}' not enabled"
         )
     spec = OAUTH_PROVIDERS[provider]
-    client = get_oauth_client(settings, provider)
+    client = get_oauth_client(provider)
 
     try:
         token = await client.authorize_access_token(request)
@@ -126,8 +121,8 @@ async def oauth_callback(
 
 
 @router.post("/login/password")
-@limiter.limit(settings.ratelimit_login)
-async def password_login(
+@get_limiter().limit(settings.ratelimit_login)
+def password_login(
     request: Request,
     body: PasswordLoginRequest,
     db: Session = Depends(get_db),
@@ -146,7 +141,7 @@ async def password_login(
 
 
 @router.get("/logout")
-async def logout(request: Request) -> RedirectResponse:
+def logout(request: Request) -> RedirectResponse:
     if not settings.auth_enabled:
         raise HTTPException(status_code=400, detail="Authentication is disabled")
 
@@ -160,7 +155,7 @@ async def logout(request: Request) -> RedirectResponse:
 
 
 @router.get("/me", response_model=UserResponse)
-async def get_current_user_info(
+def get_current_user_info(
     user: User | None = Depends(get_current_user_optional),
 ) -> User:
     if not settings.auth_enabled:

@@ -25,6 +25,31 @@ jobs:
 
     - uses: ./.github/actions/build-package
 
+  frontend:
+    name: Frontend (lint, tsc, vitest)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend/app
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6.0.3
+
+    - uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903  # v6.0.0
+      with:
+        node-version: 22
+        cache: npm
+        cache-dependency-path: frontend/app/package-lock.json
+
+    - run: npm ci
+
+    - name: Lint
+      run: npm run lint
+
+    # build chains tsc -b && vitest run && vite build, so this covers all three.
+    - name: Type-check, test and build
+      run: npm run build
+
   pytest:
     name: pytest (${{ matrix.backend }})
     needs: [build]
@@ -51,7 +76,10 @@ jobs:
           --health-retries 10
 
     env:
-      TEST_POSTGRES_URL: postgresql+psycopg2://test:test@localhost:5432/test
+      # Only the postgres job points at the service. Unset, the db_engine fixture
+      # skips its postgres parametrization, so the sqlite job also proves the
+      # suite passes with no database server available.
+      TEST_POSTGRES_URL: ${{ matrix.backend == 'postgres' && 'postgresql+psycopg2://test:test@localhost:5432/test' || '' }}
 
     steps:
     - name: Checkout repository
@@ -76,9 +104,20 @@ jobs:
         uv sync --extra dev --extra full --no-install-project
         uv pip install dist/*.whl
 
+    # docs/configuration.md is generated from Settings. It had documented two
+    # variables that no longer existed, because nothing checked.
+    - name: Check settings docs are current
+      if: matrix.backend == 'sqlite'
+      run: |
+        uv run --no-sync python scripts/generate_settings_docs.py
+        git diff --exit-code docs/configuration.md
+
+    # The whole suite, not `-k <backend>`: only the migration tests carry a
+    # backend in their node ids, so filtering by it dropped every other test
+    # from both jobs. The dialects are covered by the db_engine fixture instead.
     - name: Run pytest
       run: >
-        uv run --no-sync pytest -v -k ${{ matrix.backend }}
+        uv run --no-sync pytest -v
         --cov=pypsa_app --junitxml=junit.xml -o junit_family=legacy
         && uv run --no-sync coverage xml
 

@@ -1,30 +1,79 @@
 """Serialization utilities for converting data structures to JSON"""
 
 import math
-from typing import Any
+from typing import Any, Literal, TypedDict
 
 import pandas as pd
 
 
-def serialize_df(data: pd.DataFrame | pd.Series) -> dict:
-    """Convert pandas DataFrame or Series to JSON-serializable dict"""
-    if isinstance(data, pd.DataFrame):
-        result = data.to_dict(orient="split")
-        # Convert tuple indices/columns to strings
-        if result.get("index") and isinstance(
-            result["index"][0] if result["index"] else None, tuple
-        ):
-            result["index"] = [str(idx) for idx in result["index"]]
-        if result.get("columns") and isinstance(
-            result["columns"][0] if result["columns"] else None, tuple
-        ):
-            result["columns"] = [str(col) for col in result["columns"]]
-        return result
-    elif isinstance(data, pd.Series):
-        return {str(k): v for k, v in data.to_dict().items()}
-    else:
+class SerializedDataFrame(TypedDict):
+    """The "tight"-shaped payload serialize_df emits."""
+
+    index: list[list[str]]
+    columns: list[list[str]]
+    data: list[list[float | str | None]]
+    columns_kind: Literal["datetime", "category"]
+
+
+def is_nonfinite_float(value: Any) -> bool:
+    """True for a NaN or inf float, neither of which JSON can represent."""
+    return isinstance(value, float) and (math.isnan(value) or math.isinf(value))
+
+
+def _label(value: Any) -> str:
+    """One index or column level as a string. Timestamps go out as ISO."""
+    if isinstance(value, pd.Timestamp):
+        return value.isoformat()
+    return str(value)
+
+
+def _labels(values: Any) -> list[list[str]]:
+    """Index/column entries as lists of levels, so a MultiIndex survives transport.
+
+    A flat label becomes a one-element list. The client joins the levels it wants
+    and reads the last one as the carrier, which is why it must not have to parse
+    a stringified Python tuple back apart.
+    """
+    return [
+        [_label(part) for part in (value if isinstance(value, tuple) else (value,))]
+        for value in values
+    ]
+
+
+def _cell(value: Any) -> float | str | None:
+    """A data cell as JSON-safe. NaN and inf are null, since JSON has neither."""
+    if value is None:
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return str(value)
+    return None if is_nonfinite_float(number) else number
+
+
+def serialize_df(data: pd.DataFrame | pd.Series) -> SerializedDataFrame:
+    """Convert a DataFrame or Series to a JSON-serializable payload.
+
+    Shaped like pandas' "tight" orient, minus the level names nothing reads.
+    ``columns_kind`` is the one thing the client cannot infer: whether the columns
+    are snapshots or categories decides whether it draws a time axis, and sniffing
+    the labels for something date-shaped guesses wrong on real category names.
+    """
+    if isinstance(data, pd.Series):
+        data = data.to_frame("value")
+    elif not isinstance(data, pd.DataFrame):
         msg = f"Expected DataFrame or Series, got {type(data)}"
         raise TypeError(msg)
+
+    tight = data.to_dict(orient="tight")
+    return {
+        "index": _labels(tight["index"]),
+        "columns": _labels(tight["columns"]),
+        "data": [[_cell(v) for v in row] for row in tight["data"]],
+        "columns_kind": (
+            "datetime" if isinstance(data.columns, pd.DatetimeIndex) else "category"
+        ),
+    }
 
 
 def sanitize_metadata(data: Any) -> Any:
@@ -33,6 +82,6 @@ def sanitize_metadata(data: Any) -> Any:
         return {k: sanitize_metadata(v) for k, v in data.items()}
     elif isinstance(data, list):
         return [sanitize_metadata(item) for item in data]
-    elif isinstance(data, float) and (math.isinf(data) or math.isnan(data)):
+    elif is_nonfinite_float(data):
         return None
     return data

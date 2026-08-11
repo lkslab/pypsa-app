@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from pypsa_app.backend.models import User
 
+DEMO_USERNAME = "demo"
 DEMO_EMAIL = "demo@example.org"
 DEMO_PASSWORD = "demopypsa"  # noqa: S105
 
@@ -19,4 +20,4 @@ def verify_demo_credentials(email: str, password: str, db: Session) -> User | No
     password_ok = compare_digest(password.encode(), DEMO_PASSWORD.encode())
     if not (email_ok and password_ok):
         return None
-    return db.scalars(select(User).where(User.username == "demo")).first()
+    return db.scalars(select(User).where(User.username == DEMO_USERNAME)).first()

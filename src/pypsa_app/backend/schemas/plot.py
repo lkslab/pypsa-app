@@ -1,21 +1,15 @@
 from pydantic import BaseModel, Field, field_validator
 
 from pypsa_app.backend.schemas.statistics import StatisticsParams
-from pypsa_app.backend.utils.allowlists import ALLOWED_CHART_TYPES
+from pypsa_app.backend.utils.allowlists import VizType
 
 
 class PlotParams(StatisticsParams):
     """Request schema for plot generation (extends StatisticsParams with plot_type)"""
 
-    plot_type: str = Field(..., description="Plot method (e.g., 'bar', 'area', 'line')")
-
-    @field_validator("plot_type")
-    @classmethod
-    def validate_plot_type(cls, v: str) -> str:
-        if v not in ALLOWED_CHART_TYPES:
-            msg = f"Invalid plot_type '{v}'. Allowed: {sorted(ALLOWED_CHART_TYPES)}"
-            raise ValueError(msg)
-        return v
+    plot_type: VizType = Field(
+        ..., description="Plot method (e.g., 'bar', 'area', 'line')"
+    )
 
 
 class ExploreRequest(BaseModel):

@@ -1,5 +1,6 @@
 """Tests for slowapi-backed per-route rate limiting."""
 
+import uuid
 from types import SimpleNamespace
 
 import pytest
@@ -120,7 +121,7 @@ def _make_rl_app(monkeypatch: pytest.MonkeyPatch, limit: str) -> FastAPI:
     )
     # Reuse the production exception handler — it pulls the limiter off
     # `request.app.state.limiter`, so the test app must register the test one.
-    monkeypatch.setattr(ratelimit_module, "limiter", test_limiter)
+    monkeypatch.setattr(ratelimit_module, "get_limiter", lambda: test_limiter)
 
     app = FastAPI()
     app.state.limiter = test_limiter
@@ -172,23 +173,47 @@ def test_per_ip_isolation_via_cf_header(monkeypatch: pytest.MonkeyPatch) -> None
     assert code_b == 200
 
 
-def test_expensive_routes_have_decorator() -> None:
-    """Plots and statistics routes are registered with the expensive tier."""
-    # Importing the route modules registers the decorators on the shared limiter.
-    from pypsa_app.backend.api.routes import plots, statistics  # noqa: F401
+def test_expensive_route_enforces_the_configured_tier(
+    app_factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The statistics route answers 429 once settings.ratelimit_expensive is spent.
 
-    # The expensive tier default is "60/minute;600/hour" — two limits per route.
-    assert Settings().ratelimit_expensive == "60/minute;600/hour"
+    Behavioural, not structural: the route module is reloaded with a small limit
+    and driven over it, instead of asserting on slowapi's private registries.
+    Requests under the limit are 404s because the network id is invented, which
+    proves the limiter ran before the handler body did.
+    """
+    import importlib  # noqa: PLC0415
 
-    expected = {
-        "pypsa_app.backend.api.routes.plots.generate_plot",
-        "pypsa_app.backend.api.routes.plots.generate_explore",
-        "pypsa_app.backend.api.routes.statistics.get_statistics",
-    }
-    registered = set(ratelimit_module.limiter._route_limits)
-    assert expected <= registered, expected - registered
+    import pypsa_app.backend.api.routes.statistics as statistics_module  # noqa: PLC0415
 
-    n_expected = len(settings_module.settings.ratelimit_expensive.split(";"))
-    for qualname in expected:
-        limits = ratelimit_module.limiter._route_limits[qualname]
-        assert len(limits) == n_expected, (qualname, [str(li.limit) for li in limits])
+    limit = 3
+    try:
+        with monkeypatch.context() as m:
+            m.setattr(settings_module.settings, "ratelimit_enabled", True)
+            m.setattr(settings_module.settings, "ratelimit_expensive", f"{limit}/minute")
+            # In-memory counters: no redis server behind the test.
+            m.setattr(ratelimit_module, "REDIS_AVAILABLE", False)
+            ratelimit_module.get_limiter.cache_clear()
+            # Re-decorate the routes with the fresh limiter and the small limit.
+            importlib.reload(statistics_module)
+
+            app = app_factory((statistics_module.router, "/statistics"))
+            app.state.limiter = ratelimit_module.get_limiter()
+            app.add_exception_handler(RateLimitExceeded, rate_limit_exceeded_handler)
+
+            body = {"network_ids": [str(uuid.uuid4())], "statistic": "capex"}
+            with TestClient(app) as client:
+                responses = [
+                    client.post("/statistics/", json=body) for _ in range(limit + 1)
+                ]
+
+        codes = [r.status_code for r in responses]
+        assert codes == [404] * limit + [429], codes
+        last = responses[-1]
+        assert last.json()["detail"].startswith("Too many requests.")
+        assert "retry-after" in {h.lower() for h in last.headers}
+    finally:
+        # Rebind the module to a limiter built from restored settings.
+        ratelimit_module.get_limiter.cache_clear()
+        importlib.reload(statistics_module)

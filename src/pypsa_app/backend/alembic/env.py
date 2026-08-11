@@ -3,6 +3,7 @@ from logging.config import fileConfig
 from sqlalchemy import engine_from_config, pool
 
 from alembic import context
+from pypsa_app.backend import models  # noqa: F401  registers the tables on Base
 from pypsa_app.backend.database import Base
 from pypsa_app.backend.settings import settings
 
@@ -15,10 +16,8 @@ config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-# add your model's MetaData object here
-# for 'autogenerate' support
-# from myapp import mymodel
-# target_metadata = mymodel.Base.metadata
+# What autogenerate diffs the database against. Empty unless models has been
+# imported, which is what the import above is for.
 target_metadata = Base.metadata
 
 # other values from the config, defined by the needs of env.py,

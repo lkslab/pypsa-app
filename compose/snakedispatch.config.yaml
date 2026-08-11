@@ -1,0 +1,10 @@
+# Snakedispatch backend config, bind-mounted read-only into the container.
+# Edits need: docker restart pypsa-app-snakedispatch
+
+local:
+  scratch_dir: /data/scratch
+  pixi_path: /home/appuser/.pixi/bin/pixi
+  poll_interval: 5
+  # Snakemake refuses to run without a core count.
+  default_snakemake_args: ["--cores", "all"]
+  allowed_env_vars: []

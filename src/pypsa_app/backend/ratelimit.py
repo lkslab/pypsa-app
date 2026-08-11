@@ -4,6 +4,7 @@ Keyed by `user:<id>` for authenticated non demo users, otherwise by client IP.
 """
 
 import logging
+from functools import lru_cache
 
 from fastapi import Request
 from fastapi.responses import JSONResponse
@@ -13,6 +14,8 @@ from slowapi.middleware import SlowAPIMiddleware
 from starlette.middleware.base import RequestResponseEndpoint
 from starlette.responses import Response
 
+from pypsa_app.backend.auth.password import DEMO_USERNAME
+from pypsa_app.backend.cache import REDIS_AVAILABLE
 from pypsa_app.backend.settings import settings
 
 logger = logging.getLogger(__name__)
@@ -29,21 +32,30 @@ def get_client_ip(request: Request) -> str:
 
 
 def rate_limit_key(request: Request) -> str:
-    user = getattr(request.state, "user", None) if hasattr(request, "state") else None
-    if user is not None and getattr(user, "username", None) != "demo":
+    user = getattr(request.state, "user", None)
+    if user is not None and user.username != DEMO_USERNAME:
         return f"user:{user.id}"
     return f"ip:{get_client_ip(request)}"
 
 
-limiter = Limiter(
-    key_func=rate_limit_key,
-    storage_uri=settings.redis_url,
-    enabled=bool(settings.ratelimit_enabled),
-    swallow_errors=True,
-    headers_enabled=True,
-    strategy="moving-window",
-    default_limits=[settings.ratelimit_default],
-)
+@lru_cache(maxsize=1)
+def get_limiter() -> Limiter:
+    """The process's limiter, built on first use rather than at import.
+
+    Deferred so importing this module does not freeze the rate-limit settings.
+    Without the redis client, slowapi cannot use a redis storage, and it
+    resolves the uri eagerly. Falls back to in-memory counters, which is
+    per-process but better than failing to import.
+    """
+    return Limiter(
+        key_func=rate_limit_key,
+        storage_uri=settings.redis_url if REDIS_AVAILABLE else None,
+        enabled=settings.ratelimit_enabled,
+        swallow_errors=True,
+        headers_enabled=True,
+        strategy="moving-window",
+        default_limits=[settings.ratelimit_default],
+    )
 
 
 class APIRateLimitMiddleware(SlowAPIMiddleware):

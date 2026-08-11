@@ -13,8 +13,8 @@ Both modes require the frontend to be running on the host. See [Frontend](#front
 
 ### Containerized mode (supported)
 
-Runs the full backend stack in Docker (Postgres, Redis, Celery worker, and the Python API).
-This is the supported way to verify the app works end to end.
+Runs the full backend stack in Docker (Postgres, Redis, Celery worker, Snakedispatch, and the
+Python API). This is the supported way to verify the app works end to end.
 
 **Requirements:** [Docker](https://docs.docker.com/get-docker/) with Compose
 
@@ -33,7 +33,7 @@ and faster iteration during development.
 - Python ≥ 3.13 + [uv](https://docs.astral.sh/uv/)
 - [Docker](https://docs.docker.com/get-docker/) with Compose
 
-**1. Start Postgres, Redis, and the Celery worker**
+**1. Start Postgres, Redis, the Celery worker, and Snakedispatch**
 
 ```bash
 docker compose -f compose/compose.services.yaml --env-file compose/.env.local up
@@ -47,9 +47,34 @@ uv run --extra full --env-file compose/.env.local pypsa-app serve --reload
 
 API docs available at [`http://localhost:8000/docs`](http://localhost:8000/docs).
 
+Both modes ship a local [Snakedispatch](https://github.com/PyPSA/snakedispatch) backend on port
+8010, so the runs feature is enabled by default (`SNAKEDISPATCH_BACKENDS` in `compose/.env.local`).
+
 ### Frontend
 
-Currently non-existent.
+React + Vite SPA in `frontend/app/` (shadcn/ui, MapLibre, ECharts, TanStack Query).
+
+**Development** (hot reload, proxies `/api` to `localhost:8000`):
+
+```bash
+cd frontend/app
+npm install
+npm run dev          # http://localhost:5173
+```
+
+**Production build** (emits into `src/pypsa_app/backend/static/app/`, which the
+backend serves at `/` when present):
+
+```bash
+cd frontend/app
+npm run build
+```
+
+**Regenerate API types** after backend schema changes (backend must be running):
+
+```bash
+npm run gen:api
+```
 
 ## Running Tests
 

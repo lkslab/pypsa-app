@@ -1,6 +1,7 @@
 """Admin Snakedispatch-backend management + backend-side user assignments."""
 
 import logging
+from collections.abc import Sequence
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
@@ -25,7 +26,7 @@ logger = logging.getLogger(__name__)
 def list_backends(
     db: Session = Depends(get_db),
     admin: User = Depends(require_permission(Permission.SYSTEM_MANAGE)),
-) -> list[SnakedispatchBackend]:
+) -> Sequence[SnakedispatchBackend]:
     """List all registered Snakedispatch backends."""
     return db.scalars(
         select(SnakedispatchBackend).order_by(SnakedispatchBackend.name)
@@ -34,7 +35,7 @@ def list_backends(
 
 @router.get("/backends/{backend_id}", response_model=BackendResponse)
 def get_backend_detail(
-    backend: SnakedispatchBackend = Depends(get_backend),
+    backend: SnakedispatchBackend = Depends(get_backend(Permission.SYSTEM_MANAGE)),
 ) -> SnakedispatchBackend:
     """Get a single backend by ID."""
     return backend
@@ -42,7 +43,7 @@ def get_backend_detail(
 
 @router.get("/backends/{backend_id}/users", response_model=list[UserResponse])
 def list_backend_users(
-    backend: SnakedispatchBackend = Depends(get_backend),
+    backend: SnakedispatchBackend = Depends(get_backend(Permission.SYSTEM_MANAGE)),
 ) -> list[User]:
     """List users assigned to a backend."""
     return backend.users
@@ -52,8 +53,8 @@ def list_backend_users(
 def assign_user_to_backend(
     body: UserBackendAssign,
     db: Session = Depends(get_db),
-    backend: SnakedispatchBackend = Depends(get_backend),
-) -> dict:
+    backend: SnakedispatchBackend = Depends(get_backend(Permission.SYSTEM_MANAGE)),
+) -> MessageResponse:
     """Assign a user to a backend."""
     user = db.get(User, body.user_id)
     if not user:
@@ -69,15 +70,17 @@ def assign_user_to_backend(
         user.username,
         backend.name,
     )
-    return {"message": f"User {user.username} assigned to backend {backend.name}"}
+    return MessageResponse(
+        message=f"User {user.username} assigned to backend {backend.name}"
+    )
 
 
 @router.delete("/backends/{backend_id}/users/{user_id}", response_model=MessageResponse)
 def unassign_user_from_backend(
-    user: User = Depends(get_user),
-    backend: SnakedispatchBackend = Depends(get_backend),
+    user: User = Depends(get_user(Permission.SYSTEM_MANAGE)),
+    backend: SnakedispatchBackend = Depends(get_backend(Permission.SYSTEM_MANAGE)),
     db: Session = Depends(get_db),
-) -> dict:
+) -> MessageResponse:
     """Remove a user from a backend."""
     if user not in backend.users:
         raise HTTPException(404, "User is not assigned to this backend")
@@ -89,4 +92,6 @@ def unassign_user_from_backend(
         user.username,
         backend.name,
     )
-    return {"message": f"User {user.username} removed from backend {backend.name}"}
+    return MessageResponse(
+        message=f"User {user.username} removed from backend {backend.name}"
+    )

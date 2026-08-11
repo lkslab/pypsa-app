@@ -1,7 +1,8 @@
 """Declarative OAuth provider registry and helpers.
 
-Adding a new provider takes one entry in OAUTH_PROVIDERS plus two settings
-fields (AUTH_<NAME>_CLIENT_ID / AUTH_<NAME>_CLIENT_SECRET).
+Adding a new provider takes one entry in OAUTH_PROVIDERS, its id in
+_provider_ids.py, plus two settings fields
+(AUTH_<NAME>_CLIENT_ID / AUTH_<NAME>_CLIENT_SECRET).
 """
 
 import logging
@@ -12,10 +13,12 @@ from typing import TYPE_CHECKING, Any
 from authlib.integrations.starlette_client import OAuth
 from sqlalchemy import select
 
+from pypsa_app.backend.auth._provider_ids import OAUTH_PROVIDER_IDS
+from pypsa_app.backend.models import User, UserOAuthProvider, UserRole
+
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
-    from pypsa_app.backend.models import User
     from pypsa_app.backend.settings import Settings
 
 logger = logging.getLogger(__name__)
@@ -70,6 +73,11 @@ OAUTH_PROVIDERS: dict[str, OAuthProviderSpec] = {
     ),
 }
 
+# Settings validates against the plain id tuple, so the two must not drift.
+if set(OAUTH_PROVIDERS) != set(OAUTH_PROVIDER_IDS):
+    msg = "OAUTH_PROVIDERS and OAUTH_PROVIDER_IDS are out of sync"
+    raise RuntimeError(msg)
+
 
 _oauth = OAuth()
 _clients: dict[str, Any] = {}
@@ -98,9 +106,18 @@ def build_oauth_clients(settings: "Settings") -> None:
             _register_client(settings, pid)
 
 
-def get_oauth_client(settings: "Settings", provider: str) -> Any:
-    """Return authlib client, registering it on first access."""
-    return _clients.get(provider) or _register_client(settings, provider)
+def get_oauth_client(provider: str) -> Any:
+    """Return the authlib client build_oauth_clients registered at startup.
+
+    A lookup and nothing more. Registering here on a miss would hand back a
+    client built from whatever credentials a disabled provider happens to have,
+    which is empty ones.
+    """
+    client = _clients.get(provider)
+    if client is None:
+        msg = f"OAuth provider {provider!r} was never registered"
+        raise RuntimeError(msg)
+    return client
 
 
 def login_or_register_oauth_user(
@@ -111,12 +128,6 @@ def login_or_register_oauth_user(
     First user ever to log in is promoted to admin. Later new users land in
     PENDING until an admin approves them.
     """
-    from pypsa_app.backend.models import (  # noqa: PLC0415
-        User,
-        UserOAuthProvider,
-        UserRole,
-    )
-
     oauth_link = db.scalars(
         select(UserOAuthProvider).where(
             UserOAuthProvider.provider == provider,

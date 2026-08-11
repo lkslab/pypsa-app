@@ -1,0 +1,31 @@
+import { create } from "zustand"
+import type { NetworkResponse } from "@/lib/api/client"
+
+/**
+ * App-level dialogs, so every surface (palette, list page, tool, admin) opens the
+ * same one. The request carries its subject, which is what lets the confirm live
+ * in a single place instead of once per caller.
+ */
+export type DialogRequest =
+  | { kind: "uploadNetwork" }
+  | { kind: "newRun" }
+  | { kind: "renameNetwork"; network: NetworkResponse }
+  /** `admin` picks the /admin endpoint and cache, for the same dialog. */
+  | { kind: "deleteNetwork"; id: string; label: string; admin?: boolean }
+  | { kind: "deleteRun"; id: string; label: string; admin?: boolean }
+  | { kind: "cancelRun"; id: string; label: string }
+  | { kind: "deleteUser"; id: string; label: string }
+
+interface DialogStore {
+  open: DialogRequest | null
+  show: (dialog: DialogRequest) => void
+  close: () => void
+}
+
+export const useDialogStore = create<DialogStore>((set) => ({
+  open: null,
+  show: (open) => set({ open }),
+  close: () => set({ open: null }),
+}))
+
+export const showDialog = (dialog: DialogRequest) => useDialogStore.getState().show(dialog)

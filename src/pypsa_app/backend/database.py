@@ -1,5 +1,14 @@
-from sqlalchemy import create_engine
-from sqlalchemy.orm import DeclarativeBase, sessionmaker
+"""The engine and session factory, built on first use rather than on import.
+
+Deferred because importing a module should not open a connection pool to
+whatever `settings.database_url` happened to say at import time. A test, a CLI
+command or alembic can set the URL first and still get the real objects.
+"""
+
+from functools import lru_cache
+
+from sqlalchemy import Engine, create_engine
+from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from pypsa_app.backend.settings import (
     DB_MAX_OVERFLOW,
@@ -9,17 +18,16 @@ from pypsa_app.backend.settings import (
     settings,
 )
 
-is_sqlite = settings.database_url.startswith("sqlite")
 
-if is_sqlite:
-    # SQLite configuration (no connection pooling)
-    engine = create_engine(
-        settings.database_url,
-        connect_args={"check_same_thread": False},
-    )
-else:
-    # PostgreSQL configuration (with connection pooling)
-    engine = create_engine(
+@lru_cache(maxsize=1)
+def get_engine() -> Engine:
+    """The process's engine. SQLite gets no pool; Postgres gets the tuned one."""
+    if settings.database_url.startswith("sqlite"):
+        return create_engine(
+            settings.database_url,
+            connect_args={"check_same_thread": False},
+        )
+    return create_engine(
         settings.database_url,
         pool_pre_ping=True,
         pool_size=DB_POOL_SIZE,
@@ -28,11 +36,16 @@ else:
         pool_recycle=DB_POOL_RECYCLE,
     )
 
-SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+
+@lru_cache(maxsize=1)
+def _session_factory() -> sessionmaker[Session]:
+    return sessionmaker(autocommit=False, autoflush=False, bind=get_engine())
+
+
+def new_session() -> Session:
+    """Open a session. Close it, or use it as a context manager."""
+    return _session_factory()()
 
 
 class Base(DeclarativeBase):
     pass
-
-
-from pypsa_app.backend import models  # noqa: E402, F401

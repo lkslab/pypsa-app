@@ -11,11 +11,11 @@ router = APIRouter()
 
 
 @router.get("/", response_model=VersionResponse)
-async def get_version() -> dict:
+def get_version() -> VersionResponse:
     """Get PyPSA and application version information"""
-    return {
-        "version": __version__,
-        "pypsa_version": pypsa.__version__,
-        "demo_mode": settings.demo_mode,
-        "runs_enabled": bool(settings.resolved_backends) or settings.demo_mode,
-    }
+    return VersionResponse(
+        version=__version__,
+        pypsa_version=pypsa.__version__,
+        demo_mode=settings.demo_mode,
+        runs_enabled=bool(settings.resolved_backends) or settings.demo_mode,
+    )

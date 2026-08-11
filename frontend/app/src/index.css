@@ -1,0 +1,230 @@
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/jetbrains-mono";
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+:root {
+  color-scheme: light;
+  --background: oklch(100% 0 0);
+  --foreground: oklch(14.5% 0 0);
+  --card: oklch(100% 0 0);
+  --card-foreground: oklch(14.5% 0 0);
+  --surface-low: oklch(97% 0 0);
+  --tab-active: oklch(0% 0 0 / 0.08);
+  --popover: oklch(100% 0 0);
+  --popover-foreground: oklch(14.5% 0 0);
+  --primary: #098754;
+  --primary-foreground: #ffffff;
+  --secondary: oklch(97% 0 0);
+  --secondary-foreground: oklch(20.5% 0 0);
+  --muted: oklch(97% 0 0);
+  --muted-foreground: oklch(55.6% 0 0);
+  --accent: oklch(97% 0 0);
+  --accent-foreground: oklch(20.5% 0 0);
+  --destructive: oklch(57.7% 0.245 27.325);
+  --destructive-foreground: oklch(100% 0 0);
+  --border: oklch(85% 0 0);
+  --input: oklch(92.2% 0 0);
+  --ring: oklch(70.8% 0 0);
+  --chart-1: #098754;
+  --chart-2: #2993b5;
+  --chart-3: #ffbf00;
+  --chart-4: #d10a49;
+  --chart-5: #737373;
+  --sidebar: oklch(98.5% 0 0);
+  --sidebar-foreground: oklch(14.5% 0 0);
+  --sidebar-primary: #098754;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: oklch(97% 0 0);
+  --sidebar-accent-foreground: oklch(20.5% 0 0);
+  --sidebar-border: oklch(92.2% 0 0);
+  --sidebar-ring: oklch(70.8% 0 0);
+  --list-item-hover: oklch(92.2% 0 0);
+
+  /* Workbench chrome. Editor is the lightest surface; everything around it is one step down. */
+  --editor: var(--background);
+  --chrome: oklch(98.5% 0 0);
+  --chrome-border: oklch(92.2% 0 0);
+
+  --radius: 0rem;
+}
+
+.dark {
+  color-scheme: dark;
+  --background: oklch(14.5% 0 0);
+  --foreground: oklch(98.5% 0 0);
+  --card: oklch(20.5% 0 0);
+  --card-foreground: oklch(98.5% 0 0);
+  --surface-low: oklch(12% 0 0);
+  --tab-active: oklch(100% 0 0 / 0.1);
+  --popover: oklch(20.5% 0 0);
+  --popover-foreground: oklch(98.5% 0 0);
+  --primary: #098754;
+  --primary-foreground: #ffffff;
+  --secondary: oklch(26.9% 0 0);
+  --secondary-foreground: oklch(98.5% 0 0);
+  --muted: oklch(26.9% 0 0);
+  --muted-foreground: oklch(70.8% 0 0);
+  --accent: oklch(26.9% 0 0);
+  --accent-foreground: oklch(98.5% 0 0);
+  --destructive: oklch(70.4% 0.191 22.216);
+  --destructive-foreground: oklch(100% 0 0);
+  --border: oklch(100% 0 0 / 0.1);
+  --input: oklch(100% 0 0 / 0.15);
+  --ring: oklch(55.6% 0 0);
+  --chart-1: #10b981;
+  --chart-2: #38a8c9;
+  --chart-3: #ffc933;
+  --chart-4: #e5326b;
+  --chart-5: #a3a3a3;
+  --sidebar: oklch(20.5% 0 0);
+  --sidebar-foreground: oklch(98.5% 0 0);
+  --sidebar-primary: #098754;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: oklch(26.9% 0 0);
+  --sidebar-accent-foreground: oklch(98.5% 0 0);
+  --sidebar-border: oklch(100% 0 0 / 0.1);
+  --sidebar-ring: oklch(55.6% 0 0);
+  --list-item-hover: oklch(26.9% 0 0);
+
+  --editor: var(--background);
+  --chrome: oklch(20.5% 0 0);
+  --chrome-border: oklch(100% 0 0 / 0.1);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-surface-low: var(--surface-low);
+  --color-tab-active: var(--tab-active);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-list-item-hover: var(--list-item-hover);
+  --color-editor: var(--editor);
+  --color-chrome: var(--chrome);
+  --color-chrome-border: var(--chrome-border);
+  /* Self-hosted, so the app renders the same everywhere. The system stack behind
+     them only covers the swap window. */
+  --font-sans:
+    "Inter Variable", ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji",
+    "Segoe UI Symbol", "Noto Color Emoji";
+  --font-mono:
+    "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+    "Liberation Mono", "Courier New", monospace;
+  --radius-sm: 0rem;
+  --radius-md: 0rem;
+  --radius-lg: 0rem;
+  --radius-xl: 0rem;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+  }
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+}
+
+/* Printing a report. The workbench is a fixed-height, three-pane shell with its
+   own scrollers, which prints as one clipped screenshot unless the chrome is
+   dropped and the scrollers are unclipped. Everything the reader does not need on
+   paper carries `print:hidden` at its own component. */
+@media print {
+  /* The workbench is a fixed-height shell of panes that each scroll on their own,
+     which prints as one clipped screenshot. On paper the document sets the height
+     and nothing clips; the chrome itself carries `print:hidden` per component. */
+  html,
+  body,
+  #root {
+    height: auto !important;
+    overflow: visible !important;
+  }
+  #root *,
+  #root *::before,
+  #root *::after {
+    overflow: visible !important;
+  }
+  [data-block] {
+    break-inside: avoid;
+  }
+  h2,
+  h3 {
+    break-after: avoid;
+  }
+}
+
+/* maplibre hardcodes a white popup and leaves the text colour to inherit, which
+   in the dark theme is white on white. Same !important reason as above, since its
+   CSS rides in the map's lazy chunk and can land after ours. */
+.maplibregl-popup-content {
+  background: var(--popover) !important;
+  color: var(--popover-foreground) !important;
+  border-radius: var(--radius-md) !important;
+}
+.maplibregl-popup-close-button {
+  color: var(--muted-foreground) !important;
+  padding: 0 0.35rem !important;
+}
+.maplibregl-popup-close-button:hover {
+  background-color: var(--accent) !important;
+  color: var(--foreground) !important;
+}
+/* The tip is a CSS triangle, and each anchor colours the one border that shows. */
+:is(
+    .maplibregl-popup-anchor-top,
+    .maplibregl-popup-anchor-top-left,
+    .maplibregl-popup-anchor-top-right
+  )
+  .maplibregl-popup-tip {
+  border-bottom-color: var(--popover) !important;
+}
+:is(
+    .maplibregl-popup-anchor-bottom,
+    .maplibregl-popup-anchor-bottom-left,
+    .maplibregl-popup-anchor-bottom-right
+  )
+  .maplibregl-popup-tip {
+  border-top-color: var(--popover) !important;
+}
+.maplibregl-popup-anchor-left .maplibregl-popup-tip {
+  border-right-color: var(--popover) !important;
+}
+.maplibregl-popup-anchor-right .maplibregl-popup-tip {
+  border-left-color: var(--popover) !important;
+}

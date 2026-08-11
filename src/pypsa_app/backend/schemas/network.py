@@ -39,7 +39,7 @@ class NetworkResponse(BaseModel):
     # PyPSA Network metadata
     name: str | None = None
     dimensions: DimensionsInfo | None = None
-    components_count: dict[str, Any] | None = None
+    components_count: dict[str, int] | None = None
     meta: dict[str, Any] | None = None
     facets: dict[str, Any] | None = None
 
@@ -81,28 +81,6 @@ class NetworkAdminUpdate(NetworkUpdate):
     """Admin-only fields"""
 
     user_id: UUID | None = None
-
-
-class ReportCard(BaseModel):
-    id: str
-    type: str
-    x: int
-    y: int
-    w: int
-    h: int
-    model_config = ConfigDict(extra="allow")
-
-
-class ReportSchema(BaseModel):
-    id: str
-    name: str
-    cards: list[ReportCard]
-    isDefault: bool = False
-
-
-class ReportsPayload(BaseModel):
-    reports: list[ReportSchema]
-    activeReportId: str
 
 
 class ComponentDataResponse(BaseModel):

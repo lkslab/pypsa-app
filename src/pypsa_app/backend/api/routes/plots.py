@@ -3,34 +3,35 @@ import logging
 from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.api.deps import get_db, get_networks, require_permission
-from pypsa_app.backend.api.utils.task_utils import queue_task
+from pypsa_app.backend.api.deps import get_db, load_networks, require_permission
 from pypsa_app.backend.models import Permission, User
-from pypsa_app.backend.ratelimit import limiter
+from pypsa_app.backend.ratelimit import get_limiter
 from pypsa_app.backend.schemas.plot import ExploreRequest, PlotParams
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
 from pypsa_app.backend.settings import settings
-from pypsa_app.backend.tasks import get_explore_task, get_plot_task
+from pypsa_app.backend.tasks import get_explore_task, get_plot_task, queue_task
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
 
 
 @router.post("/generate", response_model=TaskQueuedResponse)
-@limiter.limit(settings.ratelimit_expensive)
+@get_limiter().limit(settings.ratelimit_expensive)
 def generate_plot(
     request: Request,
     response: Response,
     body: PlotParams,
     db: Session = Depends(get_db),
     user: User = Depends(require_permission(Permission.NETWORKS_VIEW)),
-) -> dict:
+) -> TaskQueuedResponse:
     """Generate plot from PyPSA network or NetworkCollection statistics"""
-    networks = get_networks(db, body.network_ids, user)
+    networks = load_networks(db, body.network_ids, user)
     file_paths = [net.file_path for net in networks]
 
     return queue_task(
         get_plot_task,
+        owner=user,
+        db=db,
         file_paths=file_paths,
         statistic=body.statistic,
         plot_type=body.plot_type,
@@ -39,17 +40,16 @@ def generate_plot(
 
 
 @router.post("/explore", response_model=TaskQueuedResponse)
-@limiter.limit(settings.ratelimit_expensive)
+@get_limiter().limit(settings.ratelimit_expensive)
 def generate_explore(
     request: Request,
     response: Response,
     body: ExploreRequest,
     db: Session = Depends(get_db),
     user: User = Depends(require_permission(Permission.NETWORKS_VIEW)),
-) -> dict:
+) -> TaskQueuedResponse:
     """Generate interactive map from PyPSA network using n.plot.explore()"""
-    networks = get_networks(db, [body.network_id], user)
-    file_paths = [net.file_path for net in networks]
+    networks = load_networks(db, [body.network_id], user)
 
     parameters: dict = {}
     if body.branch_components is not None:
@@ -59,6 +59,8 @@ def generate_explore(
 
     return queue_task(
         get_explore_task,
-        file_paths=file_paths,
+        owner=user,
+        db=db,
+        file_path=networks[0].file_path,
         parameters=parameters,
     )

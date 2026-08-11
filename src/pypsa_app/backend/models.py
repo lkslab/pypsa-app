@@ -3,6 +3,7 @@
 import enum
 import uuid
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy import (
@@ -127,7 +128,7 @@ class User(Base):
     last_login: Mapped[datetime | None] = mapped_column(TIMESTAMP)
 
     # Role is used for permissions
-    role = mapped_column(
+    role: Mapped[UserRole] = mapped_column(
         str_enum(UserRole, "user_role"),
         default=UserRole.PENDING,
         nullable=False,
@@ -141,12 +142,6 @@ class User(Base):
     def update_last_login(self) -> None:
         """Update last login timestamp to current time"""
         self.last_login = datetime.now(UTC)
-
-    @property
-    def permissions(self) -> list[str]:
-        from pypsa_app.backend.permissions import get_user_permissions  # noqa: PLC0415
-
-        return [p.value for p in get_user_permissions(self)]
 
 
 class UserOAuthProvider(Base):
@@ -235,7 +230,6 @@ class Network(Base):
     source_path: Mapped[str | None] = mapped_column(Text)
     file_size: Mapped[int | None] = mapped_column(BigInteger)
     file_hash: Mapped[str | None] = mapped_column(String(64))
-    is_external: Mapped[bool] = mapped_column(default=False, nullable=False)
 
     # Metadata from PyPSA Network
     name: Mapped[str | None] = mapped_column(String(255))
@@ -243,8 +237,6 @@ class Network(Base):
     components_count: Mapped[Any | None] = mapped_column(JSON)
     meta: Mapped[Any | None] = mapped_column(JSON)
     facets: Mapped[Any | None] = mapped_column(JSON)
-    reports: Mapped[Any | None] = mapped_column(JSON)
-    topology_svg: Mapped[str | None] = mapped_column(Text)
 
     @property
     def tags(self) -> list | None:
@@ -253,7 +245,83 @@ class Network(Base):
 
     @property
     def file_missing(self) -> bool:
-        return False
+        """Whether the stored file has gone from disk.
+
+        A real stat, because the UI badges networks on it. One per network per
+        serialization, against a local path the app itself wrote.
+        """
+        return not Path(self.file_path).exists()
+
+
+def _utcnow() -> datetime:
+    """Naive UTC, matching the TIMESTAMP WITHOUT TIME ZONE columns.
+
+    Stamped in Python rather than by the server, because a report's updated_at is
+    its optimistic-concurrency token and SQLite's CURRENT_TIMESTAMP only has
+    second resolution — two saves in the same second would look like one.
+    """
+    return datetime.now(UTC).replace(tzinfo=None)
+
+
+report_networks = Table(
+    "report_networks",
+    Base.metadata,
+    Column(
+        "report_id",
+        Uuid,
+        ForeignKey("reports.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column(
+        "network_id",
+        Uuid,
+        ForeignKey("networks.id", ondelete="CASCADE"),
+        primary_key=True,
+        index=True,
+    ),
+    # Order the report presents its networks in, for multi-network comparison.
+    Column("position", Integer, nullable=False, default=0),
+)
+
+
+class Report(Base):
+    """A narrated document over one or more networks.
+
+    Its own table rather than a blob on the network, because a report may span
+    several networks and "the reports for network X" is the primary read path.
+    """
+
+    __tablename__ = "reports"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"),
+        index=True,
+    )
+    owner: Mapped["User"] = relationship(foreign_keys=[user_id])
+
+    name: Mapped[str] = mapped_column(String(255))
+    # Validated as ReportContent at the API boundary, stored opaque.
+    content: Mapped[Any] = mapped_column(JSON, default=dict)
+
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP, default=_utcnow, server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP,
+        default=_utcnow,
+        onupdate=_utcnow,
+        server_default=func.now(),
+        nullable=False,
+    )
+
+    networks: Mapped[list["Network"]] = relationship(
+        secondary=report_networks, order_by=report_networks.c.position
+    )
+
+    @property
+    def network_ids(self) -> list[uuid.UUID]:
+        return [n.id for n in self.networks]
 
 
 class RunStatus(enum.StrEnum):
@@ -313,7 +381,7 @@ class Run(Base):
     # Job metadata (synced from Snakedispatch)
     git_ref: Mapped[str | None] = mapped_column(String(255))
     git_sha: Mapped[str | None] = mapped_column(String(40))
-    status = mapped_column(
+    status: Mapped[RunStatus] = mapped_column(
         str_enum(RunStatus, "run_status"),
         default=RunStatus.PENDING,
         nullable=False,
@@ -327,6 +395,25 @@ class Run(Base):
 
     networks: Mapped[list["Network"]] = relationship(
         foreign_keys="Network.source_run_id", viewonly=True
+    )
+
+
+class TaskOwner(Base):
+    """Who queued a background task, so its result is only served back to them.
+
+    Celery's result backend holds no identity, so this is the only record of it.
+    Rows are pruned past the result TTL, after which the task_id is meaningless.
+    """
+
+    __tablename__ = "task_owners"
+
+    task_id: Mapped[str] = mapped_column(String(155), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"),
+        index=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP, server_default=func.now(), nullable=False, index=True
     )
 
 

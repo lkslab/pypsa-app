@@ -2,20 +2,24 @@
 
 import json
 import logging
+from typing import Any, NotRequired, TypedDict
 
-from pypsa_app.backend.services.explore import fix_carrier_colors
+from pypsa_app.backend.cache import cache
 from pypsa_app.backend.services.network import (
-    NetworkCollectionService,
-    load_service,
+    load_network_service,
 )
-from pypsa_app.backend.utils.serializers import serialize_df
+from pypsa_app.backend.settings import settings
+from pypsa_app.backend.utils.errors import sanitize_task_error
+from pypsa_app.backend.utils.serializers import SerializedDataFrame, serialize_df
 
 logger = logging.getLogger(__name__)
 
 
-def get_statistics(file_paths: list[str], statistic: str, parameters: dict) -> dict:
+def get_statistics(
+    file_paths: list[str], statistic: str, parameters: dict
+) -> SerializedDataFrame:
     """Get statistics from network files (handles single or multiple networks)"""
-    service = load_service(file_paths, use_cache=True)
+    service = load_network_service(file_paths, use_cache=True)
     stats_data = getattr(service.n.statistics, statistic)(**parameters)
 
     logger.debug(
@@ -30,25 +34,54 @@ def get_statistics(file_paths: list[str], statistic: str, parameters: dict) -> d
     return serialize_df(stats_data)
 
 
+class BatchSpec(TypedDict):
+    """One statistic in a batch request, as it crosses the Celery boundary."""
+
+    key: str
+    statistic: str
+    parameters: NotRequired[dict[str, Any]]
+
+
+def get_statistics_batch(
+    file_paths: list[str], specs: list[BatchSpec]
+) -> dict[str, dict]:
+    """Run several statistics over one load of the same networks.
+
+    Each spec goes through the same cached single-statistic call with the same
+    kwargs, so a batch and a single request share cache entries. Failures are
+    per key: one statistic a network cannot answer must not lose the others.
+    """
+    cached = cache("statistics", ttl=settings.plot_cache_ttl)(get_statistics)
+    # Warm the network cache once, so the per-spec calls all hit the same load.
+    load_network_service(file_paths, use_cache=True)
+
+    results: dict[str, dict] = {}
+    for spec in specs:
+        try:
+            results[spec["key"]] = {
+                "ok": cached(
+                    file_paths=file_paths,
+                    statistic=spec["statistic"],
+                    parameters=spec.get("parameters") or {},
+                )
+            }
+        except Exception as e:  # noqa: BLE001
+            logger.warning(
+                "Batch statistic failed",
+                exc_info=True,
+                extra={"key": spec.get("key"), "statistic": spec.get("statistic")},
+            )
+            results[spec["key"]] = {"error": sanitize_task_error(e)}
+    return results
+
+
 def get_plot(
     file_paths: list[str], statistic: str, plot_type: str, parameters: dict
-) -> dict:
+) -> dict[str, Any]:
     """Generate plot from network files (handles single or multiple networks)"""
-    service = load_service(file_paths, use_cache=True)
+    service = load_network_service(file_paths, use_cache=True)
+    service.sanitize_carriers_inplace()
 
-    # Sanitize carriers and fix matplotlib color shorthands
-    if isinstance(service, NetworkCollectionService):
-        for network in service.n.networks:
-            network.c.carriers.add_missing_carriers()
-            network.c.carriers.assign_colors()
-            fix_carrier_colors(network)
-    else:
-        service.n.c.carriers.add_missing_carriers()
-        service.n.c.carriers.assign_colors()
-        fix_carrier_colors(service.n)
-    # TODO-framework should be moved to obj.sanitize
-
-    # Generate plot
     plot_method = getattr(service.n.statistics, statistic).iplot
     fig = getattr(plot_method, plot_type)(**parameters)
 

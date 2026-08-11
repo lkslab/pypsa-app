@@ -1,7 +1,7 @@
 """FastAPI dependencies"""
 
 import logging
-from collections.abc import Awaitable, Callable, Generator
+from collections.abc import Callable, Generator
 from dataclasses import dataclass
 from typing import Literal
 from uuid import UUID
@@ -11,10 +11,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
 from pypsa_app.backend.auth.authenticate import resolve_current_user
-from pypsa_app.backend.database import SessionLocal
+from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
     Network,
     Permission,
+    Report,
     Run,
     SnakedispatchBackend,
     User,
@@ -33,46 +34,43 @@ logger = logging.getLogger(__name__)
 
 def get_db() -> Generator[Session]:
     """FastAPI dependency for database sessions"""
-    db = SessionLocal()
+    db = new_session()
     try:
         yield db
     finally:
         db.close()
 
 
-async def get_current_user_optional(
+def get_current_user_optional(
     request: Request,
     db: Session = Depends(get_db),
 ) -> User | None:
-    """Return authenticated user or None, never blocking requests."""
+    """Return the authenticated user, or None when there is no valid identity.
+
+    Passes through the 503 resolve_current_user raises on a session store outage.
+    """
     return resolve_current_user(request, db)
 
 
-async def get_active_user(
-    user: User | None = Depends(get_current_user_optional),
-) -> User:
-    """Require an active (non PENDING) user. Raises 401/403."""
-    if user is None:
-        raise HTTPException(
-            status_code=401,
-            detail="Authentication required. Please log in.",
-        )
-
-    if user.role == UserRole.PENDING:
-        raise HTTPException(
-            status_code=403,
-            detail="Your account is pending approval.",
-        )
-
-    return user
-
-
-def _require_user_with_permission(user: User | None, permission: Permission) -> User:
-    """Validate user is authenticated and has permission. Raises 401/403."""
+def _require_active(user: User | None) -> User:
+    """Validate user is authenticated and active. Raises 401/403."""
     if user is None:
         raise HTTPException(401, "Authentication required. Please log in.")
     if user.role == UserRole.PENDING:
         raise HTTPException(403, "Your account is pending approval.")
+    return user
+
+
+def get_active_user(
+    user: User | None = Depends(get_current_user_optional),
+) -> User:
+    """Require an active (non PENDING) user. Raises 401/403."""
+    return _require_active(user)
+
+
+def _require_user_with_permission(user: User | None, permission: Permission) -> User:
+    """Validate user is authenticated and has permission. Raises 401/403."""
+    user = _require_active(user)
     if not has_permission(user, permission):
         raise HTTPException(403, "You don't have permission to perform this action.")
     return user
@@ -80,10 +78,10 @@ def _require_user_with_permission(user: User | None, permission: Permission) -> 
 
 def require_permission(
     permission: Permission,
-) -> Callable[..., Awaitable[User]]:
+) -> Callable[..., User]:
     """Require a specific permission for the endpoint."""
 
-    async def checker(
+    def checker(
         user: User | None = Depends(get_current_user_optional),
     ) -> User:
         return _require_user_with_permission(user, permission)
@@ -102,71 +100,170 @@ class Authorized[T]:
     user: User
 
 
-def require_run(
-    access: AccessLevel = "read",
-) -> Callable[..., Awaitable[Authorized[Run]]]:
-    """Authenticate, check permission, fetch run, check access."""
-    perms = RESOURCE_PERMS[Run]
+def load_run(db: Session, run_id: UUID) -> Run | None:
+    """A run with everything RunResponse serializes, in one query.
+
+    Shared with the admin routes, which authorize differently but need the same
+    row and the same eager loads.
+    """
+    return (
+        db.scalars(
+            select(Run)
+            .options(
+                joinedload(Run.owner),
+                joinedload(Run.backend),
+                joinedload(Run.networks),
+            )
+            .where(Run.job_id == run_id)
+        )
+        .unique()
+        .first()
+    )
+
+
+def load_network(db: Session, network_id: UUID) -> Network | None:
+    """A network with its owner loaded. Shared with the admin routes."""
+    return db.scalars(
+        select(Network)
+        .options(joinedload(Network.owner))
+        .where(Network.id == network_id)
+    ).first()
+
+
+def _authorize_resource[T: Network | Run](
+    db: Session,
+    user: User | None,
+    resource_id: UUID,
+    *,
+    model_type: type[T],
+    loader: Callable[[Session, UUID], T | None],
+    access: AccessLevel,
+    not_found: str,
+) -> Authorized[T]:
+    """The one authenticate->permission->load->access ladder require_* share.
+
+    404 on both a missing row and a refused one, so a probe cannot tell them apart.
+    """
+    perms = RESOURCE_PERMS[model_type]
     permission = perms.view if access == "read" else perms.modify
     access_check = can_access if access == "read" else can_modify
 
-    async def _dep(
+    user = _require_user_with_permission(user, permission)
+    resource = loader(db, resource_id)
+    if not resource or not access_check(user, resource):
+        raise HTTPException(404, not_found)
+    return Authorized(model=resource, user=user)
+
+
+def require_run(
+    access: AccessLevel = "read",
+) -> Callable[..., Authorized[Run]]:
+    """Authenticate, check permission, fetch run, check access."""
+
+    def _dep(
         run_id: UUID = Path(..., description="Run UUID"),
         db: Session = Depends(get_db),
         user: User | None = Depends(get_current_user_optional),
     ) -> Authorized[Run]:
-        user = _require_user_with_permission(user, permission)
-
-        run = (
-            db.scalars(
-                select(Run)
-                .options(
-                    joinedload(Run.owner),
-                    joinedload(Run.backend),
-                    joinedload(Run.networks),
-                )
-                .where(Run.job_id == run_id)
-            )
-            .unique()
-            .first()
+        return _authorize_resource(
+            db,
+            user,
+            run_id,
+            model_type=Run,
+            loader=load_run,
+            access=access,
+            not_found="Run not found",
         )
-        if not run or not access_check(user, run):
-            raise HTTPException(404, "Run not found")
-
-        return Authorized(model=run, user=user)
 
     return _dep
 
 
 def require_network(
     access: AccessLevel = "read",
-) -> Callable[..., Awaitable[Authorized[Network]]]:
+) -> Callable[..., Authorized[Network]]:
     """Authenticate, check permission, fetch network, check access."""
-    perms = RESOURCE_PERMS[Network]
-    permission = perms.view if access == "read" else perms.modify
-    access_check = can_access if access == "read" else can_modify
 
-    async def _dep(
+    def _dep(
         network_id: UUID = Path(..., description="Network UUID"),
         db: Session = Depends(get_db),
         user: User | None = Depends(get_current_user_optional),
     ) -> Authorized[Network]:
-        user = _require_user_with_permission(user, permission)
-
-        network = db.scalars(
-            select(Network)
-            .options(joinedload(Network.owner))
-            .where(Network.id == network_id)
-        ).first()
-        if not network or not access_check(user, network):
-            raise HTTPException(404, "Network not found")
-
-        return Authorized(model=network, user=user)
+        return _authorize_resource(
+            db,
+            user,
+            network_id,
+            model_type=Network,
+            loader=load_network,
+            access=access,
+            not_found="Network not found",
+        )
 
     return _dep
 
 
-async def require_public_run(
+def load_report(db: Session, report_id: UUID) -> Report | None:
+    """A report with its owner and the networks it references."""
+    return (
+        db.scalars(
+            select(Report)
+            .options(joinedload(Report.owner), joinedload(Report.networks))
+            .where(Report.id == report_id)
+        )
+        .unique()
+        .first()
+    )
+
+
+def can_read_report(user: User, report: Report) -> bool:
+    """Reading a report follows the networks it is about — all of them.
+
+    So a public network keeps its reports visible, and a report that reaches into
+    a network the caller cannot see does not leak it back through the report.
+    A report with no networks has nothing to follow, so it stays with its owner.
+    """
+    if not report.networks:
+        return report.user_id == user.id or has_permission(
+            user, RESOURCE_PERMS[Network].manage_all
+        )
+    return all(can_access(user, network) for network in report.networks)
+
+
+def require_report(
+    access: AccessLevel = "read",
+) -> Callable[..., Authorized[Report]]:
+    """Authenticate, fetch report, check access. 404 on both miss and refusal.
+
+    Reads follow the referenced networks; writes are the owner's alone (or
+    anyone holding networks:manage_all), since a report is authored, not shared.
+    """
+    perms = RESOURCE_PERMS[Network]
+    permission = perms.view if access == "read" else perms.modify
+
+    def _dep(
+        report_id: UUID = Path(..., description="Report UUID"),
+        db: Session = Depends(get_db),
+        user: User | None = Depends(get_current_user_optional),
+    ) -> Authorized[Report]:
+        user = _require_user_with_permission(user, permission)
+
+        report = load_report(db, report_id)
+        if report is None:
+            raise HTTPException(404, "Report not found")
+
+        allowed = (
+            can_read_report(user, report)
+            if access == "read"
+            else report.user_id == user.id or has_permission(user, perms.manage_all)
+        )
+        if not allowed:
+            raise HTTPException(404, "Report not found")
+
+        return Authorized(model=report, user=user)
+
+    return _dep
+
+
+def require_public_run(
     run_id: UUID = Path(..., description="Run UUID"),
     db: Session = Depends(get_db),
 ) -> Run:
@@ -192,19 +289,23 @@ async def require_public_run(
     return run
 
 
-def get_networks(
+def load_networks(
     db: Session,
     network_ids: list[str],
     user: User | None = None,
 ) -> list[Network]:
-    """Validate network_ids exist and user has access. Raises 404 if not."""
+    """Load networks by id, checking access. Raises 404 if any miss or refuse.
+
+    A plain helper, not a dependency factory: the ids come from a request body,
+    not the path, so routes call it directly rather than declaring it.
+    """
     # SQLite's Uuid bind processor expects uuid.UUID, not str.
     try:
         uuids = [UUID(nid) for nid in network_ids]
     except ValueError as e:
         raise HTTPException(404, "One or more networks not found") from e
 
-    networks = db.scalars(select(Network).where(Network.id.in_(uuids))).all()
+    networks = list(db.scalars(select(Network).where(Network.id.in_(uuids))).all())
 
     if len(networks) != len(network_ids):
         raise HTTPException(404, "One or more networks not found")
@@ -218,26 +319,49 @@ def get_networks(
 
 
 def get_backend(
-    backend_id: UUID = Path(..., description="Backend UUID"),
-    db: Session = Depends(get_db),
-    _admin: User = Depends(require_permission(Permission.SYSTEM_MANAGE)),
-) -> SnakedispatchBackend:
-    """Fetch backend by ID."""
-    backend = db.get(SnakedispatchBackend, backend_id)
-    if not backend:
-        raise HTTPException(404, "Backend not found")
-    return backend
+    permission: Permission,
+) -> Callable[..., SnakedispatchBackend]:
+    """Fetch a backend by ID for a caller holding `permission`. 404 if missing.
+
+    The permission is checked here, not left to a sibling route dependency, so a
+    caller without it cannot tell an existing backend from a missing one by
+    whether the request 404s ahead of a 403.
+    """
+
+    def _dep(
+        backend_id: UUID = Path(..., description="Backend UUID"),
+        db: Session = Depends(get_db),
+        actor: User | None = Depends(get_current_user_optional),
+    ) -> SnakedispatchBackend:
+        _require_user_with_permission(actor, permission)
+        backend = db.get(SnakedispatchBackend, backend_id)
+        if not backend:
+            raise HTTPException(404, "Backend not found")
+        return backend
+
+    return _dep
 
 
 def get_user(
-    user_id: UUID = Path(..., description="User UUID"),
-    db: Session = Depends(get_db),
-) -> User:
-    """Fetch user by ID. 404 if missing. Route owns the permission check."""
-    user = db.get(User, user_id)
-    if not user:
-        raise HTTPException(404, "User not found")
-    return user
+    permission: Permission,
+) -> Callable[..., User]:
+    """Fetch a user by ID for a caller holding `permission`. 404 if missing.
+
+    Same explicit, order-independent authorization as get_backend.
+    """
+
+    def _dep(
+        user_id: UUID = Path(..., description="User UUID"),
+        db: Session = Depends(get_db),
+        actor: User | None = Depends(get_current_user_optional),
+    ) -> User:
+        _require_user_with_permission(actor, permission)
+        user = db.get(User, user_id)
+        if not user:
+            raise HTTPException(404, "User not found")
+        return user
+
+    return _dep
 
 
 __all__ = [
@@ -246,10 +370,11 @@ __all__ = [
     "get_backend",
     "get_current_user_optional",
     "get_db",
-    "get_networks",
     "get_user",
+    "load_networks",
     "require_network",
     "require_permission",
+    "require_report",
     "require_public_run",
     "require_run",
 ]

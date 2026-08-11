@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import enum
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 from fastapi import HTTPException
 from pydantic import ValidationError
@@ -45,6 +45,12 @@ class FieldSpec:
 FieldMap = dict[str, FieldSpec]
 
 
+class _HasId(Protocol):
+    """A model with an `id` column, the shape name_to_id resolves to."""
+
+    id: Any
+
+
 def enum_coercer[E: enum.Enum](cls: type[E]) -> Callable[[str], E]:
     """Return a case-insensitive string-to-enum coercer."""
 
@@ -59,7 +65,7 @@ def enum_coercer[E: enum.Enum](cls: type[E]) -> Callable[[str], E]:
     return coerce
 
 
-def name_to_id[M](
+def name_to_id[M: _HasId](
     db: Session, model: type[M], name_attr: str, label: str
 ) -> Callable[[str], Any]:
     """Return a coercer that resolves `model.<name_attr>` to its `id`."""

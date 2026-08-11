@@ -2,19 +2,17 @@
 
 import logging
 import secrets
+from functools import lru_cache
 from urllib.parse import urlparse
 from uuid import UUID
 
 from starlette.responses import Response
 
-try:
-    import redis
-
-    REDIS_AVAILABLE = True
-except ImportError:
-    REDIS_AVAILABLE = False
-
+from pypsa_app.backend.cache import REDIS_AVAILABLE
 from pypsa_app.backend.settings import SESSION_COOKIE_NAME, settings
+
+if REDIS_AVAILABLE:
+    import redis
 
 logger = logging.getLogger(__name__)
 
@@ -38,19 +36,10 @@ class SessionStore:
         )
 
     def create_session(self, user_id: UUID) -> str:
-        """Create a new session for a user.
-
-        Args:
-            user_id: UUID of the user
-
-        Returns:
-            session_id: Cryptographically secure random session ID
-
-        """
+        """Open a session, returning the id to hand back as the cookie."""
         session_id = secrets.token_urlsafe(32)
         session_key = f"session:{session_id}"
 
-        # Store user_id with TTL
         self.redis_client.setex(session_key, settings.session_ttl, str(user_id))
 
         logger.info(
@@ -63,16 +52,8 @@ class SessionStore:
 
         return session_id
 
-    def get_session(self, session_id: str) -> UUID | None:
-        """Get user_id from session_id.
-
-        Args:
-            session_id: Session identifier
-
-        Returns:
-            user_id: UUID of the user if session is valid, None otherwise
-
-        """
+    def get_user_id(self, session_id: str) -> UUID | None:
+        """The signed-in user's id, or None once the session has expired."""
         session_key = f"session:{session_id}"
         user_id_str = self.redis_client.get(session_key)
 
@@ -82,43 +63,22 @@ class SessionStore:
         return None
 
     def delete_session(self, session_id: str) -> bool:
-        """Delete a session (logout).
-
-        Args:
-            session_id: Session identifier
-
-        Returns:
-            True if session was deleted, False if it didn't exist
-
-        """
+        """Log out. False when the session had already expired or gone."""
         session_key = f"session:{session_id}"
         deleted = self.redis_client.delete(session_key)
 
         if deleted:
-            logger.info(
-                "Session deleted",
-                extra={"session_deleted": True},
-            )
+            logger.info("Session deleted")
 
         return deleted > 0
 
     def refresh_session(self, session_id: str) -> bool:
-        """Refresh session TTL (extend expiry).
-
-        Args:
-            session_id: Session identifier
-
-        Returns:
-            True if session was refreshed, False if it didn't exist
-
-        """
+        """Push the expiry back. False when there was no session to extend."""
         session_key = f"session:{session_id}"
 
-        # Check if session exists
         if not self.redis_client.exists(session_key):
             return False
 
-        # Extend TTL
         self.redis_client.expire(session_key, settings.session_ttl)
 
         logger.debug(
@@ -136,21 +96,21 @@ class SessionStore:
             return False
 
 
-# Global session store instance (initialized in main.py when auth is enabled)
-session_store: SessionStore | None = None
-
-
+# The process's session store, built lazily on first use.
+@lru_cache(maxsize=1)
 def get_session_store() -> SessionStore:
-    """Get the global session store instance"""
-    if session_store is None:
-        msg = "Session store not initialized. Enable authentication in settings."
-        raise RuntimeError(msg)
-    return session_store
+    """The process's session store, connected on first use.
+
+    Same shape as get_engine and get_cache_service. It used to be a global that
+    main.py assigned into during startup, so every caller depended on boot order
+    and anything that skipped the lifespan got a RuntimeError.
+    """
+    return SessionStore()
 
 
-def attach_session_cookie(
-    response: Response, user_id: UUID, *, base_url: str, ttl: int
-) -> Response:
+def attach_session_cookie[R: Response](
+    response: R, user_id: UUID, *, base_url: str, ttl: int
+) -> R:
     """Set the session cookie on any Response (JSON or Redirect)."""
     store = get_session_store()
     session_id = store.create_session(user_id)

@@ -9,23 +9,6 @@ from pypsa_app.backend.services.network import NetworkService
 logger = logging.getLogger(__name__)
 
 
-def fix_carrier_colors(network: Any) -> None:
-    """Replace matplotlib single-char color shorthands that Plotly.js doesn't accept."""
-    if hasattr(network, "carriers") and "color" in network.carriers.columns:
-        network.carriers["color"] = network.carriers["color"].replace(
-            {
-                "b": "blue",
-                "g": "green",
-                "r": "red",
-                "c": "cyan",
-                "m": "magenta",
-                "y": "yellow",
-                "k": "black",
-                "w": "white",
-            }
-        )
-
-
 def _build_explore_defaults(n: Any) -> dict[str, Any]:
     """Build rich explore() defaults when optimization results are available."""
     defaults: dict[str, Any] = {"auto_scale": True}
@@ -81,14 +64,13 @@ def _build_explore_defaults(n: Any) -> dict[str, Any]:
 
 
 def get_explore(
-    file_paths: list[str],
+    file_path: str,
     parameters: dict | None = None,
-) -> dict:
+) -> dict[str, Any]:
     """Generate interactive map from a single network using n.plot.explore()."""
-    n = NetworkService(file_paths[0], use_cache=True).n
-    n.c.carriers.add_missing_carriers()
-    n.c.carriers.assign_colors()
-    fix_carrier_colors(n)
+    service = NetworkService(file_path, use_cache=True)
+    service.sanitize_carriers_inplace()
+    n = service.n
 
     explore_kwargs = _build_explore_defaults(n)
     explore_kwargs.update(parameters or {})

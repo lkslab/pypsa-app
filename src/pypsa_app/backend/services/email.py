@@ -62,10 +62,16 @@ def _build_message(
 
 def _smtp_send(msg: EmailMessage) -> None:
     """Open an SMTP connection and send a message."""
+    host = settings.smtp_host
+    if host is None:
+        # _send_email already gates on smtp_enabled, which requires a host.
+        msg_text = "SMTP host is not configured"
+        raise RuntimeError(msg_text)
+    server: smtplib.SMTP
     if settings.smtp_port == 465:  # noqa: PLR2004
-        server = smtplib.SMTP_SSL(settings.smtp_host, settings.smtp_port, timeout=10)
+        server = smtplib.SMTP_SSL(host, settings.smtp_port, timeout=10)
     else:
-        server = smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=10)
+        server = smtplib.SMTP(host, settings.smtp_port, timeout=10)
 
     with server:
         if settings.smtp_port != 465 and settings.smtp_use_tls:  # noqa: PLR2004
@@ -82,10 +88,15 @@ def _send_email(
     body_text: str,
     max_retries: int = 2,
     retry_delay: int = 5,
-) -> None:
-    """Send an email via SMTP. Retries on transient failures."""
+) -> bool:
+    """Send an email via SMTP, retrying transient failures.
+
+    True once the server accepted the message, False when SMTP is switched off
+    or delivery was abandoned. Bad credentials still raise, being a deployment
+    fault rather than a message that failed to land.
+    """
     if not settings.smtp_enabled:
-        return
+        return False
 
     msg = _build_message(to, subject, body_html, body_text)
 
@@ -106,16 +117,17 @@ def _send_email(
                 )
                 time.sleep(retry_delay)
             else:
-                logger.warning(
-                    "Failed to send email to %s: %s", to, subject, exc_info=True
-                )
-                return
+                # Error, not warning: whoever the message was about is now
+                # waiting on something they will never be told happened.
+                logger.exception("Gave up sending email to %s: %s", to, subject)
+                return False
         except Exception:
-            logger.warning("Failed to send email to %s: %s", to, subject, exc_info=True)
-            return
+            logger.exception("Failed to send email to %s: %s", to, subject)
+            return False
         else:
             logger.info("Email sent to %s: %s", to, subject)
-            return
+            return True
+    return False
 
 
 def _send_notification(
@@ -125,8 +137,8 @@ def _send_notification(
     body_text: str,
     action_url: str | None = None,
     action_label: str | None = None,
-) -> None:
-    """Render HTML and send an email to one or more recipients."""
+) -> bool:
+    """Render HTML and send to one or more recipients. True if all landed."""
     body_html = _render_html(
         subject=subject,
         content=content,
@@ -135,25 +147,29 @@ def _send_notification(
         action_label=action_label,
     )
     recipients = [to] if isinstance(to, str) else to
-    for addr in recipients:
+    # Every recipient is attempted, so one bad address cannot silence the rest.
+    results = [
         _send_email(
             to=addr,
             subject=subject,
             body_html=body_html,
             body_text=body_text,
         )
+        for addr in recipients
+    ]
+    return all(results)
 
 
 def send_account_approved_email(
     username: str,
     email: str | None,
-) -> None:
-    """Send an account-approved notification email."""
+) -> bool:
+    """Send an account-approved notification email. True if it was delivered."""
     if email is None:
-        return
+        return False
 
     safe_name = escape(username)
-    _send_notification(
+    return _send_notification(
         to=email,
         subject="Your account has been approved",
         content=(
@@ -175,14 +191,14 @@ def send_account_approved_email(
 def send_new_user_pending_email(
     admin_emails: list[str],
     username: str,
-) -> None:
-    """Notify admins that a new user signed up and is awaiting approval."""
+) -> bool:
+    """Notify admins of a signup awaiting approval. True if all were reached."""
     if not admin_emails:
-        return
+        return False
 
     safe_name = escape(username)
     admin_url = f"{settings.base_url}/admin/users"
-    _send_notification(
+    return _send_notification(
         to=admin_emails,
         subject="New user pending approval",
         content=(

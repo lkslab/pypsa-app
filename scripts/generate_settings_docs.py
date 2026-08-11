@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from pydantic.fields import FieldInfo
+from pydantic_core import PydanticUndefined
 
 from pypsa_app.backend.settings import Settings
 
@@ -34,7 +35,8 @@ def get_extra(field: FieldInfo, key: str, default: Any = None) -> Any:
 
 
 def format_val(v: Any) -> str | None:
-    if v is None:
+    # Required fields carry PydanticUndefined, not a real default; render blank.
+    if v is None or v is PydanticUndefined:
         return None
     return str(v).lower() if isinstance(v, bool) else str(v)
 

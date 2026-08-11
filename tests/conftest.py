@@ -7,12 +7,26 @@ import sqlalchemy as sa
 from fastapi import APIRouter, FastAPI
 from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import Session
 
 import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.alembic import run_migrations
-from pypsa_app.backend.api.deps import get_current_user_optional, get_db
+from pypsa_app.backend.api.deps import get_current_user_optional
+from pypsa_app.backend.database import _session_factory, get_engine, new_session
 from pypsa_app.backend.models import User, UserRole
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _no_developer_dotenv():
+    """Settings() built inside tests must not read a developer .env.
+
+    The env_file is disabled on the class, so every construction resolves from
+    explicit kwargs and the env vars a test sets, nothing else.
+    """
+    previous = settings_module.Settings.model_config.get("env_file")
+    settings_module.Settings.model_config["env_file"] = None
+    yield
+    settings_module.Settings.model_config["env_file"] = previous
 
 
 def _engine_params() -> list:
@@ -71,6 +85,17 @@ def alembic_engine(db_engine: Engine) -> Engine:
 
 
 @pytest.fixture
+def db(app: FastAPI) -> Session:
+    """A session on the database the test app was just migrated onto.
+
+    Shared so route tests stop each redefining the same one-liner. Depends on
+    the file-local `app` fixture, which builds and migrates the database first.
+    """
+    with new_session() as session:
+        yield session
+
+
+@pytest.fixture
 def nc_file(tmp_path: Path) -> Path:
     """A minimal but valid PyPSA NetCDF file."""
     n = pypsa.Network()
@@ -80,10 +105,25 @@ def nc_file(tmp_path: Path) -> Path:
     return out
 
 
+@pytest.fixture(autouse=True)
+def fresh_engine():
+    """Rebuild the engine per test, since each one points at its own database.
+
+    get_engine and the session factory are cached for the life of a process,
+    which is what production wants and what a test suite that reassigns
+    settings.database_url every test does not.
+    """
+    get_engine.cache_clear()
+    _session_factory.cache_clear()
+    yield
+    get_engine().dispose()
+    get_engine.cache_clear()
+    _session_factory.cache_clear()
+
+
 @pytest.fixture
 def app_factory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """Factory: build a FastAPI test app with isolated sqlite DB and admin user."""
-    engines: list[Engine] = []
 
     def _make(
         *routers: tuple[APIRouter, str],
@@ -99,11 +139,9 @@ def app_factory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
             monkeypatch.setattr(settings_module.settings, name, value)
         run_migrations()
 
-        engine = create_engine(url)
-        engines.append(engine)
-        Session = sessionmaker(bind=engine, autoflush=False)
-
-        with Session() as db:
+        # The real new_session, now that it resolves the URL on first use
+        # rather than at import, so get_db needs no override.
+        with new_session() as db:
             admin = User(username="system", role=UserRole.ADMIN)
             db.add(admin)
             db.commit()
@@ -113,24 +151,11 @@ def app_factory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         for router, prefix in routers:
             app.include_router(router, prefix=prefix)
 
-        def _override_db():
-            s = Session()
-            try:
-                yield s
-            finally:
-                s.close()
-
         async def _override_user():
-            s = Session()
-            try:
+            with new_session() as s:
                 return s.get(User, user_id)
-            finally:
-                s.close()
 
-        app.dependency_overrides[get_db] = _override_db
         app.dependency_overrides[get_current_user_optional] = _override_user
         return app
 
-    yield _make
-    for engine in engines:
-        engine.dispose()
+    return _make

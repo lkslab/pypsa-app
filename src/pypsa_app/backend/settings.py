@@ -2,11 +2,13 @@
 
 import logging
 from pathlib import Path
-from typing import Self
+from typing import NamedTuple, Self
 
 from platformdirs import user_data_dir
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from pypsa_app.backend.auth._provider_ids import OAUTH_PROVIDER_IDS
 
 logger = logging.getLogger(__name__)
 
@@ -21,6 +23,13 @@ DB_POOL_SIZE = 20
 DB_MAX_OVERFLOW = 30
 DB_POOL_TIMEOUT = 30
 DB_POOL_RECYCLE = 3600
+
+
+class BackendConfig(NamedTuple):
+    """One Snakedispatch backend, as configured in the environment."""
+
+    name: str
+    url: str
 
 
 class Settings(BaseSettings):
@@ -104,11 +113,9 @@ class Settings(BaseSettings):
 
     @property
     def enabled_oauth_providers(self) -> list[str]:
-        from pypsa_app.backend.auth.providers import OAUTH_PROVIDERS  # noqa: PLC0415
-
         return [
             p
-            for p in OAUTH_PROVIDERS
+            for p in OAUTH_PROVIDER_IDS
             if getattr(self, f"auth_{p}_client_id", None) is not None
         ]
 
@@ -164,11 +171,11 @@ class Settings(BaseSettings):
     )
 
     @property
-    def resolved_backends(self) -> list[dict[str, str]]:
-        """Parse SNAKEDISPATCH_BACKENDS into a list of {name, url} dicts."""
+    def resolved_backends(self) -> list[BackendConfig]:
+        """Parse SNAKEDISPATCH_BACKENDS into name/url pairs."""
         if not self.snakedispatch_backends:
             return []
-        backends = []
+        backends: list[BackendConfig] = []
         for raw_entry in self.snakedispatch_backends.split(","):
             entry = raw_entry.strip()
             if not entry:
@@ -180,7 +187,7 @@ class Settings(BaseSettings):
                 )
                 raise ValueError(msg)
             name, url = entry.split("=", 1)
-            backends.append({"name": name.strip(), "url": url.strip()})
+            backends.append(BackendConfig(name.strip(), url.strip()))
         return backends
 
     # Caching
@@ -211,9 +218,9 @@ class Settings(BaseSettings):
     )
 
     # Rate limiting
-    ratelimit_enabled: bool | None = Field(
-        default=None,
-        description="Enable per route rate limiting. Enabled by default.",
+    ratelimit_enabled: bool = Field(
+        default=True,
+        description="Enable per route rate limiting.",
         json_schema_extra={"category": "Rate limiting"},
     )
     ratelimit_default: str = Field(
@@ -287,9 +294,7 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_oauth_credential_pairs(self) -> Self:
-        from pypsa_app.backend.auth.providers import OAUTH_PROVIDERS  # noqa: PLC0415
-
-        for pid in OAUTH_PROVIDERS:
+        for pid in OAUTH_PROVIDER_IDS:
             cid = getattr(self, f"auth_{pid}_client_id", None)
             sec = getattr(self, f"auth_{pid}_client_secret", None)
             if bool(cid) != bool(sec):
@@ -304,12 +309,6 @@ class Settings(BaseSettings):
     def resolve_database_url(self) -> Self:
         if self.database_url == _DEFAULT_DATABASE_URL_SENTINEL:
             self.database_url = f"sqlite:///{self.data_dir_path}/pypsa-app.db"
-        return self
-
-    @model_validator(mode="after")
-    def resolve_ratelimit_enabled(self) -> Self:
-        if self.ratelimit_enabled is None:
-            self.ratelimit_enabled = True
         return self
 
     @model_validator(mode="after")

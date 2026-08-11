@@ -46,6 +46,20 @@ def get_user_permissions(user: User) -> set[Permission]:
     return _ROLE_PERMISSIONS.get(user.role, set())
 
 
+def permission_names_for_role(role: UserRole | str) -> list[str]:
+    """The permission strings a role carries, for serialization.
+
+    Takes the role rather than the user so the schema layer can call it without
+    a model instance — which is what keeps models from importing this module.
+    """
+    if isinstance(role, str):
+        try:
+            role = UserRole(role)
+        except ValueError:
+            return []
+    return sorted(p.value for p in _ROLE_PERMISSIONS.get(role, set()))
+
+
 def has_permission(user: User, permission: Permission) -> bool:
     return permission in get_user_permissions(user)
 

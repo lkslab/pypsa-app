@@ -1,0 +1,56 @@
+/**
+ * Which dialog each request kind opens — the third shell -> feature seam, beside
+ * editor-content.ts for tabs and tools/registry.tsx for tools. List pages, dock
+ * tools, the palette and the admin page all raise the same request through
+ * stores/dialogs.ts and get the same wording and effects.
+ *
+ * This is also the only reason components/shell depends on features/, which is
+ * why it sits in its own module rather than inside a layout component.
+ */
+import { lazy, Suspense } from "react"
+import { useDialogStore } from "@/stores/dialogs"
+
+const UploadNetworkDialog = lazy(() =>
+  import("@/features/networks/dialogs").then((m) => ({ default: m.UploadNetworkDialog })),
+)
+const RenameNetworkDialog = lazy(() =>
+  import("@/features/networks/dialogs").then((m) => ({ default: m.RenameNetworkDialog })),
+)
+const DeleteNetworkConfirm = lazy(() =>
+  import("@/features/networks/confirms").then((m) => ({ default: m.DeleteNetworkConfirm })),
+)
+const CreateRunDialog = lazy(() =>
+  import("@/features/runs/CreateRunDialog").then((m) => ({ default: m.CreateRunDialog })),
+)
+const CancelRunConfirm = lazy(() =>
+  import("@/features/runs/confirms").then((m) => ({ default: m.CancelRunConfirm })),
+)
+const DeleteRunConfirm = lazy(() =>
+  import("@/features/runs/confirms").then((m) => ({ default: m.DeleteRunConfirm })),
+)
+const DeleteUserConfirm = lazy(() =>
+  import("@/features/admin/confirms").then((m) => ({ default: m.DeleteUserConfirm })),
+)
+
+/** Every app dialog and confirm, mounted once. */
+export function AppDialogs() {
+  const open = useDialogStore((s) => s.open)
+  const close = useDialogStore((s) => s.close)
+  const onOpenChange = (o: boolean) => !o && close()
+
+  return (
+    <Suspense fallback={null}>
+      {open?.kind === "uploadNetwork" && <UploadNetworkDialog open onOpenChange={onOpenChange} />}
+      {open?.kind === "newRun" && <CreateRunDialog open onOpenChange={onOpenChange} />}
+      {open?.kind === "renameNetwork" && (
+        <RenameNetworkDialog network={open.network} open onOpenChange={onOpenChange} />
+      )}
+      {open?.kind === "deleteNetwork" && (
+        <DeleteNetworkConfirm request={open} onOpenChange={onOpenChange} />
+      )}
+      {open?.kind === "deleteRun" && <DeleteRunConfirm request={open} onOpenChange={onOpenChange} />}
+      {open?.kind === "cancelRun" && <CancelRunConfirm request={open} onOpenChange={onOpenChange} />}
+      {open?.kind === "deleteUser" && <DeleteUserConfirm request={open} onOpenChange={onOpenChange} />}
+    </Suspense>
+  )
+}

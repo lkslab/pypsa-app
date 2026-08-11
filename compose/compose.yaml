@@ -26,6 +26,9 @@ services:
     - "${APP_PORT:-8000}:8000"
     volumes:
     - ../data:/data
+    # Serve the frontend built on the host: `npm run build` lands without an image rebuild.
+    # The image still ships a copy, so this is only an override, never a requirement.
+    - ../src/pypsa_app/backend/static/app:/app/src/pypsa_app/backend/static/app:ro
     depends_on:
       postgres:
         condition: service_healthy

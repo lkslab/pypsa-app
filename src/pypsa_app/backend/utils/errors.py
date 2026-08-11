@@ -3,15 +3,20 @@
 import httpx
 from sqlalchemy.exc import SQLAlchemyError
 
+from pypsa_app.backend.utils.validation import InvalidPathError
+
 
 def sanitize_task_error(exc: Exception) -> str:
     """Return a safe error message for the frontend."""
+    # Checked before OSError, which PermissionError and FileNotFoundError are.
+    if isinstance(exc, InvalidPathError):
+        return exc.detail
     # Replace DB/filesystem internals with generic messages
     if isinstance(exc, SQLAlchemyError):
         return "A database error occurred"
     if isinstance(exc, OSError):
         return "A file system error occurred"
-    # ValueError and HTTP status errors carry intentionally user-facing text
+    # These carry intentionally user-facing text
     if isinstance(exc, (ValueError, httpx.HTTPStatusError)):
         return str(exc)
     return "An unexpected error occurred"

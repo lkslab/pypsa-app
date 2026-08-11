@@ -3,25 +3,17 @@
 import logging
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import select
-from sqlalchemy.orm import Session, joinedload
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import Session
 
-from pypsa_app.backend.api.deps import get_db, require_permission
-from pypsa_app.backend.api.pagination import (
-    FilteredListParams,
-    apply_pagination,
-    list_meta,
+from pypsa_app.backend.api.deps import get_db, load_network, require_permission
+from pypsa_app.backend.api.pagination import FilteredListParams
+from pypsa_app.backend.api.utils.admin import apply_owner_and_visibility
+from pypsa_app.backend.services.network import (
+    delete_network_and_file,
+    list_networks_page,
 )
-from pypsa_app.backend.api.utils.network import delete_network
-from pypsa_app.backend.filters import (
-    FieldMap,
-    FieldSpec,
-    apply_filter_to_query,
-    enum_coercer,
-    name_to_id,
-)
-from pypsa_app.backend.models import Network, Permission, User, Visibility
+from pypsa_app.backend.models import Network, Permission, User
 from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.schemas.network import (
     NetworkAdminUpdate,
@@ -33,42 +25,18 @@ router = APIRouter()
 logger = logging.getLogger(__name__)
 
 
-def _build_admin_network_field_map(db: Session) -> FieldMap:
-    return {
-        "visibility": FieldSpec(Network.visibility, enum_coercer(Visibility)),
-        "owner": FieldSpec(Network.user_id, name_to_id(db, User, "username", "user")),
-    }
-
-
 @router.get("/networks", response_model=NetworkListResponse)
 def list_all_networks(
     filters: FilteredListParams = Depends(),
     db: Session = Depends(get_db),
     admin: User = Depends(require_permission(Permission.NETWORKS_MANAGE_ALL)),
 ) -> NetworkListResponse:
-    """List ALL networks (admin only) - bypasses normal visibility rules"""
-    query = select(Network).options(joinedload(Network.owner))
+    """List ALL networks (admin only).
 
-    query = apply_filter_to_query(
-        query,
-        filters.filter_q,
-        _build_admin_network_field_map(db),
-        text_fields=(Network.filename, Network.name),
-    )
-
-    networks_query, total = apply_pagination(
-        query,
-        Network,
-        filters,
-        session=db,
-        allowed_sort_fields={"created_at", "name", "filename", "file_size"},
-    )
-    networks = db.scalars(networks_query).all()
-
-    return NetworkListResponse(
-        data=networks,
-        meta=list_meta(total, filters, len(networks)),
-    )
+    Delegates to the shared list service, which already skips the visibility
+    filter for NETWORKS_MANAGE_ALL holders.
+    """
+    return list_networks_page(db, admin, filters)
 
 
 @router.patch("/networks/{network_id}", response_model=NetworkResponse)
@@ -79,36 +47,12 @@ def update_network_admin(
     admin: User = Depends(require_permission(Permission.NETWORKS_MANAGE_ALL)),
 ) -> Network:
     """Update network properties (admin only) - can change owner, visibility, name"""
-    network = db.scalars(
-        select(Network)
-        .options(joinedload(Network.owner))
-        .where(Network.id == network_id)
-    ).first()
-
+    network = load_network(db, network_id)
     if not network:
         raise HTTPException(404, "Network not found")
 
-    # Track changes for logging
-    changes = []
+    changes = apply_owner_and_visibility(network, body, db)
 
-    # Update user_id (owner)
-    if body.user_id is not None:
-        old_owner = network.owner.username
-        new_owner = db.get(User, body.user_id)
-        if not new_owner:
-            raise HTTPException(400, "Specified owner does not exist")
-        network.user_id = body.user_id
-        changes.append(f"owner: {old_owner} -> {new_owner.username}")
-    elif "user_id" in body.model_fields_set:
-        raise HTTPException(400, "Cannot set owner to null")
-
-    # Update visibility
-    if body.visibility is not None:
-        old_vis = network.visibility.value
-        network.visibility = body.visibility
-        changes.append(f"visibility: {old_vis} -> {body.visibility.value}")
-
-    # Update name
     if body.name is not None:
         old_name = network.name or "(none)"
         network.name = body.name
@@ -130,15 +74,14 @@ def update_network_admin(
 @router.delete("/networks/{network_id}", response_model=MessageResponse)
 def delete_network_admin(
     network_id: UUID,
-    remove_file: bool = Query(False),
     db: Session = Depends(get_db),
     admin: User = Depends(require_permission(Permission.NETWORKS_MANAGE_ALL)),
-) -> dict:
+) -> MessageResponse:
     """Delete any network (admin only)"""
-    network = db.get(Network, network_id)
+    network = load_network(db, network_id)
     if not network:
         raise HTTPException(404, "Network not found")
 
-    message = delete_network(network, db, remove_file=remove_file)
+    message = delete_network_and_file(network, db)
     logger.info("Network deleted by admin: %s by %s", network.filename, admin.username)
-    return {"message": message}
+    return MessageResponse(message=message)
