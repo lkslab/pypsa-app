@@ -1,14 +1,12 @@
 /**
- * The report page decides what its tab is looking at and who may change it. The
- * branches that matter — a report about no networks, one owned by someone else,
- * one that is gone — are invisible to tsc, so they are rendered here.
+ * The report page decides what its route is looking at and who may change it.
+ * The branches that matter — a report about no networks, one owned by someone
+ * else, one that is gone — are invisible to tsc, so they are rendered here.
  */
-import type { ReactNode } from "react"
 import { render, screen } from "@testing-library/react"
+import { Route, Routes } from "react-router"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { AuthProvider } from "@/stores/auth"
-import { TabProvider } from "@/stores/tab-context"
-import { openTab, useTabStore, type TabEntry } from "@/stores/tabs"
 import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import ReportPage from "./ReportPage"
 
@@ -34,21 +32,7 @@ let http: FetchStub
 
 beforeEach(() => {
   http = stubFetch()
-  useTabStore.persist?.clearStorage?.()
-  useTabStore.setState(useTabStore.getInitialState())
-  openTab({ kind: "report", reportId: REPORT_ID })
 })
-
-/** Mirrors EditorGroup: the page reads its report id from the tab it renders in. */
-function InTab({ children }: { children: ReactNode }) {
-  const group = useTabStore((s) => s.groups[0]!)
-  const entry = group.entries.find((e) => e.key === group.activeKey) as TabEntry
-  return (
-    <TabProvider groupId={group.id} entry={entry} isFocused>
-      {children}
-    </TabProvider>
-  )
-}
 
 const setup = ({ username = "alice", status = 200, overrides = {} } = {}) => {
   http.route("/api/v1/version/", { version: "1.0.0", demo_mode: false, runs_enabled: false })
@@ -60,20 +44,21 @@ const setup = ({ username = "alice", status = 200, overrides = {} } = {}) => {
   )
   http.route(`/api/v1/networks/${NETWORK_ID}`, { id: NETWORK_ID, name: "Base", filename: "base.nc" })
 
-  const Wrapper = wrapper(testQueryClient())
+  const Wrapper = wrapper(testQueryClient(), [`/reports/${REPORT_ID}`])
   render(
     <Wrapper>
       <AuthProvider>
-        <InTab>
-          <ReportPage />
-        </InTab>
+        <Routes>
+          <Route path="/reports" element={<div>reports list</div>} />
+          <Route path="/reports/:reportId" element={<ReportPage />} />
+        </Routes>
       </AuthProvider>
     </Wrapper>,
   )
 }
 
 describe("ReportPage", () => {
-  it("shows the report its tab points at", async () => {
+  it("shows the report its route points at", async () => {
     setup()
     expect(await screen.findByText("Overview")).toBeInTheDocument()
   })
@@ -100,6 +85,6 @@ describe("ReportPage", () => {
   it("says so when the report is gone rather than spinning forever", async () => {
     setup({ status: 404 })
     expect(await screen.findByText(/unavailable/i)).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: /close tab/i })).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: /back to reports/i })).toBeInTheDocument()
   })
 })

@@ -7,5 +7,5 @@ import type { TabDescriptor } from "@/stores/tabs"
  */
 export const TAB_CONTENT: Record<TabDescriptor["kind"], LazyExoticComponent<ComponentType>> = {
   network: lazy(() => import("@/features/workspace/WorkspacePage")),
-  report: lazy(() => import("@/features/reports/ReportPage")),
+  report: lazy(() => import("@/features/reports/ReportTab")),
 }
