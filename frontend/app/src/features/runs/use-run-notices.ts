@@ -7,9 +7,9 @@
  * useActiveRunCount), so watching costs no extra requests.
  */
 import { useEffect, useRef } from "react"
+import { useNavigate } from "react-router"
 import { toast } from "sonner"
 import { isTerminalRun, useActiveRunSummaries } from "@/lib/api/queries"
-import { openTab } from "@/stores/tabs"
 import { RUN_STATUS_LABEL } from "./status"
 
 /** Ask once, at the moment a user launches something worth being told about. */
@@ -33,6 +33,7 @@ function notify(title: string, body: string, onClick: () => void) {
 
 export function useRunCompletionNotices(enabled = true) {
   const runs = useActiveRunSummaries(enabled)
+  const navigate = useNavigate()
   // Runs seen mid-flight. Seeded on the first poll so a page load does not
   // announce everything that finished while the app was closed.
   const watching = useRef<Map<string, string> | null>(null)
@@ -53,7 +54,7 @@ export function useRunCompletionNotices(enabled = true) {
       next.set(run.id, run.status)
       if (!before || isTerminalRun(before) || !isTerminalRun(run.status)) continue
 
-      const open = () => openTab({ kind: "run", runId: run.id })
+      const open = () => navigate(`/runs/${run.id}`)
       const label = RUN_STATUS_LABEL[run.status]
       const failed = run.status === "FAILED" || run.status === "ERROR"
       const line = `${run.workflow} — ${label.toLowerCase()}`

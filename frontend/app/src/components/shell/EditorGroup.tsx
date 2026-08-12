@@ -1,11 +1,12 @@
 import { Suspense, useEffect, useRef, useState, type ReactNode } from "react"
+import { Link } from "react-router"
 import { FileStack } from "lucide-react"
 import { dropTargetForElements } from "@atlaskit/pragmatic-drag-and-drop/element/adapter"
 import { ErrorBoundary } from "@/components/ErrorBoundary"
 import { Spinner } from "@/components/ui/spinner"
 import { KEYS } from "@/lib/keys"
 import { TabProvider } from "@/stores/tab-context"
-import { activeEntry, openTab, useTabStore, type TabGroup } from "@/stores/tabs"
+import { activeEntry, useTabStore, type TabGroup } from "@/stores/tabs"
 import { cn } from "@/lib/utils"
 import { TAB_CONTENT } from "./editor-content"
 import { NotFound } from "./NotFound"
@@ -66,7 +67,7 @@ function ContentDropZone({ groupId, children }: { groupId: string; children: Rea
   )
 }
 
-/** The empty workbench: a sole group whose last tab was closed. */
+/** The empty workspace: a sole group whose last tab was closed. */
 function EmptyEditor() {
   return (
     <div className="flex h-full flex-col items-center justify-center gap-4 p-8 text-center">
@@ -78,12 +79,9 @@ function EmptyEditor() {
           the command palette.
         </p>
       </div>
-      <button
-        onClick={() => openTab({ kind: "networks" })}
-        className="text-sm text-primary underline underline-offset-4"
-      >
+      <Link to="/networks" className="text-sm text-primary underline underline-offset-4">
         Browse networks
-      </button>
+      </Link>
     </div>
   )
 }

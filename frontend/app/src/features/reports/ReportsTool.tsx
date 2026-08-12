@@ -1,4 +1,5 @@
 import { FileText, MoreHorizontal, Plus } from "lucide-react"
+import { useNavigate } from "react-router"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Empty, ErrorState, Row, TitleAction } from "@/components/list-rows"
 import { NETWORK_NAME_LOOKUP, useAllReports, useNetworks } from "@/lib/api/queries"
@@ -9,18 +10,21 @@ import { createReport } from "./create"
 /** Dock header actions for the reports tool. */
 export function ReportsToolActions() {
   const { readOnly } = useAuth()
+  const navigate = useNavigate()
   return (
     <>
       <TitleAction
         label="New report"
         icon={Plus}
         disabled={readOnly}
-        onClick={() => void createReport()}
+        onClick={() => {
+          void createReport().then((report) => report && openTab({ kind: "report", reportId: report.id }))
+        }}
       />
       <TitleAction
         label="Show all reports"
         icon={MoreHorizontal}
-        onClick={() => openTab({ kind: "reports" })}
+        onClick={() => navigate("/reports")}
       />
     </>
   )
@@ -60,9 +64,7 @@ export default function ReportsTool() {
             <Row
               key={r.id}
               active={r.id === activeId}
-              // Single click previews, double click keeps the tab.
-              onClick={() => openTab({ kind: "report", reportId: r.id }, { preview: true })}
-              onDoubleClick={() => openTab({ kind: "report", reportId: r.id })}
+              onClick={() => openTab({ kind: "report", reportId: r.id })}
               icon={<FileText className="size-3.5 shrink-0 text-muted-foreground" />}
               label={r.name}
               subtitle={subtitle}

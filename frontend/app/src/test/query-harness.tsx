@@ -5,6 +5,7 @@
  * is where the interesting behaviour of that module lives.
  */
 import type { ReactNode } from "react"
+import { MemoryRouter } from "react-router"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { vi } from "vitest"
 
@@ -67,9 +68,12 @@ export function testQueryClient(): QueryClient {
   })
 }
 
-export function wrapper(client: QueryClient) {
+export function wrapper(client: QueryClient, initialEntries: string[] = ["/"]) {
+  // The app always runs under a router, and mutation hooks navigate on success.
   return ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    <MemoryRouter initialEntries={initialEntries}>
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    </MemoryRouter>
   )
 }
 

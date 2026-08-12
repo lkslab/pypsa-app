@@ -8,8 +8,8 @@ import { buildFilterQ, useRuns } from "@/lib/api/queries"
 import { formatRelative } from "@/lib/format"
 import { useDebounced } from "@/lib/use-debounced"
 import { cn } from "@/lib/utils"
+import { useNavigate } from "react-router"
 import { showDialog } from "@/stores/dialogs"
-import { openTab, useFocusedTab } from "@/stores/tabs"
 import { RunStatusBadge, RunStatusDot } from "./status"
 
 // no paging — the tool shows the 50 newest runs, search narrows them.
@@ -21,6 +21,7 @@ export function RunsToolActions() {
   // Matches the networks and reports tools: a write the demo would reject is
   // disabled here rather than failing after the form is filled in.
   const { readOnly } = useAuth()
+  const navigate = useNavigate()
   return (
     <>
       <TitleAction
@@ -29,7 +30,7 @@ export function RunsToolActions() {
         disabled={readOnly}
         onClick={() => showDialog({ kind: "newRun" })}
       />
-      <TitleAction label="Show all runs" icon={MoreHorizontal} onClick={() => openTab({ kind: "runs" })} />
+      <TitleAction label="Show all runs" icon={MoreHorizontal} onClick={() => navigate("/runs")} />
     </>
   )
 }
@@ -40,8 +41,7 @@ export function RunsToolActions() {
  */
 export default function RunsTool() {
   const { runsEnabled, mode } = useAuth()
-  const activeTab = useFocusedTab()
-  const activeId = activeTab?.desc.kind === "run" ? activeTab.desc.runId : undefined
+  const navigate = useNavigate()
   const [search, setSearch] = useState("")
   const debouncedSearch = useDebounced(search, 300)
 
@@ -88,18 +88,15 @@ export default function RunsTool() {
             key={run.id}
             role="button"
             tabIndex={0}
-            // Single click previews, double click keeps the tab.
-            onClick={() => openTab({ kind: "run", runId: run.id }, { preview: true })}
-            onDoubleClick={() => openTab({ kind: "run", runId: run.id })}
+            onClick={() => navigate(`/runs/${run.id}`)}
             // The row announces itself as a button, so it has to behave like one.
             onKeyDown={(e) => {
               if (e.key !== "Enter" && e.key !== " ") return
               e.preventDefault()
-              openTab({ kind: "run", runId: run.id })
+              navigate(`/runs/${run.id}`)
             }}
             className={cn(
               "flex h-[26px] cursor-pointer items-center gap-2 px-3 text-[13px] hover:bg-list-item-hover @[22rem]:gap-3",
-              run.id === activeId && "bg-accent text-accent-foreground",
             )}
           >
             <RunStatusDot status={run.status} className="@[22rem]:hidden" />

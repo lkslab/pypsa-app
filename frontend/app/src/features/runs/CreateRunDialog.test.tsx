@@ -6,8 +6,8 @@
  */
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
+import { useLocation } from "react-router"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { useTabStore } from "@/stores/tabs"
 import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import { CreateRunDialog } from "./CreateRunDialog"
 
@@ -24,9 +24,12 @@ beforeEach(() => {
   // The dialog fetches the user's backends on open. The server refuses a launch
   // when this list is empty, so the normal case has one.
   http.route("/api/v1/runs/backends", [BACKEND])
-  useTabStore.persist?.clearStorage?.()
-  useTabStore.setState(useTabStore.getInitialState())
 })
+
+/** Where the app navigated to, readable from assertions. */
+function LocationProbe() {
+  return <div data-testid="location">{useLocation().pathname}</div>
+}
 
 const setup = (props: Partial<Parameters<typeof CreateRunDialog>[0]> = {}) => {
   const onOpenChange = vi.fn()
@@ -34,6 +37,7 @@ const setup = (props: Partial<Parameters<typeof CreateRunDialog>[0]> = {}) => {
   render(
     <Wrapper>
       <CreateRunDialog open onOpenChange={onOpenChange} {...props} />
+      <LocationProbe />
     </Wrapper>,
   )
   return { onOpenChange }
@@ -176,7 +180,7 @@ describe("CreateRunDialog", () => {
     })
   })
 
-  it("closes and opens the new run's tab once the launch succeeds", async () => {
+  it("closes and navigates to the new run once the launch succeeds", async () => {
     http.route("/api/v1/runs/", { id: "r7", status: "PENDING" })
     const { onOpenChange } = setup()
     await userEvent.type(
@@ -186,7 +190,6 @@ describe("CreateRunDialog", () => {
     await userEvent.click(launch())
 
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
-    const open = useTabStore.getState().groups.flatMap((g) => g.entries.map((e) => e.key))
-    expect(open.some((k) => k.includes("r7"))).toBe(true)
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("/runs/r7"))
   })
 })

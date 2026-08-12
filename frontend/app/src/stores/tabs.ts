@@ -1,11 +1,13 @@
 /**
- * Editor tabs, arranged in one or two groups (VS Code editor groups).
+ * Workspace editor tabs, arranged in one or two groups (VS Code editor groups).
  *
- * The store is the source of truth. The URL is a projection of the focused
- * group's active tab, maintained by UrlSync — the only code that touches the
- * router for tabs. Components never navigate to switch or mutate tabs; they
- * call store actions and the URL follows. Content components read their own
- * tab through the tab context (stores/tab-context.tsx), never "the active tab".
+ * The store is the source of truth for the /workspace section only. The URL is
+ * a projection of the focused group's active tab, maintained by UrlSync — the
+ * only code that touches the router for tabs, mounted inside the workspace
+ * route. Components never navigate to switch or mutate tabs; they call store
+ * actions and the URL follows. Content components read their own tab through
+ * the tab context (stores/tab-context.tsx), never "the active tab". Everything
+ * outside the workspace (lists, runs, settings, admin) is ordinary routing.
  */
 import { create } from "zustand"
 import { persist } from "zustand/middleware"
@@ -13,27 +15,19 @@ import { matchPath } from "react-router"
 
 export type WorkspaceView = "map" | "tables"
 
-/** Every opened artifact is a tab. Singletons have no payload. */
+/** The artifacts the workspace can hold as tabs. */
 export type TabDescriptor =
-  | { kind: "networks" }
-  | { kind: "runs" }
-  | { kind: "reports" }
   | { kind: "network"; networkId: string }
-  | { kind: "run"; runId: string }
   | { kind: "report"; reportId: string }
-  | { kind: "settings" }
-  | { kind: "admin" }
 
 /** Per-tab state keys that mirror the URL, as opposed to the store-only rest. */
-export type AddressableField = "view" | "component" | "row" | "subTab" | "resource"
+export type AddressableField = "view" | "component" | "row"
 
 export interface TabEntry {
   key: string
   desc: TabDescriptor
   /** Per-tab state. Addressable slots mirror the URL; the rest is store-only. */
   state: Record<string, unknown>
-  /** A preview tab (single click). It renders italic, and the next preview reuses its slot. */
-  preview?: boolean
 }
 
 /**
@@ -49,27 +43,15 @@ export interface TabGroup {
 }
 
 export const tabKey = (d: TabDescriptor): string =>
-  d.kind === "network"
-    ? `network:${d.networkId}`
-    : d.kind === "run"
-      ? `run:${d.runId}`
-      : d.kind === "report"
-        ? `report:${d.reportId}`
-        : d.kind
+  d.kind === "network" ? `network:${d.networkId}` : `report:${d.reportId}`
 
 /**
  * Addressable fields whose change is a history entry (like switching a page),
  * as opposed to a refinement of the current one (like selecting a row).
  */
 const PUSH_FIELDS: Record<TabDescriptor["kind"], AddressableField[]> = {
-  networks: [],
-  runs: [],
-  reports: [],
   network: ["view"],
-  run: [],
   report: [],
-  settings: [],
-  admin: ["resource"],
 }
 
 /** Derived, so a new kind missed here cannot silently drop its persisted tabs. */
@@ -85,32 +67,13 @@ const str = (v: unknown) => (typeof v === "string" && v ? v : null)
 /** Serialize a tab's stored addressable state back into a URL. Inverse of resolveTab. */
 export function tabPath(entry: TabEntry): string {
   const { desc, state } = entry
-  switch (desc.kind) {
-    case "networks":
-      return "/networks"
-    case "runs":
-      return "/runs"
-    case "reports":
-      return "/reports"
-    case "report":
-      return `/reports/${desc.reportId}`
-    case "settings":
-      return "/settings"
-    case "admin":
-      return `/admin/${str(state.resource) ?? "users"}`
-    case "run": {
-      const sub = str(state.subTab)
-      return `/runs/${desc.runId}${sub && sub !== "logs" ? `?tab=${sub}` : ""}`
-    }
-    case "network": {
-      const params = new URLSearchParams({ view: str(state.view) ?? "map" })
-      const component = str(state.component)
-      const row = str(state.row)
-      if (component) params.set("component", component)
-      if (row) params.set("row", row)
-      return `/networks/${desc.networkId}?${params}`
-    }
-  }
+  if (desc.kind === "report") return `/workspace/reports/${desc.reportId}`
+  const params = new URLSearchParams({ view: str(state.view) ?? "map" })
+  const component = str(state.component)
+  const row = str(state.row)
+  if (component) params.set("component", component)
+  if (row) params.set("row", row)
+  return `/workspace/networks/${desc.networkId}?${params}`
 }
 
 export interface ResolvedTab {
@@ -122,32 +85,17 @@ export interface ResolvedTab {
 /** Resolve a location to the tab it addresses, or null for a route no tab speaks for. */
 export function resolveTab(pathname: string, search = ""): ResolvedTab | null {
   const q = new URLSearchParams(search)
-  if (pathname === "/networks") return { desc: { kind: "networks" }, addressable: {} }
-  if (pathname === "/runs") return { desc: { kind: "runs" }, addressable: {} }
-  if (pathname === "/reports") return { desc: { kind: "reports" }, addressable: {} }
-  if (pathname === "/settings") return { desc: { kind: "settings" }, addressable: {} }
 
-  const report = matchPath("/reports/:id", pathname)
+  const report = matchPath("/workspace/reports/:id", pathname)
   if (report?.params.id) {
     return { desc: { kind: "report", reportId: report.params.id }, addressable: {} }
   }
-
-  const admin = matchPath("/admin/:resource", pathname)
-  if (admin?.params.resource) {
-    return { desc: { kind: "admin" }, addressable: { resource: admin.params.resource } }
-  }
-  const run = matchPath("/runs/:id", pathname)
-  if (run?.params.id) {
-    return { desc: { kind: "run", runId: run.params.id }, addressable: { subTab: q.get("tab") ?? "logs" } }
-  }
-  const network = matchPath("/networks/:id", pathname)
+  const network = matchPath("/workspace/networks/:id", pathname)
   if (network?.params.id) {
     const v = q.get("view")
     return {
       desc: { kind: "network", networkId: network.params.id },
       addressable: {
-        // Reports left the network view for tabs of their own, so a link to the
-        // old sub-view lands on the map rather than on nothing.
         view: v === "tables" ? v : "map",
         component: q.get("component"),
         row: q.get("row"),
@@ -165,14 +113,11 @@ interface TabStore {
    * Focus an existing tab in the target group (focused by default) or create one
    * there — even if the artifact is already open in the other group; that is how
    * a duplicate is made deliberately (VS Code semantics).
-   *
-   * `preview` opens it in the group's single preview slot, replacing whatever sits
-   * there. Opening the same tab again without it pins the tab.
    */
-  open: (desc: TabDescriptor, opts?: { groupId?: string; preview?: boolean }) => void
+  open: (desc: TabDescriptor, opts?: { groupId?: string }) => void
   /**
    * Close a tab. The neighbor becomes active, an emptied non-sole group is
-   * removed, and an emptied sole group stays as the empty workbench.
+   * removed, and an emptied sole group stays as the empty workspace.
    */
   close: (groupId: string, key: string) => void
   /** Close every other tab in the group; the kept tab becomes active. */
@@ -193,14 +138,12 @@ interface TabStore {
   /** Clone a tab (state copy) into the other group, creating it if needed. Max two groups. */
   splitRight: (groupId: string, key: string) => void
   moveToOtherGroup: (groupId: string, key: string) => void
-  /** Patch a tab's state. Any state change pins a preview tab. */
+  /** Patch a tab's state. */
   setTabState: (groupId: string, key: string, patch: Record<string, unknown>) => void
   /**
    * The only url -> store path. Idempotent, never navigates. Resolution order:
    * focused group, then the other group (focus follows — back/forward reveals
-   * rather than duplicates), then create in the focused group. Never touches the
-   * preview flag, because back/forward must not mutate it and URL-created tabs
-   * are pinned.
+   * rather than duplicates), then create in the focused group.
    */
   syncFromLocation: (resolved: ResolvedTab) => void
 }
@@ -214,11 +157,11 @@ export const activeEntry = (g: TabGroup): TabEntry | undefined => g.entries.find
 
 /**
  * The URL the current state projects to, taken from the focused group's active
- * tab. "/" when there is none — the empty or deactivated workbench.
+ * tab. "/workspace" when there is none — the empty or deactivated workspace.
  */
 export function projectLocation(s: GroupsState): string {
   const entry = activeEntry(focusedGroup(s))
-  return entry ? tabPath(entry) : "/"
+  return entry ? tabPath(entry) : "/workspace"
 }
 
 /** Identity of the projected location for history purposes: change = push, same = replace. */
@@ -253,7 +196,7 @@ function closeInGroup(g: TabGroup, key: string): TabGroup {
 
 /**
  * Enforce the group invariants. Drop emptied groups, but keep one — only a sole
- * group may be empty (the empty workbench). Keep focus valid.
+ * group may be empty (the empty workspace). Keep focus valid.
  */
 function prune(s: GroupsState): GroupsState {
   let groups = s.groups.filter((g) => g.entries.length > 0)
@@ -312,7 +255,8 @@ function sendToOtherGroup(s: GroupsState, groupId: string, key: string, copy: bo
 /**
  * Rebuild the persisted shape into something this build understands. A malformed
  * entry would crash tabPath or the icon lookup, so anything unrecognized is
- * dropped or repaired and the group invariants are re-established.
+ * dropped or repaired and the group invariants are re-established. Entries of
+ * kinds that left the workspace (lists, runs, settings) fall out here too.
  */
 export function mergePersistedGroups(persisted: unknown): GroupsState {
   const p = (persisted ?? {}) as { groups?: unknown; focusedGroupId?: unknown }
@@ -333,7 +277,7 @@ export function mergePersistedGroups(persisted: unknown): GroupsState {
       return { id: g.id, entries, activeKey }
     })
   // Drop emptied groups, but a persisted sole empty group is a valid empty
-  // workbench. Only junk with no groups at all falls back to the default.
+  // workspace. Only junk with no groups at all falls back to the default.
   const nonEmpty = groups.filter((g) => g.entries.length > 0)
   groups = nonEmpty.length > 0 ? nonEmpty : groups.slice(0, 1)
   if (groups.length === 0) groups = defaultGroups().groups
@@ -341,10 +285,8 @@ export function mergePersistedGroups(persisted: unknown): GroupsState {
   return { groups, focusedGroupId }
 }
 
-const defaultGroups = (): GroupsState => {
-  const networks: TabEntry = { key: tabKey({ kind: "networks" }), desc: { kind: "networks" }, state: {} }
-  return { groups: [newGroup("g1", [networks], networks.key)], focusedGroupId: "g1" }
-}
+/** The empty workspace. Networks are opened from the pages or the palette. */
+const defaultGroups = (): GroupsState => ({ groups: [newGroup("g1")], focusedGroupId: "g1" })
 
 export const useTabStore = create<TabStore>()(
   persist(
@@ -357,23 +299,12 @@ export const useTabStore = create<TabStore>()(
           const group = s.groups.find((g) => g.id === opts?.groupId) ?? focusedGroup(s)
           const existing = group.entries.find((e) => e.key === key)
           if (existing) {
-            // Opening a preview tab again without asking for preview pins it.
-            const pin = existing.preview && !opts?.preview
-            if (!pin && group.activeKey === key && s.focusedGroupId === group.id) return s
-            const entries = pin
-              ? group.entries.map((e) => (e.key === key ? { ...e, preview: false } : e))
-              : group.entries
-            return { groups: withGroup(s.groups, group.id, { entries, activeKey: key }), focusedGroupId: group.id }
+            if (group.activeKey === key && s.focusedGroupId === group.id) return s
+            return { groups: withGroup(s.groups, group.id, { activeKey: key }), focusedGroupId: group.id }
           }
-          const entry: TabEntry = { key, desc, state: {}, preview: !!opts?.preview }
-          // One preview slot per group, so a new preview takes the old one's place.
-          const slot = opts?.preview ? group.entries.findIndex((e) => e.preview) : -1
-          const entries =
-            slot === -1
-              ? [...group.entries, entry]
-              : group.entries.map((e, i) => (i === slot ? entry : e))
+          const entry: TabEntry = { key, desc, state: {} }
           return {
-            groups: withGroup(s.groups, group.id, { entries, activeKey: key }),
+            groups: withGroup(s.groups, group.id, { entries: [...group.entries, entry], activeKey: key }),
             focusedGroupId: group.id,
           }
         }),
@@ -449,10 +380,7 @@ export const useTabStore = create<TabStore>()(
             g.id === groupId
               ? {
                   ...g,
-                  // Working in a tab pins it, like typing in a VS Code preview editor.
-                  entries: g.entries.map((e) =>
-                    e.key === key ? { ...e, preview: false, state: { ...e.state, ...patch } } : e,
-                  ),
+                  entries: g.entries.map((e) => (e.key === key ? { ...e, state: { ...e.state, ...patch } } : e)),
                 }
               : g,
           ),
@@ -488,16 +416,18 @@ export const useTabStore = create<TabStore>()(
     }),
     {
       name: "pypsa-editor-tabs",
-      version: 3,
-      // Older shapes held a flat entry list or a hub slot. Open tabs are cheap to lose.
-      migrate: () => defaultGroups(),
+      // v4 scoped the workspace to network and report tabs under /workspace URLs.
+      version: 4,
+      // Older shapes held list, run and settings tabs. Open tabs are cheap to lose;
+      // merge still salvages the network and report entries a v3 blob carried.
+      migrate: (persisted) => mergePersistedGroups(persisted),
       partialize: ({ groups, focusedGroupId }) => ({ groups, focusedGroupId }),
       merge: (persisted, current) => ({ ...current, ...mergePersistedGroups(persisted) }),
     },
   ),
 )
 
-/** The focused group's active tab — what dock tools and the status bar follow. */
+/** The focused group's active tab — what the workspace panels follow. */
 export function useFocusedTab(): TabEntry | undefined {
   return useTabStore((s) => activeEntry(focusedGroup(s)))
 }
@@ -511,7 +441,7 @@ export function useFocusedNetworkId(): string | undefined {
 export const networkIdOf = (d: TabDescriptor | undefined): string | undefined =>
   d?.kind === "network" ? d.networkId : undefined
 
-/** Patch the focused tab's addressable state — how dock tools act on whatever is focused. */
+/** Patch the focused tab's addressable state — how workspace panels act on whatever is focused. */
 export function setFocusedTabState(patch: Partial<Record<AddressableField, string | null>>) {
   const s = useTabStore.getState()
   const g = focusedGroup(s)
@@ -519,7 +449,7 @@ export function setFocusedTabState(patch: Partial<Record<AddressableField, strin
 }
 
 /** Open (or focus) a tab in the focused group — the URL follows via UrlSync. */
-export const openTab = (desc: TabDescriptor, opts?: { groupId?: string; preview?: boolean }) =>
+export const openTab = (desc: TabDescriptor, opts?: { groupId?: string }) =>
   useTabStore.getState().open(desc, opts)
 
 /** Close an artifact everywhere — for entities that no longer exist. The URL follows. */

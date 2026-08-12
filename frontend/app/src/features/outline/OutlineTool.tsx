@@ -1,6 +1,6 @@
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Empty, InfoRow, Row, Section } from "@/components/list-rows"
-import { useNetwork, useRun } from "@/lib/api/queries"
+import { useNetwork } from "@/lib/api/queries"
 import { formatBytes, formatDate } from "@/lib/format"
 import { componentCounts, getComponentSpec, orderComponents } from "@/lib/registry/components"
 import type { NetworkResponse } from "@/lib/api/client"
@@ -74,21 +74,6 @@ function NetworkOutline({ networkId }: { networkId: string }) {
   )
 }
 
-function RunOutline({ runId }: { runId: string }) {
-  const { data: run } = useRun(runId)
-  if (!run) return <Empty>Loading…</Empty>
-  return (
-    <Section id="run-info" title="Run">
-      <InfoRow label="Workflow" value={run.workflow} />
-      <InfoRow label="Status" value={run.status} />
-      <InfoRow label="Backend" value={run.backend.name} />
-      <InfoRow label="Ref" value={run.git_sha?.slice(0, 8) ?? run.git_ref ?? "default"} />
-      <InfoRow label="Started" value={formatDate(run.created_at)} />
-      <InfoRow label="Jobs" value={`${run.jobs_finished ?? 0} / ${run.total_job_count ?? "?"}`} />
-    </Section>
-  )
-}
-
 /** The Outline follows the active tab, like VS Code's outline follows the editor. */
 export default function OutlineTool() {
   const active = useFocusedTab()
@@ -98,13 +83,11 @@ export default function OutlineTool() {
       <div className="pb-2">
         {active?.desc.kind === "network" ? (
           <NetworkOutline networkId={active.desc.networkId} />
-        ) : active?.desc.kind === "run" ? (
-          <RunOutline runId={active.desc.runId} />
         ) : (
-          // The outline stays selectable with no network open, like VS Code's, so
-          // this empty state is the normal view on a list tab.
+          // The outline stays mounted with no network open, like VS Code's, so
+          // this empty state is the normal view on a report tab.
           <div className="flex flex-col gap-3 px-5 py-2 text-[13px] text-muted-foreground">
-            <p>Nothing to outline. Open a network or a run.</p>
+            <p>Nothing to outline. Open a network.</p>
             <button
               onClick={() => revealTool("networks")}
               className="rounded-sm bg-primary px-2 py-1 text-primary-foreground hover:opacity-90"

@@ -1,4 +1,5 @@
 import { MoreHorizontal, Plus } from "lucide-react"
+import { useNavigate } from "react-router"
 import { PypsaIcon } from "@/components/PypsaIcon"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Empty, ErrorState, Row, TitleAction } from "@/components/list-rows"
@@ -10,6 +11,7 @@ import { openTab, useFocusedNetworkId } from "@/stores/tabs"
 /** Dock header actions for the networks tool. */
 export function NetworksToolActions() {
   const { readOnly } = useAuth()
+  const navigate = useNavigate()
   return (
     <>
       <TitleAction
@@ -21,7 +23,7 @@ export function NetworksToolActions() {
       <TitleAction
         label="Show all networks"
         icon={MoreHorizontal}
-        onClick={() => openTab({ kind: "networks" })}
+        onClick={() => navigate("/networks")}
       />
     </>
   )
@@ -42,9 +44,7 @@ export default function NetworksTool() {
           <Row
             key={n.id}
             active={n.id === activeId}
-            // Single click previews, double click keeps the tab.
-            onClick={() => openTab({ kind: "network", networkId: n.id }, { preview: true })}
-            onDoubleClick={() => openTab({ kind: "network", networkId: n.id })}
+            onClick={() => openTab({ kind: "network", networkId: n.id })}
             icon={<PypsaIcon className="size-3.5 shrink-0 text-muted-foreground" />}
             label={n.name || n.filename}
             title={n.filename}

@@ -1,4 +1,5 @@
 import { LogOut, Settings, Shield } from "lucide-react"
+import { useNavigate } from "react-router"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import {
   DropdownMenu,
@@ -10,7 +11,6 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { useAuth, logout } from "@/stores/auth"
-import { openTab } from "@/stores/tabs"
 import { useThemeStore } from "@/stores/theme"
 import { useDockStore } from "@/stores/docks"
 import { isToolEnabled, toolById, useToolCtx } from "@/tools/registry"
@@ -82,6 +82,7 @@ function RailButton({ tool, active }: { tool: ToolDefinition; active: boolean })
 
 export function ActivityBar() {
   const { mode, user, canAdminister } = useAuth()
+  const navigate = useNavigate()
   const { setTheme, isDark } = useThemeStore()
   const ctx = useToolCtx()
   const leftTools = useDockStore((s) => s.docks.left.tools)
@@ -121,12 +122,12 @@ export function ActivityBar() {
             <Settings className="size-6" strokeWidth={1.5} />
           </DropdownMenuTrigger>
           <DropdownMenuContent side="right" align="end">
-            <DropdownMenuItem onClick={() => openTab({ kind: "settings" })}>
+            <DropdownMenuItem onClick={() => navigate("/settings")}>
               <Settings className="size-4" />
               Settings
             </DropdownMenuItem>
             {canAdminister && (
-              <DropdownMenuItem onClick={() => openTab({ kind: "admin" })}>
+              <DropdownMenuItem onClick={() => navigate("/admin/users")}>
                 <Shield className="size-4" />
                 Admin
               </DropdownMenuItem>

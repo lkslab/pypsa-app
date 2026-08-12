@@ -1,5 +1,4 @@
-import { useLocation } from "react-router"
-import { openTab } from "@/stores/tabs"
+import { Link, useLocation } from "react-router"
 
 /** A stale or mistyped link should say so rather than silently landing somewhere else. */
 export function NotFound() {
@@ -12,12 +11,9 @@ export function NotFound() {
           Nothing matches <code className="font-mono">{pathname}</code>.
         </p>
       </div>
-      <button
-        onClick={() => openTab({ kind: "networks" })}
-        className="text-sm text-primary underline underline-offset-4"
-      >
+      <Link to="/networks" className="text-sm text-primary underline underline-offset-4">
         Go to networks
-      </button>
+      </Link>
     </div>
   )
 }

@@ -25,7 +25,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
-import { UnavailableTab } from "@/components/UnavailableTab"
+import { UnavailableTab } from "@/components/Unavailable"
 import { useNetwork, useReport } from "@/lib/api/queries"
 import { useMayWrite } from "@/stores/auth"
 import { showDialog } from "@/stores/dialogs"

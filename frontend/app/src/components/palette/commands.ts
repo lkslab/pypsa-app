@@ -28,6 +28,7 @@ import {
   activeEntry,
   focusedGroup,
   openTab,
+  projectLocation,
   setFocusedTabState,
   useTabStore,
   type WorkspaceView,
@@ -38,13 +39,15 @@ import { ASSISTANT_ENABLED, TOOLS, isToolEnabled, toggleDock } from "@/tools/reg
 import { DOCK_IDS, DOCK_LABELS, type ToolCtx } from "@/tools/types"
 
 export interface CommandCtx {
-  /** Set when the focused tab is a network. */
+  /** Set when the focused workspace tab is a network. */
   networkId?: string
   runsEnabled?: boolean
   /** The administration surface is meaningful — there are other accounts to manage. */
   canAdminister?: boolean
   /** Demo deployments refuse every write, so the commands that write are disabled. */
   readOnly?: boolean
+  /** Route navigation, supplied by the palette (commands have no hook scope). */
+  navigate: (to: string) => void
 }
 
 const setView = (view: WorkspaceView) => setFocusedTabState({ view })
@@ -111,27 +114,41 @@ export const commands: Command[] = [
     group: "Create",
     icon: FileText,
     enabled: (c) => !c.readOnly,
-    run: (c) => void createReport(c.networkId ? [c.networkId] : []),
+    run: (c) =>
+      void createReport(c.networkId ? [c.networkId] : []).then((report) => {
+        if (!report) return
+        // Next to a network the report opens as a workspace tab for side-by-side
+        // authoring; anywhere else it opens as its own page.
+        if (c.networkId) openTab({ kind: "report", reportId: report.id })
+        else c.navigate(`/reports/${report.id}`)
+      }),
   },
 
-  { id: "nav.networks", label: "Networks", group: "Navigation", icon: Network, run: () => openTab({ kind: "networks" }) },
-  { id: "nav.reports", label: "Reports", group: "Navigation", icon: FileText, run: () => openTab({ kind: "reports" }) },
+  { id: "nav.networks", label: "Networks", group: "Navigation", icon: Network, run: (c) => c.navigate("/networks") },
+  { id: "nav.reports", label: "Reports", group: "Navigation", icon: FileText, run: (c) => c.navigate("/reports") },
   {
     id: "nav.runs",
     label: "Runs",
     group: "Navigation",
     icon: Play,
     enabled: (c) => !!c.runsEnabled,
-    run: () => openTab({ kind: "runs" }),
+    run: (c) => c.navigate("/runs"),
   },
-  { id: "nav.settings", label: "Settings", group: "Navigation", icon: Settings, run: () => openTab({ kind: "settings" }) },
+  {
+    id: "nav.workspace",
+    label: "Workspace",
+    group: "Navigation",
+    icon: Columns2,
+    run: (c) => c.navigate("/workspace"),
+  },
+  { id: "nav.settings", label: "Settings", group: "Navigation", icon: Settings, run: (c) => c.navigate("/settings") },
   {
     id: "nav.admin",
     label: "Administration",
     group: "Navigation",
     icon: Shield,
     enabled: (c) => !!c.canAdminister,
-    run: () => openTab({ kind: "admin" }),
+    run: (c) => c.navigate("/admin/users"),
   },
 
   { id: "view.map", label: "Map", group: "View", icon: MapIcon, enabled: inWorkspace, run: () => setView("map") },
@@ -302,7 +319,11 @@ export function networkCommands(networks: { id: string; name?: string | null; fi
     label: n.name || n.filename,
     group: "Open network",
     icon: Network,
-    run: () => openTab({ kind: "network", networkId: n.id }),
+    // openTab lands it in the focused group; the navigation reveals the workspace.
+    run: (c) => {
+      openTab({ kind: "network", networkId: n.id })
+      c.navigate(projectLocation(useTabStore.getState()))
+    },
   }))
 }
 
@@ -312,7 +333,7 @@ export function runCommands(runs: { id: string; workflow: string }[]): Command[]
     label: r.workflow,
     group: "Open run",
     icon: Play,
-    run: () => openTab({ kind: "run", runId: r.id }),
+    run: (c) => c.navigate(`/runs/${r.id}`),
   }))
 }
 

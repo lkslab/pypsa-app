@@ -19,9 +19,9 @@ import { useAuth, useMayWrite } from "@/stores/auth"
 import { type RunStatus, type RunSummary } from "@/lib/api/client"
 import { isTerminalRun, useRuns } from "@/lib/api/queries"
 import { formatRelative } from "@/lib/format"
+import { useNavigate } from "react-router"
 import { useListState, useOffsetGuard } from "@/stores/use-list-state"
 import { showDialog } from "@/stores/dialogs"
-import { openTab } from "@/stores/tabs"
 import { RunProgress, RunStatusBadge, RUN_STATUS_LABEL } from "./status"
 import { useRerun } from "./use-rerun"
 
@@ -63,6 +63,7 @@ const newRunButton = (readOnly: boolean) => (
 /** The runs manager. Every run, with everything you can do to one. */
 export default function RunsListPage() {
   const { runsEnabled, mode, readOnly } = useAuth()
+  const navigate = useNavigate()
   const mayWrite = useMayWrite()
   const { rerun } = useRerun()
 
@@ -150,9 +151,7 @@ export default function RunsListPage() {
             sortDir={sortDir}
             onSort={toggleSort}
             rowKey={(r) => r.id}
-            // Single click previews, double click keeps the tab.
-            onRowClick={(r) => openTab({ kind: "run", runId: r.id }, { preview: true })}
-            onRowDoubleClick={(r) => openTab({ kind: "run", runId: r.id })}
+            onRowClick={(r) => navigate(`/runs/${r.id}`)}
             renderPrimaryCell={(r) => (
               <>
                 <div className="max-w-72 truncate font-medium">{r.workflow}</div>

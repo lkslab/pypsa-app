@@ -31,7 +31,7 @@ import {
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Spinner } from "@/components/ui/spinner"
 import { Denied } from "@/components/Denied"
-import { UnavailableTab } from "@/components/UnavailableTab"
+import { UnavailablePage } from "@/components/Unavailable"
 import { useAuth, useMayWrite } from "@/stores/auth"
 import { useEventSource } from "@/lib/api/sse"
 import {
@@ -41,10 +41,9 @@ import {
   useRunWorkflow,
   useSetRunVisibility,
 } from "@/lib/api/queries"
+import { Link, useParams, useSearchParams } from "react-router"
 import { formatBytes, formatDate } from "@/lib/format"
 import { showDialog } from "@/stores/dialogs"
-import { useTabEntry, useTabField } from "@/stores/tab-context"
-import { openTab } from "@/stores/tabs"
 import { runToForm } from "./run-form"
 import { RunProgress, RunStatusBadge } from "./status"
 import { ruleColumns } from "./workflow-table"
@@ -338,7 +337,7 @@ function OutputsTab({
                     variant="outline"
                     size="sm"
                     className="ml-auto h-7"
-                    onClick={() => openTab({ kind: "network", networkId: n.id })}
+                    render={<Link to={`/workspace/networks/${n.id}`} />}
                   >
                     <ExternalLink className="size-3.5" />
                     Open
@@ -395,15 +394,19 @@ const VisibilityIcon = ({ visibility, className }: { visibility: string; classNa
   visibility === "public" ? <Globe className={className} /> : <Lock className={className} />
 
 export default function RunDetailPage() {
-  const { entry } = useTabEntry()
-  const id = entry.desc.kind === "run" ? entry.desc.runId : undefined
+  const { runId: id } = useParams()
   const { runsEnabled, mode } = useAuth()
   const mayWrite = useMayWrite()
   // Hooks run before the guards below, so the id is withheld rather than the
   // call skipped: a server with runs off has nothing to answer with.
   const { data: run, isLoading, error } = useRun(runsEnabled ? id : undefined)
   const setVisibility = useSetRunVisibility()
-  const [tab, setTab] = useTabField("subTab", "logs")
+  // The sub-tab rides the URL, so a logs link and an outputs link are different
+  // addresses; switching is a refinement of the same place, hence replace.
+  const [searchParams, setSearchParams] = useSearchParams()
+  const tab = searchParams.get("tab") ?? "logs"
+  const setTab = (next: string) =>
+    setSearchParams(next === "logs" ? {} : { tab: next }, { replace: true })
 
   // The last live poll of the workflow and outputs tabs can predate the final
   // rules and files, so the flip to a terminal status refreshes both once.
@@ -424,15 +427,16 @@ export default function RunDetailPage() {
   if (!runsEnabled) return <Denied>Runs are not enabled on this server.</Denied>
   if (!id) return null
 
-  // A tab pointing at a run that is gone (deleted elsewhere, stale deep link).
+  // A page pointing at a run that is gone (deleted elsewhere, stale deep link).
   // Without this the header sits on its spinner forever. Only fires when nothing
   // ever loaded, since a failed poll of a run already on screen is not gone.
   if (error && !run) {
     return (
-      <UnavailableTab
+      <UnavailablePage
         title="This run is unavailable"
         message={error instanceof Error ? error.message : String(error)}
-        desc={{ kind: "run", runId: id }}
+        backTo="/runs"
+        backLabel="Back to runs"
       />
     )
   }

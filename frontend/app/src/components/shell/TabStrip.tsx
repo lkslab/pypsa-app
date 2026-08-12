@@ -1,16 +1,5 @@
 import { useEffect, useRef } from "react"
-import {
-  Activity,
-  FileText,
-  Map as MapIcon,
-  Network,
-  Play,
-  Settings,
-  Shield,
-  Table2,
-  X,
-  type LucideIcon,
-} from "lucide-react"
+import { FileText, Map as MapIcon, Table2, X, type LucideIcon } from "lucide-react"
 import { PypsaIcon } from "@/components/PypsaIcon"
 import {
   ContextMenu,
@@ -25,7 +14,7 @@ import { autoScrollForElements } from "@atlaskit/pragmatic-drag-and-drop-auto-sc
 import { isTabDragData, type TabDragData, type TailDropData } from "./use-tab-drop"
 import { useEdgeDraggable } from "./use-edge-drag"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { useNetwork, useReport, useRun } from "@/lib/api/queries"
+import { useNetwork, useReport } from "@/lib/api/queries"
 import { ReportsMenu } from "@/features/reports/ReportsMenu"
 import { requestCloseOthers, requestCloseTab } from "@/stores/close-guard"
 import {
@@ -44,14 +33,8 @@ const VIEWS: { id: WorkspaceView; label: string; icon: LucideIcon }[] = [
 ]
 
 const ICONS: Record<TabDescriptor["kind"], LucideIcon> = {
-  networks: Network,
-  runs: Activity,
-  reports: FileText,
   network: PypsaIcon,
-  run: Play,
   report: FileText,
-  settings: Settings,
-  admin: Shield,
 }
 
 function NetworkName({ networkId }: { networkId: string }) {
@@ -62,36 +45,17 @@ function NetworkName({ networkId }: { networkId: string }) {
   return <>{network ? network.name || network.filename : "…"}</>
 }
 
-function RunName({ runId }: { runId: string }) {
-  const { data: run } = useRun(runId)
-  // The workflow is how a run is labelled everywhere else; the id is only a fallback.
-  return <>{run ? run.workflow : `Run ${runId.slice(0, 8)}`}</>
-}
-
 function ReportName({ reportId }: { reportId: string }) {
   const { data: report } = useReport(reportId)
   return <>{report ? report.name : "…"}</>
 }
 
 function Title({ desc }: { desc: TabDescriptor }) {
-  switch (desc.kind) {
-    case "networks":
-      return <>Networks</>
-    case "runs":
-      return <>Runs</>
-    case "reports":
-      return <>Reports</>
-    case "report":
-      return <ReportName reportId={desc.reportId} />
-    case "settings":
-      return <>Settings</>
-    case "admin":
-      return <>Admin</>
-    case "run":
-      return <RunName runId={desc.runId} />
-    case "network":
-      return <NetworkName networkId={desc.networkId} />
-  }
+  return desc.kind === "network" ? (
+    <NetworkName networkId={desc.networkId} />
+  ) : (
+    <ReportName reportId={desc.reportId} />
+  )
 }
 
 function Tab({
@@ -118,7 +82,7 @@ function Tab({
   // every group on any tab-state patch, per keystroke in a table's search box.
   // close/closeOthers go through the guard rather than the store, so a tab holding
   // edits that exist nowhere else cannot be closed by accident.
-  const { activate, open, splitRight, moveToOtherGroup } = useTabStore.getState()
+  const { activate, splitRight, moveToOtherGroup } = useTabStore.getState()
   const Icon = ICONS[entry.desc.kind]
   const data: TabDragData = { type: "tab", groupId, key: entry.key, index }
   const { ref, dragging, closestEdge } = useEdgeDraggable<HTMLDivElement>({
@@ -141,8 +105,6 @@ function Tab({
             aria-selected={active}
             tabIndex={0}
             onClick={() => activate(groupId, entry.key)}
-            // Double-clicking a preview tab keeps it, like VS Code.
-            onDoubleClick={() => open(entry.desc, { groupId })}
             onKeyDown={(e) => {
               if (e.key === "Enter" || e.key === " ") {
                 e.preventDefault()
@@ -175,7 +137,7 @@ function Tab({
             />
           )}
           <Icon className="size-3.5 shrink-0 opacity-60" />
-          <span className={cn("truncate", entry.preview && "italic")}>
+          <span className="truncate">
             <Title desc={entry.desc} />
           </span>
           <button

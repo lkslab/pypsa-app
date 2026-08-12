@@ -8,7 +8,8 @@ import { describe, expect, it } from "vitest"
 import { commands, groupedCommands, networkCommands, runCommands, type CommandCtx } from "./commands"
 
 const ids = (groups: [string, { id: string }[]][]) => groups.flatMap(([, cs]) => cs.map((c) => c.id))
-const FULL: CommandCtx = { networkId: "n1", runsEnabled: true, canAdminister: true, readOnly: false }
+const navigate = () => {}
+const FULL: CommandCtx = { networkId: "n1", runsEnabled: true, canAdminister: true, readOnly: false, navigate }
 
 describe("groupedCommands", () => {
   it("groups in declaration order, each group appearing once", () => {
@@ -43,7 +44,7 @@ describe("groupedCommands", () => {
   })
 
   it("keeps an unconditional command under every context", () => {
-    expect(ids(groupedCommands({}))).toContain("nav.networks")
+    expect(ids(groupedCommands({ navigate }))).toContain("nav.networks")
   })
 
   it("appends dynamic commands into their group", () => {

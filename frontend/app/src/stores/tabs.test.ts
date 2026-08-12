@@ -25,42 +25,16 @@ const roundTrip = (e: TabEntry) => {
 }
 
 describe("tabPath / resolveTab round trip", () => {
-  it("networks", () => {
-    expect(roundTrip(entry({ kind: "networks" })).desc).toEqual({ kind: "networks" })
-  })
-
-  it("runs", () => {
-    expect(roundTrip(entry({ kind: "runs" })).desc).toEqual({ kind: "runs" })
-  })
-
-  it("settings", () => {
-    expect(roundTrip(entry({ kind: "settings" })).desc).toEqual({ kind: "settings" })
-  })
-
-  it("admin keeps the resource", () => {
-    const r = roundTrip(entry({ kind: "admin" }, { resource: "runs" }))
-    expect(r.desc).toEqual({ kind: "admin" })
-    expect(r.addressable.resource).toBe("runs")
-  })
-
-  it("admin defaults to users", () => {
-    expect(roundTrip(entry({ kind: "admin" })).addressable.resource).toBe("users")
-  })
-
-  it("run keeps a non-default sub tab", () => {
-    const r = roundTrip(entry({ kind: "run", runId: "r1" }, { subTab: "workflow" }))
-    expect(r.desc).toEqual({ kind: "run", runId: "r1" })
-    expect(r.addressable.subTab).toBe("workflow")
-  })
-
-  it("run defaults to logs", () => {
-    expect(roundTrip(entry({ kind: "run", runId: "r1" })).addressable.subTab).toBe("logs")
+  it("report", () => {
+    const r = roundTrip(entry({ kind: "report", reportId: "r1" }))
+    expect(r.desc).toEqual({ kind: "report", reportId: "r1" })
+    expect(tabPath(entry({ kind: "report", reportId: "r1" }))).toBe("/workspace/reports/r1")
   })
 
   it("network keeps view, component and row", () => {
-    const r = roundTrip(
-      entry({ kind: "network", networkId: "n1" }, { view: "tables", component: "Generator", row: "coal 1" }),
-    )
+    const e = entry({ kind: "network", networkId: "n1" }, { view: "tables", component: "Generator", row: "coal 1" })
+    expect(tabPath(e)).toBe("/workspace/networks/n1?view=tables&component=Generator&row=coal+1")
+    const r = roundTrip(e)
     expect(r.desc).toEqual({ kind: "network", networkId: "n1" })
     expect(r.addressable).toEqual({ view: "tables", component: "Generator", row: "coal 1" })
   })
@@ -77,10 +51,14 @@ describe("tabPath / resolveTab round trip", () => {
 })
 
 describe("resolveTab", () => {
-  it("returns null for the root and non-tab routes", () => {
+  it("returns null for the workspace root and non-workspace routes", () => {
+    expect(resolveTab("/workspace")).toBeNull()
     expect(resolveTab("/")).toBeNull()
+    expect(resolveTab("/networks")).toBeNull()
+    expect(resolveTab("/networks/n1")).toBeNull()
+    expect(resolveTab("/runs/r1")).toBeNull()
+    expect(resolveTab("/reports/r1")).toBeNull()
     expect(resolveTab("/login")).toBeNull()
-    expect(resolveTab("/nope")).toBeNull()
   })
 })
 
@@ -93,20 +71,30 @@ describe("mergePersistedGroups", () => {
     expect(groups[0].entries).toHaveLength(1)
     expect(groups[0].entries[0].state).toEqual({})
     // The crash this guards: tabPath reads state.view unguarded.
-    expect(tabPath(groups[0].entries[0])).toBe("/networks/abc?view=map")
+    expect(tabPath(groups[0].entries[0])).toBe("/workspace/networks/abc?view=map")
   })
 
-  it("drops entries of a kind this build does not know", () => {
+  it("drops entries of kinds that left the workspace", () => {
     const { groups } = mergePersistedGroups({
-      groups: [{ id: "g1", entries: [entry({ kind: "networks" }), { key: "gone:1", desc: { kind: "gone" } }], activeKey: "networks" }],
+      groups: [
+        {
+          id: "g1",
+          entries: [
+            { key: "runs", desc: { kind: "runs" }, state: {} },
+            { key: "run:r1", desc: { kind: "run", runId: "r1" }, state: {} },
+            entry({ kind: "network", networkId: "n1" }),
+          ],
+          activeKey: "runs",
+        },
+      ],
       focusedGroupId: "g1",
     })
-    expect(groups[0].entries.map((e) => e.key)).toEqual(["networks"])
+    expect(groups[0].entries.map((e) => e.key)).toEqual(["network:n1"])
   })
 
-  it("falls back to the default workbench for junk", () => {
-    expect(mergePersistedGroups(null).groups[0].entries.map((e) => e.key)).toEqual(["networks"])
-    expect(mergePersistedGroups({ groups: "nope" }).groups[0].entries).toHaveLength(1)
+  it("falls back to the empty workspace for junk", () => {
+    expect(mergePersistedGroups(null).groups[0].entries).toHaveLength(0)
+    expect(mergePersistedGroups({ groups: "nope" }).groups[0].entries).toHaveLength(0)
   })
 })
 
@@ -117,56 +105,35 @@ describe("the tab store", () => {
 
   beforeEach(() => {
     useTabStore.setState({
-      groups: [{ id: "g1", entries: [entry({ kind: "networks" })], activeKey: "networks" }],
+      groups: [{ id: "g1", entries: [entry({ kind: "network", networkId: "n0" })], activeKey: "network:n0" }],
       focusedGroupId: "g1",
     })
   })
 
-  it("starts on the networks tab", () => {
-    expect(keys()).toEqual(["networks"])
-  })
-
   it("leaves one empty group when the last tab closes", () => {
-    store().open({ kind: "settings" })
-    store().close("g1", "networks")
-    store().close("g1", "settings")
+    store().open({ kind: "report", reportId: "r1" })
+    store().close("g1", "network:n0")
+    store().close("g1", "report:r1")
     expect(store().groups).toHaveLength(1)
     expect(keys()).toEqual([])
     expect(group().activeKey).toBeNull()
   })
 
-  it("closes the sole networks tab", () => {
-    store().close("g1", "networks")
-    expect(keys()).toEqual([])
+  it("projects the empty workspace to /workspace", () => {
+    store().close("g1", "network:n0")
+    expect(projectLocation(store())).toBe("/workspace")
   })
 
-  it("projects the empty workbench to the root", () => {
-    store().close("g1", "networks")
-    expect(projectLocation(store())).toBe("/")
+  it("appends and activates on open", () => {
+    store().open({ kind: "network", networkId: "n1" })
+    expect(keys()).toEqual(["network:n0", "network:n1"])
+    expect(group().activeKey).toBe("network:n1")
   })
 
-  it("reuses the one preview slot, and pins on a plain open", () => {
-    store().open({ kind: "network", networkId: "n1" }, { preview: true })
-    expect(keys()).toEqual(["networks", "network:n1"])
-
-    store().open({ kind: "network", networkId: "n2" }, { preview: true })
-    expect(keys()).toEqual(["networks", "network:n2"])
-
-    store().open({ kind: "network", networkId: "n2" })
-    store().open({ kind: "network", networkId: "n3" }, { preview: true })
-    expect(keys()).toEqual(["networks", "network:n2", "network:n3"])
-  })
-
-  it("pins a preview tab as soon as its state changes", () => {
-    store().open({ kind: "run", runId: "r1" }, { preview: true })
-    expect(group().entries.at(-1)?.preview).toBe(true)
-    store().setTabState("g1", "run:r1", { subTab: "outputs" })
-    expect(group().entries.at(-1)?.preview).toBe(false)
-  })
-
-  it("leaves the preview flag alone when the URL drives the tab", () => {
-    store().open({ kind: "run", runId: "r1" }, { preview: true })
-    store().syncFromLocation({ desc: { kind: "run", runId: "r1" }, addressable: { subTab: "logs" } })
-    expect(group().entries.at(-1)?.preview).toBe(true)
+  it("re-activates an existing tab instead of duplicating it", () => {
+    store().open({ kind: "network", networkId: "n1" })
+    store().open({ kind: "network", networkId: "n0" })
+    expect(keys()).toEqual(["network:n0", "network:n1"])
+    expect(group().activeKey).toBe("network:n0")
   })
 })

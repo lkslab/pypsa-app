@@ -20,9 +20,9 @@ import { type NetworkResponse } from "@/lib/api/client"
 import { useActiveRunCount, useNetworks, useUpdateNetwork } from "@/lib/api/queries"
 import { formatBytes, formatRelative } from "@/lib/format"
 import { componentCounts } from "@/lib/registry/components"
+import { useNavigate } from "react-router"
 import { useListState, useOffsetGuard } from "@/stores/use-list-state"
 import { showDialog } from "@/stores/dialogs"
-import { openTab } from "@/stores/tabs"
 
 const PAGE_SIZE = 25
 
@@ -78,6 +78,7 @@ function componentSummary(network: NetworkResponse): string {
 /** The networks manager. The full list, with everything you can do to a network. */
 export default function NetworksListPage() {
   const { readOnly, runsEnabled } = useAuth()
+  const navigate = useNavigate()
   const activeRuns = useActiveRunCount({ enabled: runsEnabled }).active
   const mayWrite = useMayWrite()
 
@@ -123,7 +124,7 @@ export default function NetworksListPage() {
 
         {activeRuns > 0 && (
           <button
-            onClick={() => openTab({ kind: "runs" })}
+            onClick={() => navigate("/runs")}
             className="-my-4 flex items-center gap-2 self-start text-sm text-muted-foreground hover:text-foreground"
           >
             <span className="size-2 shrink-0 animate-pulse rounded-full bg-cyan-600" />
@@ -184,9 +185,8 @@ export default function NetworksListPage() {
             sortDir={sortDir}
             onSort={toggleSort}
             rowKey={(n) => n.id}
-            // Single click previews, double click keeps the tab.
-            onRowClick={(n) => openTab({ kind: "network", networkId: n.id }, { preview: true })}
-            onRowDoubleClick={(n) => openTab({ kind: "network", networkId: n.id })}
+            // A network opens in the workspace, the one tabbed surface of the app.
+            onRowClick={(n) => navigate(`/workspace/networks/${n.id}`)}
             renderPrimaryCell={(n) => (
               <div className="flex items-center gap-2">
                 {n.visibility === "public" ? (

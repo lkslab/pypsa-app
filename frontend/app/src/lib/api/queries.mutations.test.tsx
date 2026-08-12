@@ -4,6 +4,7 @@
  * it triggers. None of that is visible to tsc, so it is checked here.
  */
 import { renderHook, waitFor } from "@testing-library/react"
+import { useLocation } from "react-router"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { useTabStore } from "@/stores/tabs"
 import {
@@ -50,6 +51,16 @@ function setup<T>(hook: () => T) {
   const client = testQueryClient()
   const invalidated = recordInvalidations(client)
   const { result } = renderHook(hook, { wrapper: wrapper(client) })
+  return { result, invalidated, client }
+}
+
+/** Like setup, but also watches where the hook navigated to. */
+function setupWithLocation<T>(hook: () => T) {
+  const client = testQueryClient()
+  const invalidated = recordInvalidations(client)
+  const { result } = renderHook(() => ({ hook: hook(), location: useLocation() }), {
+    wrapper: wrapper(client),
+  })
   return { result, invalidated, client }
 }
 
@@ -159,15 +170,14 @@ describe("useSetRunVisibility", () => {
 })
 
 describe("useCreateRun", () => {
-  it("opens the new run's tab so the launch is visible", async () => {
+  it("navigates to the new run's page so the launch is visible", async () => {
     http.reply({ id: "r9", status: "PENDING" })
-    const { result, invalidated } = setup(() => useCreateRun())
-    result.current.mutate({ workflow: "https://example.org/wf.git", visibility: "private" })
+    const { result, invalidated } = setupWithLocation(() => useCreateRun())
+    result.current.hook.mutate({ workflow: "https://example.org/wf.git", visibility: "private" })
 
-    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    await waitFor(() => expect(result.current.hook.isSuccess).toBe(true))
     expect(keys(invalidated)).toEqual([`["runs"]`, `["admin","runs"]`])
-    const open = useTabStore.getState().groups.flatMap((g) => g.entries.map((e) => e.key))
-    expect(open.some((k) => k.includes("r9"))).toBe(true)
+    await waitFor(() => expect(result.current.location.pathname).toBe("/runs/r9"))
   })
 })
 
@@ -179,10 +189,10 @@ describe("useImportNetwork", () => {
 
   it("offers the new network instead of opening it, so a late import cannot steal focus", async () => {
     taskRunner.mockResolvedValue({ data: { network_id: "n9" } })
-    const { result, invalidated } = setup(() => useImportNetwork())
-    result.current.mutate({ url: "https://example.org/grid.nc" })
+    const { result, invalidated } = setupWithLocation(() => useImportNetwork())
+    result.current.hook.mutate({ url: "https://example.org/grid.nc" })
 
-    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    await waitFor(() => expect(result.current.hook.isSuccess).toBe(true))
     expect(keys(invalidated)).toEqual([`["networks"]`, `["admin","networks"]`])
 
     const [message, options] = vi.mocked(toast.success).mock.calls[0] as [
@@ -191,11 +201,10 @@ describe("useImportNetwork", () => {
     ]
     expect(message).toBe("Network imported")
     expect(options.action.label).toBe("Open network")
-    const openKeys = () => useTabStore.getState().groups.flatMap((g) => g.entries.map((e) => e.key))
-    expect(openKeys().some((k) => k.includes("n9"))).toBe(false)
+    expect(result.current.location.pathname).toBe("/")
 
     options.action.onClick()
-    expect(openKeys().some((k) => k.includes("n9"))).toBe(true)
+    await waitFor(() => expect(result.current.location.pathname).toBe("/workspace/networks/n9"))
   })
 
   it("still reports the outcome after the dialog that started it is gone", async () => {

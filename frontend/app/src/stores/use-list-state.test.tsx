@@ -30,6 +30,8 @@ const setup = () => renderHook(() => useListState("networks:list", COLUMNS, DEFA
 beforeEach(() => {
   useTabStore.persist?.clearStorage?.()
   useTabStore.setState(useTabStore.getInitialState())
+  // The workspace starts empty now, and InTab needs an active tab to hand down.
+  useTabStore.getState().open({ kind: "network", networkId: "n1" })
 })
 
 describe("useListState", () => {
@@ -117,7 +119,7 @@ describe("useListState", () => {
     const { result } = setup()
     act(() => result.current.toggleSort("name"))
 
-    useTabStore.getState().open({ kind: "runs" })
+    useTabStore.getState().open({ kind: "network", networkId: "n2" })
     const { result: other } = renderHook(
       () => useListState("networks:list", COLUMNS, DEFAULTS),
       { wrapper: InTab },

@@ -31,11 +31,10 @@ import {
   useApproveUser,
   useSetUserRole,
 } from "@/lib/api/queries"
+import { useNavigate, useParams } from "react-router"
 import { formatBytes, formatDate, formatRelative } from "@/lib/format"
 import { useListState, useOffsetGuard } from "@/stores/use-list-state"
 import { showDialog } from "@/stores/dialogs"
-import { useTabField } from "@/stores/tab-context"
-import { openTab } from "@/stores/tabs"
 import { RunStatusBadge } from "@/features/runs/status"
 
 const RESOURCES = ["users", "networks", "runs", "backends"] as const
@@ -190,6 +189,7 @@ function UsersTab() {
 // -> ListTable -> ListFooter pipeline with different columns, hook and facet count;
 // extract a shared component with a facets slot when a third admin list arrives.
 function NetworksTab() {
+  const navigate = useNavigate()
   const { list, setList, params, visibleColumns, toggleSort, filtered, clearFilters } = useListState(
     "admin:networks",
     NETWORK_COLUMNS,
@@ -232,11 +232,11 @@ function NetworksTab() {
         sortDir={sortDir}
         onSort={toggleSort}
         rowKey={(n) => n.id}
-        onRowDoubleClick={(n) => openTab({ kind: "network", networkId: n.id })}
+        onRowDoubleClick={(n) => navigate(`/workspace/networks/${n.id}`)}
         renderPrimaryCell={(n) => (
           <button
             className="truncate font-medium hover:underline"
-            onClick={() => openTab({ kind: "network", networkId: n.id })}
+            onClick={() => navigate(`/workspace/networks/${n.id}`)}
           >
             {n.name || n.filename}
           </button>
@@ -267,6 +267,7 @@ function NetworksTab() {
 }
 
 function RunsTab() {
+  const navigate = useNavigate()
   const { list, setList, params, visibleColumns, toggleSort, filtered, clearFilters } = useListState(
     "admin:runs",
     RUN_COLUMNS,
@@ -316,11 +317,11 @@ function RunsTab() {
         sortDir={sortDir}
         onSort={toggleSort}
         rowKey={(r) => r.id}
-        onRowDoubleClick={(r) => openTab({ kind: "run", runId: r.id })}
+        onRowDoubleClick={(r) => navigate(`/runs/${r.id}`)}
         renderPrimaryCell={(r) => (
           <button
             className="max-w-72 truncate font-medium hover:underline"
-            onClick={() => openTab({ kind: "run", runId: r.id })}
+            onClick={() => navigate(`/runs/${r.id}`)}
           >
             {r.workflow}
           </button>
@@ -409,7 +410,8 @@ function BackendsTab() {
 }
 
 export default function AdminPage() {
-  const [resource, setResource] = useTabField("resource", "users")
+  const { resource = "users" } = useParams()
+  const navigate = useNavigate()
   const { canAdminister, mode } = useAuth()
 
   if (mode === "loading") return null
@@ -427,7 +429,7 @@ export default function AdminPage() {
         </div>
 
         <div className="flex flex-col gap-3">
-          <Tabs value={active} onValueChange={setResource}>
+          <Tabs value={active} onValueChange={(r) => navigate(`/admin/${r}`)}>
             <TabsList>
               {RESOURCES.map((r) => (
                 <TabsTrigger key={r} value={r} className="capitalize">

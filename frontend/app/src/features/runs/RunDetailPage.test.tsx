@@ -4,13 +4,11 @@
  * runs switched off, a run you do not own, a run that has already finished —
  * are all invisible to tsc, so they are rendered here.
  */
-import type { ReactNode } from "react"
 import { act, render, screen, waitFor } from "@testing-library/react"
+import { Route, Routes } from "react-router"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { AuthProvider } from "@/stores/auth"
 import { useDialogStore } from "@/stores/dialogs"
-import { TabProvider } from "@/stores/tab-context"
-import { openTab, useTabStore, type TabEntry } from "@/stores/tabs"
 import { recordInvalidations, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import RunDetailPage from "./RunDetailPage"
 
@@ -49,23 +47,8 @@ let http: FetchStub
 
 beforeEach(() => {
   http = stubFetch()
-  useTabStore.persist?.clearStorage?.()
-  useTabStore.setState(useTabStore.getInitialState())
   useDialogStore.setState({ open: null })
-  openTab({ kind: "run", runId: RUN_ID })
 })
-
-/** Mirrors EditorGroup: the page reads its run id from the tab it is rendered in. */
-function InTab({ children }: { children: ReactNode }) {
-  const group = useTabStore((s) => s.groups[0]!)
-  const entry = group.entries.find((e) => e.key === group.activeKey) as TabEntry | undefined
-  if (!entry) return null
-  return (
-    <TabProvider groupId={group.id} entry={entry} isFocused>
-      {children}
-    </TabProvider>
-  )
-}
 
 /** Signs in as `username`, with the deployment's runs flag as given. */
 const setup = ({
@@ -86,13 +69,14 @@ const setup = ({
   http.route(`/api/v1/runs/${RUN_ID}/outputs`, [])
 
   const client = testQueryClient()
-  const Wrapper = wrapper(client)
+  const Wrapper = wrapper(client, [`/runs/${RUN_ID}`])
   render(
     <Wrapper>
       <AuthProvider>
-        <InTab>
-          <RunDetailPage />
-        </InTab>
+        <Routes>
+          <Route path="/runs" element={<div>runs list</div>} />
+          <Route path="/runs/:runId" element={<RunDetailPage />} />
+        </Routes>
       </AuthProvider>
     </Wrapper>,
   )
@@ -147,14 +131,13 @@ describe("RunDetailPage", () => {
     expect(await screen.findByRole("button", { name: /delete/i })).toBeInTheDocument()
   })
 
-  it("offers to close the tab of a run that is gone, instead of spinning", async () => {
+  it("offers the way back to the list for a run that is gone, instead of spinning", async () => {
     const { default: userEvent } = await import("@testing-library/user-event")
     setup({ runMissing: true })
     expect(await screen.findByText(/this run is unavailable/i)).toBeInTheDocument()
     expect(screen.getByText("Run not found")).toBeInTheDocument()
-    await userEvent.click(screen.getByRole("button", { name: /close tab/i }))
-    const entries = useTabStore.getState().groups.flatMap((g) => g.entries)
-    expect(entries.some((e) => e.desc.kind === "run")).toBe(false)
+    await userEvent.click(screen.getByRole("link", { name: /back to runs/i }))
+    expect(await screen.findByText("runs list")).toBeInTheDocument()
   })
 
   it("refreshes workflow and outputs once when the run finishes", async () => {

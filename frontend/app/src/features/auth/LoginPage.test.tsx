@@ -5,7 +5,6 @@
  * fails instead of the login screen.
  */
 import { render, screen, waitFor } from "@testing-library/react"
-import { MemoryRouter } from "react-router"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import LoginPage from "./LoginPage"
@@ -26,12 +25,11 @@ beforeEach(() => {
 
 const setup = (providers: unknown[]) => {
   http.route("/api/v1/auth/providers", { providers })
+  // The harness wrapper already provides the router.
   const Wrapper = wrapper(testQueryClient())
   render(
     <Wrapper>
-      <MemoryRouter>
-        <LoginPage />
-      </MemoryRouter>
+      <LoginPage />
     </Wrapper>,
   )
 }

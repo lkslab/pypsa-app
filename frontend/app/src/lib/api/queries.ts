@@ -24,7 +24,8 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClie
 import { toast } from "sonner"
 import { clearStash } from "@/features/reports/draft-stash"
 import { clearDirty } from "@/stores/dirty"
-import { closeDeletedTab, openTab, tabKey } from "@/stores/tabs"
+import { useNavigate } from "react-router"
+import { closeDeletedTab, tabKey } from "@/stores/tabs"
 import { runTask } from "./tasks"
 import {
   api,
@@ -191,6 +192,7 @@ type ImportResult = { data?: { network_id?: string } } | null
  */
 export function useImportNetwork() {
   const qc = useQueryClient()
+  const navigate = useNavigate()
   return useMutation({
     mutationFn: async (source: { file: File } | { url: string }) => {
       if ("file" in source) {
@@ -212,10 +214,12 @@ export function useImportNetwork() {
       invalidateNetworkLists(qc)
       const id = result?.data?.network_id
       // Offered, not forced: the import finishes long after the user moved on,
-      // so stealing focus with a new tab would interrupt whatever they do now.
+      // so stealing focus with a navigation would interrupt whatever they do now.
       toast.success(
         "Network imported",
-        id ? { action: { label: "Open network", onClick: () => openTab({ kind: "network", networkId: id }) } } : undefined,
+        id
+          ? { action: { label: "Open network", onClick: () => navigate(`/workspace/networks/${id}`) } }
+          : undefined,
       )
     },
     onError: showApiError,
@@ -426,10 +430,9 @@ export function useDeleteRun() {
       admin
         ? unwrap(await api.DELETE("/api/v1/admin/runs/{run_id}", { params: { path: { run_id: id } } }))
         : unwrap(await api.DELETE("/api/v1/runs/{run_id}", { params: { path: { run_id: id } } })),
-    onSuccess: (_data, { id }) => {
+    onSuccess: () => {
       toast.success("Run deleted")
       invalidateRunLists(qc)
-      closeDeletedTab({ kind: "run", runId: id })
     },
     onError: showApiError,
   })
@@ -451,11 +454,12 @@ export function useSetRunVisibility() {
 
 export function useCreateRun() {
   const qc = useQueryClient()
+  const navigate = useNavigate()
   return useMutation({
     mutationFn: async (body: RunCreate) => unwrap(await api.POST("/api/v1/runs/", { body })),
     onSuccess: (run) => {
       invalidateRunLists(qc)
-      openTab({ kind: "run", runId: run.id })
+      navigate(`/runs/${run.id}`)
     },
     onError: showApiError,
   })

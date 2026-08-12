@@ -11,9 +11,9 @@ import { ListTable, type ListColumn } from "@/components/list-controls"
 import { type ReportResponse } from "@/lib/api/client"
 import { useAllReports } from "@/lib/api/queries"
 import { formatRelative } from "@/lib/format"
+import { useNavigate } from "react-router"
 import { useAuth, useMayWrite } from "@/stores/auth"
 import { showDialog } from "@/stores/dialogs"
-import { openTab } from "@/stores/tabs"
 import { createReport } from "./create"
 
 const COLUMNS: ListColumn<ReportResponse>[] = [
@@ -37,7 +37,10 @@ const COLUMNS: ListColumn<ReportResponse>[] = [
 /** Every report, whichever networks it is about — including the ones about none. */
 export default function ReportsListPage() {
   const { readOnly } = useAuth()
+  const navigate = useNavigate()
   const mayWrite = useMayWrite()
+  const newReport = () =>
+    void createReport().then((report) => report && navigate(`/reports/${report.id}`))
   const { data, isLoading, error, refetch } = useAllReports()
   // The reports API neither paginates nor sorts, so ordering is this page's own.
   const [sortBy, setSortBy] = useState("updated_at")
@@ -59,7 +62,7 @@ export default function ReportsListPage() {
               Documents about one network, or several compared side by side.
             </p>
           </div>
-          <Button disabled={readOnly} onClick={() => void createReport()}>
+          <Button disabled={readOnly} onClick={newReport}>
             <Plus className="size-4" />
             New report
           </Button>
@@ -84,9 +87,7 @@ export default function ReportsListPage() {
             }
           }}
           rowKey={(r) => r.id}
-          // Single click previews, double click keeps the tab.
-          onRowClick={(r) => openTab({ kind: "report", reportId: r.id }, { preview: true })}
-          onRowDoubleClick={(r) => openTab({ kind: "report", reportId: r.id })}
+          onRowClick={(r) => navigate(`/reports/${r.id}`)}
           renderPrimaryCell={(r) => (
             <div className="flex items-center gap-2">
               <FileText className="size-3.5 shrink-0 text-muted-foreground" />
@@ -119,7 +120,7 @@ export default function ReportsListPage() {
                   A report is a document of charts and prose over the networks you attach to it.
                 </p>
               </div>
-              <Button disabled={readOnly} onClick={() => void createReport()}>
+              <Button disabled={readOnly} onClick={newReport}>
                 <Plus className="size-4" />
                 New report
               </Button>

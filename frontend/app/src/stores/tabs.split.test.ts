@@ -13,7 +13,7 @@ const keysOf = (i: number) => group(i).entries.map((e) => e.key)
 
 const NET1 = tabKey({ kind: "network", networkId: "n1" })
 const NET2 = tabKey({ kind: "network", networkId: "n2" })
-const NETWORKS = tabKey({ kind: "networks" })
+const REP1 = tabKey({ kind: "report", reportId: "r1" })
 
 beforeEach(() => {
   useTabStore.persist?.clearStorage?.()
@@ -37,11 +37,11 @@ describe("splitRight", () => {
     store().setTabState(g0, NET1, { view: "tables" })
     store().splitRight(g0, NET1)
 
-    store().setTabState(group(1).id, NET1, { view: "report" })
+    store().setTabState(group(1).id, NET1, { view: "map" })
 
     const stateIn = (i: number) => group(i).entries.find((e) => e.key === NET1)!.state
     expect(stateIn(0).view).toBe("tables")
-    expect(stateIn(1).view).toBe("report")
+    expect(stateIn(1).view).toBe("map")
   })
 
   it("activates the existing copy rather than adding a second one", () => {
@@ -63,6 +63,7 @@ describe("splitRight", () => {
 
 describe("moveToOtherGroup", () => {
   it("moves rather than copies", () => {
+    store().open({ kind: "report", reportId: "r1" })
     store().open({ kind: "network", networkId: "n1" })
     store().moveToOtherGroup(group(0).id, NET1)
 
@@ -72,14 +73,17 @@ describe("moveToOtherGroup", () => {
   })
 
   it("collapses a group it would otherwise empty, keeping the moved tab", () => {
-    store().moveToOtherGroup(group(0).id, NETWORKS)
+    store().open({ kind: "report", reportId: "r1" })
+    store().moveToOtherGroup(group(0).id, REP1)
     expect(groups()).toHaveLength(1)
-    expect(keysOf(0)).toEqual([NETWORKS])
+    expect(keysOf(0)).toEqual([REP1])
   })
 
   it("drops the duplicate when the destination already holds the artifact", () => {
+    store().open({ kind: "report", reportId: "r1" })
     store().open({ kind: "network", networkId: "n1" })
     store().splitRight(group(0).id, NET1)
+    store().focusGroup(group(0).id)
     store().moveToOtherGroup(group(0).id, NET1)
 
     expect(keysOf(1)).toEqual([NET1])
@@ -97,7 +101,8 @@ describe("closeEverywhere", () => {
   })
 
   it("leaves one empty group when it closes everything", () => {
-    store().closeEverywhere({ kind: "networks" })
+    store().open({ kind: "network", networkId: "n1" })
+    store().closeEverywhere({ kind: "network", networkId: "n1" })
     expect(groups()).toHaveLength(1)
     expect(group(0).entries).toHaveLength(0)
     expect(group(0).activeKey).toBeNull()
@@ -118,15 +123,15 @@ describe("persist merge", () => {
     expect(merged.groups[0]!.entries.map((e) => e.key)).toEqual([NET1])
   })
 
-  it("falls back to the default workbench for junk", () => {
+  it("falls back to the empty workspace for junk", () => {
     for (const junk of [null, undefined, {}, { groups: "nope" }, { groups: [] }]) {
       const merged = merge(junk)
       expect(merged.groups).toHaveLength(1)
-      expect(merged.groups[0]!.entries.map((e) => e.key)).toEqual([NETWORKS])
+      expect(merged.groups[0]!.entries).toHaveLength(0)
     }
   })
 
-  it("keeps a persisted sole empty group as the empty workbench", () => {
+  it("keeps a persisted sole empty group as the empty workspace", () => {
     const merged = merge({ groups: [{ id: "g1", entries: [], activeKey: null }], focusedGroupId: "g1" })
     expect(merged.groups).toHaveLength(1)
     expect(merged.groups[0]!.entries).toHaveLength(0)

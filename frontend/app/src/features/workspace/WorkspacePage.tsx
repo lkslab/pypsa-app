@@ -1,6 +1,6 @@
 import { lazy, Suspense } from "react"
 import { Spinner } from "@/components/ui/spinner"
-import { UnavailableTab } from "@/components/UnavailableTab"
+import { UnavailableTab } from "@/components/Unavailable"
 import { useNetwork } from "@/lib/api/queries"
 import { useTabEntry, useTabField } from "@/stores/tab-context"
 import { networkIdOf, type WorkspaceView } from "@/stores/tabs"
