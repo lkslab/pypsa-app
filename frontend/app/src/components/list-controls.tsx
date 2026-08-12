@@ -233,7 +233,6 @@ export function ListTable<T>({
   renderPrimaryCell,
   rowMenu,
   onRowClick,
-  onRowDoubleClick,
   empty,
   filteredEmpty,
 }: {
@@ -254,7 +253,6 @@ export function ListTable<T>({
   renderPrimaryCell: (row: T) => ReactNode
   rowMenu: (row: T) => ReactNode
   onRowClick?: (row: T) => void
-  onRowDoubleClick?: (row: T) => void
   empty: ReactNode
   /** Shown instead of `empty` when filters are what emptied the list. */
   filteredEmpty?: ReactNode
@@ -325,16 +323,13 @@ export function ListTable<T>({
               tabIndex={onRowClick ? 0 : undefined}
               role={onRowClick ? "button" : undefined}
               onClick={onRowClick && (() => onRowClick(row))}
-              onDoubleClick={onRowDoubleClick && (() => onRowDoubleClick(row))}
               onKeyDown={
                 onRowClick &&
                 ((e) => {
                   if (e.target !== e.currentTarget) return
                   if (e.key !== "Enter" && e.key !== " ") return
                   e.preventDefault()
-                  // Enter keeps the tab, matching double-click, since a keyboard
-                  // user has no way to express "preview".
-                  ;(onRowDoubleClick ?? onRowClick)(row)
+                  onRowClick(row)
                 })
               }
             >

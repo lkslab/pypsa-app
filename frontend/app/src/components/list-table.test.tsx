@@ -69,27 +69,23 @@ const rowFor = (name: string) => screen.getByText(name).closest("tr") as HTMLEle
 describe("ListTable rows", () => {
   it("opens a row with the keyboard", async () => {
     const onRowClick = vi.fn()
-    const onRowDoubleClick = vi.fn()
-    setup({ onRowClick, onRowDoubleClick })
+    setup({ onRowClick })
 
     const row = rowFor("grid.nc")
     row.focus()
     expect(row).toHaveFocus()
     await userEvent.keyboard("{Enter}")
 
-    // Enter keeps the tab, matching double-click — a keyboard user has no way
-    // to express "preview".
-    expect(onRowDoubleClick).toHaveBeenCalledWith(ROWS[0])
-    expect(onRowClick).not.toHaveBeenCalled()
+    expect(onRowClick).toHaveBeenCalledWith(ROWS[0])
   })
 
   it("activates on Space too", async () => {
-    const onRowDoubleClick = vi.fn()
-    setup({ onRowClick: vi.fn(), onRowDoubleClick })
+    const onRowClick = vi.fn()
+    setup({ onRowClick })
 
     rowFor("grid.nc").focus()
     await userEvent.keyboard(" ")
-    expect(onRowDoubleClick).toHaveBeenCalledWith(ROWS[0])
+    expect(onRowClick).toHaveBeenCalledWith(ROWS[0])
   })
 
   it("leaves rows unfocusable when there is nothing to open", () => {

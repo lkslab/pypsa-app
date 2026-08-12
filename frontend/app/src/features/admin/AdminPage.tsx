@@ -232,7 +232,7 @@ function NetworksTab() {
         sortDir={sortDir}
         onSort={toggleSort}
         rowKey={(n) => n.id}
-        onRowDoubleClick={(n) => navigate(`/workspace/networks/${n.id}`)}
+        onRowClick={(n) => navigate(`/workspace/networks/${n.id}`)}
         renderPrimaryCell={(n) => (
           <button
             className="truncate font-medium hover:underline"
@@ -317,7 +317,7 @@ function RunsTab() {
         sortDir={sortDir}
         onSort={toggleSort}
         rowKey={(r) => r.id}
-        onRowDoubleClick={(r) => navigate(`/runs/${r.id}`)}
+        onRowClick={(r) => navigate(`/runs/${r.id}`)}
         renderPrimaryCell={(r) => (
           <button
             className="max-w-72 truncate font-medium hover:underline"

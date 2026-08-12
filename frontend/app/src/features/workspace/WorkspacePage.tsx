@@ -8,7 +8,7 @@ import { networkIdOf, type WorkspaceView } from "@/stores/tabs"
 const MapView = lazy(() => import("@/features/map/MapView"))
 const TablesView = lazy(() => import("@/features/tables/TablesView"))
 
-/** The editor for a network. Workbench chrome (tabs, panels, breadcrumbs) lives in the editor group. */
+/** The editor for a network. Workspace chrome (tabs, panels) lives in the editor group. */
 export default function WorkspacePage() {
   const { entry } = useTabEntry()
   const id = networkIdOf(entry.desc)

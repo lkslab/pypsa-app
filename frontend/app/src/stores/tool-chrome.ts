@@ -2,9 +2,8 @@ import { create } from "zustand"
 import { persist } from "zustand/middleware"
 
 /**
- * Chrome state for the dock tools — which collapsible sections are folded. Any
- * tool can open a Section, so this is sibling state to stores/docks.ts rather
- * than anything to do with the network editor.
+ * Which collapsible list Sections are folded, shared by every panel that
+ * renders them (the outline, the tasks popover).
  *
  * The persist key is the pre-split "pypsa-workspace" so existing installs keep
  * their folded sections; nothing else has ever been stored under it.
