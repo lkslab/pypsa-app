@@ -16,7 +16,12 @@ export type DialogRequest =
   | { kind: "deleteNetwork"; id: string; label: string; admin?: boolean }
   | { kind: "deleteRun"; id: string; label: string; admin?: boolean }
   | { kind: "cancelRun"; id: string; label: string }
+  /** Only the private -> public direction asks; going private again is harmless. */
+  | { kind: "publishNetwork"; id: string; label: string }
+  | { kind: "publishRun"; id: string; label: string }
   | { kind: "deleteReport"; id: string; label: string }
+  /** Closing tabs whose edits exist nowhere but memory. See stores/close-guard.ts. */
+  | { kind: "discardTab"; groupId: string; key: string; mode: "close" | "closeOthers" }
   | { kind: "deleteUser"; id: string; label: string }
 
 interface DialogStore {

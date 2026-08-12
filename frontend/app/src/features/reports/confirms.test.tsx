@@ -6,9 +6,12 @@
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { useTabStore } from "@/stores/tabs"
+import { markDirty, useDirtyStore } from "@/stores/dirty"
+import { openTab, tabKey, useTabStore } from "@/stores/tabs"
 import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
-import { DeleteReportConfirm } from "./confirms"
+import { DeleteReportConfirm, DiscardEditsConfirm } from "./confirms"
+import { peekStash, stashDraft } from "./draft-stash"
+import type { ReportResponse } from "./blocks"
 
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
@@ -20,6 +23,7 @@ beforeEach(() => {
   http = stubFetch()
   useTabStore.persist?.clearStorage?.()
   useTabStore.setState(useTabStore.getInitialState())
+  useDirtyStore.setState({ keys: {} })
 })
 
 const setup = () => {
@@ -73,5 +77,62 @@ describe("DeleteReportConfirm", () => {
       const open = useTabStore.getState().groups.flatMap((g) => g.entries.map((e) => e.key))
       expect(open.some((k) => k.includes("r1"))).toBe(false)
     })
+  })
+})
+
+describe("DiscardEditsConfirm", () => {
+  const KEY = tabKey({ kind: "report", reportId: "r1" })
+  const openKeys = () => useTabStore.getState().groups.flatMap((g) => g.entries.map((e) => e.key))
+
+  /** A dirty report tab, as the guard would have found it. */
+  const dirtyTab = () => {
+    openTab({ kind: "report", reportId: "r1" })
+    markDirty(KEY)
+    stashDraft("r1", {
+      report: { id: "r1", name: "Belgium 2040" } as ReportResponse,
+      error: "Report not found",
+    })
+    return useTabStore.getState().groups[0]!.id
+  }
+
+  const discard = (groupId: string) => {
+    const onOpenChange = vi.fn()
+    const Wrapper = wrapper(testQueryClient())
+    render(
+      <Wrapper>
+        <DiscardEditsConfirm
+          request={{ kind: "discardTab", groupId, key: KEY, mode: "close" }}
+          onOpenChange={onOpenChange}
+        />
+      </Wrapper>,
+    )
+    return { onOpenChange }
+  }
+
+  it("closes the tab and lets the held edits go once confirmed", async () => {
+    const groupId = dirtyTab()
+    discard(groupId)
+    await userEvent.click(screen.getByRole("button", { name: "Discard and close" }))
+
+    expect(openKeys()).not.toContain(KEY)
+    // Nothing left behind: a stale stash would resurface on the next open.
+    expect(peekStash("r1")).toBeUndefined()
+    expect(useDirtyStore.getState().keys[KEY]).toBeUndefined()
+  })
+
+  it("leaves the tab and the edits alone on cancel", async () => {
+    const groupId = dirtyTab()
+    const { onOpenChange } = discard(groupId)
+    await userEvent.click(screen.getByRole("button", { name: "Keep editing" }))
+
+    expect(openKeys()).toContain(KEY)
+    expect(peekStash("r1")).toBeDefined()
+    expect(useDirtyStore.getState().keys[KEY]).toBe(true)
+    expect(onOpenChange.mock.calls[0]?.[0]).toBe(false)
+  })
+
+  it("says the edits could not be saved, rather than just asking to confirm", () => {
+    discard(dirtyTab())
+    expect(screen.getByText(/could not be saved/i)).toBeInTheDocument()
   })
 })

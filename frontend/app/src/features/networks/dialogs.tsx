@@ -26,17 +26,16 @@ export function UploadNetworkDialog({ open, onOpenChange }: DialogProps) {
   const [url, setUrl] = useState("")
   const [hasFile, setHasFile] = useState(false)
   const importNetwork = useImportNetwork()
-  const busy = importNetwork.isPending
 
-  /** Progress shows up in the tasks tool, so put it in front of the user first. */
-  const start = (source: { file: File } | { url: string }, done?: () => void) => {
+  /**
+   * An import runs for minutes, so the dialog gets out of the way at once and
+   * the tasks tool carries the progress. The mutation's own callbacks report the
+   * outcome, so nothing is lost by unmounting here.
+   */
+  const start = (source: { file: File } | { url: string }) => {
     revealTool("tasks")
-    importNetwork.mutate(source, {
-      onSuccess: () => {
-        done?.()
-        onOpenChange(false)
-      },
-    })
+    importNetwork.mutate(source)
+    onOpenChange(false)
   }
 
   const submitFile = (e: FormEvent) => {
@@ -47,11 +46,11 @@ export function UploadNetworkDialog({ open, onOpenChange }: DialogProps) {
 
   const submitUrl = (e: FormEvent) => {
     e.preventDefault()
-    if (url.trim()) start({ url: url.trim() }, () => setUrl(""))
+    if (url.trim()) start({ url: url.trim() })
   }
 
   return (
-    <Dialog open={open} onOpenChange={(o) => !busy && onOpenChange(o)}>
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Add network</DialogTitle>
@@ -84,8 +83,7 @@ export function UploadNetworkDialog({ open, onOpenChange }: DialogProps) {
               <DialogFooter>
                 {/* Enabled with nothing chosen, the click used to be a silent
                     no-op, which reads as a broken button. */}
-                <Button type="submit" disabled={busy || !hasFile}>
-                  {busy && <Loader2 className="size-4 animate-spin" />}
+                <Button type="submit" disabled={!hasFile}>
                   Import
                 </Button>
               </DialogFooter>
@@ -105,8 +103,7 @@ export function UploadNetworkDialog({ open, onOpenChange }: DialogProps) {
                 Uploads are private until you share them.
               </p>
               <DialogFooter>
-                <Button type="submit" disabled={busy || !url.trim()}>
-                  {busy && <Loader2 className="size-4 animate-spin" />}
+                <Button type="submit" disabled={!url.trim()}>
                   Import
                 </Button>
               </DialogFooter>

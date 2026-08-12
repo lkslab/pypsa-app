@@ -13,12 +13,18 @@
  *
  * A report that cannot be saved at all (the read-only demo) still edits, in
  * memory, and says so. There is no browser-local copy: a stale layout resurfacing
- * in one browser and nowhere else was worse than not saving.
+ * in one browser and nowhere else was worse than not saving. Edits whose save
+ * failed are the one exception, held in memory by draft-stash.ts so switching
+ * tabs away and back does not discard them.
  */
 import { useCallback, useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
+import { errorMessage } from "@/lib/api/client"
 import { ReportConflictError, useSaveReport } from "@/lib/api/queries"
+import { clearDirty, markDirty } from "@/stores/dirty"
+import { openTab, tabKey } from "@/stores/tabs"
 import type { ReportContent, ReportResponse } from "./blocks"
+import { clearStash, peekStash, stashDraft } from "./draft-stash"
 
 const SAVE_DEBOUNCE_MS = 800
 
@@ -32,6 +38,10 @@ export interface ReportDraft {
   /** The server is not holding these edits (demo deployment, or a failed save). */
   unsaved: boolean
   saving: boolean
+  /** Why the last save failed, for the chip to show. null when nothing failed. */
+  saveError: string | null
+  /** Send the failed save again, without waiting for the next edit. */
+  retry: () => void
 }
 
 /**
@@ -42,6 +52,7 @@ export function useReportDraft(source: ReportResponse | null): ReportDraft {
   const save = useSaveReport()
   const [draft, setDraft] = useState<ReportResponse | null>(source)
   const [unsaved, setUnsaved] = useState(false)
+  const [saveError, setSaveError] = useState<string | null>(null)
 
   // The draft as the pending save will read it, since setState is not immediate.
   const current = useRef<ReportResponse | null>(source)
@@ -70,15 +81,38 @@ export function useReportDraft(source: ReportResponse | null): ReportDraft {
       const latest = current.current
       if (latest && latest.id === saved.id) apply({ ...latest, updated_at: saved.updated_at })
       setUnsaved(false)
+      setSaveError(null)
+      clearStash(report.id)
+      clearDirty(tabKey({ kind: "report", reportId: report.id }))
     } catch (error) {
       if (error instanceof ReportConflictError && error.current) {
         apply(error.current)
         seeded.current = error.current.id
         setUnsaved(false)
+        setSaveError(null)
+        clearStash(error.current.id)
+        clearDirty(tabKey({ kind: "report", reportId: error.current.id }))
         toast.warning("This report was changed elsewhere — reloaded the newer version.")
         return
       }
+      // This branch runs even after the tab unmounted, which is what makes the
+      // stash sufficient: every path that can lose edits comes through here.
+      const message = errorMessage(error)
       setUnsaved(true)
+      setSaveError(message)
+      const latest = current.current
+      if (latest) stashDraft(report.id, { report: latest, error: message })
+      markDirty(tabKey({ kind: "report", reportId: report.id }))
+      // One id, so a burst of failing debounced saves updates a single toast. The
+      // action is what makes a failure the user has already navigated away from
+      // recoverable at all.
+      toast.error(`Could not save report — ${message}`, {
+        id: `report-save-${report.id}`,
+        action: {
+          label: "Open report",
+          onClick: () => openTab({ kind: "report", reportId: report.id }),
+        },
+      })
     }
   }, [apply])
 
@@ -114,8 +148,18 @@ export function useReportDraft(source: ReportResponse | null): ReportDraft {
   useEffect(() => {
     if (!source || seeded.current === source.id) return
     seeded.current = source.id
+    // Edits whose save failed outrank the server's copy, which does not have them.
+    // If someone else saved meanwhile, the next save 409s and conflict adoption wins.
+    const stashed = source.id ? peekStash(source.id) : undefined
+    if (stashed) {
+      apply(stashed.report)
+      setUnsaved(true)
+      setSaveError(stashed.error)
+      return
+    }
     apply(source)
     setUnsaved(!source.id)
+    setSaveError(null)
   }, [source, apply])
 
   // Closing the tab right after an edit must not drop the debounced save.
@@ -162,5 +206,19 @@ export function useReportDraft(source: ReportResponse | null): ReportDraft {
     [patch],
   )
 
-  return { report: draft, update, rename, setNetworks, unsaved, saving: save.isPending }
+  const retry = useCallback(() => {
+    pending.current = true
+    void flush()
+  }, [flush])
+
+  return {
+    report: draft,
+    update,
+    rename,
+    setNetworks,
+    unsaved,
+    saving: save.isPending,
+    saveError,
+    retry,
+  }
 }

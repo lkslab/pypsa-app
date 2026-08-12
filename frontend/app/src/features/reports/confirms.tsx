@@ -1,8 +1,12 @@
 import { ConfirmDialog } from "@/components/ConfirmDialog"
-import { useDeleteReport } from "@/lib/api/queries"
+import { useDeleteReport, useReport } from "@/lib/api/queries"
 import type { DialogRequest } from "@/stores/dialogs"
+import { clearDirty, isDirtyKey } from "@/stores/dirty"
+import { useTabStore } from "@/stores/tabs"
+import { clearStash } from "./draft-stash"
 
 type DeleteRequest = Extract<DialogRequest, { kind: "deleteReport" }>
+type DiscardRequest = Extract<DialogRequest, { kind: "discardTab" }>
 
 export function DeleteReportConfirm({
   request,
@@ -19,6 +23,61 @@ export function DeleteReportConfirm({
       // networks are only referenced and survive.
       description={`“${request.label}” and everything written in it will be permanently deleted. The networks it reads stay.`}
       onConfirm={() => remove.mutate(request.id)}
+      onOpenChange={onOpenChange}
+    />
+  )
+}
+
+/** The dirty tabs a close would take with it, resolved from the store at render time. */
+function affectedKeys(request: DiscardRequest): { key: string; reportId?: string }[] {
+  const group = useTabStore.getState().groups.find((g) => g.id === request.groupId)
+  const entries = (group?.entries ?? []).filter((e) =>
+    request.mode === "close" ? e.key === request.key : e.key !== request.key,
+  )
+  return entries
+    .filter((e) => isDirtyKey(e.key))
+    .map((e) => ({ key: e.key, reportId: e.desc.kind === "report" ? e.desc.reportId : undefined }))
+}
+
+/**
+ * The stop between a close and edits that live only in memory. Reached only when
+ * something is actually dirty — see stores/close-guard.ts.
+ */
+export function DiscardEditsConfirm({
+  request,
+  onOpenChange,
+}: {
+  request: DiscardRequest
+  onOpenChange: (open: boolean) => void
+}) {
+  const affected = affectedKeys(request)
+  const single = request.mode === "close" ? affected[0] : undefined
+  // The warm cache, not a fetch: the tab being closed was just rendered from it.
+  const { data: report } = useReport(single?.reportId)
+  const name = report?.name?.trim()
+
+  const description =
+    request.mode === "close"
+      ? `${name ? `“${name}”` : "This report"} has edits that could not be saved. Closing the tab discards them.`
+      : "Some tabs in this group have edits that could not be saved. Closing them discards those edits."
+
+  const confirm = () => {
+    for (const { key, reportId } of affected) {
+      if (reportId) clearStash(reportId)
+      clearDirty(key)
+    }
+    const tabs = useTabStore.getState()
+    if (request.mode === "close") tabs.close(request.groupId, request.key)
+    else tabs.closeOthers(request.groupId, request.key)
+  }
+
+  return (
+    <ConfirmDialog
+      title={request.mode === "close" ? "Discard unsaved edits?" : "Discard unsaved edits in other tabs?"}
+      description={description}
+      confirmLabel="Discard and close"
+      cancelLabel="Keep editing"
+      onConfirm={confirm}
       onOpenChange={onOpenChange}
     />
   )

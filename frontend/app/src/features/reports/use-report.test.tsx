@@ -5,8 +5,10 @@
  */
 import { act, renderHook, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { useDirtyStore } from "@/stores/dirty"
 import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import type { ReportResponse } from "./blocks"
+import { clearStash } from "./draft-stash"
 import { useReportDraft } from "./use-report"
 
 vi.mock("sonner", () => ({
@@ -43,7 +45,13 @@ beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true })
   http = stubFetch()
   vi.mocked(toast.warning).mockClear()
+  vi.mocked(toast.error).mockClear()
+  // Both outlive a single hook by design, so they have to be reset between tests.
+  clearStash("r1")
+  useDirtyStore.setState({ keys: {} })
 })
+
+const isDirty = () => !!useDirtyStore.getState().keys["report:r1"]
 
 describe("useReportDraft", () => {
   it("shows the edit immediately and saves once for a burst", async () => {
@@ -125,6 +133,54 @@ describe("useReportDraft", () => {
     await waitFor(() => expect(result.current.unsaved).toBe(true))
     // The edit is still on screen — it just is not saved anywhere.
     expect(result.current.report?.content.sections?.[0].title).toBe("Mine")
+    // "Not saved" with no reason leaves the user guessing, so the reason is kept.
+    expect(result.current.saveError).toBe("Report not found")
+    expect(toast.error).toHaveBeenCalled()
+    // And the tab now holds work that exists nowhere else, so closing it must ask.
+    expect(isDirty()).toBe(true)
+  })
+
+  it("retries the failed save on demand", async () => {
+    http.reply({ detail: "The server had a problem." }, 500)
+    const { result } = setup()
+
+    act(() => result.current.update(titled("Mine")))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(900)
+    })
+    await waitFor(() => expect(result.current.unsaved).toBe(true))
+
+    // The next PUT gets the default 200 from the stub.
+    await act(async () => {
+      result.current.retry()
+      await vi.advanceTimersByTimeAsync(100)
+    })
+
+    await waitFor(() => expect(result.current.unsaved).toBe(false))
+    expect(result.current.saveError).toBeNull()
+    expect(puts()).toHaveLength(2)
+    expect(isDirty()).toBe(false)
+  })
+
+  it("restores edits whose save failed when the tab is opened again", async () => {
+    // Report tabs unmount on a plain tab switch, so without this the edits would
+    // be gone as soon as the user looked at something else.
+    http.reply({ detail: "Report not found" }, 404)
+    const source = report()
+    const first = renderHook(() => useReportDraft(source), { wrapper: wrapper(testQueryClient()) })
+
+    act(() => first.result.current.update(titled("Mine")))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(900)
+    })
+    await waitFor(() => expect(first.result.current.unsaved).toBe(true))
+    first.unmount()
+
+    // The server still describes the report without the edit, as it would.
+    const { result } = setup(source)
+    expect(result.current.report?.content.sections?.[0].title).toBe("Mine")
+    expect(result.current.unsaved).toBe(true)
+    expect(result.current.saveError).toBe("Report not found")
   })
 
   it("never writes a report the server does not have, and says so", async () => {

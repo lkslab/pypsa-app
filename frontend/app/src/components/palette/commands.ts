@@ -22,6 +22,7 @@ import {
 } from "lucide-react"
 import { createReport } from "@/features/reports/create"
 import { KEYS } from "@/lib/keys"
+import { requestCloseTab } from "@/stores/close-guard"
 import { showDialog } from "@/stores/dialogs"
 import {
   activeEntry,
@@ -149,8 +150,8 @@ export const commands: Command[] = [
     icon: X,
     enabled: () => !!focusedTab().entry,
     run: () => {
-      const { s, group, entry } = focusedTab()
-      if (entry) s.close(group.id, entry.key)
+      const { group, entry } = focusedTab()
+      if (entry) requestCloseTab(group.id, entry.key)
     },
   },
   {

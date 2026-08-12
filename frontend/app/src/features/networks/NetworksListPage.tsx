@@ -214,10 +214,14 @@ export default function NetworksListPage() {
                     </DropdownMenuItem>
                     <DropdownMenuItem
                       onClick={() =>
-                        updateNetwork.mutate({
-                          id: n.id,
-                          visibility: n.visibility === "public" ? "private" : "public",
-                        })
+                        // Taking access away needs no confirm; handing it out does.
+                        n.visibility === "public"
+                          ? updateNetwork.mutate({ id: n.id, visibility: "private" })
+                          : showDialog({
+                              kind: "publishNetwork",
+                              id: n.id,
+                              label: n.name || n.filename,
+                            })
                       }
                     >
                       {n.visibility === "public" ? <Lock className="size-4" /> : <Globe className="size-4" />}

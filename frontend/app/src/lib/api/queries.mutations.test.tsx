@@ -20,6 +20,7 @@ import {
   useCreateRun,
   useDeleteNetwork,
   useDeleteRun,
+  useImportNetwork,
   useSetRunVisibility,
   useSetUserRole,
   useUpdateNetwork,
@@ -29,6 +30,12 @@ vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
 }))
 const { toast } = await import("sonner")
+
+// The import mutation's subject is what it does once the task settles, not the
+// polling itself, so the task runner is stubbed out.
+vi.mock("./tasks", () => ({ runTask: vi.fn() }))
+const { runTask } = await import("./tasks")
+const taskRunner = vi.mocked(runTask)
 
 let http: FetchStub
 
@@ -161,6 +168,49 @@ describe("useCreateRun", () => {
     expect(keys(invalidated)).toEqual([`["runs"]`, `["admin","runs"]`])
     const open = useTabStore.getState().groups.flatMap((g) => g.entries.map((e) => e.key))
     expect(open.some((k) => k.includes("r9"))).toBe(true)
+  })
+})
+
+describe("useImportNetwork", () => {
+  beforeEach(() => {
+    taskRunner.mockReset()
+    vi.mocked(toast.success).mockClear()
+  })
+
+  it("offers the new network instead of opening it, so a late import cannot steal focus", async () => {
+    taskRunner.mockResolvedValue({ data: { network_id: "n9" } })
+    const { result, invalidated } = setup(() => useImportNetwork())
+    result.current.mutate({ url: "https://example.org/grid.nc" })
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(keys(invalidated)).toEqual([`["networks"]`, `["admin","networks"]`])
+
+    const [message, options] = vi.mocked(toast.success).mock.calls[0] as [
+      string,
+      { action: { label: string; onClick: () => void } },
+    ]
+    expect(message).toBe("Network imported")
+    expect(options.action.label).toBe("Open network")
+    const openKeys = () => useTabStore.getState().groups.flatMap((g) => g.entries.map((e) => e.key))
+    expect(openKeys().some((k) => k.includes("n9"))).toBe(false)
+
+    options.action.onClick()
+    expect(openKeys().some((k) => k.includes("n9"))).toBe(true)
+  })
+
+  it("still reports the outcome after the dialog that started it is gone", async () => {
+    // The whole non-blocking design rests on this: hook-level callbacks outlive
+    // the observer, so closing the dialog mid-import cannot swallow the result.
+    let release: (r: unknown) => void = () => {}
+    taskRunner.mockReturnValue(new Promise((r) => (release = r)))
+
+    const client = testQueryClient()
+    const { result, unmount } = renderHook(() => useImportNetwork(), { wrapper: wrapper(client) })
+    result.current.mutate({ url: "https://example.org/grid.nc" })
+    unmount()
+
+    release({ data: { network_id: "n9" } })
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Network imported", expect.anything()))
   })
 })
 

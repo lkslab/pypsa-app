@@ -150,16 +150,25 @@ export default function ReportPage() {
 
         <div className="ml-auto flex items-center gap-2">
           {/* An autosaving editor needs a positive "saved" beat, or the user
-              hunts for a save button; and a failure has to look like one. */}
-          {draft.unsaved ? (
-            <span className="flex items-center gap-1 text-xs text-destructive">
-              <CloudOff className="size-3" />
-              Not saved
-            </span>
-          ) : draft.saving ? (
+              hunts for a save button; and a failure has to look like one.
+              Saving comes first, so a retry in flight reads as progress rather
+              than as the failure it is trying to clear. */}
+          {draft.saving ? (
             <span className="flex items-center gap-1 text-xs text-muted-foreground">
               <Loader2 className="size-3 animate-spin" />
               Saving…
+            </span>
+          ) : draft.unsaved ? (
+            <span className="flex items-center gap-1 text-xs text-destructive">
+              <CloudOff className="size-3" />
+              {/* The reason belongs on the chip: "Not saved" alone leaves the
+                  user guessing whether it is their doing. */}
+              <span title={draft.saveError ?? undefined}>Not saved</span>
+              {draft.saveError && (
+                <Button variant="ghost" size="xs" className="h-auto px-1 py-0" onClick={draft.retry}>
+                  Retry
+                </Button>
+              )}
             </span>
           ) : (
             <span className="flex items-center gap-1 text-xs text-muted-foreground">

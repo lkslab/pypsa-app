@@ -27,6 +27,7 @@ import { useEdgeDraggable } from "./use-edge-drag"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { useNetwork, useReport, useRun } from "@/lib/api/queries"
 import { ReportsMenu } from "@/features/reports/ReportsMenu"
+import { requestCloseOthers, requestCloseTab } from "@/stores/close-guard"
 import {
   activeEntry,
   useTabStore,
@@ -115,7 +116,9 @@ function Tab({
 }) {
   // Actions off getState(), not the hook: subscribing here re-renders every tab in
   // every group on any tab-state patch, per keystroke in a table's search box.
-  const { activate, close, closeOthers, open, splitRight, moveToOtherGroup } = useTabStore.getState()
+  // close/closeOthers go through the guard rather than the store, so a tab holding
+  // edits that exist nowhere else cannot be closed by accident.
+  const { activate, open, splitRight, moveToOtherGroup } = useTabStore.getState()
   const Icon = ICONS[entry.desc.kind]
   const data: TabDragData = { type: "tab", groupId, key: entry.key, index }
   const { ref, dragging, closestEdge } = useEdgeDraggable<HTMLDivElement>({
@@ -126,7 +129,7 @@ function Tab({
     isSelf: (source) => source.key === entry.key && source.groupId === groupId,
   })
 
-  const closeTab = () => close(groupId, entry.key)
+  const closeTab = () => requestCloseTab(groupId, entry.key)
 
   return (
     <ContextMenu>
@@ -191,7 +194,7 @@ function Tab({
       </ContextMenuTrigger>
       <ContextMenuContent>
         <ContextMenuItem onClick={closeTab}>Close</ContextMenuItem>
-        <ContextMenuItem onClick={() => closeOthers(groupId, entry.key)} disabled={onlyTab}>
+        <ContextMenuItem onClick={() => requestCloseOthers(groupId, entry.key)} disabled={onlyTab}>
           Close Others
         </ContextMenuItem>
         <ContextMenuSeparator />

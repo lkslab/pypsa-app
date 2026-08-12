@@ -19,6 +19,9 @@ const RenameNetworkDialog = lazy(() =>
 const DeleteNetworkConfirm = lazy(() =>
   import("@/features/networks/confirms").then((m) => ({ default: m.DeleteNetworkConfirm })),
 )
+const PublishNetworkConfirm = lazy(() =>
+  import("@/features/networks/confirms").then((m) => ({ default: m.PublishNetworkConfirm })),
+)
 const CreateRunDialog = lazy(() =>
   import("@/features/runs/CreateRunDialog").then((m) => ({ default: m.CreateRunDialog })),
 )
@@ -28,8 +31,14 @@ const CancelRunConfirm = lazy(() =>
 const DeleteRunConfirm = lazy(() =>
   import("@/features/runs/confirms").then((m) => ({ default: m.DeleteRunConfirm })),
 )
+const PublishRunConfirm = lazy(() =>
+  import("@/features/runs/confirms").then((m) => ({ default: m.PublishRunConfirm })),
+)
 const DeleteReportConfirm = lazy(() =>
   import("@/features/reports/confirms").then((m) => ({ default: m.DeleteReportConfirm })),
+)
+const DiscardEditsConfirm = lazy(() =>
+  import("@/features/reports/confirms").then((m) => ({ default: m.DiscardEditsConfirm })),
 )
 const DeleteUserConfirm = lazy(() =>
   import("@/features/admin/confirms").then((m) => ({ default: m.DeleteUserConfirm })),
@@ -53,10 +62,17 @@ export function AppDialogs() {
       {open?.kind === "deleteNetwork" && (
         <DeleteNetworkConfirm request={open} onOpenChange={onOpenChange} />
       )}
+      {open?.kind === "publishNetwork" && (
+        <PublishNetworkConfirm request={open} onOpenChange={onOpenChange} />
+      )}
       {open?.kind === "deleteRun" && <DeleteRunConfirm request={open} onOpenChange={onOpenChange} />}
+      {open?.kind === "publishRun" && <PublishRunConfirm request={open} onOpenChange={onOpenChange} />}
       {open?.kind === "cancelRun" && <CancelRunConfirm request={open} onOpenChange={onOpenChange} />}
       {open?.kind === "deleteReport" && (
         <DeleteReportConfirm request={open} onOpenChange={onOpenChange} />
+      )}
+      {open?.kind === "discardTab" && (
+        <DiscardEditsConfirm request={open} onOpenChange={onOpenChange} />
       )}
       {open?.kind === "deleteUser" && <DeleteUserConfirm request={open} onOpenChange={onOpenChange} />}
     </Suspense>
