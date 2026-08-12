@@ -14,7 +14,7 @@ import { Label } from "@/components/ui/label"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { type NetworkResponse } from "@/lib/api/client"
 import { useImportNetwork, useUpdateNetwork } from "@/lib/api/queries"
-import { revealTool } from "@/stores/docks"
+import { revealTasks } from "@/stores/shell"
 
 interface DialogProps {
   open: boolean
@@ -33,7 +33,7 @@ export function UploadNetworkDialog({ open, onOpenChange }: DialogProps) {
    * outcome, so nothing is lost by unmounting here.
    */
   const start = (source: { file: File } | { url: string }) => {
-    revealTool("tasks")
+    revealTasks()
     importNetwork.mutate(source)
     onOpenChange(false)
   }

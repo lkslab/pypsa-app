@@ -15,7 +15,7 @@ export function EditorArea() {
   const groups = useTabStore((s) => s.groups)
   const focusedGroupId = useTabStore((s) => s.focusedGroupId)
   const { pathname, search } = useLocation()
-  const notFound = pathname !== "/" && !resolveTab(pathname, search)
+  const notFound = pathname !== "/workspace" && !resolveTab(pathname, search)
 
   if (groups.length === 1) {
     return <EditorGroup group={groups[0]} notFound={notFound} />

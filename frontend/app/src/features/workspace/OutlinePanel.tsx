@@ -1,10 +1,10 @@
+import { Link } from "react-router"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Empty, InfoRow, Row, Section } from "@/components/list-rows"
 import { useNetwork } from "@/lib/api/queries"
 import { formatBytes, formatDate } from "@/lib/format"
 import { componentCounts, getComponentSpec, orderComponents } from "@/lib/registry/components"
 import type { NetworkResponse } from "@/lib/api/client"
-import { revealTool } from "@/stores/docks"
 import { setFocusedTabState, useFocusedTab } from "@/stores/tabs"
 
 function ComponentList({ network }: { network: NetworkResponse | undefined }) {
@@ -74,8 +74,8 @@ function NetworkOutline({ networkId }: { networkId: string }) {
   )
 }
 
-/** The Outline follows the active tab, like VS Code's outline follows the editor. */
-export default function OutlineTool() {
+/** The outline follows the focused tab, like VS Code's outline follows the editor. */
+export default function OutlinePanel() {
   const active = useFocusedTab()
 
   return (
@@ -84,16 +84,16 @@ export default function OutlineTool() {
         {active?.desc.kind === "network" ? (
           <NetworkOutline networkId={active.desc.networkId} />
         ) : (
-          // The outline stays mounted with no network open, like VS Code's, so
-          // this empty state is the normal view on a report tab.
+          // The outline stays mounted with no network focused, so this empty
+          // state is the normal view on a report tab or an empty workspace.
           <div className="flex flex-col gap-3 px-5 py-2 text-[13px] text-muted-foreground">
             <p>Nothing to outline. Open a network.</p>
-            <button
-              onClick={() => revealTool("networks")}
-              className="rounded-sm bg-primary px-2 py-1 text-primary-foreground hover:opacity-90"
+            <Link
+              to="/networks"
+              className="self-start rounded-sm bg-primary px-2 py-1 text-primary-foreground hover:opacity-90"
             >
-              Show networks
-            </button>
+              Browse networks
+            </Link>
           </div>
         )}
       </div>

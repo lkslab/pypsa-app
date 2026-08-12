@@ -8,7 +8,7 @@ import { useDockStore } from "@/stores/docks"
 import { TOOL_DEFAULT_DOCK, type DockId, type ToolCtx, type ToolDefinition, type ToolId } from "./types"
 
 // Actions load from their tool's chunk, which is already loading whenever they show.
-const OutlineTool = lazy(() => import("@/features/outline/OutlineTool"))
+const OutlineTool = lazy(() => import("@/features/workspace/OutlinePanel"))
 const NetworksTool = lazy(() => import("@/features/networks/NetworksTool"))
 const NetworksToolActions = lazy(() =>
   import("@/features/networks/NetworksTool").then((m) => ({ default: m.NetworksToolActions })),

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react"
-import { FileText, Map as MapIcon, Table2, X, type LucideIcon } from "lucide-react"
+import { FileText, Map as MapIcon, PanelLeft, PanelRight, Table2, X, type LucideIcon } from "lucide-react"
 import { PypsaIcon } from "@/components/PypsaIcon"
 import {
   ContextMenu,
@@ -16,6 +16,7 @@ import { useEdgeDraggable } from "./use-edge-drag"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { useNetwork, useReport } from "@/lib/api/queries"
 import { ReportsMenu } from "@/features/reports/ReportsMenu"
+import { useWorkspacePanels, type WorkspacePanel } from "@/features/workspace/panels"
 import { requestCloseOthers, requestCloseTab } from "@/stores/close-guard"
 import {
   activeEntry,
@@ -214,6 +215,32 @@ function ViewSwitcher({ groupId, entry }: { groupId: string; entry: TabEntry }) 
   )
 }
 
+/** Toggle for one of the workspace side panels, at the strip's right edge. */
+function PanelToggle({ panel, icon: Icon, label }: { panel: WorkspacePanel; icon: LucideIcon; label: string }) {
+  const open = useWorkspacePanels((s) => s[panel])
+  const togglePanel = useWorkspacePanels((s) => s.togglePanel)
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <button
+            aria-label={label}
+            aria-pressed={open}
+            onClick={() => togglePanel(panel)}
+            className={cn(
+              "flex size-7 items-center justify-center self-center rounded-sm hover:bg-list-item-hover",
+              open ? "text-foreground" : "text-muted-foreground",
+            )}
+          />
+        }
+      >
+        <Icon className="size-4" />
+      </TooltipTrigger>
+      <TooltipContent side="bottom">{label}</TooltipContent>
+    </Tooltip>
+  )
+}
+
 export function TabStrip({ group }: { group: TabGroup }) {
   const active = activeEntry(group)
   const focused = useTabStore((s) => s.focusedGroupId === group.id)
@@ -259,6 +286,10 @@ export function TabStrip({ group }: { group: TabGroup }) {
           <ViewSwitcher groupId={group.id} entry={active} />
         </>
       )}
+      <div className="mr-1 flex items-stretch gap-0.5">
+        <PanelToggle panel="outline" icon={PanelLeft} label="Toggle outline" />
+        <PanelToggle panel="inspector" icon={PanelRight} label="Toggle inspector" />
+      </div>
     </div>
   )
 }

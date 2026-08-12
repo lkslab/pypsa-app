@@ -21,6 +21,7 @@ import { useActiveRunCount, useNetworks, useUpdateNetwork } from "@/lib/api/quer
 import { formatBytes, formatRelative } from "@/lib/format"
 import { componentCounts } from "@/lib/registry/components"
 import { useNavigate } from "react-router"
+import { useOpenInWorkspace } from "@/features/workspace/open"
 import { useListState, useOffsetGuard } from "@/stores/use-list-state"
 import { showDialog } from "@/stores/dialogs"
 
@@ -79,6 +80,7 @@ function componentSummary(network: NetworkResponse): string {
 export default function NetworksListPage() {
   const { readOnly, runsEnabled } = useAuth()
   const navigate = useNavigate()
+  const openInWorkspace = useOpenInWorkspace()
   const activeRuns = useActiveRunCount({ enabled: runsEnabled }).active
   const mayWrite = useMayWrite()
 
@@ -186,7 +188,7 @@ export default function NetworksListPage() {
             onSort={toggleSort}
             rowKey={(n) => n.id}
             // A network opens in the workspace, the one tabbed surface of the app.
-            onRowClick={(n) => navigate(`/workspace/networks/${n.id}`)}
+            onRowClick={(n) => openInWorkspace({ kind: "network", networkId: n.id })}
             renderPrimaryCell={(n) => (
               <div className="flex items-center gap-2">
                 {n.visibility === "public" ? (

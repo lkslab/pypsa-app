@@ -8,8 +8,9 @@ import { historyKey, projectLocation, resolveTab, useTabStore } from "@/stores/t
  *
  * URL -> store: a location change (deep link, back/forward, an in-content <Link>)
  * is resolved and absorbed by the store. This is the only url -> store path.
- * "/" is the empty workbench's own projection and is absorbed without touching
- * the store.
+ * "/workspace" is the empty workspace's own projection and is absorbed without
+ * touching the store. Mounted only under the /workspace route, so every
+ * location it sees is workspace-shaped.
  *
  * Store -> URL: the focused group's active tab is projected back to the address
  * bar. A change of history identity (tab, view — see historyKey) pushes; a
@@ -40,9 +41,10 @@ export function UrlSync() {
       lastNavigated.current = null
       return
     }
-    if (pathname === "/") {
-      // Root is the empty workbench's projection. Absorb without touching the
-      // store — the store->URL pass canonicalizes it (replace) if tabs are open.
+    if (pathname === "/workspace") {
+      // The bare route is the empty workspace's projection. Absorb without
+      // touching the store — the store->URL pass canonicalizes it (replace)
+      // to the focused tab if tabs are open.
       absorbed.current = location
       return
     }
