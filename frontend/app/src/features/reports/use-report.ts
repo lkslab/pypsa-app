@@ -18,11 +18,12 @@
  * tabs away and back does not discard them.
  */
 import { useCallback, useEffect, useRef, useState } from "react"
+import { useNavigate } from "react-router"
 import { toast } from "sonner"
 import { errorMessage } from "@/lib/api/client"
 import { ReportConflictError, useSaveReport } from "@/lib/api/queries"
 import { clearDirty, markDirty } from "@/stores/dirty"
-import { openTab, tabKey } from "@/stores/tabs"
+import { tabKey } from "@/stores/tabs"
 import type { ReportContent, ReportResponse } from "./blocks"
 import { clearStash, peekStash, stashDraft } from "./draft-stash"
 
@@ -50,6 +51,7 @@ export interface ReportDraft {
  */
 export function useReportDraft(source: ReportResponse | null): ReportDraft {
   const save = useSaveReport()
+  const navigate = useNavigate()
   const [draft, setDraft] = useState<ReportResponse | null>(source)
   const [unsaved, setUnsaved] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
@@ -110,11 +112,12 @@ export function useReportDraft(source: ReportResponse | null): ReportDraft {
         id: `report-save-${report.id}`,
         action: {
           label: "Open report",
-          onClick: () => openTab({ kind: "report", reportId: report.id }),
+          // The page surface, so the recovery works from anywhere in the app.
+          onClick: () => navigate(`/reports/${report.id}`),
         },
       })
     }
-  }, [apply])
+  }, [apply, navigate])
 
   // One save at a time, so the next one always sees the token the last one got.
   const chain = useRef<Promise<void>>(Promise.resolve())
