@@ -15,6 +15,7 @@ import {
   Trash2,
 } from "lucide-react"
 import { toast } from "sonner"
+import { useQueryClient } from "@tanstack/react-query"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { ScrollArea } from "@/components/ui/scroll-area"
@@ -30,6 +31,7 @@ import {
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Spinner } from "@/components/ui/spinner"
 import { Denied } from "@/components/Denied"
+import { UnavailableTab } from "@/components/UnavailableTab"
 import { useAuth, useMayWrite } from "@/stores/auth"
 import { useEventSource } from "@/lib/api/sse"
 import {
@@ -250,8 +252,8 @@ function FailureBanner({
   )
 }
 
-function WorkflowTab({ runId }: { runId: string }) {
-  const { data, isLoading, error } = useRunWorkflow(runId)
+function WorkflowTab({ runId, live }: { runId: string; live: boolean }) {
+  const { data, isLoading, error } = useRunWorkflow(runId, live)
   const wf = (data ?? {}) as WorkflowData
   const rules = Array.isArray(wf.rules) ? (wf.rules as Record<string, unknown>[]) : NO_RULES
 
@@ -311,8 +313,16 @@ function WorkflowTab({ runId }: { runId: string }) {
   )
 }
 
-function OutputsTab({ runId, networks }: { runId: string; networks: { id: string; name?: string | null; filename: string }[] }) {
-  const { data: outputs, isLoading, error } = useRunOutputs(runId)
+function OutputsTab({
+  runId,
+  networks,
+  live,
+}: {
+  runId: string
+  networks: { id: string; name?: string | null; filename: string }[]
+  live: boolean
+}) {
+  const { data: outputs, isLoading, error } = useRunOutputs(runId, live)
 
   return (
     <ScrollArea className="h-full">
@@ -391,21 +401,53 @@ export default function RunDetailPage() {
   const mayWrite = useMayWrite()
   // Hooks run before the guards below, so the id is withheld rather than the
   // call skipped: a server with runs off has nothing to answer with.
-  const { data: run, isLoading } = useRun(runsEnabled ? id : undefined)
+  const { data: run, isLoading, error } = useRun(runsEnabled ? id : undefined)
   const setVisibility = useSetRunVisibility()
   const [tab, setTab] = useTabField("subTab", "logs")
+
+  // The last live poll of the workflow and outputs tabs can predate the final
+  // rules and files, so the flip to a terminal status refreshes both once.
+  const qc = useQueryClient()
+  const status = run?.status
+  const wasLive = useRef(false)
+  useEffect(() => {
+    if (!status) return
+    const terminal = isTerminalRun(status)
+    if (wasLive.current && terminal) {
+      void qc.invalidateQueries({ queryKey: ["run-workflow", id] })
+      void qc.invalidateQueries({ queryKey: ["run-outputs", id] })
+    }
+    wasLive.current = !terminal
+  }, [status, id, qc])
 
   if (mode === "loading") return null
   if (!runsEnabled) return <Denied>Runs are not enabled on this server.</Denied>
   if (!id) return null
+
+  // A tab pointing at a run that is gone (deleted elsewhere, stale deep link).
+  // Without this the header sits on its spinner forever. Only fires when nothing
+  // ever loaded, since a failed poll of a run already on screen is not gone.
+  if (error && !run) {
+    return (
+      <UnavailableTab
+        title="This run is unavailable"
+        message={error instanceof Error ? error.message : String(error)}
+        desc={{ kind: "run", runId: id }}
+      />
+    )
+  }
 
   const terminal = run ? isTerminalRun(run.status) : false
   const failed = run?.status === "FAILED" || run?.status === "ERROR"
   const label = run?.workflow ?? id
   const writable = !!run && mayWrite(run.owner.username)
 
-  const toggleVisibility = () =>
-    run && setVisibility.mutate({ id, visibility: run.visibility === "public" ? "private" : "public" })
+  // Taking access away needs no confirm; handing it out does.
+  const toggleVisibility = () => {
+    if (!run) return
+    if (run.visibility === "public") setVisibility.mutate({ id, visibility: "private" })
+    else showDialog({ kind: "publishRun", id, label: run.workflow })
+  }
 
   return (
     <div className="flex h-full flex-col">
@@ -492,8 +534,8 @@ export default function RunDetailPage() {
         </TabsList>
         <div className="min-h-0 flex-1 border-t">
           {tab === "logs" && <LogViewer runId={id} />}
-          {tab === "workflow" && <WorkflowTab runId={id} />}
-          {tab === "outputs" && <OutputsTab runId={id} networks={run?.networks ?? []} />}
+          {tab === "workflow" && <WorkflowTab runId={id} live={!!run && !terminal} />}
+          {tab === "outputs" && <OutputsTab runId={id} networks={run?.networks ?? []} live={!!run && !terminal} />}
           {tab === "config" && run && <ConfigTab run={run} />}
         </div>
       </Tabs>

@@ -5,12 +5,13 @@
  * are all invisible to tsc, so they are rendered here.
  */
 import type { ReactNode } from "react"
-import { render, screen, waitFor } from "@testing-library/react"
+import { act, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { AuthProvider } from "@/stores/auth"
+import { useDialogStore } from "@/stores/dialogs"
 import { TabProvider } from "@/stores/tab-context"
 import { openTab, useTabStore, type TabEntry } from "@/stores/tabs"
-import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import { recordInvalidations, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import RunDetailPage from "./RunDetailPage"
 
 vi.mock("sonner", () => ({
@@ -50,13 +51,15 @@ beforeEach(() => {
   http = stubFetch()
   useTabStore.persist?.clearStorage?.()
   useTabStore.setState(useTabStore.getInitialState())
+  useDialogStore.setState({ open: null })
   openTab({ kind: "run", runId: RUN_ID })
 })
 
 /** Mirrors EditorGroup: the page reads its run id from the tab it is rendered in. */
 function InTab({ children }: { children: ReactNode }) {
   const group = useTabStore((s) => s.groups[0]!)
-  const entry = group.entries.find((e) => e.key === group.activeKey) as TabEntry
+  const entry = group.entries.find((e) => e.key === group.activeKey) as TabEntry | undefined
+  if (!entry) return null
   return (
     <TabProvider groupId={group.id} entry={entry} isFocused>
       {children}
@@ -70,14 +73,20 @@ const setup = ({
   runsEnabled = true,
   permissions = [] as string[],
   runOverrides = {},
+  runMissing = false,
 } = {}) => {
   http.route("/api/v1/version/", { version: "1.0.0", demo_mode: false, runs_enabled: runsEnabled })
   http.route("/api/v1/auth/me", { username, role: "user", permissions })
-  http.route(`/api/v1/runs/${RUN_ID}`, run(runOverrides))
+  if (runMissing) {
+    http.route(`/api/v1/runs/${RUN_ID}`, { detail: "Run not found" }, 404)
+  } else {
+    http.route(`/api/v1/runs/${RUN_ID}`, run(runOverrides))
+  }
   http.route(`/api/v1/runs/${RUN_ID}/workflow`, { rules: [] })
   http.route(`/api/v1/runs/${RUN_ID}/outputs`, [])
 
-  const Wrapper = wrapper(testQueryClient())
+  const client = testQueryClient()
+  const Wrapper = wrapper(client)
   render(
     <Wrapper>
       <AuthProvider>
@@ -87,6 +96,7 @@ const setup = ({
       </AuthProvider>
     </Wrapper>,
   )
+  return client
 }
 
 describe("RunDetailPage", () => {
@@ -137,14 +147,54 @@ describe("RunDetailPage", () => {
     expect(await screen.findByRole("button", { name: /delete/i })).toBeInTheDocument()
   })
 
-  it("toggles visibility through the API when the owner asks", async () => {
+  it("offers to close the tab of a run that is gone, instead of spinning", async () => {
+    const { default: userEvent } = await import("@testing-library/user-event")
+    setup({ runMissing: true })
+    expect(await screen.findByText(/this run is unavailable/i)).toBeInTheDocument()
+    expect(screen.getByText("Run not found")).toBeInTheDocument()
+    await userEvent.click(screen.getByRole("button", { name: /close tab/i }))
+    const entries = useTabStore.getState().groups.flatMap((g) => g.entries)
+    expect(entries.some((e) => e.desc.kind === "run")).toBe(false)
+  })
+
+  it("refreshes workflow and outputs once when the run finishes", async () => {
+    const client = setup()
+    await screen.findByText("pypsa-eur")
+    const seen = recordInvalidations(client)
+    act(() => {
+      client.setQueryData(["run", RUN_ID], run({ status: "COMPLETED" }))
+    })
+    await waitFor(() => {
+      expect(seen).toContainEqual(["run-workflow", RUN_ID])
+      expect(seen).toContainEqual(["run-outputs", RUN_ID])
+    })
+  })
+
+  it("asks before making a private run public", async () => {
     const { default: userEvent } = await import("@testing-library/user-event")
     setup()
     await screen.findByText("pypsa-eur")
     await userEvent.click(screen.getByRole("button", { name: /private/i }))
+
+    // Exposing a run to everyone on the server is not a one-click action.
+    expect(useDialogStore.getState().open).toMatchObject({
+      kind: "publishRun",
+      id: RUN_ID,
+      label: "pypsa-eur",
+    })
+    expect(http.requests.some((r) => r.method === "PATCH")).toBe(false)
+  })
+
+  it("makes a public run private without asking", async () => {
+    const { default: userEvent } = await import("@testing-library/user-event")
+    setup({ runOverrides: { visibility: "public" } })
+    await screen.findByText("pypsa-eur")
+    await userEvent.click(screen.getByRole("button", { name: /public/i }))
+
     await waitFor(() => {
       const patch = http.requests.find((r) => r.method === "PATCH")
-      expect(patch?.body).toMatchObject({ visibility: "public" })
+      expect(patch?.body).toMatchObject({ visibility: "private" })
     })
+    expect(useDialogStore.getState().open).toBeNull()
   })
 })

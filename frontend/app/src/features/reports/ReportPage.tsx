@@ -7,7 +7,7 @@
  * it is opened.
  */
 import { lazy, Suspense, useRef, useState } from "react"
-import { Check, CloudOff, Loader2, MoreHorizontal, Pencil, Plus, Printer, Trash2, Unplug, X } from "lucide-react"
+import { Check, CloudOff, Loader2, MoreHorizontal, Pencil, Plus, Printer, Trash2, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -25,11 +25,11 @@ import {
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { UnavailableTab } from "@/components/UnavailableTab"
 import { useNetwork, useReport } from "@/lib/api/queries"
 import { useMayWrite } from "@/stores/auth"
 import { showDialog } from "@/stores/dialogs"
 import { useTabEntry } from "@/stores/tab-context"
-import { closeDeletedTab } from "@/stores/tabs"
 import { AttachNetworksDialog } from "./AttachNetworksDialog"
 import { BlockDialog } from "./BlockDialog"
 import { ReportDocument } from "./ReportDocument"
@@ -59,24 +59,17 @@ export default function ReportPage() {
   const draft = useReportDraft(fetched ?? null)
   const report = draft.report
 
+  if (!reportId) return null
+
   // A tab pointing at a report that is gone (deleted elsewhere, stale deep link).
   // Without this the document sits on its spinner forever.
   if (error || (!isLoading && !report)) {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-4 p-8 text-center">
-        <Unplug className="size-8 text-muted-foreground" />
-        <div>
-          <p className="font-medium">This report is unavailable</p>
-          <p className="max-w-md text-sm text-muted-foreground">
-            {error instanceof Error ? error.message : "It may have been deleted."}
-          </p>
-        </div>
-        {reportId && (
-          <Button variant="outline" onClick={() => closeDeletedTab({ kind: "report", reportId })}>
-            Close tab
-          </Button>
-        )}
-      </div>
+      <UnavailableTab
+        title="This report is unavailable"
+        message={error instanceof Error ? error.message : "It may have been deleted."}
+        desc={{ kind: "report", reportId }}
+      />
     )
   }
   if (!report) return <Spinner />

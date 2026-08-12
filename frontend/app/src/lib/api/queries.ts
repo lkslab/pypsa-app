@@ -22,7 +22,9 @@
  */
 import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
-import { closeDeletedTab, openTab } from "@/stores/tabs"
+import { clearStash } from "@/features/reports/draft-stash"
+import { clearDirty } from "@/stores/dirty"
+import { closeDeletedTab, openTab, tabKey } from "@/stores/tabs"
 import { runTask } from "./tasks"
 import {
   api,
@@ -183,8 +185,9 @@ type ImportResult = { data?: { network_id?: string } } | null
 
 /**
  * A file and a URL are two sources for one operation: both run as background
- * tasks, both end in the same invalidation and the same "open what you just
- * imported". The caller picks the source and reads isPending.
+ * tasks and both end in the same invalidation. An import can take half an hour,
+ * so the caller fires and forgets — these callbacks live on the hook rather than
+ * the mutate call, which is what lets them outlive the dialog that started them.
  */
 export function useImportNetwork() {
   const qc = useQueryClient()
@@ -206,10 +209,14 @@ export function useImportNetwork() {
       )
     },
     onSuccess: (result) => {
-      toast.success("Network imported")
       invalidateNetworkLists(qc)
       const id = result?.data?.network_id
-      if (id) openTab({ kind: "network", networkId: id })
+      // Offered, not forced: the import finishes long after the user moved on,
+      // so stealing focus with a new tab would interrupt whatever they do now.
+      toast.success(
+        "Network imported",
+        id ? { action: { label: "Open network", onClick: () => openTab({ kind: "network", networkId: id }) } } : undefined,
+      )
     },
     onError: showApiError,
   })
@@ -294,6 +301,11 @@ export function useReport(reportId: string | undefined) {
  * write based on a version someone else replaced comes back 409 with the current
  * report attached, which the draft adopts instead of retrying blind.
  */
+/**
+ * The one mutation with no onError: the caller has to tell a 409 (adopt the other
+ * writer's version) apart from a real failure (stash the edits and say so), and a
+ * generic toast here would fire on both.
+ */
 export function useSaveReport() {
   const qc = useQueryClient()
   return useMutation({
@@ -324,6 +336,10 @@ export function useDeleteReport() {
       toast.success("Report deleted")
       qc.removeQueries({ queryKey: ["report", id] })
       qc.invalidateQueries({ queryKey: ["reports"] })
+      // A deleted report has nowhere to save to, so held edits must not leave a
+      // close guard behind on a tab that is about to disappear anyway.
+      clearStash(id)
+      clearDirty(tabKey({ kind: "report", reportId: id }))
       closeDeletedTab({ kind: "report", reportId: id })
     },
     onError: showApiError,
@@ -366,21 +382,25 @@ export function useRun(id: string | undefined) {
   })
 }
 
-export function useRunWorkflow(id: string | undefined) {
+// Rules and outputs change while a run progresses, so viewers of a live run
+// poll at the same cadence as the run itself.
+export function useRunWorkflow(id: string | undefined, live = false) {
   return useQuery({
     queryKey: ["run-workflow", id],
     queryFn: async () =>
       unwrap(await api.GET("/api/v1/runs/{run_id}/workflow", { params: { path: { run_id: id! } } })),
     enabled: !!id,
+    refetchInterval: live ? 5000 : false,
   })
 }
 
-export function useRunOutputs(id: string | undefined) {
+export function useRunOutputs(id: string | undefined, live = false) {
   return useQuery({
     queryKey: ["run-outputs", id],
     queryFn: async () =>
       unwrap(await api.GET("/api/v1/runs/{run_id}/outputs", { params: { path: { run_id: id! } } })),
     enabled: !!id,
+    refetchInterval: live ? 5000 : false,
   })
 }
 
