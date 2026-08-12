@@ -1,49 +1,36 @@
 /**
  * Every list surface — networks, runs and the admin tables — shares this state.
- * It is also the clearest example of the failure mode tsc cannot see: the hook
- * throws without a TabProvider, so a component mounted outside an editor group
- * breaks at runtime with a green build.
+ * It lives in the URL now, so a filtered, sorted page is a shareable address
+ * and the back button walks through list refinements the way it walks pages.
+ * Column visibility is a device preference and stays out of the URL.
  */
 import type { ReactNode } from "react"
 import { act, renderHook, waitFor } from "@testing-library/react"
+import { MemoryRouter, useLocation } from "react-router"
 import { beforeEach, describe, expect, it } from "vitest"
-import { TabProvider } from "@/stores/tab-context"
-import { useTabStore, type TabEntry } from "@/stores/tabs"
 import { useListState, useOffsetGuard } from "./use-list-state"
 
 const COLUMNS = [{ value: "name" }, { value: "size" }, { value: "created" }] as const
 const DEFAULTS = { sortBy: "created", pageSize: 25, facets: ["visibility"] as const }
 
-/** Mirrors EditorGroup: subscribes to the store so the provider hands down fresh state. */
-function InTab({ children }: { children: ReactNode }) {
-  const group = useTabStore((s) => s.groups[0]!)
-  const entry = group.entries.find((e) => e.key === group.activeKey) as TabEntry
-  return (
-    <TabProvider groupId={group.id} entry={entry} isFocused>
-      {children}
-    </TabProvider>
-  )
-}
+const wrapper = (initial = "/networks") =>
+  function Wrapper({ children }: { children: ReactNode }) {
+    return <MemoryRouter initialEntries={[initial]}>{children}</MemoryRouter>
+  }
 
-const setup = () => renderHook(() => useListState("networks:list", COLUMNS, DEFAULTS), { wrapper: InTab })
+const setup = (initial?: string) =>
+  renderHook(() => ({ s: useListState("networks:list", COLUMNS, DEFAULTS), loc: useLocation() }), {
+    wrapper: wrapper(initial),
+  })
 
 beforeEach(() => {
-  useTabStore.persist?.clearStorage?.()
-  useTabStore.setState(useTabStore.getInitialState())
-  // The workspace starts empty now, and InTab needs an active tab to hand down.
-  useTabStore.getState().open({ kind: "network", networkId: "n1" })
+  localStorage.clear()
 })
 
 describe("useListState", () => {
-  it("refuses to run outside an editor group rather than reading the wrong tab", () => {
-    expect(() => renderHook(() => useListState("networks:list", COLUMNS, DEFAULTS))).toThrow(
-      /inside an editor group/,
-    )
-  })
-
-  it("starts on the declared defaults with every facet empty", () => {
+  it("starts on the declared defaults with every facet empty and a clean URL", () => {
     const { result } = setup()
-    expect(result.current.list).toMatchObject({
+    expect(result.current.s.list).toMatchObject({
       search: "",
       offset: 0,
       sortBy: "created",
@@ -51,53 +38,77 @@ describe("useListState", () => {
       hiddenCols: [],
       visibility: [],
     })
-    expect(result.current.filtered).toBe(false)
+    expect(result.current.s.filtered).toBe(false)
+    expect(result.current.loc.search).toBe("")
   })
 
-  it("hides the columns the tab stored as hidden", () => {
+  it("reads its state back from the URL", () => {
+    const { result } = setup("/networks?q=wind&offset=25&sort=name&dir=asc&visibility=public")
+    expect(result.current.s.list).toMatchObject({
+      search: "wind",
+      offset: 25,
+      sortBy: "name",
+      sortDir: "asc",
+      visibility: ["public"],
+    })
+    expect(result.current.s.filtered).toBe(true)
+  })
+
+  it("writes the search to the URL and drops it again when cleared", () => {
     const { result } = setup()
-    act(() => result.current.setList({ hiddenCols: ["size"] }))
-    expect(result.current.visibleColumns.map((c) => c.value)).toEqual(["name", "created"])
+    act(() => result.current.s.setList({ search: "wind", offset: 0 }))
+    expect(result.current.loc.search).toBe("?q=wind")
+    act(() => result.current.s.setList({ search: "" }))
+    expect(result.current.loc.search).toBe("")
+  })
+
+  it("keeps default-valued fields out of the URL", () => {
+    const { result } = setup()
+    act(() => result.current.s.setList({ sortBy: "created", sortDir: "desc", offset: 0 }))
+    expect(result.current.loc.search).toBe("")
+  })
+
+  it("round-trips a facet as repeated params", () => {
+    const { result } = setup()
+    act(() => result.current.s.setList({ visibility: ["public", "private"] }))
+    expect(result.current.loc.search).toBe("?visibility=public&visibility=private")
+    expect(result.current.s.list.visibility).toEqual(["public", "private"])
+  })
+
+  it("hides the columns stored for this list, off the URL", () => {
+    const { result } = setup()
+    act(() => result.current.s.setList({ hiddenCols: ["size"] }))
+    expect(result.current.s.visibleColumns.map((c) => c.value)).toEqual(["name", "created"])
+    expect(result.current.loc.search).toBe("")
+    // A fresh mount reads the preference back from localStorage.
+    const { result: fresh } = setup()
+    expect(fresh.current.s.list.hiddenCols).toEqual(["size"])
   })
 
   it("starts a new sort column ascending and flips it on a second click", () => {
     const { result } = setup()
-    act(() => result.current.toggleSort("name"))
-    expect(result.current.list).toMatchObject({ sortBy: "name", sortDir: "asc" })
-
-    act(() => result.current.toggleSort("name"))
-    expect(result.current.list).toMatchObject({ sortBy: "name", sortDir: "desc" })
+    act(() => result.current.s.toggleSort("name"))
+    expect(result.current.s.list).toMatchObject({ sortBy: "name", sortDir: "asc" })
+    act(() => result.current.s.toggleSort("name"))
+    expect(result.current.s.list).toMatchObject({ sortBy: "name", sortDir: "desc" })
   })
 
   it("returns to the first page whenever the sort changes", () => {
-    const { result } = setup()
-    act(() => result.current.setList({ offset: 50 }))
-    act(() => result.current.toggleSort("name"))
-    expect(result.current.list.offset).toBe(0)
-  })
-
-  it("reports itself filtered on search or on a facet", () => {
-    const { result } = setup()
-    act(() => result.current.setList({ search: "coal" }))
-    expect(result.current.filtered).toBe(true)
-
-    act(() => result.current.clearFilters())
-    expect(result.current.filtered).toBe(false)
-
-    act(() => result.current.setList({ visibility: ["public"] }))
-    expect(result.current.filtered).toBe(true)
+    const { result } = setup("/networks?offset=50")
+    act(() => result.current.s.toggleSort("name"))
+    expect(result.current.s.list.offset).toBe(0)
   })
 
   it("clears search, facets and paging together", () => {
-    const { result } = setup()
-    act(() => result.current.setList({ search: "coal", visibility: ["public"], offset: 25 }))
-    act(() => result.current.clearFilters())
-    expect(result.current.list).toMatchObject({ search: "", visibility: [], offset: 0 })
+    const { result } = setup("/networks?q=wind&offset=25&visibility=public")
+    act(() => result.current.s.clearFilters())
+    expect(result.current.loc.search).toBe("")
+    expect(result.current.s.filtered).toBe(false)
   })
 
   it("builds request params from the current state", () => {
     const { result } = setup()
-    expect(result.current.params).toMatchObject({
+    expect(result.current.s.params).toEqual({
       offset: 0,
       limit: 25,
       sort_by: "created",
@@ -108,23 +119,11 @@ describe("useListState", () => {
 
   it("debounces the search into the request params", async () => {
     const { result } = setup()
-    act(() => result.current.setList({ search: "coal" }))
-    expect(result.current.params.filter_q).toBeUndefined()
+    act(() => result.current.s.setList({ search: "coal" }))
+    expect(result.current.s.params.filter_q).toBeUndefined()
 
-    await waitFor(() => expect(result.current.params.filter_q).toBeDefined(), { timeout: 2000 })
-    expect(JSON.parse(result.current.params.filter_q!)).toEqual({ type: "text", value: "coal" })
-  })
-
-  it("keeps two tabs on the same list independent", () => {
-    const { result } = setup()
-    act(() => result.current.toggleSort("name"))
-
-    useTabStore.getState().open({ kind: "network", networkId: "n2" })
-    const { result: other } = renderHook(
-      () => useListState("networks:list", COLUMNS, DEFAULTS),
-      { wrapper: InTab },
-    )
-    expect(other.current.list.sortBy).toBe("created")
+    await waitFor(() => expect(result.current.s.params.filter_q).toBeDefined(), { timeout: 2000 })
+    expect(JSON.parse(result.current.s.params.filter_q!)).toEqual({ type: "text", value: "coal" })
   })
 })
 
