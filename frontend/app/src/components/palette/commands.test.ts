@@ -9,7 +9,14 @@ import { commands, groupedCommands, networkCommands, runCommands, type CommandCt
 
 const ids = (groups: [string, { id: string }[]][]) => groups.flatMap(([, cs]) => cs.map((c) => c.id))
 const navigate = () => {}
-const FULL: CommandCtx = { networkId: "n1", runsEnabled: true, canAdminister: true, readOnly: false, navigate }
+const FULL: CommandCtx = {
+  networkId: "n1",
+  runsEnabled: true,
+  canAdminister: true,
+  readOnly: false,
+  inWorkspace: true,
+  navigate,
+}
 
 describe("groupedCommands", () => {
   it("groups in declaration order, each group appearing once", () => {

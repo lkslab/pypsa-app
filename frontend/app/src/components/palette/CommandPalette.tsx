@@ -1,5 +1,5 @@
 import { useEffect } from "react"
-import { useNavigate } from "react-router"
+import { useLocation, useNavigate } from "react-router"
 import {
   Command,
   CommandDialog,
@@ -25,12 +25,13 @@ function isTypingTarget(target: EventTarget | null) {
 function PaletteBody({ onDone }: { onDone: () => void }) {
   const networkId = useFocusedNetworkId()
   const navigate = useNavigate()
+  const inWorkspace = useLocation().pathname.startsWith("/workspace")
   const { runsEnabled, canAdminister, readOnly } = useAuth()
   const { data } = useNetworks(NETWORK_NAME_LOOKUP)
-  // Same params as the runs viewlet, so this shares that query rather than adding one.
+  // Same params as the runs list page, so this shares that query rather than adding one.
   const { data: runs } = useRuns({ limit: 50, sort_by: "created_at", sort_dir: "desc" }, runsEnabled)
 
-  const ctx: CommandCtx = { networkId, runsEnabled, canAdminister, readOnly, navigate }
+  const ctx: CommandCtx = { networkId, runsEnabled, canAdminister, readOnly, inWorkspace, navigate }
 
   // Not memoized: Editor predicates read live store state, so a cached list would
   // show stale enabled-ness. Building ~150 command objects per render is cheap.

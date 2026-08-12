@@ -5,9 +5,9 @@
  * sharing this module only by name.
  */
 import { useCallback } from "react"
+import { showWorkspacePanel } from "@/features/workspace/panels"
 import { useTabEntry } from "./tab-context"
 import { setFocusedTabState, useFocusedTab, useTabStore } from "./tabs"
-import { revealTool } from "./docks"
 
 export interface Selection {
   component: string
@@ -38,7 +38,7 @@ export function useSelect() {
   return useCallback(
     (component: string, row: string | null) => {
       useTabStore.getState().setTabState(groupId, key, { component, row })
-      if (row) revealTool("inspector")
+      if (row) showWorkspacePanel("inspector")
     },
     [groupId, key],
   )

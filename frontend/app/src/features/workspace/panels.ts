@@ -8,6 +8,7 @@ interface PanelStore {
   outline: boolean
   inspector: boolean
   togglePanel: (panel: WorkspacePanel) => void
+  showPanel: (panel: WorkspacePanel) => void
 }
 
 export const useWorkspacePanels = create<PanelStore>()(
@@ -16,7 +17,12 @@ export const useWorkspacePanels = create<PanelStore>()(
       outline: true,
       inspector: true,
       togglePanel: (panel) => set((s) => ({ [panel]: !s[panel] })),
+      showPanel: (panel) => set({ [panel]: true }),
     }),
     { name: "pypsa-workspace-panels" },
   ),
 )
+
+/** Reveal a panel from outside React — selecting a row peeks the inspector. */
+export const showWorkspacePanel = (panel: WorkspacePanel) =>
+  useWorkspacePanels.getState().showPanel(panel)

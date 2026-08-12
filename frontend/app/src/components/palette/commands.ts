@@ -8,7 +8,6 @@ import {
   Monitor,
   Moon,
   Network,
-  PanelBottom,
   PanelLeft,
   PanelRight,
   Play,
@@ -33,10 +32,9 @@ import {
   useTabStore,
   type WorkspaceView,
 } from "@/stores/tabs"
+import { useShellStore } from "@/stores/shell"
 import { useThemeStore } from "@/stores/theme"
-import { dockOfTool, useDockStore } from "@/stores/docks"
-import { ASSISTANT_ENABLED, TOOLS, isToolEnabled, toggleDock } from "@/tools/registry"
-import { DOCK_IDS, DOCK_LABELS, type ToolCtx } from "@/tools/types"
+import { useWorkspacePanels } from "@/features/workspace/panels"
 
 export interface CommandCtx {
   /** Set when the focused workspace tab is a network. */
@@ -46,6 +44,8 @@ export interface CommandCtx {
   canAdminister?: boolean
   /** Demo deployments refuse every write, so the commands that write are disabled. */
   readOnly?: boolean
+  /** Whether the workspace route is on screen — gates the Editor and View commands. */
+  inWorkspace?: boolean
   /** Route navigation, supplied by the palette (commands have no hook scope). */
   navigate: (to: string) => void
 }
@@ -82,12 +82,8 @@ export interface Command {
   run: (ctx: CommandCtx) => void
 }
 
-const inWorkspace = (ctx: CommandCtx) => !!ctx.networkId
-
-const toolCtx = (ctx: CommandCtx): ToolCtx => ({
-  runsEnabled: !!ctx.runsEnabled,
-  assistantEnabled: ASSISTANT_ENABLED,
-})
+const inWorkspace = (ctx: CommandCtx) => !!ctx.inWorkspace
+const onNetwork = (ctx: CommandCtx) => !!ctx.inWorkspace && !!ctx.networkId
 
 /** Static commands. Later features append here; the palette component never changes. */
 export const commands: Command[] = [
@@ -151,13 +147,13 @@ export const commands: Command[] = [
     run: (c) => c.navigate("/admin/users"),
   },
 
-  { id: "view.map", label: "Map", group: "View", icon: MapIcon, enabled: inWorkspace, run: () => setView("map") },
+  { id: "view.map", label: "Map", group: "View", icon: MapIcon, enabled: onNetwork, run: () => setView("map") },
   {
     id: "view.tables",
     label: "Tables",
     group: "View",
     icon: Table2,
-    enabled: inWorkspace,
+    enabled: onNetwork,
     run: () => setView("tables"),
   },
   {
@@ -165,7 +161,7 @@ export const commands: Command[] = [
     label: "Close Editor",
     group: "Editor",
     icon: X,
-    enabled: () => !!focusedTab().entry,
+    enabled: (c) => inWorkspace(c) && !!focusedTab().entry,
     run: () => {
       const { group, entry } = focusedTab()
       if (entry) requestCloseTab(group.id, entry.key)
@@ -176,7 +172,8 @@ export const commands: Command[] = [
     label: "Move Editor Left",
     group: "Editor",
     icon: ArrowLeftToLine,
-    enabled: () => {
+    enabled: (c) => {
+      if (!inWorkspace(c)) return false
       const { group, entry } = focusedTab()
       return !!entry && group.entries.findIndex((e) => e.key === entry.key) > 0
     },
@@ -187,7 +184,8 @@ export const commands: Command[] = [
     label: "Move Editor Right",
     group: "Editor",
     icon: ArrowRightToLine,
-    enabled: () => {
+    enabled: (c) => {
+      if (!inWorkspace(c)) return false
       const { group, entry } = focusedTab()
       return !!entry && group.entries.findIndex((e) => e.key === entry.key) < group.entries.length - 1
     },
@@ -198,7 +196,7 @@ export const commands: Command[] = [
     label: "Split Editor Right",
     group: "Editor",
     icon: Columns2,
-    enabled: () => !!focusedTab().entry,
+    enabled: (c) => inWorkspace(c) && !!focusedTab().entry,
     run: () => {
       const { s, group, entry } = focusedTab()
       if (entry) s.splitRight(group.id, entry.key)
@@ -209,7 +207,8 @@ export const commands: Command[] = [
     label: "Move Editor to Other Group",
     group: "Editor",
     icon: ArrowRightLeft,
-    enabled: () => {
+    enabled: (c) => {
+      if (!inWorkspace(c)) return false
       const { s, group, entry } = focusedTab()
       return !!entry && (s.groups.length > 1 || group.entries.length > 1)
     },
@@ -223,7 +222,7 @@ export const commands: Command[] = [
     label: "Focus Other Editor Group",
     group: "Editor",
     icon: Columns2,
-    enabled: () => useTabStore.getState().groups.length > 1,
+    enabled: (c) => inWorkspace(c) && useTabStore.getState().groups.length > 1,
     run: () => {
       const s = useTabStore.getState()
       const other = s.groups.find((g) => g.id !== s.focusedGroupId)
@@ -231,54 +230,30 @@ export const commands: Command[] = [
     },
   },
   {
-    id: "panel.left",
-    label: "Toggle primary side bar",
+    id: "panel.sidebar",
+    label: "Toggle sidebar",
     group: "View",
     icon: PanelLeft,
-    shortcut: KEYS.left,
-    run: (c) => toggleDock("left", toolCtx(c)),
+    shortcut: KEYS.sidebar,
+    run: () => useShellStore.getState().toggleSidebar(),
   },
   {
-    id: "panel.bottom",
-    label: "Toggle panel",
+    id: "panel.outline",
+    label: "Toggle outline",
     group: "View",
-    icon: PanelBottom,
-    shortcut: KEYS.bottom,
-    run: (c) => toggleDock("bottom", toolCtx(c)),
+    icon: PanelLeft,
+    enabled: inWorkspace,
+    run: () => useWorkspacePanels.getState().togglePanel("outline"),
   },
   {
-    id: "panel.right",
-    label: "Toggle secondary side bar",
+    id: "panel.inspector",
+    label: "Toggle inspector",
     group: "View",
     icon: PanelRight,
-    shortcut: KEYS.right,
-    run: (c) => toggleDock("right", toolCtx(c)),
+    shortcut: KEYS.inspector,
+    enabled: inWorkspace,
+    run: () => useWorkspacePanels.getState().togglePanel("inspector"),
   },
-
-  // Focusing and moving tools comes from the registry, so a new tool is palette-
-  // reachable the moment it is declared.
-  ...TOOLS.map(
-    (tool): Command => ({
-      id: `tool.focus.${tool.id}`,
-      label: `Focus ${tool.title}`,
-      group: "View",
-      icon: tool.icon,
-      enabled: (c) => isToolEnabled(tool, toolCtx(c)),
-      run: () => useDockStore.getState().revealTool(tool.id),
-    }),
-  ),
-  ...TOOLS.flatMap((tool) =>
-    DOCK_IDS.map(
-      (dock): Command => ({
-        id: `tool.move.${tool.id}.${dock}`,
-        label: `Move ${tool.title} to ${DOCK_LABELS[dock].toLowerCase()}`,
-        group: "Move tool",
-        icon: tool.icon,
-        enabled: (c) => isToolEnabled(tool, toolCtx(c)) && dockOfTool(tool.id) !== dock,
-        run: () => useDockStore.getState().moveTool(tool.id, dock),
-      }),
-    ),
-  ),
 
   {
     id: "theme.toggle",
