@@ -30,6 +30,7 @@ from pypsa_app.backend.__version__ import __description__, __version__
 from pypsa_app.backend.alembic import run_migrations
 from pypsa_app.backend.api.routes import (
     admin,
+    agent,
     api_keys,
     auth,
     network_ingest,
@@ -410,6 +411,10 @@ def _include_routers(app: FastAPI, settings: Settings) -> None:
     app.include_router(tasks.router, prefix=f"{API_V1_PREFIX}/tasks", tags=["tasks"])
     if settings.resolved_backends or settings.demo_mode:
         app.include_router(runs.router, prefix=f"{API_V1_PREFIX}/runs", tags=["runs"])
+    if settings.agent_enabled:
+        app.include_router(
+            agent.router, prefix=f"{API_V1_PREFIX}/agent", tags=["agent"]
+        )
 
 
 def _add_service_routes(app: FastAPI) -> None:
