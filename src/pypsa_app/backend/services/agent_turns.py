@@ -170,40 +170,60 @@ async def _run_turn(
 ) -> None:
     acc = _PartsAccumulator()
     payload = _build_payload(session_id, message_id, user_id, history)
+    saw_done = False
     cancelled = False
     try:
         async with asyncio.timeout(settings.agent_turn_timeout):
             async for event in stream_turn(payload):
                 acc.take(event)
+                if event.event == "done":
+                    saw_done = True
                 await buffer.append(event)
     except asyncio.CancelledError:
+        # Drop the task from the registry before the next await so a
+        # concurrent cancel_turn() call can no longer re-cancel us mid-cleanup.
+        _tasks.pop(message_id, None)
         cancelled = True
         acc.status = "cancelled"
         await buffer.append(
             TurnEvent("error", {"kind": "cancelled", "message": "Turn cancelled"})
         )
     except TimeoutError:
+        _tasks.pop(message_id, None)
         acc.status = "error"
         await buffer.append(
             TurnEvent("error", {"kind": "timeout", "message": "Turn timed out"})
         )
     except AgentServiceError as e:
+        _tasks.pop(message_id, None)
         acc.status = "error"
         await buffer.append(
             TurnEvent("error", {"kind": "service", "message": e.detail})
         )
     except Exception:
+        _tasks.pop(message_id, None)
         logger.exception("Agent turn failed", extra={"message_id": str(message_id)})
         acc.status = "error"
         await buffer.append(
             TurnEvent("error", {"kind": "internal", "message": "Turn failed"})
         )
     finally:
-        await buffer.append(TurnEvent("done", {}))
-        await buffer.close()
-        _persist(message_id, acc)
-        _buffers.pop(message_id, None)
         _tasks.pop(message_id, None)
+        try:
+            # Upstream already emits its own terminal done on the happy path.
+            # Only synthesize one if the stream ended without it.
+            if not saw_done:
+                await buffer.append(TurnEvent("done", {}))
+            await buffer.close()
+            try:
+                _persist(message_id, acc)
+            except Exception:
+                logger.exception(
+                    "Failed to persist agent turn",
+                    extra={"message_id": str(message_id)},
+                )
+        finally:
+            _buffers.pop(message_id, None)
     if cancelled:
         raise asyncio.CancelledError
 
