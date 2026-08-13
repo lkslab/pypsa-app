@@ -32,6 +32,21 @@ async def test_stream_turn_parses_events() -> None:
 
 
 @respx.mock
+async def test_stream_turn_flushes_trailing_event_without_blank_line() -> None:
+    body = 'event: text-delta\ndata: {"delta": "Hi"}\n\nevent: done\ndata: {}\n'
+    respx.post("http://agent:8000/turns").mock(
+        return_value=httpx.Response(
+            200, text=body, headers={"content-type": "text/event-stream"}
+        )
+    )
+    events = [e async for e in stream_turn({"session_id": "s"})]
+    assert [(e.event, e.data) for e in events] == [
+        ("text-delta", {"delta": "Hi"}),
+        ("done", {}),
+    ]
+
+
+@respx.mock
 async def test_unreachable_maps_to_503() -> None:
     respx.post("http://agent:8000/turns").mock(side_effect=httpx.ConnectError("boom"))
     with pytest.raises(AgentServiceError) as err:

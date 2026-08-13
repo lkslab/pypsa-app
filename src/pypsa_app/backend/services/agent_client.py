@@ -52,6 +52,9 @@ async def stream_turn(payload: dict[str, Any]) -> AsyncIterator[TurnEvent]:
                     yield TurnEvent(event_name, json.loads(raw))
                     event_name = ""
                     data_lines = []
+            if event_name:
+                raw = "".join(data_lines) or "{}"
+                yield TurnEvent(event_name, json.loads(raw))
     except httpx.ConnectError as e:
         raise AgentServiceError(503, "Agent service is unreachable") from e
     except httpx.TimeoutException as e:
