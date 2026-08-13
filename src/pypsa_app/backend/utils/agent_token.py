@@ -34,5 +34,5 @@ def verify_turn_token(token: str) -> TurnTokenData | None:
     try:
         data = _serializer().loads(token, max_age=max_age)
         return TurnTokenData(uuid.UUID(data["user_id"]), uuid.UUID(data["turn_id"]))
-    except (BadSignature, KeyError, ValueError):
+    except (BadSignature, KeyError, ValueError, TypeError):
         return None
