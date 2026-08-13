@@ -2,7 +2,7 @@
 
 import logging
 from pathlib import Path
-from typing import NamedTuple, Self
+from typing import Literal, NamedTuple, Self
 
 from platformdirs import user_data_dir
 from pydantic import Field, model_validator
@@ -189,6 +189,51 @@ class Settings(BaseSettings):
             name, url = entry.split("=", 1)
             backends.append(BackendConfig(name.strip(), url.strip()))
         return backends
+
+    # Agent
+    agent_service_url: str | None = Field(
+        default=None,
+        description=(
+            "URL of the agent service (e.g. http://agent:8000). "
+            "Unset disables the assistant."
+        ),
+        json_schema_extra={"category": "Agent"},
+    )
+    agent_service_secret: str | None = Field(
+        default=None,
+        description="Shared secret signing turn tokens for the agent back-channel.",
+        json_schema_extra={"category": "Agent", "depends_on": "agent_service_url"},
+    )
+    agent_llm_provider: Literal["anthropic", "openai", "openai_compatible"] = Field(
+        default="anthropic",
+        description="LLM provider the agent service should use.",
+        json_schema_extra={"category": "Agent", "depends_on": "agent_service_url"},
+    )
+    agent_llm_model: str = Field(
+        default="claude-sonnet-4-5",
+        description="Model name passed to the provider.",
+        json_schema_extra={"category": "Agent", "depends_on": "agent_service_url"},
+    )
+    agent_llm_api_key: str | None = Field(
+        default=None,
+        description="API key for the LLM provider. Optional for local endpoints.",
+        json_schema_extra={"category": "Agent", "depends_on": "agent_service_url"},
+    )
+    agent_llm_base_url: str | None = Field(
+        default=None,
+        description="Base URL for openai_compatible providers (e.g. Ollama).",
+        json_schema_extra={"category": "Agent", "depends_on": "agent_service_url"},
+    )
+    agent_turn_timeout: int = Field(
+        default=600,
+        description="Wall clock limit in seconds for one agent turn.",
+        json_schema_extra={"category": "Agent", "depends_on": "agent_service_url"},
+    )
+
+    @property
+    def agent_enabled(self) -> bool:
+        """The assistant needs both a service to call and a secret to sign with."""
+        return bool(self.agent_service_url and self.agent_service_secret)
 
     # Caching
     redis_url: str | None = Field(
