@@ -57,6 +57,7 @@ from pypsa_app.backend.ratelimit import (
     get_limiter,
     rate_limit_exceeded_handler,
 )
+from pypsa_app.backend.services.agent_client import AgentServiceError
 from pypsa_app.backend.services.backend_registry import backend_registry
 from pypsa_app.backend.services.snakedispatch import SnakedispatchError
 from pypsa_app.backend.services.sync import run_sync_loop
@@ -339,6 +340,12 @@ def _add_exception_handlers(app: FastAPI) -> None:
     @app.exception_handler(SnakedispatchError)
     async def snakedispatch_exception_handler(
         request: Request, exc: SnakedispatchError
+    ) -> JSONResponse:
+        return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+
+    @app.exception_handler(AgentServiceError)
+    async def agent_service_exception_handler(
+        request: Request, exc: AgentServiceError
     ) -> JSONResponse:
         return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
 
