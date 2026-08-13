@@ -324,6 +324,66 @@ class Report(Base):
         return [n.id for n in self.networks]
 
 
+class AgentSession(Base):
+    """One assistant conversation. Messages are the content, this is the handle."""
+
+    __tablename__ = "agent_sessions"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"),
+        index=True,
+    )
+    owner: Mapped["User"] = relationship(foreign_keys=[user_id])
+
+    name: Mapped[str] = mapped_column(String(255), default="New session")
+
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP, default=_utcnow, server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP,
+        default=_utcnow,
+        onupdate=_utcnow,
+        server_default=func.now(),
+        nullable=False,
+    )
+
+    messages: Mapped[list["AgentMessage"]] = relationship(
+        back_populates="session",
+        cascade="all, delete-orphan",
+        order_by="AgentMessage.created_at",
+    )
+
+
+class AgentMessage(Base):
+    """One chat message. Plain strings for role and status.
+
+    The schemas layer validates the values, which keeps the migration free of
+    native enum types.
+    """
+
+    __tablename__ = "agent_messages"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    session_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("agent_sessions.id", ondelete="CASCADE"),
+        index=True,
+    )
+    session: Mapped["AgentSession"] = relationship(back_populates="messages")
+
+    role: Mapped[str] = mapped_column(String(16))
+    # Validated as AgentMessageParts at the API boundary, stored opaque.
+    parts: Mapped[Any] = mapped_column(JSON, default=dict)
+    status: Mapped[str] = mapped_column(String(16), default="complete")
+    input_tokens: Mapped[int | None] = mapped_column(Integer, default=None)
+    output_tokens: Mapped[int | None] = mapped_column(Integer, default=None)
+
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP, default=_utcnow, server_default=func.now(), nullable=False
+    )
+
+
 class RunStatus(enum.StrEnum):
     """Run status, mirrors Snakedispatch's JobStatus."""
 
