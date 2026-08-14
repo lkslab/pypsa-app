@@ -81,5 +81,25 @@ services:
       retries: 5
       start_period: 60s
 
+  # Assistant backend. The port is published so the host-run dev API reaches it,
+  # matching the snakedispatch pattern.
+  agent:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      target: backend
+    container_name: pypsa-app-agent
+    env_file: .env.local
+    command: ["watchfiles", "--filter", "python", "uvicorn agent.main:app --host 0.0.0.0 --port 8000", "/app/src"]
+    ports:
+    - "${AGENT_PORT:-8020}:8000"
+    volumes:
+    - ../src:/app/src
+    healthcheck:
+      test: ["CMD-SHELL", "python -c 'import urllib.request; urllib.request.urlopen(\"http://localhost:8000/health\")'"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
 volumes:
   postgres_data:

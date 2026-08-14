@@ -41,6 +41,18 @@ Environment variables for PyPSA App.
 | `CALLBACK_URL_ALLOWED_DOMAINS` | Comma-separated list of allowed domains for run callback URLs (e.g. hooks.myorg.dev,example.com). Callbacks are rejected unless the host matches. Empty disables callbacks entirely. | `` |
 | `SNAKEDISPATCH_BACKENDS` | Comma-separated list of Snakedispatch backends in name=url format (e.g. cluster-a=http://sd-a:8000,cluster-b=http://sd-b:8000) | - |
 
+## Agent
+
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `AGENT_SERVICE_URL` | URL of the agent service (e.g. http://agent:8000). Unset disables the assistant. | - |
+| `AGENT_SERVICE_SECRET` | Shared secret signing turn tokens for the agent back-channel. | - |
+| `AGENT_LLM_PROVIDER` | LLM provider the agent service should use. | `anthropic` |
+| `AGENT_LLM_MODEL` | Model name passed to the provider. | `claude-sonnet-4-5` |
+| `AGENT_LLM_API_KEY` | API key for the LLM provider. Optional for local endpoints. | - |
+| `AGENT_LLM_BASE_URL` | Base URL for openai_compatible providers (e.g. Ollama). | - |
+| `AGENT_TURN_TIMEOUT` | Wall clock limit in seconds for one agent turn. | `600` |
+
 ## Redis
 
 | Variable | Description | Default |

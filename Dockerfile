@@ -27,7 +27,7 @@ COPY .git/ .git/
 ARG SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP=
 RUN if [ -n "${SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP}" ]; then \
         export SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP="${SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP}"; \
-    fi && uv sync --frozen --extra full --no-dev
+    fi && uv sync --frozen --extra full --extra agent --no-dev
 
 # Stage 2: Runtime stage (pypsa-app backend)
 FROM python:3.14-slim@sha256:d7a925f9eb9639a93e455b9f12c167569358818c0f62b51b88edbc8fcf34c421 AS backend
