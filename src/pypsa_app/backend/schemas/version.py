@@ -8,3 +8,4 @@ class VersionResponse(BaseModel):
     pypsa_version: str
     demo_mode: bool
     runs_enabled: bool
+    agent_enabled: bool

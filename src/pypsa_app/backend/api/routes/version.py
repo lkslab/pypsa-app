@@ -18,4 +18,5 @@ def get_version() -> VersionResponse:
         pypsa_version=pypsa.__version__,
         demo_mode=settings.demo_mode,
         runs_enabled=bool(settings.resolved_backends) or settings.demo_mode,
+        agent_enabled=settings.agent_enabled,
     )
