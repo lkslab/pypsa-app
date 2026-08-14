@@ -3,9 +3,9 @@
 import json
 
 import httpx
+import pytest
 import respx
-from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
-from pydantic_ai.models.function import AgentInfo, FunctionModel
+from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from pydantic_ai.models.test import TestModel
 
 from agent.loop import turn_events
@@ -40,8 +40,9 @@ async def test_plain_text_turn() -> None:
         events = _parse([e async for e in turn_events(_request())])
     names = [n for n, _ in events]
     assert names[-1] == "done"
-    assert any(n == "text-delta" for n, _ in events)
-    text = "".join(d.get("delta", "") for n, d in events if n == "text-delta")
+    text_deltas = [d for n, d in events if n == "text-delta"]
+    assert len(text_deltas) > 1
+    text = "".join(d.get("delta", "") for d in text_deltas)
     assert text == "Hello there"
     assert any(n == "usage" for n, _ in events)
 
@@ -52,12 +53,13 @@ async def test_tool_call_turn_emits_tool_events() -> None:
         return_value=httpx.Response(200, json=[{"id": "n1", "name": "scenario-a"}])
     )
 
-    def call_model(messages, info: AgentInfo) -> ModelResponse:
+    async def stream_model(messages, info: AgentInfo):
         if len(messages) == 1:
-            return ModelResponse(parts=[ToolCallPart("list_networks", {})])
-        return ModelResponse(parts=[TextPart("You have one network.")])
+            yield {0: DeltaToolCall(name="list_networks", json_args="{}")}
+        else:
+            yield "You have one network."
 
-    with agent.override(model=FunctionModel(call_model)):
+    with agent.override(model=FunctionModel(stream_function=stream_model)):
         events = _parse([e async for e in turn_events(_request())])
 
     names = [n for n, _ in events]
@@ -76,16 +78,14 @@ async def test_save_report_emits_report_created() -> None:
         )
     )
 
-    def call_model(messages, info: AgentInfo) -> ModelResponse:
+    async def stream_model(messages, info: AgentInfo):
         if len(messages) == 1:
-            return ModelResponse(
-                parts=[
-                    ToolCallPart("save_report", {"name": "R", "markdown": "## A\nx"})
-                ]
-            )
-        return ModelResponse(parts=[TextPart("Saved.")])
+            args = json.dumps({"name": "R", "markdown": "## A\nx"})
+            yield {0: DeltaToolCall(name="save_report", json_args=args)}
+        else:
+            yield "Saved."
 
-    with agent.override(model=FunctionModel(call_model)):
+    with agent.override(model=FunctionModel(stream_function=stream_model)):
         events = _parse([e async for e in turn_events(_request())])
 
     created = next(d for n, d in events if n == "report-created")
@@ -93,11 +93,29 @@ async def test_save_report_emits_report_created() -> None:
 
 
 async def test_provider_error_becomes_error_event() -> None:
-    def boom(messages, info: AgentInfo) -> ModelResponse:
+    async def stream_boom(messages, info: AgentInfo):
         msg = "rate limited"
         raise RuntimeError(msg)
+        yield ""  # pragma: no cover - unreachable, keeps this an async generator
 
-    with agent.override(model=FunctionModel(boom)):
+    with agent.override(model=FunctionModel(stream_function=stream_boom)):
         events = _parse([e async for e in turn_events(_request())])
+    assert events[-1][0] == "done"
+    assert any(n == "error" for n, _ in events)
+
+
+async def test_missing_api_key_becomes_error_event(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    request = TurnRequest(
+        session_id="s1",
+        messages=[ChatMessage(role="user", content="hi")],
+        model=ModelConfig(
+            provider="anthropic", model="claude-sonnet-4-5", api_key=None
+        ),
+        app=AppConfig(base_url="http://app:8000", turn_token="tok"),
+    )
+    events = _parse([e async for e in turn_events(request)])
     assert events[-1][0] == "done"
     assert any(n == "error" for n, _ in events)
