@@ -72,7 +72,7 @@ async def test_run_turn_persists_message(
     db.commit()
 
     async def fake_stream(payload):
-        yield TurnEvent("text-delta", {"delta": "Hel"})
+        yield TurnEvent("text-delta", {"delta": "Hel"})  # codespell:ignore hel
         yield TurnEvent("text-delta", {"delta": "lo"})
         yield TurnEvent("tool-call", {"id": "t1", "name": "list_networks", "args": {}})
         yield TurnEvent(
@@ -166,7 +166,7 @@ async def test_double_cancel_does_not_abort_cleanup(
     test_user, session, msg = seed_streaming_message(db)
 
     async def fake_stream(payload):
-        yield TurnEvent("text-delta", {"delta": "Hel"})
+        yield TurnEvent("text-delta", {"delta": "Hel"})  # codespell:ignore hel
         await asyncio.Event().wait()  # blocks until the task is cancelled
 
     recancel_results: list[bool] = []

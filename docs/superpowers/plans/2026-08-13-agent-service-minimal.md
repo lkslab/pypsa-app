@@ -967,7 +967,7 @@ async def test_run_turn_persists_message(db_session: Session, test_user: User, m
     db_session.commit()
 
     async def fake_stream(payload):
-        yield TurnEvent("text-delta", {"delta": "Hel"})
+        yield TurnEvent("text-delta", {"delta": "Hel"})  # codespell:ignore hel
         yield TurnEvent("text-delta", {"delta": "lo"})
         yield TurnEvent("tool-call", {"id": "t1", "name": "list_networks", "args": {}})
         yield TurnEvent("tool-result", {"id": "t1", "name": "list_networks", "summary": "2 networks"})
@@ -2560,7 +2560,7 @@ describe("useAgentTurn", () => {
 
     act(() => {
       source.emitOpen()
-      source.emit("text-delta", { delta: "Hel" })
+      source.emit("text-delta", { delta: "Hel" }) // codespell:ignore hel
       source.emit("text-delta", { delta: "lo" })
       source.emit("tool-call", { id: "t1", name: "list_networks", args: {} })
       source.emit("tool-result", { id: "t1", name: "list_networks", summary: "2" })
