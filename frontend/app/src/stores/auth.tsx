@@ -22,6 +22,7 @@ interface AuthState {
   version: VersionResponse | null
   demoMode: boolean
   runsEnabled: boolean
+  agentEnabled: boolean
   /** May act on other people's networks and runs. True in single-user mode, which owns everything. */
   isAdmin: boolean
   /** The administration surface is meaningful — there are other accounts to manage. */
@@ -36,6 +37,7 @@ const AuthContext = createContext<AuthState>({
   version: null,
   demoMode: false,
   runsEnabled: false,
+  agentEnabled: false,
   isAdmin: false,
   canAdminister: false,
   readOnly: false,
@@ -102,6 +104,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     version: version ?? null,
     demoMode: version?.demo_mode ?? false,
     runsEnabled: version?.runs_enabled ?? false,
+    agentEnabled: version?.agent_enabled ?? false,
     ...capabilities(mode, user),
     readOnly: version?.demo_mode ?? false,
   }

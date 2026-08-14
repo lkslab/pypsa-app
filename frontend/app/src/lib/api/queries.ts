@@ -615,6 +615,79 @@ export function useDeleteUser() {
   })
 }
 
+// ---------- Agent ----------
+
+export function useAgentSessions(enabled = true) {
+  return useQuery({
+    queryKey: ["agent-sessions"],
+    queryFn: async () => unwrap(await api.GET("/api/v1/agent/sessions/", {})),
+    enabled,
+    staleTime: 5000,
+  })
+}
+
+export function useAgentMessages(sessionId: string | undefined) {
+  return useQuery({
+    queryKey: ["agent-messages", sessionId],
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/agent/sessions/{session_id}/messages", {
+          params: { path: { session_id: sessionId! } },
+        }),
+      ),
+    enabled: !!sessionId,
+    staleTime: 5000,
+  })
+}
+
+export function useCreateAgentSession() {
+  const qc = useQueryClient()
+  const navigate = useNavigate()
+  return useMutation({
+    mutationFn: async (name?: string) =>
+      unwrap(await api.POST("/api/v1/agent/sessions/", { body: { name: name ?? "New session" } })),
+    onSuccess: (session) => {
+      qc.invalidateQueries({ queryKey: ["agent-sessions"] })
+      navigate(`/assistant/${session.id}`)
+    },
+    onError: showApiError,
+  })
+}
+
+export function useDeleteAgentSession() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (id: string) =>
+      unwrap(
+        await api.DELETE("/api/v1/agent/sessions/{session_id}", {
+          params: { path: { session_id: id } },
+        }),
+      ),
+    onSuccess: (_data, id) => {
+      qc.removeQueries({ queryKey: ["agent-messages", id] })
+      qc.invalidateQueries({ queryKey: ["agent-sessions"] })
+    },
+    onError: showApiError,
+  })
+}
+
+export function useSendAgentMessage(sessionId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (content: string) =>
+      unwrap(
+        await api.POST("/api/v1/agent/sessions/{session_id}/messages", {
+          params: { path: { session_id: sessionId } },
+          body: { content },
+        }),
+      ),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["agent-messages", sessionId] })
+    },
+    onError: showApiError,
+  })
+}
+
 // ---------- Shared error toast ----------
 
 export function showApiError(error: unknown) {
