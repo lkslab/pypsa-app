@@ -117,6 +117,24 @@ describe("useAgentTurn", () => {
     expect(result.current.error).toBe("the model refused")
   })
 
+  it("ends a failed turn in error status, surviving the backend's terminal done", () => {
+    vi.useFakeTimers()
+    const { result } = renderHook(() => useAgentTurn("s1", "m1"))
+    const source = MockEventSource.last()
+
+    act(() => {
+      source.emitOpen()
+      source.emit("text-delta", { delta: "Look" })
+      source.emit("error", { kind: "provider", message: "boom" })
+      source.emit("done", {})
+      vi.advanceTimersByTime(200)
+    })
+
+    expect(result.current.status).toBe("error")
+    expect(result.current.error).toBe("boom")
+    expect(source.closed).toBe(true)
+  })
+
   it("closes the connection and stops the flush timer on unmount", () => {
     vi.useFakeTimers()
     const { unmount } = renderHook(() => useAgentTurn("s1", "m1"))

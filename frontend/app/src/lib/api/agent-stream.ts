@@ -72,7 +72,10 @@ export function useAgentTurn(sessionId: string | null, messageId: string | null)
       setReports((prev) => [...prev, JSON.parse(e.data) as AgentReportRef])
     })
     source.addEventListener("error", (e: MessageEvent) => {
-      if (e.data) setError((JSON.parse(e.data) as { message: string }).message)
+      if (e.data) {
+        setError((JSON.parse(e.data) as { message: string }).message)
+        setStatus("error")
+      }
     })
     source.addEventListener("done", () => {
       setText(textRef.current)
