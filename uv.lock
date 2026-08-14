@@ -17,7 +17,7 @@ resolution-markers = [
 ]
 
 [options]
-exclude-newer = "2026-08-07T06:58:03.841156617Z"
+exclude-newer = "0001-01-01T00:00:00Z" # This has no effect and is included for backwards compatibility when using relative exclude-newer values.
 exclude-newer-span = "P7D"
 
 [[package]]
@@ -2230,7 +2230,7 @@ full = [
 requires-dist = [
     { name = "alembic", specifier = ">=1.18,<2" },
     { name = "authlib", specifier = ">=1.7.2,<2" },
-    { name = "celery", extras = ["redis"], marker = "extra == 'full'", specifier = ">=5.6,<6" },
+    { name = "celery", extras = ["redis"], marker = "extra == 'full'", specifier = ">=5.6.3,<6" },
     { name = "click", specifier = ">=8.4.1,<9" },
     { name = "coverage", marker = "extra == 'dev'", specifier = ">=7.14.1,<8" },
     { name = "fastapi", specifier = ">=0.137.2,<0.138" },
