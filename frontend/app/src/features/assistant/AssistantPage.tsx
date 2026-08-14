@@ -111,18 +111,27 @@ function ChatPane({ sessionId }: { sessionId: string }) {
   const turn = useAgentTurn(sessionId, liveMessageId)
   const [input, setInput] = useState("")
   const bottomRef = useRef<HTMLDivElement>(null)
+  // Ids the client has already seen through to done/error. A message can stay
+  // "streaming" in a stale refetch (e.g. an orphaned turn the server hasn't
+  // healed yet), so without this the resume effect below would re-arm the same
+  // id forever — a new EventSource on every render, no way out.
+  const finishedRef = useRef<Set<string>>(new Set())
 
-  // A streaming message may already exist after a reload, resume its stream.
+  // A streaming message may already exist after a reload, resume its stream —
+  // unless this client already ran that id to a terminal state this session.
   useEffect(() => {
-    const streaming = messages?.find((m) => m.status === "streaming")
+    const streaming = messages?.find(
+      (m) => m.status === "streaming" && !finishedRef.current.has(m.id),
+    )
     if (streaming && !liveMessageId) setLiveMessageId(streaming.id)
   }, [messages, liveMessageId])
 
   useEffect(() => {
     if (turn.status === "done" || turn.status === "error") {
+      if (liveMessageId) finishedRef.current.add(liveMessageId)
       refetch().then(() => setLiveMessageId(null))
     }
-  }, [turn.status, refetch])
+  }, [turn.status, refetch, liveMessageId])
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ block: "end" })

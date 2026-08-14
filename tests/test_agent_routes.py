@@ -12,7 +12,7 @@ from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.api.routes.version import router as version_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.main import create_app
-from pypsa_app.backend.models import Report, User, UserRole
+from pypsa_app.backend.models import AgentMessage, Report, User, UserRole
 from pypsa_app.backend.settings import API_V1_PREFIX, Settings
 from pypsa_app.backend.utils.agent_token import mint_turn_token
 
@@ -170,6 +170,30 @@ def test_events_for_finished_turn_replays_done(agent_client, monkeypatch) -> Non
     ) as resp:
         body = "".join(chunk for chunk in resp.iter_text())
     assert "event: done" in body
+
+
+def test_events_for_orphaned_streaming_message_self_heals(
+    agent_client, db: Session
+) -> None:
+    """No buffer and no start_turn means the process restarted mid-turn: the row
+    would otherwise stay "streaming" forever and a resuming client would re-arm
+    the same dead id on every load."""
+    session_id = _create_session(agent_client)
+    orphan = AgentMessage(
+        session_id=uuid.UUID(session_id), role="assistant", parts={}, status="streaming"
+    )
+    db.add(orphan)
+    db.commit()
+    db.refresh(orphan)
+
+    with agent_client.stream(
+        "GET", f"{AGENT_PREFIX}/sessions/{session_id}/events?message={orphan.id}"
+    ) as resp:
+        body = "".join(chunk for chunk in resp.iter_text())
+    assert "event: done" in body
+
+    db.refresh(orphan)
+    assert orphan.status == "error"
 
 
 def test_version_reports_agent_enabled(agent_client) -> None:

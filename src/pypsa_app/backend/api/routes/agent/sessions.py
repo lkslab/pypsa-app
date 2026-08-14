@@ -137,9 +137,27 @@ def stream_events(
     db: Session = Depends(get_db),
     user: User = Depends(get_active_user),
 ) -> StreamingResponse:
-    """SSE for one turn. Replays the buffer, or a bare done for finished turns."""
+    """SSE for one turn. Replays the buffer, or a bare done for finished turns.
+
+    A missing buffer with a message still marked "streaming" means the turn was
+    orphaned, most likely by a process restart mid-turn: nothing will ever fill
+    the buffer or move the row past "streaming" again. Self-heal it to "error"
+    here so a client that resumes on load gets a terminal status instead of
+    re-arming the same stuck id forever.
+    """
     _owned_session(db, user, session_id)
     buffer = get_buffer(message)
+
+    if buffer is None:
+        row = db.get(AgentMessage, message)
+        orphaned = (
+            row is not None
+            and row.session_id == session_id
+            and row.status == "streaming"
+        )
+        if orphaned:
+            row.status = "error"
+            db.commit()
 
     async def generate() -> AsyncIterator[str]:
         if buffer is None:
