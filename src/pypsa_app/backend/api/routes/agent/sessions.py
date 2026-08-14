@@ -146,18 +146,14 @@ def stream_events(
     re-arming the same stuck id forever.
     """
     _owned_session(db, user, session_id)
-    buffer = get_buffer(message)
+    row = db.get(AgentMessage, message)
+    if row is None or row.session_id != session_id or row.role != "assistant":
+        raise HTTPException(404, "Message not found")
 
-    if buffer is None:
-        row = db.get(AgentMessage, message)
-        orphaned = (
-            row is not None
-            and row.session_id == session_id
-            and row.status == "streaming"
-        )
-        if orphaned:
-            row.status = "error"
-            db.commit()
+    buffer = get_buffer(message)
+    if buffer is None and row.status == "streaming":
+        row.status = "error"
+        db.commit()
 
     async def generate() -> AsyncIterator[str]:
         if buffer is None:

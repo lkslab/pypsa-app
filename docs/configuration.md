@@ -47,6 +47,7 @@ Environment variables for PyPSA App.
 |----------|-------------|---------|
 | `AGENT_SERVICE_URL` | URL of the agent service (e.g. http://agent:8000). Unset disables the assistant. | - |
 | `AGENT_SERVICE_SECRET` | Shared secret signing turn tokens for the agent back-channel. | - |
+| `AGENT_APP_URL` | URL the agent service uses to reach the app API. Falls back to base_url. | - |
 | `AGENT_LLM_PROVIDER` | LLM provider the agent service should use. | `anthropic` |
 | `AGENT_LLM_MODEL` | Model name passed to the provider. | `claude-sonnet-4-5` |
 | `AGENT_LLM_API_KEY` | API key for the LLM provider. Optional for local endpoints. | - |

@@ -39,6 +39,26 @@ def seed_streaming_message(db: Session) -> tuple[User, AgentSession, AgentMessag
     return test_user, session, msg
 
 
+def test_build_payload_app_base_url_falls_back_to_base_url(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
+    monkeypatch.setattr(turns.settings, "agent_app_url", None)
+    monkeypatch.setattr(turns.settings, "base_url", "http://localhost:5173")
+    payload = turns._build_payload(uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), [])
+    assert payload["app"]["base_url"] == "http://localhost:5173"
+
+
+def test_build_payload_app_base_url_prefers_agent_app_url(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
+    monkeypatch.setattr(turns.settings, "agent_app_url", "http://172.17.0.1:8000")
+    monkeypatch.setattr(turns.settings, "base_url", "http://localhost:5173")
+    payload = turns._build_payload(uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), [])
+    assert payload["app"]["base_url"] == "http://172.17.0.1:8000"
+
+
 async def test_buffer_replays_then_tails() -> None:
     buffer = TurnBuffer()
     await buffer.append(TurnEvent("text-delta", {"delta": "a"}))

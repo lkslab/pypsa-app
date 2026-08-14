@@ -204,6 +204,13 @@ class Settings(BaseSettings):
         description="Shared secret signing turn tokens for the agent back-channel.",
         json_schema_extra={"category": "Agent", "depends_on": "agent_service_url"},
     )
+    agent_app_url: str | None = Field(
+        default=None,
+        description=(
+            "URL the agent service uses to reach the app API. Falls back to base_url."
+        ),
+        json_schema_extra={"category": "Agent", "depends_on": "agent_service_url"},
+    )
     agent_llm_provider: Literal["anthropic", "openai", "openai_compatible"] = Field(
         default="anthropic",
         description="LLM provider the agent service should use.",

@@ -110,7 +110,7 @@ def _build_payload(
             "base_url": settings.agent_llm_base_url,
         },
         "app": {
-            "base_url": settings.base_url,
+            "base_url": settings.agent_app_url or settings.base_url,
             "turn_token": mint_turn_token(user_id, message_id),
         },
     }

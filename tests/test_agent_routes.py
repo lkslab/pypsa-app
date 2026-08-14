@@ -196,6 +196,48 @@ def test_events_for_orphaned_streaming_message_self_heals(
     assert orphan.status == "error"
 
 
+def test_events_cannot_tail_another_users_live_buffer(
+    agent_client, other_user_client, db: Session, monkeypatch
+) -> None:
+    """A live buffer is keyed only by message id (process-global); the route
+    must still reject subscribing to it through a session the caller does not
+    own, even while the turn is actively streaming (not yet orphaned)."""
+    a_session_id = _create_session(agent_client)
+    a_message = AgentMessage(
+        session_id=uuid.UUID(a_session_id),
+        role="assistant",
+        parts={},
+        status="streaming",
+    )
+    db.add(a_message)
+    db.commit()
+    db.refresh(a_message)
+
+    class _StubBuffer:
+        async def subscribe(self):
+            return
+            yield  # pragma: no cover - never reached, makes this an async generator
+
+    def fake_get_buffer(message_id):
+        return _StubBuffer() if message_id == a_message.id else None
+
+    monkeypatch.setattr(
+        "pypsa_app.backend.api.routes.agent.sessions.get_buffer", fake_get_buffer
+    )
+
+    b_session_id = other_user_client.post(
+        f"{AGENT_PREFIX}/sessions/", json={"name": "b-chat"}
+    ).json()["id"]
+
+    r = other_user_client.get(
+        f"{AGENT_PREFIX}/sessions/{b_session_id}/events?message={a_message.id}"
+    )
+    assert r.status_code == 404
+
+    db.refresh(a_message)
+    assert a_message.status == "streaming", "must not touch another user's live turn"
+
+
 def test_version_reports_agent_enabled(agent_client) -> None:
     assert agent_client.get(f"{API_V1_PREFIX}/version/").json()["agent_enabled"] is True
 
