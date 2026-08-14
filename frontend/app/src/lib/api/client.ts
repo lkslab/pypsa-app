@@ -25,6 +25,10 @@ export type AuthProviderInfo = Schemas["AuthProviderInfo"]
 export type UserPublicResponse = Schemas["UserPublicResponse"]
 export type Visibility = Schemas["Visibility"]
 export type UserRole = Schemas["UserRole"]
+export type AgentSessionResponse = Schemas["AgentSessionResponse"]
+export type AgentMessageResponse = Schemas["AgentMessageResponse"]
+export type AgentMessageParts = Schemas["AgentMessageParts"]
+export type TurnStartedResponse = Schemas["TurnStartedResponse"]
 
 export class ApiError extends Error {
   status: number

@@ -232,7 +232,7 @@ export interface ComponentParams {
   offset?: number
   limit?: number
   sort_by?: string
-  sort_dir?: string
+  sort_dir?: "asc" | "desc"
   search?: string
   /** Exact index match, for looking up one known element. */
   name_eq?: string

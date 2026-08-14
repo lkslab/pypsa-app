@@ -313,7 +313,10 @@ export interface paths {
         };
         /**
          * List All Networks
-         * @description List ALL networks (admin only) - bypasses normal visibility rules
+         * @description List ALL networks (admin only).
+         *
+         *     Delegates to the shared list service, which already skips the visibility
+         *     filter for NETWORKS_MANAGE_ALL holders.
          */
         get: operations["list_all_networks_api_v1_admin_networks_get"];
         put?: never;
@@ -357,7 +360,10 @@ export interface paths {
         };
         /**
          * List All Runs
-         * @description List ALL runs (admin only) - bypasses normal visibility rules
+         * @description List ALL runs (admin only).
+         *
+         *     Delegates to the shared list service, which already skips the visibility
+         *     filter for RUNS_MANAGE_ALL holders.
          */
         get: operations["list_all_runs_api_v1_admin_runs_get"];
         put?: never;
@@ -476,6 +482,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/cache/redis/stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Redis Stats
+         * @description Get Redis cache statistics
+         */
+        get: operations["get_redis_stats_api_v1_admin_cache_redis_stats_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/cache/networks/stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Network Cache Stats
+         * @description Get in-memory PyPSA network cache statistics
+         */
+        get: operations["get_network_cache_stats_api_v1_admin_cache_networks_stats_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/cache/redis": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Clear Redis Cache
+         * @description Clear all Redis cache
+         */
+        delete: operations["clear_redis_cache_api_v1_admin_cache_redis_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/cache/networks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Clear Network Cache
+         * @description Clear this worker's in-memory PyPSA network cache.
+         */
+        delete: operations["clear_network_cache_api_v1_admin_cache_networks_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/networks/": {
         parameters: {
             query?: never;
@@ -574,7 +660,7 @@ export interface paths {
         };
         /**
          * List Reports
-         * @description Reports referencing this network that the caller may read, newest first.
+         * @description Reports the caller may read, newest first. Scoped to a network if given.
          */
         get: operations["list_reports_api_v1_reports__get"];
         put?: never;
@@ -700,86 +786,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/cache/redis/stats": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Redis Stats
-         * @description Get Redis cache statistics
-         */
-        get: operations["get_redis_stats_api_v1_cache_redis_stats_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/cache/networks/stats": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Network Cache Stats
-         * @description Get in-memory PyPSA network cache statistics
-         */
-        get: operations["get_network_cache_stats_api_v1_cache_networks_stats_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/cache/redis": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /**
-         * Clear Redis Cache
-         * @description Clear all Redis cache
-         */
-        delete: operations["clear_redis_cache_api_v1_cache_redis_delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/cache/networks": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /**
-         * Clear Network Cache
-         * @description Clear this worker's in-memory PyPSA network cache.
-         */
-        delete: operations["clear_network_cache_api_v1_cache_networks_delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/version/": {
         parameters: {
             query?: never;
@@ -887,10 +893,10 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Remove Run
-         * @description Remove a run, cancel if still active, and delete the DB row.
+         * Delete Run
+         * @description Delete a run, cancel if still active, and delete the DB row.
          */
-        delete: operations["remove_run_api_v1_runs__run_id__delete"];
+        delete: operations["delete_run_api_v1_runs__run_id__delete"];
         options?: never;
         head?: never;
         /**
@@ -1000,6 +1006,143 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agent/sessions/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Sessions */
+        get: operations["list_sessions_api_v1_agent_sessions__get"];
+        put?: never;
+        /** Create Session */
+        post: operations["create_session_api_v1_agent_sessions__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/sessions/{session_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Session */
+        delete: operations["delete_session_api_v1_agent_sessions__session_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/sessions/{session_id}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Messages */
+        get: operations["list_messages_api_v1_agent_sessions__session_id__messages_get"];
+        put?: never;
+        /**
+         * Post Message
+         * @description Async on purpose. start_turn needs the running event loop, and a sync
+         *     route would execute in a threadpool thread without one.
+         */
+        post: operations["post_message_api_v1_agent_sessions__session_id__messages_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/sessions/{session_id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Stream Events
+         * @description SSE for one turn. Replays the buffer, or a bare done for finished turns.
+         */
+        get: operations["stream_events_api_v1_agent_sessions__session_id__events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/sessions/{session_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel
+         * @description Async so task.cancel() runs on the event loop that owns the task.
+         */
+        post: operations["cancel_api_v1_agent_sessions__session_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Agent Report
+         * @description Save agent markdown as a regular report owned by the turn's user.
+         */
+        post: operations["create_agent_report_api_v1_agent_reports_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/networks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Agent Networks
+         * @description Minimal network listing for the agent. Owner scoped for now.
+         */
+        get: operations["list_agent_networks_api_v1_agent_networks_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -1038,6 +1181,94 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AgentMessageCreate */
+        AgentMessageCreate: {
+            /** Content */
+            content: string;
+        };
+        /**
+         * AgentMessageParts
+         * @description Everything one message displays. Versioned, a stored blob outlives this code.
+         */
+        AgentMessageParts: {
+            /**
+             * Version
+             * @default 1
+             * @constant
+             */
+            version: 1;
+            /** Parts */
+            parts?: (components["schemas"]["TextPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["ReportRefPart"])[];
+        };
+        /** AgentMessageResponse */
+        AgentMessageResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "user" | "assistant";
+            parts: components["schemas"]["AgentMessageParts"];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "complete" | "streaming" | "error" | "cancelled";
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** AgentReportCreate */
+        AgentReportCreate: {
+            /** Name */
+            name: string;
+            /** Markdown */
+            markdown: string;
+        };
+        /** AgentReportCreatedResponse */
+        AgentReportCreatedResponse: {
+            /**
+             * Report Id
+             * Format: uuid
+             */
+            report_id: string;
+            /** Name */
+            name: string;
+        };
+        /** AgentSessionCreate */
+        AgentSessionCreate: {
+            /**
+             * Name
+             * @default New session
+             */
+            name: string;
+        };
+        /** AgentSessionResponse */
+        AgentSessionResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
         /** ApiKeyResponse */
         ApiKeyResponse: {
             /**
@@ -1413,7 +1644,7 @@ export interface components {
             dimensions?: components["schemas"]["DimensionsInfo"] | null;
             /** Components Count */
             components_count?: {
-                [key: string]: unknown;
+                [key: string]: number;
             } | null;
             /** Meta */
             meta?: {
@@ -1541,6 +1772,21 @@ export interface components {
             /** Network Ids */
             network_ids?: string[];
             content?: components["schemas"]["ReportContent"] | null;
+        };
+        /** ReportRefPart */
+        ReportRefPart: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "report-ref";
+            /**
+             * Report Id
+             * Format: uuid
+             */
+            report_id: string;
+            /** Name */
+            name: string;
         };
         /** ReportResponse */
         ReportResponse: {
@@ -1933,6 +2179,48 @@ export interface components {
              */
             width: number;
         };
+        /** TextPart */
+        TextPart: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "text";
+            /**
+             * Text
+             * @default
+             */
+            text: string;
+        };
+        /** ToolCallPart */
+        ToolCallPart: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "tool-call";
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Args */
+            args?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Summary
+             * @default
+             */
+            summary: string;
+        };
+        /** TurnStartedResponse */
+        TurnStartedResponse: {
+            /**
+             * Message Id
+             * Format: uuid
+             */
+            message_id: string;
+        };
         /**
          * UserBackendAssign
          * @description Request body for assigning a user to a backend.
@@ -2068,6 +2356,8 @@ export interface components {
             demo_mode: boolean;
             /** Runs Enabled */
             runs_enabled: boolean;
+            /** Agent Enabled */
+            agent_enabled: boolean;
         };
         /**
          * Visibility
@@ -2980,6 +3270,86 @@ export interface operations {
             };
         };
     };
+    get_redis_stats_api_v1_admin_cache_redis_stats_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RedisStatsResponse"];
+                };
+            };
+        };
+    };
+    get_network_cache_stats_api_v1_admin_cache_networks_stats_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkCacheStatsResponse"];
+                };
+            };
+        };
+    };
+    clear_redis_cache_api_v1_admin_cache_redis_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClearCacheResponse"];
+                };
+            };
+        };
+    };
+    clear_network_cache_api_v1_admin_cache_networks_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessageResponse"];
+                };
+            };
+        };
+    };
     list_networks_api_v1_networks__get: {
         parameters: {
             query?: {
@@ -3151,12 +3521,12 @@ export interface operations {
     get_component_data_api_v1_networks__network_id__components__component_name__get: {
         parameters: {
             query?: {
+                search?: string | null;
+                name_eq?: string | null;
                 offset?: number;
                 limit?: number;
                 sort_by?: string | null;
-                sort_dir?: string;
-                search?: string | null;
-                name_eq?: string | null;
+                sort_dir?: ("asc" | "desc") | null;
             };
             header?: never;
             path: {
@@ -3518,86 +3888,6 @@ export interface operations {
             };
         };
     };
-    get_redis_stats_api_v1_cache_redis_stats_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RedisStatsResponse"];
-                };
-            };
-        };
-    };
-    get_network_cache_stats_api_v1_cache_networks_stats_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["NetworkCacheStatsResponse"];
-                };
-            };
-        };
-    };
-    clear_redis_cache_api_v1_cache_redis_delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ClearCacheResponse"];
-                };
-            };
-        };
-    };
-    clear_network_cache_api_v1_cache_networks_delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MessageResponse"];
-                };
-            };
-        };
-    };
     get_version_api_v1_version__get: {
         parameters: {
             query?: never;
@@ -3769,7 +4059,7 @@ export interface operations {
             };
         };
     };
-    remove_run_api_v1_runs__run_id__delete: {
+    delete_run_api_v1_runs__run_id__delete: {
         parameters: {
             query?: never;
             header?: never;
@@ -3994,6 +4284,288 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MessageResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_sessions_api_v1_agent_sessions__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentSessionResponse"][];
+                };
+            };
+        };
+    };
+    create_session_api_v1_agent_sessions__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentSessionCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentSessionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_session_api_v1_agent_sessions__session_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_messages_api_v1_agent_sessions__session_id__messages_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentMessageResponse"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_message_api_v1_agent_sessions__session_id__messages_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentMessageCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TurnStartedResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stream_events_api_v1_agent_sessions__session_id__events_get: {
+        parameters: {
+            query: {
+                message: string;
+            };
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_api_v1_agent_sessions__session_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: boolean;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_agent_report_api_v1_agent_reports_post: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentReportCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentReportCreatedResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_agent_networks_api_v1_agent_networks_get: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: string;
+                    }[];
                 };
             };
             /** @description Validation Error */
