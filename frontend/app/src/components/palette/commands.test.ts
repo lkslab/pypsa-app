@@ -44,6 +44,11 @@ describe("groupedCommands", () => {
     expect(ids(groupedCommands({ ...FULL, runsEnabled: false }))).not.toContain("create.run")
   })
 
+  it("hides the assistant nav command where the agent is not enabled", () => {
+    expect(ids(groupedCommands({ ...FULL, agentEnabled: false }))).not.toContain("nav.assistant")
+    expect(ids(groupedCommands({ ...FULL, agentEnabled: true }))).toContain("nav.assistant")
+  })
+
   it("hides the workspace views unless a network tab is focused", () => {
     const withNetwork = ids(groupedCommands(FULL))
     const without = ids(groupedCommands({ ...FULL, networkId: undefined }))

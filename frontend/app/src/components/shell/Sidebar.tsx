@@ -15,6 +15,7 @@ import {
   Search,
   Settings,
   Shield,
+  Sparkles,
   Sun,
   X,
 } from "lucide-react"
@@ -262,7 +263,7 @@ export function Sidebar() {
   const collapsed = useShellStore((s) => s.sidebarCollapsed)
   const toggleSidebar = useShellStore((s) => s.toggleSidebar)
   const openPalette = usePaletteStore((s) => s.setOpen)
-  const { runsEnabled, canAdminister, demoMode, version } = useAuth()
+  const { runsEnabled, agentEnabled, canAdminister, demoMode, version } = useAuth()
 
   return (
     <aside
@@ -308,6 +309,9 @@ export function Sidebar() {
           <NavItem to="/runs" icon={Play} label="Runs" collapsed={collapsed} badge={<RunsBadge />} />
         )}
         <NavItem to="/reports" icon={FileText} label="Reports" collapsed={collapsed} />
+        {agentEnabled && (
+          <NavItem to="/assistant" icon={Sparkles} label="Assistant" collapsed={collapsed} />
+        )}
       </nav>
 
       <div className="mt-3 flex min-h-0 flex-1 flex-col gap-0.5">

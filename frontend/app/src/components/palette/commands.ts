@@ -13,6 +13,7 @@ import {
   Play,
   Settings,
   Shield,
+  Sparkles,
   Sun,
   Table2,
   Upload,
@@ -40,6 +41,7 @@ export interface CommandCtx {
   /** Set when the focused workspace tab is a network. */
   networkId?: string
   runsEnabled?: boolean
+  agentEnabled?: boolean
   /** The administration surface is meaningful — there are other accounts to manage. */
   canAdminister?: boolean
   /** Demo deployments refuse every write, so the commands that write are disabled. */
@@ -129,6 +131,14 @@ export const commands: Command[] = [
     icon: Play,
     enabled: (c) => !!c.runsEnabled,
     run: (c) => c.navigate("/runs"),
+  },
+  {
+    id: "nav.assistant",
+    label: "Assistant",
+    group: "Navigation",
+    icon: Sparkles,
+    enabled: (c) => !!c.agentEnabled,
+    run: (c) => c.navigate("/assistant"),
   },
   {
     id: "nav.workspace",

@@ -20,6 +20,7 @@ const ReportPage = lazy(() => import("@/features/reports/ReportPage"))
 const WorkspaceShell = lazy(() => import("@/features/workspace/WorkspaceShell"))
 const SettingsPage = lazy(() => import("@/features/settings/SettingsPage"))
 const AdminPage = lazy(() => import("@/features/admin/AdminPage"))
+const AssistantPage = lazy(() => import("@/features/assistant/AssistantPage"))
 
 function Splash() {
   return (
@@ -109,6 +110,8 @@ export function AppRoutes() {
         <Route path="runs/:runId" element={<RunDetailPage />} />
         <Route path="reports" element={<ReportsListPage />} />
         <Route path="reports/:reportId" element={<ReportPage />} />
+        <Route path="assistant" element={<AssistantPage />} />
+        <Route path="assistant/:sessionId" element={<AssistantPage />} />
         <Route path="workspace/*" element={<WorkspaceShell />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="admin" element={<Navigate to="/admin/users" replace />} />
