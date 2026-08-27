@@ -28,7 +28,7 @@ export async function createProjectReport(
           name,
           project_id: projectId,
           network_ids: networkIds,
-          content: networkIds.length ? undefined : { version: 2, sections: [] },
+          content: networkIds.length ? undefined : { sections: [] },
         },
       }),
     )

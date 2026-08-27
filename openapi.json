@@ -1150,7 +1150,7 @@
     "type": "object"
    },
    "ConfigDeviationsResponse": {
-    "description": "Semantic config diff: knobs the run or workspace changes vs stock defaults.",
+    "description": "Semantic config diff. Knobs the run or workspace changes vs stock defaults.",
     "properties": {
      "base_sha": {
       "title": "Base Sha",
@@ -2655,7 +2655,7 @@
     "type": "object"
    },
    "ReportContent": {
-    "description": "The whole document. Versioned, since a stored blob outlives this code.",
+    "description": "The whole document.",
     "properties": {
      "sections": {
       "items": {
@@ -2663,12 +2663,6 @@
       },
       "title": "Sections",
       "type": "array"
-     },
-     "version": {
-      "const": 2,
-      "default": 2,
-      "title": "Version",
-      "type": "integer"
      }
     },
     "title": "ReportContent",

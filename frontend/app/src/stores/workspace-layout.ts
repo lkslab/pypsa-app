@@ -62,9 +62,7 @@ const cleanIds = (v: unknown): string[] =>
 /**
  * Rebuild a persisted payload into something this build understands. A layout is
  * cheap to lose and expensive to crash on, so every field that fails its type
- * check falls back to its default. A v1 payload's `explorer` boolean maps onto
- * `sidebar`. A legacy payload's `openProjects`/`expandedProjects` are unknown
- * fields and simply dropped.
+ * check falls back to its default and unknown fields are dropped.
  */
 export function mergePersistedLayout(persisted: unknown): LayoutData {
   const p = isRecord(persisted) ? persisted : {}
@@ -74,10 +72,8 @@ export function mergePersistedLayout(persisted: unknown): LayoutData {
       if (typeof sessionId === "string" && sessionId) activeSessions[projectId] = sessionId
     }
   }
-  const sidebar =
-    typeof p.sidebar === "boolean" ? p.sidebar : typeof p.explorer === "boolean" ? p.explorer : DEFAULTS.sidebar
   return {
-    sidebar,
+    sidebar: typeof p.sidebar === "boolean" ? p.sidebar : DEFAULTS.sidebar,
     chat: typeof p.chat === "boolean" ? p.chat : DEFAULTS.chat,
     recentProjects: cleanIds(p.recentProjects).slice(0, RECENT_CAP),
     foldedCategories: cleanIds(p.foldedCategories),
@@ -127,9 +123,6 @@ export const useWorkspaceLayout = create<WorkspaceLayoutState>()(
     }),
     {
       name: "pypsa-workspace-layout",
-      version: 4,
-      // Hand the raw payload to merge, which rebuilds every field defensively.
-      migrate: (persisted) => persisted as WorkspaceLayoutState,
       partialize: ({ sidebar, chat, recentProjects, foldedCategories, currentProjectId, activeSessions, sizes }) => ({
         sidebar,
         chat,

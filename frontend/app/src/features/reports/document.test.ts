@@ -4,7 +4,6 @@ import { STATISTICS, VIZ_TYPES, statisticLabel } from "./blocks"
 import { annotateDocument, parseDocument, scanDocument, serializeDocument } from "./document"
 
 const content = (): ReportContent => ({
-  version: 2,
   sections: [
     {
       id: "hero",
@@ -57,19 +56,17 @@ describe("serializeDocument", () => {
 
   it("an untitled leading section emits no heading line", () => {
     const text = serializeDocument({
-      version: 2,
       sections: [{ id: "s0", title: "", blocks: [{ type: "text", id: "t", text: "Preamble.", width: 1 }] }],
     })
     expect(text.startsWith("Preamble.")).toBe(true)
   })
 
   it("an empty report is an empty document", () => {
-    expect(serializeDocument({ version: 2, sections: [] })).toBe("")
+    expect(serializeDocument({ sections: [] })).toBe("")
   })
 
   it("an untitled section below the first keeps its boundary through a round trip", () => {
     const original: ReportContent = {
-      version: 2,
       sections: [
         { id: "s0", title: "Intro", blocks: [{ type: "text", id: "t1", text: "First.", width: 1 }] },
         { id: "s1", title: "", blocks: [{ type: "text", id: "t2", text: "Second.", width: 1 }] },
@@ -161,7 +158,7 @@ describe("parseDocument", () => {
   })
 
   it("an empty document has no sections", () => {
-    expect(parseDocument("", content())).toEqual({ version: 2, sections: [] })
+    expect(parseDocument("", content())).toEqual({ sections: [] })
   })
 })
 
@@ -225,7 +222,6 @@ describe("round-trip property", () => {
 
     const sections = many(1 + Math.floor(rand() * 3), () => ({ id: id(), title: rand() < 0.3 ? "" : pick(WORDS) }))
     return {
-      version: 2,
       sections: sections.map((section, i) => {
         const kinds: ("chart" | "kpi" | "text")[] = []
         // An untitled leading section is only reopenable by what it holds.

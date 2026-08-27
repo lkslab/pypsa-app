@@ -56,8 +56,6 @@ services:
       REDIS_URL: redis://redis:6379/0
       DATA_DIR: /data
       PROJECTS_ROOT: /data/projects
-      # The host-run backend owns migrations on startup; avoid racing it here.
-      SKIP_MIGRATIONS: "true"
     # watchfiles (already in the image via uvicorn[standard]) restarts the worker on src changes,
     # matching the host API's --reload.
     command: ["watchfiles", "--filter", "python", "celery -A pypsa_app.backend.tasks.queue.task_app worker --loglevel=info --concurrency=2", "/app/src"]
@@ -85,9 +83,6 @@ services:
         # compose commands never need it, the Dockerfile requires it at build time.
         SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP: ${PYPSA_APP_VERSION:-}
     container_name: pypsa-app-snakedispatch
-    environment:
-      # snakedispatch has no database. The entrypoint would otherwise migrate.
-      SKIP_MIGRATIONS: "true"
     # watchfiles restarts the app on src changes, matching the host API's --reload.
     command: ["watchfiles", "--filter", "python", "uvicorn snakedispatch.main:app --host 0.0.0.0 --port 8000", "/app/src"]
     ports:
@@ -121,9 +116,6 @@ services:
         SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP: ${PYPSA_APP_VERSION:-}
     container_name: pypsa-app-agent
     env_file: .env.local
-    environment:
-      # The entrypoint would otherwise run migrations. The agent has no database.
-      SKIP_MIGRATIONS: "true"
     command: ["watchfiles", "--filter", "python", "uvicorn agent.main:app --host 0.0.0.0 --port 8000", "/app/src"]
     ports:
     - "127.0.0.1:${AGENT_PORT:-8020}:8000"

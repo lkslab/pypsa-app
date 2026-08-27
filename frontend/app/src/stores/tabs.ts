@@ -590,11 +590,6 @@ export const useTabStore = create<TabStore>()(
     }),
     {
       name: "pypsa-editor-tabs",
-      // v5 keys the workspace by project, under /projects/:projectId URLs.
-      version: 5,
-      // Every older shape held one global set of tabs with no project to file it
-      // under. Open tabs are cheap to lose, so the whole blob is dropped.
-      migrate: (persisted, version) => (version < 5 ? { projects: {}, activeProjectId: null } : persisted),
       partialize: ({ projects }) => ({ projects }),
       merge: (persisted, current) => ({ ...current, ...mergePersistedProjects(persisted) }),
     },

@@ -2187,7 +2187,7 @@ export interface components {
         };
         /**
          * ConfigDeviationsResponse
-         * @description Semantic config diff: knobs the run or workspace changes vs stock defaults.
+         * @description Semantic config diff. Knobs the run or workspace changes vs stock defaults.
          */
         ConfigDeviationsResponse: {
             /** Base Sha */
@@ -2766,17 +2766,11 @@ export interface components {
         };
         /**
          * ReportContent
-         * @description The whole document. Versioned, since a stored blob outlives this code.
+         * @description The whole document.
          */
         ReportContent: {
             /** Sections */
             sections?: components["schemas"]["Section"][];
-            /**
-             * Version
-             * @default 2
-             * @constant
-             */
-            version: 2;
         };
         /** ReportCreate */
         ReportCreate: {

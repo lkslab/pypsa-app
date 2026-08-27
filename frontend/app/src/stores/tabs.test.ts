@@ -141,23 +141,6 @@ describe("mergePersistedGroups", () => {
   })
 })
 
-describe("the v5 migration", () => {
-  const migrate = () => useTabStore.persist.getOptions().migrate!
-
-  it("discards a v4 payload of global tabs", () => {
-    const v4 = {
-      groups: [{ id: "g1", entries: [entry({ kind: "network", networkId: "n1" })], activeKey: "network:n1" }],
-      focusedGroupId: "g1",
-    }
-    expect(migrate()(v4, 4)).toEqual({ projects: {}, activeProjectId: null })
-  })
-
-  it("keeps a v5 payload", () => {
-    const v5 = { projects: { p1: { groups: [], focusedGroupId: "g1" } }, activeProjectId: "p1" }
-    expect(migrate()(v5, 5)).toBe(v5)
-  })
-})
-
 describe("rehydration", () => {
   const merge = (persisted: unknown) =>
     useTabStore.persist.getOptions().merge!(persisted, useTabStore.getInitialState()) as ReturnType<

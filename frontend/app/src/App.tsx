@@ -1,6 +1,6 @@
 import { lazy, Suspense } from "react"
 import { QueryClientProvider } from "@tanstack/react-query"
-import { BrowserRouter, matchPath, Navigate, Route, Routes, useLocation } from "react-router"
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router"
 import { CloudOff, Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Toaster } from "@/components/ui/sonner"
@@ -50,18 +50,6 @@ function Unreachable() {
   )
 }
 
-/**
- * The workspace used to live at /workspace, before projects gave it an address
- * of its own. An old network link lands on its standalone page. A report has no
- * standalone page any more, so it falls through to the projects list.
- */
-function LegacyWorkspaceRedirect() {
-  const { pathname, search } = useLocation()
-  const network = matchPath("/workspace/networks/:networkId", pathname)
-  if (network) return <Navigate to={`/networks/${network.params.networkId}${search}`} replace />
-  return <Navigate to="/projects" replace />
-}
-
 /** Auth gate around the shell. Pages render into the shell's outlet. */
 function RootLayout() {
   const { mode, setupRequired } = useAuth()
@@ -98,7 +86,6 @@ export function AppRoutes() {
         <Route path="runs/:runId" element={<RunDetailPage />} />
         <Route path="projects" element={<ProjectsListPage />} />
         <Route path="projects/:projectId/*" element={<WorkspaceShell />} />
-        <Route path="workspace/*" element={<LegacyWorkspaceRedirect />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="admin" element={<Navigate to="/admin/users" replace />} />
         <Route path="admin/:resource" element={<AdminPage />} />

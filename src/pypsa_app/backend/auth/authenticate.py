@@ -84,11 +84,10 @@ def ensure_system_user(db: Session) -> User:
 
 
 def ensure_demo_user(db: Session) -> User:
-    """Return the shared demo user, creating or healing it.
+    """Return the shared demo user, creating it if missing.
 
-    A plain role-`user` account with the configured demo password. Idempotent
-    and self-healing: re-hashes when the password changed, demotes a legacy admin
-    row, and writes only when something actually changes.
+    A plain role-`user` account with the configured demo password. Idempotent,
+    re-hashes when the configured password changed.
     """
     demo_user = db.scalars(
         select(User).where(User.username == settings.demo_username)
@@ -104,16 +103,10 @@ def ensure_demo_user(db: Session) -> User:
         db.refresh(demo_user)
         return demo_user
 
-    changed = False
-    if demo_user.role != UserRole.USER:
-        demo_user.role = UserRole.USER
-        changed = True
     if demo_user.password_hash is None or not verify_password(
         settings.demo_password, demo_user.password_hash
     ):
         demo_user.password_hash = hash_password(settings.demo_password)
-        changed = True
-    if changed:
         db.commit()
         db.refresh(demo_user)
     return demo_user

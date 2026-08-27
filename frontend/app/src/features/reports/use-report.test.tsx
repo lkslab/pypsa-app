@@ -23,7 +23,7 @@ const report = (partial: Partial<ReportResponse> = {}): ReportResponse => ({
   name: "Overview",
   owner: { id: "u1", username: "ada" },
   network_ids: ["n1"],
-  content: { version: 2, sections: [] },
+  content: { sections: [] },
   created_at: "2026-08-04T10:00:00",
   updated_at: "2026-08-04T10:00:00",
   ...partial,

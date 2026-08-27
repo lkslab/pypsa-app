@@ -17,7 +17,7 @@ from pypsa_app.backend.alembic import run_migrations
 from pypsa_app.backend.auth.authenticate import ensure_demo_user
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.main import create_app
-from pypsa_app.backend.models import User, UserRole
+from pypsa_app.backend.models import UserRole
 from pypsa_app.backend.ratelimit import get_limiter
 from pypsa_app.backend.settings import API_V1_PREFIX, SESSION_COOKIE_NAME
 
@@ -138,21 +138,3 @@ def test_reseeding_unchanged_is_idempotent(
 
     res = TestClient(app).post(LOGIN, json=_login_body())
     assert res.status_code == 200
-
-
-def test_legacy_admin_demo_row_is_healed(demo_app: Callable[..., FastAPI]) -> None:
-    """An old admin, password-less demo row is demoted to user and given a hash."""
-    demo_app()
-    with new_session() as db:
-        db.add(
-            User(
-                username=settings_module.settings.demo_username,
-                role=UserRole.ADMIN,
-            )
-        )
-        db.commit()
-
-    with new_session() as db:
-        user = ensure_demo_user(db)
-        assert user.role == UserRole.USER
-        assert user.password_hash is not None

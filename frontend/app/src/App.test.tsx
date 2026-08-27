@@ -1,7 +1,6 @@
 /**
- * The route table is the app's public address space. The redirects, the root,
- * the pre-project /workspace links and the bare admin path, are contracts with
- * old bookmarks, so they are pinned here.
+ * The route table is the app's public address space. The redirects, the root
+ * and the bare admin path are contracts with bookmarks, so they are pinned here.
  */
 import { render, screen, waitFor } from "@testing-library/react"
 import { useLocation } from "react-router"
@@ -80,21 +79,6 @@ describe("AppRoutes", () => {
     setup("/projects/p1")
     expect(await screen.findByText(/no editor open/i, undefined, { timeout: 5000 })).toBeInTheDocument()
     expect(location()).toBe("/projects/p1")
-  })
-
-  it("sends the bare workspace path to the projects list", async () => {
-    setup("/workspace")
-    await waitFor(() => expect(location()).toBe("/projects"), { timeout: 5000 })
-  })
-
-  it("sends a legacy workspace network link to the standalone page, params intact", async () => {
-    setup("/workspace/networks/abc?view=tables")
-    await waitFor(() => expect(location()).toBe("/networks/abc?view=tables"), { timeout: 5000 })
-  })
-
-  it("sends a legacy workspace report link to the projects list, its page being gone", async () => {
-    setup("/workspace/reports/xyz")
-    await waitFor(() => expect(location()).toBe("/projects"), { timeout: 5000 })
   })
 
   it("says so on the withdrawn reports page", async () => {

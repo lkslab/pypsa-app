@@ -214,7 +214,6 @@ export function defaultContent(): ReportContent {
     newChartBlock({ statistic, title, viz: "bar", width: 0.5 })
 
   return {
-    version: 2,
     sections: [
       {
         id: newId(),

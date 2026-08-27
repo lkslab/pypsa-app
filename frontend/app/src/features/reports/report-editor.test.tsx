@@ -19,7 +19,6 @@ Range.prototype.getClientRects = () =>
 Range.prototype.getBoundingClientRect = () => new DOMRect()
 
 const content = (): ReportContent => ({
-  version: 2,
   sections: [
     { id: "s1", title: "Capacity", blocks: [{ type: "text", id: "t1", text: "Coal.", width: 1 }] },
   ],
@@ -54,7 +53,7 @@ describe("ReportEditor", () => {
     const { rerender } = render(
       <ReportEditor networkIds={["n1"]} content={content()} update={vi.fn()} mode="source" onEditBlock={vi.fn()} />,
     )
-    const adopted: ReportContent = { version: 2, sections: [{ id: "x", title: "Theirs", blocks: [] }] }
+    const adopted: ReportContent = { sections: [{ id: "x", title: "Theirs", blocks: [] }] }
     rerender(
       <ReportEditor networkIds={["n1"]} content={adopted} update={vi.fn()} mode="source" onEditBlock={vi.fn()} />,
     )
@@ -69,7 +68,7 @@ describe("ReportEditor", () => {
     const editor = editorView()
     editor.dispatch({ changes: { from: editor.state.doc.length, insert: "Ours.\n" } })
 
-    const adopted: ReportContent = { version: 2, sections: [{ id: "x", title: "Theirs", blocks: [] }] }
+    const adopted: ReportContent = { sections: [{ id: "x", title: "Theirs", blocks: [] }] }
     rerender(
       <ReportEditor networkIds={["n1"]} content={adopted} update={update} mode="source" onEditBlock={vi.fn()} />,
     )
@@ -100,7 +99,6 @@ describe("ReportEditor", () => {
   it("jumps the caret to a section heading", async () => {
     const ref = { current: null } as React.RefObject<import("./ReportEditor").ReportEditorHandle | null>
     const two: ReportContent = {
-      version: 2,
       sections: [
         { id: "a", title: "First", blocks: [{ type: "text", id: "t1", text: "One.", width: 1 }] },
         { id: "b", title: "Second", blocks: [] },
@@ -119,7 +117,6 @@ describe("ReportEditor", () => {
   it("jumps past the untitled leading section the rail also lists", async () => {
     const ref = createRef<ReportEditorHandle>()
     const lead: ReportContent = {
-      version: 2,
       sections: [
         { id: "a", title: "", blocks: [{ type: "text", id: "t1", text: "Preamble.", width: 1 }] },
         { id: "b", title: "First", blocks: [{ type: "text", id: "t2", text: "One.", width: 1 }] },
@@ -150,7 +147,6 @@ describe("ReportEditor", () => {
       parameters: {},
     }
     const withChart: ReportContent = {
-      version: 2,
       sections: [{ id: "s1", title: "A", blocks: [chart] }],
     }
     const ref = createRef<ReportEditorHandle>()

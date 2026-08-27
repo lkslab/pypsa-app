@@ -108,7 +108,6 @@ def test_creating_without_content_yields_the_default_template(
     report = create(client, project, network)
 
     content = report["content"]
-    assert content["version"] == 2
     assert [s["title"] for s in content["sections"]] == [
         "Headlines",
         "Capacity",
@@ -186,8 +185,6 @@ def test_an_unknown_block_type_is_rejected(
             "project_id": str(project.id),
             "network_ids": [str(network.id)],
             "content": {
-                "version": 1,
-                "kpis": [],
                 "sections": [
                     {
                         "id": "s1",
@@ -214,8 +211,6 @@ def test_an_unknown_statistic_is_rejected(
             "project_id": str(project.id),
             "network_ids": [str(network.id)],
             "content": {
-                "version": 1,
-                "kpis": [],
                 "sections": [
                     {
                         "id": "s1",
@@ -338,7 +333,7 @@ def test_a_save_carrying_the_current_token_wins(
         json={
             "updated_at": report["updated_at"],
             "name": "Renamed",
-            "content": {"version": 1, "kpis": [], "sections": []},
+            "content": {"sections": []},
         },
     )
 

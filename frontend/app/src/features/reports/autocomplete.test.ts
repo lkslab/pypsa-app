@@ -63,7 +63,7 @@ describe("slashSource", () => {
     const query = "/sup".length
     const supply = complete(doc, query)!.options.find((o) => o.label === "Chart · Supply")!
     const applied = String(supply.apply) + doc.slice(query)
-    const blocks = (parseDocument(applied, { version: 2, sections: [] }).sections ?? []).flatMap(
+    const blocks = (parseDocument(applied, { sections: [] }).sections ?? []).flatMap(
       (s) => s.blocks ?? [],
     )
     expect(blocks.map((b) => (b.type === "text" ? (b.text ?? "").trim() : b.statistic))).toEqual([

@@ -17,8 +17,6 @@ from pypsa_app.backend.utils.allowlists import StatisticName, VizType
 
 BlockWidth = Annotated[float, Field(gt=0, le=1)]
 
-_V1_WIDTHS = {"half": 0.5, "full": 1.0}
-
 
 class ChartBlock(BaseModel):
     """A statistic drawn as a chart. The engine is chosen from ``viz``, not here."""
@@ -64,50 +62,9 @@ class Section(BaseModel):
 
 
 class ReportContent(BaseModel):
-    """The whole document. Versioned, since a stored blob outlives this code."""
+    """The whole document."""
 
-    version: Literal[2] = 2
     sections: list[Section] = Field(default_factory=list)
-
-    @model_validator(mode="before")
-    @classmethod
-    def _upcast_v1(cls, data: Any) -> Any:
-        """Widths become fractions and the hero row becomes an ordinary section."""
-        if not isinstance(data, dict) or data.get("version", 1) != 1:
-            return data
-        raw_sections, raw_kpis = data.get("sections", []), data.get("kpis", [])
-        if not isinstance(raw_sections, list) or not isinstance(raw_kpis, list):
-            # Malformed. Pass it through so pydantic reports it, not this validator.
-            return data
-
-        def up(block: Any, default: float | None = None) -> Any:
-            if not isinstance(block, dict):
-                return block
-            block = dict(block)
-            width = block.get("width")
-            if isinstance(width, str) and width in _V1_WIDTHS:
-                block["width"] = _V1_WIDTHS[width]
-            elif default is not None and "width" not in block:
-                block["width"] = default
-            return block
-
-        def up_section(section: Any) -> Any:
-            # Already-built Sections come from keyword construction, not a stored blob.
-            if not isinstance(section, dict):
-                return section
-            blocks = section.get("blocks", [])
-            if not isinstance(blocks, list):
-                return section
-            return {**section, "blocks": [up(b) for b in blocks]}
-
-        sections = [up_section(s) for s in raw_sections]
-        kpis = [up(k, default=0.33) for k in raw_kpis]
-        if kpis:
-            sections = [
-                {"id": "headlines", "title": "Headlines", "blocks": kpis},
-                *sections,
-            ]
-        return {"version": 2, "sections": sections}
 
 
 class ReportResponse(BaseModel):

@@ -196,7 +196,7 @@ function reconcileSections(parsed: ParsedSection[], prev: ReportContent): Sectio
 }
 
 function parseTokens(tokens: DocToken[], prev: ReportContent): ReportContent {
-  return { version: 2, sections: reconcileSections(toSections(tokens), prev) }
+  return { sections: reconcileSections(toSections(tokens), prev) }
 }
 
 /** Markdown to content, ids carried over from `prev` wherever a block still matches. */

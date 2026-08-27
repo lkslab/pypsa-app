@@ -11,7 +11,6 @@ from sqlalchemy import (
     TIMESTAMP,
     BigInteger,
     Boolean,
-    CheckConstraint,
     Column,
     Enum,
     ForeignKey,
@@ -585,17 +584,6 @@ class TaskOwner(Base):
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP, server_default=func.now(), nullable=False, index=True
     )
-
-
-class AppInfo(Base):
-    """Single-row table recording the last pypsa-app version that migrated the DB."""
-
-    __tablename__ = "app_info"
-    __table_args__ = (CheckConstraint("id = 1", name="app_info_single_row"),)
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    last_app_version: Mapped[str] = mapped_column(String(64), nullable=False)
-    last_migrated_at: Mapped[datetime] = mapped_column(TIMESTAMP, nullable=False)
 
 
 class RuntimeSetting(Base):

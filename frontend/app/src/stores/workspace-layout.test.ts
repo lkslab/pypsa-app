@@ -185,8 +185,6 @@ describe("persistence", () => {
       foldedCategories: [],
       currentProjectId: "",
     })
-    expect(stored().state).not.toHaveProperty("openProjects")
-    expect(stored().version).toBe(4)
   })
 
   it("comes back with the booleans, sizes, sessions and current project intact", async () => {
@@ -208,26 +206,18 @@ describe("persistence", () => {
     expect(typeof store().visitProject).toBe("function")
   })
 
-  it("maps a v1 explorer payload onto sidebar", async () => {
-    await rehydrateWith(JSON.stringify({ state: { explorer: false, chat: true }, version: 1 }))
-
-    expect(store().sidebar).toBe(false)
-    expect(store().chat).toBe(true)
-    expect(store().recentProjects).toEqual([])
-  })
-
-  it("caps a v2 payload's recents at 5", async () => {
+  it("caps a persisted payload's recents at 5", async () => {
     await rehydrateWith(
-      JSON.stringify({ state: { recentProjects: ["p1", "p2", "p3", "p4", "p5", "p6"] }, version: 2 }),
+      JSON.stringify({ state: { recentProjects: ["p1", "p2", "p3", "p4", "p5", "p6"] }, version: 0 }),
     )
 
     expect(store().recentProjects).toEqual(["p1", "p2", "p3", "p4", "p5"])
     expect(store().foldedCategories).toEqual([])
   })
 
-  it("drops a legacy payload's openProjects without crashing", async () => {
+  it("drops a payload's unknown fields without crashing", async () => {
     await rehydrateWith(
-      JSON.stringify({ state: { openProjects: ["p1"], currentProjectId: "p2" }, version: 4 }),
+      JSON.stringify({ state: { openProjects: ["p1"], currentProjectId: "p2" }, version: 0 }),
     )
 
     expect(store()).not.toHaveProperty("openProjects")
@@ -236,7 +226,7 @@ describe("persistence", () => {
   })
 
   it("falls back to defaults for a corrupt payload", async () => {
-    await rehydrateWith(JSON.stringify({ state: "nope", version: 3 }))
+    await rehydrateWith(JSON.stringify({ state: "nope", version: 0 }))
 
     expect(store().sidebar).toBe(true)
     expect(store().chat).toBe(true)
@@ -259,7 +249,7 @@ describe("persistence", () => {
           recentProjects: "x",
           foldedCategories: 7,
         },
-        version: 3,
+        version: 0,
       }),
     )
 
@@ -273,7 +263,7 @@ describe("persistence", () => {
   })
 
   it("keeps non-string session ids out of the restored map", async () => {
-    await rehydrateWith(JSON.stringify({ state: { activeSessions: { p1: "s1", p2: 7 } }, version: 3 }))
+    await rehydrateWith(JSON.stringify({ state: { activeSessions: { p1: "s1", p2: 7 } }, version: 0 }))
 
     expect(store().activeSessions).toEqual({ p1: "s1" })
   })
@@ -285,7 +275,7 @@ describe("persistence", () => {
           recentProjects: ["p3", 7, "p3"],
           foldedCategories: ["Runs", null, "Runs"],
         },
-        version: 3,
+        version: 0,
       }),
     )
 
@@ -293,10 +283,4 @@ describe("persistence", () => {
     expect(store().foldedCategories).toEqual(["Runs"])
   })
 
-  it("falls back to defaults for a legacy panels payload", async () => {
-    await rehydrateWith(JSON.stringify({ state: { outline: false, inspector: false }, version: 0 }))
-
-    expect(store().sidebar).toBe(true)
-    expect(store().chat).toBe(true)
-  })
 })

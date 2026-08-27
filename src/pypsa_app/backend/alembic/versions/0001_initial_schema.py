@@ -1,106 +1,96 @@
-"""Initial schema.
+"""initial schema
 
 Revision ID: 0001
 Revises:
-Create Date: 2026-03-23
+Create Date: 2026-08-27 14:56:54.951380
 
 """
 
 from collections.abc import Sequence
 
-import sqlalchemy as sa
 from alembic import op
+import sqlalchemy as sa
+
 
 # revision identifiers, used by Alembic.
 revision: str = "0001"
-down_revision: str | None = None
+down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
+    """Upgrade schema."""
+    op.create_table(
+        "runtime_settings",
+        sa.Column("key", sa.String(length=128), nullable=False),
+        sa.Column("value", sa.Text(), nullable=False),
+        sa.Column(
+            "updated_at",
+            sa.TIMESTAMP(),
+            server_default=sa.text("(CURRENT_TIMESTAMP)"),
+            nullable=False,
+        ),
+        sa.PrimaryKeyConstraint("key"),
+    )
     op.create_table(
         "snakedispatch_backends",
         sa.Column("id", sa.Uuid(), nullable=False),
-        sa.Column("name", sa.String(255), nullable=False),
-        sa.Column("url", sa.String(512), nullable=False),
+        sa.Column("name", sa.String(length=255), nullable=False),
+        sa.Column("url", sa.String(length=512), nullable=False),
         sa.Column("is_active", sa.Boolean(), nullable=False),
         sa.Column(
             "created_at",
             sa.TIMESTAMP(),
             server_default=sa.text("(CURRENT_TIMESTAMP)"),
+            nullable=True,
         ),
         sa.Column(
             "updated_at",
             sa.TIMESTAMP(),
             server_default=sa.text("(CURRENT_TIMESTAMP)"),
+            nullable=True,
         ),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("name"),
         sa.UniqueConstraint("url"),
     )
-
     op.create_table(
         "users",
         sa.Column("id", sa.Uuid(), nullable=False),
-        sa.Column("username", sa.String(255), nullable=False),
-        sa.Column("email", sa.String(255), nullable=True),
-        sa.Column("avatar_url", sa.String(512), nullable=True),
+        sa.Column("username", sa.String(length=255), nullable=False),
+        sa.Column("email", sa.String(length=255), nullable=True),
+        sa.Column("avatar_url", sa.String(length=512), nullable=True),
+        sa.Column("password_hash", sa.String(length=255), nullable=True),
         sa.Column(
             "created_at",
             sa.TIMESTAMP(),
             server_default=sa.text("(CURRENT_TIMESTAMP)"),
+            nullable=True,
         ),
         sa.Column("last_login", sa.TIMESTAMP(), nullable=True),
         sa.Column(
             "role",
-            sa.Enum(
-                "admin",
-                "user",
-                "bot",
-                "pending",
-                name="user_role",
-                native_enum=True,
-            ),
+            sa.Enum("admin", "user", "bot", "pending", name="user_role"),
             nullable=False,
         ),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("username"),
     )
-    op.create_index(op.f("ix_users_role"), "users", ["role"])
-
-    op.create_table(
-        "user_oauth_providers",
-        sa.Column("id", sa.Uuid(), nullable=False),
-        sa.Column("user_id", sa.Uuid(), nullable=False),
-        sa.Column("provider", sa.String(50), nullable=False),
-        sa.Column("provider_id", sa.String(255), nullable=False),
-        sa.Column(
-            "created_at",
-            sa.TIMESTAMP(),
-            server_default=sa.text("(CURRENT_TIMESTAMP)"),
-        ),
-        sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
-        sa.PrimaryKeyConstraint("id"),
-        sa.UniqueConstraint("provider", "provider_id", name="uq_provider_provider_id"),
-    )
-    op.create_index(
-        op.f("ix_user_oauth_providers_user_id"),
-        "user_oauth_providers",
-        ["user_id"],
-    )
-
+    op.create_index(op.f("ix_users_email"), "users", ["email"], unique=True)
+    op.create_index(op.f("ix_users_role"), "users", ["role"], unique=False)
     op.create_table(
         "api_keys",
         sa.Column("id", sa.Uuid(), nullable=False),
-        sa.Column("name", sa.String(255), nullable=False),
-        sa.Column("key_hash", sa.String(64), nullable=False),
-        sa.Column("key_prefix", sa.String(8), nullable=False),
+        sa.Column("name", sa.String(length=255), nullable=False),
+        sa.Column("key_hash", sa.String(length=64), nullable=False),
+        sa.Column("key_prefix", sa.String(length=8), nullable=False),
         sa.Column("user_id", sa.Uuid(), nullable=False),
         sa.Column(
             "created_at",
             sa.TIMESTAMP(),
             server_default=sa.text("(CURRENT_TIMESTAMP)"),
+            nullable=True,
         ),
         sa.Column("last_used_at", sa.TIMESTAMP(), nullable=True),
         sa.Column("expires_at", sa.TIMESTAMP(), nullable=True),
@@ -108,130 +98,306 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id"),
     )
     op.create_index(op.f("ix_api_keys_key_hash"), "api_keys", ["key_hash"], unique=True)
-    op.create_index(op.f("ix_api_keys_user_id"), "api_keys", ["user_id"])
-
+    op.create_index(op.f("ix_api_keys_user_id"), "api_keys", ["user_id"], unique=False)
+    op.create_table(
+        "projects",
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column("user_id", sa.Uuid(), nullable=False),
+        sa.Column("name", sa.String(length=255), nullable=False),
+        sa.Column("description", sa.Text(), nullable=True),
+        sa.Column("workflow_url", sa.Text(), nullable=True),
+        sa.Column("workflow_sha", sa.String(length=40), nullable=True),
+        sa.Column("workflow_ref", sa.String(length=255), nullable=True),
+        sa.Column(
+            "visibility",
+            sa.Enum("public", "private", name="visibility"),
+            nullable=False,
+        ),
+        sa.Column(
+            "created_at",
+            sa.TIMESTAMP(),
+            server_default=sa.text("(CURRENT_TIMESTAMP)"),
+            nullable=False,
+        ),
+        sa.Column(
+            "updated_at",
+            sa.TIMESTAMP(),
+            server_default=sa.text("(CURRENT_TIMESTAMP)"),
+            nullable=False,
+        ),
+        sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
+        sa.PrimaryKeyConstraint("id"),
+    )
+    op.create_index(op.f("ix_projects_user_id"), "projects", ["user_id"], unique=False)
+    op.create_index(
+        op.f("ix_projects_visibility"), "projects", ["visibility"], unique=False
+    )
+    op.create_table(
+        "task_owners",
+        sa.Column("task_id", sa.String(length=155), nullable=False),
+        sa.Column("user_id", sa.Uuid(), nullable=False),
+        sa.Column(
+            "created_at",
+            sa.TIMESTAMP(),
+            server_default=sa.text("(CURRENT_TIMESTAMP)"),
+            nullable=False,
+        ),
+        sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
+        sa.PrimaryKeyConstraint("task_id"),
+    )
+    op.create_index(
+        op.f("ix_task_owners_created_at"), "task_owners", ["created_at"], unique=False
+    )
+    op.create_index(
+        op.f("ix_task_owners_user_id"), "task_owners", ["user_id"], unique=False
+    )
     op.create_table(
         "user_backends",
         sa.Column("user_id", sa.Uuid(), nullable=False),
         sa.Column("backend_id", sa.Uuid(), nullable=False),
-        sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
         sa.ForeignKeyConstraint(
-            ["backend_id"],
-            ["snakedispatch_backends.id"],
-            ondelete="CASCADE",
+            ["backend_id"], ["snakedispatch_backends.id"], ondelete="CASCADE"
         ),
+        sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("user_id", "backend_id"),
     )
-
+    op.create_table(
+        "user_settings",
+        sa.Column("user_id", sa.Uuid(), nullable=False),
+        sa.Column("key", sa.String(length=128), nullable=False),
+        sa.Column("value", sa.Text(), nullable=False),
+        sa.Column(
+            "updated_at",
+            sa.TIMESTAMP(),
+            server_default=sa.text("(CURRENT_TIMESTAMP)"),
+            nullable=False,
+        ),
+        sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
+        sa.PrimaryKeyConstraint("user_id", "key"),
+    )
+    op.create_table(
+        "agent_sessions",
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column("user_id", sa.Uuid(), nullable=False),
+        sa.Column("project_id", sa.Uuid(), nullable=True),
+        sa.Column("name", sa.String(length=255), nullable=False),
+        sa.Column("model", sa.String(length=255), nullable=True),
+        sa.Column(
+            "created_at",
+            sa.TIMESTAMP(),
+            server_default=sa.text("(CURRENT_TIMESTAMP)"),
+            nullable=False,
+        ),
+        sa.Column(
+            "updated_at",
+            sa.TIMESTAMP(),
+            server_default=sa.text("(CURRENT_TIMESTAMP)"),
+            nullable=False,
+        ),
+        sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="SET NULL"),
+        sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
+        sa.PrimaryKeyConstraint("id"),
+    )
+    op.create_index(
+        op.f("ix_agent_sessions_project_id"),
+        "agent_sessions",
+        ["project_id"],
+        unique=False,
+    )
+    op.create_index(
+        op.f("ix_agent_sessions_user_id"), "agent_sessions", ["user_id"], unique=False
+    )
+    op.create_table(
+        "reports",
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column("user_id", sa.Uuid(), nullable=False),
+        sa.Column("project_id", sa.Uuid(), nullable=True),
+        sa.Column("name", sa.String(length=255), nullable=False),
+        sa.Column("content", sa.JSON(), nullable=False),
+        sa.Column(
+            "created_at",
+            sa.TIMESTAMP(),
+            server_default=sa.text("(CURRENT_TIMESTAMP)"),
+            nullable=False,
+        ),
+        sa.Column(
+            "updated_at",
+            sa.TIMESTAMP(),
+            server_default=sa.text("(CURRENT_TIMESTAMP)"),
+            nullable=False,
+        ),
+        sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="SET NULL"),
+        sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
+        sa.PrimaryKeyConstraint("id"),
+    )
+    op.create_index(
+        op.f("ix_reports_project_id"), "reports", ["project_id"], unique=False
+    )
+    op.create_index(op.f("ix_reports_user_id"), "reports", ["user_id"], unique=False)
+    op.create_table(
+        "agent_messages",
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column("session_id", sa.Uuid(), nullable=False),
+        sa.Column("role", sa.String(length=16), nullable=False),
+        sa.Column("parts", sa.JSON(), nullable=False),
+        sa.Column("status", sa.String(length=16), nullable=False),
+        sa.Column("tree_sha", sa.String(length=40), nullable=True),
+        sa.Column("input_tokens", sa.Integer(), nullable=True),
+        sa.Column("output_tokens", sa.Integer(), nullable=True),
+        sa.Column(
+            "created_at",
+            sa.TIMESTAMP(),
+            server_default=sa.text("(CURRENT_TIMESTAMP)"),
+            nullable=False,
+        ),
+        sa.ForeignKeyConstraint(
+            ["session_id"], ["agent_sessions.id"], ondelete="CASCADE"
+        ),
+        sa.PrimaryKeyConstraint("id"),
+    )
+    op.create_index(
+        op.f("ix_agent_messages_session_id"),
+        "agent_messages",
+        ["session_id"],
+        unique=False,
+    )
     op.create_table(
         "runs",
         sa.Column("job_id", sa.Uuid(), nullable=False),
         sa.Column("user_id", sa.Uuid(), nullable=False),
         sa.Column("backend_id", sa.Uuid(), nullable=True),
+        sa.Column("project_id", sa.Uuid(), nullable=True),
+        sa.Column("agent_session_id", sa.Uuid(), nullable=True),
+        sa.Column(
+            "agent_resumed", sa.Boolean(), server_default=sa.text("0"), nullable=False
+        ),
         sa.Column(
             "created_at",
             sa.TIMESTAMP(),
             server_default=sa.text("(CURRENT_TIMESTAMP)"),
+            nullable=True,
         ),
         sa.Column("workflow", sa.Text(), nullable=False),
-        sa.Column("configfile", sa.String(512), nullable=True),
+        sa.Column("configfile", sa.String(length=512), nullable=True),
         sa.Column("snakemake_args", sa.JSON(), nullable=True),
         sa.Column("extra_files", sa.JSON(), nullable=True),
-        sa.Column("cache", sa.JSON(), nullable=True),
-        sa.Column("callback_url", sa.String(512), nullable=True),
-        sa.Column("git_ref", sa.String(255), nullable=True),
-        sa.Column("git_sha", sa.String(40), nullable=True),
+        sa.Column("config_snapshot", sa.Text(), nullable=True),
+        sa.Column("callback_url", sa.String(length=512), nullable=True),
+        sa.Column(
+            "visibility",
+            sa.Enum("public", "private", name="visibility"),
+            nullable=False,
+        ),
+        sa.Column("git_ref", sa.String(length=255), nullable=True),
+        sa.Column("git_sha", sa.String(length=40), nullable=True),
+        sa.Column("git_dirty", sa.Boolean(), nullable=True),
         sa.Column(
             "status",
             sa.Enum(
                 "PENDING",
                 "SETUP",
                 "RUNNING",
-                "UPLOADING",
                 "COMPLETED",
                 "FAILED",
                 "ERROR",
                 "CANCELLED",
                 name="run_status",
-                native_enum=True,
             ),
             nullable=False,
         ),
         sa.Column("exit_code", sa.Integer(), nullable=True),
         sa.Column("started_at", sa.TIMESTAMP(), nullable=True),
         sa.Column("completed_at", sa.TIMESTAMP(), nullable=True),
-        sa.Column("import_networks", sa.JSON(), nullable=True),
         sa.Column("total_job_count", sa.Integer(), nullable=True),
         sa.Column("jobs_finished", sa.Integer(), nullable=True),
-        sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
         sa.ForeignKeyConstraint(
-            ["backend_id"],
-            ["snakedispatch_backends.id"],
-            ondelete="SET NULL",
+            ["agent_session_id"], ["agent_sessions.id"], ondelete="SET NULL"
         ),
+        sa.ForeignKeyConstraint(
+            ["backend_id"], ["snakedispatch_backends.id"], ondelete="SET NULL"
+        ),
+        sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="SET NULL"),
+        sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("job_id"),
     )
-    op.create_index(op.f("ix_runs_user_id"), "runs", ["user_id"])
-    op.create_index(op.f("ix_runs_backend_id"), "runs", ["backend_id"])
-
+    op.create_index(
+        op.f("ix_runs_agent_session_id"), "runs", ["agent_session_id"], unique=False
+    )
+    op.create_index(op.f("ix_runs_backend_id"), "runs", ["backend_id"], unique=False)
+    op.create_index(op.f("ix_runs_project_id"), "runs", ["project_id"], unique=False)
+    op.create_index(op.f("ix_runs_user_id"), "runs", ["user_id"], unique=False)
+    op.create_index(op.f("ix_runs_visibility"), "runs", ["visibility"], unique=False)
     op.create_table(
         "networks",
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("user_id", sa.Uuid(), nullable=False),
+        sa.Column("project_id", sa.Uuid(), nullable=True),
         sa.Column("source_run_id", sa.Uuid(), nullable=True),
         sa.Column(
             "visibility",
-            sa.Enum(
-                "public",
-                "private",
-                name="network_visibility",
-                native_enum=True,
-            ),
+            sa.Enum("public", "private", name="visibility"),
             nullable=False,
         ),
         sa.Column(
             "created_at",
             sa.TIMESTAMP(),
             server_default=sa.text("(CURRENT_TIMESTAMP)"),
-            index=True,
+            nullable=True,
         ),
         sa.Column("update_history", sa.JSON(), nullable=True),
-        sa.Column("filename", sa.String(255), nullable=False),
+        sa.Column("filename", sa.String(length=255), nullable=False),
         sa.Column("file_path", sa.Text(), nullable=False),
+        sa.Column("source_path", sa.Text(), nullable=True),
         sa.Column("file_size", sa.BigInteger(), nullable=True),
-        sa.Column("file_hash", sa.String(64), nullable=True),
-        sa.Column("name", sa.String(255), nullable=True),
-        sa.Column("dimensions_count", sa.JSON(), nullable=True),
+        sa.Column("file_hash", sa.String(length=64), nullable=True),
+        sa.Column("name", sa.String(length=255), nullable=True),
+        sa.Column("dimensions", sa.JSON(), nullable=True),
         sa.Column("components_count", sa.JSON(), nullable=True),
         sa.Column("meta", sa.JSON(), nullable=True),
         sa.Column("facets", sa.JSON(), nullable=True),
-        sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="SET NULL"),
         sa.ForeignKeyConstraint(
             ["source_run_id"], ["runs.job_id"], ondelete="SET NULL"
         ),
+        sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
     )
-    op.create_index(op.f("ix_networks_user_id"), "networks", ["user_id"])
-    op.create_index(op.f("ix_networks_source_run_id"), "networks", ["source_run_id"])
-    op.create_index(op.f("ix_networks_visibility"), "networks", ["visibility"])
     op.create_index(
-        op.f("ix_networks_file_path"),
-        "networks",
-        ["file_path"],
-        unique=True,
+        op.f("ix_networks_created_at"), "networks", ["created_at"], unique=False
+    )
+    op.create_index(
+        op.f("ix_networks_file_path"), "networks", ["file_path"], unique=True
+    )
+    op.create_index(
+        op.f("ix_networks_project_id"), "networks", ["project_id"], unique=False
+    )
+    op.create_index(
+        op.f("ix_networks_source_run_id"), "networks", ["source_run_id"], unique=False
+    )
+    op.create_index(op.f("ix_networks_user_id"), "networks", ["user_id"], unique=False)
+    op.create_index(
+        op.f("ix_networks_visibility"), "networks", ["visibility"], unique=False
+    )
+    op.create_index(
+        "uq_networks_user_file_hash", "networks", ["user_id", "file_hash"], unique=True
+    )
+    op.create_table(
+        "report_networks",
+        sa.Column("report_id", sa.Uuid(), nullable=False),
+        sa.Column("network_id", sa.Uuid(), nullable=False),
+        sa.Column("position", sa.Integer(), nullable=False),
+        sa.ForeignKeyConstraint(["network_id"], ["networks.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(["report_id"], ["reports.id"], ondelete="CASCADE"),
+        sa.PrimaryKeyConstraint("report_id", "network_id"),
+    )
+    op.create_index(
+        op.f("ix_report_networks_network_id"),
+        "report_networks",
+        ["network_id"],
+        unique=False,
     )
 
 
 def downgrade() -> None:
-    op.drop_table("networks")
-    op.drop_table("runs")
-    op.drop_table("user_backends")
-    op.drop_table("api_keys")
-    op.drop_table("user_oauth_providers")
-    op.drop_table("users")
-    op.drop_table("snakedispatch_backends")
-
-    # Postgres: drop ENUM types so re-upgrade does not hit DuplicateObject
-    if op.get_bind().dialect.name == "postgresql":
-        for enum_name in ("network_visibility", "run_status", "user_role"):
-            op.execute(f"DROP TYPE IF EXISTS {enum_name}")
+    """Greenfield policy: wipe and recreate, never downgrade."""
+    raise NotImplementedError

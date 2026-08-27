@@ -5,7 +5,6 @@ const block = (id: string) =>
   ({ type: "chart", id, title: id, statistic: "capex", viz: "bar", parameters: {}, width: 0.5 }) as const
 
 const content = (): ReportContent => ({
-  version: 2,
   sections: [
     { id: "s1", title: "One", blocks: [block("a"), block("b"), block("c")] },
     { id: "s2", title: "Two", blocks: [block("x")] },
