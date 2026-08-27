@@ -6,6 +6,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from pypsa_app.backend.models import DEFAULT_SESSION_NAME
+
 
 class TextPart(BaseModel):
     type: Literal["text"]
@@ -26,8 +28,33 @@ class ReportRefPart(BaseModel):
     name: str
 
 
+class RunRefPart(BaseModel):
+    type: Literal["run-ref"]
+    run_id: UUID
+    name: str
+
+
+class ChangedFileEntry(BaseModel):
+    """One touched file in a change card. Counts are null for binary files."""
+
+    path: str
+    status: str
+    additions: int | None
+    deletions: int | None
+
+
+class ChangeCardPart(BaseModel):
+    """The files a turn changed in the workflow tree, with the two tree SHAs."""
+
+    type: Literal["change-card"]
+    files: list[ChangedFileEntry]
+    from_tree: str
+    to_tree: str
+
+
 MessagePart = Annotated[
-    TextPart | ToolCallPart | ReportRefPart, Field(discriminator="type")
+    TextPart | ToolCallPart | ReportRefPart | RunRefPart | ChangeCardPart,
+    Field(discriminator="type"),
 ]
 
 
@@ -38,21 +65,49 @@ class AgentMessageParts(BaseModel):
     parts: list[MessagePart] = Field(default_factory=list)
 
 
-MessageRole = Literal["user", "assistant"]
-MessageStatus = Literal["complete", "streaming", "error", "cancelled"]
+# "event" is a system-injected turn (e.g. a resume payload), fed to the model as user.
+MessageRole = Literal["user", "assistant", "event"]
+# "interrupted" is a turn stranded mid-stream by a process restart, settled on recovery.
+MessageStatus = Literal["complete", "streaming", "error", "cancelled", "interrupted"]
+
+
+class PendingRun(BaseModel):
+    """The session's one non-terminal, not-yet-resumed run. Drives the waiting UI."""
+
+    run_id: UUID
+    status: str
 
 
 class AgentSessionResponse(BaseModel):
     id: UUID
     name: str
+    # Null means the instance default model.
+    model: str | None
+    project_id: UUID | None = None
     created_at: datetime
     updated_at: datetime
+    # Set by the route, not the ORM. Null unless a linked run is still in flight.
+    pending_run: PendingRun | None = None
 
     model_config = ConfigDict(from_attributes=True)
 
 
 class AgentSessionCreate(BaseModel):
-    name: str = Field(default="New session", min_length=1, max_length=255)
+    name: str = Field(default=DEFAULT_SESSION_NAME, min_length=1, max_length=255)
+    model: str | None = Field(default=None, max_length=255)
+    project_id: UUID | None = None
+
+
+class AgentSessionUpdate(BaseModel):
+    """Null model resets the session to the instance default.
+
+    An omitted ``project_id`` leaves the attachment alone, null detaches.
+    A null ``name`` is a no-op; only a real value renames.
+    """
+
+    name: str | None = Field(default=None, max_length=255)
+    model: str | None = Field(default=None, max_length=255)
+    project_id: UUID | None = None
 
 
 class AgentMessageResponse(BaseModel):
@@ -61,6 +116,9 @@ class AgentMessageResponse(BaseModel):
     parts: AgentMessageParts
     status: MessageStatus
     created_at: datetime
+    # Null until the turn reports usage.
+    input_tokens: int | None = None
+    output_tokens: int | None = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -81,3 +139,46 @@ class AgentReportCreate(BaseModel):
 class AgentReportCreatedResponse(BaseModel):
     report_id: UUID
     name: str
+
+
+class AgentRunCreate(BaseModel):
+    configfile: str = Field(min_length=1, max_length=512)
+    targets: list[str] | None = None
+    snakemake_args: list[str] | None = None
+    backend_id: UUID | None = None
+
+
+class AgentRunCreatedResponse(BaseModel):
+    run_id: UUID
+    # RunStatus serializes to its value since it is a StrEnum.
+    status: str
+    name: str
+
+
+class AgentRunStatusResponse(BaseModel):
+    run_id: UUID
+    status: str
+    exit_code: int | None = None
+    jobs_finished: int | None = None
+    total_job_count: int | None = None
+    completed_at: datetime | None = None
+
+
+class AgentNetworkPromotedResponse(BaseModel):
+    network_id: UUID
+    name: str
+
+
+class AgentWorkspaceCreate(BaseModel):
+    """Create the session project's workspace, cloning ``workflow`` at ``ref``.
+
+    A null ``workflow`` falls back to the project's pinned workflow.
+    """
+
+    workflow: str | None = None
+    ref: str | None = None
+
+
+class AgentWorkspaceCreatedResponse(BaseModel):
+    status: Literal["pending"] = "pending"
+    task_id: str

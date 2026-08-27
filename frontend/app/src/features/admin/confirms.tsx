@@ -1,5 +1,5 @@
 import { ConfirmDialog } from "@/components/ConfirmDialog"
-import { useAdminUserStats, useDeleteUser } from "@/lib/api/queries"
+import { useAdminUserStats, useDeleteServiceAccount, useDeleteUser } from "@/lib/api/queries"
 import { formatBytes } from "@/lib/format"
 import type { DialogRequest } from "@/stores/dialogs"
 
@@ -39,6 +39,28 @@ export function DeleteUserConfirm({
       confirmPhrase={owned.length ? request.label : undefined}
       busy={isLoading || remove.isPending}
       onConfirm={() => remove.mutate(request.id)}
+      onOpenChange={onOpenChange}
+    />
+  )
+}
+
+type DeleteServiceAccountRequest = Extract<DialogRequest, { kind: "deleteServiceAccount" }>
+
+export function DeleteServiceAccountConfirm({
+  request,
+  onOpenChange,
+}: {
+  request: DeleteServiceAccountRequest
+  onOpenChange: (open: boolean) => void
+}) {
+  const remove = useDeleteServiceAccount()
+  return (
+    <ConfirmDialog
+      title="Delete service account?"
+      description={`The API key for “${request.label}” stops working immediately. This cannot be undone.`}
+      confirmLabel="Delete"
+      busy={remove.isPending}
+      onConfirm={() => remove.mutate(request.id, { onSuccess: () => onOpenChange(false) })}
       onOpenChange={onOpenChange}
     />
   )

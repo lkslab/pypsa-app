@@ -1,10 +1,15 @@
 """Agent route authorization and back-channel behavior."""
 
+import time
 import uuid
+from pathlib import Path
+from unittest.mock import Mock
 
+import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.deps import get_current_user_optional
@@ -12,7 +17,20 @@ from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.api.routes.version import router as version_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.main import create_app
-from pypsa_app.backend.models import AgentMessage, Report, User, UserRole
+from pypsa_app.backend.models import (
+    AgentMessage,
+    AgentSession,
+    Network,
+    Project,
+    Report,
+    Run,
+    RunStatus,
+    SnakedispatchBackend,
+    User,
+    UserRole,
+    Visibility,
+)
+from pypsa_app.backend.services import backend_registry as registry_module
 from pypsa_app.backend.settings import API_V1_PREFIX, Settings
 from pypsa_app.backend.utils.agent_token import mint_turn_token
 
@@ -27,6 +45,7 @@ def app(app_factory) -> FastAPI:
     return app_factory(
         (agent_router, AGENT_PREFIX),
         (version_router, f"{API_V1_PREFIX}/version"),
+        mode="server",
         agent_service_url="http://agent:8000",
         agent_service_secret="test-secret",
     )
@@ -72,36 +91,148 @@ def test_backchannel_rejects_bad_token(agent_client: TestClient) -> None:
     assert r.status_code == 401
 
 
-def test_backchannel_creates_report(agent_client: TestClient, db: Session) -> None:
-    test_user = add_user(db)
-    token = mint_turn_token(test_user.id, uuid.uuid4())
+def _create_report(agent_client: TestClient, token: str) -> dict:
     r = agent_client.post(
         f"{AGENT_PREFIX}/reports",
         json={"name": "Capacity study", "markdown": "## Findings\nWind dominates."},
         headers={"Authorization": f"Bearer {token}"},
     )
     assert r.status_code == 201, r.text
-    body = r.json()
+    return r.json()
+
+
+def test_backchannel_creates_report(agent_client: TestClient, db: Session) -> None:
+    test_user = add_user(db)
+    body = _create_report(agent_client, _mint_turn(db, test_user))
     report = db.get(Report, uuid.UUID(body["report_id"]))
     assert report is not None
     assert report.user_id == test_user.id
+    assert report.project_id is None
     assert report.content["sections"][0]["title"] == "Findings"
 
 
-def test_backchannel_lists_networks(agent_client: TestClient, db: Session) -> None:
+def test_backchannel_report_joins_the_sessions_project(
+    agent_client: TestClient, db: Session
+) -> None:
+    """A report the agent writes belongs where the chat that asked for it does."""
     test_user = add_user(db)
-    token = mint_turn_token(test_user.id, uuid.uuid4())
-    r = agent_client.get(
+    project = _add_project(db, test_user)
+    body = _create_report(agent_client, _mint_turn(db, test_user, project))
+    report = db.get(Report, uuid.UUID(body["report_id"]))
+    assert report is not None
+    assert report.project_id == project.id
+
+
+def _add_network(
+    db: Session, owner: User, name: str, project: "Project | None" = None
+) -> Network:
+    network = Network(
+        user_id=owner.id,
+        project_id=project.id if project else None,
+        name=name,
+        filename=f"{name}.nc",
+        file_path=f"/tmp/{uuid.uuid4().hex}.nc",  # noqa: S108
+    )
+    db.add(network)
+    db.commit()
+    return network
+
+
+def _mint_turn(db: Session, user: User, project: "Project | None" = None) -> str:
+    """A session with one turn for the user, and the turn's token."""
+    session = AgentSession(user_id=user.id, project_id=project.id if project else None)
+    db.add(session)
+    db.flush()
+    turn = AgentMessage(session_id=session.id, role="user", parts={})
+    db.add(turn)
+    db.commit()
+    return mint_turn_token(user.id, turn.id)
+
+
+def _network_names(client: TestClient, token: str) -> set[str]:
+    r = client.get(
         f"{AGENT_PREFIX}/networks", headers={"Authorization": f"Bearer {token}"}
     )
-    assert r.status_code == 200
-    assert isinstance(r.json(), list)
+    assert r.status_code == 200, r.text
+    return {n["name"] for n in r.json()}
+
+
+def test_backchannel_lists_networks(agent_client: TestClient, db: Session) -> None:
+    """A session outside any project still sees everything its owner has."""
+    test_user = add_user(db)
+    _add_network(db, test_user, "loose")
+    _add_network(db, test_user, "in-a-project", _add_project(db, test_user))
+
+    names = _network_names(agent_client, _mint_turn(db, test_user))
+
+    assert names == {"loose", "in-a-project"}
+
+
+def test_backchannel_lists_only_the_sessions_project(
+    agent_client: TestClient, db: Session
+) -> None:
+    test_user = add_user(db)
+    project = _add_project(db, test_user)
+    _add_network(db, test_user, "inside", project)
+    _add_network(db, test_user, "outside")
+    _add_network(db, test_user, "other-project", _add_project(db, test_user))
+
+    names = _network_names(agent_client, _mint_turn(db, test_user, project))
+
+    assert names == {"inside"}
 
 
 def _create_session(agent_client) -> str:
     r = agent_client.post(f"{AGENT_PREFIX}/sessions/", json={"name": "chat"})
     assert r.status_code == 201
     return r.json()["id"]
+
+
+def test_session_model_selection(agent_client, monkeypatch) -> None:
+    import pypsa_app.backend.settings as settings_module
+
+    monkeypatch.setattr(settings_module.settings, "agent_llm_models", "model-a,model-b")
+
+    r = agent_client.post(f"{AGENT_PREFIX}/sessions/", json={"name": "chat"})
+    assert r.status_code == 201
+    assert r.json()["model"] is None
+
+    session_id = r.json()["id"]
+    r = agent_client.patch(
+        f"{AGENT_PREFIX}/sessions/{session_id}", json={"model": "model-b"}
+    )
+    assert r.status_code == 200
+    assert r.json()["model"] == "model-b"
+
+    r = agent_client.patch(
+        f"{AGENT_PREFIX}/sessions/{session_id}", json={"model": "not-allowed"}
+    )
+    assert r.status_code == 422
+
+    # An empty body says nothing about the model, so it keeps the one it has.
+    r = agent_client.patch(f"{AGENT_PREFIX}/sessions/{session_id}", json={})
+    assert r.status_code == 200
+    assert r.json()["model"] == "model-b"
+
+    # An explicit null is what resets it to the instance default.
+    r = agent_client.patch(
+        f"{AGENT_PREFIX}/sessions/{session_id}", json={"model": None}
+    )
+    assert r.status_code == 200
+    assert r.json()["model"] is None
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/", json={"name": "x", "model": "not-allowed"}
+    )
+    assert r.status_code == 422
+
+
+def test_update_other_users_session_is_404(agent_client, other_user_client) -> None:
+    session_id = _create_session(agent_client)
+    r = other_user_client.patch(
+        f"{AGENT_PREFIX}/sessions/{session_id}", json={"model": None}
+    )
+    assert r.status_code == 404
 
 
 def test_session_crud(agent_client) -> None:
@@ -114,10 +245,363 @@ def test_session_crud(agent_client) -> None:
     assert agent_client.get(f"{AGENT_PREFIX}/sessions/").json() == []
 
 
+def _add_backend(db: Session) -> SnakedispatchBackend:
+    name = f"b-{uuid.uuid4().hex[:6]}"
+    b = SnakedispatchBackend(name=name, url=f"http://{name}.invalid")
+    db.add(b)
+    db.commit()
+    return b
+
+
+def _link_run(
+    db: Session,
+    session_id: str,
+    *,
+    status: RunStatus,
+    agent_resumed: bool = False,
+) -> Run:
+    session = db.get(AgentSession, uuid.UUID(session_id))
+    run = Run(
+        job_id=uuid.uuid4(),
+        user_id=session.user_id,
+        backend_id=_add_backend(db).id,
+        workflow="pypsa-eur",
+        status=status,
+        agent_session_id=session.id,
+        agent_resumed=agent_resumed,
+    )
+    db.add(run)
+    db.commit()
+    return run
+
+
+def _session_row(agent_client, session_id: str) -> dict:
+    rows = agent_client.get(f"{AGENT_PREFIX}/sessions/").json()
+    return next(s for s in rows if s["id"] == session_id)
+
+
+def test_pending_run_absent_without_runs(agent_client) -> None:
+    session_id = _create_session(agent_client)
+    assert _session_row(agent_client, session_id)["pending_run"] is None
+
+
+def test_pending_run_reported_for_in_flight_run(agent_client, db: Session) -> None:
+    session_id = _create_session(agent_client)
+    run = _link_run(db, session_id, status=RunStatus.RUNNING)
+
+    pending = _session_row(agent_client, session_id)["pending_run"]
+    assert pending["run_id"] == str(run.job_id)
+    assert pending["status"] == "RUNNING"
+
+
+def test_pending_run_clears_once_terminal_and_resumed(
+    agent_client, db: Session
+) -> None:
+    session_id = _create_session(agent_client)
+    _link_run(db, session_id, status=RunStatus.COMPLETED, agent_resumed=True)
+
+    assert _session_row(agent_client, session_id)["pending_run"] is None
+
+
+def test_event_role_message_serializes(agent_client, db: Session) -> None:
+    session_id = _create_session(agent_client)
+    db.add(
+        AgentMessage(
+            session_id=uuid.UUID(session_id),
+            role="event",
+            parts={
+                "version": 1,
+                "parts": [
+                    {"type": "text", "text": "Run finished with status COMPLETED."},
+                    {"type": "run-ref", "run_id": str(uuid.uuid4()), "name": "cfg"},
+                ],
+            },
+        )
+    )
+    db.commit()
+
+    r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/messages")
+    assert r.status_code == 200
+    msg = r.json()[0]
+    assert msg["role"] == "event"
+    assert [p["type"] for p in msg["parts"]["parts"]] == ["text", "run-ref"]
+
+
 def test_other_users_session_is_404(agent_client, other_user_client) -> None:
     session_id = _create_session(agent_client)
     r = other_user_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/messages")
     assert r.status_code == 404
+
+
+def _put_in_project(db: Session, session_id: str, visibility: Visibility) -> None:
+    session = db.get(AgentSession, uuid.UUID(session_id))
+    project = Project(user_id=session.user_id, name="p", visibility=visibility)
+    db.add(project)
+    db.flush()
+    session.project_id = project.id
+    db.commit()
+
+
+def test_session_in_a_public_project_is_readable_by_a_stranger(
+    agent_client, other_user_client, db: Session
+) -> None:
+    session_id = _create_session(agent_client)
+    _put_in_project(db, session_id, Visibility.PUBLIC)
+
+    r = other_user_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/messages")
+    assert r.status_code == 200
+
+
+def test_session_in_a_private_project_stays_hidden(
+    agent_client, other_user_client, db: Session
+) -> None:
+    session_id = _create_session(agent_client)
+    _put_in_project(db, session_id, Visibility.PRIVATE)
+
+    r = other_user_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/messages")
+    assert r.status_code == 404
+
+
+def test_a_public_project_grants_reads_but_never_writes(
+    agent_client, other_user_client, db: Session
+) -> None:
+    session_id = _create_session(agent_client)
+    _put_in_project(db, session_id, Visibility.PUBLIC)
+
+    assert (
+        other_user_client.patch(
+            f"{AGENT_PREFIX}/sessions/{session_id}", json={"model": None}
+        ).status_code
+        == 404
+    )
+    assert (
+        other_user_client.delete(f"{AGENT_PREFIX}/sessions/{session_id}").status_code
+        == 404
+    )
+
+
+def test_detaching_a_session_takes_the_reader_s_access_away(
+    agent_client, other_user_client, db: Session
+) -> None:
+    session_id = _create_session(agent_client)
+    _put_in_project(db, session_id, Visibility.PUBLIC)
+    session = db.get(AgentSession, uuid.UUID(session_id))
+    session.project_id = None
+    db.commit()
+
+    r = other_user_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/messages")
+    assert r.status_code == 404
+
+
+def test_a_stranger_never_sees_another_s_session_in_their_list(
+    agent_client, other_user_client, db: Session
+) -> None:
+    session_id = _create_session(agent_client)
+    _put_in_project(db, session_id, Visibility.PUBLIC)
+
+    assert other_user_client.get(f"{AGENT_PREFIX}/sessions/").json() == []
+
+
+def _caller(db: Session) -> User:
+    """The admin the app fixture authenticates as."""
+    return db.scalar(select(User).where(User.username == "system"))
+
+
+def _add_project(db: Session, owner: User) -> Project:
+    project = Project(user_id=owner.id, name="p", visibility=Visibility.PRIVATE)
+    db.add(project)
+    db.commit()
+    return project
+
+
+def test_session_attach_detach_and_move(agent_client, db: Session) -> None:
+    session_id = _create_session(agent_client)
+    first = _add_project(db, _caller(db))
+    second = _add_project(db, _caller(db))
+
+    attached = agent_client.patch(
+        f"{AGENT_PREFIX}/sessions/{session_id}", json={"project_id": str(first.id)}
+    )
+    assert attached.status_code == 200
+    assert attached.json()["project_id"] == str(first.id)
+
+    moved = agent_client.patch(
+        f"{AGENT_PREFIX}/sessions/{session_id}", json={"project_id": str(second.id)}
+    )
+    assert moved.json()["project_id"] == str(second.id)
+
+    detached = agent_client.patch(
+        f"{AGENT_PREFIX}/sessions/{session_id}", json={"project_id": None}
+    )
+    assert detached.json()["project_id"] is None
+
+
+def test_patching_only_the_project_leaves_the_model_alone(
+    agent_client, db: Session, monkeypatch
+) -> None:
+    """The two fields share a body, so neither may reset the other."""
+    import pypsa_app.backend.settings as settings_module
+
+    monkeypatch.setattr(settings_module.settings, "agent_llm_models", "model-a")
+    session_id = _create_session(agent_client)
+    agent_client.patch(
+        f"{AGENT_PREFIX}/sessions/{session_id}", json={"model": "model-a"}
+    )
+    project = _add_project(db, _caller(db))
+
+    res = agent_client.patch(
+        f"{AGENT_PREFIX}/sessions/{session_id}", json={"project_id": str(project.id)}
+    )
+
+    assert res.status_code == 200
+    assert res.json()["model"] == "model-a"
+    assert res.json()["project_id"] == str(project.id)
+
+
+def test_session_rename(agent_client) -> None:
+    session_id = _create_session(agent_client)
+
+    r = agent_client.patch(
+        f"{AGENT_PREFIX}/sessions/{session_id}", json={"name": "Q1 scenarios"}
+    )
+
+    assert r.status_code == 200
+    assert r.json()["name"] == "Q1 scenarios"
+
+
+def test_null_name_patch_is_a_no_op(agent_client) -> None:
+    session_id = _create_session(agent_client)
+    agent_client.patch(
+        f"{AGENT_PREFIX}/sessions/{session_id}", json={"name": "Q1 scenarios"}
+    )
+
+    r = agent_client.patch(f"{AGENT_PREFIX}/sessions/{session_id}", json={"name": None})
+
+    assert r.status_code == 200
+    assert r.json()["name"] == "Q1 scenarios"
+
+
+def test_empty_patch_leaves_name_and_model_alone(agent_client, monkeypatch) -> None:
+    import pypsa_app.backend.settings as settings_module
+
+    monkeypatch.setattr(settings_module.settings, "agent_llm_models", "model-a")
+    session_id = _create_session(agent_client)
+    agent_client.patch(
+        f"{AGENT_PREFIX}/sessions/{session_id}",
+        json={"name": "Q1 scenarios", "model": "model-a"},
+    )
+
+    r = agent_client.patch(f"{AGENT_PREFIX}/sessions/{session_id}", json={})
+
+    assert r.status_code == 200
+    assert r.json()["name"] == "Q1 scenarios"
+    assert r.json()["model"] == "model-a"
+
+
+def test_patching_only_the_model_keeps_the_name(agent_client, monkeypatch) -> None:
+    import pypsa_app.backend.settings as settings_module
+
+    monkeypatch.setattr(settings_module.settings, "agent_llm_models", "model-a")
+    session_id = _create_session(agent_client)
+    agent_client.patch(
+        f"{AGENT_PREFIX}/sessions/{session_id}", json={"name": "Q1 scenarios"}
+    )
+
+    r = agent_client.patch(
+        f"{AGENT_PREFIX}/sessions/{session_id}", json={"model": "model-a"}
+    )
+
+    assert r.status_code == 200
+    assert r.json()["name"] == "Q1 scenarios"
+    assert r.json()["model"] == "model-a"
+
+
+def test_renaming_another_users_session_is_404(agent_client, other_user_client) -> None:
+    session_id = _create_session(agent_client)
+
+    r = other_user_client.patch(
+        f"{AGENT_PREFIX}/sessions/{session_id}", json={"name": "mine now"}
+    )
+
+    assert r.status_code == 404
+
+
+def test_session_patch_without_project_id_leaves_the_attachment(
+    agent_client, db: Session
+) -> None:
+    session_id = _create_session(agent_client)
+    project = _add_project(db, _caller(db))
+    agent_client.patch(
+        f"{AGENT_PREFIX}/sessions/{session_id}", json={"project_id": str(project.id)}
+    )
+
+    res = agent_client.patch(f"{AGENT_PREFIX}/sessions/{session_id}", json={})
+
+    assert res.status_code == 200
+    assert res.json()["project_id"] == str(project.id)
+
+
+def test_attaching_a_session_to_someone_elses_project_is_404(
+    agent_client, db: Session
+) -> None:
+    session_id = _create_session(agent_client)
+    stranger_project = _add_project(db, add_user(db))
+
+    res = agent_client.patch(
+        f"{AGENT_PREFIX}/sessions/{session_id}",
+        json={"project_id": str(stranger_project.id)},
+    )
+
+    assert res.status_code == 404
+
+
+def test_a_session_can_be_created_inside_a_project(agent_client, db: Session) -> None:
+    project = _add_project(db, _caller(db))
+
+    res = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/", json={"name": "c", "project_id": str(project.id)}
+    )
+
+    assert res.status_code == 201
+    assert res.json()["project_id"] == str(project.id)
+
+
+def test_creating_a_session_in_someone_elses_project_is_404(
+    agent_client, db: Session
+) -> None:
+    stranger_project = _add_project(db, add_user(db))
+
+    res = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/",
+        json={"name": "c", "project_id": str(stranger_project.id)},
+    )
+
+    assert res.status_code == 404
+
+
+def test_session_list_filters_by_project_and_by_unassigned(
+    agent_client, db: Session
+) -> None:
+    project = _add_project(db, _caller(db))
+    inside = _create_session(agent_client)
+    loose = _create_session(agent_client)
+    agent_client.patch(
+        f"{AGENT_PREFIX}/sessions/{inside}", json={"project_id": str(project.id)}
+    )
+
+    in_project = agent_client.get(
+        f"{AGENT_PREFIX}/sessions/",
+        params={
+            "filter_q": f'{{"type":"in","field":"project","values":["{project.id}"]}}'
+        },
+    )
+    unassigned = agent_client.get(
+        f"{AGENT_PREFIX}/sessions/",
+        params={"filter_q": '{"type":"in","field":"project","values":["none"]}'},
+    )
+
+    assert [s["id"] for s in in_project.json()] == [inside]
+    assert [s["id"] for s in unassigned.json()] == [loose]
 
 
 def test_post_message_starts_turn(agent_client, monkeypatch) -> None:
@@ -140,6 +624,92 @@ def test_post_message_starts_turn(agent_client, monkeypatch) -> None:
     assert [m["role"] for m in messages] == ["user", "assistant"]
     assert messages[1]["status"] == "streaming"
     assert messages[1]["id"] == r.json()["message_id"]
+
+
+@pytest.fixture
+def stub_turn(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "pypsa_app.backend.api.routes.agent.sessions.start_turn", lambda **kw: None
+    )
+
+
+def _default_session(agent_client) -> str:
+    """A session left at the default name, the one titling is allowed to rename."""
+    r = agent_client.post(f"{AGENT_PREFIX}/sessions/", json={})
+    assert r.status_code == 201
+    assert r.json()["name"] == "New session"
+    return r.json()["id"]
+
+
+def _post(agent_client, session_id: str, content: str) -> httpx.Response:
+    return agent_client.post(
+        f"{AGENT_PREFIX}/sessions/{session_id}/messages", json={"content": content}
+    )
+
+
+def _name(agent_client, session_id: str) -> str:
+    listed = agent_client.get(f"{AGENT_PREFIX}/sessions/").json()
+    return next(s["name"] for s in listed if s["id"] == session_id)
+
+
+def test_first_message_titles_session(agent_client, stub_turn) -> None:
+    session_id = _default_session(agent_client)
+    _post(agent_client, session_id, "  What is\n the peak   load?  ")
+    assert _name(agent_client, session_id) == "What is the peak load?"
+
+
+def test_long_first_message_is_truncated(agent_client, stub_turn) -> None:
+    session_id = _default_session(agent_client)
+    _post(agent_client, session_id, "x" * 300)
+    name = _name(agent_client, session_id)
+    assert len(name) == 80
+    assert name.endswith("…")
+
+
+def test_second_message_keeps_title(agent_client, stub_turn, db: Session) -> None:
+    session_id = _default_session(agent_client)
+    _post(agent_client, session_id, "first")
+    for message in db.scalars(select(AgentMessage)):
+        message.status = "complete"
+    db.commit()
+
+    _post(agent_client, session_id, "second")
+    assert _name(agent_client, session_id) == "first"
+
+
+def test_untitled_session_is_not_retitled_by_a_later_message(
+    agent_client, stub_turn, db: Session
+) -> None:
+    """A blank first message leaves the default name, no later message fills it."""
+    session_id = _default_session(agent_client)
+    assert _post(agent_client, session_id, "   ").status_code == 200
+    assert _name(agent_client, session_id) == "New session"
+
+    for message in db.scalars(select(AgentMessage)):
+        message.status = "complete"
+    db.commit()
+
+    _post(agent_client, session_id, "what is the peak load?")
+    assert _name(agent_client, session_id) == "New session"
+
+
+def test_custom_session_name_survives_first_message(agent_client, stub_turn) -> None:
+    session_id = _create_session(agent_client)
+    _post(agent_client, session_id, "hello")
+    assert _name(agent_client, session_id) == "chat"
+
+
+def test_messages_expose_usage(agent_client, stub_turn, db: Session) -> None:
+    session_id = _default_session(agent_client)
+    r = _post(agent_client, session_id, "hello")
+    assistant = db.get(AgentMessage, uuid.UUID(r.json()["message_id"]))
+    assistant.input_tokens = 120
+    assistant.output_tokens = 34
+    db.commit()
+
+    messages = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/messages").json()
+    assert (messages[0]["input_tokens"], messages[0]["output_tokens"]) == (None, None)
+    assert (messages[1]["input_tokens"], messages[1]["output_tokens"]) == (120, 34)
 
 
 def test_second_message_while_streaming_conflicts(agent_client, monkeypatch) -> None:
@@ -193,7 +763,31 @@ def test_events_for_orphaned_streaming_message_self_heals(
     assert "event: done" in body
 
     db.refresh(orphan)
-    assert orphan.status == "error"
+    assert orphan.status == "interrupted"
+
+
+def test_a_project_reader_does_not_self_heal_someone_else_s_orphan(
+    agent_client, other_user_client, db: Session
+) -> None:
+    """Reading through a public project stays a read, so the row is left alone
+    for its owner to heal."""
+    session_id = _create_session(agent_client)
+    _put_in_project(db, session_id, Visibility.PUBLIC)
+    orphan = AgentMessage(
+        session_id=uuid.UUID(session_id), role="assistant", parts={}, status="streaming"
+    )
+    db.add(orphan)
+    db.commit()
+    db.refresh(orphan)
+
+    with other_user_client.stream(
+        "GET", f"{AGENT_PREFIX}/sessions/{session_id}/events?message={orphan.id}"
+    ) as resp:
+        body = "".join(chunk for chunk in resp.iter_text())
+    assert "event: done" in body
+
+    db.refresh(orphan)
+    assert orphan.status == "streaming"
 
 
 def test_events_cannot_tail_another_users_live_buffer(
@@ -242,8 +836,499 @@ def test_version_reports_agent_enabled(agent_client) -> None:
     assert agent_client.get(f"{API_V1_PREFIX}/version/").json()["agent_enabled"] is True
 
 
-def test_agent_router_absent_without_agent_settings() -> None:
-    """Closes a Task 8 review gap: the agent router only mounts once configured."""
+def test_agent_router_absent_without_agent_deps(monkeypatch) -> None:
+    """Local mode mounts the agent router only when the agent deps are present."""
+    monkeypatch.setattr("pypsa_app.backend.main.agent_deps_installed", lambda: False)
     client = TestClient(create_app(Settings()))
     r = client.get(f"{AGENT_PREFIX}/sessions/", headers={"Accept": "application/json"})
     assert r.status_code == 404
+
+
+# --- back-channel run endpoints -------------------------------------------
+
+
+def _add_backend(db: Session, name: str = "local") -> SnakedispatchBackend:
+    b = SnakedispatchBackend(name=name, url=f"http://{name}.invalid")
+    db.add(b)
+    db.commit()
+    return b
+
+
+_WORKFLOW = "https://github.com/PyPSA/pypsa-eur"
+
+
+def _mint_turn_with_project(
+    db: Session, user: User, *, workflow_url: str | None = _WORKFLOW
+) -> tuple[str, AgentSession, Project]:
+    """A session in a workflow-pinned project with one turn, plus the turn's token."""
+    project = Project(
+        user_id=user.id,
+        name="p",
+        visibility=Visibility.PRIVATE,
+        workflow_url=workflow_url,
+    )
+    db.add(project)
+    db.flush()
+    session = AgentSession(user_id=user.id, project_id=project.id)
+    db.add(session)
+    db.flush()
+    turn = AgentMessage(session_id=session.id, role="user", parts={})
+    db.add(turn)
+    db.commit()
+    return mint_turn_token(user.id, turn.id), session, project
+
+
+def _mock_client(monkeypatch, *, job_id: uuid.UUID, status: str = "PENDING") -> Mock:
+    client = Mock()
+    client.submit_job.return_value = {"job_id": str(job_id), "status": status}
+    monkeypatch.setattr(
+        registry_module.backend_registry, "require_client", lambda _bid: client
+    )
+    return client
+
+
+def _submit_run(agent_client: TestClient, token: str, **body) -> httpx.Response:
+    return agent_client.post(
+        f"{AGENT_PREFIX}/runs",
+        json=body,
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+
+def test_agent_run_happy_path(
+    agent_client: TestClient, db: Session, monkeypatch
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, session, project = _mint_turn_with_project(db, user)
+    _add_backend(db)
+    job_id = uuid.uuid4()
+    client = _mock_client(monkeypatch, job_id=job_id)
+
+    r = _submit_run(
+        agent_client,
+        token,
+        configfile="config/test.yaml",
+        targets=["results/net.nc", "logs/run.log"],
+        snakemake_args=["--cores", "4"],
+    )
+
+    assert r.status_code == 201, r.text
+    body = r.json()
+    assert body == {
+        "run_id": str(job_id),
+        "status": "PENDING",
+        "name": "config/test.yaml",
+    }
+
+    # The keyed payload carries the project's workflow and its id as the key.
+    payload = client.submit_job.call_args.args[0]
+    assert payload["workflow"] == _WORKFLOW
+    assert payload["workdir_key"] == str(project.id)
+    assert payload["configfile"] == "config/test.yaml"
+    # Targets fold into the tail of snakemake_args, no targets field on the payload.
+    assert payload["snakemake_args"] == [
+        "--cores",
+        "4",
+        "results/net.nc",
+        "logs/run.log",
+    ]
+    assert "targets" not in payload
+    assert "local_path" not in payload
+
+    run = db.get(Run, job_id)
+    assert run.agent_session_id == session.id
+    assert run.project_id == project.id
+    assert run.snakemake_args == ["--cores", "4", "results/net.nc", "logs/run.log"]
+    assert run.workflow == _WORKFLOW
+
+
+def test_agent_run_without_project_is_409(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    _add_backend(db)
+    token = _mint_turn(db, user)
+
+    r = _submit_run(agent_client, token, configfile="config/test.yaml")
+
+    assert r.status_code == 409
+
+
+def test_agent_run_without_pinned_workflow_is_409(
+    agent_client: TestClient, db: Session, monkeypatch
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, _, _ = _mint_turn_with_project(db, user, workflow_url=None)
+    _add_backend(db)
+    _mock_client(monkeypatch, job_id=uuid.uuid4())
+
+    r = _submit_run(agent_client, token, configfile="config/test.yaml")
+
+    assert r.status_code == 409
+
+
+def test_second_run_queues_instead_of_409(
+    agent_client: TestClient, db: Session, monkeypatch
+) -> None:
+    """The keyed workdir serializes runs, so a second dispatch queues, not 409s."""
+    user = add_user(db, UserRole.ADMIN)
+    token, _, _ = _mint_turn_with_project(db, user)
+    _add_backend(db)
+    _mock_client(monkeypatch, job_id=uuid.uuid4(), status="RUNNING")
+
+    first = _submit_run(agent_client, token, configfile="a.yaml")
+    assert first.status_code == 201
+
+    _mock_client(monkeypatch, job_id=uuid.uuid4(), status="RUNNING")
+    second = _submit_run(agent_client, token, configfile="b.yaml")
+    assert second.status_code == 201
+
+
+def test_agent_run_unknown_backend_is_403(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, _, _ = _mint_turn_with_project(db, user)
+    _add_backend(db)
+
+    r = _submit_run(
+        agent_client, token, configfile="a.yaml", backend_id=str(uuid.uuid4())
+    )
+
+    assert r.status_code == 403
+
+
+def test_agent_run_ambiguous_backend_is_400(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, _, _ = _mint_turn_with_project(db, user)
+    _add_backend(db, "one")
+    _add_backend(db, "two")
+
+    r = _submit_run(agent_client, token, configfile="a.yaml")
+
+    assert r.status_code == 400
+
+
+def test_agent_run_without_backends_is_503(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, _, _ = _mint_turn_with_project(db, user)
+
+    r = _submit_run(agent_client, token, configfile="a.yaml")
+
+    assert r.status_code == 503
+
+
+def test_agent_run_requires_a_token(agent_client: TestClient) -> None:
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/runs",
+        json={"configfile": "a.yaml"},
+        headers={"Authorization": "Bearer garbage"},
+    )
+    assert r.status_code == 401
+
+
+def test_agent_run_status_reads_the_row(agent_client: TestClient, db: Session) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, session, _ = _mint_turn_with_project(db, user)
+    backend = _add_backend(db)
+    run = Run(
+        job_id=uuid.uuid4(),
+        user_id=user.id,
+        backend_id=backend.id,
+        agent_session_id=session.id,
+        workflow="x",
+        status=RunStatus.RUNNING,
+        jobs_finished=3,
+        total_job_count=10,
+    )
+    db.add(run)
+    db.commit()
+
+    r = agent_client.get(
+        f"{AGENT_PREFIX}/runs/{run.job_id}",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 200
+    assert r.json() == {
+        "run_id": str(run.job_id),
+        "status": "RUNNING",
+        "exit_code": None,
+        "jobs_finished": 3,
+        "total_job_count": 10,
+        "completed_at": None,
+    }
+
+
+def test_agent_run_status_of_another_session_is_404(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, _, _ = _mint_turn_with_project(db, user)
+    _other_token, other_session, _ = _mint_turn_with_project(db, user)
+    backend = _add_backend(db)
+    run = Run(
+        job_id=uuid.uuid4(),
+        user_id=user.id,
+        backend_id=backend.id,
+        agent_session_id=other_session.id,
+        workflow="x",
+        status=RunStatus.RUNNING,
+    )
+    db.add(run)
+    db.commit()
+
+    r = agent_client.get(
+        f"{AGENT_PREFIX}/runs/{run.job_id}",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 404
+
+
+def test_agent_run_status_requires_a_token(agent_client: TestClient) -> None:
+    r = agent_client.get(
+        f"{AGENT_PREFIX}/runs/{uuid.uuid4()}",
+        headers={"Authorization": "Bearer garbage"},
+    )
+    assert r.status_code == 401
+
+
+# --- back-channel promote --------------------------------------------------
+
+
+def test_agent_promote_creates_network_with_provenance(
+    agent_client: TestClient, db: Session, nc_file: Path
+) -> None:
+    from pypsa_app.backend.services.project_workdir import project_dir
+
+    user = add_user(db, UserRole.ADMIN)
+    token, session, project = _mint_turn_with_project(db, user)
+    backend = _add_backend(db)
+    run = Run(
+        job_id=uuid.uuid4(),
+        user_id=user.id,
+        backend_id=backend.id,
+        agent_session_id=session.id,
+        project_id=project.id,
+        workflow="x",
+        status=RunStatus.COMPLETED,
+    )
+    db.add(run)
+    db.commit()
+    dest = project_dir(project.id) / "results" / "net.nc"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(nc_file.read_bytes())
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/networks/promote",
+        json={"path": "results/net.nc", "run_id": str(run.job_id)},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 201, r.text
+    body = r.json()
+    network = db.get(Network, uuid.UUID(body["network_id"]))
+    assert network is not None
+    assert network.project_id == project.id
+    assert network.source_run_id == run.job_id
+
+
+def test_agent_promote_without_project_is_409(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token = _mint_turn(db, user)
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/networks/promote",
+        json={"path": "results/net.nc"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 409
+
+
+# --- back-channel workspace ------------------------------------------------
+
+
+@pytest.fixture
+def local_agent_client(
+    app_factory, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> TestClient:
+    """A local-mode agent app so queue_task runs the clone eagerly in-process."""
+    from snakedispatch.backends.base import KeyedPrepareResult  # noqa: PLC0415
+
+    class _Stub:
+        def __init__(self, config: object) -> None:
+            self._root = config.workdir_root
+
+        async def prepare_keyed(
+            self, *, job_id, workdir_key, workflow_url, git_ref
+        ) -> object:
+            import subprocess  # noqa: PLC0415
+
+            clone = Path(self._root) / workdir_key / "workflow"
+            clone.mkdir(parents=True, exist_ok=True)
+
+            def g(*a: str) -> str:
+                return subprocess.run(  # noqa: S603
+                    ["git", *a],  # noqa: S607
+                    cwd=clone,
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                ).stdout.strip()
+
+            g("init", "-b", "main")
+            g("-c", "user.email=t@t", "-c", "user.name=t", "commit",
+              "--allow-empty", "-m", "i")
+            sha = g("rev-parse", "HEAD")
+            return KeyedPrepareResult(
+                work_dir=str(clone), git_ref=git_ref, git_sha=sha, git_dirty=False
+            )
+
+    monkeypatch.setattr("snakedispatch.backends.local.LocalBackend", _Stub)
+    app = app_factory(
+        (agent_router, AGENT_PREFIX),
+        mode="local",
+        agent_service_url="http://agent:8000",
+        agent_service_secret="test-secret",
+        projects_root=str(tmp_path / "projects"),
+    )
+    return TestClient(app)
+
+
+def _wait_workspace_ready(agent_client: TestClient, token: str) -> dict:
+    for _ in range(100):
+        r = agent_client.get(
+            f"{AGENT_PREFIX}/workspace",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert r.status_code == 200, r.text
+        body = r.json()
+        if body["status"] == "ready" and body["workflow_sha"]:
+            return body
+        time.sleep(0.05)
+    raise AssertionError("workspace never became ready")
+
+
+def test_agent_workspace_creates_then_reports_ready(
+    local_agent_client: TestClient, monkeypatch
+) -> None:
+    with new_session() as db:
+        user = add_user(db, UserRole.ADMIN)
+        token, _, _ = _mint_turn_with_project(db, user)
+
+    r = local_agent_client.post(
+        f"{AGENT_PREFIX}/workspace",
+        json={"workflow": None, "ref": None},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "pending"
+    assert r.json()["task_id"]
+
+    status = _wait_workspace_ready(local_agent_client, token)
+    assert status["workflow_url"] == _WORKFLOW
+    assert status["status"] == "ready"
+
+
+def test_agent_workspace_second_create_is_409(
+    local_agent_client: TestClient,
+) -> None:
+    with new_session() as db:
+        user = add_user(db, UserRole.ADMIN)
+        token, _, _ = _mint_turn_with_project(db, user)
+
+    local_agent_client.post(
+        f"{AGENT_PREFIX}/workspace",
+        json={},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    _wait_workspace_ready(local_agent_client, token)
+
+    r = local_agent_client.post(
+        f"{AGENT_PREFIX}/workspace",
+        json={},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert r.status_code == 409, r.text
+
+
+def test_agent_workspace_without_project_is_409(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token = _mint_turn(db, user)
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/workspace",
+        json={},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert r.status_code == 409, r.text
+
+
+def test_agent_workspace_without_workflow_to_clone_is_409(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, _, _ = _mint_turn_with_project(db, user, workflow_url=None)
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/workspace",
+        json={},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert r.status_code == 409, r.text
+
+
+def test_agent_run_without_workflow_names_create_workspace(
+    agent_client: TestClient, db: Session, monkeypatch
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, _, _ = _mint_turn_with_project(db, user, workflow_url=None)
+    _add_backend(db)
+    _mock_client(monkeypatch, job_id=uuid.uuid4())
+
+    r = _submit_run(agent_client, token, configfile="config/test.yaml")
+
+    assert r.status_code == 409
+    assert "create_workspace" in r.json()["detail"]
+
+
+def test_agent_promote_run_from_another_project_is_422(
+    agent_client: TestClient, db: Session, nc_file: Path
+) -> None:
+    from pypsa_app.backend.services.project_workdir import project_dir
+
+    user = add_user(db, UserRole.ADMIN)
+    token, _, project = _mint_turn_with_project(db, user)
+    _, _, other_project = _mint_turn_with_project(db, user)
+    backend = _add_backend(db)
+    foreign_run = Run(
+        job_id=uuid.uuid4(),
+        user_id=user.id,
+        backend_id=backend.id,
+        project_id=other_project.id,
+        workflow="x",
+        status=RunStatus.COMPLETED,
+    )
+    db.add(foreign_run)
+    db.commit()
+    dest = project_dir(project.id) / "results" / "net.nc"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(nc_file.read_bytes())
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/networks/promote",
+        json={"path": "results/net.nc", "run_id": str(foreign_run.job_id)},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 422

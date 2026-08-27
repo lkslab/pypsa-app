@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest"
 import {
   focusedGroup,
+  groupsOf,
   mergePersistedGroups,
   projectLocation,
   resolveTab,
@@ -17,8 +18,8 @@ const entry = (desc: TabEntry["desc"], state: Record<string, unknown> = {}): Tab
 })
 
 /** tabPath -> resolveTab must land on the same tab with the same addressable state. */
-const roundTrip = (e: TabEntry) => {
-  const [pathname, search = ""] = tabPath(e).split("?")
+const roundTrip = (e: TabEntry, projectId = "p1") => {
+  const [pathname, search = ""] = tabPath(projectId, e).split("?")
   const resolved = resolveTab(pathname, search)
   expect(resolved).not.toBeNull()
   return resolved!
@@ -27,14 +28,39 @@ const roundTrip = (e: TabEntry) => {
 describe("tabPath / resolveTab round trip", () => {
   it("report", () => {
     const r = roundTrip(entry({ kind: "report", reportId: "r1" }))
+    expect(r.projectId).toBe("p1")
     expect(r.desc).toEqual({ kind: "report", reportId: "r1" })
-    expect(tabPath(entry({ kind: "report", reportId: "r1" }))).toBe("/workspace/reports/r1")
+    expect(tabPath("p1", entry({ kind: "report", reportId: "r1" }))).toBe("/projects/p1/reports/r1")
+  })
+
+  it("report carries a non-default mode", () => {
+    const e = entry({ kind: "report", reportId: "r1" }, { mode: "source" })
+    expect(tabPath("p1", e)).toBe("/projects/p1/reports/r1?mode=source")
+    const r = roundTrip(e)
+    expect(r.desc).toEqual({ kind: "report", reportId: "r1" })
+    expect(r.addressable.mode).toBe("source")
+  })
+
+  it("report omits the default mode", () => {
+    expect(tabPath("p1", entry({ kind: "report", reportId: "r1" }, { mode: "live" }))).toBe("/projects/p1/reports/r1")
+    const r = roundTrip(entry({ kind: "report", reportId: "r1" }))
+    expect(r.addressable.mode).toBeFalsy()
+  })
+
+  it("changes is a payload-less singleton on /changes", () => {
+    const r = roundTrip(entry({ kind: "changes" }))
+    expect(r.projectId).toBe("p1")
+    expect(r.desc).toEqual({ kind: "changes" })
+    expect(r.addressable).toEqual({})
+    expect(tabKey({ kind: "changes" })).toBe("changes")
+    expect(tabPath("p1", entry({ kind: "changes" }))).toBe("/projects/p1/changes")
   })
 
   it("network keeps view, component and row", () => {
     const e = entry({ kind: "network", networkId: "n1" }, { view: "tables", component: "Generator", row: "coal 1" })
-    expect(tabPath(e)).toBe("/workspace/networks/n1?view=tables&component=Generator&row=coal+1")
+    expect(tabPath("p1", e)).toBe("/projects/p1/networks/n1?view=tables&component=Generator&row=coal+1")
     const r = roundTrip(e)
+    expect(r.projectId).toBe("p1")
     expect(r.desc).toEqual({ kind: "network", networkId: "n1" })
     expect(r.addressable).toEqual({ view: "tables", component: "Generator", row: "coal 1" })
   })
@@ -48,11 +74,19 @@ describe("tabPath / resolveTab round trip", () => {
     const r = roundTrip(entry({ kind: "network", networkId: "n1" }, { view: "wat" }))
     expect(r.addressable.view).toBe("map")
   })
+
+  it("carries the project id through", () => {
+    const r = roundTrip(entry({ kind: "network", networkId: "n1" }), "other-project")
+    expect(r.projectId).toBe("other-project")
+  })
 })
 
 describe("resolveTab", () => {
-  it("returns null for the workspace root and non-workspace routes", () => {
+  it("returns null for the project root and non-tab routes", () => {
+    expect(resolveTab("/projects/p1")).toBeNull()
+    expect(resolveTab("/projects")).toBeNull()
     expect(resolveTab("/workspace")).toBeNull()
+    expect(resolveTab("/workspace/networks/n1")).toBeNull()
     expect(resolveTab("/")).toBeNull()
     expect(resolveTab("/networks")).toBeNull()
     expect(resolveTab("/networks/n1")).toBeNull()
@@ -71,7 +105,7 @@ describe("mergePersistedGroups", () => {
     expect(groups[0].entries).toHaveLength(1)
     expect(groups[0].entries[0].state).toEqual({})
     // The crash this guards: tabPath reads state.view unguarded.
-    expect(tabPath(groups[0].entries[0])).toBe("/workspace/networks/abc?view=map")
+    expect(tabPath("p1", groups[0].entries[0])).toBe("/projects/p1/networks/abc?view=map")
   })
 
   it("drops entries of kinds that left the workspace", () => {
@@ -92,9 +126,72 @@ describe("mergePersistedGroups", () => {
     expect(groups[0].entries.map((e) => e.key)).toEqual(["network:n1"])
   })
 
+  it("keeps a persisted changes tab", () => {
+    const { groups } = mergePersistedGroups({
+      groups: [{ id: "g1", entries: [{ key: "changes", desc: { kind: "changes" }, state: {} }], activeKey: "changes" }],
+      focusedGroupId: "g1",
+    })
+    expect(groups[0].entries.map((e) => e.key)).toEqual(["changes"])
+    expect(tabPath("p1", groups[0].entries[0])).toBe("/projects/p1/changes")
+  })
+
   it("falls back to the empty workspace for junk", () => {
     expect(mergePersistedGroups(null).groups[0].entries).toHaveLength(0)
     expect(mergePersistedGroups({ groups: "nope" }).groups[0].entries).toHaveLength(0)
+  })
+})
+
+describe("the v5 migration", () => {
+  const migrate = () => useTabStore.persist.getOptions().migrate!
+
+  it("discards a v4 payload of global tabs", () => {
+    const v4 = {
+      groups: [{ id: "g1", entries: [entry({ kind: "network", networkId: "n1" })], activeKey: "network:n1" }],
+      focusedGroupId: "g1",
+    }
+    expect(migrate()(v4, 4)).toEqual({ projects: {}, activeProjectId: null })
+  })
+
+  it("keeps a v5 payload", () => {
+    const v5 = { projects: { p1: { groups: [], focusedGroupId: "g1" } }, activeProjectId: "p1" }
+    expect(migrate()(v5, 5)).toBe(v5)
+  })
+})
+
+describe("rehydration", () => {
+  const merge = (persisted: unknown) =>
+    useTabStore.persist.getOptions().merge!(persisted, useTabStore.getInitialState()) as ReturnType<
+      typeof useTabStore.getState
+    >
+
+  it("comes back with no active project, whatever was stored", () => {
+    // The route names the project, so a stale one would let tabs land in a
+    // workspace the user is not looking at.
+    const merged = merge({ projects: { p1: { groups: [], focusedGroupId: "g1" } }, activeProjectId: "p1" })
+    expect(merged.activeProjectId).toBeNull()
+  })
+
+  it("never writes the active project to storage", () => {
+    const partialize = useTabStore.persist.getOptions().partialize!
+    const stored = partialize({ ...useTabStore.getState(), activeProjectId: "p1" })
+    expect(stored).not.toHaveProperty("activeProjectId")
+  })
+
+  it("repairs each project's slice on its own", () => {
+    const merged = merge({
+      projects: {
+        p1: { groups: [], focusedGroupId: "g9" },
+        p2: {
+          groups: [{ id: "g1", entries: [entry({ kind: "network", networkId: "n1" })], activeKey: "gone" }],
+          focusedGroupId: "g9",
+        },
+      },
+    })
+    expect(merged.projects.p1.groups).toHaveLength(1)
+    expect(merged.projects.p1.groups[0].entries).toHaveLength(0)
+    expect(merged.projects.p1.focusedGroupId).toBe("g1")
+    expect(merged.projects.p2.groups[0].activeKey).toBe("network:n1")
+    expect(merged.projects.p2.focusedGroupId).toBe("g1")
   })
 })
 
@@ -105,8 +202,13 @@ describe("the tab store", () => {
 
   beforeEach(() => {
     useTabStore.setState({
-      groups: [{ id: "g1", entries: [entry({ kind: "network", networkId: "n0" })], activeKey: "network:n0" }],
-      focusedGroupId: "g1",
+      projects: {
+        p1: {
+          groups: [{ id: "g1", entries: [entry({ kind: "network", networkId: "n0" })], activeKey: "network:n0" }],
+          focusedGroupId: "g1",
+        },
+      },
+      activeProjectId: "p1",
     })
   })
 
@@ -114,14 +216,14 @@ describe("the tab store", () => {
     store().open({ kind: "report", reportId: "r1" })
     store().close("g1", "network:n0")
     store().close("g1", "report:r1")
-    expect(store().groups).toHaveLength(1)
+    expect(groupsOf(store())).toHaveLength(1)
     expect(keys()).toEqual([])
     expect(group().activeKey).toBeNull()
   })
 
-  it("projects the empty workspace to /workspace", () => {
+  it("projects the empty workspace to the project root", () => {
     store().close("g1", "network:n0")
-    expect(projectLocation(store())).toBe("/workspace")
+    expect(projectLocation(store())).toBe("/projects/p1")
   })
 
   it("appends and activates on open", () => {
@@ -135,5 +237,65 @@ describe("the tab store", () => {
     store().open({ kind: "network", networkId: "n0" })
     expect(keys()).toEqual(["network:n0", "network:n1"])
     expect(group().activeKey).toBe("network:n0")
+  })
+})
+
+describe("project scoping", () => {
+  const store = () => useTabStore.getState()
+  const keys = () => groupsOf(store()).flatMap((g) => g.entries.map((e) => e.key))
+
+  beforeEach(() => {
+    useTabStore.setState({ projects: {}, activeProjectId: null })
+  })
+
+  it("keeps each project's tabs to itself", () => {
+    store().setActiveProject("A")
+    store().open({ kind: "network", networkId: "n1" })
+    expect(keys()).toEqual(["network:n1"])
+
+    store().setActiveProject("B")
+    expect(keys()).toEqual([])
+    store().open({ kind: "report", reportId: "r1" })
+    expect(keys()).toEqual(["report:r1"])
+
+    store().setActiveProject("A")
+    expect(keys()).toEqual(["network:n1"])
+  })
+
+  it("starts a project off with one empty group", () => {
+    store().setActiveProject("A")
+    expect(groupsOf(store())).toHaveLength(1)
+    expect(groupsOf(store())[0].entries).toEqual([])
+  })
+
+  it("no-ops with no active project", () => {
+    const before = store().projects
+    store().open({ kind: "network", networkId: "n1" })
+    store().splitRight("g1", "network:n1")
+    store().close("g1", "network:n1")
+    store().syncFromLocation({ projectId: "A", desc: { kind: "network", networkId: "n1" }, addressable: {} })
+    expect(store().projects).toBe(before)
+    expect(keys()).toEqual([])
+    expect(projectLocation(store())).toBe("/")
+  })
+
+  it("ignores a location addressing another project", () => {
+    // A location for project B must never open its tab in project A, whatever
+    // order the router effects happen to run in.
+    store().setActiveProject("A")
+    store().syncFromLocation({ projectId: "B", desc: { kind: "network", networkId: "n1" }, addressable: {} })
+    expect(keys()).toEqual([])
+
+    store().syncFromLocation({ projectId: "A", desc: { kind: "network", networkId: "n1" }, addressable: {} })
+    expect(keys()).toEqual(["network:n1"])
+  })
+
+  it("clears the active project without dropping its tabs", () => {
+    store().setActiveProject("A")
+    store().open({ kind: "network", networkId: "n1" })
+    store().setActiveProject(null)
+    expect(keys()).toEqual([])
+    store().setActiveProject("A")
+    expect(keys()).toEqual(["network:n1"])
   })
 })

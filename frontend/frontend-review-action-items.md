@@ -418,6 +418,6 @@ optional polish. RunsPanel: add the Enter/Space handler or make the row a `<butt
   maplibre v6; the comment documents why.
 - **Log viewer without virtualization, runs panel without paging, geodata worker pool**:
   all carry ceiling comments and are acceptable at current scale.
-- **Mocked AssistantPanel behind `VITE_ASSISTANT`**: correctly hidden by default; decide
-  its fate when a real endpoint exists (it self-labels as mocked, no action now).
+- **Mocked AssistantPanel behind `VITE_ASSISTANT`**: resolved. The panel and its flag were
+  deleted. The real endpoint is served by `src/features/assistant/`.
 - **`schema.d.ts` committed**: right call for build reproducibility; see 4.6 for drift.

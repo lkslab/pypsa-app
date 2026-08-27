@@ -41,15 +41,19 @@ export function useRunCompletionNotices(enabled = true) {
   useEffect(() => {
     if (!enabled || !runs) return
 
+    // Agent-dispatched runs announce themselves in the chat that started them,
+    // so they never enter the watch map and never toast.
+    const eligible = runs.filter((r) => !r.agent_session_id)
+
     if (watching.current === null) {
-      watching.current = new Map(runs.map((r) => [r.id, r.status]))
+      watching.current = new Map(eligible.map((r) => [r.id, r.status]))
       return
     }
 
     const seen = watching.current
     const next = new Map<string, string>()
 
-    for (const run of runs) {
+    for (const run of eligible) {
       const before = seen.get(run.id)
       next.set(run.id, run.status)
       if (!before || isTerminalRun(before) || !isTerminalRun(run.status)) continue

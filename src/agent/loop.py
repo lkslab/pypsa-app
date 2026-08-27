@@ -59,6 +59,8 @@ async def turn_events(request: TurnRequest) -> AsyncIterator[str]:
             app_base_url=request.app.base_url.rstrip("/"),
             turn_token=request.app.turn_token,
             http=http,
+            exec_config=request.exec,
+            project=request.project,
         )
         try:
             model = build_model(request.model)
@@ -119,6 +121,18 @@ async def turn_events(request: TurnRequest) -> AsyncIterator[str]:
                                                 "report_id": result.content[
                                                     "report_id"
                                                 ],
+                                                "name": result.content.get("name", ""),
+                                            },
+                                        )
+                                    if (
+                                        result.tool_name == "snakemake"
+                                        and isinstance(result.content, dict)
+                                        and "run_id" in result.content
+                                    ):
+                                        yield _sse(
+                                            "run-created",
+                                            {
+                                                "run_id": result.content["run_id"],
                                                 "name": result.content.get("name", ""),
                                             },
                                         )

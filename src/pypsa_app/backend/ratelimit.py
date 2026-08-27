@@ -4,7 +4,9 @@ Keyed by `user:<id>` for authenticated non demo users, otherwise by client IP.
 """
 
 import logging
+from dataclasses import dataclass
 from functools import lru_cache
+from uuid import UUID
 
 from fastapi import Request
 from fastapi.responses import JSONResponse
@@ -14,11 +16,21 @@ from slowapi.middleware import SlowAPIMiddleware
 from starlette.middleware.base import RequestResponseEndpoint
 from starlette.responses import Response
 
-from pypsa_app.backend.auth.password import DEMO_USERNAME
-from pypsa_app.backend.cache import REDIS_AVAILABLE
 from pypsa_app.backend.settings import settings
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class RateLimitIdentity:
+    """The slice of a user the rate-limit key needs.
+
+    Stored on request.state instead of the ORM row, so the limiter never holds
+    a detached User bound to a session that has closed.
+    """
+
+    id: UUID
+    username: str
 
 
 def get_client_ip(request: Request) -> str:
@@ -33,7 +45,7 @@ def get_client_ip(request: Request) -> str:
 
 def rate_limit_key(request: Request) -> str:
     user = getattr(request.state, "user", None)
-    if user is not None and user.username != DEMO_USERNAME:
+    if user is not None and user.username != settings.demo_username:
         return f"user:{user.id}"
     return f"ip:{get_client_ip(request)}"
 
@@ -49,8 +61,8 @@ def get_limiter() -> Limiter:
     """
     return Limiter(
         key_func=rate_limit_key,
-        storage_uri=settings.redis_url if REDIS_AVAILABLE else None,
-        enabled=settings.ratelimit_enabled,
+        storage_uri=settings.redis_url,
+        enabled=settings.ratelimit_active,
         swallow_errors=True,
         headers_enabled=True,
         strategy="moving-window",
@@ -88,7 +100,7 @@ def rate_limit_exceeded_handler(
     # slowapi only exposes its rate-limit headers by mutating a Response
     if limit_info is not None:
         probe = Response()
-        request.app.state.limiter._inject_headers(probe, limit_info)
+        request.app.state.limiter._inject_headers(probe, limit_info)  # noqa: SLF001 slowapi's only header-injection hook
         headers = {
             k: v for k, v in probe.headers.items() if k.lower() != "content-length"
         }

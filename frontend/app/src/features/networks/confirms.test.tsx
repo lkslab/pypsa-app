@@ -8,7 +8,7 @@
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { useTabStore } from "@/stores/tabs"
+import { groupsOf, useTabStore } from "@/stores/tabs"
 import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import { DeleteNetworkConfirm, PublishNetworkConfirm } from "./confirms"
 
@@ -22,6 +22,7 @@ beforeEach(() => {
   http = stubFetch()
   useTabStore.persist?.clearStorage?.()
   useTabStore.setState(useTabStore.getInitialState())
+  useTabStore.getState().setActiveProject("p1")
 })
 
 const setup = (admin?: boolean) => {
@@ -74,7 +75,7 @@ describe("DeleteNetworkConfirm", () => {
     await userEvent.click(screen.getByRole("button", { name: "Delete" }))
 
     await waitFor(() => {
-      const open = useTabStore.getState().groups.flatMap((g) => g.entries.map((e) => e.key))
+      const open = groupsOf(useTabStore.getState()).flatMap((g) => g.entries.map((e) => e.key))
       expect(open.some((k) => k.includes("n1"))).toBe(false)
     })
   })

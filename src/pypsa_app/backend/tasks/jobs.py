@@ -8,21 +8,16 @@ from pathlib import Path, PurePosixPath
 from typing import Any, cast
 
 import httpx
-from sqlalchemy.orm import Session
 
 from pypsa_app.backend.cache import cache
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import Run, RunStatus, SnakedispatchBackend
 from pypsa_app.backend.schemas.task import TaskResult, TaskResultResponse
-from pypsa_app.backend.services.backend_registry import client_for_backend
-from pypsa_app.backend.services.callback import send_now
 from pypsa_app.backend.services.explore import get_explore as get_explore_service
 from pypsa_app.backend.services.network import (
     import_network_file,
     make_temp_path,
     stream_to_file_with_limit,
 )
-from pypsa_app.backend.services.snakedispatch import SnakedispatchClient
 from pypsa_app.backend.services.statistics import BatchSpec
 from pypsa_app.backend.services.statistics import get_plot as get_plot_service
 from pypsa_app.backend.services.statistics import (
@@ -31,6 +26,7 @@ from pypsa_app.backend.services.statistics import (
 from pypsa_app.backend.services.statistics import (
     get_statistics_batch as get_statistics_batch_service,
 )
+from pypsa_app.backend.services.workspace import clone_workspace
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.tasks.queue import task_app
 from pypsa_app.backend.utils.errors import sanitize_task_error
@@ -39,7 +35,9 @@ from pypsa_app.backend.utils.validation import validate_external_url
 logger = logging.getLogger(__name__)
 
 
-def _execute_task(self: Any, name: str, func: Callable, **kwargs: Any) -> TaskResult:
+def _execute_task(
+    self: Any, name: str, func: Callable[..., Any], **kwargs: Any
+) -> TaskResult:
     """Execute task with progress tracking, error handling, and result formatting"""
     self.update_state(state="PROGRESS", meta={"status": f"{name} in progress"})
     try:
@@ -154,7 +152,8 @@ def _import_from_file(
     user_uuid = _uuid.UUID(user_id)
     db = new_session()
     try:
-        network = import_network_file(tmp, original_filename, user_uuid, db)
+        result = import_network_file(tmp, original_filename, user_uuid, db)
+        network = result.network
         db.commit()
         db.refresh(network)
         return {
@@ -203,6 +202,21 @@ def _import_from_url(*, url: str, user_id: str) -> dict[str, Any]:
     )
 
 
+@task_app.task(bind=True, name="tasks.create_workspace")
+def create_workspace_task(
+    self: Any, *, project_id: str, workflow_url: str, ref: str | None
+) -> TaskResult:
+    """Clone and pin a project's workflow in the background."""
+    return _execute_task(
+        self,
+        "Workspace creation",
+        clone_workspace,
+        project_id=_uuid.UUID(project_id),
+        workflow_url=workflow_url,
+        ref=ref,
+    )
+
+
 @task_app.task(bind=True, name="tasks.import_network_from_file")
 def import_network_from_file_task(
     self: Any, *, tmp_path: str, original_filename: str, user_id: str
@@ -228,111 +242,3 @@ def import_network_from_url_task(self: Any, *, url: str, user_id: str) -> TaskRe
         url=url,
         user_id=user_id,
     )
-
-
-class _RunImportFailed(Exception):
-    """Raised inside import_run_outputs_task to reach its one failure handler."""
-
-
-def _finish_run(db: Session, run_pk: _uuid.UUID, status: RunStatus) -> None:
-    """Record a run's final status and fire its callback.
-
-    Re-fetches, because the caller may have rolled back the session and left
-    its Run detached.
-    """
-    run = db.get(Run, run_pk)
-    if run is None:
-        return
-    run.status = status
-    db.commit()
-    send_now(run)
-
-
-def _mark_run_failed(db: Session, run_pk: _uuid.UUID, job_id: str) -> None:
-    """Best-effort ERROR status. The task already failed; this must not add to it."""
-    try:
-        _finish_run(db, run_pk, RunStatus.ERROR)
-    except Exception:
-        logger.exception("Failed to mark run %s as ERROR", job_id)
-
-
-def _import_one_output(
-    db: Session,
-    sd_client: SnakedispatchClient,
-    run: Run,
-    job_id: str,
-    output_path: str,
-) -> None:
-    """Download one .nc output and import it as a network."""
-    tmp = make_temp_path(run.user_id)
-    try:
-        sd_client.download_job_output_to_file(job_id, output_path, tmp)
-        network = import_network_file(
-            tmp,
-            PurePosixPath(output_path).name,
-            run.user_id,
-            db,
-            source_run_id=run.job_id,
-            visibility=run.visibility,
-            source_path=output_path,
-        )
-        logger.info(
-            "Imported network %s from run %s output %s",
-            network.id,
-            job_id,
-            output_path,
-        )
-    finally:
-        tmp.unlink(missing_ok=True)
-
-
-@task_app.task(bind=True, name="tasks.import_run_outputs")
-def import_run_outputs_task(self: Any, *, job_id: str) -> None:
-    """Download .nc outputs from a completed run and import them as networks.
-
-    All or nothing: one failed import rolls the others back and the run ends
-    ERROR, since a half-imported run is worse than none.
-
-    Deliberately not routed through _execute_task like its siblings. Those
-    answer a user who is polling, so their failure is a result envelope; this
-    one is started by the sync loop and its failure is a run marked ERROR with
-    a callback fired. There is nobody to hand an envelope to.
-    """
-    db = new_session()
-    # Celery carries the id as a string, but job_id is a real UUID column, which
-    # SQLite's type processor rejects outright while postgres coerces it.
-    run_pk = _uuid.UUID(job_id)
-    try:
-        run = db.get(Run, run_pk)
-        if not run or run.status != RunStatus.UPLOADING:
-            return
-
-        backend = db.get(SnakedispatchBackend, run.backend_id)
-        if backend is None:
-            logger.error("Backend %s not found for run %s", run.backend_id, job_id)
-            raise _RunImportFailed  # noqa: TRY301
-
-        sd_client = client_for_backend(backend)
-        wanted = set(run.import_networks or [])
-        outputs = sd_client.get_job_outputs(job_id)
-
-        for output in outputs:
-            path = str(output.get("path", ""))
-            if not path.endswith(".nc") or path not in wanted:
-                continue
-            try:
-                _import_one_output(db, sd_client, run, job_id, path)
-            except Exception as exc:
-                logger.exception("Failed to import run %s output %s", job_id, path)
-                db.rollback()
-                raise _RunImportFailed from exc
-
-        _finish_run(db, run_pk, RunStatus.COMPLETED)
-    except _RunImportFailed:
-        # Already logged with the detail, at the point that knew it.
-        _mark_run_failed(db, run_pk, job_id)
-    except Exception:
-        logger.exception("Import task failed for run %s", job_id)
-        _mark_run_failed(db, run_pk, job_id)
-    finally:
-        db.close()

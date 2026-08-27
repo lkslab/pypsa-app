@@ -7,11 +7,24 @@
  * Links stay literal for now.
  */
 import { syntaxTree } from "@codemirror/language"
-import { RangeSetBuilder, StateField, type EditorState } from "@codemirror/state"
+import { RangeSetBuilder, StateEffect, StateField, type EditorState } from "@codemirror/state"
 import { Decoration, type DecorationSet, EditorView, WidgetType } from "@codemirror/view"
 
 const hide = Decoration.replace({})
 const mark = (cls: string) => Decoration.mark({ class: cls })
+
+// The caret-reveal should only apply while the editor is focused, otherwise the
+// initial caret at offset 0 reveals the first heading raw before anyone edits.
+// Absent (state-only tests), reveal stays on so the field is testable without a view.
+const setFocus = StateEffect.define<boolean>()
+const focusField = StateField.define<boolean>({
+  create: () => false,
+  update(value, tr) {
+    for (const e of tr.effects) if (e.is(setFocus)) return e.value
+    return value
+  },
+})
+const focusWatcher = EditorView.focusChangeEffect.of((_state, focusing) => setFocus.of(focusing))
 
 class Bullet extends WidgetType {
   eq() {
@@ -35,7 +48,9 @@ const INLINE: Record<string, { width: number; class: string }> = {
 function build(state: EditorState): DecorationSet {
   const { from: selFrom, to: selTo } = state.selection.main
   const builder = new RangeSetBuilder<Decoration>()
-  const touched = (from: number, to: number) => selFrom <= to && selTo >= from
+  // Default true when the focus field is absent (state-only tests keep revealing).
+  const focused = state.field(focusField, false) ?? true
+  const touched = (from: number, to: number) => focused && selFrom <= to && selTo >= from
   // A marker plus its content, skipping the content when there is none.
   const wrap = (from: number, to: number, width: number, cls: string) => {
     if (to - from < width * 2) return
@@ -86,7 +101,12 @@ export const prosePreviewField = StateField.define<DecorationSet>({
     // report parses in slices, and the tree growing is a third reason to rebuild.
     // build() walks the whole syntax tree per caret move; scope the
     // decoration to the viewport if a long report ever feels slow to type in
-    if (tr.docChanged || tr.selection || syntaxTree(tr.state) !== syntaxTree(tr.startState)) {
+    if (
+      tr.docChanged ||
+      tr.selection ||
+      tr.effects.some((e) => e.is(setFocus)) ||
+      syntaxTree(tr.state) !== syntaxTree(tr.startState)
+    ) {
       return build(tr.state)
     }
     return deco
@@ -101,7 +121,7 @@ const prosePreviewTheme = EditorView.theme({
   ".cm-rp-h2": { fontSize: "1.125rem", fontWeight: "500", letterSpacing: "-0.01em" },
 })
 
-export const prosePreview = [prosePreviewField, prosePreviewTheme]
+export const prosePreview = [focusField, focusWatcher, prosePreviewField, prosePreviewTheme]
 
 export interface ProseDeco {
   from: number

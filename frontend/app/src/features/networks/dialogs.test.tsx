@@ -3,8 +3,9 @@
  * get out of the way. An import runs for minutes, so a dialog that waits for it
  * holds the whole UI hostage — the closing is the behaviour under test here.
  */
-import { render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
+import { toast } from "sonner"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import { UploadNetworkDialog } from "./dialogs"
@@ -37,6 +38,7 @@ const setup = () => {
 }
 
 const importButton = () => screen.getByRole("button", { name: "Import" })
+const fileInput = () => document.querySelector<HTMLInputElement>('input[type="file"]')!
 
 describe("UploadNetworkDialog", () => {
   it("closes as soon as a URL import starts, rather than waiting it out", async () => {
@@ -55,10 +57,12 @@ describe("UploadNetworkDialog", () => {
     )
   })
 
-  it("sends the file upload and closes at once", async () => {
+  it("sends a .nc file upload and closes at once", async () => {
     const { onOpenChange } = setup()
     const file = new File(["netcdf"], "grid.nc", { type: "application/x-netcdf" })
-    await userEvent.upload(screen.getByLabelText(/netcdf file/i), file)
+    fireEvent.change(fileInput(), { target: { files: [file] } })
+
+    await waitFor(() => expect(importButton()).toBeEnabled())
     await userEvent.click(importButton())
 
     expect(onOpenChange).toHaveBeenCalledWith(false)
@@ -68,6 +72,17 @@ describe("UploadNetworkDialog", () => {
         http.requests.some((r) => r.method === "POST" && r.path === "/api/v1/networks/"),
       ).toBe(true),
     )
+  })
+
+  it("rejects a non-.nc file with a toast and never uploads it", async () => {
+    const { onOpenChange } = setup()
+    const file = new File(["plain"], "notes.txt", { type: "text/plain" })
+    fireEvent.change(fileInput(), { target: { files: [file] } })
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalled())
+    expect(importButton()).toBeDisabled()
+    expect(http.requests.some((r) => r.method === "POST")).toBe(false)
+    expect(onOpenChange).not.toHaveBeenCalled()
   })
 
   it("keeps Import disabled until a source is chosen", async () => {

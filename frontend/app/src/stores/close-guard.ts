@@ -11,7 +11,7 @@
  */
 import { showDialog } from "@/stores/dialogs"
 import { isDirtyKey } from "@/stores/dirty"
-import { useTabStore } from "@/stores/tabs"
+import { groupsOf, useTabStore } from "@/stores/tabs"
 
 export function requestCloseTab(groupId: string, key: string) {
   if (!isDirtyKey(key)) {
@@ -23,7 +23,7 @@ export function requestCloseTab(groupId: string, key: string) {
 
 /** One confirm covers every dirty tab the close would take with it. */
 export function requestCloseOthers(groupId: string, key: string) {
-  const group = useTabStore.getState().groups.find((g) => g.id === groupId)
+  const group = groupsOf(useTabStore.getState()).find((g) => g.id === groupId)
   const affected = (group?.entries ?? []).filter((e) => e.key !== key)
   if (!affected.some((e) => isDirtyKey(e.key))) {
     useTabStore.getState().closeOthers(groupId, key)

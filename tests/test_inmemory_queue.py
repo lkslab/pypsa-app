@@ -4,11 +4,13 @@ It stands in for Celery closely enough that call sites cannot tell, which is
 exactly why it needs testing: nothing else would notice it drifting.
 """
 
+import logging
 import time
 from typing import Any
 
 import pytest
 
+import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.tasks import queue
 from pypsa_app.backend.tasks.queue import InMemoryAsyncResult, InMemoryTaskQueue
 
@@ -28,6 +30,21 @@ def wait_for(result: InMemoryAsyncResult, timeout: float = 5.0) -> str:
             return result.state
         time.sleep(0.01)
     return result.state
+
+
+def test_local_mode_selects_the_in_memory_queue_without_warning(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Local mode picks the in-memory queue as a plain choice, not a fallback."""
+    monkeypatch.setattr(settings_module.settings, "mode", "local")
+    queue._backend.cache_clear()
+    try:
+        with caplog.at_level(logging.WARNING, logger=queue.logger.name):
+            backend = queue._backend()
+        assert isinstance(backend, InMemoryTaskQueue)
+        assert caplog.records == []
+    finally:
+        queue._backend.cache_clear()
 
 
 def test_a_queued_task_runs_and_reports_its_result() -> None:

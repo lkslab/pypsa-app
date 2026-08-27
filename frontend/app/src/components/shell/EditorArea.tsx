@@ -1,7 +1,7 @@
-import { useLocation } from "react-router"
-import { Group, Panel, Separator } from "react-resizable-panels"
-import { resolveTab, useTabStore } from "@/stores/tabs"
-import { EditorGroup } from "./EditorGroup"
+import { matchPath, useLocation } from "react-router"
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable"
+import { focusedGroupIdOf, groupsOf, resolveTab, useTabStore } from "@/stores/tabs"
+import { EditorGroup, EmptyEditor } from "./EditorGroup"
 import { useTabDropMonitor } from "./use-tab-drop"
 
 /**
@@ -12,11 +12,15 @@ import { useTabDropMonitor } from "./use-tab-drop"
  */
 export function EditorArea() {
   useTabDropMonitor()
-  const groups = useTabStore((s) => s.groups)
-  const focusedGroupId = useTabStore((s) => s.focusedGroupId)
+  const groups = useTabStore(groupsOf)
+  const focusedGroupId = useTabStore(focusedGroupIdOf)
   const { pathname, search } = useLocation()
-  const notFound = pathname !== "/workspace" && !resolveTab(pathname, search)
+  // The project root is the empty workspace's own projection, not a bad URL.
+  const notFound = !matchPath("/projects/:projectId", pathname) && !resolveTab(pathname, search)
 
+  // No groups at all means no project is active yet, so the column has nothing
+  // to lay out and says what it would hold instead.
+  if (groups.length === 0) return <EmptyEditor />
   if (groups.length === 1) {
     return <EditorGroup group={groups[0]} notFound={notFound} />
   }
@@ -25,14 +29,14 @@ export function EditorArea() {
   return (
     // Keyed by the group ids: a fresh split starts at 50/50 rather than
     // inheriting the layout of a split that no longer exists.
-    <Group key={`${left.id}+${right.id}`} orientation="horizontal" className="h-full">
-      <Panel id={left.id} minSize="20%">
+    <ResizablePanelGroup key={`${left.id}+${right.id}`} orientation="horizontal" className="h-full">
+      <ResizablePanel id={left.id} minSize="20%">
         <EditorGroup group={left} notFound={notFound && left.id === focusedGroupId} />
-      </Panel>
-      <Separator className="w-px bg-chrome-border transition-colors hover:bg-primary/60" />
-      <Panel id={right.id} minSize="20%">
+      </ResizablePanel>
+      <ResizableHandle />
+      <ResizablePanel id={right.id} minSize="20%">
         <EditorGroup group={right} notFound={notFound && right.id === focusedGroupId} />
-      </Panel>
-    </Group>
+      </ResizablePanel>
+    </ResizablePanelGroup>
   )
 }

@@ -13,7 +13,7 @@ An in-app AI assistant reachable from a dedicated chat page. Users converse with
 | Agent brain location | New sibling service, one shared container for all sessions |
 | Session mental model | Session = DB rows. Turn = short-lived job. Workspace = directory (container only in the future sandbox phase) |
 | Execution model | Script passing, claude.ai shape. The agent is never "inside" the sandbox. Sandboxes attach lazily to sessions later |
-| Agent framework | PydanticAI. Model-agnostic BYOK: native Anthropic, OpenAI, and any OpenAI-compatible endpoint (Ollama etc.) |
+| Agent framework | PydanticAI over one wire protocol, OpenAI-compatible endpoints only. Config is model, api_key, base_url. Anthropic is reached through its OpenAI compatibility endpoint (default base_url), Ollama and vLLM natively. Trade-off accepted: no prompt caching through the compatibility layer |
 | LLM key scope | Instance level via settings for now. Config travels per turn request, so per-user BYOK later is app-side only |
 | Frontend placement | Dedicated routed page `/assistant`. The mocked workspace inspector panel stays untouched |
 | App to agent protocol | OpenAI-shaped messages in, custom typed SSE events out. Not chat-completions compatible, since agent-service executes tools itself |

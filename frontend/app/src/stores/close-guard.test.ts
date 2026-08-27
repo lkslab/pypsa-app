@@ -7,18 +7,19 @@ import { beforeEach, describe, expect, it } from "vitest"
 import { requestCloseOthers, requestCloseTab } from "./close-guard"
 import { useDialogStore } from "./dialogs"
 import { markDirty, useDirtyStore } from "./dirty"
-import { openTab, tabKey, useTabStore } from "./tabs"
+import { groupsOf, openTab, tabKey, useTabStore } from "./tabs"
 
 const REPORT = tabKey({ kind: "report", reportId: "r1" })
 /** The tab a closeOthers keeps, standing in for "some other clean tab". */
 const KEPT = tabKey({ kind: "network", networkId: "n1" })
 
-const openKeys = () => useTabStore.getState().groups.flatMap((g) => g.entries.map((e) => e.key))
-const groupId = () => useTabStore.getState().groups[0]!.id
+const openKeys = () => groupsOf(useTabStore.getState()).flatMap((g) => g.entries.map((e) => e.key))
+const groupId = () => groupsOf(useTabStore.getState())[0]!.id
 
 beforeEach(() => {
   useTabStore.persist?.clearStorage?.()
   useTabStore.setState(useTabStore.getInitialState())
+  useTabStore.getState().setActiveProject("p1")
   useDirtyStore.setState({ keys: {} })
   useDialogStore.setState({ open: null })
 })

@@ -1,0 +1,84 @@
+"""Semantic config diff. Which knobs a config changes vs the workflow default.
+
+Deep-merge the chosen config over the workflow's stock default, matching
+snakemake's update_config (non-dict values, lists included, replaced wholesale),
+then emit only the leaves where the merged tree deviates from the default.
+"""
+
+from __future__ import annotations
+
+import copy
+
+import yaml
+
+from pypsa_app.backend.schemas.run import ConfigDeviation
+
+# Distinguishes a key absent from the default from one explicitly set to None.
+_ABSENT = object()
+
+
+def deep_merge(base: dict, override: dict) -> dict:
+    """Recursively merge override into base without mutating either.
+
+    Two dicts at the same key merge recursively. Anything else, lists included,
+    is replaced wholesale, matching snakemake's update_config.
+    """
+    result = copy.deepcopy(base)
+    for key, value in override.items():
+        current = result.get(key)
+        if isinstance(current, dict) and isinstance(value, dict):
+            result[key] = deep_merge(current, value)
+        else:
+            result[key] = copy.deepcopy(value)
+    return result
+
+
+def compute_deviations(default_yaml: str, user_yaml: str) -> list[ConfigDeviation]:
+    """Leaves where user-over-default deviates from the stock default.
+
+    Both sides are parsed, deep-merged, then walked in parallel. Every leaf
+    whose merged value differs from the default emits one dotted-path deviation,
+    with default=None when the key is absent from the stock config. Raises
+    ValueError on unparseable or non-mapping YAML.
+    """
+    default = _parse_mapping(default_yaml)
+    user = _parse_mapping(user_yaml)
+    merged = deep_merge(default, user)
+    deviations: list[ConfigDeviation] = []
+    _walk(merged, default, [], deviations)
+    return deviations
+
+
+def _parse_mapping(text: str) -> dict:
+    """Parse a YAML mapping, empty text as an empty mapping."""
+    try:
+        parsed = yaml.safe_load(text)
+    except yaml.YAMLError as exc:
+        msg = f"invalid YAML: {exc}"
+        raise ValueError(msg) from exc
+    if parsed is None:
+        return {}
+    if not isinstance(parsed, dict):
+        # ValueError, not TypeError. The route maps it to a 422 like a parse error.
+        msg = "config must be a YAML mapping"
+        raise ValueError(msg)  # noqa: TRY004
+    return parsed
+
+
+def _walk(
+    merged: dict, default: object, prefix: list[str], out: list[ConfigDeviation]
+) -> None:
+    """Collect deviating leaves of merged against default under prefix."""
+    default_map = default if isinstance(default, dict) else {}
+    for key, value in merged.items():
+        path = [*prefix, key]
+        default_value = default_map.get(key, _ABSENT)
+        dotted = ".".join(path)
+        if isinstance(value, dict):
+            _walk(value, default_value, path, out)
+        elif default_value is _ABSENT:
+            out.append(ConfigDeviation(path=dotted, default=None, current=value))
+        elif value != default_value:
+            out.append(
+                ConfigDeviation(path=dotted, default=default_value, current=value)
+            )

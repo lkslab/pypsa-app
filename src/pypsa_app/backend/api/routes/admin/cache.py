@@ -1,4 +1,5 @@
 import logging
+from typing import Annotated
 
 from fastapi import APIRouter, Depends
 
@@ -16,9 +17,9 @@ router = APIRouter()
 logger = logging.getLogger(__name__)
 
 
-@router.get("/redis/stats", response_model=RedisStatsResponse)
+@router.get("/redis/stats")
 def get_redis_stats(
-    user: User = Depends(require_permission(Permission.SYSTEM_MANAGE)),
+    user: Annotated[User, Depends(require_permission(Permission.SYSTEM_MANAGE))],  # noqa: ARG001 auth dependency gates the route
 ) -> RedisStatsResponse:
     """Get Redis cache statistics"""
     service = get_cache_service()
@@ -28,9 +29,9 @@ def get_redis_stats(
     return RedisStatsResponse.model_validate({"available": True, **service.stats()})
 
 
-@router.get("/networks/stats", response_model=NetworkCacheStatsResponse)
+@router.get("/networks/stats")
 def get_network_cache_stats(
-    user: User = Depends(require_permission(Permission.SYSTEM_MANAGE)),
+    user: Annotated[User, Depends(require_permission(Permission.SYSTEM_MANAGE))],  # noqa: ARG001 auth dependency gates the route
 ) -> NetworkCacheStatsResponse:
     """Get in-memory PyPSA network cache statistics"""
     return NetworkCacheStatsResponse.model_validate(get_network_cache().stats())
@@ -40,9 +41,9 @@ def get_network_cache_stats(
 # hashes of the call arguments. Nothing can be selected out of it by network or
 # by plot, so clearing is all or nothing rather than an endpoint that promises
 # a scope it cannot honour.
-@router.delete("/redis", response_model=ClearCacheResponse)
+@router.delete("/redis")
 def clear_redis_cache(
-    user: User = Depends(require_permission(Permission.SYSTEM_MANAGE)),
+    user: Annotated[User, Depends(require_permission(Permission.SYSTEM_MANAGE))],
 ) -> ClearCacheResponse:
     """Clear all Redis cache"""
     deleted_count = get_cache_service().clear_all_cache()
@@ -52,9 +53,9 @@ def clear_redis_cache(
     )
 
 
-@router.delete("/networks", response_model=MessageResponse)
+@router.delete("/networks")
 def clear_network_cache(
-    user: User = Depends(require_permission(Permission.SYSTEM_MANAGE)),
+    user: Annotated[User, Depends(require_permission(Permission.SYSTEM_MANAGE))],
 ) -> MessageResponse:
     """Clear this worker's in-memory PyPSA network cache."""
     get_network_cache().clear()

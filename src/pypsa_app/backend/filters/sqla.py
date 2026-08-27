@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import enum
+import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -36,9 +37,13 @@ class FilterError(ValueError):
 
 @dataclass(frozen=True)
 class FieldSpec:
-    """Maps a filter field name to its SQL column and string-to-type coercer."""
+    """Maps a filter field name to its SQL column and string-to-type coercer.
 
-    column: InstrumentedAttribute[Any]
+    A column, or any expression over one, so a facet can stand for something
+    the schema computes rather than stores.
+    """
+
+    column: InstrumentedAttribute[Any] | ColumnElement[Any]
     coerce: Callable[[str], Any]
 
 
@@ -63,6 +68,11 @@ def enum_coercer[E: enum.Enum](cls: type[E]) -> Callable[[str], E]:
         raise ValueError(msg)
 
     return coerce
+
+
+def project_coercer(s: str) -> uuid.UUID | None:
+    """Coerce a project facet value. The literal "none" selects unassigned rows."""
+    return None if s == "none" else uuid.UUID(s)
 
 
 def name_to_id[M: _HasId](
@@ -93,7 +103,14 @@ def _in_to_sqla(ast: InNode, field_map: FieldMap) -> ColumnElement[bool]:
         raise FilterError(msg) from None
     if not coerced:
         return false()
-    return spec.column.in_(coerced)
+    # A None coerces to "unassigned", and IN (NULL) never matches, so it has to
+    # become an IS NULL sitting beside the IN of the remaining values.
+    rest = [v for v in coerced if v is not None]
+    if len(rest) == len(coerced):
+        return spec.column.in_(rest)
+    if not rest:
+        return spec.column.is_(None)
+    return or_(spec.column.is_(None), spec.column.in_(rest))
 
 
 def _escape_like(value: str) -> str:
@@ -156,11 +173,11 @@ def resolve_filter_ast(filter_q: str | None) -> FilterAst:
 
 
 def apply_filter_to_query(
-    query: Select,
+    query: Select[Any],
     filter_q: str | None,
     field_map: FieldMap,
     text_fields: tuple[InstrumentedAttribute[Any], ...] = (),
-) -> Select:
+) -> Select[Any]:
     """Parse and apply a JSON filter to a query. Raises 422 on invalid input."""
     ast = resolve_filter_ast(filter_q)
     try:

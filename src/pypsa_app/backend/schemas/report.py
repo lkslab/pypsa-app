@@ -116,6 +116,7 @@ class ReportResponse(BaseModel):
     owner: UserPublicResponse
     network_ids: list[UUID]
     content: ReportContent
+    project_id: UUID | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -124,6 +125,8 @@ class ReportResponse(BaseModel):
 
 class ReportCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=255)
+    # Required. A report is an artifact of a project, never loose.
+    project_id: UUID
     # Empty is allowed: a report can be authored before it has a network.
     network_ids: list[UUID] = Field(default_factory=list)
     # None asks the server for the default template.
@@ -136,5 +139,15 @@ class ReportUpdate(BaseModel):
     updated_at: datetime
     name: str | None = None
     content: ReportContent | None = None
-    # None leaves the attachments alone; a list replaces them, in that order.
+    # None leaves the attachments alone, a list replaces them in that order.
     network_ids: list[UUID] | None = None
+    # Omitted leaves the project alone, an id moves the report.
+    project_id: UUID | None = None
+
+    @model_validator(mode="after")
+    def _reject_detach(self) -> "ReportUpdate":
+        """A report moves between projects, it never leaves all of them."""
+        if "project_id" in self.model_fields_set and self.project_id is None:
+            msg = "project_id cannot be null"
+            raise ValueError(msg)
+        return self

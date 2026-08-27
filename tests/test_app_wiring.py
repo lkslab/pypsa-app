@@ -5,17 +5,21 @@ set, the middleware order and the demo write block were only ever exercised in
 production. These build the real thing.
 """
 
+from pathlib import Path
+
 import pytest
 from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
 import pypsa_app.backend.settings as settings_module
+from pypsa_app.backend.alembic import run_migrations
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.settings import API_V1_PREFIX, Settings
 
-# Settings refuses auth on SQLite, so the authenticated shapes name a postgres
-# URL. Nothing connects: create_app only assembles, the DB is touched in lifespan.
+# Server mode wants postgres plus redis. Nothing connects: create_app only
+# assembles, the DB and cache are touched in lifespan.
 POSTGRES_URL = "postgresql+psycopg2://u:p@localhost:5432/db"
-SECRET = "a-secret-long-enough-to-satisfy-the-validator"
+REDIS_URL = "redis://localhost:6379/0"
 
 
 def build(**overrides: object) -> FastAPI:
@@ -25,22 +29,16 @@ def build(**overrides: object) -> FastAPI:
 
 def build_authenticated(**overrides: object) -> FastAPI:
     return build(
+        mode="server",
         database_url=POSTGRES_URL,
-        session_secret_key=SECRET,
-        auth_github_client_id="id",
-        auth_github_client_secret="secret",
+        redis_url=REDIS_URL,
         **overrides,
     )
 
 
 def build_demo(**overrides: object) -> FastAPI:
-    return build(
-        database_url=POSTGRES_URL,
-        session_secret_key=SECRET,
-        demo_mode=True,
-        auth_password_enabled=True,
-        **overrides,
-    )
+    # Demo mode now runs on the full auth stack (shared demo account).
+    return build_authenticated(demo_mode=True, **overrides)
 
 
 def paths(app: FastAPI) -> set[str]:
@@ -58,23 +56,44 @@ def test_the_module_level_app_is_importable() -> None:
 def test_anonymous_deployment_omits_the_auth_only_routers() -> None:
     app = build()
 
-    assert not any(p.startswith(f"{API_V1_PREFIX}/auth/api-keys") for p in paths(app))
-    assert not any(p.startswith(f"{API_V1_PREFIX}/public") for p in paths(app))
+    assert not any(p.startswith(f"{API_V1_PREFIX}/auth") for p in paths(app))
 
 
-def test_authenticated_deployment_adds_api_keys_and_public() -> None:
-    app = build_authenticated()
+def test_public_share_links_do_not_depend_on_auth() -> None:
+    """Public run links must resolve even when auth is off (single-user mode)."""
+    assert any(p.startswith(f"{API_V1_PREFIX}/public") for p in paths(build()))
 
-    assert any(p.startswith(f"{API_V1_PREFIX}/auth/api-keys") for p in paths(app))
-    assert any(p.startswith(f"{API_V1_PREFIX}/public") for p in paths(app))
+
+def test_app_boots_without_oauth_settings() -> None:
+    """Default settings carry no OAuth fields, and assembling still works."""
+    settings = Settings()
+
+    assert not hasattr(settings, "auth_github_client_id")
+    assert not hasattr(settings, "auth_password_enabled")
+    assert settings.auth_enabled is False
+    assert isinstance(build(), FastAPI)
+
+
+def test_oauth_login_route_is_gone() -> None:
+    """The removed provider login route now 404s."""
+    app = build()
+
+    # No context manager, so lifespan (and the database) is never touched.
+    response = TestClient(app).get(f"{API_V1_PREFIX}/auth/login/github")
+
+    assert response.status_code == 404
 
 
 def test_runs_are_absent_without_a_configured_backend() -> None:
-    assert not any(p.startswith(f"{API_V1_PREFIX}/runs") for p in paths(build()))
+    # A backend is a server-mode concept; server with none mounts no runs.
+    assert not any(
+        p.startswith(f"{API_V1_PREFIX}/runs") for p in paths(build_authenticated())
+    )
 
 
 def test_runs_appear_once_a_backend_is_configured() -> None:
-    app = build(snakedispatch_backends="cluster=http://sd:8000")
+    # Configured backends are a server-mode concept.
+    app = build_authenticated(snakedispatch_backends="cluster=http://sd:8000")
 
     assert any(p.startswith(f"{API_V1_PREFIX}/runs") for p in paths(app))
 
@@ -88,17 +107,91 @@ def test_demo_mode_drops_the_upload_routes_and_keeps_runs() -> None:
 
 
 def test_every_deployment_serves_health_and_the_api_root() -> None:
-    shapes = (build(), build_demo(), build_authenticated())
+    shapes = (build(), build_demo())
     for app in shapes:
         assert "/health" in paths(app)
         assert "/" in paths(app)
 
 
-@pytest.mark.parametrize(
-    "attribute",
-    ["cors_origins", "session_secret_key"],
-    ids=["cors", "session-secret"],
-)
+def test_local_health_is_healthy_with_memory_cache() -> None:
+    """Local health never dials Redis; the cache is in-memory by definition."""
+    # No `with`, so the lifespan (and its migrations) never runs.
+    body = TestClient(build()).get("/health").json()
+
+    assert body["status"] == "healthy"
+    assert body["mode"] == "local"
+    assert body["cache"]["type"] == "memory"
+
+
+def test_server_health_reports_server_mode_and_redis() -> None:
+    body = TestClient(build_authenticated()).get("/health").json()
+
+    assert body["mode"] == "server"
+    assert body["cache"]["type"] == "redis"
+
+
+VERSION_PATH = f"{API_V1_PREFIX}/version/"
+AGENT_LLM_PATH = f"{API_V1_PREFIX}/settings/agent-llm"
+
+
+def _migrate(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Point the global settings at a fresh sqlite file and migrate it.
+
+    The version route reads the module-global settings and session, so tests
+    that hit it must prepare that database rather than the app's own settings.
+    """
+    url = f"sqlite:///{tmp_path}/test.db"
+    monkeypatch.setattr(settings_module.settings, "database_url", url)
+    run_migrations()
+
+
+def test_version_reports_local_mode_without_auth(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(settings_module.settings, "mode", "local")
+    _migrate(monkeypatch, tmp_path)
+
+    body = TestClient(build()).get(VERSION_PATH).json()
+
+    assert body["mode"] == "local"
+    assert body["auth_enabled"] is False
+
+
+def test_version_reports_server_mode_with_auth(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(settings_module.settings, "mode", "server")
+    _migrate(monkeypatch, tmp_path)
+
+    body = TestClient(build_authenticated()).get(VERSION_PATH).json()
+
+    assert body["mode"] == "server"
+    assert body["auth_enabled"] is True
+
+
+def test_version_agent_flags_flip_after_a_settings_put(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Local capability is per-request, so a saved LLM config takes immediately."""
+    monkeypatch.setattr(settings_module.settings, "mode", "local")
+    _migrate(monkeypatch, tmp_path)
+    client = TestClient(build())
+
+    before = client.get(VERSION_PATH).json()
+    assert before["agent_enabled"] is False
+    assert before["agent_models"] == []
+
+    client.put(
+        AGENT_LLM_PATH,
+        json={"models": ["gpt-4o"], "api_key": "sk-test", "base_url": None},
+    )
+
+    after = client.get(VERSION_PATH).json()
+    assert after["agent_enabled"] is True
+    assert after["agent_models"] == ["gpt-4o"]
+
+
+@pytest.mark.parametrize("attribute", ["cors_origins"], ids=["cors"])
 def test_app_reads_the_settings_it_was_given(
     attribute: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:

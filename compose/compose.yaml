@@ -15,22 +15,38 @@ services:
       context: ..
       dockerfile: Dockerfile
       target: backend
+      args:
+        # The version is computed on the host and passed in. `make dev` sets it from
+        # git. Empty here so `docker compose down`/`logs` never need it, the Dockerfile
+        # requires it at build time.
+        SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP: ${PYPSA_APP_VERSION:-}
     container_name: pypsa-app-api
+    restart: unless-stopped
+    # Bind-mounted src + --reload, so backend edits are live without `make dev` again
+    # (matches celery/agent/snakedispatch).
+    command: ["pypsa-app", "serve", "--reload"]
     env_file: .env.local
     environment:
+      MODE: server
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
       REDIS_URL: redis://redis:6379/0
       DATA_DIR: /data
       BASE_URL: http://localhost:${APP_PORT:-8000}
       AGENT_SERVICE_URL: http://agent:8000
       AGENT_APP_URL: http://api:8000
+      # Absolute in-container mount path. The .env.local value is host-relative for the
+      # host-run dev API and would resolve to /app/data here instead.
+      PROJECTS_ROOT: /data/projects
     ports:
     - "${APP_PORT:-8000}:8000"
     volumes:
     - ../data:/data
-    # Serve the frontend built on the host: `npm run build` lands without an image rebuild.
-    # The image does not build the frontend, so this mount is the only source of it.
-    - ../src/pypsa_app/backend/static/app:/app/src/pypsa_app/backend/static/app:ro
+    # Live backend source for --reload.
+    - ../src:/app/src
+    - ../alembic.ini:/app/alembic.ini:ro
+    # The one project tree, shared with snakedispatch and the agent so a run's outputs
+    # are visible in place. A named volume here would not be shared across containers.
+    - ../data/projects:/data/projects
     depends_on:
       postgres:
         condition: service_healthy

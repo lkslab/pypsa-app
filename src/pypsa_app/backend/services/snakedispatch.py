@@ -4,7 +4,7 @@ import logging
 from collections.abc import Iterator
 from http import HTTPStatus
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import httpx
 
@@ -60,17 +60,13 @@ class SnakedispatchClient:
         return response.json()
 
     def health_check(self) -> dict[str, Any]:
-        return self._request("GET", "/health")
+        return cast("dict[str, Any]", self._request("GET", "/health"))
 
     def submit_job(self, payload: dict[str, Any]) -> dict[str, Any]:
-        return self._request("POST", "/jobs", json=payload)
+        return cast("dict[str, Any]", self._request("POST", "/jobs", json=payload))
 
     def get_job(self, job_id: str) -> dict[str, Any]:
-        return self._request("GET", f"/jobs/{job_id}")
-
-    def get_job_outputs(self, job_id: str) -> list[dict[str, Any]]:
-        result = self._request("GET", f"/jobs/{job_id}/outputs")
-        return result.get("files", [])
+        return cast("dict[str, Any]", self._request("GET", f"/jobs/{job_id}"))
 
     def get_job_workflow(self, job_id: str) -> dict[str, Any]:
         result = self._request("GET", f"/jobs/{job_id}/workflow")
@@ -78,20 +74,20 @@ class SnakedispatchClient:
         if result.get("rules") and not any(r.get("jobs") for r in result["rules"]):
             try:
                 jobs = self._request("GET", f"/jobs/{job_id}/workflow/jobs")
-                jobs_by_rule: dict[str, list[dict]] = {}
+                jobs_by_rule: dict[str, list[dict[str, Any]]] = {}
                 for j in jobs:
                     jobs_by_rule.setdefault(j.get("rule", ""), []).append(j)
                 for rule in result["rules"]:
                     rule["jobs"] = jobs_by_rule.get(rule["name"], [])
             except Exception:  # noqa: BLE001
                 logger.debug("Failed to enrich job with workflow data", exc_info=True)
-        return result
+        return cast("dict[str, Any]", result)
 
     def cancel_job(self, job_id: str) -> dict[str, Any]:
-        return self._request("POST", f"/jobs/{job_id}/cancel")
+        return cast("dict[str, Any]", self._request("POST", f"/jobs/{job_id}/cancel"))
 
     def delete_job(self, job_id: str) -> dict[str, Any]:
-        return self._request("DELETE", f"/jobs/{job_id}")
+        return cast("dict[str, Any]", self._request("DELETE", f"/jobs/{job_id}"))
 
     def _proxy_stream(self, path: str) -> Iterator[bytes]:
         """Forward a streaming response without buffering.
@@ -133,17 +129,15 @@ class SnakedispatchClient:
     def get_job_logs_text(self, job_id: str) -> Iterator[bytes]:
         """Get logs as plain text, stripping SSE framing."""
         for chunk in self._proxy_stream(f"/jobs/{job_id}/logs"):
-            for line in chunk.decode("utf-8", errors="replace").splitlines(True):
+            for line in chunk.decode("utf-8", errors="replace").splitlines(
+                keepends=True
+            ):
                 if line.startswith("data: "):
                     yield line[6:].encode()
                 elif line.startswith("data:"):
                     yield line[5:].encode()
                 elif line.startswith("event:") or line.strip() == "":
                     continue
-
-    def download_job_output(self, job_id: str, path: str) -> Iterator[bytes]:
-        """Download an output file without buffering into memory."""
-        return self._proxy_stream(f"/jobs/{job_id}/outputs/{path}")
 
     def download_job_output_to_file(self, job_id: str, path: str, dest: Path) -> None:
         """Download an output file to a local path."""

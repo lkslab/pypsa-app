@@ -13,7 +13,6 @@ import pytest
 from fastapi import FastAPI
 from sqlalchemy.orm import Session
 
-import pypsa_app.backend.tasks as tasks_module
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
     Run,
@@ -51,7 +50,6 @@ def add_run(
     db: Session,
     *,
     status: RunStatus = RunStatus.RUNNING,
-    import_networks: object = None,
     callback_url: str | None = None,
     backend_id: uuid.UUID | None = None,
 ) -> Run:
@@ -64,7 +62,6 @@ def add_run(
         backend_id=backend_id,
         workflow="pypsa-eur",
         status=status,
-        import_networks=import_networks,
         callback_url=callback_url,
     )
     db.add(run)
@@ -88,9 +85,9 @@ def test_sync_syncs_fields_and_coerces_datetimes(app: FastAPI, db: Session) -> N
         "jobs_finished": 3,
     }
 
-    fire_callback = sync_module.sync_run_from_job(run, job, db)
+    callback_due = sync_module.sync_run_from_job(run, job, db)
 
-    assert fire_callback is False
+    assert callback_due is False
     assert run.git_ref == "main"
     assert run.git_sha == "abc123"
     assert run.total_job_count == 12
@@ -109,75 +106,39 @@ def test_sync_unparsable_datetime_becomes_none(app: FastAPI, db: Session) -> Non
     assert run.started_at is None
 
 
-def test_sync_completed_with_import_enqueues_upload(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """COMPLETED with import_networks set flips to UPLOADING and queues import."""
-    run = add_run(db, status=RunStatus.RUNNING, import_networks=["net"])
-    apply_async = Mock()
-    monkeypatch.setattr(
-        tasks_module.import_run_outputs_task, "apply_async", apply_async
-    )
+def test_sync_completed_goes_straight_to_completed(app: FastAPI, db: Session) -> None:
+    run = add_run(db, status=RunStatus.RUNNING)
 
-    fire_callback = sync_module.sync_run_from_job(run, {"status": "COMPLETED"}, db)
+    callback_due = sync_module.sync_run_from_job(run, {"status": "COMPLETED"}, db)
 
-    assert fire_callback is False
-    assert run.status == RunStatus.UPLOADING
-    apply_async.assert_called_once_with(kwargs={"job_id": str(run.job_id)})
-
-
-def test_sync_completed_after_import_already_triggered(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A run already in UPLOADING settles to COMPLETED without re-enqueuing."""
-    run = add_run(db, status=RunStatus.UPLOADING, import_networks=["net"])
-    apply_async = Mock()
-    monkeypatch.setattr(
-        tasks_module.import_run_outputs_task, "apply_async", apply_async
-    )
-
-    fire_callback = sync_module.sync_run_from_job(run, {"status": "COMPLETED"}, db)
-
-    assert fire_callback is True
-    assert run.status == RunStatus.COMPLETED
-    apply_async.assert_not_called()
-
-
-def test_sync_completed_without_import_goes_straight_to_completed(
-    app: FastAPI, db: Session
-) -> None:
-    run = add_run(db, status=RunStatus.RUNNING, import_networks=None)
-
-    fire_callback = sync_module.sync_run_from_job(run, {"status": "COMPLETED"}, db)
-
-    assert fire_callback is True
+    assert callback_due is True
     assert run.status == RunStatus.COMPLETED
 
 
 def test_sync_plain_status_change_to_failed(app: FastAPI, db: Session) -> None:
     run = add_run(db, status=RunStatus.RUNNING)
 
-    fire_callback = sync_module.sync_run_from_job(run, {"status": "FAILED"}, db)
+    callback_due = sync_module.sync_run_from_job(run, {"status": "FAILED"}, db)
 
-    assert fire_callback is True
+    assert callback_due is True
     assert run.status == RunStatus.FAILED
 
 
 def test_sync_unknown_status_is_ignored(app: FastAPI, db: Session) -> None:
     run = add_run(db, status=RunStatus.RUNNING)
 
-    fire_callback = sync_module.sync_run_from_job(run, {"status": "GARBAGE"}, db)
+    callback_due = sync_module.sync_run_from_job(run, {"status": "GARBAGE"}, db)
 
-    assert fire_callback is False
+    assert callback_due is False
     assert run.status == RunStatus.RUNNING
 
 
 def test_sync_missing_status_leaves_run_unchanged(app: FastAPI, db: Session) -> None:
     run = add_run(db, status=RunStatus.RUNNING)
 
-    fire_callback = sync_module.sync_run_from_job(run, {}, db)
+    callback_due = sync_module.sync_run_from_job(run, {}, db)
 
-    assert fire_callback is False
+    assert callback_due is False
     assert run.status == RunStatus.RUNNING
 
 
@@ -185,18 +146,26 @@ def test_sync_no_callback_when_already_terminal(app: FastAPI, db: Session) -> No
     """A run already terminal does not re-fire the callback on a repeat poll."""
     run = add_run(db, status=RunStatus.FAILED)
 
-    fire_callback = sync_module.sync_run_from_job(run, {"status": "FAILED"}, db)
+    callback_due = sync_module.sync_run_from_job(run, {"status": "FAILED"}, db)
 
-    assert fire_callback is False
+    assert callback_due is False
+
+
+def test_sync_no_callback_on_terminal_status_change(app: FastAPI, db: Session) -> None:
+    """A run flipping between terminal statuses fires no second callback."""
+    run = add_run(db, status=RunStatus.FAILED)
+
+    callback_due = sync_module.sync_run_from_job(run, {"status": "ERROR"}, db)
+
+    assert callback_due is False
+    assert run.status == RunStatus.ERROR
 
 
 # --- sync_non_terminal_runs -----------------------------------------------
 
 
 def _patch_clients(monkeypatch: pytest.MonkeyPatch, mapping: dict) -> None:
-    monkeypatch.setattr(
-        sync_module.backend_registry, "all_clients", lambda: mapping
-    )
+    monkeypatch.setattr(sync_module.backend_registry, "all_clients", lambda: mapping)
 
 
 def test_poll_advances_run_and_produces_callback(
@@ -222,6 +191,29 @@ def test_poll_advances_run_and_produces_callback(
     assert callbacks[0].payload["status"] == "COMPLETED"
     with new_session() as fresh:
         assert fresh.get(Run, run.job_id).status == RunStatus.COMPLETED
+
+
+def test_poll_completed_run_fires_callback_once(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The completing poll yields one callback; the run is then never re-polled."""
+    backend = add_backend(db)
+    run = add_run(
+        db,
+        status=RunStatus.RUNNING,
+        backend_id=backend.id,
+        callback_url="http://listener.invalid/hook",
+    )
+    client = Mock()
+    client.get_job.return_value = {"status": "COMPLETED"}
+    _patch_clients(monkeypatch, {backend.id: client})
+
+    first = sync_module.sync_non_terminal_runs()
+    second = sync_module.sync_non_terminal_runs()
+
+    assert len(first) == 1
+    assert second == []
+    client.get_job.assert_called_once_with(str(run.job_id))
 
 
 def test_poll_404_marks_run_error(
@@ -261,19 +253,30 @@ def test_poll_transient_error_leaves_run_unchanged(
         assert fresh.get(Run, run.job_id).status == RunStatus.RUNNING
 
 
-def test_poll_skips_settled_but_non_terminal_run(
+def test_poll_commit_failure_suppresses_callbacks(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """UPLOADING is settled at the backend, so the poller never re-polls it."""
+    """A failed batch commit fires no callback for that backend."""
     backend = add_backend(db)
-    add_run(db, status=RunStatus.UPLOADING, backend_id=backend.id)
+    add_run(
+        db,
+        status=RunStatus.RUNNING,
+        backend_id=backend.id,
+        callback_url="http://listener.invalid/hook",
+    )
     client = Mock()
+    client.get_job.return_value = {"status": "COMPLETED"}
     _patch_clients(monkeypatch, {backend.id: client})
+
+    poll_session = new_session()
+    monkeypatch.setattr(
+        poll_session, "commit", Mock(side_effect=RuntimeError("commit boom"))
+    )
+    monkeypatch.setattr(sync_module, "new_session", lambda: poll_session)
 
     callbacks = sync_module.sync_non_terminal_runs()
 
     assert callbacks == []
-    client.get_job.assert_not_called()
 
 
 def test_poll_no_non_terminal_runs_returns_empty(

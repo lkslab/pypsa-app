@@ -1,16 +1,26 @@
 /**
- * The application frame: nav sidebar on the left, the routed page on the right.
- * Global concerns — run completion notices, dialogs, the sidebar shortcut —
- * live here so pages stay pure content.
+ * The application frame, nav rail on the left and the routed page on the right.
+ * Global concerns like run completion notices and dialogs live here so pages
+ * stay pure content.
  */
-import { Suspense, useEffect, useState } from "react"
-import { Outlet } from "react-router"
+import { Fragment, Suspense, useState } from "react"
+import { Link, Outlet, useLocation, useMatch } from "react-router"
 import { ExternalLink, X } from "lucide-react"
-import { Spinner } from "@/components/ui/spinner"
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from "@/components/ui/breadcrumb"
+import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar"
+import { PageSkeleton } from "@/components/skeletons"
 import { useRunCompletionNotices } from "@/features/runs/use-run-notices"
-import { isMac } from "@/lib/keys"
+import { ChatToggle } from "@/features/workspace/WorkspaceFrame"
 import { useAuth } from "@/stores/auth"
-import { useShellStore } from "@/stores/shell"
+import { useBreadcrumbSegments } from "@/stores/breadcrumb"
+import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { AppDialogs } from "./AppDialogs"
 import { Sidebar } from "./Sidebar"
 
@@ -52,34 +62,91 @@ function DevBanner() {
   )
 }
 
+/** Root crumb labels by first pathname segment, each linking to its list route. */
+const SECTIONS: Record<string, string> = {
+  networks: "Networks",
+  runs: "Runs",
+  projects: "Projects",
+  reports: "Reports",
+  workspace: "Workspace",
+  settings: "Settings",
+  admin: "Admin",
+}
+
+/** Header breadcrumbs, a pathname-derived root plus store-published tail. */
+export function ShellBreadcrumbs() {
+  const { pathname } = useLocation()
+  const trailing = useBreadcrumbSegments()
+  const first = pathname.split("/").filter(Boolean)[0] ?? ""
+  const rootLabel = SECTIONS[first] ?? "Home"
+  const rootHref = first in SECTIONS ? `/${first}` : "/"
+
+  return (
+    <Breadcrumb>
+      <BreadcrumbList className="flex-nowrap whitespace-nowrap">
+        <BreadcrumbItem>
+          <BreadcrumbLink render={<Link to={rootHref} />}>{rootLabel}</BreadcrumbLink>
+        </BreadcrumbItem>
+        {trailing.map((segment, i) => (
+          <Fragment key={`${segment.label}-${i}`}>
+            <BreadcrumbSeparator />
+            <BreadcrumbItem>
+              {segment.href ? (
+                <BreadcrumbLink render={<Link to={segment.href} />}>
+                  {segment.label}
+                </BreadcrumbLink>
+              ) : (
+                <BreadcrumbPage>{segment.label}</BreadcrumbPage>
+              )}
+            </BreadcrumbItem>
+          </Fragment>
+        ))}
+      </BreadcrumbList>
+    </Breadcrumb>
+  )
+}
+
 export function AppShell() {
   const { runsEnabled } = useAuth()
   // A run outlives the user's attention, so finishing has to announce itself.
   useRunCompletionNotices(runsEnabled)
-
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (!(isMac ? e.metaKey : e.ctrlKey) || e.shiftKey || e.altKey) return
-      if (e.key.toLowerCase() !== "b") return
-      e.preventDefault()
-      useShellStore.getState().toggleSidebar()
-    }
-    window.addEventListener("keydown", onKeyDown)
-    return () => window.removeEventListener("keydown", onKeyDown)
-  }, [])
+  // The layout store stays the source of truth. The provider mirrors it.
+  const expanded = useWorkspaceLayout((s) => s.sidebar)
+  // The chat toggle sits here, not in the panel, so it outlives the panel
+  // unmounting and can bring it back. Only a project workspace has a chat.
+  const inWorkspace = useMatch("/projects/:projectId/*")
 
   return (
-    <div className="flex h-full flex-col">
-      <DevBanner />
-      <div className="flex min-h-0 flex-1">
-        <Sidebar />
-        <main className="min-w-0 flex-1 bg-editor">
-          <Suspense fallback={<Spinner />}>
-            <Outlet />
-          </Suspense>
-        </main>
+    <>
+      <div className="flex h-full min-h-0 flex-col">
+        {/* Above the provider so the banner spans the full viewport width. */}
+        <DevBanner />
+        <SidebarProvider
+          open={expanded}
+          onOpenChange={(v) => useWorkspaceLayout.setState({ sidebar: v })}
+          className="min-h-0 flex-1"
+        >
+          <Sidebar />
+          <SidebarInset className="min-w-0 bg-editor">
+            <div className="flex h-11 shrink-0 items-center gap-2 border-b border-chrome-border px-2">
+              <SidebarTrigger />
+              <div className="h-4 w-px bg-border" />
+              <ShellBreadcrumbs />
+              {inWorkspace && (
+                <div className="ml-auto flex items-center">
+                  <ChatToggle />
+                </div>
+              )}
+            </div>
+            <main className="flex min-h-0 flex-1 flex-col">
+              <Suspense fallback={<PageSkeleton />}>
+                <Outlet />
+              </Suspense>
+            </main>
+          </SidebarInset>
+        </SidebarProvider>
       </div>
       <AppDialogs />
-    </div>
+    </>
   )
 }

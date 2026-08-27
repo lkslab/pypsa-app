@@ -9,8 +9,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
+import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 
 /**
  * The one confirm step in this app. It mounts open, because the dialog store
@@ -52,10 +52,10 @@ export function ConfirmDialog({
           {description && <AlertDialogDescription>{description}</AlertDialogDescription>}
         </AlertDialogHeader>
         {confirmPhrase && (
-          <div className="grid gap-1.5">
-            <Label htmlFor={inputId}>
+          <Field>
+            <FieldLabel htmlFor={inputId}>
               Type <span className="font-mono font-medium">{confirmPhrase}</span> to confirm
-            </Label>
+            </FieldLabel>
             <Input
               id={inputId}
               autoFocus
@@ -63,7 +63,7 @@ export function ConfirmDialog({
               value={typed}
               onChange={(e) => setTyped(e.target.value)}
             />
-          </div>
+          </Field>
         )}
         <AlertDialogFooter>
           <AlertDialogCancel>{cancelLabel}</AlertDialogCancel>

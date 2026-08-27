@@ -14,13 +14,28 @@ from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.deps import get_current_user_optional
 from pypsa_app.backend.api.routes.admin import router as admin_router
+from pypsa_app.backend.api.routes.auth import router as auth_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import User, UserRole
+from pypsa_app.backend.ratelimit import get_limiter
+
+GOOD_PASSWORD = "correct-horse"
 
 
 @pytest.fixture
 def app(app_factory) -> FastAPI:
     return app_factory((admin_router, "/admin"))
+
+
+@pytest.fixture
+def auth_app(app_factory, fake_session_store, monkeypatch) -> FastAPI:
+    """Admin router plus the real auth router, so password changes can be
+    proven by an actual login rather than by peeking at the stored hash.
+    """
+    app = app_factory((admin_router, "/admin"), base_url="http://localhost")
+    monkeypatch.setattr(get_limiter(), "enabled", False)
+    app.include_router(auth_router, prefix="/auth")
+    return app
 
 
 def add_user(db: Session, role: UserRole = UserRole.USER) -> User:
@@ -102,6 +117,9 @@ def test_admin_promotes_a_user(app: FastAPI, db: Session) -> None:
 
 
 def test_admin_cannot_demote_themselves(app: FastAPI, db: Session) -> None:
+    # A second admin exists, so demoting yourself is a self-demotion (400),
+    # not the last-admin case (409).
+    add_user(db, UserRole.ADMIN)
     with new_session() as session:
         me = session.query(User).filter_by(username="system").one()
         my_id = me.id
@@ -150,28 +168,274 @@ def test_admin_cannot_delete_themselves(app: FastAPI, db: Session) -> None:
     assert res.status_code == 400
 
 
-def test_admin_creates_a_bot_user(app: FastAPI) -> None:
+def test_admin_cannot_create_a_bot_user(app: FastAPI) -> None:
+    """Bots are service accounts; they belong to a different endpoint."""
     res = TestClient(app).post(
-        "/admin/users", json={"username": "ci-bot", "role": "bot"}
-    )
-
-    assert res.status_code == 201
-    assert res.json()["role"] == "bot"
-
-
-def test_only_bots_can_be_created_via_api(app: FastAPI) -> None:
-    res = TestClient(app).post(
-        "/admin/users", json={"username": "human", "role": "user"}
+        "/admin/users",
+        json={"username": "ci-bot", "role": "bot", "password": GOOD_PASSWORD},
     )
 
     assert res.status_code == 400
+    assert "service-accounts" in res.json()["detail"]
+
+
+def test_admin_cannot_create_a_pending_user(app: FastAPI) -> None:
+    """A pending account with a password makes no sense to create directly."""
+    res = TestClient(app).post(
+        "/admin/users",
+        json={"username": "waiter", "role": "pending", "password": GOOD_PASSWORD},
+    )
+
+    assert res.status_code == 400
+
+
+def test_admin_creates_a_regular_user(app: FastAPI) -> None:
+    res = TestClient(app).post(
+        "/admin/users",
+        json={"username": "human", "role": "user", "password": GOOD_PASSWORD},
+    )
+
+    assert res.status_code == 201
+    assert res.json()["role"] == "user"
+
+
+def test_create_defaults_to_user_role(app: FastAPI) -> None:
+    res = TestClient(app).post(
+        "/admin/users",
+        json={"username": "no-role", "password": GOOD_PASSWORD},
+    )
+
+    assert res.status_code == 201
+    assert res.json()["role"] == "user"
+
+
+def test_create_admin_user(app: FastAPI) -> None:
+    res = TestClient(app).post(
+        "/admin/users",
+        json={"username": "boss", "role": "admin", "password": GOOD_PASSWORD},
+    )
+
+    assert res.status_code == 201
+    assert res.json()["role"] == "admin"
+
+
+def test_create_requires_a_password(app: FastAPI) -> None:
+    res = TestClient(app).post(
+        "/admin/users", json={"username": "no-pw", "role": "user"}
+    )
+
+    assert res.status_code == 422
+
+
+def test_create_password_below_min_is_422(app: FastAPI) -> None:
+    res = TestClient(app).post(
+        "/admin/users",
+        json={"username": "shorty", "role": "user", "password": "short"},
+    )
+
+    assert res.status_code == 422
 
 
 def test_duplicate_username_is_409(app: FastAPI, db: Session) -> None:
     existing = add_user(db)
 
     res = TestClient(app).post(
-        "/admin/users", json={"username": existing.username, "role": "bot"}
+        "/admin/users",
+        json={
+            "username": existing.username,
+            "role": "user",
+            "password": GOOD_PASSWORD,
+        },
     )
 
     assert res.status_code == 409
+
+
+def test_duplicate_email_is_409(app: FastAPI) -> None:
+    client = TestClient(app)
+    client.post(
+        "/admin/users",
+        json={
+            "username": "first",
+            "email": "dup@example.com",
+            "role": "user",
+            "password": GOOD_PASSWORD,
+        },
+    )
+
+    res = client.post(
+        "/admin/users",
+        json={
+            "username": "second",
+            "email": "dup@example.com",
+            "role": "user",
+            "password": GOOD_PASSWORD,
+        },
+    )
+
+    assert res.status_code == 409
+
+
+# --- password + activation flows, proven through a real login ---------------
+
+
+def _create(client: TestClient, username: str, **extra: object) -> str:
+    body = {
+        "username": username,
+        "email": f"{username}@example.com",
+        "role": "user",
+        "password": GOOD_PASSWORD,
+    }
+    body.update(extra)
+    res = client.post("/admin/users", json=body)
+    assert res.status_code == 201, res.text
+    return res.json()["id"]
+
+
+def test_created_user_can_log_in(auth_app: FastAPI) -> None:
+    client = TestClient(auth_app)
+    _create(client, "alice")
+
+    by_name = client.post(
+        "/auth/login", json={"identifier": "alice", "password": GOOD_PASSWORD}
+    )
+    by_email = client.post(
+        "/auth/login",
+        json={"identifier": "alice@example.com", "password": GOOD_PASSWORD},
+    )
+
+    assert by_name.status_code == 200
+    assert by_email.status_code == 200
+
+
+def test_reset_password_changes_the_login(auth_app: FastAPI) -> None:
+    client = TestClient(auth_app)
+    user_id = _create(client, "alice")
+    new_password = "brand-new-secret"
+
+    reset = client.post(
+        f"/admin/users/{user_id}/reset-password", json={"password": new_password}
+    )
+    assert reset.status_code == 204
+
+    old = client.post(
+        "/auth/login", json={"identifier": "alice", "password": GOOD_PASSWORD}
+    )
+    new = client.post(
+        "/auth/login", json={"identifier": "alice", "password": new_password}
+    )
+
+    assert old.status_code == 401
+    assert new.status_code == 200
+
+
+def test_reset_password_revokes_the_targets_sessions(
+    auth_app: FastAPI, fake_session_store
+) -> None:
+    """An admin reset logs the old password's holder out of every session."""
+    client = TestClient(auth_app)
+    user_id = _create(client, "alice")
+    victim_session = fake_session_store.create_session(uuid.UUID(user_id))
+    assert fake_session_store.get_user_id(victim_session) is not None
+
+    reset = client.post(
+        f"/admin/users/{user_id}/reset-password",
+        json={"password": "brand-new-secret"},
+    )
+    assert reset.status_code == 204
+
+    assert fake_session_store.get_user_id(victim_session) is None
+
+
+def test_reset_password_below_min_is_422(auth_app: FastAPI) -> None:
+    client = TestClient(auth_app)
+    user_id = _create(client, "alice")
+
+    res = client.post(
+        f"/admin/users/{user_id}/reset-password", json={"password": "short"}
+    )
+
+    assert res.status_code == 422
+
+
+def test_deactivate_blocks_login_and_sets_pending(auth_app: FastAPI) -> None:
+    client = TestClient(auth_app)
+    user_id = _create(client, "alice")
+
+    deactivate = client.post(f"/admin/users/{user_id}/deactivate")
+    assert deactivate.status_code == 204
+
+    login = client.post(
+        "/auth/login", json={"identifier": "alice", "password": GOOD_PASSWORD}
+    )
+    assert login.status_code == 403
+    assert login.json()["detail"] == "pending"
+
+    assert client.get(f"/admin/users/{user_id}").json()["role"] == "pending"
+
+
+def test_approve_flips_a_deactivated_user_back(auth_app: FastAPI) -> None:
+    client = TestClient(auth_app)
+    user_id = _create(client, "alice")
+    client.post(f"/admin/users/{user_id}/deactivate")
+
+    blocked = client.post(
+        "/auth/login", json={"identifier": "alice", "password": GOOD_PASSWORD}
+    )
+    assert blocked.status_code == 403
+
+    approve = client.post(f"/admin/users/{user_id}/approve")
+    assert approve.status_code == 200
+
+    allowed = client.post(
+        "/auth/login", json={"identifier": "alice", "password": GOOD_PASSWORD}
+    )
+    assert allowed.status_code == 200
+
+
+# --- last-admin protection --------------------------------------------------
+
+
+def test_demoting_the_sole_admin_is_409(app: FastAPI, db: Session) -> None:
+    with new_session() as session:
+        sole_admin_id = session.query(User).filter_by(username="system").one().id
+
+    res = TestClient(app).patch(
+        f"/admin/users/{sole_admin_id}/role", json={"role": "user"}
+    )
+
+    assert res.status_code == 409
+    with new_session() as session:
+        assert session.get(User, sole_admin_id).role == UserRole.ADMIN
+
+
+def test_demoting_an_admin_with_a_spare_succeeds(app: FastAPI, db: Session) -> None:
+    other_admin = add_user(db, UserRole.ADMIN)
+
+    res = TestClient(app).patch(
+        f"/admin/users/{other_admin.id}/role", json={"role": "user"}
+    )
+
+    assert res.status_code == 200
+    assert res.json()["role"] == "user"
+
+
+def test_deactivating_the_sole_admin_is_409(app: FastAPI, db: Session) -> None:
+    with new_session() as session:
+        sole_admin_id = session.query(User).filter_by(username="system").one().id
+
+    res = TestClient(app).post(f"/admin/users/{sole_admin_id}/deactivate")
+
+    assert res.status_code == 409
+    with new_session() as session:
+        assert session.get(User, sole_admin_id).role == UserRole.ADMIN
+
+
+def test_deactivating_an_admin_with_a_spare_succeeds(app: FastAPI, db: Session) -> None:
+    other_admin = add_user(db, UserRole.ADMIN)
+
+    res = TestClient(app).post(f"/admin/users/{other_admin.id}/deactivate")
+
+    assert res.status_code == 204
+    db.refresh(other_admin)
+    assert other_admin.role == UserRole.PENDING

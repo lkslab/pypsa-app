@@ -9,6 +9,7 @@ import userEvent from "@testing-library/user-event"
 import { useLocation } from "react-router"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { CreateRunDialog } from "./CreateRunDialog"
 
 vi.mock("sonner", () => ({
@@ -18,12 +19,16 @@ vi.mock("sonner", () => ({
 let http: FetchStub
 
 const BACKEND = { id: "b1", name: "cluster", is_active: true }
+const PROJECT = { id: "p1", name: "Grid study", visibility: "private", workflow_url: null }
 
 beforeEach(() => {
   http = stubFetch()
   // The dialog fetches the user's backends on open. The server refuses a launch
   // when this list is empty, so the normal case has one.
   http.route("/api/v1/runs/backends", [BACKEND])
+  // Runs belong to a project; the dialog needs one selectable and prefilled.
+  http.route("/api/v1/projects/", { data: [PROJECT], meta: { count: 1 } })
+  useWorkspaceLayout.setState({ currentProjectId: "p1" })
 })
 
 /** Where the app navigated to, readable from assertions. */
@@ -55,6 +60,20 @@ describe("CreateRunDialog", () => {
     expect(screen.getByRole("button", { name: /launch run/i })).toBeInTheDocument()
   })
 
+  it("disables the launch until a project is chosen", async () => {
+    useWorkspaceLayout.setState({ currentProjectId: "" })
+    setup()
+    await waitFor(() => expect(launch()).toBeDisabled())
+  })
+
+  it("renders no cache or import fields", async () => {
+    setup()
+    await userEvent.click(screen.getByText("Advanced"))
+    expect(screen.queryByText(/cache key/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/cache dirs/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/import networks/i)).not.toBeInTheDocument()
+  })
+
   it("refuses to launch without a workflow, and says so on the field", async () => {
     setup()
     await userEvent.click(launch())
@@ -76,7 +95,7 @@ describe("CreateRunDialog", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()
   })
 
-  it("posts the workflow the user typed", async () => {
+  it("posts the workflow and project the user chose", async () => {
     setup()
     await userEvent.type(
       screen.getByPlaceholderText("https://github.com/org/workflow.git"),
@@ -86,6 +105,7 @@ describe("CreateRunDialog", () => {
 
     await waitFor(() => expect(posted()).toBeDefined())
     expect(posted()?.body).toMatchObject({
+      project_id: "p1",
       workflow: "https://example.org/wf.git",
       visibility: "private",
     })
@@ -97,14 +117,12 @@ describe("CreateRunDialog", () => {
       screen.getByPlaceholderText("https://github.com/org/workflow.git"),
       "https://example.org/wf.git",
     )
-    await userEvent.type(screen.getByPlaceholderText("main"), "v2")
     await userEvent.type(screen.getByPlaceholderText("--until solve_all_networks"), "--until solve")
     await userEvent.click(screen.getByRole("switch", { name: "Public run" }))
     await userEvent.click(launch())
 
     await waitFor(() => expect(posted()).toBeDefined())
     expect(posted()?.body).toMatchObject({
-      git_ref: "v2",
       snakemake_args: ["--until", "solve"],
       visibility: "public",
     })
@@ -152,31 +170,26 @@ describe("CreateRunDialog", () => {
   it("prefills from an earlier run when re-running", async () => {
     setup({
       initial: {
+        projectId: "p1",
         workflow: "https://example.org/wf.git",
-        gitRef: "v2",
         configfile: "config/test.yaml",
         backendId: "b1",
         snakemakeArgs: "--until solve",
         envVars: "",
-        importNetworks: "results/solved.nc",
-        cacheKey: "",
-        cacheDirs: "",
         isPublic: false,
       },
     })
     expect(screen.getByPlaceholderText("https://github.com/org/workflow.git")).toHaveValue(
       "https://example.org/wf.git",
     )
-    expect(screen.getByPlaceholderText("main")).toHaveValue("v2")
     expect(screen.getByPlaceholderText("config/config.yaml")).toHaveValue("config/test.yaml")
 
     await userEvent.click(launch())
     await waitFor(() => expect(posted()).toBeDefined())
     expect(posted()?.body).toMatchObject({
+      project_id: "p1",
       workflow: "https://example.org/wf.git",
-      git_ref: "v2",
       configfile: "config/test.yaml",
-      import_networks: ["results/solved.nc"],
     })
   })
 

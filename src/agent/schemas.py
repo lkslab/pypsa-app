@@ -6,10 +6,9 @@ from pydantic import BaseModel, Field
 
 
 class ModelConfig(BaseModel):
-    provider: Literal["anthropic", "openai", "openai_compatible"]
     model: str
     api_key: str | None = None
-    base_url: str | None = None
+    base_url: str
 
 
 class AppConfig(BaseModel):
@@ -22,8 +21,23 @@ class ChatMessage(BaseModel):
     content: str
 
 
+class ExecConfig(BaseModel):
+    projects_root: str
+    python: str
+    timeout: int
+    output_cap: int
+    default_repo_url: str
+
+
+class ProjectDirInfo(BaseModel):
+    project_id: str
+    workflow_url: str | None = None
+
+
 class TurnRequest(BaseModel):
     session_id: str
     messages: list[ChatMessage] = Field(min_length=1)
     model: ModelConfig
     app: AppConfig
+    exec: ExecConfig | None = None
+    project: ProjectDirInfo | None = None

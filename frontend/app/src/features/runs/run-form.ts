@@ -1,44 +1,29 @@
 /**
  * The new-run form's fields and the translation into a RunCreate body. Kept out
  * of the dialog because the interesting part is the parsing — blank means "not
- * set", one textarea is KEY=value lines, three more are one-item-per-line — and
- * none of it needs a rendered component to be checked.
+ * set", one textarea is KEY=value lines, another is shell-quoted args — and none
+ * of it needs a rendered component to be checked.
  */
 import type { RunCreate, RunResponse } from "@/lib/api/client"
 
 export interface RunForm {
+  projectId: string
   workflow: string
-  gitRef: string
   configfile: string
   backendId: string
   snakemakeArgs: string
   envVars: string
-  importNetworks: string
-  cacheKey: string
-  cacheDirs: string
   isPublic: boolean
 }
 
 export const EMPTY_RUN_FORM: RunForm = {
+  projectId: "",
   workflow: "",
-  gitRef: "",
   configfile: "",
   backendId: "",
   snakemakeArgs: "",
   envVars: "",
-  importNetworks: "",
-  cacheKey: "",
-  cacheDirs: "",
   isPublic: false,
-}
-
-/** Trimmed non-empty lines; `null` when there are none, which the API reads as unset. */
-function lines(text: string): string[] | null {
-  const out = text
-    .split("\n")
-    .map((l) => l.trim())
-    .filter(Boolean)
-  return out.length ? out : null
 }
 
 /**
@@ -70,23 +55,20 @@ export function splitArgs(text: string): string[] {
 
 /**
  * Refill the form from a run that already happened, for "run it again". The
- * inverse of toRunCreate for everything the API echoes back; git_ref rather than
- * git_sha, so re-running follows the branch the way the original launch did.
+ * inverse of toRunCreate for everything the API echoes back. The run's project
+ * carries over so the repeat lands in the same workdir.
  *
  * Environment variables are not on RunResponse — the backend does not hand them
  * back — so a re-run starts with those blank and the user re-enters any it needs.
  */
 export function runToForm(run: RunResponse): RunForm {
   return {
+    projectId: run.project_id ?? "",
     workflow: run.workflow,
-    gitRef: run.git_ref ?? "",
     configfile: run.configfile ?? "",
     backendId: run.backend?.id ?? "",
     snakemakeArgs: (run.snakemake_args ?? []).join(" "),
     envVars: "",
-    importNetworks: (run.import_networks ?? []).join("\n"),
-    cacheKey: run.cache?.key ?? "",
-    cacheDirs: (run.cache?.dirs ?? []).join("\n"),
     isPublic: run.visibility === "public",
   }
 }
@@ -98,34 +80,31 @@ export type RunFormResult =
   | { ok: true; body: RunCreate }
   | { ok: false; error: string; field: RunFormField }
 
-export function toRunCreate(form: RunForm): RunFormResult {
-  if (!form.workflow.trim())
+/**
+ * Build the request body. `pinnedWorkflow` is the project's already-pinned URL,
+ * or null on its first run. A pinned project rejects a workflow that differs from
+ * the pin, so the workflow is sent only on the first run and left out afterwards.
+ */
+export function toRunCreate(form: RunForm, pinnedWorkflow?: string | null): RunFormResult {
+  if (!form.projectId) return { ok: false, error: "Select a project for this run", field: "projectId" }
+
+  const pinned = !!pinnedWorkflow
+  if (!pinned && !form.workflow.trim())
     return { ok: false, error: "Workflow repository URL is required", field: "workflow" }
 
   const env = parseKeyValues(form.envVars)
   if (env === null)
     return { ok: false, error: "Environment variables must be KEY=value lines", field: "envVars" }
 
-  const cacheDirs = lines(form.cacheDirs)
-  // Half a cache spec caches nothing. Silently dropping it turns a 20-minute run
-  // into a 3-hour one, so it is an error rather than a default.
-  if (form.cacheKey.trim() && !cacheDirs)
-    return { ok: false, error: "Add at least one cache directory, or clear the cache key", field: "cacheDirs" }
-  if (!form.cacheKey.trim() && cacheDirs)
-    return { ok: false, error: "Add a cache key, or clear the cache directories", field: "cacheKey" }
-
   const snakemakeArgs = splitArgs(form.snakemakeArgs)
   return {
     ok: true,
     body: {
-      workflow: form.workflow.trim(),
-      git_ref: form.gitRef.trim() || null,
+      project_id: form.projectId,
+      ...(pinned ? {} : { workflow: form.workflow.trim() }),
       configfile: form.configfile.trim() || null,
       snakemake_args: snakemakeArgs.length ? snakemakeArgs : null,
       env_vars: Object.keys(env).length ? env : null,
-      import_networks: lines(form.importNetworks),
-      // A key without directories caches nothing, so both have to be present.
-      cache: form.cacheKey.trim() && cacheDirs ? { key: form.cacheKey.trim(), dirs: cacheDirs } : null,
       backend_id: form.backendId || null,
       visibility: form.isPublic ? "public" : "private",
     },

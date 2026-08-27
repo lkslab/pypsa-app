@@ -1,51 +1,12 @@
 /**
- * The shared list primitives every dock tool builds on. These are the pieces a
- * renamed prop would silently break — the handler stops firing, the section
- * stops collapsing — with nothing for tsc to catch.
+ * The shared list primitives the workspace's side panels build on. These are the
+ * pieces a renamed prop would silently break, the handler simply stopping firing,
+ * with nothing for tsc to catch.
  */
 import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { beforeEach, describe, expect, it, vi } from "vitest"
-import { useToolChromeStore } from "@/stores/tool-chrome"
-import { Empty, ErrorState, InfoRow, Row, Section } from "./list-rows"
-
-beforeEach(() => {
-  useToolChromeStore.setState({ collapsed: {} })
-})
-
-describe("Section", () => {
-  it("shows its children and reports itself expanded", () => {
-    render(
-      <Section id="outline" title="Outline">
-        <div>contents</div>
-      </Section>,
-    )
-    expect(screen.getByText("contents")).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: /outline/i })).toHaveAttribute("aria-expanded", "true")
-  })
-
-  it("collapses on click and remembers it per section id", async () => {
-    render(
-      <Section id="outline" title="Outline">
-        <div>contents</div>
-      </Section>,
-    )
-    await userEvent.click(screen.getByRole("button", { name: /outline/i }))
-
-    expect(screen.queryByText("contents")).not.toBeInTheDocument()
-    expect(useToolChromeStore.getState().collapsed.outline).toBe(true)
-  })
-
-  it("starts collapsed when the store says so", () => {
-    useToolChromeStore.setState({ collapsed: { outline: true } })
-    render(
-      <Section id="outline" title="Outline">
-        <div>contents</div>
-      </Section>,
-    )
-    expect(screen.queryByText("contents")).not.toBeInTheDocument()
-  })
-})
+import { describe, expect, it, vi } from "vitest"
+import { Empty, ErrorState, InfoRow, Row } from "./list-rows"
 
 describe("Row", () => {
   it("renders label, icon and trailing content", () => {
@@ -67,6 +28,15 @@ describe("Row", () => {
     render(<Row label="Bus" onDoubleClick={onDoubleClick} />)
     await userEvent.dblClick(screen.getByRole("button"))
     expect(onDoubleClick).toHaveBeenCalledOnce()
+  })
+
+  it("activates on Enter and Space like a native button", async () => {
+    const onClick = vi.fn()
+    render(<Row label="Bus" onClick={onClick} />)
+    screen.getByRole("button").focus()
+    await userEvent.keyboard("{Enter}")
+    await userEvent.keyboard(" ")
+    expect(onClick).toHaveBeenCalledTimes(2)
   })
 
   it("marks the active row differently from an inactive one", () => {

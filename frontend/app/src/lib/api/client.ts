@@ -21,14 +21,34 @@ export type RunListResponse = Schemas["RunListResponse"]
 export type BackendPublicResponse = Schemas["BackendPublicResponse"]
 export type BackendResponse = Schemas["BackendResponse"]
 export type OutputFileResponse = Schemas["OutputFileResponse"]
-export type AuthProviderInfo = Schemas["AuthProviderInfo"]
 export type UserPublicResponse = Schemas["UserPublicResponse"]
 export type Visibility = Schemas["Visibility"]
+export type ProjectResponse = Schemas["ProjectResponse"]
+export type ProjectListResponse = Schemas["ProjectListResponse"]
+export type ProjectCreate = Schemas["ProjectCreate"]
+export type ProjectUpdate = Schemas["ProjectUpdate"]
+export type ProjectContentsResponse = Schemas["ProjectContentsResponse"]
+export type DiffSummaryResponse = Schemas["DiffSummaryResponse"]
+export type DiffFileEntry = Schemas["DiffFileEntry"]
+export type ConfigDeviation = Schemas["ConfigDeviation"]
+export type ConfigDeviationsResponse = Schemas["ConfigDeviationsResponse"]
 export type UserRole = Schemas["UserRole"]
+export type UserCreate = Schemas["UserCreate"]
+export type ServiceAccountResponse = Schemas["ServiceAccountResponse"]
+export type ServiceAccountCreate = Schemas["ServiceAccountCreate"]
+export type ServiceAccountCreatedResponse = Schemas["ServiceAccountCreatedResponse"]
 export type AgentSessionResponse = Schemas["AgentSessionResponse"]
+export type AgentSessionCreate = Schemas["AgentSessionCreate"]
 export type AgentMessageResponse = Schemas["AgentMessageResponse"]
 export type AgentMessageParts = Schemas["AgentMessageParts"]
 export type TurnStartedResponse = Schemas["TurnStartedResponse"]
+export type AgentLLMSettingsResponse = Schemas["AgentLLMSettingsResponse"]
+export type AgentLLMSettingsUpdate = Schemas["AgentLLMSettingsUpdate"]
+export type MessagePart = NonNullable<AgentMessageParts["parts"]>[number]
+export type ToolCallPart = Extract<MessagePart, { type: "tool-call" }>
+export type ReportRefPart = Extract<MessagePart, { type: "report-ref" }>
+export type RunRefPart = Extract<MessagePart, { type: "run-ref" }>
+export type ChangeCardPart = Extract<MessagePart, { type: "change-card" }>
 
 export class ApiError extends Error {
   status: number
@@ -114,4 +134,17 @@ export function unwrap<T>(result: { data?: T; error?: unknown; response: Respons
     throw new ApiError(result.response.status, "Empty response body")
   }
   return result.data
+}
+
+/**
+ * The same normalized error, for the 204 endpoints that answer with no body.
+ * unwrap treats a missing body as broken, which is right for the JSON reads but
+ * wrong here, so these calls check the status and return nothing.
+ */
+export function unwrapVoid(result: { error?: unknown; response: Response }): void {
+  if (result.error !== undefined || !result.response.ok) {
+    const err = result.error as { detail?: unknown } | undefined
+    const detail = err?.detail ?? err ?? result.response.statusText
+    throw new ApiError(result.response.status, typeof detail === "string" ? detail : JSON.stringify(detail))
+  }
 }

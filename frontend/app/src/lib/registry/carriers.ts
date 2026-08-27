@@ -1,5 +1,5 @@
 import { useMemo } from "react"
-import { type ComponentDataResponse, type NetworkResponse } from "@/lib/api/client"
+import type { ComponentDataResponse, NetworkResponse } from "@/lib/api/client"
 import { useComponentData, useNetwork } from "@/lib/api/queries"
 
 export interface CarrierInfo {

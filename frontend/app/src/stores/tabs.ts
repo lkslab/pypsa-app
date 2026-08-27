@@ -1,27 +1,42 @@
 /**
- * Workspace editor tabs, arranged in one or two groups (VS Code editor groups).
+ * Workspace editor tabs, arranged in one or two groups (VS Code editor groups)
+ * per project. Every project keeps its own groups, and exactly one project is
+ * active at a time — the one whose workspace is on screen.
  *
- * The store is the source of truth for the /workspace section only. The URL is
+ * The store is the source of truth for a project's workspace only. The URL is
  * a projection of the focused group's active tab, maintained by UrlSync — the
- * only code that touches the router for tabs, mounted inside the workspace
- * route. Components never navigate to switch or mutate tabs; they call store
- * actions and the URL follows. Content components read their own tab through
- * the tab context (stores/tab-context.tsx), never "the active tab". Everything
- * outside the workspace (lists, runs, settings, admin) is ordinary routing.
+ * only code that touches the router for tabs, mounted inside the project
+ * workspace route. Components never navigate to switch or mutate tabs; they
+ * call store actions and the URL follows. Content components read their own tab
+ * through the tab context (stores/tab-context.tsx), never "the active tab".
+ * Everything outside the workspace (lists, runs, settings, admin) is ordinary
+ * routing.
  */
 import { create } from "zustand"
 import { persist } from "zustand/middleware"
 import { matchPath } from "react-router"
+import { Map, Table2 } from "lucide-react"
+import type { LensOption } from "@/components/shell/LensToggle"
 
 export type WorkspaceView = "map" | "tables"
+
+/** Whatever was stored, narrowed to a view this build still has. */
+export const asWorkspaceView = (v: unknown): WorkspaceView => (v === "tables" ? v : "map")
+
+/** The network lens options, shared by the standalone page and the workspace strip. */
+export const NETWORK_LENSES: LensOption<WorkspaceView>[] = [
+  { id: "map", label: "Map", icon: Map },
+  { id: "tables", label: "Tables", icon: Table2 },
+]
 
 /** The artifacts the workspace can hold as tabs. */
 export type TabDescriptor =
   | { kind: "network"; networkId: string }
   | { kind: "report"; reportId: string }
+  | { kind: "changes" }
 
 /** Per-tab state keys that mirror the URL, as opposed to the store-only rest. */
-export type AddressableField = "view" | "component" | "row"
+export type AddressableField = "view" | "component" | "row" | "mode"
 
 export interface TabEntry {
   key: string
@@ -42,8 +57,15 @@ export interface TabGroup {
   activeKey: string | null
 }
 
+/** One project's workspace. Invariants hold per project, not globally. */
+export interface ProjectTabs {
+  /** Editor groups, left to right. At least one, and only a sole group may be empty (see prune). */
+  groups: TabGroup[]
+  focusedGroupId: string
+}
+
 export const tabKey = (d: TabDescriptor): string =>
-  d.kind === "network" ? `network:${d.networkId}` : `report:${d.reportId}`
+  d.kind === "network" ? `network:${d.networkId}` : d.kind === "report" ? `report:${d.reportId}` : "changes"
 
 /**
  * Addressable fields whose change is a history entry (like switching a page),
@@ -51,7 +73,8 @@ export const tabKey = (d: TabDescriptor): string =>
  */
 const PUSH_FIELDS: Record<TabDescriptor["kind"], AddressableField[]> = {
   network: ["view"],
-  report: [],
+  report: ["mode"],
+  changes: [],
 }
 
 /** Derived, so a new kind missed here cannot silently drop its persisted tabs. */
@@ -65,18 +88,28 @@ const isEntry = (e: unknown): e is TabEntry =>
 const str = (v: unknown) => (typeof v === "string" && v ? v : null)
 
 /** Serialize a tab's stored addressable state back into a URL. Inverse of resolveTab. */
-export function tabPath(entry: TabEntry): string {
+export function tabPath(projectId: string, entry: TabEntry): string {
   const { desc, state } = entry
-  if (desc.kind === "report") return `/workspace/reports/${desc.reportId}`
+  const base = `/projects/${projectId}`
+  if (desc.kind === "changes") return `${base}/changes`
+  if (desc.kind === "report") {
+    const mode = str(state.mode)
+    const params = new URLSearchParams()
+    if (mode && mode !== "live") params.set("mode", mode)
+    const query = params.toString()
+    return query ? `${base}/reports/${desc.reportId}?${query}` : `${base}/reports/${desc.reportId}`
+  }
   const params = new URLSearchParams({ view: str(state.view) ?? "map" })
   const component = str(state.component)
   const row = str(state.row)
   if (component) params.set("component", component)
   if (row) params.set("row", row)
-  return `/workspace/networks/${desc.networkId}?${params}`
+  return `${base}/networks/${desc.networkId}?${params}`
 }
 
 export interface ResolvedTab {
+  /** The project the location addresses, which need not be the active one. */
+  projectId: string
   desc: TabDescriptor
   /** URL-carried state merged into the tab entry on every sync. */
   addressable: Partial<Record<AddressableField, string | null>>
@@ -86,14 +119,23 @@ export interface ResolvedTab {
 export function resolveTab(pathname: string, search = ""): ResolvedTab | null {
   const q = new URLSearchParams(search)
 
-  const report = matchPath("/workspace/reports/:id", pathname)
-  if (report?.params.id) {
-    return { desc: { kind: "report", reportId: report.params.id }, addressable: {} }
+  const changes = matchPath("/projects/:projectId/changes", pathname)
+  if (changes?.params.projectId) {
+    return { projectId: changes.params.projectId, desc: { kind: "changes" }, addressable: {} }
   }
-  const network = matchPath("/workspace/networks/:id", pathname)
-  if (network?.params.id) {
+  const report = matchPath("/projects/:projectId/reports/:id", pathname)
+  if (report?.params.projectId && report.params.id) {
+    return {
+      projectId: report.params.projectId,
+      desc: { kind: "report", reportId: report.params.id },
+      addressable: { mode: q.get("mode") },
+    }
+  }
+  const network = matchPath("/projects/:projectId/networks/:id", pathname)
+  if (network?.params.projectId && network.params.id) {
     const v = q.get("view")
     return {
+      projectId: network.params.projectId,
       desc: { kind: "network", networkId: network.params.id },
       addressable: {
         view: v === "tables" ? v : "map",
@@ -106,9 +148,12 @@ export function resolveTab(pathname: string, search = ""): ResolvedTab | null {
 }
 
 interface TabStore {
-  /** Editor groups, left to right. At least one; only a sole group may be empty (see prune). */
-  groups: TabGroup[]
-  focusedGroupId: string
+  /** Per project id, that project's editor groups. */
+  projects: Record<string, ProjectTabs>
+  /** The project whose workspace is mounted. Every action below is a no-op while null. */
+  activeProjectId: string | null
+  /** Switch the workspace to a project, minting an empty one on first visit. */
+  setActiveProject: (projectId: string | null) => void
   /**
    * Focus an existing tab in the target group (focused by default) or create one
    * there — even if the artifact is already open in the other group; that is how
@@ -122,8 +167,16 @@ interface TabStore {
   close: (groupId: string, key: string) => void
   /** Close every other tab in the group; the kept tab becomes active. */
   closeOthers: (groupId: string, key: string) => void
-  /** Close an artifact's tabs in every group — for entities that no longer exist. */
+  /**
+   * Close an artifact's tabs in every group of every project — for entities that
+   * no longer exist. Deletes are fired from the global lists, where no project is
+   * active, so this one deliberately ignores the active project.
+   */
   closeEverywhere: (desc: TabDescriptor) => void
+  /** Close one project's tab, whichever project is active. For a tab the project no longer holds. */
+  closeTabInProject: (projectId: string, key: string) => void
+  /** Forget a project's workspace, for a project that is gone. */
+  removeProject: (projectId: string) => void
   /** Activate a tab; also focuses its group. */
   activate: (groupId: string, key: string) => void
   /** Deactivate a group's tabs (focused by default) while an unresolvable URL shows. */
@@ -148,29 +201,52 @@ interface TabStore {
   syncFromLocation: (resolved: ResolvedTab) => void
 }
 
-type GroupsState = Pick<TabStore, "groups" | "focusedGroupId">
+/** What the selectors below need: the projects and which one is active. */
+type TabsRoot = Pick<TabStore, "projects" | "activeProjectId">
 
-export const focusedGroup = (s: GroupsState): TabGroup =>
-  s.groups.find((g) => g.id === s.focusedGroupId) ?? s.groups[0]
+/** Stable empties, so selectors reading an absent project keep their identity. */
+const NO_GROUPS: TabGroup[] = []
+const NO_GROUP: TabGroup = { id: "g1", entries: [], activeKey: null }
+
+/** The active project's workspace, or undefined when no project is active. */
+export const activeSlice = (s: TabsRoot): ProjectTabs | undefined =>
+  s.activeProjectId ? s.projects[s.activeProjectId] : undefined
+
+export const groupsOf = (s: TabsRoot): TabGroup[] => activeSlice(s)?.groups ?? NO_GROUPS
+
+export const focusedGroupIdOf = (s: TabsRoot): string => activeSlice(s)?.focusedGroupId ?? NO_GROUP.id
+
+/** The focused group within a slice. Internal, for the reducers below. */
+const focusedIn = (slice: ProjectTabs): TabGroup =>
+  slice.groups.find((g) => g.id === slice.focusedGroupId) ?? slice.groups[0]
+
+export const focusedGroup = (s: TabsRoot): TabGroup => {
+  const slice = activeSlice(s)
+  return slice ? focusedIn(slice) : NO_GROUP
+}
 
 export const activeEntry = (g: TabGroup): TabEntry | undefined => g.entries.find((e) => e.key === g.activeKey)
 
 /**
  * The URL the current state projects to, taken from the focused group's active
- * tab. "/workspace" when there is none — the empty or deactivated workspace.
+ * tab. The project root when there is none (the empty or deactivated
+ * workspace) and "/" while no project is active.
  */
-export function projectLocation(s: GroupsState): string {
-  const entry = activeEntry(focusedGroup(s))
-  return entry ? tabPath(entry) : "/workspace"
+export function projectLocation(s: TabsRoot): string {
+  const slice = activeSlice(s)
+  if (!slice || !s.activeProjectId) return "/"
+  const entry = activeEntry(focusedIn(slice))
+  return entry ? tabPath(s.activeProjectId, entry) : `/projects/${s.activeProjectId}`
 }
 
 /** Identity of the projected location for history purposes: change = push, same = replace. */
-export function historyKey(s: GroupsState): string {
+export function historyKey(s: TabsRoot): string {
   const g = focusedGroup(s)
   const entry = activeEntry(g)
-  if (!entry) return `${g.id}:none`
+  const project = s.activeProjectId ?? ""
+  if (!entry) return `${project}:${g.id}:none`
   const fields = PUSH_FIELDS[entry.desc.kind].map((f) => str(entry.state[f]) ?? "")
-  return [g.id, entry.key, ...fields].join("\u0000")
+  return [project, g.id, entry.key, ...fields].join("\u0000")
 }
 
 const newGroup = (id: string, entries: TabEntry[] = [], activeKey: string | null = null): TabGroup => ({
@@ -198,12 +274,12 @@ function closeInGroup(g: TabGroup, key: string): TabGroup {
  * Enforce the group invariants. Drop emptied groups, but keep one — only a sole
  * group may be empty (the empty workspace). Keep focus valid.
  */
-function prune(s: GroupsState): GroupsState {
+function prune(s: ProjectTabs): ProjectTabs {
   let groups = s.groups.filter((g) => g.entries.length > 0)
   if (groups.length === 0) {
-    // s.groups is never empty — defaultGroups and the persist merge both guarantee
-    // it — so focusedGroup always resolves here. Only the filtered list can empty.
-    groups = [newGroup(focusedGroup(s).id)]
+    // s.groups is never empty — emptySlice and the persist merge both guarantee
+    // it — so focusedIn always resolves here. Only the filtered list can empty.
+    groups = [newGroup(focusedIn(s).id)]
   }
   const focusedGroupId = groups.some((g) => g.id === s.focusedGroupId) ? s.focusedGroupId : groups[0].id
   return { groups, focusedGroupId }
@@ -220,7 +296,7 @@ const afterActiveIndex = (g: TabGroup): number => {
  * the caller). The artifact may already sit in the destination — then it is
  * activated and the arriving copy dropped.
  */
-function landInGroup(s: GroupsState, source: TabGroup, dest: TabGroup, entry: TabEntry, at: number): GroupsState {
+function landInGroup(s: ProjectTabs, source: TabGroup, dest: TabGroup, entry: TabEntry, at: number): ProjectTabs {
   const entries = dest.entries.some((e) => e.key === entry.key)
     ? dest.entries
     : [...dest.entries.slice(0, at), entry, ...dest.entries.slice(at)]
@@ -234,7 +310,7 @@ function landInGroup(s: GroupsState, source: TabGroup, dest: TabGroup, entry: Ta
  * Send a tab to the other group, splitting one off if there isn't one yet. `copy`
  * leaves the tab in place with a cloned state (split right); otherwise it moves.
  */
-function sendToOtherGroup(s: GroupsState, groupId: string, key: string, copy: boolean): GroupsState {
+function sendToOtherGroup(s: ProjectTabs, groupId: string, key: string, copy: boolean): ProjectTabs {
   const from = s.groups.find((g) => g.id === groupId)
   const entry = from?.entries.find((e) => e.key === key)
   if (!from || !entry) return s
@@ -253,12 +329,12 @@ function sendToOtherGroup(s: GroupsState, groupId: string, key: string, copy: bo
 }
 
 /**
- * Rebuild the persisted shape into something this build understands. A malformed
- * entry would crash tabPath or the icon lookup, so anything unrecognized is
- * dropped or repaired and the group invariants are re-established. Entries of
- * kinds that left the workspace (lists, runs, settings) fall out here too.
+ * Rebuild a persisted project slice into something this build understands. A
+ * malformed entry would crash tabPath or the icon lookup, so anything
+ * unrecognized is dropped or repaired and the group invariants are
+ * re-established. Entries of kinds that left the workspace fall out here too.
  */
-export function mergePersistedGroups(persisted: unknown): GroupsState {
+export function mergePersistedGroups(persisted: unknown): ProjectTabs {
   const p = (persisted ?? {}) as { groups?: unknown; focusedGroupId?: unknown }
   const seen = new Set<string>()
   let groups: TabGroup[] = (Array.isArray(p.groups) ? p.groups : [])
@@ -280,157 +356,250 @@ export function mergePersistedGroups(persisted: unknown): GroupsState {
   // workspace. Only junk with no groups at all falls back to the default.
   const nonEmpty = groups.filter((g) => g.entries.length > 0)
   groups = nonEmpty.length > 0 ? nonEmpty : groups.slice(0, 1)
-  if (groups.length === 0) groups = defaultGroups().groups
+  if (groups.length === 0) groups = emptySlice().groups
   const focusedGroupId = groups.some((g) => g.id === p.focusedGroupId) ? (p.focusedGroupId as string) : groups[0].id
   return { groups, focusedGroupId }
 }
 
+/**
+ * Repair the persisted map of projects, slice by slice. The active project is
+ * not restored: UrlSync names it from the route, and a stale one would let tabs
+ * land in a workspace nobody is looking at.
+ */
+function mergePersistedProjects(persisted: unknown): TabsRoot {
+  const p = (persisted ?? {}) as { projects?: unknown }
+  const source = p.projects && typeof p.projects === "object" ? (p.projects as Record<string, unknown>) : {}
+  const projects: Record<string, ProjectTabs> = {}
+  for (const [id, slice] of Object.entries(source)) projects[id] = mergePersistedGroups(slice)
+  return { projects, activeProjectId: null }
+}
+
 /** The empty workspace. Networks are opened from the pages or the palette. */
-const defaultGroups = (): GroupsState => ({ groups: [newGroup("g1")], focusedGroupId: "g1" })
+const emptySlice = (): ProjectTabs => ({ groups: [newGroup("g1")], focusedGroupId: "g1" })
+
+/**
+ * Run a reducer over the active project's slice. Every tab action goes through
+ * here, which is what makes them all no-ops while no project is active.
+ */
+const onActive =
+  (fn: (slice: ProjectTabs) => ProjectTabs) =>
+  (s: TabStore): Partial<TabStore> | TabStore => {
+    const id = s.activeProjectId
+    if (!id) return s
+    const slice = s.projects[id] ?? emptySlice()
+    const next = fn(slice)
+    if (next === slice) return s
+    return { projects: { ...s.projects, [id]: next } }
+  }
+
+/** Run a reducer over one named project's slice, active or not. */
+const oneSlice =
+  (projectId: string, fn: (slice: ProjectTabs) => ProjectTabs) =>
+  (s: TabStore): Partial<TabStore> | TabStore => {
+    const slice = s.projects[projectId]
+    if (!slice) return s
+    const next = fn(slice)
+    return next === slice ? s : { projects: { ...s.projects, [projectId]: next } }
+  }
+
+/**
+ * Run a reducer over every project's slice. A deleted artifact is gone from all
+ * of them, and the delete comes from a list page where none is active.
+ */
+const everySlice =
+  (fn: (slice: ProjectTabs) => ProjectTabs) =>
+  (s: TabStore): Partial<TabStore> | TabStore => {
+    let changed = false
+    const projects: Record<string, ProjectTabs> = {}
+    for (const [id, slice] of Object.entries(s.projects)) {
+      const next = fn(slice)
+      changed ||= next !== slice
+      projects[id] = next
+    }
+    return changed ? { projects } : s
+  }
+
+/** Remove one key from a slice, keeping the group invariants of that slice. */
+const closeKeyIn =
+  (key: string) =>
+  (s: ProjectTabs): ProjectTabs => {
+    if (!s.groups.some((g) => g.entries.some((e) => e.key === key))) return s
+    return prune({ ...s, groups: s.groups.map((g) => closeInGroup(g, key)) })
+  }
 
 export const useTabStore = create<TabStore>()(
   persist(
     (set) => ({
-      ...defaultGroups(),
+      projects: {},
+      activeProjectId: null,
+
+      setActiveProject: (projectId) =>
+        set((s) => {
+          if (s.activeProjectId === projectId) return s
+          if (!projectId) return { activeProjectId: null }
+          const projects = s.projects[projectId] ? s.projects : { ...s.projects, [projectId]: emptySlice() }
+          return { projects, activeProjectId: projectId }
+        }),
 
       open: (desc, opts) =>
-        set((s) => {
-          const key = tabKey(desc)
-          const group = s.groups.find((g) => g.id === opts?.groupId) ?? focusedGroup(s)
-          const existing = group.entries.find((e) => e.key === key)
-          if (existing) {
-            if (group.activeKey === key && s.focusedGroupId === group.id) return s
-            return { groups: withGroup(s.groups, group.id, { activeKey: key }), focusedGroupId: group.id }
-          }
-          const entry: TabEntry = { key, desc, state: {} }
-          return {
-            groups: withGroup(s.groups, group.id, { entries: [...group.entries, entry], activeKey: key }),
-            focusedGroupId: group.id,
-          }
-        }),
+        set(
+          onActive((s) => {
+            const key = tabKey(desc)
+            const group = s.groups.find((g) => g.id === opts?.groupId) ?? focusedIn(s)
+            const existing = group.entries.find((e) => e.key === key)
+            if (existing) {
+              if (group.activeKey === key && s.focusedGroupId === group.id) return s
+              return { groups: withGroup(s.groups, group.id, { activeKey: key }), focusedGroupId: group.id }
+            }
+            const entry: TabEntry = { key, desc, state: {} }
+            return {
+              groups: withGroup(s.groups, group.id, { entries: [...group.entries, entry], activeKey: key }),
+              focusedGroupId: group.id,
+            }
+          }),
+        ),
 
       close: (groupId, key) =>
-        set((s) => {
-          const group = s.groups.find((g) => g.id === groupId)
-          if (!group?.entries.some((e) => e.key === key)) return s
-          return prune({ ...s, groups: withGroup(s.groups, groupId, closeInGroup(group, key)) })
-        }),
+        set(
+          onActive((s) => {
+            const group = s.groups.find((g) => g.id === groupId)
+            if (!group?.entries.some((e) => e.key === key)) return s
+            return prune({ ...s, groups: withGroup(s.groups, groupId, closeInGroup(group, key)) })
+          }),
+        ),
 
       closeOthers: (groupId, key) =>
-        set((s) => {
-          const group = s.groups.find((g) => g.id === groupId)
-          const entry = group?.entries.find((e) => e.key === key)
-          if (!group || !entry || group.entries.length === 1) return s
-          return { groups: withGroup(s.groups, groupId, { entries: [entry], activeKey: key }) }
-        }),
+        set(
+          onActive((s) => {
+            const group = s.groups.find((g) => g.id === groupId)
+            const entry = group?.entries.find((e) => e.key === key)
+            if (!group || !entry || group.entries.length === 1) return s
+            return { ...s, groups: withGroup(s.groups, groupId, { entries: [entry], activeKey: key }) }
+          }),
+        ),
 
-      closeEverywhere: (desc) =>
+      closeEverywhere: (desc) => set(everySlice(closeKeyIn(tabKey(desc)))),
+
+      closeTabInProject: (projectId, key) => set(oneSlice(projectId, closeKeyIn(key))),
+
+      removeProject: (projectId) =>
         set((s) => {
-          const key = tabKey(desc)
-          if (!s.groups.some((g) => g.entries.some((e) => e.key === key))) return s
-          return prune({ ...s, groups: s.groups.map((g) => closeInGroup(g, key)) })
+          if (!(projectId in s.projects)) return s
+          const { [projectId]: _gone, ...projects } = s.projects
+          return { projects }
         }),
 
       activate: (groupId, key) =>
-        set((s) => {
-          const group = s.groups.find((g) => g.id === groupId)
-          if (!group?.entries.some((e) => e.key === key)) return s
-          if (group.activeKey === key && s.focusedGroupId === groupId) return s
-          return { groups: withGroup(s.groups, groupId, { activeKey: key }), focusedGroupId: groupId }
-        }),
+        set(
+          onActive((s) => {
+            const group = s.groups.find((g) => g.id === groupId)
+            if (!group?.entries.some((e) => e.key === key)) return s
+            if (group.activeKey === key && s.focusedGroupId === groupId) return s
+            return { groups: withGroup(s.groups, groupId, { activeKey: key }), focusedGroupId: groupId }
+          }),
+        ),
 
       deactivate: (groupId) =>
-        set((s) => {
-          const id = groupId ?? s.focusedGroupId
-          if (!s.groups.some((g) => g.id === id)) return s
-          return { groups: withGroup(s.groups, id, { activeKey: null }), focusedGroupId: id }
-        }),
+        set(
+          onActive((s) => {
+            const id = groupId ?? s.focusedGroupId
+            if (!s.groups.some((g) => g.id === id)) return s
+            return { groups: withGroup(s.groups, id, { activeKey: null }), focusedGroupId: id }
+          }),
+        ),
 
       focusGroup: (groupId) =>
-        set((s) =>
-          s.focusedGroupId !== groupId && s.groups.some((g) => g.id === groupId)
-            ? { focusedGroupId: groupId }
-            : s,
+        set(
+          onActive((s) =>
+            s.focusedGroupId !== groupId && s.groups.some((g) => g.id === groupId)
+              ? { ...s, focusedGroupId: groupId }
+              : s,
+          ),
         ),
 
       moveTab: (src, dst) =>
-        set((s) => {
-          const from = s.groups.find((g) => g.id === src.groupId)
-          const entry = from?.entries.find((e) => e.key === src.key)
-          if (!from || !entry) return s
-          if (src.groupId === dst.groupId) {
-            const without = from.entries.filter((e) => e.key !== src.key)
-            const at = Math.max(0, Math.min(dst.index, without.length))
-            const entries = [...without.slice(0, at), entry, ...without.slice(at)]
-            return { groups: withGroup(s.groups, from.id, { entries }) }
-          }
-          const to = s.groups.find((g) => g.id === dst.groupId)
-          if (!to) return s
-          const at = Math.max(0, Math.min(dst.index, to.entries.length))
-          return landInGroup(s, closeInGroup(from, src.key), to, entry, at)
-        }),
+        set(
+          onActive((s) => {
+            const from = s.groups.find((g) => g.id === src.groupId)
+            const entry = from?.entries.find((e) => e.key === src.key)
+            if (!from || !entry) return s
+            if (src.groupId === dst.groupId) {
+              const without = from.entries.filter((e) => e.key !== src.key)
+              const at = Math.max(0, Math.min(dst.index, without.length))
+              const entries = [...without.slice(0, at), entry, ...without.slice(at)]
+              return { ...s, groups: withGroup(s.groups, from.id, { entries }) }
+            }
+            const to = s.groups.find((g) => g.id === dst.groupId)
+            if (!to) return s
+            const at = Math.max(0, Math.min(dst.index, to.entries.length))
+            return landInGroup(s, closeInGroup(from, src.key), to, entry, at)
+          }),
+        ),
 
-      splitRight: (groupId, key) => set((s) => sendToOtherGroup(s, groupId, key, true)),
+      splitRight: (groupId, key) => set(onActive((s) => sendToOtherGroup(s, groupId, key, true))),
 
-      moveToOtherGroup: (groupId, key) => set((s) => sendToOtherGroup(s, groupId, key, false)),
+      moveToOtherGroup: (groupId, key) => set(onActive((s) => sendToOtherGroup(s, groupId, key, false))),
 
       setTabState: (groupId, key, patch) =>
-        set((s) => ({
-          groups: s.groups.map((g) =>
-            g.id === groupId
-              ? {
-                  ...g,
-                  entries: g.entries.map((e) => (e.key === key ? { ...e, state: { ...e.state, ...patch } } : e)),
-                }
-              : g,
-          ),
-        })),
+        set(
+          onActive((s) => ({
+            ...s,
+            groups: s.groups.map((g) =>
+              g.id === groupId
+                ? {
+                    ...g,
+                    entries: g.entries.map((e) => (e.key === key ? { ...e, state: { ...e.state, ...patch } } : e)),
+                  }
+                : g,
+            ),
+          })),
+        ),
 
       syncFromLocation: (resolved) =>
-        set((s) => {
-          const key = tabKey(resolved.desc)
-          const focused = focusedGroup(s)
-          const holder = focused.entries.some((e) => e.key === key)
-            ? focused
-            : s.groups.find((g) => g.entries.some((e) => e.key === key))
-          if (!holder) {
-            const entry: TabEntry = { key, desc: resolved.desc, state: resolved.addressable }
-            return {
-              groups: withGroup(s.groups, focused.id, { entries: [...focused.entries, entry], activeKey: key }),
-              focusedGroupId: focused.id,
+        set((root) => {
+          // A location belongs to the project it names. Anything else is a stale
+          // sync from a workspace that is on its way out.
+          if (resolved.projectId !== root.activeProjectId) return root
+          return onActive((s) => {
+            const key = tabKey(resolved.desc)
+            const focused = focusedIn(s)
+            const holder = focused.entries.some((e) => e.key === key)
+              ? focused
+              : s.groups.find((g) => g.entries.some((e) => e.key === key))
+            if (!holder) {
+              const entry: TabEntry = { key, desc: resolved.desc, state: resolved.addressable }
+              return {
+                groups: withGroup(s.groups, focused.id, { entries: [...focused.entries, entry], activeKey: key }),
+                focusedGroupId: focused.id,
+              }
             }
-          }
-          const entry = holder.entries.find((e) => e.key === key)!
-          if (
-            holder.activeKey === key &&
-            s.focusedGroupId === holder.id &&
-            Object.entries(resolved.addressable).every(([k, v]) => entry.state[k] === v)
-          ) {
-            return s
-          }
-          const entries = holder.entries.map((e) =>
-            e.key === key ? { ...e, state: { ...e.state, ...resolved.addressable } } : e,
-          )
-          return { groups: withGroup(s.groups, holder.id, { entries, activeKey: key }), focusedGroupId: holder.id }
+            const entry = holder.entries.find((e) => e.key === key)!
+            if (
+              holder.activeKey === key &&
+              s.focusedGroupId === holder.id &&
+              Object.entries(resolved.addressable).every(([k, v]) => entry.state[k] === v)
+            ) {
+              return s
+            }
+            const entries = holder.entries.map((e) =>
+              e.key === key ? { ...e, state: { ...e.state, ...resolved.addressable } } : e,
+            )
+            return { groups: withGroup(s.groups, holder.id, { entries, activeKey: key }), focusedGroupId: holder.id }
+          })(root)
         }),
     }),
     {
       name: "pypsa-editor-tabs",
-      // v4 scoped the workspace to network and report tabs under /workspace URLs.
-      version: 4,
-      // Older shapes held list, run and settings tabs. Open tabs are cheap to lose;
-      // merge still salvages the network and report entries a v3 blob carried.
-      migrate: (persisted) => mergePersistedGroups(persisted),
-      partialize: ({ groups, focusedGroupId }) => ({ groups, focusedGroupId }),
-      merge: (persisted, current) => ({ ...current, ...mergePersistedGroups(persisted) }),
+      // v5 keys the workspace by project, under /projects/:projectId URLs.
+      version: 5,
+      // Every older shape held one global set of tabs with no project to file it
+      // under. Open tabs are cheap to lose, so the whole blob is dropped.
+      migrate: (persisted, version) => (version < 5 ? { projects: {}, activeProjectId: null } : persisted),
+      partialize: ({ projects }) => ({ projects }),
+      merge: (persisted, current) => ({ ...current, ...mergePersistedProjects(persisted) }),
     },
   ),
 )
-
-/** The focused group's active tab — what the workspace panels follow. */
-export function useFocusedTab(): TabEntry | undefined {
-  return useTabStore((s) => activeEntry(focusedGroup(s)))
-}
 
 /** The focused network, or undefined when the focused tab is not a network. */
 export function useFocusedNetworkId(): string | undefined {
@@ -454,3 +623,6 @@ export const openTab = (desc: TabDescriptor, opts?: { groupId?: string }) =>
 
 /** Close an artifact everywhere — for entities that no longer exist. The URL follows. */
 export const closeDeletedTab = (desc: TabDescriptor) => useTabStore.getState().closeEverywhere(desc)
+
+/** Forget a deleted project's workspace, tabs and all. */
+export const removeProjectTabs = (projectId: string) => useTabStore.getState().removeProject(projectId)

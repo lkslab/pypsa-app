@@ -3,54 +3,168 @@
 import json
 import uuid
 from collections.abc import AsyncIterator
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.api.deps import get_active_user, get_db
-from pypsa_app.backend.models import AgentMessage, AgentSession, User, _utcnow
+from pypsa_app.backend.api.deps import (
+    UNSET,
+    get_active_user,
+    get_db,
+    resolve_project_assignment,
+)
+from pypsa_app.backend.filters import FieldSpec, apply_filter_to_query, project_coercer
+from pypsa_app.backend.models import (
+    DEFAULT_SESSION_NAME,
+    AgentMessage,
+    AgentSession,
+    Permission,
+    Run,
+    User,
+    Visibility,
+    _utcnow,
+)
+from pypsa_app.backend.permissions import has_permission
 from pypsa_app.backend.schemas.agent import (
     AgentMessageCreate,
     AgentMessageResponse,
     AgentSessionCreate,
     AgentSessionResponse,
+    AgentSessionUpdate,
+    PendingRun,
     TurnStartedResponse,
 )
+from pypsa_app.backend.services.agent_capability import agent_capability
+from pypsa_app.backend.services.agent_session import delete_agent_session
 from pypsa_app.backend.services.agent_turns import cancel_turn, get_buffer, start_turn
+from pypsa_app.backend.services.sync import TERMINAL_STATUSES
 
 router = APIRouter()
 
 
 def _owned_session(db: Session, user: User, session_id: uuid.UUID) -> AgentSession:
+    """The session, for writes. Owner only, whatever project it sits in."""
     session = db.get(AgentSession, session_id)
     if session is None or session.user_id != user.id:
         raise HTTPException(404, "Session not found")
     return session
 
 
-@router.get("/sessions/", response_model=list[AgentSessionResponse])
-def list_sessions(
-    db: Session = Depends(get_db), user: User = Depends(get_active_user)
-) -> list[AgentSession]:
-    return list(
-        db.scalars(
-            select(AgentSession)
-            .where(AgentSession.user_id == user.id)
-            .order_by(AgentSession.updated_at.desc())
+def _readable_session(db: Session, user: User, session_id: uuid.UUID) -> AgentSession:
+    """The session, for reads. A public project opens it to everyone.
+
+    Detached again it is the owner's alone, since a session carries no
+    visibility of its own to fall back to.
+    """
+    session = db.get(AgentSession, session_id)
+    if session is None:
+        raise HTTPException(404, "Session not found")
+    readable = (
+        session.user_id == user.id
+        or has_permission(user, Permission.PROJECTS_MANAGE_ALL)
+        or (
+            session.project_id is not None
+            and session.project is not None
+            and session.project.visibility == Visibility.PUBLIC
         )
     )
+    if not readable:
+        raise HTTPException(404, "Session not found")
+    return session
+
+
+def _validated_model(db: Session, model: str | None, user_id: uuid.UUID) -> str | None:
+    if model is not None and model not in agent_capability(db, user_id).models:
+        raise HTTPException(422, "Model is not in the allowed list")
+    return model
+
+
+def _pending_runs(
+    db: Session, session_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, PendingRun]:
+    """One query mapping each session to its in-flight run, at most one apiece."""
+    if not session_ids:
+        return {}
+    rows = db.execute(
+        select(Run.agent_session_id, Run.job_id, Run.status)
+        .where(
+            Run.agent_session_id.in_(session_ids),
+            Run.status.notin_(TERMINAL_STATUSES),
+            Run.agent_resumed.is_(False),
+        )
+        # Newest first, so the first row per session is the one kept below. One
+        # in-flight run per session by the one-active-run rule, so this only
+        # decides the tie if that ever fails to hold.
+        .order_by(Run.created_at.desc())
+    ).all()
+    pending: dict[uuid.UUID, PendingRun] = {}
+    for sid, job_id, status in rows:
+        pending.setdefault(sid, PendingRun(run_id=job_id, status=status.value))
+    return pending
+
+
+@router.get("/sessions/")
+def list_sessions(
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_active_user)],
+    filter_q: Annotated[str | None, Query(description="JSON filter AST")] = None,
+) -> list[AgentSessionResponse]:
+    query = select(AgentSession).where(AgentSession.user_id == user.id)
+    query = apply_filter_to_query(
+        query,
+        filter_q,
+        {"project": FieldSpec(AgentSession.project_id, project_coercer)},
+    )
+    sessions = list(db.scalars(query.order_by(AgentSession.updated_at.desc())))
+    pending = _pending_runs(db, [s.id for s in sessions])
+    responses = []
+    for session in sessions:
+        response = AgentSessionResponse.model_validate(session)
+        response.pending_run = pending.get(session.id)
+        responses.append(response)
+    return responses
 
 
 @router.post("/sessions/", response_model=AgentSessionResponse, status_code=201)
 def create_session(
     body: AgentSessionCreate,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_active_user),
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_active_user)],
 ) -> AgentSession:
-    session = AgentSession(user_id=user.id, name=body.name)
+    project = resolve_project_assignment(db, user, user.id, body)
+    session = AgentSession(
+        user_id=user.id,
+        name=body.name,
+        model=_validated_model(db, body.model, user.id),
+        project_id=None if project is UNSET else project,
+    )
     db.add(session)
+    db.commit()
+    db.refresh(session)
+    return session
+
+
+@router.patch("/sessions/{session_id}", response_model=AgentSessionResponse)
+def update_session(
+    session_id: uuid.UUID,
+    body: AgentSessionUpdate,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_active_user)],
+) -> AgentSession:
+    session = _owned_session(db, user, session_id)
+    # A null name means nothing here, so only a real value renames.
+    if "name" in body.model_fields_set and body.name is not None:
+        session.name = body.name
+    # Presence, not the value. A null model resets to the default, but an
+    # omitted one must survive a patch that only moves the session.
+    if "model" in body.model_fields_set:
+        session.model = _validated_model(db, body.model, user.id)
+    project = resolve_project_assignment(db, user, session.user_id, body)
+    if project is not UNSET:
+        session.project_id = project
     db.commit()
     db.refresh(session)
     return session
@@ -59,11 +173,10 @@ def create_session(
 @router.delete("/sessions/{session_id}", status_code=204)
 def delete_session(
     session_id: uuid.UUID,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_active_user),
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_active_user)],
 ) -> None:
-    db.delete(_owned_session(db, user, session_id))
-    db.commit()
+    delete_agent_session(_owned_session(db, user, session_id), db)
 
 
 @router.get(
@@ -71,10 +184,21 @@ def delete_session(
 )
 def list_messages(
     session_id: uuid.UUID,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_active_user),
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_active_user)],
 ) -> list[AgentMessage]:
-    return list(_owned_session(db, user, session_id).messages)
+    return list(_readable_session(db, user, session_id).messages)
+
+
+TITLE_MAX_LENGTH = 80
+
+
+def _derive_title(content: str) -> str:
+    """A one-line session title from the first message."""
+    title = " ".join(content.split())
+    if len(title) > TITLE_MAX_LENGTH:
+        title = title[: TITLE_MAX_LENGTH - 1] + "…"
+    return title
 
 
 def _history(session: AgentSession) -> list[dict[str, str]]:
@@ -89,23 +213,32 @@ def _history(session: AgentSession) -> list[dict[str, str]]:
             if p.get("type") == "text"
         )
         if text:
-            history.append({"role": message.role, "content": text})
+            # Event turns reach the model as user turns, leaving the contract unchanged.
+            role = "user" if message.role == "event" else message.role
+            history.append({"role": role, "content": text})
     return history
 
 
-@router.post("/sessions/{session_id}/messages", response_model=TurnStartedResponse)
+@router.post("/sessions/{session_id}/messages")
 async def post_message(
     session_id: uuid.UUID,
     body: AgentMessageCreate,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_active_user),
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_active_user)],
 ) -> TurnStartedResponse:
     """Async on purpose. start_turn needs the running event loop, and a sync
     route would execute in a threadpool thread without one."""
     session = _owned_session(db, user, session_id)
+    if not agent_capability(db, user.id).enabled:
+        raise HTTPException(
+            409, "The assistant is not configured. Set an LLM provider in Settings."
+        )
     streaming = any(m.status == "streaming" for m in session.messages)
     if streaming:
         raise HTTPException(409, "A turn is already running in this session")
+
+    if not session.messages and session.name == DEFAULT_SESSION_NAME:
+        session.name = _derive_title(body.content) or DEFAULT_SESSION_NAME
 
     user_message = AgentMessage(
         session_id=session.id,
@@ -126,6 +259,9 @@ async def post_message(
         message_id=assistant_message.id,
         user_id=user.id,
         history=history,
+        project_id=session.project_id,
+        workflow_url=session.project.workflow_url if session.project else None,
+        model=session.model,
     )
     return TurnStartedResponse(message_id=assistant_message.id)
 
@@ -133,26 +269,27 @@ async def post_message(
 @router.get("/sessions/{session_id}/events")
 def stream_events(
     session_id: uuid.UUID,
-    message: uuid.UUID = Query(),
-    db: Session = Depends(get_db),
-    user: User = Depends(get_active_user),
+    message: Annotated[uuid.UUID, Query()],
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_active_user)],
 ) -> StreamingResponse:
     """SSE for one turn. Replays the buffer, or a bare done for finished turns.
 
     A missing buffer with a message still marked "streaming" means the turn was
     orphaned, most likely by a process restart mid-turn: nothing will ever fill
-    the buffer or move the row past "streaming" again. Self-heal it to "error"
-    here so a client that resumes on load gets a terminal status instead of
-    re-arming the same stuck id forever.
+    the buffer or move the row past "streaming" again. Self-heal it to
+    "interrupted" here so a client that resumes on load gets a terminal status
+    instead of re-arming the same stuck id forever. Only the owner heals it, so a
+    reader who reached the session through a public project cannot write to it.
     """
-    _owned_session(db, user, session_id)
+    session = _readable_session(db, user, session_id)
     row = db.get(AgentMessage, message)
     if row is None or row.session_id != session_id or row.role != "assistant":
         raise HTTPException(404, "Message not found")
 
     buffer = get_buffer(message)
-    if buffer is None and row.status == "streaming":
-        row.status = "error"
+    if buffer is None and row.status == "streaming" and session.user_id == user.id:
+        row.status = "interrupted"
         db.commit()
 
     async def generate() -> AsyncIterator[str]:
@@ -168,8 +305,8 @@ def stream_events(
 @router.post("/sessions/{session_id}/cancel")
 async def cancel(
     session_id: uuid.UUID,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_active_user),
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_active_user)],
 ) -> dict[str, bool]:
     """Async so task.cancel() runs on the event loop that owns the task."""
     session = _owned_session(db, user, session_id)

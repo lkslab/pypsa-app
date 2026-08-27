@@ -1,0 +1,840 @@
+/**
+ * One conversation end to end. Covers the composer and every way a turn can
+ * render (markdown, tool calls, streaming, stopped, failed). The pane is the
+ * only seam the chat components are tested through.
+ */
+import { act, render, screen, waitFor } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { Confirmation } from "@/components/ai-elements/confirmation"
+import { AuthProvider } from "@/stores/auth"
+import { useTabStore } from "@/stores/tabs"
+import {
+  recordInvalidations,
+  stubFetch,
+  testQueryClient,
+  wrapper,
+  type FetchStub,
+  type RecordedRequest,
+} from "@/test/query-harness"
+import { ChatPane } from "./ChatPane"
+import { SUGGESTIONS } from "./suggestions"
+
+vi.mock("sonner", () => ({
+  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
+}))
+
+type ScriptedEvent = [type: string, data?: unknown]
+
+/** An EventSource that replays a scripted turn once the hook has subscribed. */
+class ScriptedEventSource {
+  static instances: ScriptedEventSource[] = []
+  static script: ScriptedEvent[] = []
+  url: string
+  closed = false
+  private listeners = new Map<string, ((e: MessageEvent) => void)[]>()
+
+  constructor(url: string) {
+    this.url = url
+    ScriptedEventSource.instances.push(this)
+    queueMicrotask(() => {
+      for (const [type, data] of ScriptedEventSource.script) this.emit(type, data)
+    })
+  }
+
+  addEventListener(type: string, fn: (e: MessageEvent) => void) {
+    this.listeners.set(type, [...(this.listeners.get(type) ?? []), fn])
+  }
+
+  removeEventListener(type: string, fn: (e: MessageEvent) => void) {
+    this.listeners.set(type, (this.listeners.get(type) ?? []).filter((l) => l !== fn))
+  }
+
+  close() {
+    this.closed = true
+  }
+
+  emit(type: string, data?: unknown) {
+    const payload = data === undefined ? undefined : JSON.stringify(data)
+    for (const fn of this.listeners.get(type) ?? []) fn({ data: payload } as MessageEvent)
+  }
+}
+
+let http: FetchStub
+let restoreClipboard: (() => void) | undefined
+
+beforeEach(() => {
+  http = stubFetch()
+  ScriptedEventSource.instances = []
+  ScriptedEventSource.script = []
+  vi.stubGlobal("EventSource", ScriptedEventSource)
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  useTabStore.setState({ projects: {}, activeProjectId: null })
+  restoreClipboard?.()
+  restoreClipboard = undefined
+})
+
+const MESSAGES_PATH = "/api/v1/agent/sessions/s1/messages"
+
+const isSend = (r: RecordedRequest) => r.method === "POST" && r.path === MESSAGES_PATH
+
+const messageGets = () =>
+  http.requests.filter((r) => r.method === "GET" && r.path === MESSAGES_PATH).length
+
+/** Holds one path's response back so its pending state is observable. */
+const holdBack = (path: string, ms = 150) => {
+  const inner = globalThis.fetch
+  vi.stubGlobal("fetch", async (input: Request | string, init?: RequestInit) => {
+    const url = typeof input === "string" ? input : input.url
+    if (new URL(url, "http://localhost").pathname === path) {
+      await new Promise((resolve) => setTimeout(resolve, ms))
+    }
+    return inner(input, init)
+  })
+}
+
+/** Swaps in a recording clipboard and registers the original for restoring. */
+const stubClipboard = () => {
+  const writeText = vi.fn(() => Promise.resolve())
+  const original = Object.getOwnPropertyDescriptor(navigator, "clipboard")
+  Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true })
+  restoreClipboard = () => {
+    if (original) Object.defineProperty(navigator, "clipboard", original)
+    else Reflect.deleteProperty(navigator, "clipboard")
+  }
+  return writeText
+}
+
+interface SetupOptions {
+  messages?: unknown[]
+  sessions?: unknown[]
+  runs?: unknown[]
+  agentModels?: string[]
+}
+
+const setup = ({ messages = [], sessions, runs, agentModels = [] }: SetupOptions = {}) => {
+  http.route("/api/v1/version/", {
+    version: "1.0.0",
+    mode: "server",
+    auth_enabled: true,
+    demo_mode: false,
+    runs_enabled: false,
+    agent_enabled: true,
+    agent_models: agentModels,
+  })
+  http.route("/api/v1/auth/me", { username: "alice", role: "user", permissions: [] })
+  http.route("/api/v1/agent/sessions/", sessions ?? [{ id: "s1", name: "chat", model: null }])
+  http.route("/api/v1/runs/", { data: runs ?? [], meta: {} })
+  http.route(MESSAGES_PATH, messages)
+
+  const client = testQueryClient()
+  const Wrapper = wrapper(client)
+  render(
+    <Wrapper>
+      <AuthProvider>
+        <ChatPane sessionId="s1" />
+      </AuthProvider>
+    </Wrapper>,
+  )
+  return { client }
+}
+
+describe("ChatPane", () => {
+  it("shows the composer for the session it was given", async () => {
+    setup()
+    expect(await screen.findByPlaceholderText(/ask/i)).toBeTruthy()
+  })
+})
+
+const assistantMessage = (overrides: Record<string, unknown> = {}) => ({
+  id: "m2",
+  role: "assistant",
+  parts: { version: 1, parts: [] },
+  status: "complete",
+  created_at: "2026-08-17T09:30:00Z",
+  ...overrides,
+})
+
+const userMessage = (text: string, overrides: Record<string, unknown> = {}) => ({
+  id: "m1",
+  role: "user",
+  parts: { version: 1, parts: [{ type: "text", text }] },
+  status: "complete",
+  created_at: "2026-08-17T09:29:00Z",
+  ...overrides,
+})
+
+const eventMessage = (overrides: Record<string, unknown> = {}) => ({
+  id: "e1",
+  role: "event",
+  parts: { version: 1, parts: [{ type: "text", text: "Run finished" }] },
+  status: "complete",
+  created_at: "2026-08-17T09:29:30Z",
+  ...overrides,
+})
+
+describe("ChatPane markdown", () => {
+  it("renders a table and a fenced code block from a persisted text part", async () => {
+    setup({
+      messages: [
+        assistantMessage({
+          parts: {
+            version: 1,
+            parts: [
+              {
+                type: "text",
+                text: "| Carrier | GW |\n| --- | --- |\n| solar | 12 |\n\n```python\nn.statistics()\n```\n",
+              },
+            ],
+          },
+        }),
+      ],
+    })
+
+    const table = await screen.findByRole("table")
+    expect(table.textContent).toContain("solar")
+    const code = await screen.findByText(/n\.statistics\(\)/)
+    expect(code.closest("pre")).not.toBeNull()
+  })
+
+  it("gives a fenced code block a language label and a copy control but no download", async () => {
+    setup({
+      messages: [
+        assistantMessage({
+          parts: {
+            version: 1,
+            parts: [{ type: "text", text: "```python\nn.statistics()\n```\n" }],
+          },
+        }),
+      ],
+    })
+
+    const header = await screen.findByText("python")
+    expect(header.closest('[data-streamdown="code-block-header"]')).not.toBeNull()
+    await waitFor(() =>
+      expect(document.querySelector('[data-streamdown="code-block-copy-button"]')).not.toBeNull(),
+    )
+    expect(document.querySelector('[data-streamdown="code-block-download-button"]')).toBeNull()
+  })
+})
+
+describe("ChatPane turn header", () => {
+  it("names the assistant above its turn and leaves the user turn bare", async () => {
+    setup({
+      messages: [
+        userMessage("Compare my networks"),
+        assistantMessage({
+          parts: { version: 1, parts: [{ type: "text", text: "Two networks." }] },
+        }),
+      ],
+    })
+
+    expect(await screen.findByText("Two networks.")).toBeTruthy()
+
+    const turns = Array.from(document.querySelectorAll('[data-slot="ai-message"]'))
+    const labelled = turns.filter((t) => t.textContent?.includes("Assistant"))
+    expect(labelled.length).toBe(1)
+    expect(labelled[0].getAttribute("data-from")).toBe("assistant")
+  })
+})
+
+describe("ChatPane tool calls", () => {
+  const toolMessage = assistantMessage({
+    parts: {
+      version: 1,
+      parts: [
+        {
+          type: "tool-call",
+          id: "t1",
+          name: "list_networks",
+          args: { limit: 5 },
+          summary: "3 networks",
+        },
+      ],
+    },
+  })
+
+  const twoToolMessage = (overrides: Record<string, unknown> = {}) =>
+    assistantMessage({
+      parts: {
+        version: 1,
+        parts: [
+          { type: "text", text: "Two networks." },
+          {
+            type: "tool-call",
+            id: "t1",
+            name: "list_networks",
+            args: { limit: 5 },
+            summary: "3 networks",
+          },
+          {
+            type: "tool-call",
+            id: "t2",
+            name: "get_statistics",
+            args: { metric: "capacity" },
+            summary: "12 GW",
+          },
+        ],
+      },
+      ...overrides,
+    })
+
+  it("folds tool calls away until the group and the call are opened", async () => {
+    setup({ messages: [toolMessage] })
+
+    const group = await screen.findByText("Tools used (1)")
+    expect(screen.queryByText("list_networks")).toBeNull()
+
+    await userEvent.click(group)
+    const entry = await screen.findByText("list_networks")
+    expect(screen.queryByText(/"limit": 5/)).toBeNull()
+
+    await userEvent.click(entry)
+    expect(await screen.findByText(/"limit": 5/)).toBeTruthy()
+    expect(screen.getByText("3 networks")).toBeTruthy()
+  })
+
+  it("renders each open call as a task step", async () => {
+    setup({ messages: [twoToolMessage()] })
+
+    await userEvent.click(await screen.findByText("Tools used (2)"))
+    await screen.findByText("list_networks")
+    expect(document.querySelectorAll('[data-slot="ai-task-item"]').length).toBe(2)
+  })
+
+  it("gathers every call of a turn into one collapsed group", async () => {
+    setup({ messages: [twoToolMessage()] })
+
+    expect(await screen.findByText("Tools used (2)")).toBeTruthy()
+    expect(screen.queryByText(/arguments/i)).toBeNull()
+  })
+
+  it("lists both calls once the group is open and their arguments once a call is", async () => {
+    setup({ messages: [twoToolMessage()] })
+
+    await userEvent.click(await screen.findByText("Tools used (2)"))
+    expect(await screen.findByText("list_networks")).toBeTruthy()
+    expect(screen.getByText("get_statistics")).toBeTruthy()
+
+    await userEvent.click(screen.getByText("get_statistics"))
+    expect(await screen.findByText(/"metric": "capacity"/)).toBeTruthy()
+    expect(screen.queryByText(/"limit": 5/)).toBeNull()
+  })
+
+  it("counts the streamed calls in the tools group while the turn is still streaming", async () => {
+    ScriptedEventSource.script = [
+      ["tool-call", { id: "t1", name: "list_networks", args: { limit: 5 } }],
+      ["tool-call", { id: "t2", name: "get_statistics", args: { metric: "capacity" } }],
+    ]
+    setup({ messages: [streamingMessage] })
+
+    await screen.findByText("Tools used (2)")
+    // The group stays collapsed, so the arguments are a click away.
+    expect(screen.queryByText(/"limit": 5/)).toBeNull()
+  })
+
+  it("links a report part by name without dressing it up", async () => {
+    // A report opens only inside a workspace, so the link addresses the project's.
+    useTabStore.getState().setActiveProject("p1")
+    setup({
+      messages: [
+        assistantMessage({
+          parts: {
+            version: 1,
+            parts: [{ type: "report-ref", report_id: "r7", name: "Capacity report" }],
+          },
+        }),
+      ],
+    })
+
+    const link = await screen.findByRole("link", { name: "Capacity report" })
+    expect(link.getAttribute("href")).toBe("/projects/p1/reports/r7")
+    expect(link.querySelector("svg")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Copy" })).toBeNull()
+  })
+})
+
+/** A message left mid-stream is resumed on mount, which is the cheapest way to
+ * put the page in the state a freshly sent turn reaches. */
+const streamingMessage = assistantMessage({ id: "m2", status: "streaming" })
+
+describe("ChatPane live turn", () => {
+  it("shimmers until the turn has something to show", async () => {
+    setup({ messages: [streamingMessage] })
+    await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
+    expect(screen.getByText("Thinking…")).toBeTruthy()
+
+    act(() => ScriptedEventSource.instances[0].emit("text-delta", { delta: "Two networks." }))
+    expect(await screen.findByText("Two networks.")).toBeTruthy()
+    expect(screen.queryByText("Thinking…")).toBeNull()
+  })
+
+  it("offers a stop control while streaming and cancels the session with it", async () => {
+    ScriptedEventSource.script = [["text-delta", { delta: "Looking" }]]
+    setup({ messages: [userMessage("hi"), streamingMessage] })
+
+    const stop = await screen.findByRole("button", { name: "Stop" })
+    await userEvent.click(stop)
+
+    await waitFor(() =>
+      expect(
+        http.requests.some(
+          (r) => r.method === "POST" && r.path === "/api/v1/agent/sessions/s1/cancel",
+        ),
+      ).toBe(true),
+    )
+  })
+
+})
+
+describe("ChatPane persisted turn states", () => {
+  it("keeps the stopped treatment on a cancelled message after a reload", async () => {
+    setup({
+      messages: [
+        assistantMessage({
+          status: "cancelled",
+          parts: { version: 1, parts: [{ type: "text", text: "Half an answer" }] },
+        }),
+      ],
+    })
+
+    expect(await screen.findByText("Half an answer")).toBeTruthy()
+    expect(screen.getByText("Stopped")).toBeTruthy()
+  })
+
+  it("retries a failed turn by re-sending the message that caused it", async () => {
+    setup({
+      messages: [
+        userMessage("Compare my networks"),
+        assistantMessage({
+          status: "error",
+          parts: { version: 1, parts: [{ type: "text", text: "I started to" }] },
+        }),
+      ],
+    })
+
+    expect(await screen.findByText(/something went wrong/i)).toBeTruthy()
+    await userEvent.click(screen.getByRole("button", { name: /retry/i }))
+
+    await waitFor(() =>
+      expect(http.requests.find(isSend)?.body).toEqual({ content: "Compare my networks" }),
+    )
+  })
+
+  it("retries with the nearest user message before the failed turn", async () => {
+    setup({
+      messages: [
+        userMessage("First question", { id: "u1" }),
+        assistantMessage({
+          id: "a1",
+          parts: { version: 1, parts: [{ type: "text", text: "First answer" }] },
+        }),
+        userMessage("Second question", { id: "u2" }),
+        assistantMessage({ id: "a2", status: "error" }),
+      ],
+    })
+
+    await userEvent.click(await screen.findByRole("button", { name: /retry/i }))
+
+    await waitFor(() =>
+      expect(http.requests.find(isSend)?.body).toEqual({ content: "Second question" }),
+    )
+  })
+
+  it("still explains a failed turn that has nothing to re-send", async () => {
+    setup({ messages: [assistantMessage({ status: "error" })] })
+
+    expect(await screen.findByText(/something went wrong/i)).toBeTruthy()
+    expect(screen.queryByRole("button", { name: /retry/i })).toBeNull()
+  })
+
+  it("retries an interrupted turn preceded by a user message", async () => {
+    setup({
+      messages: [
+        userMessage("Optimise the grid"),
+        assistantMessage({
+          status: "interrupted",
+          parts: { version: 1, parts: [{ type: "text", text: "Working on it" }] },
+        }),
+      ],
+    })
+
+    expect(await screen.findByText(/interrupted by a server restart/i)).toBeTruthy()
+    await userEvent.click(screen.getByRole("button", { name: /retry/i }))
+
+    await waitFor(() =>
+      expect(http.requests.find(isSend)?.body).toEqual({ content: "Optimise the grid" }),
+    )
+  })
+
+  it("explains but does not retry an interrupted resume turn", async () => {
+    setup({
+      messages: [eventMessage(), assistantMessage({ id: "a2", status: "interrupted" })],
+    })
+
+    expect(await screen.findByText(/interrupted by a server restart/i)).toBeTruthy()
+    expect(screen.queryByRole("button", { name: /retry/i })).toBeNull()
+  })
+})
+
+/**
+ * If a turn is orphaned server-side (process restart mid-turn), the messages
+ * endpoint can keep answering with a message stuck at status "streaming" even
+ * after the client has run that id's stream to a terminal state. Without the
+ * finishedRef guard, the resume effect re-arms the same id on every refetch,
+ * opening a fresh EventSource each time. Cancelling is terminal too.
+ */
+describe("ChatPane stream teardown", () => {
+  it("arms a stuck streaming message at most once", async () => {
+    setup({ messages: [streamingMessage] })
+    await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
+
+    // The turn ends, but the refetch behind the handover still answers
+    // "streaming", so the resume effect sees a live candidate all over again.
+    act(() => ScriptedEventSource.instances[0].emit("done"))
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    })
+
+    expect(ScriptedEventSource.instances.length).toBe(1)
+    // One GET on mount and one for the handover. A third means the terminal
+    // effect fired again after it had already cleared the live id.
+    expect(messageGets()).toBe(2)
+  })
+
+  it("keeps the stream's own error text on the message it hands over to", async () => {
+    setup({ messages: [userMessage("hi"), streamingMessage] })
+    await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
+
+    // The server stores that the turn failed but not why, so only the client
+    // still holds the named reason.
+    http.route(MESSAGES_PATH, [userMessage("hi"), assistantMessage({ id: "m2", status: "error" })])
+    act(() => ScriptedEventSource.instances[0].emit("error", { message: "Turn timed out" }))
+
+    expect(await screen.findByRole("button", { name: /retry/i })).toBeTruthy()
+    expect(screen.getByText("Turn timed out")).toBeTruthy()
+    expect(screen.queryByText(/something went wrong/i)).toBeNull()
+  })
+
+  it("hands a cancelled turn over to its persisted message", async () => {
+    ScriptedEventSource.script = [["text-delta", { delta: "Partial" }]]
+    setup({ messages: [streamingMessage] })
+
+    await screen.findByRole("button", { name: "Stop" })
+    const before = http.requests.length
+    http.route(MESSAGES_PATH, [
+      assistantMessage({
+        id: "m2",
+        status: "cancelled",
+        parts: { version: 1, parts: [{ type: "text", text: "Partial, saved" }] },
+      }),
+    ])
+    act(() =>
+      ScriptedEventSource.instances[0].emit("error", { kind: "cancelled", message: "Cancelled" }),
+    )
+
+    expect(await screen.findByText("Partial, saved")).toBeTruthy()
+    expect(screen.getByText("Stopped")).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull()
+    expect(http.requests.length).toBeGreaterThan(before)
+    expect(ScriptedEventSource.instances.length).toBe(1)
+  })
+})
+
+describe("ChatPane turn controls", () => {
+  const answered = assistantMessage({
+    created_at: "2026-08-17T12:00:00Z",
+    parts: { version: 1, parts: [{ type: "text", text: "Two networks." }] },
+  })
+
+  it("footnotes the tokens a turn cost in a tooltip", async () => {
+    setup({
+      messages: [{ ...answered, input_tokens: 1200, output_tokens: 340 }],
+    })
+    await userEvent.hover(await screen.findByLabelText("Token usage"))
+    expect(await screen.findByText("1k tokens (1k in / 340 out)")).toBeTruthy()
+  })
+
+  it("leaves out the token trigger when the turn has no usage recorded", async () => {
+    setup({
+      messages: [{ ...answered, input_tokens: null, output_tokens: null }],
+    })
+    expect(await screen.findByText("Two networks.")).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Token usage" })).toBeNull()
+  })
+
+  it("shows when the turn landed and copies its text", async () => {
+    const writeText = stubClipboard()
+    setup({ messages: [answered] })
+
+    expect(await screen.findByText(/17 Aug/)).toBeTruthy()
+    await userEvent.click(screen.getByRole("button", { name: /copy/i }))
+    expect(writeText).toHaveBeenCalledWith("Two networks.")
+  })
+
+  it("drops the footer from a stopped turn that only ran tools", async () => {
+    ScriptedEventSource.script = [["tool-call", { id: "t1", name: "write_report", args: {} }]]
+    // Holding the handover back keeps the live turn on screen, which is the only
+    // state with no text, no usage and no timestamp to footnote.
+    holdBack(MESSAGES_PATH, 300)
+    setup({ messages: [streamingMessage] })
+
+    await screen.findByRole("button", { name: "Stop" })
+    act(() =>
+      ScriptedEventSource.instances[0].emit("error", { kind: "cancelled", message: "Cancelled" }),
+    )
+
+    expect(await screen.findByText("Stopped")).toBeTruthy()
+    expect(document.querySelector('[data-slot="ai-turn-actions"]')).toBeNull()
+  })
+
+  it("copies what a stopped turn managed to write", async () => {
+    const writeText = stubClipboard()
+    setup({
+      messages: [
+        assistantMessage({
+          status: "cancelled",
+          parts: { version: 1, parts: [{ type: "text", text: "Half an answer" }] },
+        }),
+      ],
+    })
+
+    expect(await screen.findByText("Half an answer")).toBeTruthy()
+    await userEvent.click(screen.getByRole("button", { name: /copy/i }))
+    expect(writeText).toHaveBeenCalledWith("Half an answer")
+  })
+})
+
+describe("ChatPane tool state", () => {
+  const emptyToolTurn = (status: string) =>
+    assistantMessage({
+      status,
+      parts: {
+        version: 1,
+        parts: [{ type: "tool-call", id: "t1", name: "write_report", args: {}, summary: "" }],
+      },
+    })
+
+  const entryState = () =>
+    document
+      .querySelector(`[data-slot="ai-tool-entry"] [data-state]`)
+      ?.getAttribute("data-state")
+
+  /** The entries only exist once the group is open. */
+  const openGroup = async () => {
+    await userEvent.click(await screen.findByText("Tools used (1)"))
+    expect(await screen.findByText("write_report")).toBeTruthy()
+  }
+
+  it("counts a summary-less call as done once the turn has completed", async () => {
+    setup({ messages: [emptyToolTurn("complete")] })
+    await openGroup()
+
+    expect(entryState()).toBe("done")
+  })
+
+  it("leaves a summary-less call incomplete when the turn was stopped", async () => {
+    setup({ messages: [emptyToolTurn("cancelled")] })
+    await openGroup()
+
+    expect(entryState()).toBe("incomplete")
+  })
+})
+
+describe("ChatPane reasoning", () => {
+  const reasoningTurn = (status: string) =>
+    assistantMessage({
+      id: "m2",
+      status,
+      parts: {
+        version: 1,
+        parts: [{ type: "reasoning", content: "Considering the network topology" }],
+      },
+    })
+
+  it("keeps a reasoning part folded once the turn is complete", async () => {
+    setup({ messages: [reasoningTurn("complete")] })
+
+    expect(await screen.findByText(/thought for/i)).toBeTruthy()
+    expect(screen.queryByText(/considering the network topology/i)).toBeNull()
+  })
+})
+
+describe("Confirmation", () => {
+  it("fires the approve and deny callbacks", async () => {
+    const onApprove = vi.fn()
+    const onDeny = vi.fn()
+    render(
+      <Confirmation
+        toolName="run_shell"
+        args={{ cmd: "ls" }}
+        state="pending"
+        onApprove={onApprove}
+        onDeny={onDeny}
+      />,
+    )
+
+    await userEvent.click(screen.getByRole("button", { name: /approve/i }))
+    expect(onApprove).toHaveBeenCalledTimes(1)
+
+    await userEvent.click(screen.getByRole("button", { name: /deny/i }))
+    expect(onDeny).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("ChatPane composer", () => {
+  const failed = [userMessage("Compare my networks"), assistantMessage({ status: "error" })]
+
+  it("clears on a send that lands and keeps the text on one that does not", async () => {
+    setup({ messages: [] })
+    const box = await screen.findByPlaceholderText(/ask/i)
+
+    // The auth probe fetches once version has loaded. Let it settle so it does
+    // not consume the 409 queued for the send below.
+    await waitFor(() => expect(http.requests.some((r) => r.path === "/api/v1/auth/me")).toBe(true))
+    http.reply({ detail: "A turn is already running" }, 409)
+    await userEvent.type(box, "First question")
+    await userEvent.click(screen.getByRole("button", { name: "Send" }))
+
+    await waitFor(() => expect(http.requests.filter(isSend).length).toBe(1))
+    expect(box).toHaveValue("First question")
+
+    http.reply({ message_id: "m9" })
+    await userEvent.click(screen.getByRole("button", { name: "Send" }))
+
+    await waitFor(() => expect(box).toHaveValue(""))
+  })
+
+  it("leaves a draft alone when a failed turn is retried", async () => {
+    setup({ messages: failed })
+    const box = await screen.findByPlaceholderText(/ask/i)
+
+    await userEvent.type(box, "A different thought")
+    await userEvent.click(screen.getByRole("button", { name: /retry/i }))
+
+    await waitFor(() => expect(http.requests.filter(isSend).length).toBe(1))
+    expect(box).toHaveValue("A different thought")
+  })
+})
+
+describe("ChatPane empty session", () => {
+  it("holds the greeting back until the history has loaded", async () => {
+    holdBack(MESSAGES_PATH)
+    setup({ messages: [] })
+
+    // The composer is up while the history is still in flight, which is exactly
+    // when a session with turns in it would flash the greeting.
+    await screen.findByPlaceholderText(/ask/i)
+    expect(screen.queryByText(/where would you like to start/i)).toBeNull()
+
+    expect(await screen.findByText(/where would you like to start/i)).toBeTruthy()
+  })
+
+  it("offers the suggestions and only fills the composer with the one clicked", async () => {
+    setup({ messages: [] })
+
+    for (const suggestion of SUGGESTIONS) {
+      expect(await screen.findByRole("button", { name: suggestion })).toBeTruthy()
+    }
+
+    await userEvent.click(screen.getByRole("button", { name: SUGGESTIONS[1] }))
+
+    expect(screen.getByPlaceholderText(/ask/i)).toHaveValue(SUGGESTIONS[1])
+    expect(http.requests.some(isSend)).toBe(false)
+  })
+})
+
+describe("ChatPane model selector", () => {
+  /** The composer region, everything grouped with the prompt input. */
+  const composer = () => document.querySelector('[data-slot="ai-prompt-input"]')?.parentElement
+
+  it("shows a single configured model as a plain label in the composer", async () => {
+    setup({ agentModels: ["claude-sonnet-4-5"] })
+
+    const label = await screen.findByText("claude-sonnet-4-5")
+    expect(composer()?.contains(label)).toBe(true)
+    expect(screen.queryByRole("combobox")).toBeNull()
+
+    await userEvent.click(label)
+    expect(screen.queryAllByRole("option")).toHaveLength(0)
+  })
+
+  it("patches the session's model when one of several is picked", async () => {
+    setup({ agentModels: ["model-a", "model-b"] })
+
+    const trigger = await screen.findByRole("combobox")
+    expect(composer()?.contains(trigger)).toBe(true)
+
+    await userEvent.click(trigger)
+    await userEvent.click(await screen.findByRole("option", { name: "model-b" }))
+
+    await waitFor(() => {
+      const patch = http.requests.find(
+        (r) => r.method === "PATCH" && r.path === "/api/v1/agent/sessions/s1",
+      )
+      expect(patch?.body).toEqual({ model: "model-b" })
+    })
+  })
+
+  it("renders no model bar above the conversation", async () => {
+    setup({ agentModels: ["model-a", "model-b"] })
+
+    const trigger = await screen.findByRole("combobox")
+    const log = screen.getByRole("log")
+    // The conversation comes first, the selector sits below it with the composer.
+    expect(log.compareDocumentPosition(trigger) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+})
+
+const RUNS_KEY = ["runs", { limit: 50, sort_by: "created_at", sort_dir: "desc" }]
+
+describe("ChatPane waiting on a run", () => {
+  const withPending = {
+    sessions: [
+      { id: "s1", name: "chat", model: null, pending_run: { run_id: "run-1", status: "RUNNING" } },
+    ],
+    runs: [{ id: "run-1", status: "RUNNING", configfile: "cfg.yaml" }],
+  }
+
+  it("shows the waiting line and a chip for the pending run", async () => {
+    setup(withPending)
+
+    expect(await screen.findByText(/waiting for run to finish/i)).toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.getByRole("link")).toHaveAttribute("href", "/runs/run-1"),
+    )
+  })
+
+  it("shows no waiting line without a pending run", async () => {
+    setup({ sessions: [{ id: "s1", name: "chat", model: null }] })
+
+    await screen.findByPlaceholderText(/ask/i)
+    expect(screen.queryByText(/waiting for run to finish/i)).toBeNull()
+  })
+
+  it("invalidates messages and sessions once the pending run settles", async () => {
+    const { client } = setup(withPending)
+    await screen.findByText(/waiting for run to finish/i)
+
+    const invalidated = recordInvalidations(client)
+    // The run reaches a terminal status in the polled list.
+    http.route("/api/v1/runs/", {
+      data: [{ id: "run-1", status: "COMPLETED", configfile: "cfg.yaml" }],
+      meta: {},
+    })
+    act(() => {
+      client.setQueryData(RUNS_KEY, {
+        data: [{ id: "run-1", status: "COMPLETED", configfile: "cfg.yaml" }],
+        meta: {},
+      })
+    })
+
+    await waitFor(() => {
+      expect(invalidated).toContainEqual(["agent-messages", "s1"])
+      expect(invalidated).toContainEqual(["agent-sessions"])
+    })
+  })
+})

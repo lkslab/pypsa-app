@@ -6,7 +6,7 @@
 import { renderHook, waitFor } from "@testing-library/react"
 import { useLocation } from "react-router"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { useTabStore } from "@/stores/tabs"
+import { groupsOf, useTabStore } from "@/stores/tabs"
 import {
   recordInvalidations,
   stubFetch,
@@ -20,6 +20,7 @@ import {
   useCancelRun,
   useCreateRun,
   useDeleteNetwork,
+  useDeleteProject,
   useDeleteRun,
   useImportNetwork,
   useSetRunVisibility,
@@ -44,6 +45,7 @@ beforeEach(() => {
   http = stubFetch()
   useTabStore.persist?.clearStorage?.()
   useTabStore.setState(useTabStore.getInitialState())
+  useTabStore.getState().setActiveProject("p1")
 })
 
 /** Render a mutation hook against a fresh client, exposing the invalidations it caused. */
@@ -106,7 +108,7 @@ describe("useDeleteNetwork", () => {
 
   it("closes the deleted network's tab — the cross-store contract", async () => {
     useTabStore.getState().open({ kind: "network", networkId: "n1" })
-    expect(useTabStore.getState().groups.some((g) => g.entries.some((e) => e.key.includes("n1")))).toBe(
+    expect(groupsOf(useTabStore.getState()).some((g) => g.entries.some((e) => e.key.includes("n1")))).toBe(
       true,
     )
 
@@ -115,7 +117,7 @@ describe("useDeleteNetwork", () => {
 
     await waitFor(() =>
       expect(
-        useTabStore.getState().groups.some((g) => g.entries.some((e) => e.key.includes("n1"))),
+        groupsOf(useTabStore.getState()).some((g) => g.entries.some((e) => e.key.includes("n1"))),
       ).toBe(false),
     )
   })
@@ -128,9 +130,39 @@ describe("useDeleteNetwork", () => {
     result.current.mutate({ id: "n1" })
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
-    const open = useTabStore.getState().groups.flatMap((g) => g.entries.map((e) => e.key))
+    const open = groupsOf(useTabStore.getState()).flatMap((g) => g.entries.map((e) => e.key))
     expect(open.some((k) => k.includes("n2"))).toBe(true)
     expect(open.some((k) => k.includes("n1"))).toBe(false)
+  })
+})
+
+describe("useDeleteProject", () => {
+  const contents = {
+    networks: [{ id: "n1", name: "Base case" }],
+    runs: [],
+    reports: [{ id: "r1", name: "Summary" }],
+    sessions: [],
+  }
+
+  it("closes the tabs of everything the project held, and forgets its workspace", async () => {
+    useTabStore.getState().open({ kind: "network", networkId: "n1" })
+    useTabStore.getState().open({ kind: "report", reportId: "r1" })
+    useTabStore.getState().setActiveProject("p2")
+    useTabStore.getState().open({ kind: "network", networkId: "n1" })
+    // Deletes are fired from the project list, outside any workspace.
+    useTabStore.getState().setActiveProject(null)
+
+    const client = testQueryClient()
+    client.setQueryData(["project", "p1", "contents"], contents)
+    const { result } = renderHook(() => useDeleteProject(), { wrapper: wrapper(client) })
+    result.current.mutate("p1")
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(useTabStore.getState().projects.p1).toBeUndefined()
+    // The same network open elsewhere goes too, the delete took the row with it.
+    await waitFor(() =>
+      expect(useTabStore.getState().projects.p2!.groups.flatMap((g) => g.entries)).toHaveLength(0),
+    )
   })
 })
 
@@ -173,7 +205,11 @@ describe("useCreateRun", () => {
   it("navigates to the new run's page so the launch is visible", async () => {
     http.reply({ id: "r9", status: "PENDING" })
     const { result, invalidated } = setupWithLocation(() => useCreateRun())
-    result.current.hook.mutate({ workflow: "https://example.org/wf.git", visibility: "private" })
+    result.current.hook.mutate({
+      project_id: "p1",
+      workflow: "https://example.org/wf.git",
+      visibility: "private",
+    })
 
     await waitFor(() => expect(result.current.hook.isSuccess).toBe(true))
     expect(keys(invalidated)).toEqual([`["runs"]`, `["admin","runs"]`])
@@ -204,7 +240,7 @@ describe("useImportNetwork", () => {
     expect(result.current.location.pathname).toBe("/")
 
     options.action.onClick()
-    await waitFor(() => expect(result.current.location.pathname).toBe("/workspace/networks/n9"))
+    await waitFor(() => expect(result.current.location.pathname).toBe("/networks/n9"))
   })
 
   it("still reports the outcome after the dialog that started it is gone", async () => {
@@ -257,7 +293,7 @@ describe("failed writes", () => {
     result.current.mutate({ id: "n1" })
 
     await waitFor(() => expect(result.current.isError).toBe(true))
-    const open = useTabStore.getState().groups.flatMap((g) => g.entries.map((e) => e.key))
+    const open = groupsOf(useTabStore.getState()).flatMap((g) => g.entries.map((e) => e.key))
     expect(open.some((k) => k.includes("n1"))).toBe(true)
   })
 })

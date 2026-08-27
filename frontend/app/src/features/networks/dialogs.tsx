@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from "react"
+import { useState, type FormEvent } from "react"
 import { FileUp, Link as LinkIcon, Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
@@ -9,10 +9,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { Dropzone } from "@/components/ui/dropzone"
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { type NetworkResponse } from "@/lib/api/client"
+import type { NetworkResponse } from "@/lib/api/client"
 import { useImportNetwork, useUpdateNetwork } from "@/lib/api/queries"
 import { revealTasks } from "@/stores/shell"
 
@@ -21,10 +22,14 @@ interface DialogProps {
   onOpenChange: (open: boolean) => void
 }
 
-export function UploadNetworkDialog({ open, onOpenChange }: DialogProps) {
-  const fileRef = useRef<HTMLInputElement>(null)
+/** `initialFile` preloads the file tab, which is what a drop onto the list starts. */
+export function UploadNetworkDialog({
+  open,
+  onOpenChange,
+  initialFile,
+}: DialogProps & { initialFile?: File }) {
   const [url, setUrl] = useState("")
-  const [hasFile, setHasFile] = useState(false)
+  const [file, setFile] = useState<File | null>(initialFile ?? null)
   const importNetwork = useImportNetwork()
 
   /**
@@ -40,7 +45,6 @@ export function UploadNetworkDialog({ open, onOpenChange }: DialogProps) {
 
   const submitFile = (e: FormEvent) => {
     e.preventDefault()
-    const file = fileRef.current?.files?.[0]
     if (file) start({ file })
   }
 
@@ -69,21 +73,16 @@ export function UploadNetworkDialog({ open, onOpenChange }: DialogProps) {
           </TabsList>
           <TabsContent value="file" className="mt-4">
             <form onSubmit={submitFile} className="flex flex-col gap-3">
-              <Label htmlFor="nc-file">NetCDF file (.nc)</Label>
-              <Input
-                id="nc-file"
-                type="file"
-                accept=".nc"
-                ref={fileRef}
-                onChange={(e) => setHasFile(!!e.target.files?.length)}
-              />
-              <p className="text-xs text-muted-foreground">
-                Uploads are private until you share them.
-              </p>
+              <Field>
+                <FieldLabel>NetCDF file (.nc)</FieldLabel>
+                <Dropzone accept=".nc" onFiles={(files) => setFile(files[0] ?? null)} />
+                {file && <FieldDescription>Selected {file.name}.</FieldDescription>}
+                <FieldDescription>Uploads are private until you share them.</FieldDescription>
+              </Field>
               <DialogFooter>
                 {/* Enabled with nothing chosen, the click used to be a silent
                     no-op, which reads as a broken button. */}
-                <Button type="submit" disabled={!hasFile}>
+                <Button type="submit" disabled={!file}>
                   Import
                 </Button>
               </DialogFooter>
@@ -91,17 +90,17 @@ export function UploadNetworkDialog({ open, onOpenChange }: DialogProps) {
           </TabsContent>
           <TabsContent value="url" className="mt-4">
             <form onSubmit={submitUrl} className="flex flex-col gap-3">
-              <Label htmlFor="nc-url">URL to .nc file</Label>
-              <Input
-                id="nc-url"
-                type="url"
-                placeholder="https://example.org/network.nc"
-                value={url}
-                onChange={(e) => setUrl(e.target.value)}
-              />
-              <p className="text-xs text-muted-foreground">
-                Uploads are private until you share them.
-              </p>
+              <Field>
+                <FieldLabel htmlFor="nc-url">URL to .nc file</FieldLabel>
+                <Input
+                  id="nc-url"
+                  type="url"
+                  placeholder="https://example.org/network.nc"
+                  value={url}
+                  onChange={(e) => setUrl(e.target.value)}
+                />
+                <FieldDescription>Uploads are private until you share them.</FieldDescription>
+              </Field>
               <DialogFooter>
                 <Button type="submit" disabled={!url.trim()}>
                   Import
@@ -140,8 +139,8 @@ export function RenameNetworkDialog({
           }}
           className="flex flex-col gap-4"
         >
-          <div className="grid gap-1.5">
-            <Label htmlFor="net-name">Name</Label>
+          <Field>
+            <FieldLabel htmlFor="net-name">Name</FieldLabel>
             <Input
               id="net-name"
               autoFocus
@@ -149,10 +148,8 @@ export function RenameNetworkDialog({
               onChange={(e) => setName(e.target.value)}
               placeholder={network.filename}
             />
-            <p className="text-xs text-muted-foreground">
-              Leave blank to show the filename, {network.filename}.
-            </p>
-          </div>
+            <FieldDescription>Leave blank to show the filename, {network.filename}.</FieldDescription>
+          </Field>
           <DialogFooter>
             <Button type="submit" disabled={update.isPending}>
               {update.isPending && <Loader2 className="size-4 animate-spin" />}

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from fastapi import HTTPException, Query
 from pydantic import BaseModel
@@ -44,14 +44,14 @@ def list_meta(total: int, params: PaginationParams, count: int) -> dict[str, int
 
 
 def apply_pagination(
-    query: Select,
+    query: Select[Any],
     model: type,
     params: PaginationParams,
     session: Session,
     allowed_sort_fields: set[str],
     default_sort: str = "created_at",
     default_sort_dir: Literal["asc", "desc"] = "desc",
-) -> tuple[Select, int]:
+) -> tuple[Select[Any], int]:
     """Apply sort + offset/limit to a query and return (query, total_count)."""
     total = (
         session.scalar(

@@ -2,7 +2,7 @@
 
 import json
 import logging
-from typing import Any, NotRequired, TypedDict
+from typing import Any, NotRequired, TypedDict, cast
 
 from pypsa_app.backend.cache import cache
 from pypsa_app.backend.services.network import (
@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 
 
 def get_statistics(
-    file_paths: list[str], statistic: str, parameters: dict
+    file_paths: list[str], statistic: str, parameters: dict[str, Any]
 ) -> SerializedDataFrame:
     """Get statistics from network files (handles single or multiple networks)"""
     service = load_network_service(file_paths, use_cache=True)
@@ -44,7 +44,7 @@ class BatchSpec(TypedDict):
 
 def get_statistics_batch(
     file_paths: list[str], specs: list[BatchSpec]
-) -> dict[str, dict]:
+) -> dict[str, dict[str, Any]]:
     """Run several statistics over one load of the same networks.
 
     Each spec goes through the same cached single-statistic call with the same
@@ -55,7 +55,7 @@ def get_statistics_batch(
     # Warm the network cache once, so the per-spec calls all hit the same load.
     load_network_service(file_paths, use_cache=True)
 
-    results: dict[str, dict] = {}
+    results: dict[str, dict[str, Any]] = {}
     for spec in specs:
         try:
             results[spec["key"]] = {
@@ -76,7 +76,7 @@ def get_statistics_batch(
 
 
 def get_plot(
-    file_paths: list[str], statistic: str, plot_type: str, parameters: dict
+    file_paths: list[str], statistic: str, plot_type: str, parameters: dict[str, Any]
 ) -> dict[str, Any]:
     """Generate plot from network files (handles single or multiple networks)"""
     service = load_network_service(file_paths, use_cache=True)
@@ -94,4 +94,4 @@ def get_plot(
             "parameters": parameters,
         },
     )
-    return json.loads(fig.to_json())
+    return cast("dict[str, Any]", json.loads(fig.to_json()))

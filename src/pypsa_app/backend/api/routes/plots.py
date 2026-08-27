@@ -1,4 +1,5 @@
 import logging
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy.orm import Session
@@ -15,14 +16,14 @@ router = APIRouter()
 logger = logging.getLogger(__name__)
 
 
-@router.post("/generate", response_model=TaskQueuedResponse)
+@router.post("/generate")
 @get_limiter().limit(settings.ratelimit_expensive)
 def generate_plot(
-    request: Request,
-    response: Response,
+    request: Request,  # noqa: ARG001 slowapi rate limiter needs request/response
+    response: Response,  # noqa: ARG001 slowapi rate limiter needs request/response
     body: PlotParams,
-    db: Session = Depends(get_db),
-    user: User = Depends(require_permission(Permission.NETWORKS_VIEW)),
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(require_permission(Permission.NETWORKS_VIEW))],
 ) -> TaskQueuedResponse:
     """Generate plot from PyPSA network or NetworkCollection statistics"""
     networks = load_networks(db, body.network_ids, user)
@@ -39,19 +40,19 @@ def generate_plot(
     )
 
 
-@router.post("/explore", response_model=TaskQueuedResponse)
+@router.post("/explore")
 @get_limiter().limit(settings.ratelimit_expensive)
 def generate_explore(
-    request: Request,
-    response: Response,
+    request: Request,  # noqa: ARG001 slowapi rate limiter needs request/response
+    response: Response,  # noqa: ARG001 slowapi rate limiter needs request/response
     body: ExploreRequest,
-    db: Session = Depends(get_db),
-    user: User = Depends(require_permission(Permission.NETWORKS_VIEW)),
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(require_permission(Permission.NETWORKS_VIEW))],
 ) -> TaskQueuedResponse:
     """Generate interactive map from PyPSA network using n.plot.explore()"""
     networks = load_networks(db, [body.network_id], user)
 
-    parameters: dict = {}
+    parameters: dict[str, Any] = {}
     if body.branch_components is not None:
         parameters["branch_components"] = body.branch_components
     if body.geometry:

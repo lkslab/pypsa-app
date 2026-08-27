@@ -1,5 +1,12 @@
-import { describe, expect, it } from "vitest"
-import { formatBytes, formatNumber, formatRelative } from "./format"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import {
+  formatBytes,
+  formatDuration,
+  formatNumber,
+  formatRelative,
+  formatRelativeDetailed,
+  relativeDateGroup,
+} from "./format"
 
 describe("formatNumber", () => {
   it("marks missing values", () => {
@@ -74,5 +81,89 @@ describe("formatRelative", () => {
   it("describes a past instant", () => {
     const past = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString()
     expect(formatRelative(past)).toBe("about 3 hours ago")
+  })
+})
+
+describe("formatRelativeDetailed", () => {
+  const ago = (ms: number) => new Date(Date.now() - ms).toISOString()
+  const MIN = 60 * 1000
+  const HOUR = 60 * MIN
+  const DAY = 24 * HOUR
+
+  it("says just now under a minute", () => {
+    expect(formatRelativeDetailed(ago(30 * 1000))).toBe("just now")
+  })
+
+  it("uses a single unit when the next one is zero", () => {
+    expect(formatRelativeDetailed(ago(5 * MIN))).toBe("5 minutes ago")
+    expect(formatRelativeDetailed(ago(1 * MIN))).toBe("1 minute ago")
+  })
+
+  it("combines the two largest units", () => {
+    expect(formatRelativeDetailed(ago(HOUR + 12 * MIN))).toBe("1 hour, 12 minutes ago")
+    expect(formatRelativeDetailed(ago(3 * DAY + 4 * HOUR))).toBe("3 days, 4 hours ago")
+  })
+
+  it("drops units smaller than the second largest", () => {
+    expect(formatRelativeDetailed(ago(2 * DAY + 3 * HOUR + 45 * MIN))).toBe("2 days, 3 hours ago")
+  })
+
+  it("returns the input when it is not a date", () => {
+    expect(formatRelativeDetailed("not-a-date")).toBe("not-a-date")
+  })
+})
+
+describe("relativeDateGroup", () => {
+  const ago = (ms: number) => new Date(Date.now() - ms).toISOString()
+  const DAY = 24 * 60 * 60 * 1000
+
+  it("buckets by calendar age", () => {
+    vi.useFakeTimers()
+    // Midday anchor so "yesterday" and "today" stay on their own calendar days.
+    vi.setSystemTime(new Date("2026-01-10T12:00:00Z"))
+    expect(relativeDateGroup(ago(0))).toBe("Today")
+    expect(relativeDateGroup(ago(1 * DAY))).toBe("Yesterday")
+    expect(relativeDateGroup(ago(4 * DAY))).toBe("Previous 7 days")
+    expect(relativeDateGroup(ago(7 * DAY))).toBe("Previous 7 days")
+    expect(relativeDateGroup(ago(8 * DAY))).toBe("Older")
+    expect(relativeDateGroup(ago(30 * DAY))).toBe("Older")
+    // A future timestamp (client clock behind the server) still reads as today.
+    expect(relativeDateGroup(ago(-1 * DAY))).toBe("Today")
+    vi.useRealTimers()
+  })
+})
+
+describe("formatDuration", () => {
+  const START = "2026-01-01T00:00:00Z"
+  const at = (iso: string, s: number) => new Date(new Date(iso).getTime() + s * 1000).toISOString()
+
+  it("shows seconds only under a minute", () => {
+    expect(formatDuration(START, at(START, 32))).toBe("32s")
+    expect(formatDuration(START, at(START, 0))).toBe("0s")
+  })
+
+  it("combines the two largest units", () => {
+    expect(formatDuration(START, at(START, 4 * 60 + 32))).toBe("4m 32s")
+    expect(formatDuration(START, at(START, 3600 + 12 * 60))).toBe("1h 12m")
+    expect(formatDuration(START, at(START, 3 * 86400 + 2 * 3600))).toBe("3d 2h")
+  })
+
+  it("drops units below the second largest", () => {
+    expect(formatDuration(START, at(START, 3600 + 12 * 60 + 45))).toBe("1h 12m")
+  })
+
+  it("measures against now when the end is omitted", () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(at(START, 90)))
+    expect(formatDuration(START)).toBe("1m 30s")
+    vi.useRealTimers()
+  })
+
+  it("clamps a negative span to zero", () => {
+    expect(formatDuration(at(START, 10), START)).toBe("0s")
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
   })
 })

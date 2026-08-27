@@ -4,6 +4,9 @@ import {
   ArrowRightToLine,
   Columns2,
   FileText,
+  Folder,
+  FolderPlus,
+  GitCompareArrows,
   Map as MapIcon,
   Monitor,
   Moon,
@@ -13,35 +16,34 @@ import {
   Play,
   Settings,
   Shield,
-  Sparkles,
   Sun,
   Table2,
   Upload,
   X,
   type LucideIcon,
 } from "lucide-react"
-import { createReport } from "@/features/reports/create"
+import { createProjectReport } from "@/features/reports/create"
 import { KEYS } from "@/lib/keys"
 import { requestCloseTab } from "@/stores/close-guard"
 import { showDialog } from "@/stores/dialogs"
 import {
   activeEntry,
   focusedGroup,
+  focusedGroupIdOf,
+  groupsOf,
   openTab,
-  projectLocation,
   setFocusedTabState,
   useTabStore,
   type WorkspaceView,
 } from "@/stores/tabs"
-import { useShellStore } from "@/stores/shell"
 import { useThemeStore } from "@/stores/theme"
-import { useWorkspacePanels } from "@/features/workspace/panels"
+import { useWorkspaceLayout } from "@/stores/workspace-layout"
+import { standalonePath } from "@/features/workspace/open"
 
 export interface CommandCtx {
   /** Set when the focused workspace tab is a network. */
   networkId?: string
   runsEnabled?: boolean
-  agentEnabled?: boolean
   /** The administration surface is meaningful — there are other accounts to manage. */
   canAdminister?: boolean
   /** Demo deployments refuse every write, so the commands that write are disabled. */
@@ -107,23 +109,33 @@ export const commands: Command[] = [
   },
 
   {
+    id: "create.project",
+    label: "New project",
+    group: "Create",
+    icon: FolderPlus,
+    enabled: (c) => !c.readOnly,
+    run: () => showDialog({ kind: "new-project" }),
+  },
+
+  {
     id: "create.report",
     label: "New report",
     group: "Create",
     icon: FileText,
-    enabled: (c) => !c.readOnly,
-    run: (c) =>
-      void createReport(c.networkId ? [c.networkId] : []).then((report) => {
-        if (!report) return
-        // Next to a network the report opens as a workspace tab for side-by-side
-        // authoring; anywhere else it opens as its own page.
-        if (c.networkId) openTab({ kind: "report", reportId: report.id })
-        else c.navigate(`/reports/${report.id}`)
-      }),
+    // A report lives inside a project, so outside a workspace there is nothing
+    // to create it into.
+    enabled: (c) => !c.readOnly && inWorkspace(c),
+    run: (c) => {
+      const projectId = useTabStore.getState().activeProjectId
+      if (!projectId) return
+      const networkIds = c.networkId ? [c.networkId] : []
+      void createProjectReport(projectId, networkIds).then((report) => {
+        if (report) openTab({ kind: "report", reportId: report.id })
+      })
+    },
   },
 
   { id: "nav.networks", label: "Networks", group: "Navigation", icon: Network, run: (c) => c.navigate("/networks") },
-  { id: "nav.reports", label: "Reports", group: "Navigation", icon: FileText, run: (c) => c.navigate("/reports") },
   {
     id: "nav.runs",
     label: "Runs",
@@ -133,19 +145,11 @@ export const commands: Command[] = [
     run: (c) => c.navigate("/runs"),
   },
   {
-    id: "nav.assistant",
-    label: "Assistant",
+    id: "nav.projects",
+    label: "Projects",
     group: "Navigation",
-    icon: Sparkles,
-    enabled: (c) => !!c.agentEnabled,
-    run: (c) => c.navigate("/assistant"),
-  },
-  {
-    id: "nav.workspace",
-    label: "Workspace",
-    group: "Navigation",
-    icon: Columns2,
-    run: (c) => c.navigate("/workspace"),
+    icon: Folder,
+    run: (c) => c.navigate("/projects"),
   },
   { id: "nav.settings", label: "Settings", group: "Navigation", icon: Settings, run: (c) => c.navigate("/settings") },
   {
@@ -157,6 +161,17 @@ export const commands: Command[] = [
     run: (c) => c.navigate("/admin/users"),
   },
 
+  {
+    id: "view.changes",
+    label: "Open changes",
+    group: "View",
+    icon: GitCompareArrows,
+    // The changes view belongs to a project, so there is nothing to open outside one.
+    enabled: inWorkspace,
+    run: () => {
+      if (useTabStore.getState().activeProjectId) openTab({ kind: "changes" })
+    },
+  },
   { id: "view.map", label: "Map", group: "View", icon: MapIcon, enabled: onNetwork, run: () => setView("map") },
   {
     id: "view.tables",
@@ -220,7 +235,7 @@ export const commands: Command[] = [
     enabled: (c) => {
       if (!inWorkspace(c)) return false
       const { s, group, entry } = focusedTab()
-      return !!entry && (s.groups.length > 1 || group.entries.length > 1)
+      return !!entry && (groupsOf(s).length > 1 || group.entries.length > 1)
     },
     run: () => {
       const { s, group, entry } = focusedTab()
@@ -232,10 +247,10 @@ export const commands: Command[] = [
     label: "Focus Other Editor Group",
     group: "Editor",
     icon: Columns2,
-    enabled: (c) => inWorkspace(c) && useTabStore.getState().groups.length > 1,
+    enabled: (c) => inWorkspace(c) && groupsOf(useTabStore.getState()).length > 1,
     run: () => {
       const s = useTabStore.getState()
-      const other = s.groups.find((g) => g.id !== s.focusedGroupId)
+      const other = groupsOf(s).find((g) => g.id !== focusedGroupIdOf(s))
       if (other) s.focusGroup(other.id)
     },
   },
@@ -245,24 +260,17 @@ export const commands: Command[] = [
     group: "View",
     icon: PanelLeft,
     shortcut: KEYS.sidebar,
-    run: () => useShellStore.getState().toggleSidebar(),
-  },
-  {
-    id: "panel.outline",
-    label: "Toggle outline",
-    group: "View",
-    icon: PanelLeft,
     enabled: inWorkspace,
-    run: () => useWorkspacePanels.getState().togglePanel("outline"),
+    run: () => useWorkspaceLayout.getState().toggle("sidebar"),
   },
   {
-    id: "panel.inspector",
-    label: "Toggle inspector",
+    id: "panel.chat",
+    label: "Toggle chat",
     group: "View",
     icon: PanelRight,
-    shortcut: KEYS.inspector,
+    shortcut: KEYS.chat,
     enabled: inWorkspace,
-    run: () => useWorkspacePanels.getState().togglePanel("inspector"),
+    run: () => useWorkspaceLayout.getState().toggle("chat"),
   },
 
   {
@@ -304,11 +312,18 @@ export function networkCommands(networks: { id: string; name?: string | null; fi
     label: n.name || n.filename,
     group: "Open network",
     icon: Network,
-    // openTab lands it in the focused group; the navigation reveals the workspace.
-    run: (c) => {
-      openTab({ kind: "network", networkId: n.id })
-      c.navigate(projectLocation(useTabStore.getState()))
-    },
+    // A network from the global list opens on its own page, outside any project.
+    run: (c) => c.navigate(standalonePath({ kind: "network", networkId: n.id })),
+  }))
+}
+
+export function projectCommands(projects: { id: string; name: string }[]): Command[] {
+  return projects.map((p) => ({
+    id: `project.${p.id}`,
+    label: p.name,
+    group: "Open project",
+    icon: Folder,
+    run: (c) => c.navigate(`/projects/${p.id}`),
   }))
 }
 

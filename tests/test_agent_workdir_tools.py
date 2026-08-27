@@ -1,0 +1,508 @@
+"""Exec tools run and edit inside the session's project directory."""
+
+import json
+from pathlib import Path
+
+import httpx
+import pytest
+import respx
+from pydantic_ai import ModelRetry
+from pydantic_ai.models.test import TestModel
+
+from agent import tools
+from agent.executor import ExecResult, LocalExecutor
+from agent.schemas import ExecConfig, ProjectDirInfo
+from agent.tools import TurnDeps
+
+PROMOTE_BACKCHANNEL = "http://app:8000/api/v1/agent/networks/promote"
+RUNS_BACKCHANNEL = "http://app:8000/api/v1/agent/runs"
+WORKSPACE_BACKCHANNEL = "http://app:8000/api/v1/agent/workspace"
+
+PROJECT_ID = "11111111-1111-1111-1111-111111111111"
+
+
+@pytest.fixture
+def exec_config(tmp_path: Path) -> ExecConfig:
+    return ExecConfig(
+        projects_root=str(tmp_path / "projects"),
+        python="python3",
+        timeout=30,
+        output_cap=4096,
+        default_repo_url="http://repo",
+    )
+
+
+@pytest.fixture
+def project() -> ProjectDirInfo:
+    return ProjectDirInfo(project_id=PROJECT_ID, workflow_url="http://repo")
+
+
+@pytest.fixture
+async def deps(exec_config: ExecConfig, project: ProjectDirInfo):
+    # The agent works in place, so the project directory already exists on disk.
+    (Path(exec_config.projects_root) / project.project_id).mkdir(parents=True)
+    async with httpx.AsyncClient() as http:
+        yield TurnDeps(
+            app_base_url="http://app:8000",
+            turn_token="tok",
+            http=http,
+            exec_config=exec_config,
+            project=project,
+            executor=LocalExecutor(),
+        )
+
+
+def _project_path(deps: TurnDeps) -> Path:
+    return Path(deps.exec_config.projects_root) / deps.project.project_id
+
+
+async def test_run_python_executes_in_the_project(deps: TurnDeps) -> None:
+    path = _project_path(deps)
+
+    result = await tools.run_python_impl(
+        deps, "open('out.txt', 'w').write('hi')\nprint('done')"
+    )
+
+    assert result["exit_code"] == 0
+    assert result["stdout"].strip() == "done"
+    assert result["timed_out"] is False
+    assert (path / "out.txt").read_text() == "hi"
+    assert list(path.glob("*.py")) == []
+
+
+async def test_run_python_output_cap_truncates(deps: TurnDeps) -> None:
+    deps.exec_config.output_cap = 64
+
+    result = await tools.run_python_impl(deps, "print('x' * 5000)")
+
+    assert result["truncated"] is True
+    assert len(result["stdout"]) <= 64
+
+
+async def test_run_shell_runs_in_the_project(deps: TurnDeps) -> None:
+    (_project_path(deps) / "config.yaml").write_text("co2: 0.1\n")
+
+    result = await tools.run_shell_impl(deps, "ls")
+
+    assert result["exit_code"] == 0
+    assert "config.yaml" in result["stdout"]
+
+
+async def test_file_round_trip_and_parent_dirs(deps: TurnDeps) -> None:
+    path = _project_path(deps)
+
+    written = await tools.write_file_impl(deps, "sub/dir/note.txt", "hello")
+
+    assert written["bytes_written"] == 5
+    assert (path / "sub/dir/note.txt").read_text() == "hello"
+    assert await tools.read_file_impl(deps, "sub/dir/note.txt") == "hello"
+
+
+async def test_read_file_caps_content(deps: TurnDeps) -> None:
+    deps.exec_config.output_cap = 10
+    await tools.write_file_impl(deps, "big.txt", "y" * 100)
+
+    content = await tools.read_file_impl(deps, "big.txt")
+
+    assert content.startswith("y" * 10)
+    assert content.endswith("...[truncated]")
+
+
+@pytest.mark.parametrize("bad_path", ["../escape.txt", "/etc/passwd"])
+async def test_file_tools_reject_escapes(deps: TurnDeps, bad_path: str) -> None:
+    with pytest.raises(ModelRetry):
+        await tools.read_file_impl(deps, bad_path)
+    with pytest.raises(ModelRetry):
+        await tools.write_file_impl(deps, bad_path, "x")
+
+
+async def test_file_tools_reject_symlink_escape(
+    deps: TurnDeps, tmp_path: Path
+) -> None:
+    path = _project_path(deps)
+    outside = tmp_path / "outside.txt"
+    outside.write_text("secret")
+    (path / "link.txt").symlink_to(outside)
+
+    with pytest.raises(ModelRetry):
+        await tools.read_file_impl(deps, "link.txt")
+    with pytest.raises(ModelRetry):
+        await tools.write_file_impl(deps, "link.txt", "overwritten")
+    assert outside.read_text() == "secret"
+
+
+class RecordingExecutor:
+    """Records every run call and returns a canned success result."""
+
+    def __init__(self) -> None:
+        self.calls: list[dict] = []
+
+    async def run(self, argv, cwd, timeout, output_cap):  # noqa: ASYNC109 matches the Executor protocol
+        self.calls.append(
+            {"argv": argv, "cwd": cwd, "timeout": timeout, "output_cap": output_cap}
+        )
+        return ExecResult(
+            stdout="dry run", stderr="", exit_code=0, truncated=False, timed_out=False
+        )
+
+
+async def test_snakemake_dry_run_builds_argv_with_n_first(deps: TurnDeps) -> None:
+    rec = RecordingExecutor()
+    deps.executor = rec
+
+    result = await tools.snakemake_impl(
+        deps, targets=["all"], configfile="config.yaml", extra_args=["-p"]
+    )
+
+    argv = rec.calls[0]["argv"]
+    assert argv == ["snakemake", "-n", "--configfile", "config.yaml", "-p", "all"]
+    assert result["exit_code"] == 0
+
+
+async def test_snakemake_dry_run_keeps_n_even_with_conflicting_args(
+    deps: TurnDeps,
+) -> None:
+    rec = RecordingExecutor()
+    deps.executor = rec
+
+    await tools.snakemake_impl(deps, extra_args=["--forceall", "--cores", "8"])
+
+    argv = rec.calls[0]["argv"]
+    assert argv[:2] == ["snakemake", "-n"]
+    assert argv == ["snakemake", "-n", "--forceall", "--cores", "8"]
+
+
+async def test_snakemake_dry_run_uses_exec_timeout(deps: TurnDeps) -> None:
+    rec = RecordingExecutor()
+    deps.executor = rec
+    deps.exec_config.timeout = 42
+
+    await tools.snakemake_impl(deps)
+
+    assert rec.calls[0]["timeout"] == 42
+    assert rec.calls[0]["cwd"] == _project_path(deps)
+
+
+@respx.mock
+async def test_snakemake_execute_dispatches_and_returns_reference(
+    deps: TurnDeps,
+) -> None:
+    run_id = "11111111-2222-3333-4444-555555555555"
+    route = respx.post(RUNS_BACKCHANNEL).mock(
+        return_value=httpx.Response(
+            201, json={"run_id": run_id, "status": "queued", "name": "run-x"}
+        )
+    )
+
+    result = await tools.snakemake_impl(
+        deps,
+        targets=["all"],
+        configfile="config.yaml",
+        extra_args=["-p"],
+        execute=True,
+    )
+
+    assert route.called
+    body = json.loads(route.calls[0].request.content)
+    assert body == {
+        "configfile": "config.yaml",
+        "targets": ["all"],
+        "snakemake_args": ["-p"],
+        "backend_id": None,
+    }
+    assert result == {"run_id": run_id, "status": "queued", "name": "run-x"}
+
+
+@respx.mock
+async def test_snakemake_execute_surfaces_409_as_readable_error(
+    deps: TurnDeps,
+) -> None:
+    respx.post(RUNS_BACKCHANNEL).mock(
+        return_value=httpx.Response(
+            409, json={"detail": "Session has no project to run against"}
+        )
+    )
+
+    result = await tools.snakemake_impl(deps, configfile="config.yaml", execute=True)
+
+    assert "error" in result
+    assert "no project" in result["error"]
+    assert "run_id" not in result
+
+
+@respx.mock
+async def test_snakemake_execute_surfaces_transport_error(deps: TurnDeps) -> None:
+    respx.post(RUNS_BACKCHANNEL).mock(side_effect=httpx.ConnectError("boom"))
+
+    result = await tools.snakemake_impl(deps, configfile="config.yaml", execute=True)
+
+    assert "error" in result
+
+
+@respx.mock
+async def test_promote_network_dispatches_and_returns_reference(
+    deps: TurnDeps,
+) -> None:
+    network_id = "22222222-3333-4444-5555-666666666666"
+    route = respx.post(PROMOTE_BACKCHANNEL).mock(
+        return_value=httpx.Response(
+            201, json={"network_id": network_id, "name": "net"}
+        )
+    )
+
+    result = await tools.promote_network_impl(deps, "data/net.nc", run_id="r1")
+
+    assert route.called
+    body = json.loads(route.calls[0].request.content)
+    assert body == {"path": "data/net.nc", "run_id": "r1"}
+    assert result == {"network_id": network_id, "name": "net"}
+
+
+@respx.mock
+async def test_promote_network_surfaces_error(deps: TurnDeps) -> None:
+    respx.post(PROMOTE_BACKCHANNEL).mock(
+        return_value=httpx.Response(
+            422, json={"detail": "Only .nc files can be promoted"}
+        )
+    )
+
+    result = await tools.promote_network_impl(deps, "data/foo.txt")
+
+    assert "error" in result
+    assert ".nc" in result["error"]
+
+
+@respx.mock
+async def test_get_run_status_passes_through_fields(deps: TurnDeps) -> None:
+    run_id = "11111111-2222-3333-4444-555555555555"
+    respx.get(f"{RUNS_BACKCHANNEL}/{run_id}").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "run_id": run_id,
+                "status": "running",
+                "exit_code": None,
+                "jobs_finished": 2,
+                "total_job_count": 10,
+                "completed_at": None,
+            },
+        )
+    )
+
+    result = await tools.get_run_status_impl(deps, run_id)
+
+    assert result["status"] == "running"
+    assert result["jobs_finished"] == 2
+    assert result["total_job_count"] == 10
+
+
+@respx.mock
+async def test_get_run_status_surfaces_404_as_readable_error(deps: TurnDeps) -> None:
+    run_id = "11111111-2222-3333-4444-555555555555"
+    respx.get(f"{RUNS_BACKCHANNEL}/{run_id}").mock(
+        return_value=httpx.Response(404, json={"detail": "Run not found."})
+    )
+
+    result = await tools.get_run_status_impl(deps, run_id)
+
+    assert "error" in result
+    assert "not found" in result["error"].lower()
+
+
+@respx.mock
+async def test_create_workspace_dispatches_and_returns_pending(deps: TurnDeps) -> None:
+    route = respx.post(WORKSPACE_BACKCHANNEL).mock(
+        return_value=httpx.Response(200, json={"status": "pending", "task_id": "t1"})
+    )
+
+    result = await tools.create_workspace_impl(deps, workflow="http://repo", ref="main")
+
+    assert route.called
+    body = json.loads(route.calls[0].request.content)
+    assert body == {"workflow": "http://repo", "ref": "main"}
+    assert result == {"status": "pending", "task_id": "t1"}
+
+
+@respx.mock
+async def test_create_workspace_repeat_reports_ready(deps: TurnDeps) -> None:
+    respx.post(WORKSPACE_BACKCHANNEL).mock(
+        return_value=httpx.Response(
+            409, json={"detail": "project already has a workspace"}
+        )
+    )
+
+    result = await tools.create_workspace_impl(deps)
+
+    assert result["status"] == "ready"
+    assert "error" not in result
+
+
+@respx.mock
+async def test_create_workspace_pin_conflict_surfaces_error(deps: TurnDeps) -> None:
+    respx.post(WORKSPACE_BACKCHANNEL).mock(
+        return_value=httpx.Response(
+            409, json={"detail": "project is already pinned to a different workflow"}
+        )
+    )
+
+    result = await tools.create_workspace_impl(deps, workflow="http://other")
+
+    assert "error" in result
+    assert "already pinned" in result["error"]
+    assert result.get("status") != "ready"
+
+
+@respx.mock
+async def test_create_workspace_surfaces_error(deps: TurnDeps) -> None:
+    respx.post(WORKSPACE_BACKCHANNEL).mock(
+        return_value=httpx.Response(
+            422, json={"detail": "workflow must be an http(s) git URL"}
+        )
+    )
+
+    result = await tools.create_workspace_impl(deps, workflow="bad")
+
+    assert "error" in result
+    assert "status" not in result
+
+
+async def test_edit_file_replaces_unique_match(deps: TurnDeps) -> None:
+    path = _project_path(deps)
+    await tools.write_file_impl(deps, "note.txt", "alpha beta gamma")
+
+    result = await tools.edit_file_impl(deps, "note.txt", "beta", "delta")
+
+    assert result == {"path": "note.txt", "replacements": 1}
+    assert (path / "note.txt").read_text() == "alpha delta gamma"
+
+
+async def test_edit_file_zero_matches_is_retryable(deps: TurnDeps) -> None:
+    await tools.write_file_impl(deps, "note.txt", "alpha beta")
+
+    with pytest.raises(ModelRetry, match="not found"):
+        await tools.edit_file_impl(deps, "note.txt", "missing", "x")
+
+
+async def test_edit_file_multiple_matches_is_retryable(deps: TurnDeps) -> None:
+    await tools.write_file_impl(deps, "note.txt", "beta beta")
+
+    with pytest.raises(ModelRetry, match="not unique"):
+        await tools.edit_file_impl(deps, "note.txt", "beta", "x")
+
+
+@pytest.mark.parametrize("bad_path", ["../escape.txt", "/etc/passwd"])
+async def test_edit_file_rejects_escapes(deps: TurnDeps, bad_path: str) -> None:
+    with pytest.raises(ModelRetry):
+        await tools.edit_file_impl(deps, bad_path, "a", "b")
+
+
+async def test_edit_file_unreadable_is_retryable(deps: TurnDeps) -> None:
+    with pytest.raises(ModelRetry, match="Could not read"):
+        await tools.edit_file_impl(deps, "absent.txt", "a", "b")
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "pixi run snakemake -call all",
+        "snakemake --cores 2",
+        "/usr/bin/snakemake -call all",
+        "./snakemake all",
+    ],
+)
+async def test_run_shell_tripwire_rejects_full_snakemake(
+    deps: TurnDeps, command: str
+) -> None:
+    rec = RecordingExecutor()
+    deps.executor = rec
+
+    result = await tools.run_shell_impl(deps, command)
+
+    assert "error" in result
+    assert "snakemake tool" in result["error"]
+    assert rec.calls == []
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "snakemake -n",
+        "snakemake --unlock",
+        "/usr/bin/snakemake -n",
+        "echo snakemake_wrapper",
+        "cat my-snakemake-notes.txt",
+    ],
+)
+async def test_run_shell_tripwire_allows(deps: TurnDeps, command: str) -> None:
+    rec = RecordingExecutor()
+    deps.executor = rec
+
+    result = await tools.run_shell_impl(deps, command)
+
+    assert "error" not in result
+    assert len(rec.calls) == 1
+    assert rec.calls[0]["argv"] == ["/bin/sh", "-c", command]
+
+
+EXEC_TOOLS = {
+    "create_workspace",
+    "promote_network",
+    "run_python",
+    "run_shell",
+    "read_file",
+    "write_file",
+    "edit_file",
+    "snakemake",
+    "get_run_status",
+}
+
+
+async def _tool_names(deps: TurnDeps) -> set[str]:
+    model = TestModel(call_tools=[], custom_output_text="ok")
+    await tools.agent.run("hi", deps=deps, model=model)
+    return {t.name for t in model.last_model_request_parameters.function_tools}
+
+
+async def test_exec_tools_hidden_without_exec_config(deps: TurnDeps) -> None:
+    deps.exec_config = None
+
+    names = await _tool_names(deps)
+
+    assert names & EXEC_TOOLS == set()
+    assert {"list_networks", "save_report"} <= names
+
+
+async def test_exec_tools_hidden_without_project(deps: TurnDeps) -> None:
+    deps.project = None
+
+    names = await _tool_names(deps)
+
+    assert names & EXEC_TOOLS == set()
+    assert {"list_networks", "save_report"} <= names
+
+
+async def test_exec_tools_exposed_with_exec_config_and_project(deps: TurnDeps) -> None:
+    names = await _tool_names(deps)
+
+    assert EXEC_TOOLS <= names
+
+
+async def test_instructions_mention_the_project(deps: TurnDeps) -> None:
+    model = TestModel(call_tools=[], custom_output_text="ok")
+    result = await tools.agent.run("hi", deps=deps, model=model)
+
+    instructions = result.all_messages()[0].instructions or ""
+    assert str(_project_path(deps)) in instructions
+    assert "git status" in instructions
+
+
+async def test_tools_require_a_project(deps: TurnDeps) -> None:
+    deps.project = None
+    for call in (
+        tools.run_python_impl(deps, "print(1)"),
+        tools.run_shell_impl(deps, "ls"),
+        tools.read_file_impl(deps, "a.txt"),
+        tools.write_file_impl(deps, "a.txt", "x"),
+    ):
+        with pytest.raises(ModelRetry, match="no project"):
+            await call

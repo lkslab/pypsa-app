@@ -1,7 +1,7 @@
 """Serialization utilities for converting data structures to JSON"""
 
 import math
-from typing import Any, Literal, TypedDict
+from typing import Any, Literal, TypedDict, cast
 
 import pandas as pd
 
@@ -23,7 +23,7 @@ def is_nonfinite_float(value: Any) -> bool:
 def _label(value: Any) -> str:
     """One index or column level as a string. Timestamps go out as ISO."""
     if isinstance(value, pd.Timestamp):
-        return value.isoformat()
+        return cast("str", value.isoformat())
     return str(value)
 
 
@@ -80,8 +80,8 @@ def sanitize_metadata(data: Any) -> Any:
     """Recursively sanitize metadata to be JSON-compatible (removes inf/nan)"""
     if isinstance(data, dict):
         return {k: sanitize_metadata(v) for k, v in data.items()}
-    elif isinstance(data, list):
+    if isinstance(data, list):
         return [sanitize_metadata(item) for item in data]
-    elif is_nonfinite_float(data):
+    if is_nonfinite_float(data):
         return None
     return data

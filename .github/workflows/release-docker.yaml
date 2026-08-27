@@ -47,6 +47,13 @@ jobs:
           type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
           type=raw,value=${{ github.event.repository.default_branch }},enable=${{ startsWith(github.ref, 'refs/tags/v') }}
 
+    - name: Compute version
+      id: scm
+      run: |
+        python -m venv /tmp/scmenv
+        /tmp/scmenv/bin/pip install --quiet setuptools-scm
+        echo "version=$(/tmp/scmenv/bin/python -m setuptools_scm)" >> "$GITHUB_OUTPUT"
+
     - name: Build and push Docker image
       uses: docker/build-push-action@f9f3042f7e2789586610d6e8b85c8f03e5195baf  # v7.2.0
       with:
@@ -56,5 +63,7 @@ jobs:
         push: true
         tags: ${{ steps.meta.outputs.tags }}
         labels: ${{ steps.meta.outputs.labels }}
+        build-args: |
+          SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP=${{ steps.scm.outputs.version }}
         provenance: mode=max
         sbom: true

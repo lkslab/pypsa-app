@@ -1,4 +1,6 @@
-import { Eye, Globe, Loader2, Lock, MoreHorizontal, Pencil, Play, Trash2, Upload, User, X } from "lucide-react"
+import { useRef, useState, type DragEvent } from "react"
+import { Eye, Folder, Globe, Loader2, Lock, MoreHorizontal, Pencil, Play, Trash2, Upload, User, X } from "lucide-react"
+import { toast } from "sonner"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -8,6 +10,13 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyTitle,
+} from "@/components/ui/empty"
+import {
   ColumnsMenu,
   FacetFilter,
   ListTable,
@@ -15,13 +24,22 @@ import {
   SearchInput,
   type ListColumn,
 } from "@/components/list-controls"
-import { useAuth, useMayWrite } from "@/stores/auth"
-import { type NetworkResponse } from "@/lib/api/client"
+import { TableSkeleton } from "@/components/skeletons"
+import { useAuth, useIsOwner, useMayWrite } from "@/stores/auth"
+import type { NetworkResponse } from "@/lib/api/client"
 import { useActiveRunCount, useNetworks, useUpdateNetwork } from "@/lib/api/queries"
-import { formatBytes, formatRelative } from "@/lib/format"
+import { formatBytes } from "@/lib/format"
+import { DateTime } from "@/components/date-time"
 import { componentCounts } from "@/lib/registry/components"
 import { useNavigate } from "react-router"
-import { useOpenInWorkspace } from "@/features/workspace/open"
+import { useOpenStandalone } from "@/features/workspace/open"
+import {
+  AssignProjectMenu,
+  ProjectCell,
+  useProjectFacetOptions,
+  useProjectLookup,
+  reachLabel,
+} from "@/features/projects/AssignProjectMenu"
 import { useListState, useOffsetGuard } from "@/stores/use-list-state"
 import { showDialog } from "@/stores/dialogs"
 
@@ -53,13 +71,20 @@ const COLUMNS: ListColumn<NetworkResponse>[] = [
     sortField: "file_size",
     cell: (n) => formatBytes(n.file_size),
   },
+  {
+    value: "project",
+    label: "Project",
+    className: "hidden lg:table-cell",
+    cellClassName: "text-sm text-muted-foreground",
+    cell: (n) => <ProjectCell projectId={n.project_id} />,
+  },
   { value: "owner", label: "Owner", cellClassName: "text-sm", cell: (n) => n.owner.username },
   {
     value: "created",
     label: "Created",
     sortField: "created_at",
     cellClassName: "text-sm text-muted-foreground",
-    cell: (n) => formatRelative(n.created_at),
+    cell: (n) => <DateTime value={n.created_at} />,
   },
 ]
 
@@ -80,16 +105,20 @@ function componentSummary(network: NetworkResponse): string {
 export default function NetworksListPage() {
   const { readOnly, runsEnabled } = useAuth()
   const navigate = useNavigate()
-  const openInWorkspace = useOpenInWorkspace()
+  const openNetwork = useOpenStandalone()
   const activeRuns = useActiveRunCount({ enabled: runsEnabled }).active
   const mayWrite = useMayWrite()
+  // Filing under a project is the owner's alone, admin or not.
+  const isOwner = useIsOwner()
 
   const { list, setList, params, visibleColumns, toggleSort, filtered, clearFilters } = useListState(
     "list",
     COLUMNS,
-    { sortBy: "created_at", pageSize: PAGE_SIZE, facets: ["owner", "visibility"] },
+    { sortBy: "created_at", pageSize: PAGE_SIZE, facets: ["owner", "visibility", "project"] },
   )
-  const { search, offset, sortBy, sortDir, owner, visibility } = list
+  const { search, offset, sortBy, sortDir, owner, visibility, project } = list
+  const projectOptions = useProjectFacetOptions()
+  const projects = useProjectLookup()
   const { data, isLoading, isFetching, error, refetch } = useNetworks(params)
   const updateNetwork = useUpdateNetwork()
 
@@ -98,8 +127,50 @@ export default function NetworksListPage() {
 
   const ownerOptions = (data?.meta.owners ?? []).map((u) => ({ value: u.username, label: u.username }))
 
+  const projectOf = (n: NetworkResponse) => (n.project_id ? projects.get(n.project_id) : undefined)
+
+  // The whole page is a drop target, but only where uploading is allowed, which
+  // is the same gate as the Upload button.
+  const [dragging, setDragging] = useState(false)
+  // Enter and leave fire per child, so a depth count keeps the overlay steady.
+  const dragDepth = useRef(0)
+
+  const onDragEnter = (e: DragEvent) => {
+    if (!e.dataTransfer.types.includes("Files")) return
+    e.preventDefault()
+    dragDepth.current += 1
+    setDragging(true)
+  }
+  const onDragLeave = () => {
+    dragDepth.current -= 1
+    if (dragDepth.current <= 0) setDragging(false)
+  }
+  const onDrop = (e: DragEvent) => {
+    e.preventDefault()
+    dragDepth.current = 0
+    setDragging(false)
+    const file = e.dataTransfer.files[0]
+    if (!file) return
+    if (!file.name.toLowerCase().endsWith(".nc")) {
+      toast.error("Only .nc network files can be uploaded")
+      return
+    }
+    showDialog({ kind: "uploadNetwork", file })
+  }
+
+  const dropHandlers = readOnly
+    ? {}
+    : { onDragEnter, onDragLeave, onDragOver: (e: DragEvent) => e.preventDefault(), onDrop }
+
   return (
-    <div className="h-full overflow-y-auto">
+    <div className="relative h-full overflow-y-auto" {...dropHandlers}>
+      {dragging && (
+        <div className="pointer-events-none absolute inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm">
+          <div className="rounded-lg border-2 border-dashed border-primary px-8 py-6 text-sm font-medium">
+            Drop a .nc file to upload
+          </div>
+        </div>
+      )}
       <div className="mx-auto flex max-w-5xl flex-col gap-8 px-6 py-10">
         <div className="flex flex-wrap items-end gap-4">
           <div className="min-w-0 flex-1">
@@ -160,6 +231,13 @@ export default function NetworksListPage() {
                 selected={visibility}
                 onChange={(v) => setList({ visibility: v, offset: 0 })}
               />
+              <FacetFilter
+                title="Project"
+                icon={Folder}
+                options={projectOptions}
+                selected={project}
+                onChange={(v) => setList({ project: v, offset: 0 })}
+              />
               {filtered && (
                 <Button variant="ghost" size="sm" onClick={clearFilters}>
                   <X />
@@ -174,6 +252,9 @@ export default function NetworksListPage() {
             </div>
           </div>
 
+          {isLoading ? (
+            <TableSkeleton columns={visibleColumns.length + 2} />
+          ) : (
           <ListTable
             columns={visibleColumns}
             rows={data?.data}
@@ -187,15 +268,19 @@ export default function NetworksListPage() {
             sortDir={sortDir}
             onSort={toggleSort}
             rowKey={(n) => n.id}
-            // A network opens in the workspace, the one tabbed surface of the app.
-            onRowClick={(n) => openInWorkspace({ kind: "network", networkId: n.id })}
+            // The list spans every project, so a network opens on its own page.
+            onRowClick={(n) => openNetwork({ kind: "network", networkId: n.id })}
             renderPrimaryCell={(n) => (
               <div className="flex items-center gap-2">
-                {n.visibility === "public" ? (
-                  <Globe className="size-3.5 shrink-0 text-muted-foreground" />
-                ) : (
-                  <Lock className="size-3.5 shrink-0 text-muted-foreground" />
-                )}
+                {/* A project decides the reach of what it holds, so the server's
+                    effective visibility is what the badge states. */}
+                <span className="shrink-0" title={reachLabel(n.effective_visibility, projectOf(n)?.name)}>
+                  {n.effective_visibility === "public" ? (
+                    <Globe className="size-3.5 text-muted-foreground" />
+                  ) : (
+                    <Lock className="size-3.5 text-muted-foreground" />
+                  )}
+                </span>
                 <div className="min-w-0">
                   <div className="truncate font-medium">{n.name || n.filename}</div>
                   {n.name && <div className="truncate text-xs text-muted-foreground">{n.filename}</div>}
@@ -205,68 +290,93 @@ export default function NetworksListPage() {
             )}
             rowMenu={(n) =>
               mayWrite(n.owner.username) && (
-                <DropdownMenu>
-                  <DropdownMenuTrigger render={<Button variant="ghost" size="icon" className="size-7" />}>
-                    <MoreHorizontal className="size-4" />
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
-                    <DropdownMenuItem onClick={() => showDialog({ kind: "renameNetwork", network: n })}>
-                      <Pencil className="size-4" />
-                      Rename
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      onClick={() =>
-                        // Taking access away needs no confirm; handing it out does.
-                        n.visibility === "public"
-                          ? updateNetwork.mutate({ id: n.id, visibility: "private" })
-                          : showDialog({
-                              kind: "publishNetwork",
-                              id: n.id,
-                              label: n.name || n.filename,
-                            })
-                      }
-                    >
-                      {n.visibility === "public" ? <Lock className="size-4" /> : <Globe className="size-4" />}
-                      Make {n.visibility === "public" ? "private" : "public"}
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      variant="destructive"
-                      onClick={() =>
-                        showDialog({ kind: "deleteNetwork", id: n.id, label: n.name || n.filename })
-                      }
-                    >
-                      <Trash2 className="size-4" />
-                      Delete
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
+                <div className="flex items-center justify-end gap-0.5">
+                  {isOwner(n.owner.username) && (
+                    <AssignProjectMenu
+                      kind="network"
+                      objectId={n.id}
+                      projectId={n.project_id}
+                      effectiveVisibility={n.effective_visibility}
+                      showLabel={false}
+                    />
+                  )}
+                  <DropdownMenu>
+                    <DropdownMenuTrigger render={<Button variant="ghost" size="icon" className="size-7" />}>
+                      <MoreHorizontal className="size-4" />
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuItem onClick={() => showDialog({ kind: "renameNetwork", network: n })}>
+                        <Pencil className="size-4" />
+                        Rename
+                      </DropdownMenuItem>
+                      {/* While attached the project owns the reach, so there is nothing to set here. */}
+                      {!projectOf(n) && (
+                        <DropdownMenuItem
+                          onClick={() =>
+                            // Taking access away needs no confirm, handing it out does.
+                            n.visibility === "public"
+                              ? updateNetwork.mutate({ id: n.id, visibility: "private" })
+                              : showDialog({
+                                  kind: "publishNetwork",
+                                  id: n.id,
+                                  label: n.name || n.filename,
+                                })
+                          }
+                        >
+                          {n.visibility === "public" ? (
+                            <Lock className="size-4" />
+                          ) : (
+                            <Globe className="size-4" />
+                          )}
+                          Make {n.visibility === "public" ? "private" : "public"}
+                        </DropdownMenuItem>
+                      )}
+                      <DropdownMenuItem
+                        variant="destructive"
+                        onClick={() =>
+                          showDialog({ kind: "deleteNetwork", id: n.id, label: n.name || n.filename })
+                        }
+                      >
+                        <Trash2 className="size-4" />
+                        Delete
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
               )
             }
             filteredEmpty={
               filtered ? (
-                <div className="flex flex-col items-center gap-3 text-center">
-                  <p className="text-muted-foreground">No networks match this filter.</p>
-                  <Button variant="outline" size="sm" onClick={clearFilters}>
-                    Clear filters
-                  </Button>
-                </div>
+                <Empty className="border-0 py-0">
+                  <EmptyHeader>
+                    <EmptyTitle>No networks match this filter.</EmptyTitle>
+                  </EmptyHeader>
+                  <EmptyContent>
+                    <Button variant="outline" size="sm" onClick={clearFilters}>
+                      Clear filters
+                    </Button>
+                  </EmptyContent>
+                </Empty>
               ) : undefined
             }
             empty={
-              <div className="flex flex-col items-center gap-4 text-center">
-                <div>
-                  <p className="font-medium">No networks yet</p>
-                  <p className="text-sm text-muted-foreground">
+              <Empty className="border-0 py-0">
+                <EmptyHeader>
+                  <EmptyTitle>No networks yet</EmptyTitle>
+                  <EmptyDescription>
                     Import a PyPSA <code>.nc</code> file to explore it on the map, in tables and in charts.
-                  </p>
-                </div>
-                <Button onClick={() => showDialog({ kind: "uploadNetwork" })} disabled={readOnly}>
-                  <Upload className="size-4" />
-                  Upload network
-                </Button>
-              </div>
+                  </EmptyDescription>
+                </EmptyHeader>
+                <EmptyContent>
+                  <Button onClick={() => showDialog({ kind: "uploadNetwork" })} disabled={readOnly}>
+                    <Upload className="size-4" />
+                    Upload network
+                  </Button>
+                </EmptyContent>
+              </Empty>
             }
           />
+          )}
 
           <div className="flex items-center justify-between text-sm text-muted-foreground">
             <span>

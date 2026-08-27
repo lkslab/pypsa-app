@@ -12,12 +12,22 @@ import uuid
 from collections.abc import AsyncIterator
 from typing import Any
 
+from sqlalchemy.orm import Session
+
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import AgentMessage
+from pypsa_app.backend.models import AgentMessage, AgentSession
 from pypsa_app.backend.services.agent_client import (
     AgentServiceError,
     TurnEvent,
     stream_turn,
+)
+from pypsa_app.backend.services.runtime_settings import agent_llm_config
+from pypsa_app.backend.services.workdir_git import (
+    anchor_ref,
+    commit_tree_of,
+    diff_summary,
+    has_workflow_clone,
+    snapshot_tree,
 )
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.agent_token import mint_turn_token
@@ -78,6 +88,9 @@ def start_turn(
     message_id: uuid.UUID,
     user_id: uuid.UUID,
     history: list[dict[str, str]],
+    project_id: uuid.UUID | None = None,
+    workflow_url: str | None = None,
+    model: str | None = None,
 ) -> None:
     """Spawn the background task streaming one turn from the agent service."""
     buffer = TurnBuffer()
@@ -88,31 +101,66 @@ def start_turn(
             message_id=message_id,
             user_id=user_id,
             history=history,
+            project_id=project_id,
+            workflow_url=workflow_url,
+            model=model,
             buffer=buffer,
         )
     )
     _tasks[message_id] = task
 
 
-def _build_payload(
+def _model_block(
+    model: str | None, db: Session | None, user_id: uuid.UUID | None = None
+) -> dict[str, Any]:
+    """Model and provider fields, per-user config layered over the env default."""
+    config = agent_llm_config(db, user_id) if db is not None else None
+    if config is not None:
+        allowed, api_key, base_url = config.models, config.api_key, config.base_url
+    else:
+        allowed = settings.resolved_agent_models
+        api_key = settings.agent_llm_api_key
+        base_url = settings.agent_llm_base_url
+    # A stale session choice degrades to the default rather than erroring.
+    resolved_model = model if model in allowed else allowed[0]
+    return {"model": resolved_model, "api_key": api_key, "base_url": base_url}
+
+
+def _build_payload(  # noqa: PLR0913 aggregates the full turn context into one payload
     session_id: uuid.UUID,
     message_id: uuid.UUID,
     user_id: uuid.UUID,
     history: list[dict[str, str]],
+    project_id: uuid.UUID | None = None,
+    workflow_url: str | None = None,
+    model: str | None = None,
+    db: Session | None = None,
 ) -> dict[str, Any]:
+    exec_config = None
+    if settings.agent_exec_active:
+        exec_config = {
+            "projects_root": str(settings.projects_path),
+            "python": settings.agent_exec_python,
+            "timeout": settings.agent_exec_timeout,
+            "output_cap": settings.agent_exec_output_cap,
+            "default_repo_url": settings.agent_default_workflow_repo,
+        }
+    project_info = None
+    if project_id is not None:
+        project_info = {
+            "project_id": str(project_id),
+            "workflow_url": workflow_url,
+        }
     return {
         "session_id": str(session_id),
         "messages": history,
-        "model": {
-            "provider": settings.agent_llm_provider,
-            "model": settings.agent_llm_model,
-            "api_key": settings.agent_llm_api_key,
-            "base_url": settings.agent_llm_base_url,
-        },
+        "model": _model_block(model, db, user_id),
         "app": {
             "base_url": settings.agent_app_url or settings.base_url,
             "turn_token": mint_turn_token(user_id, message_id),
         },
+        "exec": exec_config,
+        "project": project_info,
     }
 
 
@@ -153,6 +201,14 @@ class _PartsAccumulator:
                     "name": event.data.get("name", ""),
                 }
             )
+        elif event.event == "run-created":
+            self.parts.append(
+                {
+                    "type": "run-ref",
+                    "run_id": event.data.get("run_id", ""),
+                    "name": event.data.get("name", ""),
+                }
+            )
         elif event.event == "usage":
             self.input_tokens = event.data.get("input_tokens")
             self.output_tokens = event.data.get("output_tokens")
@@ -160,16 +216,30 @@ class _PartsAccumulator:
             self.status = "error"
 
 
-async def _run_turn(
+async def _run_turn(  # noqa: PLR0913 keyword-only turn context threaded to the payload
     *,
     session_id: uuid.UUID,
     message_id: uuid.UUID,
     user_id: uuid.UUID,
     history: list[dict[str, str]],
+    project_id: uuid.UUID | None,
+    workflow_url: str | None,
+    model: str | None,
     buffer: TurnBuffer,
 ) -> None:
     acc = _PartsAccumulator()
-    payload = _build_payload(session_id, message_id, user_id, history)
+    # A short-lived session just to resolve the LLM config in local mode.
+    with new_session() as db:
+        payload = _build_payload(
+            session_id,
+            message_id,
+            user_id,
+            history,
+            project_id,
+            workflow_url,
+            model,
+            db,
+        )
     saw_done = False
     cancelled = False
     try:
@@ -214,6 +284,9 @@ async def _run_turn(
             # Only synthesize one if the stream ended without it.
             if not saw_done:
                 await buffer.append(TurnEvent("done", {}))
+            # Snapshot before close/persist, so both live replay and the stored
+            # blob carry the card.
+            await _emit_snapshot(session_id, message_id, acc, buffer)
             await buffer.close()
             try:
                 _persist(message_id, acc)
@@ -226,6 +299,83 @@ async def _run_turn(
             _buffers.pop(message_id, None)
     if cancelled:
         raise asyncio.CancelledError
+
+
+async def _emit_snapshot(
+    session_id: uuid.UUID,
+    message_id: uuid.UUID,
+    acc: _PartsAccumulator,
+    buffer: TurnBuffer,
+) -> None:
+    """Snapshot the tree off-thread and emit the change card, never failing the turn."""
+    try:
+        card = await asyncio.to_thread(snapshot_turn, session_id, message_id)
+        if card is not None:
+            acc.parts.append(card)
+            await buffer.append(TurnEvent("change-card", card))
+    except Exception:
+        logger.exception(
+            "Failed to snapshot agent turn",
+            extra={"message_id": str(message_id)},
+        )
+
+
+def snapshot_turn(
+    session_id: uuid.UUID, message_id: uuid.UUID
+) -> dict[str, Any] | None:
+    """Snapshot the workflow tree at turn end, store its SHA, and diff to a card.
+
+    Opens its own session since it runs in a worker thread. Degrades to a no-op
+    (returns None) when the session has no project or no local workflow clone.
+    Stores the snapshot on the message either way, but only returns a change-card
+    dict when the tree moved from the previous turn's base.
+    """
+    with new_session() as db:
+        session = db.get(AgentSession, session_id)
+        project = session.project if session is not None else None
+        if project is None or not has_workflow_clone(project.id):
+            return None
+        project_id = project.id
+
+        to_tree = snapshot_tree(project_id)
+        anchor_ref(project_id, f"turns/{message_id}", to_tree)
+        message = db.get(AgentMessage, message_id)
+        if message is not None:
+            message.tree_sha = to_tree
+
+        # Base is the latest earlier snapshotted turn, else the pin's tree.
+        base = (
+            db.query(AgentMessage)
+            .filter(
+                AgentMessage.session_id == session_id,
+                AgentMessage.id != message_id,
+                AgentMessage.tree_sha.isnot(None),
+            )
+            .order_by(AgentMessage.created_at.desc())
+            .first()
+        )
+        from_tree = base.tree_sha if base is not None else None
+        if from_tree is None and project.workflow_sha:
+            from_tree = commit_tree_of(project_id, project.workflow_sha)
+        db.commit()
+
+    if from_tree is None or from_tree == to_tree:
+        return None
+    files = diff_summary(project_id, from_tree, to_tree)
+    return {
+        "type": "change-card",
+        "files": [
+            {
+                "path": f.path,
+                "status": f.status,
+                "additions": f.additions,
+                "deletions": f.deletions,
+            }
+            for f in files
+        ],
+        "from_tree": from_tree,
+        "to_tree": to_tree,
+    }
 
 
 def _persist(message_id: uuid.UUID, acc: _PartsAccumulator) -> None:

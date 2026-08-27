@@ -18,24 +18,26 @@ def main() -> None:
 
 
 @main.command()
-@click.option("--host", default="0.0.0.0", help="Host to bind to", show_default=True)  # noqa: S104
+@click.option(
+    "--host",
+    default=None,
+    help="Host to bind to (default: 0.0.0.0 in server mode, 127.0.0.1 otherwise)",
+)
 @click.option(
     "--port", default=8000, type=int, help="Port to bind to", show_default=True
 )
 @click.option(
     "--data-dir",
     type=click.Path(path_type=Path),
-    help="Directory for networks and database (default: ./data)",
+    help="Override the directory for application data and network files",
 )
 @click.option("--reload", is_flag=True, help="Enable auto-reload on code changes")
-@click.option(
-    "--database-url", help="Database URL (default: sqlite:///./data/pypsa-app.db)"
-)
+@click.option("--database-url", help="Override the database URL")
 def serve(
-    host: str,
+    host: str | None,
     port: int,
     data_dir: Path | None,
-    reload: bool,
+    reload: bool,  # noqa: FBT001 Click maps the --reload flag to this callback param
     database_url: str | None,
 ) -> None:
     """Start the PyPSA web server."""
@@ -44,6 +46,13 @@ def serve(
 
     if database_url:
         os.environ["DATABASE_URL"] = database_url
+
+    server_mode = os.getenv("MODE", "local").strip().lower() == "server"
+    if host is None:
+        host = "0.0.0.0" if server_mode else "127.0.0.1"  # noqa: S104
+    if not server_mode:
+        # Pin the local default so the agent back-channel and cookies see the address.
+        os.environ.setdefault("BASE_URL", f"http://127.0.0.1:{port}")
 
     click.echo(f"   API docs: http://{host}:{port}/docs")
     click.echo(f"\n   Database: {os.getenv('DATABASE_URL', 'Not configured')}")

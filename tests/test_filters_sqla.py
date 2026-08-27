@@ -62,6 +62,27 @@ def test_in_node_coerces_through_the_field_spec() -> None:
     assert expr.compare(User.role.in_([UserRole.ADMIN]))
 
 
+def _none_or_str(s: str) -> str | None:
+    return None if s == "none" else s
+
+
+def test_in_node_with_only_none_becomes_is_null() -> None:
+    """The unassigned facet value, an IN list can never match NULL."""
+    field_map = {"email": FieldSpec(User.email, _none_or_str)}
+
+    expr = to_sqla(InNode(field="email", values=["none"]), field_map)
+
+    assert sql(expr) == "users.email IS NULL"
+
+
+def test_in_node_mixing_none_with_values_ors_the_two() -> None:
+    field_map = {"email": FieldSpec(User.email, _none_or_str)}
+
+    expr = to_sqla(InNode(field="email", values=["none", "a@b.c"]), field_map)
+
+    assert sql(expr) == "users.email IS NULL OR users.email IN ('a@b.c')"
+
+
 def test_unknown_field_is_refused() -> None:
     with pytest.raises(FilterError, match="Unknown filter field: 'nope'"):
         to_sqla(InNode(field="nope", values=["x"]), FIELD_MAP)

@@ -10,19 +10,20 @@ from sqlalchemy import (
     JSON,
     TIMESTAMP,
     BigInteger,
+    Boolean,
     CheckConstraint,
     Column,
     Enum,
     ForeignKey,
+    Index,
     Integer,
     String,
     Table,
     Text,
-    UniqueConstraint,
     Uuid,
 )
-from sqlalchemy.orm import Mapped, mapped_column, relationship
-from sqlalchemy.sql import func
+from sqlalchemy.orm import Mapped, column_property, mapped_column, relationship
+from sqlalchemy.sql import false, func
 
 from pypsa_app.backend.database import Base
 
@@ -98,6 +99,11 @@ class Permission(enum.StrEnum):
     RUNS_MODIFY = "runs:modify"
     RUNS_MANAGE_ALL = "runs:manage_all"
 
+    # Project permissions
+    PROJECTS_VIEW = "projects:view"
+    PROJECTS_MODIFY = "projects:modify"
+    PROJECTS_MANAGE_ALL = "projects:manage_all"
+
     # Admin permissions
     USERS_MANAGE = "users:manage"
     SYSTEM_MANAGE = "system:manage"
@@ -110,16 +116,42 @@ class Visibility(enum.StrEnum):
     PRIVATE = "private"
 
 
+class ProjectScoped:
+    """A resource whose project, while attached, decides who can read it."""
+
+    project_id: Mapped[uuid.UUID | None]
+    project: Mapped["Project | None"]
+    visibility: Mapped[Visibility]
+
+    @property
+    def effective_visibility(self) -> Visibility:
+        """The visibility that actually governs the row.
+
+        The project overrides the row's own column while it is attached, and the
+        column is left untouched, so detaching reverts to what it always said.
+        An attachment we cannot resolve fails closed rather than falling back to
+        the row's own flag, which would open something the project meant to hide.
+        """
+        if self.project_id is None:
+            return self.visibility
+        if self.project is None:
+            return Visibility.PRIVATE
+        return self.project.visibility
+
+
 class User(Base):
     __tablename__ = "users"
 
     # Primary key
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
 
-    # User profile (currently synced from OAuth provider/ GitHub)
+    # User profile
     username: Mapped[str] = mapped_column(String(255), unique=True)
-    email: Mapped[str | None] = mapped_column(String(255))
+    email: Mapped[str | None] = mapped_column(String(255), unique=True, index=True)
     avatar_url: Mapped[str | None] = mapped_column(String(512))
+
+    # Argon2id hash for internal accounts. Null for the system/demo users.
+    password_hash: Mapped[str | None] = mapped_column(String(255))
 
     # Timestamps
     created_at: Mapped[datetime | None] = mapped_column(
@@ -139,33 +171,15 @@ class User(Base):
         secondary=user_backends, back_populates="users"
     )
 
+    # Cascade in the ORM so deleting a user removes its keys regardless of
+    # backend. SQLite does not enforce the DB-level ondelete without a pragma.
+    api_keys: Mapped[list["ApiKey"]] = relationship(
+        back_populates="owner", cascade="all, delete-orphan"
+    )
+
     def update_last_login(self) -> None:
         """Update last login timestamp to current time"""
         self.last_login = datetime.now(UTC)
-
-
-class UserOAuthProvider(Base):
-    """Links OAuth providers to users"""
-
-    __tablename__ = "user_oauth_providers"
-
-    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    user_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE"),
-        index=True,
-    )
-    provider: Mapped[str] = mapped_column(String(50))
-    provider_id: Mapped[str] = mapped_column(String(255))
-
-    created_at: Mapped[datetime | None] = mapped_column(
-        TIMESTAMP, server_default=func.now()
-    )
-
-    user: Mapped["User"] = relationship()
-
-    __table_args__ = (
-        UniqueConstraint("provider", "provider_id", name="uq_provider_provider_id"),
-    )
 
 
 class ApiKey(Base):
@@ -181,7 +195,7 @@ class ApiKey(Base):
         ForeignKey("users.id", ondelete="CASCADE"),
         index=True,
     )
-    owner: Mapped["User"] = relationship()
+    owner: Mapped["User"] = relationship(back_populates="api_keys")
     created_at: Mapped[datetime | None] = mapped_column(
         TIMESTAMP, server_default=func.now()
     )
@@ -189,8 +203,14 @@ class ApiKey(Base):
     expires_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
 
 
-class Network(Base):
+class Network(Base, ProjectScoped):
     __tablename__ = "networks"
+
+    # A user re-importing the same content folds into one row. NULL file_hash is
+    # distinct on both SQLite and PostgreSQL, so unhashed rows never collide.
+    __table_args__ = (
+        Index("uq_networks_user_file_hash", "user_id", "file_hash", unique=True),
+    )
 
     # Primary key
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
@@ -201,6 +221,13 @@ class Network(Base):
         index=True,
     )
     owner: Mapped["User"] = relationship(foreign_keys=[user_id])
+
+    # Grouping
+    project_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("projects.id", ondelete="SET NULL"),
+        index=True,
+    )
+    project: Mapped["Project | None"] = relationship(foreign_keys=[project_id])
 
     # Provenance
     # link to the run that produced this network (if any)
@@ -223,7 +250,7 @@ class Network(Base):
     created_at: Mapped[datetime | None] = mapped_column(
         TIMESTAMP, server_default=func.now(), index=True
     )
-    update_history: Mapped[list | None] = mapped_column(JSON, default=list)
+    update_history: Mapped[list[Any] | None] = mapped_column(JSON, default=list)
     # File information
     filename: Mapped[str] = mapped_column(String(255))
     file_path: Mapped[str] = mapped_column(Text, unique=True, index=True)
@@ -239,7 +266,7 @@ class Network(Base):
     facets: Mapped[Any | None] = mapped_column(JSON)
 
     @property
-    def tags(self) -> list | None:
+    def tags(self) -> list[Any] | None:
         tags = self.meta.get("tags") if self.meta else None
         return tags if isinstance(tags, list) else None
 
@@ -261,6 +288,49 @@ def _utcnow() -> datetime:
     second resolution — two saves in the same second would look like one.
     """
     return datetime.now(UTC).replace(tzinfo=None)
+
+
+class Project(Base):
+    """A container grouping networks, runs, sessions and reports under one owner."""
+
+    __tablename__ = "projects"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"),
+        index=True,
+    )
+    owner: Mapped["User"] = relationship(foreign_keys=[user_id])
+
+    name: Mapped[str] = mapped_column(String(255))
+    description: Mapped[str | None] = mapped_column(Text)
+
+    # Git URL the project's runs execute from, pinned on the first run.
+    workflow_url: Mapped[str | None] = mapped_column(Text)
+
+    # Immutable ground-truth commit the diff story measures against. Pinned once,
+    # from the first run's git_sha or a lazy repair off the clone HEAD, never moved.
+    workflow_sha: Mapped[str | None] = mapped_column(String(40))
+    # Ref the pin was resolved from, kept for display only.
+    workflow_ref: Mapped[str | None] = mapped_column(String(255))
+
+    visibility: Mapped[Visibility] = mapped_column(
+        str_enum(Visibility, "visibility"),
+        default=Visibility.PRIVATE,
+        nullable=False,
+        index=True,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP, default=_utcnow, server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP,
+        default=_utcnow,
+        onupdate=_utcnow,
+        server_default=func.now(),
+        nullable=False,
+    )
 
 
 report_networks = Table(
@@ -300,6 +370,12 @@ class Report(Base):
     )
     owner: Mapped["User"] = relationship(foreign_keys=[user_id])
 
+    project_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("projects.id", ondelete="SET NULL"),
+        index=True,
+    )
+    project: Mapped["Project | None"] = relationship(foreign_keys=[project_id])
+
     name: Mapped[str] = mapped_column(String(255))
     # Validated as ReportContent at the API boundary, stored opaque.
     content: Mapped[Any] = mapped_column(JSON, default=dict)
@@ -324,6 +400,9 @@ class Report(Base):
         return [n.id for n in self.networks]
 
 
+DEFAULT_SESSION_NAME = "New session"
+
+
 class AgentSession(Base):
     """One assistant conversation. Messages are the content, this is the handle."""
 
@@ -336,7 +415,15 @@ class AgentSession(Base):
     )
     owner: Mapped["User"] = relationship(foreign_keys=[user_id])
 
-    name: Mapped[str] = mapped_column(String(255), default="New session")
+    project_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("projects.id", ondelete="SET NULL"),
+        index=True,
+    )
+    project: Mapped["Project | None"] = relationship(foreign_keys=[project_id])
+
+    name: Mapped[str] = mapped_column(String(255), default=DEFAULT_SESSION_NAME)
+    # Null means the instance default model.
+    model: Mapped[str | None] = mapped_column(String(255), default=None)
 
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP, default=_utcnow, server_default=func.now(), nullable=False
@@ -359,6 +446,7 @@ class AgentSession(Base):
 class AgentMessage(Base):
     """One chat message. Plain strings for role and status.
 
+    Role is user, assistant, or event (a system-injected turn like a run resume).
     The schemas layer validates the values, which keeps the migration free of
     native enum types.
     """
@@ -376,6 +464,8 @@ class AgentMessage(Base):
     # Validated as AgentMessageParts at the API boundary, stored opaque.
     parts: Mapped[Any] = mapped_column(JSON, default=dict)
     status: Mapped[str] = mapped_column(String(16), default="complete")
+    # Tree SHA snapshotting the workflow clone at the end of this turn.
+    tree_sha: Mapped[str | None] = mapped_column(String(40))
     input_tokens: Mapped[int | None] = mapped_column(Integer, default=None)
     output_tokens: Mapped[int | None] = mapped_column(Integer, default=None)
 
@@ -390,14 +480,13 @@ class RunStatus(enum.StrEnum):
     PENDING = "PENDING"
     SETUP = "SETUP"
     RUNNING = "RUNNING"
-    UPLOADING = "UPLOADING"
     COMPLETED = "COMPLETED"
     FAILED = "FAILED"
     ERROR = "ERROR"
     CANCELLED = "CANCELLED"
 
 
-class Run(Base):
+class Run(Base, ProjectScoped):
     """Persists run metadata for statistics.
 
     Job metadata is synced from Snakedispatch on every status poll
@@ -419,6 +508,23 @@ class Run(Base):
     backend: Mapped["SnakedispatchBackend | None"] = relationship(
         foreign_keys=[backend_id]
     )
+    project_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("projects.id", ondelete="SET NULL"),
+        index=True,
+    )
+    project: Mapped["Project | None"] = relationship(foreign_keys=[project_id])
+    # Set when an agent turn created the run, so the run links back to its chat.
+    agent_session_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("agent_sessions.id", ondelete="SET NULL"),
+        index=True,
+    )
+    agent_session: Mapped["AgentSession | None"] = relationship(
+        foreign_keys=[agent_session_id]
+    )
+    # Cross-process marker so the sync loop fires the resume turn only once.
+    agent_resumed: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false(), nullable=False
+    )
     created_at: Mapped[datetime | None] = mapped_column(
         TIMESTAMP, server_default=func.now()
     )
@@ -428,7 +534,10 @@ class Run(Base):
     configfile: Mapped[str | None] = mapped_column(String(512))
     snakemake_args: Mapped[Any | None] = mapped_column(JSON)
     extra_files: Mapped[Any | None] = mapped_column(JSON)
-    cache: Mapped[Any | None] = mapped_column(JSON)
+    # The config file this run launched with. Deferred so list queries never
+    # ship the text, and paired with a SQL-computed presence flag.
+    config_snapshot: Mapped[str | None] = mapped_column(Text, deferred=True)
+    has_config_snapshot: Mapped[bool] = column_property(config_snapshot.isnot(None))
 
     callback_url: Mapped[str | None] = mapped_column(String(512))
     visibility: Mapped[Visibility] = mapped_column(
@@ -441,6 +550,8 @@ class Run(Base):
     # Job metadata (synced from Snakedispatch)
     git_ref: Mapped[str | None] = mapped_column(String(255))
     git_sha: Mapped[str | None] = mapped_column(String(40))
+    # Whether the checked-out workflow tree had uncommitted changes at run time.
+    git_dirty: Mapped[bool | None] = mapped_column(Boolean)
     status: Mapped[RunStatus] = mapped_column(
         str_enum(RunStatus, "run_status"),
         default=RunStatus.PENDING,
@@ -449,7 +560,6 @@ class Run(Base):
     exit_code: Mapped[int | None] = mapped_column(Integer)
     started_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
     completed_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
-    import_networks: Mapped[Any | None] = mapped_column(JSON)
     total_job_count: Mapped[int | None] = mapped_column(Integer)
     jobs_finished: Mapped[int | None] = mapped_column(Integer)
 
@@ -486,3 +596,45 @@ class AppInfo(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     last_app_version: Mapped[str] = mapped_column(String(64), nullable=False)
     last_migrated_at: Mapped[datetime] = mapped_column(TIMESTAMP, nullable=False)
+
+
+class RuntimeSetting(Base):
+    """Generic key-value store for settings a local user edits from the UI.
+
+    Server mode keeps these env-only, so the table only fills in local mode.
+    """
+
+    __tablename__ = "runtime_settings"
+
+    key: Mapped[str] = mapped_column(String(128), primary_key=True)
+    value: Mapped[str] = mapped_column(Text, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP,
+        default=_utcnow,
+        onupdate=_utcnow,
+        server_default=func.now(),
+        nullable=False,
+    )
+
+
+class UserSetting(Base):
+    """Per-user key-value settings, layered over the global RuntimeSetting store.
+
+    Lets each user set their own agent LLM config in server mode, where the
+    global store stays env-only. Resolution is per-user, then global, then env.
+    """
+
+    __tablename__ = "user_settings"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    key: Mapped[str] = mapped_column(String(128), primary_key=True)
+    value: Mapped[str] = mapped_column(Text, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP,
+        default=_utcnow,
+        onupdate=_utcnow,
+        server_default=func.now(),
+        nullable=False,
+    )

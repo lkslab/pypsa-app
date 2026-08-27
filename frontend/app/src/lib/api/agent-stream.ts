@@ -4,37 +4,45 @@
  * state resets on open. That makes native EventSource reconnects safe.
  */
 import { useEffect, useRef, useState } from "react"
+import type { ChangeCardPart, MessagePart, ReportRefPart, RunRefPart, ToolCallPart } from "./client"
 
-export type AgentTurnStatus = "idle" | "streaming" | "done" | "error"
+export type AgentTurnStatus = "idle" | "streaming" | "done" | "error" | "cancelled"
 
-export interface AgentToolCall {
-  id: string
-  name: string
-  summary?: string
+export interface AgentUsage {
+  input_tokens: number
+  output_tokens: number
 }
 
-export interface AgentReportRef {
-  report_id: string
-  name: string
+// Backend error events can carry raw provider internals (status_code, model_name,
+// serialized body dicts). Keep clean short messages, scrub the dumps.
+// ponytail: heuristic scrub; the real fix is the backend sending a clean message.
+function friendlyError(message: string): string {
+  const m = message?.trim()
+  if (!m) return "Something went wrong."
+  if (/cool(ing)?[\s_-]?down|rate.?limit|\b429\b/i.test(m))
+    return "The assistant is temporarily rate-limited. Please try again later."
+  if (/status_code|model_name|\bbody\b|[{}]/.test(m))
+    return "The assistant ran into an error. Please try again."
+  return m
 }
 
 export function useAgentTurn(sessionId: string | null, messageId: string | null) {
-  const [text, setText] = useState("")
-  const [tools, setTools] = useState<AgentToolCall[]>([])
-  const [reports, setReports] = useState<AgentReportRef[]>([])
+  const [parts, setParts] = useState<MessagePart[]>([])
   const [status, setStatus] = useState<AgentTurnStatus>("idle")
+  const [usage, setUsage] = useState<AgentUsage | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const textRef = useRef("")
+  // Events land faster than a render is worth, so they fold into a ref and the
+  // flush timer publishes a fresh array.
+  const partsRef = useRef<MessagePart[]>([])
 
   useEffect(() => {
     if (!sessionId || !messageId) {
       setStatus("idle")
       return
     }
-    textRef.current = ""
-    setText("")
-    setTools([])
-    setReports([])
+    partsRef.current = []
+    setParts([])
+    setUsage(null)
     setError(null)
     setStatus("streaming")
 
@@ -43,42 +51,87 @@ export function useAgentTurn(sessionId: string | null, messageId: string | null)
       { withCredentials: true },
     )
     let dirty = false
-    const flushTimer = setInterval(() => {
-      if (!dirty) return
+    const publish = () => {
       dirty = false
-      setText(textRef.current)
+      setParts([...partsRef.current])
+    }
+    const flushTimer = setInterval(() => {
+      if (dirty) publish()
     }, 100)
 
     source.onopen = () => {
       // Full replay follows, drop anything from the previous connection.
-      textRef.current = ""
-      setText("")
-      setTools([])
-      setReports([])
+      partsRef.current = []
+      dirty = false
+      setParts([])
+      setUsage(null)
+      setError(null)
     }
     source.addEventListener("text-delta", (e) => {
-      textRef.current += (JSON.parse(e.data) as { delta: string }).delta
+      const { delta } = JSON.parse(e.data) as { delta: string }
+      const last = partsRef.current.at(-1)
+      if (last?.type === "text") {
+        partsRef.current = [...partsRef.current.slice(0, -1), { ...last, text: last.text + delta }]
+      } else {
+        partsRef.current = [...partsRef.current, { type: "text", text: delta }]
+      }
       dirty = true
     })
     source.addEventListener("tool-call", (e) => {
-      const data = JSON.parse(e.data) as AgentToolCall
-      setTools((prev) => [...prev, { id: data.id, name: data.name }])
+      const data = JSON.parse(e.data) as Omit<ToolCallPart, "type" | "summary">
+      partsRef.current = [
+        ...partsRef.current,
+        { type: "tool-call", id: data.id, name: data.name, args: data.args, summary: "" },
+      ]
+      dirty = true
     })
     source.addEventListener("tool-result", (e) => {
-      const data = JSON.parse(e.data) as AgentToolCall
-      setTools((prev) => prev.map((t) => (t.id === data.id ? { ...t, summary: data.summary } : t)))
+      const data = JSON.parse(e.data) as { id: string; summary: string }
+      partsRef.current = partsRef.current.map((part) =>
+        part.type === "tool-call" && part.id === data.id ? { ...part, summary: data.summary } : part,
+      )
+      dirty = true
     })
     source.addEventListener("report-created", (e) => {
-      setReports((prev) => [...prev, JSON.parse(e.data) as AgentReportRef])
+      const data = JSON.parse(e.data) as Omit<ReportRefPart, "type">
+      partsRef.current = [
+        ...partsRef.current,
+        { type: "report-ref", report_id: data.report_id, name: data.name },
+      ]
+      dirty = true
+    })
+    source.addEventListener("run-created", (e) => {
+      const data = JSON.parse(e.data) as Omit<RunRefPart, "type">
+      partsRef.current = [
+        ...partsRef.current,
+        { type: "run-ref", run_id: data.run_id, name: data.name },
+      ]
+      dirty = true
+    })
+    source.addEventListener("change-card", (e) => {
+      const data = JSON.parse(e.data) as Omit<ChangeCardPart, "type">
+      partsRef.current = [
+        ...partsRef.current,
+        { type: "change-card", files: data.files, from_tree: data.from_tree, to_tree: data.to_tree },
+      ]
+      dirty = true
+    })
+    source.addEventListener("usage", (e) => {
+      setUsage(JSON.parse(e.data) as AgentUsage)
     })
     source.addEventListener("error", (e: MessageEvent) => {
-      if (e.data) {
-        setError((JSON.parse(e.data) as { message: string }).message)
-        setStatus("error")
+      // A transport drop fires the same event type without a payload.
+      if (!e.data) return
+      const data = JSON.parse(e.data) as { kind?: string; message: string }
+      if (data.kind === "cancelled") {
+        setStatus("cancelled")
+        return
       }
+      setError(friendlyError(data.message))
+      setStatus("error")
     })
     source.addEventListener("done", () => {
-      setText(textRef.current)
+      publish()
       setStatus((s) => (s === "streaming" ? "done" : s))
       source.close()
     })
@@ -92,5 +145,5 @@ export function useAgentTurn(sessionId: string | null, messageId: string | null)
     }
   }, [sessionId, messageId])
 
-  return { text, tools, reports, status, error }
+  return { parts, status, usage, error }
 }

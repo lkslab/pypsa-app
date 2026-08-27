@@ -28,10 +28,10 @@ API docs available at [`http://localhost:8000/docs`](http://localhost:8000/docs)
 The `Makefile` wraps the same command detached, with logs followed into `.compose.log`:
 
 ```bash
-make up      # start
-make build   # start, rebuilding the image (Python, pyproject.toml or Dockerfile changed)
+make dev     # start the stack + frontend watcher, wait until it answers (edits go live)
 make down    # stop
 make logs    # tail .compose.log
+make check   # full checked frontend build (tsc + vitest), run before committing
 ```
 
 ### Dev mode (for developer convenience)
@@ -51,8 +51,11 @@ docker compose -f compose/compose.services.yaml --env-file compose/.env.local up
 
 **2. Run the backend API**
 
+The host-run API talks to the containerized Postgres, so it runs in server mode. Set
+`MODE=server` in your local env (edit the untracked `.env` by hand):
+
 ```bash
-uv run --extra full --env-file compose/.env.local pypsa-app serve --reload
+MODE=server uv run --extra server --env-file compose/.env.local pypsa-app serve --reload
 ```
 
 API docs available at [`http://localhost:8000/docs`](http://localhost:8000/docs).

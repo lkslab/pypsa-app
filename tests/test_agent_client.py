@@ -12,6 +12,8 @@ SSE_BODY = 'event: text-delta\ndata: {"delta": "Hi"}\n\nevent: done\ndata: {}\n\
 
 @pytest.fixture(autouse=True)
 def _agent_url(monkeypatch) -> None:
+    # Server mode exercises the HTTP transport these tests mock with respx.
+    monkeypatch.setattr(settings_module.settings, "mode", "server")
     monkeypatch.setattr(
         settings_module.settings, "agent_service_url", "http://agent:8000"
     )

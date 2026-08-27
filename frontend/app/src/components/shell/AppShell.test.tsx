@@ -1,0 +1,51 @@
+/**
+ * The shell header breadcrumbs. The root crumb derives from the pathname and
+ * the trailing segments come from the breadcrumb store.
+ */
+import { render, screen } from "@testing-library/react"
+import { MemoryRouter } from "react-router"
+import { beforeEach, describe, expect, it } from "vitest"
+import { useBreadcrumbStore } from "@/stores/breadcrumb"
+import { ShellBreadcrumbs } from "./AppShell"
+
+beforeEach(() => {
+  useBreadcrumbStore.setState({ segments: [] })
+})
+
+function renderCrumbs(path: string) {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <ShellBreadcrumbs />
+    </MemoryRouter>,
+  )
+}
+
+describe("ShellBreadcrumbs", () => {
+  it("renders the root crumb from the first pathname segment", () => {
+    renderCrumbs("/networks/n1")
+    const root = screen.getByRole("link", { name: "Networks" })
+    expect(root).toHaveAttribute("href", "/networks")
+  })
+
+  it("falls back to Home for unknown sections", () => {
+    renderCrumbs("/whatever")
+    expect(screen.getByRole("link", { name: "Home" })).toHaveAttribute("href", "/")
+  })
+
+  it("renders a trailing segment without href as the current page", () => {
+    useBreadcrumbStore.setState({ segments: [{ label: "grid.nc" }] })
+    renderCrumbs("/networks/n1")
+    const page = screen.getByText("grid.nc")
+    expect(page).toHaveAttribute("aria-current", "page")
+    expect(page.closest("a")).toBeNull()
+  })
+
+  it("renders a trailing segment with href as a link", () => {
+    useBreadcrumbStore.setState({
+      segments: [{ label: "grid.nc", href: "/networks/n1" }, { label: "Statistics" }],
+    })
+    renderCrumbs("/networks/n1")
+    expect(screen.getByRole("link", { name: "grid.nc" })).toHaveAttribute("href", "/networks/n1")
+    expect(screen.getByText("Statistics")).toHaveAttribute("aria-current", "page")
+  })
+})

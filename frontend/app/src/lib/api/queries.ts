@@ -6,8 +6,9 @@
  *
  * Three kinds of call deliberately stay outside, because react-query's cache is
  * not what they need:
- *   - session bootstrap (stores/auth.tsx) branches on 401/400 to decide the app's
- *     mode before any of this exists;
+ *   - session bootstrap (stores/auth.tsx) branches on auth_enabled, and 401 for
+ *     an anonymous session in server mode, to decide the app's mode before any of
+ *     this exists;
  *   - composite readers (features/map/geodata.ts, features/reports/data.ts)
  *     fan out several requests and reshape them, then hand the result to a hook
  *     here or to their own useQuery;
@@ -25,17 +26,28 @@ import { toast } from "sonner"
 import { clearStash } from "@/features/reports/draft-stash"
 import { clearDirty } from "@/stores/dirty"
 import { useNavigate } from "react-router"
-import { closeDeletedTab, tabKey } from "@/stores/tabs"
+import { closeDeletedTab, removeProjectTabs, tabKey } from "@/stores/tabs"
+import { queryClient } from "./query-client"
 import { runTask } from "./tasks"
 import {
   api,
   ApiError,
   unwrap,
+  type AgentLLMSettingsUpdate,
+  unwrapVoid,
+  type AgentSessionCreate,
+  type AgentSessionResponse,
   type NetworkListResponse,
+  type ProjectContentsResponse,
+  type ProjectCreate,
+  type ProjectListResponse,
+  type ProjectUpdate,
   type ReportResponse,
   type ReportUpdate,
   type RunCreate,
   type RunListResponse,
+  type ServiceAccountCreate,
+  type UserCreate,
   type UserRole,
 } from "./client"
 
@@ -100,10 +112,11 @@ export const NETWORK_NAME_LOOKUP: NetworkListParams = {
   sort_dir: "desc",
 }
 
-export function useNetworks(params: NetworkListParams) {
+export function useNetworks(params: NetworkListParams, enabled = true) {
   return useQuery<NetworkListResponse>({
     queryKey: ["networks", params],
     queryFn: async () => unwrap(await api.GET("/api/v1/networks/", { params: { query: params } })),
+    enabled,
     placeholderData: keepPreviousData,
     staleTime: 60_000,
   })
@@ -218,7 +231,7 @@ export function useImportNetwork() {
       toast.success(
         "Network imported",
         id
-          ? { action: { label: "Open network", onClick: () => navigate(`/workspace/networks/${id}`) } }
+          ? { action: { label: "Open network", onClick: () => navigate(`/networks/${id}`) } }
           : undefined,
       )
     },
@@ -256,6 +269,297 @@ export function useComponentData(networkId: string | undefined, component: strin
   })
 }
 
+// ---------- Projects ----------
+
+export interface ProjectListParams {
+  offset?: number
+  limit?: number
+  sort_by?: string
+  sort_dir?: "asc" | "desc"
+  filter_q?: string
+}
+
+const invalidateProjectLists = (qc: QueryClient) => {
+  qc.invalidateQueries({ queryKey: ["projects"] })
+}
+
+/** Filter value that scopes a network or run list to one project. */
+export const projectFilterQ = (projectId: string) =>
+  JSON.stringify({ type: "in", field: "project", values: [projectId] } satisfies FilterAst)
+
+/**
+ * Params for the consumers that only need names: the project facet, the project
+ * column, the assign menu. One shared cache entry rather than one per surface.
+ */
+export const PROJECT_NAME_LOOKUP: ProjectListParams = { limit: 100, sort_by: "name", sort_dir: "asc" }
+
+export function useProjects(params: ProjectListParams = PROJECT_NAME_LOOKUP) {
+  return useQuery<ProjectListResponse>({
+    queryKey: ["projects", params],
+    queryFn: async () => unwrap(await api.GET("/api/v1/projects/", { params: { query: params } })),
+    placeholderData: keepPreviousData,
+    staleTime: 60_000,
+  })
+}
+
+export function useProject(id: string | undefined) {
+  return useQuery({
+    queryKey: ["project", id],
+    queryFn: async () =>
+      unwrap(await api.GET("/api/v1/projects/{project_id}", { params: { path: { project_id: id! } } })),
+    enabled: !!id,
+    staleTime: 60_000,
+  })
+}
+
+/** What a project holds, the delete's blast radius and the project outline. */
+export function useProjectContents(id: string | undefined) {
+  return useQuery({
+    queryKey: ["project", id, "contents"],
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/projects/{project_id}/contents", {
+          params: { path: { project_id: id! } },
+        }),
+      ),
+    enabled: !!id,
+    staleTime: 30_000,
+  })
+}
+
+/**
+ * The live project workdir tree, the flat listing the browser nests client-side.
+ * A run page mounts it with `live` so an in-flight run's outputs appear as they
+ * land, at the same cadence the run itself polls.
+ */
+export function useProjectWorkdir(projectId: string | undefined, live = false) {
+  return useQuery({
+    queryKey: ["project", projectId, "workdir"],
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/projects/{project_id}/workdir", {
+          params: { path: { project_id: projectId! } },
+        }),
+      ),
+    enabled: !!projectId,
+    refetchInterval: live ? 5000 : false,
+  })
+}
+
+/**
+ * Promote a produced workdir file into a project-owned network. Mirrors
+ * useImportNetwork: the new network joins the lists and the project contents, and
+ * the success toast offers to open it rather than stealing focus.
+ */
+export function usePromoteNetwork(projectId: string) {
+  const qc = useQueryClient()
+  const navigate = useNavigate()
+  return useMutation({
+    mutationFn: async (body: { path: string; run_id?: string }) =>
+      unwrap(
+        await api.POST("/api/v1/projects/{project_id}/promote", {
+          params: { path: { project_id: projectId } },
+          body,
+        }),
+      ),
+    onSuccess: (network) => {
+      invalidateNetworkLists(qc)
+      qc.invalidateQueries({ queryKey: ["project", projectId, "contents"] })
+      // The promoted .nc lands under networks/, so the tree it came from is now stale.
+      qc.invalidateQueries({ queryKey: ["project", projectId, "workdir"] })
+      toast.success("Network promoted", {
+        action: { label: "Open network", onClick: () => navigate(`/networks/${network.id}`) },
+      })
+    },
+    onError: showApiError,
+  })
+}
+
+/**
+ * The cumulative workflow diff against the ground-truth pin. A project with no
+ * workspace yet answers 404, a definitive "none" that is not retried.
+ */
+export function useProjectDiff(projectId: string | undefined) {
+  return useQuery({
+    queryKey: ["project", projectId, "diff"],
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/projects/{project_id}/diff", {
+          params: { path: { project_id: projectId! } },
+        }),
+      ),
+    enabled: !!projectId,
+    retry: (count, error) => !(error instanceof ApiError && error.status === 404) && count < 1,
+  })
+}
+
+/**
+ * One file's unified patch, fetched against the summary's tree pair so the
+ * rendered hunks match the listed counts. Cached forever since the pinned trees
+ * never change under it.
+ */
+export function useProjectDiffPatch(
+  projectId: string | undefined,
+  path: string | undefined,
+  from: string | undefined,
+  to: string | undefined,
+) {
+  return useQuery({
+    queryKey: ["project", projectId, "diff-file", path, from, to],
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/projects/{project_id}/diff/file", {
+          params: { path: { project_id: projectId! }, query: { path: path!, from: from!, to: to! } },
+          parseAs: "text",
+        }),
+      ),
+    enabled: !!projectId && !!path && !!from && !!to,
+    staleTime: Infinity,
+  })
+}
+
+/**
+ * The semantic diff of a project's live workflow tree against stock defaults, for
+ * one chosen config file. Only runs with a configfile picked. A project with no
+ * pin or default config answers 404, a definitive "none" that is not retried.
+ */
+export function useProjectConfigDeviations(
+  projectId: string | undefined,
+  configfile: string | undefined,
+) {
+  return useQuery({
+    queryKey: ["project", projectId, "config-deviations", configfile],
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/projects/{project_id}/config/deviations", {
+          params: { path: { project_id: projectId! }, query: { configfile: configfile! } },
+        }),
+      ),
+    enabled: !!projectId && !!configfile,
+    retry: (count, error) => !(error instanceof ApiError && error.status === 404) && count < 1,
+  })
+}
+
+export function useCreateProject() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (body: ProjectCreate) => unwrap(await api.POST("/api/v1/projects/", { body })),
+    onSuccess: () => {
+      toast.success("Project created")
+      invalidateProjectLists(qc)
+    },
+    onError: showApiError,
+  })
+}
+
+export function useUpdateProject(id: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (body: ProjectUpdate) =>
+      unwrap(await api.PATCH("/api/v1/projects/{project_id}", { params: { path: { project_id: id } }, body })),
+    onSuccess: (_data, body) => {
+      // Visibility reaches every object in the project, so it gets its own word.
+      if (body.visibility) toast.success(visibilityMessage("Project", body.visibility))
+      else toast.success("Project updated")
+      qc.invalidateQueries({ queryKey: ["project", id] })
+      invalidateProjectLists(qc)
+      // Members inherit the project's reach, so every list holding one is stale.
+      invalidateNetworkLists(qc)
+      invalidateRunLists(qc)
+      qc.invalidateQueries({ queryKey: ["reports"] })
+      qc.invalidateQueries({ queryKey: ["agent-sessions"] })
+    },
+    onError: showApiError,
+  })
+}
+
+/**
+ * Delete a project and everything in it. Every member list loses rows, so all of
+ * them are invalidated rather than the project list alone, and the tabs pointing
+ * at what is gone are closed. The contents the delete dialog already read say
+ * which ones those are.
+ */
+export function useDeleteProject() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (id: string) =>
+      unwrap(await api.DELETE("/api/v1/projects/{project_id}", { params: { path: { project_id: id } } })),
+    onSuccess: (_data, id) => {
+      toast.success("Project deleted")
+      const contents = qc.getQueryData<ProjectContentsResponse>(["project", id, "contents"])
+      for (const n of contents?.networks ?? []) closeDeletedTab({ kind: "network", networkId: n.id })
+      for (const r of contents?.reports ?? []) closeDeletedTab({ kind: "report", reportId: r.id })
+      // The workspace itself is gone, blob and all.
+      removeProjectTabs(id)
+      qc.removeQueries({ queryKey: ["project", id] })
+      invalidateProjectLists(qc)
+      invalidateNetworkLists(qc)
+      invalidateRunLists(qc)
+      qc.invalidateQueries({ queryKey: ["reports"] })
+      qc.invalidateQueries({ queryKey: ["agent-sessions"] })
+    },
+    onError: showApiError,
+  })
+}
+
+/**
+ * The kinds of object this control can file. A report is created into its
+ * project and never moves, so it is not one of them.
+ */
+export type ProjectMemberKind = "network" | "run" | "session"
+
+export interface AssignProjectVars {
+  kind: ProjectMemberKind
+  id: string
+  /** The project to file the object under, or null to detach it. */
+  projectId: string | null
+}
+
+/**
+ * Attach, move or detach one object. Every kind takes the same field, so one
+ * control serves them all instead of a mutation per call site. The object's
+ * reach changes with the project, so every member list is invalidated.
+ */
+export function useAssignProject() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ kind, id, projectId }: AssignProjectVars) => {
+      const project_id = projectId
+      if (kind === "network")
+        return unwrap(
+          await api.PATCH("/api/v1/networks/{network_id}", {
+            params: { path: { network_id: id } },
+            body: { project_id },
+          }),
+        )
+      if (kind === "run")
+        return unwrap(
+          await api.PATCH("/api/v1/runs/{run_id}", {
+            params: { path: { run_id: id } },
+            body: { project_id },
+          }),
+        )
+      return unwrap(
+        await api.PATCH("/api/v1/agent/sessions/{session_id}", {
+          params: { path: { session_id: id } },
+          body: { project_id },
+        }),
+      )
+    },
+    onSuccess: (_data, { kind, id, projectId }) => {
+      toast.success(projectId ? "Moved to project" : "Removed from project")
+      // Sessions have no per-id key, so the list invalidation below is theirs.
+      if (kind !== "session") qc.invalidateQueries({ queryKey: [kind, id] })
+      invalidateNetworkLists(qc)
+      invalidateRunLists(qc)
+      qc.invalidateQueries({ queryKey: ["reports"] })
+      qc.invalidateQueries({ queryKey: ["agent-sessions"] })
+      qc.invalidateQueries({ queryKey: ["project"] })
+    },
+    onError: showApiError,
+  })
+}
+
 // ---------- Reports ----------
 
 /** A save refused because someone else saved first. Carries what the server has now. */
@@ -279,11 +583,16 @@ export function useNetworkReports(networkId: string | undefined) {
   })
 }
 
-/** Every report the caller may read, detached ones included. */
-export function useAllReports() {
+/**
+ * Every report the caller may read, detached ones included. The list endpoint
+ * neither pages nor sorts, but it does filter, so the facets go to the server
+ * the same way the other lists send theirs.
+ */
+export function useAllReports(filter_q?: string) {
   return useQuery({
-    queryKey: ["reports", "all"],
-    queryFn: async () => unwrap(await api.GET("/api/v1/reports/", {})),
+    queryKey: ["reports", "all", filter_q ?? null],
+    queryFn: async () => unwrap(await api.GET("/api/v1/reports/", { params: { query: { filter_q } } })),
+    placeholderData: keepPreviousData,
     staleTime: 60_000,
   })
 }
@@ -360,7 +669,7 @@ export interface RunListParams {
   filter_q?: string
 }
 
-const NON_TERMINAL = new Set(["PENDING", "SETUP", "RUNNING", "UPLOADING"])
+const NON_TERMINAL = new Set(["PENDING", "SETUP", "RUNNING"])
 
 export function useRuns(params: RunListParams, enabled = true) {
   return useQuery<RunListResponse>({
@@ -388,6 +697,48 @@ export function useRun(id: string | undefined) {
 
 // Rules and outputs change while a run progresses, so viewers of a live run
 // poll at the same cadence as the run itself.
+/**
+ * The config file snapshot captured when a run was created. It never changes, so
+ * it is cached forever, and a run predating snapshots answers 404, which is a
+ * definitive "none" rather than a transient error and so is not retried.
+ */
+export function useRunConfig(id: string | undefined) {
+  return useQuery({
+    queryKey: ["run-config", id],
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/runs/{run_id}/config", {
+          params: { path: { run_id: id! } },
+          parseAs: "text",
+        }),
+      ),
+    enabled: !!id,
+    staleTime: Infinity,
+    retry: (count, error) => !(error instanceof ApiError && error.status === 404) && count < 1,
+  })
+}
+
+/**
+ * The semantic diff of a run's frozen config snapshot against the workflow's
+ * stock defaults. Like the raw snapshot it never changes, so it is cached forever
+ * and a run with no snapshot, pin, or default config answers 404, a definitive
+ * "none" that is not retried.
+ */
+export function useRunConfigDeviations(id: string | undefined) {
+  return useQuery({
+    queryKey: ["run", id, "config-deviations"],
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/runs/{run_id}/config/deviations", {
+          params: { path: { run_id: id! } },
+        }),
+      ),
+    enabled: !!id,
+    staleTime: Infinity,
+    retry: (count, error) => !(error instanceof ApiError && error.status === 404) && count < 1,
+  })
+}
+
 export function useRunWorkflow(id: string | undefined, live = false) {
   return useQuery({
     queryKey: ["run-workflow", id],
@@ -615,12 +966,128 @@ export function useDeleteUser() {
   })
 }
 
+export function useCreateUser() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (body: UserCreate) => unwrap(await api.POST("/api/v1/admin/users", { body })),
+    onSuccess: (user) => {
+      toast.success(`User “${user.username}” created`)
+      invalidateUsers(qc)
+    },
+    onError: showApiError,
+  })
+}
+
+export function useResetUserPassword() {
+  return useMutation({
+    mutationFn: async ({ userId, password }: { userId: string; password: string }) =>
+      unwrapVoid(
+        await api.POST("/api/v1/admin/users/{user_id}/reset-password", {
+          params: { path: { user_id: userId } },
+          body: { password },
+        }),
+      ),
+    onSuccess: () => toast.success("Password reset"),
+    onError: showApiError,
+  })
+}
+
+/**
+ * Deactivate sets the account back to pending. It doubles as "reject" for a
+ * pending signup, and comes back 409 when it would remove the last admin.
+ */
+export function useDeactivateUser() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (userId: string) =>
+      unwrapVoid(await api.POST("/api/v1/admin/users/{user_id}/deactivate", { params: { path: { user_id: userId } } })),
+    onSuccess: () => {
+      toast.success("Access revoked, user set to pending")
+      invalidateUsers(qc)
+    },
+    onError: showApiError,
+  })
+}
+
+/** A signed-in user changing their own password. 403 on a wrong current password. */
+export function useChangePassword() {
+  return useMutation({
+    mutationFn: async (body: { current_password: string; new_password: string }) =>
+      unwrapVoid(await api.PUT("/api/v1/auth/password", { body })),
+    onSuccess: () => toast.success("Password changed"),
+    onError: showApiError,
+  })
+}
+
+// ---------- Admin service accounts ----------
+
+const invalidateServiceAccounts = (qc: ReturnType<typeof useQueryClient>) =>
+  qc.invalidateQueries({ queryKey: ["admin", "service-accounts"] })
+
+export function useServiceAccounts() {
+  return useQuery({
+    queryKey: ["admin", "service-accounts"],
+    queryFn: async () => unwrap(await api.GET("/api/v1/admin/service-accounts")),
+  })
+}
+
+/**
+ * The returned token is shown once and never again, so the caller reads it off
+ * the mutation result rather than any list — no toast here, the dialog does it.
+ */
+export function useCreateServiceAccount() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (body: ServiceAccountCreate) =>
+      unwrap(await api.POST("/api/v1/admin/service-accounts", { body })),
+    onSuccess: () => invalidateServiceAccounts(qc),
+    onError: showApiError,
+  })
+}
+
+export function useSetServiceAccountBackends() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ id, backendIds }: { id: string; backendIds: string[] }) =>
+      unwrapVoid(
+        await api.PUT("/api/v1/admin/service-accounts/{account_id}/backends", {
+          params: { path: { account_id: id } },
+          body: { backend_ids: backendIds },
+        }),
+      ),
+    onSuccess: () => {
+      toast.success("Backends updated")
+      invalidateServiceAccounts(qc)
+    },
+    onError: showApiError,
+  })
+}
+
+export function useDeleteServiceAccount() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (id: string) =>
+      unwrapVoid(
+        await api.DELETE("/api/v1/admin/service-accounts/{account_id}", {
+          params: { path: { account_id: id } },
+        }),
+      ),
+    onSuccess: () => {
+      toast.success("Service account deleted")
+      invalidateServiceAccounts(qc)
+    },
+    onError: showApiError,
+  })
+}
+
 // ---------- Agent ----------
 
-export function useAgentSessions(enabled = true) {
+/** The session list, optionally narrowed by a filter AST (the project facet). */
+export function useAgentSessions(filterQ?: string, enabled = true) {
   return useQuery({
-    queryKey: ["agent-sessions"],
-    queryFn: async () => unwrap(await api.GET("/api/v1/agent/sessions/", {})),
+    queryKey: ["agent-sessions", filterQ ?? null],
+    queryFn: async () =>
+      unwrap(await api.GET("/api/v1/agent/sessions/", { params: { query: { filter_q: filterQ } } })),
     enabled,
     staleTime: 5000,
   })
@@ -640,15 +1107,65 @@ export function useAgentMessages(sessionId: string | undefined) {
   })
 }
 
-export function useCreateAgentSession() {
+export interface CreateAgentSessionOptions {
+  /** Files the new session under a project, scoping what the agent can reach. */
+  projectId: string
+  /** Where the caller opens the session. The assistant has no page of its own. */
+  onCreated: (session: AgentSessionResponse) => void
+}
+
+export function useCreateAgentSession({ projectId, onCreated }: CreateAgentSessionOptions) {
   const qc = useQueryClient()
-  const navigate = useNavigate()
   return useMutation({
     mutationFn: async (name?: string) =>
-      unwrap(await api.POST("/api/v1/agent/sessions/", { body: { name: name ?? "New session" } })),
+      // An omitted name takes the server's default. The generated type marks
+      // fields with a default as required, so the partial body needs the cast.
+      unwrap(
+        await api.POST("/api/v1/agent/sessions/", {
+          body: { ...(name ? { name } : {}), project_id: projectId } as AgentSessionCreate,
+        }),
+      ),
     onSuccess: (session) => {
       qc.invalidateQueries({ queryKey: ["agent-sessions"] })
-      navigate(`/assistant/${session.id}`)
+      onCreated(session)
+    },
+    onError: showApiError,
+  })
+}
+
+/**
+ * Create a session imperatively. The new-chat launcher only learns the project
+ * id once the project exists, so it cannot hand one to the hook above. Errors
+ * reach the caller, which decides what to do with a project it cannot fill.
+ */
+export async function createAgentSession(projectId: string): Promise<AgentSessionResponse> {
+  const session = unwrap(
+    await api.POST("/api/v1/agent/sessions/", {
+      body: { project_id: projectId } as AgentSessionCreate,
+    }),
+  )
+  void queryClient.invalidateQueries({ queryKey: ["agent-sessions"] })
+  return session
+}
+
+/** Partial session patch. `name` takes no null, a rename cannot clear it. */
+export interface AgentSessionPatch {
+  model?: string | null
+  name?: string
+}
+
+export function useUpdateAgentSession(sessionId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (patch: AgentSessionPatch) =>
+      unwrap(
+        await api.PATCH("/api/v1/agent/sessions/{session_id}", {
+          params: { path: { session_id: sessionId } },
+          body: patch,
+        }),
+      ),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["agent-sessions"] })
     },
     onError: showApiError,
   })
@@ -683,6 +1200,52 @@ export function useSendAgentMessage(sessionId: string) {
       ),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["agent-messages", sessionId] })
+    },
+    onError: showApiError,
+  })
+}
+
+export function useCancelAgentSession(sessionId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async () =>
+      unwrap(
+        await api.POST("/api/v1/agent/sessions/{session_id}/cancel", {
+          params: { path: { session_id: sessionId } },
+        }),
+      ),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["agent-messages", sessionId] })
+    },
+    onError: showApiError,
+  })
+}
+
+// ---------- Settings ----------
+
+/** The assistant's LLM config, editable only in local mode. */
+export function useAgentLLMSettings() {
+  return useQuery({
+    queryKey: ["settings", "agent-llm"],
+    queryFn: async () => unwrap(await api.GET("/api/v1/settings/agent-llm")),
+    staleTime: 60_000,
+  })
+}
+
+/**
+ * Save the assistant's LLM config. A null field clears its DB override. The
+ * version query carries the agent capability, so it is invalidated too and the
+ * chat UI appears once a model is configured, without a reload.
+ */
+export function useUpdateAgentLLMSettings() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (body: AgentLLMSettingsUpdate) =>
+      unwrap(await api.PUT("/api/v1/settings/agent-llm", { body })),
+    onSuccess: () => {
+      toast.success("Assistant settings saved")
+      qc.invalidateQueries({ queryKey: ["settings", "agent-llm"] })
+      qc.invalidateQueries({ queryKey: ["version"] })
     },
     onError: showApiError,
   })

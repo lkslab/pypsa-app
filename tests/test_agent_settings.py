@@ -2,6 +2,20 @@
 
 from pypsa_app.backend.settings import Settings
 
+# Agent env fields are server-mode only, so shapes that set them run in server
+# mode with a full, valid server matrix.
+POSTGRES_URL = "postgresql+psycopg2://u:p@localhost:5432/db"
+REDIS_URL = "redis://localhost:6379/0"
+
+
+def server(**overrides: object) -> Settings:
+    return Settings(
+        mode="server",
+        database_url=POSTGRES_URL,
+        redis_url=REDIS_URL,
+        **overrides,
+    )
+
 
 def test_agent_disabled_by_default() -> None:
     s = Settings()
@@ -9,12 +23,22 @@ def test_agent_disabled_by_default() -> None:
 
 
 def test_agent_enabled_requires_url_and_secret() -> None:
-    assert Settings(agent_service_url="http://agent:8000").agent_enabled is False
-    assert Settings(agent_service_secret="x").agent_enabled is False
-    s = Settings(agent_service_url="http://agent:8000", agent_service_secret="x")
+    assert server(agent_service_url="http://agent:8000").agent_enabled is False
+    assert server(agent_service_secret="x").agent_enabled is False
+    s = server(agent_service_url="http://agent:8000", agent_service_secret="x")
     assert s.agent_enabled is True
-    assert s.agent_llm_provider == "anthropic"
+    assert s.agent_llm_base_url == "https://api.anthropic.com/v1/"
     assert s.agent_turn_timeout == 600
+
+
+def test_agent_models_parse_with_first_as_default() -> None:
+    s = server(agent_llm_models=" claude-sonnet-4-5, claude-haiku-4-5 ,,gpt-5.2 ")
+    assert s.resolved_agent_models == [
+        "claude-sonnet-4-5",
+        "claude-haiku-4-5",
+        "gpt-5.2",
+    ]
+    assert Settings().resolved_agent_models == ["claude-sonnet-4-5"]
 
 
 def test_agent_app_url_falls_back_to_base_url() -> None:
@@ -24,5 +48,5 @@ def test_agent_app_url_falls_back_to_base_url() -> None:
 
 
 def test_agent_app_url_overrides_base_url() -> None:
-    s = Settings(base_url="http://localhost:5173", agent_app_url="http://api:8000")
+    s = server(base_url="http://localhost:5173", agent_app_url="http://api:8000")
     assert (s.agent_app_url or s.base_url) == "http://api:8000"

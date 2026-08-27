@@ -22,6 +22,7 @@ import { useNavigate } from "react-router"
 import { toast } from "sonner"
 import { errorMessage } from "@/lib/api/client"
 import { ReportConflictError, useSaveReport } from "@/lib/api/queries"
+import { projectPath } from "@/features/workspace/open"
 import { clearDirty, markDirty } from "@/stores/dirty"
 import { tabKey } from "@/stores/tabs"
 import type { ReportContent, ReportResponse } from "./blocks"
@@ -105,16 +106,17 @@ export function useReportDraft(source: ReportResponse | null): ReportDraft {
       const latest = current.current
       if (latest) stashDraft(report.id, { report: latest, error: message })
       markDirty(tabKey({ kind: "report", reportId: report.id }))
+      // The report's place in its project workspace, so the recovery works from
+      // anywhere in the app. A report filed nowhere has no address to offer.
+      const target = report.project_id
+        ? projectPath(report.project_id, { kind: "report", reportId: report.id })
+        : undefined
       // One id, so a burst of failing debounced saves updates a single toast. The
       // action is what makes a failure the user has already navigated away from
       // recoverable at all.
       toast.error(`Could not save report — ${message}`, {
         id: `report-save-${report.id}`,
-        action: {
-          label: "Open report",
-          // The page surface, so the recovery works from anywhere in the app.
-          onClick: () => navigate(`/reports/${report.id}`),
-        },
+        action: target ? { label: "Open report", onClick: () => navigate(target) } : undefined,
       })
     }
   }, [apply, navigate])

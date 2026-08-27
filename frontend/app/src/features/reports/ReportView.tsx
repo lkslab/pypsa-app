@@ -9,6 +9,8 @@
  */
 import { lazy, Suspense, useRef, useState, type ReactNode } from "react"
 import { Check, CloudOff, Loader2, MoreHorizontal, Pencil, Plus, Printer, Trash2, X } from "lucide-react"
+import { IdentityBar } from "@/components/shell/IdentityBar"
+import { LensToggle, type LensOption } from "@/components/shell/LensToggle"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -25,10 +27,10 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { useNetwork, useReport } from "@/lib/api/queries"
 import { useMayWrite } from "@/stores/auth"
 import { showDialog } from "@/stores/dialogs"
+import { useTabField } from "@/stores/tab-context"
 import { AttachNetworksDialog } from "./AttachNetworksDialog"
 import { BlockDialog } from "./BlockDialog"
 import { ReportDocument } from "./ReportDocument"
@@ -40,6 +42,13 @@ import { useReportDraft } from "./use-report"
 // CodeMirror is only needed once someone edits, so it stays out of the main chunk.
 const ReportEditor = lazy(() => import("./ReportEditor").then((m) => ({ default: m.ReportEditor })))
 type Mode = "read" | "live" | "source"
+
+// Label-only lenses, unlike networks' Map/Tables which carry icons.
+const REPORT_LENSES: LensOption<Mode>[] = [
+  { id: "read", label: "Read" },
+  { id: "live", label: "Live" },
+  { id: "source", label: "Source" },
+]
 
 export default function ReportView({
   reportId,
@@ -57,7 +66,9 @@ export default function ReportView({
   const [renaming, setRenaming] = useState(false)
   const [attaching, setAttaching] = useState(false)
   // Authoring is the default for whoever owns the report, and reading is a choice.
-  const [mode, setMode] = useState<Mode>("live")
+  // Mode is projected to the URL via the tab, so a shared "read view" link round-trips.
+  const [rawMode, setMode] = useTabField("mode", "live")
+  const mode: Mode = rawMode === "read" || rawMode === "source" ? rawMode : "live"
   const editorRef = useRef<ReportEditorHandle>(null)
 
   const draft = useReportDraft(fetched ?? null)
@@ -103,30 +114,42 @@ export default function ReportView({
 
   return (
     <div className="flex h-full flex-col print:h-auto">
-      <div className="flex shrink-0 items-center gap-2 border-b border-border bg-background px-3 py-1.5 print:hidden">
-        <span className="px-1 text-sm font-medium">{report.name}</span>
-
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={<Button variant="ghost" size="icon-xs" aria-label="Report actions" />}
-          >
-            <MoreHorizontal />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start">
-            <DropdownMenuItem onClick={() => setRenaming(true)} disabled={!editable}>
-              <Pencil />
-              Rename
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              variant="destructive"
-              disabled={!editable}
-              onClick={() => showDialog({ kind: "deleteReport", id: report.id, label: report.name })}
-            >
-              <Trash2 />
-              Delete report
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+      <IdentityBar
+        className="print:hidden"
+        actions={
+          <>
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={<Button variant="ghost" size="icon-xs" aria-label="Report actions" />}
+              >
+                <MoreHorizontal />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start">
+                <DropdownMenuItem onClick={() => setRenaming(true)} disabled={!editable}>
+                  <Pencil />
+                  Rename
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  variant="destructive"
+                  disabled={!editable}
+                  onClick={() => showDialog({ kind: "deleteReport", id: report.id, label: report.name })}
+                >
+                  <Trash2 />
+                  Delete report
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+            {editable && (
+              <LensToggle options={REPORT_LENSES} value={effectiveMode} onChange={setMode} />
+            )}
+            <Button variant="ghost" size="sm" onClick={printReport}>
+              <Printer />
+              Print
+            </Button>
+          </>
+        }
+      >
+        <span className="min-w-0 truncate px-1 text-sm font-medium">{report.name}</span>
 
         <div className="flex min-w-0 items-center gap-1 overflow-x-auto">
           {networkIds.map((id) => (
@@ -144,60 +167,34 @@ export default function ReportView({
           )}
         </div>
 
-        <div className="ml-auto flex items-center gap-2">
-          {/* An autosaving editor needs a positive "saved" beat, or the user
-              hunts for a save button; and a failure has to look like one.
-              Saving comes first, so a retry in flight reads as progress rather
-              than as the failure it is trying to clear. */}
-          {draft.saving ? (
-            <span className="flex items-center gap-1 text-xs text-muted-foreground">
-              <Loader2 className="size-3 animate-spin" />
-              Saving…
-            </span>
-          ) : draft.unsaved ? (
-            <span className="flex items-center gap-1 text-xs text-destructive">
-              <CloudOff className="size-3" />
-              {/* The reason belongs on the chip: "Not saved" alone leaves the
-                  user guessing whether it is their doing. */}
-              <span title={draft.saveError ?? undefined}>Not saved</span>
-              {draft.saveError && (
-                <Button variant="ghost" size="xs" className="h-auto px-1 py-0" onClick={draft.retry}>
-                  Retry
-                </Button>
-              )}
-            </span>
-          ) : (
-            <span className="flex items-center gap-1 text-xs text-muted-foreground">
-              <Check className="size-3" />
-              Saved
-            </span>
-          )}
-          {editable && (
-            <ToggleGroup
-              variant="outline"
-              spacing={0}
-              size="sm"
-              value={[effectiveMode]}
-              onValueChange={(v) => v[0] && setMode(v[0] as Mode)}
-              className="print:hidden"
-            >
-              <ToggleGroupItem value="read" aria-label="Reading view">
-                Read
-              </ToggleGroupItem>
-              <ToggleGroupItem value="live" aria-label="Live preview">
-                Live
-              </ToggleGroupItem>
-              <ToggleGroupItem value="source" aria-label="Source mode">
-                Source
-              </ToggleGroupItem>
-            </ToggleGroup>
-          )}
-          <Button variant="ghost" size="sm" onClick={printReport}>
-            <Printer />
-            Print
-          </Button>
-        </div>
-      </div>
+        {/* An autosaving editor needs a positive "saved" beat, or the user
+            hunts for a save button; and a failure has to look like one.
+            Saving comes first, so a retry in flight reads as progress rather
+            than as the failure it is trying to clear. */}
+        {draft.saving ? (
+          <span className="flex items-center gap-1 text-xs text-muted-foreground">
+            <Loader2 className="size-3 animate-spin" />
+            Saving…
+          </span>
+        ) : draft.unsaved ? (
+          <span className="flex items-center gap-1 text-xs text-destructive">
+            <CloudOff className="size-3" />
+            {/* The reason belongs on the chip: "Not saved" alone leaves the
+                user guessing whether it is their doing. */}
+            <span title={draft.saveError ?? undefined}>Not saved</span>
+            {draft.saveError && (
+              <Button variant="ghost" size="xs" className="h-auto px-1 py-0" onClick={draft.retry}>
+                Retry
+              </Button>
+            )}
+          </span>
+        ) : (
+          <span className="flex items-center gap-1 text-xs text-muted-foreground">
+            <Check className="size-3" />
+            Saved
+          </span>
+        )}
+      </IdentityBar>
 
       <div className="min-h-0 flex-1">
         {effectiveMode === "read" ? (

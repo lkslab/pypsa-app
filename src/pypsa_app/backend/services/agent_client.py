@@ -26,13 +26,29 @@ class TurnEvent:
     data: dict[str, Any] = field(default_factory=dict)
 
 
+def _client_and_url(timeout: httpx.Timeout) -> tuple[httpx.AsyncClient, str]:
+    """The transport for the current mode. Local drives the agent app in-process."""
+    if settings.is_local:
+        # Lazy so the agent package is only required when actually running local.
+        import agent.main  # noqa: PLC0415
+
+        client = httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=agent.main.app),
+            base_url="http://agent.local",
+            timeout=timeout,
+        )
+        return client, "/turns"
+    url = f"{(settings.agent_service_url or '').rstrip('/')}/turns"
+    return httpx.AsyncClient(timeout=timeout), url
+
+
 async def stream_turn(payload: dict[str, Any]) -> AsyncIterator[TurnEvent]:
     """POST a turn and yield its SSE events as they arrive."""
-    url = f"{(settings.agent_service_url or '').rstrip('/')}/turns"
     timeout = httpx.Timeout(10.0, read=None)
+    client, url = _client_and_url(timeout)
     try:
         async with (
-            httpx.AsyncClient(timeout=timeout) as client,
+            client,
             client.stream("POST", url, json=payload) as response,
         ):
             if response.status_code >= HTTPStatus.BAD_REQUEST:

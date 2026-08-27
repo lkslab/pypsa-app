@@ -4,8 +4,17 @@
  * declaration order — are stated only in a comment, and getting either wrong
  * shows the user an action the server will refuse.
  */
-import { describe, expect, it } from "vitest"
-import { commands, groupedCommands, networkCommands, runCommands, type CommandCtx } from "./commands"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { stubFetch, type FetchStub } from "@/test/query-harness"
+import { groupsOf, useTabStore } from "@/stores/tabs"
+import {
+  commands,
+  groupedCommands,
+  networkCommands,
+  projectCommands,
+  runCommands,
+  type CommandCtx,
+} from "./commands"
 
 const ids = (groups: [string, { id: string }[]][]) => groups.flatMap(([, cs]) => cs.map((c) => c.id))
 const navigate = () => {}
@@ -44,9 +53,10 @@ describe("groupedCommands", () => {
     expect(ids(groupedCommands({ ...FULL, runsEnabled: false }))).not.toContain("create.run")
   })
 
-  it("hides the assistant nav command where the agent is not enabled", () => {
-    expect(ids(groupedCommands({ ...FULL, agentEnabled: false }))).not.toContain("nav.assistant")
-    expect(ids(groupedCommands({ ...FULL, agentEnabled: true }))).toContain("nav.assistant")
+  it("offers no navigation to the withdrawn reports and assistant pages", () => {
+    const all = ids(groupedCommands(FULL))
+    expect(all).not.toContain("nav.reports")
+    expect(all).not.toContain("nav.assistant")
   })
 
   it("hides the workspace views unless a network tab is focused", () => {
@@ -59,10 +69,95 @@ describe("groupedCommands", () => {
     expect(ids(groupedCommands({ navigate }))).toContain("nav.networks")
   })
 
+  it("navigates to projects instead of a bare workspace", () => {
+    const all = ids(groupedCommands(FULL))
+    expect(all).toContain("nav.projects")
+    expect(all).toContain("create.project")
+    expect(all).not.toContain("nav.workspace")
+  })
+
+  it("disables editor and view commands outside a project workspace", () => {
+    const outside = ids(groupedCommands({ ...FULL, inWorkspace: false }))
+    for (const id of ["editor.close", "editor.splitRight", "view.map", "view.tables", "panel.sidebar", "panel.chat"]) {
+      expect(outside).not.toContain(id)
+    }
+  })
+
+  it("offers the sidebar toggle labeled for the expanding sidebar", () => {
+    const sidebar = commands.find((c) => c.id === "panel.sidebar")
+    expect(sidebar?.label).toBe("Toggle sidebar")
+    expect(commands.find((c) => c.id === "panel.explorer")).toBeUndefined()
+    expect(commands.some((c) => c.label === "Toggle explorer")).toBe(false)
+  })
+
+  it("names the panel toggles after the columns the frame has", () => {
+    const all = ids(groupedCommands(FULL))
+    expect(all).toContain("panel.sidebar")
+    expect(all).toContain("panel.chat")
+    expect(all).not.toContain("panel.outline")
+    expect(all).not.toContain("panel.inspector")
+  })
+
   it("appends dynamic commands into their group", () => {
     const dynamic = networkCommands([{ id: "n1", name: "Grid", filename: "grid.nc" }])
     const all = ids(groupedCommands(FULL, dynamic))
     for (const cmd of dynamic) expect(all).toContain(cmd.id)
+  })
+})
+
+/**
+ * A report exists only inside a project, so the command is offered only where
+ * there is one to create it into, and the project is part of the create itself.
+ */
+describe("create.report", () => {
+  let fetchStub: FetchStub
+  const create = commands.find((c) => c.id === "create.report")!
+
+  /** Run the command, returning the routes it navigated to. */
+  const run = (ctx: Partial<CommandCtx> = {}) => {
+    const routes: string[] = []
+    create.run({ navigate: (to) => routes.push(to), ...ctx })
+    return routes
+  }
+
+  beforeEach(() => {
+    fetchStub = stubFetch()
+    useTabStore.setState({ projects: {}, activeProjectId: null })
+  })
+
+  afterEach(() => {
+    useTabStore.setState({ projects: {}, activeProjectId: null })
+    vi.unstubAllGlobals()
+  })
+
+  it("is offered only inside a project workspace", () => {
+    expect(ids(groupedCommands(FULL))).toContain("create.report")
+    expect(ids(groupedCommands({ ...FULL, inWorkspace: false }))).not.toContain("create.report")
+  })
+
+  it("names the active project in the create, then opens the report as a tab", async () => {
+    useTabStore.getState().setActiveProject("p1")
+    fetchStub.reply({ id: "r1", updated_at: "t1", project_id: "p1" })
+
+    const routes = run({ inWorkspace: true })
+
+    await vi.waitFor(() =>
+      expect(groupsOf(useTabStore.getState())[0].entries.map((e) => e.key)).toEqual(["report:r1"]),
+    )
+    expect(fetchStub.requests.map((r) => r.method)).toEqual(["POST"])
+    expect(fetchStub.last()?.body).toMatchObject({ project_id: "p1" })
+    expect(routes).toEqual([])
+  })
+
+  it("opens no tab when the create is refused", async () => {
+    useTabStore.getState().setActiveProject("p1")
+    fetchStub.reply({ detail: "nope" }, 403)
+
+    const routes = run({ inWorkspace: true })
+
+    await vi.waitFor(() => expect(fetchStub.requests).toHaveLength(1))
+    expect(groupsOf(useTabStore.getState())[0].entries).toHaveLength(0)
+    expect(routes).toEqual([])
   })
 })
 
@@ -76,6 +171,17 @@ describe("dynamic command builders", () => {
     expect(unnamed?.label).toContain("other.nc")
   })
 
+  it("opens one project per entry at its workspace route", () => {
+    const built = projectCommands([
+      { id: "p1", name: "Alpha" },
+      { id: "p2", name: "Beta" },
+    ])
+    expect(built.map((c) => c.label)).toEqual(["Alpha", "Beta"])
+    const routes: string[] = []
+    for (const cmd of built) cmd.run({ ...FULL, navigate: (to) => routes.push(to) })
+    expect(routes).toEqual(["/projects/p1", "/projects/p2"])
+  })
+
   it("gives every command a distinct id so the palette can key on it", () => {
     const built = [
       ...networkCommands([
@@ -83,6 +189,7 @@ describe("dynamic command builders", () => {
         { id: "b", name: "B", filename: "b.nc" },
       ]),
       ...runCommands([{ id: "r1", workflow: "wf" }]),
+      ...projectCommands([{ id: "p1", name: "P" }]),
     ]
     expect(new Set(built.map((c) => c.id)).size).toBe(built.length)
   })

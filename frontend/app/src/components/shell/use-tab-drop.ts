@@ -1,7 +1,7 @@
 import { useEffect } from "react"
 import { monitorForElements } from "@atlaskit/pragmatic-drag-and-drop/element/adapter"
 import { extractClosestEdge } from "@atlaskit/pragmatic-drag-and-drop-hitbox/closest-edge"
-import { useTabStore } from "@/stores/tabs"
+import { groupsOf, useTabStore } from "@/stores/tabs"
 
 /** Drag payload of a tab. */
 export interface TabDragData extends Record<string | symbol, unknown> {
@@ -101,7 +101,7 @@ export function useTabDropMonitor() {
             source.data,
             target.data,
             extractClosestEdge(target.data),
-            (groupId) => s.groups.find((g) => g.id === groupId)?.entries.length ?? 0,
+            (groupId) => groupsOf(s).find((g) => g.id === groupId)?.entries.length ?? 0,
           )
           if (!action) return
           if (action.kind === "split-right") {

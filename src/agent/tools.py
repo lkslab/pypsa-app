@@ -1,10 +1,26 @@
-"""The assistant agent and its tools. Tools call the pypsa-app API only."""
+"""The assistant agent and its tools.
 
-from dataclasses import dataclass
+Most tools call the pypsa-app API. The exec tools additionally run commands
+through the executor seam inside the session's project directory, and are hidden
+unless the turn carries both an exec config and a project.
+"""
+
+import logging
+import re
+import tempfile
+from dataclasses import dataclass, field
+from http import HTTPStatus
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 import httpx
-from pydantic_ai import Agent, RunContext
+from pydantic_ai import Agent, ModelRetry, RunContext
+from pydantic_ai.tools import ToolDefinition
+
+from agent.executor import ExecResult, Executor, LocalExecutor
+from agent.schemas import ExecConfig, ProjectDirInfo
+
+logger = logging.getLogger(__name__)
 
 INSTRUCTIONS = """\
 You are the PyPSA App assistant. You help users understand their energy system
@@ -15,6 +31,16 @@ Reports use `## ` headings for sections. Do not include a `# ` title line,
 the report name is passed separately. When the user asks for a report or a
 written summary, save it with save_report and tell them where to find it.
 Keep chat answers concise.
+
+Workflows run only through the snakemake tool. Never run snakemake in the shell,
+it is rejected there and would time out anyway. Call snakemake with execute=False
+first to dry-run-validate in the project, then execute=True to dispatch. A
+dispatched run finishes later. The turn ends after dispatch and the conversation
+resumes automatically when the run completes, so do not wait or poll in a loop.
+After a failed run, diagnose it, then prepare and dry-run-validate a fix. Wait for
+the user's confirmation before re-dispatching. Never auto-redispatch a fix.
+Once a run has solved a network, promote its .nc output with promote_network to
+turn it into a saved network in the app.
 """
 
 
@@ -23,6 +49,9 @@ class TurnDeps:
     app_base_url: str
     turn_token: str
     http: httpx.AsyncClient
+    exec_config: ExecConfig | None = None
+    project: ProjectDirInfo | None = None
+    executor: Executor = field(default_factory=LocalExecutor)
 
 
 def _headers(deps: TurnDeps) -> dict[str, str]:
@@ -45,6 +74,287 @@ async def list_networks(ctx: RunContext[TurnDeps]) -> list[dict[str, Any]]:
     return response.json()
 
 
+async def _exec_enabled(
+    ctx: RunContext[TurnDeps], tool_def: ToolDefinition
+) -> ToolDefinition | None:
+    """Hide the exec tools unless the turn has an exec config and a project."""
+    deps = ctx.deps
+    active = deps.exec_config is not None and deps.project is not None
+    return tool_def if active else None
+
+
+@agent.instructions
+def project_instructions(ctx: RunContext[TurnDeps]) -> str:
+    """Tell the model about the session's project working tree."""
+    deps = ctx.deps
+    if deps.exec_config is None or deps.project is None:
+        return ""
+    root = _project_dir_path(deps.exec_config, deps.project)
+    workflow = deps.project.workflow_url or "the project workflow"
+    return (
+        f"This session works in the project directory {root}. It holds "
+        f"workflow/ (a checkout of {workflow}), data/ (run inputs and outputs), "
+        "and networks/ (app-managed, promote networks instead of writing there). "
+        "Paths for the file and exec tools are relative to this directory. If "
+        "workflow/ is absent, call create_workspace before reading or editing "
+        "files; the clone finishes in the background, so tell the user it is "
+        "materializing and end the turn. Once it is present, edit config under "
+        "workflow/, dispatch with the snakemake tool, read the produced files in "
+        "place, then promote a solved .nc with promote_network. Inspect the tree "
+        "with `git status` and `git diff` before modifying files, since it may "
+        "already carry edits from earlier turns."
+    )
+
+
+def _project_dir_path(exec_config: ExecConfig, project: ProjectDirInfo) -> Path:
+    """The project directory the session's exec tools operate in."""
+    return Path(exec_config.projects_root) / project.project_id
+
+
+def _require_project_dir(deps: TurnDeps) -> tuple[ExecConfig, Path]:
+    """The active project directory, or a retryable error the model can act on."""
+    if deps.exec_config is None:  # pragma: no cover, tools hidden without exec config
+        msg = "Code execution is disabled."
+        raise ModelRetry(msg)
+    if deps.project is None:  # pragma: no cover, tools hidden without a project
+        msg = "This session has no project."
+        raise ModelRetry(msg)
+    return deps.exec_config, _project_dir_path(deps.exec_config, deps.project)
+
+
+def _safe_path(root: Path, user_path: str) -> Path:
+    """Resolve a model-supplied path inside the project dir, rejecting escapes."""
+    if Path(user_path).is_absolute():
+        msg = f"Path must be relative to the project directory, got {user_path!r}."
+        raise ModelRetry(msg)
+    resolved = (root / user_path).resolve()
+    if not resolved.is_relative_to(root.resolve()):
+        msg = f"Path {user_path!r} escapes the project directory."
+        raise ModelRetry(msg)
+    return resolved
+
+
+def _exec_result(result: ExecResult) -> dict[str, Any]:
+    return result.model_dump()
+
+
+def _back_channel_error(response: httpx.Response) -> str:
+    """Pull the server's detail string off a non-2xx back-channel response."""
+    try:
+        body = response.json()
+    except ValueError:
+        return response.text or f"request failed with status {response.status_code}"
+    if isinstance(body, dict):
+        return str(body.get("detail", body))
+    return str(body)
+
+
+async def create_workspace_impl(
+    deps: TurnDeps, workflow: str | None = None, ref: str | None = None
+) -> dict[str, Any]:
+    """Clone and pin the project's workflow through the app, in the background."""
+    try:
+        response = await deps.http.post(
+            f"{deps.app_base_url}/api/v1/agent/workspace",
+            headers=_headers(deps),
+            json={"workflow": workflow, "ref": ref},
+        )
+    except httpx.HTTPError as e:
+        return {"error": f"Could not create the workspace: {e}"}
+    if response.is_success:
+        return response.json()
+    # Only the workspace-exists 409 means a prior call materialized it. Other 409s
+    # (e.g. a pin conflict) must surface as errors, so match its exact phrase.
+    detail = _back_channel_error(response)
+    if (
+        response.status_code == HTTPStatus.CONFLICT
+        and "already has a workspace" in detail
+    ):
+        return {"status": "ready"}
+    return {"error": detail}
+
+
+async def snakemake_impl(
+    deps: TurnDeps,
+    targets: list[str] | None = None,
+    configfile: str | None = None,
+    extra_args: list[str] | None = None,
+    *,
+    execute: bool = False,
+) -> dict[str, Any]:
+    """Dry-run snakemake locally, or dispatch a real run through the app."""
+    if not execute:
+        exec_config, root = _require_project_dir(deps)
+        # -n is owned by the tool and prepended, so a bare no-dry-run call is impossible
+        argv = (
+            ["snakemake", "-n"]
+            + (["--configfile", configfile] if configfile else [])
+            + (extra_args or [])
+            + (targets or [])
+        )
+        result = await deps.executor.run(
+            argv, root, exec_config.timeout, exec_config.output_cap
+        )
+        return _exec_result(result)
+    try:
+        response = await deps.http.post(
+            f"{deps.app_base_url}/api/v1/agent/runs",
+            headers=_headers(deps),
+            json={
+                "configfile": configfile,
+                "targets": targets,
+                "snakemake_args": extra_args,
+                "backend_id": None,
+            },
+        )
+    except httpx.HTTPError as e:
+        return {"error": f"Could not dispatch the run: {e}"}
+    if response.is_success:
+        return response.json()
+    return {"error": _back_channel_error(response)}
+
+
+async def get_run_status_impl(deps: TurnDeps, run_id: str) -> dict[str, Any]:
+    """Fetch a dispatched run's status through the app."""
+    try:
+        response = await deps.http.get(
+            f"{deps.app_base_url}/api/v1/agent/runs/{run_id}",
+            headers=_headers(deps),
+        )
+    except httpx.HTTPError as e:
+        return {"error": f"Could not fetch run status: {e}"}
+    if response.is_success:
+        return response.json()
+    return {"error": _back_channel_error(response)}
+
+
+async def run_python_impl(deps: TurnDeps, script: str) -> dict[str, Any]:
+    """Run a Python script from a temp file inside the project dir."""
+    exec_config, root = _require_project_dir(deps)
+    tmp = tempfile.NamedTemporaryFile(  # noqa: SIM115 deleted in the finally below
+        dir=root, suffix=".py", delete=False, mode="w", encoding="utf-8"
+    )
+    try:
+        with tmp:
+            tmp.write(script)
+        result = await deps.executor.run(
+            [exec_config.python, tmp.name],
+            root,
+            exec_config.timeout,
+            exec_config.output_cap,
+        )
+    finally:
+        Path(tmp.name).unlink(missing_ok=True)  # noqa: ASYNC240 cheap local-FS call
+    return _exec_result(result)
+
+
+# split on whitespace and shell separators so snakemake matches as a whole token
+_SHELL_TOKENS = re.compile(r"[\s;&|()<>]+")
+_DRY_RUN_FLAGS = frozenset(
+    {
+        "-n",
+        "--dry-run",
+        "--dryrun",
+        "--lint",
+        "--dag",
+        "--unlock",
+        "--version",
+        "--help",
+    }
+)
+
+
+def _is_foreground_snakemake(command: str) -> bool:
+    """True when the command runs snakemake without a dry-run-class flag."""
+    tokens = _SHELL_TOKENS.split(command)
+    # Match on the token's filename so a path-qualified snakemake is caught too.
+    if not any(PurePosixPath(t).name == "snakemake" for t in tokens):
+        return False
+    return not any(
+        token in _DRY_RUN_FLAGS or token.startswith("--list") for token in tokens
+    )
+
+
+async def run_shell_impl(deps: TurnDeps, command: str) -> dict[str, Any]:
+    """Run a shell command with the project dir as working directory."""
+    exec_config, root = _require_project_dir(deps)
+    if _is_foreground_snakemake(command):
+        return {
+            "error": "Refusing to run a full snakemake workflow in the shell. Use the "
+            "snakemake tool (execute=True to dispatch, or execute=False for a dry-run)."
+        }
+    result = await deps.executor.run(
+        ["/bin/sh", "-c", command], root, exec_config.timeout, exec_config.output_cap
+    )
+    return _exec_result(result)
+
+
+async def read_file_impl(deps: TurnDeps, path: str) -> str:
+    """Read a project-dir file, capped at the configured output size."""
+    exec_config, root = _require_project_dir(deps)
+    target = _safe_path(root, path)
+    cap = exec_config.output_cap
+    try:
+        # read one byte past the cap so a huge artifact never goes fully resident
+        with target.open("rb") as handle:
+            data = handle.read(cap + 1)
+    except OSError as e:
+        msg = f"Could not read {path!r}: {e}"
+        raise ModelRetry(msg) from e
+    if len(data) > cap:
+        return data[:cap].decode(errors="replace") + "...[truncated]"
+    return data.decode(errors="replace")
+
+
+async def write_file_impl(deps: TurnDeps, path: str, content: str) -> dict[str, Any]:
+    """Write a project-dir file, creating parent directories inside it."""
+    _, root = _require_project_dir(deps)
+    target = _safe_path(root, path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    data = content.encode()
+    target.write_bytes(data)
+    return {"path": path, "bytes_written": len(data)}
+
+
+async def edit_file_impl(
+    deps: TurnDeps, path: str, old_string: str, new_string: str
+) -> dict[str, Any]:
+    """Replace the single occurrence of old_string in a project-dir file."""
+    _, root = _require_project_dir(deps)
+    target = _safe_path(root, path)
+    try:
+        content = target.read_text()
+    except OSError as e:
+        msg = f"Could not read {path!r}: {e}"
+        raise ModelRetry(msg) from e
+    count = content.count(old_string)
+    if count == 0:
+        msg = f"old_string not found in {path}"
+        raise ModelRetry(msg)
+    if count > 1:
+        msg = f"old_string is not unique in {path} ({count} matches), add more context"
+        raise ModelRetry(msg)
+    target.write_bytes(content.replace(old_string, new_string).encode())
+    return {"path": path, "replacements": 1}
+
+
+async def promote_network_impl(
+    deps: TurnDeps, path: str, run_id: str | None = None
+) -> dict[str, Any]:
+    """Promote a produced .nc into a project network through the app."""
+    try:
+        response = await deps.http.post(
+            f"{deps.app_base_url}/api/v1/agent/networks/promote",
+            headers=_headers(deps),
+            json={"path": path, "run_id": run_id},
+        )
+    except httpx.HTTPError as e:
+        return {"error": f"Could not promote the network: {e}"}
+    if response.is_success:
+        return response.json()
+    return {"error": _back_channel_error(response)}
+
+
 @agent.tool
 async def save_report(
     ctx: RunContext[TurnDeps], name: str, markdown: str
@@ -57,3 +367,88 @@ async def save_report(
     )
     response.raise_for_status()
     return response.json()
+
+
+@agent.tool(prepare=_exec_enabled)
+async def create_workspace(
+    ctx: RunContext[TurnDeps], workflow: str | None = None, ref: str | None = None
+) -> dict[str, Any]:
+    """Clone the project's workflow into workflow/ so the files exist to work on.
+
+    Omit workflow to use the project's pinned one. Returns {"status": "pending"}
+    while the clone runs in the background, or {"status": "ready"} when the
+    workspace already exists. Call this before reading or editing files when
+    workflow/ is not there yet.
+    """
+    return await create_workspace_impl(ctx.deps, workflow, ref)
+
+
+@agent.tool(prepare=_exec_enabled)
+async def promote_network(
+    ctx: RunContext[TurnDeps], path: str, run_id: str | None = None
+) -> dict[str, Any]:
+    """Promote a produced .nc file into a saved project network.
+
+    The path is relative to the project directory. Pass run_id to record the run
+    that produced it. Returns the created network's id and name.
+    """
+    return await promote_network_impl(ctx.deps, path, run_id)
+
+
+@agent.tool(prepare=_exec_enabled)
+async def run_python(ctx: RunContext[TurnDeps], script: str) -> dict[str, Any]:
+    """Run a Python script in the project dir. Returns stdout, stderr and exit code."""
+    return await run_python_impl(ctx.deps, script)
+
+
+@agent.tool(prepare=_exec_enabled)
+async def run_shell(ctx: RunContext[TurnDeps], command: str) -> dict[str, Any]:
+    """Run a shell command in the project dir. Returns stdout, stderr and exit code."""
+    return await run_shell_impl(ctx.deps, command)
+
+
+@agent.tool(prepare=_exec_enabled)
+async def snakemake(
+    ctx: RunContext[TurnDeps],
+    targets: list[str] | None = None,
+    configfile: str | None = None,
+    extra_args: list[str] | None = None,
+    execute: bool = False,  # noqa: FBT001, FBT002 pydantic-ai tool schema, exposed to the model
+) -> dict[str, Any]:
+    """Dry-run or dispatch a snakemake workflow in the session's project.
+
+    With execute False it runs a local dry-run and returns stdout, stderr and
+    exit code. With execute True it dispatches the run through the app and
+    returns a run reference immediately while the run continues in the background.
+    """
+    return await snakemake_impl(
+        ctx.deps, targets, configfile, extra_args, execute=execute
+    )
+
+
+@agent.tool(prepare=_exec_enabled)
+async def get_run_status(ctx: RunContext[TurnDeps], run_id: str) -> dict[str, Any]:
+    """Fetch the status of a dispatched run by its id."""
+    return await get_run_status_impl(ctx.deps, run_id)
+
+
+@agent.tool(prepare=_exec_enabled)
+async def read_file(ctx: RunContext[TurnDeps], path: str) -> str:
+    """Read a file from the project dir. The path is relative to its root."""
+    return await read_file_impl(ctx.deps, path)
+
+
+@agent.tool(prepare=_exec_enabled)
+async def write_file(
+    ctx: RunContext[TurnDeps], path: str, content: str
+) -> dict[str, Any]:
+    """Write a file in the project dir. The path is relative to its root."""
+    return await write_file_impl(ctx.deps, path, content)
+
+
+@agent.tool(prepare=_exec_enabled)
+async def edit_file(
+    ctx: RunContext[TurnDeps], path: str, old_string: str, new_string: str
+) -> dict[str, Any]:
+    """Replace one exact, unique occurrence of old_string in a project-dir file."""
+    return await edit_file_impl(ctx.deps, path, old_string, new_string)

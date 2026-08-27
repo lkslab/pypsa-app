@@ -3,6 +3,7 @@
 import logging
 import secrets
 from functools import lru_cache
+from typing import Any, cast
 from urllib.parse import urlparse
 from uuid import UUID
 
@@ -13,6 +14,23 @@ from pypsa_app.backend.settings import SESSION_COOKIE_NAME, settings
 
 if REDIS_AVAILABLE:
     import redis
+
+try:
+    from redis.exceptions import ConnectionError as RedisConnectionError
+    from redis.exceptions import TimeoutError as RedisTimeoutError
+except ImportError:
+    # redis ships in the `full` extra. Without it there is no session store to
+    # go down, so these only need to be types an except clause can name.
+    class RedisConnectionError(Exception):  # type: ignore[no-redef]
+        """Placeholder for redis.exceptions.ConnectionError."""
+
+    class RedisTimeoutError(Exception):  # type: ignore[no-redef]
+        """Placeholder for redis.exceptions.TimeoutError."""
+
+
+# A store outage that a caller may choose to tolerate. redis-py's ConnectionError
+# descends from RedisError, not the builtin, so the builtin would catch nothing.
+STORE_TRANSIENT_ERRORS = (RedisConnectionError, RedisTimeoutError, OSError)
 
 logger = logging.getLogger(__name__)
 
@@ -26,7 +44,11 @@ class SessionStore:
             msg = "Redis is required for authentication but is not installed"
             raise RuntimeError(msg)
 
-        self.redis_client = redis.from_url(settings.redis_url, decode_responses=True)
+        # redis-py types sync client methods as Awaitable | Any. Annotate as Any
+        # so call sites here don't each have to unwrap it.
+        self.redis_client: Any = redis.Redis.from_url(
+            cast("str", settings.redis_url), decode_responses=True
+        )
         logger.info(
             "Session store initialized",
             extra={
@@ -35,12 +57,18 @@ class SessionStore:
             },
         )
 
+    @staticmethod
+    def _user_index_key(user_id: UUID | str) -> str:
+        """Redis set holding every live session id for one user."""
+        return f"user_sessions:{user_id}"
+
     def create_session(self, user_id: UUID) -> str:
         """Open a session, returning the id to hand back as the cookie."""
         session_id = secrets.token_urlsafe(32)
         session_key = f"session:{session_id}"
 
         self.redis_client.setex(session_key, settings.session_ttl, str(user_id))
+        self.redis_client.sadd(self._user_index_key(user_id), session_id)
 
         logger.info(
             "Session created",
@@ -65,34 +93,68 @@ class SessionStore:
     def delete_session(self, session_id: str) -> bool:
         """Log out. False when the session had already expired or gone."""
         session_key = f"session:{session_id}"
-        deleted = self.redis_client.delete(session_key)
+        # Read the owner first so the per-user index can be pruned too.
+        user_id = self.redis_client.get(session_key)
+        deleted: int = self.redis_client.delete(session_key)
 
+        if user_id:
+            self.redis_client.srem(self._user_index_key(user_id), session_id)
         if deleted:
             logger.info("Session deleted")
 
         return deleted > 0
 
-    def refresh_session(self, session_id: str) -> bool:
-        """Push the expiry back. False when there was no session to extend."""
+    def delete_user_sessions(
+        self, user_id: UUID, *, except_session_id: str | None = None
+    ) -> int:
+        """Revoke every session for a user, returning the count revoked.
+
+        Used after a password reset or change. Deleting an already-expired key is
+        a harmless no-op, and stale ids left in the index are fine.
+        """
+        index_key = self._user_index_key(user_id)
+        session_ids = self.redis_client.smembers(index_key)
+
+        revoked = 0
+        for session_id in session_ids:
+            if session_id == except_session_id:
+                continue
+            self.redis_client.delete(f"session:{session_id}")
+            self.redis_client.srem(index_key, session_id)
+            revoked += 1
+
+        if revoked:
+            logger.info(
+                "User sessions revoked",
+                extra={"user_id": str(user_id), "revoked": revoked},
+            )
+        return revoked
+
+    def touch(self, session_id: str) -> None:
+        """Slide the expiry back to the full TTL, but only past the half-life.
+
+        One TTL read then a conditional EXPIRE, so a busy session is not
+        re-written on every request. Redis answers -2 for a missing key and -1
+        for a key with no expiry; neither is ours to extend.
+        """
         session_key = f"session:{session_id}"
+        remaining = self.redis_client.ttl(session_key)
 
-        if not self.redis_client.exists(session_key):
-            return False
+        if remaining < 0:
+            return
 
-        self.redis_client.expire(session_key, settings.session_ttl)
-
-        logger.debug(
-            "Session refreshed",
-            extra={"session_ttl": settings.session_ttl},
-        )
-
-        return True
+        if remaining < settings.session_ttl // 2:
+            self.redis_client.expire(session_key, settings.session_ttl)
+            logger.debug(
+                "Session expiry slid",
+                extra={"session_ttl": settings.session_ttl},
+            )
 
     def ping(self) -> bool:
         """Check if Redis is accessible"""
         try:
-            return self.redis_client.ping()
-        except Exception:
+            return bool(self.redis_client.ping())
+        except Exception:  # noqa: BLE001 any Redis failure means not reachable
             return False
 
 
@@ -108,19 +170,39 @@ def get_session_store() -> SessionStore:
     return SessionStore()
 
 
+def _cookie_secure(base_url: str) -> bool:
+    """Whether the session cookie must be Secure. Off only for localhost dev."""
+    is_localhost = urlparse(base_url).hostname in ("localhost", "127.0.0.1", "::1")
+    return not is_localhost
+
+
 def attach_session_cookie[R: Response](
-    response: R, user_id: UUID, *, base_url: str, ttl: int
+    response: R, user_id: UUID, *, base_url: str
 ) -> R:
-    """Set the session cookie on any Response (JSON or Redirect)."""
+    """Set the session cookie on any Response (JSON or Redirect).
+
+    A session cookie with no Max-Age: the browser drops it when it closes, and
+    the Redis TTL (slid by touch) is the sole expiry authority.
+    """
     store = get_session_store()
     session_id = store.create_session(user_id)
-    is_localhost = urlparse(base_url).hostname in ("localhost", "127.0.0.1", "::1")
     response.set_cookie(
         key=SESSION_COOKIE_NAME,
         value=session_id,
         httponly=True,
-        secure=not is_localhost,
+        secure=_cookie_secure(base_url),
         samesite="lax",
-        max_age=ttl,
+    )
+    return response
+
+
+def clear_session_cookie[R: Response](response: R, *, base_url: str) -> R:
+    """Delete the session cookie with the same attributes attach set."""
+    response.delete_cookie(
+        key=SESSION_COOKIE_NAME,
+        path="/",
+        httponly=True,
+        secure=_cookie_secure(base_url),
+        samesite="lax",
     )
     return response

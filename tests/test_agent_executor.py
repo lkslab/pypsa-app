@@ -1,0 +1,227 @@
+"""Behavioral tests for the local subprocess executor."""
+
+import asyncio
+import contextlib
+import os
+import signal
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+from agent.executor import LocalExecutor
+
+
+async def test_captures_stdout_and_exit_code(tmp_path: Path) -> None:
+    result = await LocalExecutor().run(
+        [sys.executable, "-c", "print('hi')"], tmp_path, timeout=5, output_cap=1024
+    )
+    assert result.exit_code == 0
+    assert result.stdout.strip() == "hi"
+    assert not result.timed_out
+
+
+async def test_nonzero_exit_code_reported(tmp_path: Path) -> None:
+    result = await LocalExecutor().run(
+        [sys.executable, "-c", "import sys; sys.exit(3)"],
+        tmp_path,
+        timeout=5,
+        output_cap=1024,
+    )
+    assert result.exit_code == 3
+
+
+async def test_stderr_captured_separately(tmp_path: Path) -> None:
+    result = await LocalExecutor().run(
+        [
+            sys.executable,
+            "-c",
+            "import sys; print('out'); print('err', file=sys.stderr)",
+        ],
+        tmp_path,
+        timeout=5,
+        output_cap=1024,
+    )
+    assert result.stdout.strip() == "out"
+    assert result.stderr.strip() == "err"
+
+
+async def test_timeout_kills_child_and_returns_promptly(tmp_path: Path) -> None:
+    start = time.monotonic()
+    result = await LocalExecutor().run(
+        [sys.executable, "-c", "import time; time.sleep(10)"],
+        tmp_path,
+        timeout=1,
+        output_cap=1024,
+    )
+    elapsed = time.monotonic() - start
+    assert result.timed_out
+    assert result.exit_code == -1
+    assert elapsed < 3
+
+
+async def test_timeout_returns_partial_output_written_before_hang(
+    tmp_path: Path,
+) -> None:
+    script = (
+        "import sys, time\n"
+        "sys.stdout.write('partial')\n"
+        "sys.stdout.flush()\n"
+        "time.sleep(10)\n"
+    )
+    result = await LocalExecutor().run(
+        [sys.executable, "-c", script], tmp_path, timeout=1, output_cap=1024
+    )
+    assert result.timed_out
+    assert result.stdout == "partial"
+
+
+async def test_timeout_kills_process_group_including_grandchild(
+    tmp_path: Path,
+) -> None:
+    pid_file = tmp_path / "grandchild.pid"
+    script = (
+        f"import os, time, sys\n"
+        f"pid = os.fork()\n"
+        f"if pid == 0:\n"
+        f"    time.sleep(30)\n"
+        f"    sys.exit(0)\n"
+        f"with open(r'{pid_file}', 'w') as f:\n"
+        f"    f.write(str(pid))\n"
+        f"time.sleep(30)\n"
+    )
+    result = await LocalExecutor().run(
+        [sys.executable, "-c", script], tmp_path, timeout=1, output_cap=1024
+    )
+    assert result.timed_out
+
+    grandchild_pid = int(pid_file.read_text())
+    for _ in range(30):
+        try:
+            os.kill(grandchild_pid, 0)
+        except ProcessLookupError:
+            break
+        await asyncio.sleep(0.1)
+    else:
+        pytest.fail("grandchild still alive after process-group kill")
+
+
+async def test_returns_success_promptly_despite_escaped_grandchild_holding_pipe(
+    tmp_path: Path,
+) -> None:
+    pid_file = tmp_path / "escapee.pid"
+    script = (
+        "import os, sys, time\n"
+        "print('SUCCESS')\n"
+        "sys.stdout.flush()\n"
+        "pid = os.fork()\n"
+        "if pid == 0:\n"
+        "    os.setsid()\n"
+        f"    with open(r'{pid_file}', 'w') as f:\n"
+        "        f.write(str(os.getpid()))\n"
+        "    time.sleep(5)\n"
+        "    sys.exit(0)\n"
+        "sys.exit(0)\n"
+    )
+    start = time.monotonic()
+    try:
+        result = await LocalExecutor().run(
+            [sys.executable, "-c", script], tmp_path, timeout=1, output_cap=1024
+        )
+        elapsed = time.monotonic() - start
+        assert result.exit_code == 0
+        assert not result.timed_out
+        assert result.stdout.strip() == "SUCCESS"
+        assert elapsed < 5
+    finally:
+        for _ in range(20):
+            if pid_file.exists():
+                break
+            await asyncio.sleep(0.05)
+        if pid_file.exists():
+            with contextlib.suppress(ProcessLookupError, ValueError):
+                os.kill(int(pid_file.read_text()), signal.SIGKILL)
+
+
+async def test_oversized_output_truncated_per_stream(tmp_path: Path) -> None:
+    cap = 100
+    result = await LocalExecutor().run(
+        [
+            sys.executable,
+            "-c",
+            "import sys; sys.stdout.write('a' * 1000); sys.stderr.write('b' * 1000)",
+        ],
+        tmp_path,
+        timeout=5,
+        output_cap=cap,
+    )
+    assert result.truncated
+    assert len(result.stdout.encode()) == cap
+    assert len(result.stderr.encode()) == cap
+
+
+async def test_output_exactly_at_cap_is_not_truncated(tmp_path: Path) -> None:
+    cap = 1000
+    result = await LocalExecutor().run(
+        [sys.executable, "-c", f"import sys; sys.stdout.write('a' * {cap})"],
+        tmp_path,
+        timeout=5,
+        output_cap=cap,
+    )
+    assert not result.truncated
+    assert len(result.stdout.encode()) == cap
+
+
+async def test_output_over_cap_by_multiple_chunks_is_truncated(tmp_path: Path) -> None:
+    cap = 65536
+    result = await LocalExecutor().run(
+        [sys.executable, "-c", "import sys; sys.stdout.write('a' * 200000)"],
+        tmp_path,
+        timeout=5,
+        output_cap=cap,
+    )
+    assert result.truncated
+    assert len(result.stdout.encode()) == cap
+
+
+async def test_same_cwd_runs_are_serialized(tmp_path: Path) -> None:
+    marker = tmp_path / "marker.txt"
+    marker.write_text("")
+    executor = LocalExecutor()
+
+    script = (
+        f"import time\n"
+        f"with open(r'{marker}', 'a') as f:\n"
+        f"    f.write('A-start\\n')\n"
+        f"    time.sleep(0.2)\n"
+        f"    f.write('A-end\\n')\n"
+    )
+    script_b = script.replace("A-", "B-")
+
+    await asyncio.gather(
+        executor.run(
+            [sys.executable, "-c", script], tmp_path, timeout=5, output_cap=1024
+        ),
+        executor.run(
+            [sys.executable, "-c", script_b], tmp_path, timeout=5, output_cap=1024
+        ),
+    )
+
+    lines = marker.read_text().splitlines()
+    assert lines[:2] in (["A-start", "A-end"], ["B-start", "B-end"])
+    assert lines[2:4] in (["A-start", "A-end"], ["B-start", "B-end"])
+    assert lines[:2] != lines[2:4]
+
+
+async def test_missing_binary_is_reported_not_raised(tmp_path: Path) -> None:
+    executor = LocalExecutor()
+
+    result = await executor.run(
+        ["definitely-not-a-real-binary"], tmp_path, timeout=5, output_cap=1024
+    )
+
+    assert result.exit_code == -1
+    assert result.stdout == ""
+    assert "definitely-not-a-real-binary" in result.stderr
+    assert result.timed_out is False

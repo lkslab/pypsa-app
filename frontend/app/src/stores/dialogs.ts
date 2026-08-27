@@ -8,7 +8,8 @@ import type { RunForm } from "@/features/runs/run-form"
  * in a single place instead of once per caller.
  */
 export type DialogRequest =
-  | { kind: "uploadNetwork" }
+  /** `file` preloads the upload from a drop onto the networks list. */
+  | { kind: "uploadNetwork"; file?: File }
   /** `initial` prefills the form, which is what "run it again" is. */
   | { kind: "newRun"; initial?: RunForm }
   | { kind: "renameNetwork"; network: NetworkResponse }
@@ -23,6 +24,16 @@ export type DialogRequest =
   /** Closing tabs whose edits exist nowhere but memory. See stores/close-guard.ts. */
   | { kind: "discardTab"; groupId: string; key: string; mode: "close" | "closeOthers" }
   | { kind: "deleteUser"; id: string; label: string }
+  | { kind: "createUser" }
+  | { kind: "resetPassword"; id: string; label: string }
+  | { kind: "createServiceAccount" }
+  /** Prefilled with the account's current assignment so the control opens on it. */
+  | { kind: "editServiceAccountBackends"; id: string; label: string; backendIds: string[] }
+  | { kind: "deleteServiceAccount"; id: string; label: string }
+  | { kind: "new-project" }
+  /** The project is read by id, so a rename elsewhere cannot leave stale words here. */
+  | { kind: "edit-project"; projectId: string }
+  | { kind: "delete-project"; projectId: string }
 
 interface DialogStore {
   open: DialogRequest | null

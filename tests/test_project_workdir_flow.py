@@ -1,0 +1,442 @@
+"""Project-required run creation and keyed dispatch, end to end.
+
+The pinning and payload rules run against a mocked client, and the full
+lifecycle runs through the ASGI-mounted snakedispatch with the ComputeBackend
+stubbed so no real snakemake executes.
+"""
+
+from __future__ import annotations
+
+import time
+import uuid
+from typing import TYPE_CHECKING
+from unittest.mock import AsyncMock, Mock
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+import pypsa_app.backend.settings as settings_module
+from pypsa_app.backend.api.routes.projects import router as projects_router
+from pypsa_app.backend.api.routes.runs import router as runs_router
+from pypsa_app.backend.auth.authenticate import _auth_disabled_user_id
+from pypsa_app.backend.main import create_app
+from pypsa_app.backend.models import SnakedispatchBackend
+from pypsa_app.backend.services import backend_registry as registry_module
+from pypsa_app.backend.services.project_workdir import project_dir
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from sqlalchemy.orm import Session
+
+API = "/api/v1"
+JSON = {"Accept": "application/json"}
+WORKFLOW = "https://github.com/PyPSA/pypsa-eur"
+OTHER_WORKFLOW = "https://github.com/PyPSA/pypsa-earth"
+
+
+# --- pinning and payload, against a mocked client ------------------------
+
+
+@pytest.fixture
+def app(app_factory) -> FastAPI:
+    return app_factory((runs_router, "/runs"), (projects_router, "/projects"))
+
+
+def add_backend(db: Session) -> SnakedispatchBackend:
+    b = SnakedispatchBackend(name="local", url="http://local.invalid")
+    db.add(b)
+    db.commit()
+    return b
+
+
+def _mock_client(monkeypatch: pytest.MonkeyPatch) -> Mock:
+    client = Mock()
+    client.submit_job.side_effect = lambda _p: {
+        "job_id": str(uuid.uuid4()),
+        "status": "PENDING",
+    }
+    monkeypatch.setattr(
+        registry_module.backend_registry, "require_client", lambda _bid: client
+    )
+    return client
+
+
+def _create_project(client: TestClient) -> str:
+    res = client.post("/projects/", json={"name": "p"})
+    assert res.status_code == 201, res.text
+    return res.json()["id"]
+
+
+def test_missing_project_id_is_422(app: FastAPI, db: Session) -> None:
+    add_backend(db)
+    res = TestClient(app).post("/runs/", json={"workflow": WORKFLOW})
+
+    assert res.status_code == 422
+
+
+def test_unpinned_project_without_workflow_is_422(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    add_backend(db)
+    _mock_client(monkeypatch)
+    client = TestClient(app)
+    project_id = _create_project(client)
+
+    res = client.post("/runs/", json={"project_id": project_id})
+
+    assert res.status_code == 422
+    assert "no workflow yet" in res.json()["detail"]
+
+
+def test_first_run_pins_the_workflow_and_carries_keyed_payload(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    add_backend(db)
+    mock = _mock_client(monkeypatch)
+    client = TestClient(app)
+    project_id = _create_project(client)
+
+    res = client.post("/runs/", json={"project_id": project_id, "workflow": WORKFLOW})
+    assert res.status_code == 201, res.text
+
+    # The workflow is now pinned and visible on the project.
+    project = client.get(f"/projects/{project_id}")
+    assert project.json()["workflow_url"] == WORKFLOW
+
+    payload = mock.submit_job.call_args[0][0]
+    assert payload["workflow"] == WORKFLOW
+    assert payload["workdir_key"] == project_id
+    # No trace of the retired cache/import machinery.
+    for gone in ("cache", "cache_key", "cache_dirs", "import_networks", "local_path"):
+        assert gone not in payload
+
+
+def test_second_run_with_a_conflicting_workflow_is_409(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    add_backend(db)
+    _mock_client(monkeypatch)
+    client = TestClient(app)
+    project_id = _create_project(client)
+
+    client.post("/runs/", json={"project_id": project_id, "workflow": WORKFLOW})
+    res = client.post(
+        "/runs/", json={"project_id": project_id, "workflow": OTHER_WORKFLOW}
+    )
+
+    assert res.status_code == 409
+
+
+def test_pinned_project_dispatches_with_workflow_omitted(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    add_backend(db)
+    mock = _mock_client(monkeypatch)
+    client = TestClient(app)
+    project_id = _create_project(client)
+
+    client.post("/runs/", json={"project_id": project_id, "workflow": WORKFLOW})
+    res = client.post("/runs/", json={"project_id": project_id})
+
+    assert res.status_code == 201
+    assert mock.submit_job.call_args[0][0]["workflow"] == WORKFLOW
+
+
+def test_non_url_workflow_is_422(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    add_backend(db)
+    _mock_client(monkeypatch)
+    client = TestClient(app)
+    project_id = _create_project(client)
+
+    res = client.post(
+        "/runs/", json={"project_id": project_id, "workflow": "pypsa-eur"}
+    )
+
+    assert res.status_code == 422
+
+
+# --- full lifecycle, against the in-process snakedispatch -----------------
+
+
+@pytest.fixture
+def stub_backend(tmp_path, monkeypatch: pytest.MonkeyPatch):
+    """Replace LocalBackend with a keyed stub so execute_job runs no snakemake."""
+    from snakedispatch.backends.base import KeyedPrepareResult  # noqa: PLC0415
+
+    work_dir = str(tmp_path / "work")
+    backend = AsyncMock()
+    backend.accepts_local_path = True
+    backend.accepts_workdir_key = True
+    backend.prepare_keyed = AsyncMock(
+        return_value=KeyedPrepareResult(
+            work_dir=work_dir, git_ref="main", git_sha="abc123", git_dirty=False
+        )
+    )
+    backend.setup = AsyncMock()
+    backend.launch = AsyncMock()
+    backend.list_workflow_files = AsyncMock(
+        return_value=[{"path": "results/output.csv", "size": 1234}]
+    )
+    backend.sync_snkmt_db = AsyncMock()
+    backend.check_job_status = AsyncMock(return_value=None)
+    backend.remove_control_files = AsyncMock()
+    backend.kill_in_place = AsyncMock()
+
+    async def _monitor(job_id, work_dir, log_callback, byte_offset=0):  # noqa: ANN001, ANN202, ARG001
+        log_callback("hello from run")
+        return 0
+
+    backend.monitor = AsyncMock(side_effect=_monitor)
+
+    monkeypatch.setattr(
+        "snakedispatch.backends.local.LocalBackend",
+        lambda config: backend,  # noqa: ARG005
+    )
+    return backend
+
+
+@pytest.fixture
+def local_app(tmp_path, monkeypatch: pytest.MonkeyPatch, stub_backend):
+    """A local-mode app with in-process snakedispatch live for the test."""
+    monkeypatch.setattr(settings_module.settings, "mode", "local")
+    monkeypatch.setattr(settings_module.settings, "data_dir", str(tmp_path))
+    monkeypatch.setattr(
+        settings_module.settings, "database_url", f"sqlite:///{tmp_path}/test.db"
+    )
+    _auth_disabled_user_id.cache_clear()
+    with TestClient(create_app()) as client:
+        yield client
+
+
+def _create_project_full(client: TestClient) -> str:
+    res = client.post(f"{API}/projects/", headers=JSON, json={"name": "p"})
+    assert res.status_code == 201, res.text
+    return res.json()["id"]
+
+
+def _submit(client: TestClient, project_id: str) -> str:
+    res = client.post(
+        f"{API}/runs/",
+        headers=JSON,
+        json={"project_id": project_id, "workflow": WORKFLOW},
+    )
+    assert res.status_code == 201, res.text
+    return res.json()["id"]
+
+
+def _poll(client: TestClient, run_id: str, target: str) -> str:
+    status = ""
+    for _ in range(100):
+        res = client.get(f"{API}/runs/{run_id}", headers=JSON)
+        assert res.status_code == 200, res.text
+        status = res.json()["status"]
+        if status == target:
+            return status
+        time.sleep(0.05)
+    return status
+
+
+def test_run_completes_and_records_git_state(local_app: TestClient) -> None:
+    project_id = _create_project_full(local_app)
+    run_id = _submit(local_app, project_id)
+
+    assert _poll(local_app, run_id, "COMPLETED") == "COMPLETED"
+    detail = local_app.get(f"{API}/runs/{run_id}", headers=JSON).json()
+    assert detail["git_sha"] == "abc123"
+    assert detail["git_dirty"] is False
+    assert detail["project_id"] == project_id
+
+
+def test_second_run_on_the_same_project_queues_then_completes(
+    local_app: TestClient,
+) -> None:
+    project_id = _create_project_full(local_app)
+    first = _submit(local_app, project_id)
+    second = _submit(local_app, project_id)
+
+    assert _poll(local_app, first, "COMPLETED") == "COMPLETED"
+    assert _poll(local_app, second, "COMPLETED") == "COMPLETED"
+
+
+def test_run_deletion_leaves_workdir_files_on_disk(local_app: TestClient) -> None:
+    project_id = _create_project_full(local_app)
+    run_id = _submit(local_app, project_id)
+    _poll(local_app, run_id, "COMPLETED")
+
+    # A file the run would have produced in the shared workdir.
+    sentinel = project_dir(uuid.UUID(project_id)) / "workflow" / "results" / "out.csv"
+    sentinel.parent.mkdir(parents=True, exist_ok=True)
+    sentinel.write_text("kept")
+
+    res = local_app.delete(f"{API}/runs/{run_id}", headers=JSON)
+    assert res.status_code == 200
+
+    assert sentinel.read_text() == "kept"
+
+
+# --- browse, download, upload, promote over HTTP --------------------------
+
+
+def _write_workdir_file(project_id: str, rel: str, data: bytes) -> None:
+    """Drop a file straight into the project workdir on disk."""
+    dest = project_dir(uuid.UUID(project_id)) / rel
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(data)
+
+
+def test_workdir_lists_and_downloads_files(local_app: TestClient) -> None:
+    project_id = _create_project_full(local_app)
+    _write_workdir_file(project_id, "results/output.csv", b"a,b\n1,2\n")
+
+    listing = local_app.get(f"{API}/projects/{project_id}/workdir", headers=JSON)
+    assert listing.status_code == 200, listing.text
+    assert "results/output.csv" in [f["path"] for f in listing.json()["files"]]
+
+    dl = local_app.get(
+        f"{API}/projects/{project_id}/workdir/results/output.csv", headers=JSON
+    )
+    assert dl.status_code == 200
+    assert dl.content == b"a,b\n1,2\n"
+
+
+def test_upload_lands_at_relative_path(local_app: TestClient) -> None:
+    project_id = _create_project_full(local_app)
+    res = local_app.post(
+        f"{API}/projects/{project_id}/workdir/files",
+        headers=JSON,
+        data={"path": "inputs/data.txt"},
+        files={"file": ("data.txt", b"payload", "text/plain")},
+    )
+    assert res.status_code == 201, res.text
+    assert res.json() == {"path": "inputs/data.txt", "size": 7}
+    on_disk = project_dir(uuid.UUID(project_id)) / "inputs" / "data.txt"
+    assert on_disk.read_bytes() == b"payload"
+
+
+def test_upload_to_networks_is_422(local_app: TestClient) -> None:
+    project_id = _create_project_full(local_app)
+    res = local_app.post(
+        f"{API}/projects/{project_id}/workdir/files",
+        headers=JSON,
+        data={"path": "networks/x.nc"},
+        files={"file": ("x.nc", b"data", "application/octet-stream")},
+    )
+    assert res.status_code == 422
+
+
+def test_traversal_rejected_on_read_and_write(local_app: TestClient) -> None:
+    project_id = _create_project_full(local_app)
+    # Read escape via percent-encoded dot segments, which the URL keeps intact.
+    read = local_app.get(
+        f"{API}/projects/{project_id}/workdir/%2e%2e%2f%2e%2e%2fsecret",
+        headers=JSON,
+    )
+    assert read.status_code == 403
+    # Write escape via the form path field, untouched by URL normalization.
+    write = local_app.post(
+        f"{API}/projects/{project_id}/workdir/files",
+        headers=JSON,
+        data={"path": "../evil.txt"},
+        files={"file": ("evil.txt", b"x", "text/plain")},
+    )
+    assert write.status_code == 403
+
+
+def test_promote_creates_network_with_provenance(
+    local_app: TestClient, nc_file: Path
+) -> None:
+    project_id = _create_project_full(local_app)
+    run_id = _submit(local_app, project_id)
+    _poll(local_app, run_id, "COMPLETED")
+    _write_workdir_file(project_id, "results/net.nc", nc_file.read_bytes())
+
+    res = local_app.post(
+        f"{API}/projects/{project_id}/promote",
+        headers=JSON,
+        json={"path": "results/net.nc", "run_id": run_id},
+    )
+    assert res.status_code == 201, res.text
+    net = res.json()
+    assert net["source_run_id"] == run_id
+    assert net["project_id"] == project_id
+
+    # The promoted copy lives under the project's networks/ dir.
+    networks_dir = project_dir(uuid.UUID(project_id)) / "networks"
+    assert list(networks_dir.glob("*.nc"))
+
+    # The promoted network's component data is queryable through network routes.
+    comp = local_app.get(f"{API}/networks/{net['id']}/components/Bus", headers=JSON)
+    assert comp.status_code == 200, comp.text
+    assert comp.json()["total"] == 1
+
+
+def test_promote_dedups_to_existing_network(
+    local_app: TestClient, nc_file: Path
+) -> None:
+    project_id = _create_project_full(local_app)
+    _write_workdir_file(project_id, "results/net.nc", nc_file.read_bytes())
+    first = local_app.post(
+        f"{API}/projects/{project_id}/promote",
+        headers=JSON,
+        json={"path": "results/net.nc"},
+    )
+    assert first.status_code == 201, first.text
+
+    # The same bytes under a different name promote back to the same row.
+    _write_workdir_file(project_id, "results/copy.nc", nc_file.read_bytes())
+    second = local_app.post(
+        f"{API}/projects/{project_id}/promote",
+        headers=JSON,
+        json={"path": "results/copy.nc"},
+    )
+    assert second.status_code == 201, second.text
+    assert second.json()["id"] == first.json()["id"]
+
+
+def test_promote_non_nc_is_422(local_app: TestClient) -> None:
+    project_id = _create_project_full(local_app)
+    _write_workdir_file(project_id, "results/output.csv", b"x")
+    res = local_app.post(
+        f"{API}/projects/{project_id}/promote",
+        headers=JSON,
+        json={"path": "results/output.csv"},
+    )
+    assert res.status_code == 422
+
+
+def test_promote_with_foreign_run_is_422(
+    local_app: TestClient, nc_file: Path
+) -> None:
+    project_id = _create_project_full(local_app)
+    other_id = _create_project_full(local_app)
+    other_run = _submit(local_app, other_id)
+    _poll(local_app, other_run, "COMPLETED")
+    _write_workdir_file(project_id, "results/net.nc", nc_file.read_bytes())
+
+    res = local_app.post(
+        f"{API}/projects/{project_id}/promote",
+        headers=JSON,
+        json={"path": "results/net.nc", "run_id": other_run},
+    )
+    assert res.status_code == 422
+
+
+def test_run_outputs_serve_the_workdir_listing(local_app: TestClient) -> None:
+    project_id = _create_project_full(local_app)
+    run_id = _submit(local_app, project_id)
+    _poll(local_app, run_id, "COMPLETED")
+    _write_workdir_file(project_id, "results/output.csv", b"data")
+
+    outputs = local_app.get(f"{API}/runs/{run_id}/outputs", headers=JSON)
+    assert outputs.status_code == 200, outputs.text
+    assert "results/output.csv" in [f["path"] for f in outputs.json()]
+
+    dl = local_app.get(
+        f"{API}/runs/{run_id}/outputs/results/output.csv", headers=JSON
+    )
+    assert dl.status_code == 200
+    assert dl.content == b"data"

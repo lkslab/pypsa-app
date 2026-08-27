@@ -4,14 +4,12 @@
  */
 import { lazy, Suspense, useEffect, useRef } from "react"
 import { ListChecks } from "lucide-react"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
+import { Badge } from "@/components/ui/badge"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Spinner } from "@/components/ui/spinner"
 import { revealTasks, useShellStore } from "@/stores/shell"
 import { useActiveTaskCount } from "@/stores/tasks"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
 
 const TasksTool = lazy(() => import("@/features/tasks/TasksTool"))
@@ -19,7 +17,21 @@ const ClearFinishedTasks = lazy(() =>
   import("@/features/tasks/TasksTool").then((m) => ({ default: m.ClearFinishedTasks })),
 )
 
-export function TasksPopover({ collapsed }: { collapsed: boolean }) {
+/** Small count pill, inline beside the label when expanded, on the icon when collapsed. */
+function CountBadge({ count, floating }: { count: number; floating: boolean }) {
+  return (
+    <Badge
+      className={cn(
+        "size-3.5 min-w-0 rounded-full px-0 text-[9px]",
+        floating && "absolute -right-1.5 -top-1.5",
+      )}
+    >
+      {count}
+    </Badge>
+  )
+}
+
+export function TasksPopover({ expanded }: { expanded: boolean }) {
   const open = useShellStore((s) => s.tasksOpen)
   const setOpen = useShellStore((s) => s.setTasksOpen)
   const activeTasks = useActiveTaskCount()
@@ -33,30 +45,45 @@ export function TasksPopover({ collapsed }: { collapsed: boolean }) {
     hadTasks.current = activeTasks > 0
   }, [activeTasks])
 
-  return (
-    <DropdownMenu open={open} onOpenChange={setOpen}>
-      <DropdownMenuTrigger
-        render={
-          <button
-            aria-label="Tasks"
-            className={cn(
-              "flex h-8 w-full items-center gap-2 rounded-sm px-2 text-[13px] text-muted-foreground hover:bg-list-item-hover hover:text-foreground",
-              collapsed && "justify-center px-0",
-            )}
-          />
-        }
-      >
-        <span className="relative flex shrink-0">
-          <ListChecks className="size-4" />
-          {activeTasks > 0 && (
-            <span className="absolute -right-1.5 -top-1.5 flex size-3.5 items-center justify-center rounded-full bg-primary text-[9px] font-medium text-primary-foreground">
-              {activeTasks}
-            </span>
+  const trigger = (
+    <PopoverTrigger
+      render={
+        <button
+          aria-label="Tasks"
+          title="Tasks"
+          className={cn(
+            "flex h-8 w-full items-center rounded-sm text-muted-foreground hover:bg-list-item-hover hover:text-foreground",
+            expanded ? "gap-2 px-2" : "justify-center",
           )}
-        </span>
-        {!collapsed && <span>Tasks</span>}
-      </DropdownMenuTrigger>
-      <DropdownMenuContent side="right" align="end" className="w-80 p-0">
+        />
+      }
+    >
+      <span className="relative flex shrink-0">
+        <ListChecks className="size-4" />
+        {activeTasks > 0 && !expanded && <CountBadge count={activeTasks} floating />}
+      </span>
+      {expanded && (
+        <>
+          <span className="truncate text-sm">Tasks</span>
+          {activeTasks > 0 && <span className="ml-auto">
+            <CountBadge count={activeTasks} floating={false} />
+          </span>}
+        </>
+      )}
+    </PopoverTrigger>
+  )
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      {expanded ? (
+        trigger
+      ) : (
+        <Tooltip>
+          <TooltipTrigger render={<span />}>{trigger}</TooltipTrigger>
+          <TooltipContent side="right">Tasks</TooltipContent>
+        </Tooltip>
+      )}
+      <PopoverContent side="right" align="end" className="w-80 gap-0 p-0">
         <div className="flex h-8 items-center border-b px-3">
           <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Tasks</span>
           <span className="ml-auto">
@@ -70,7 +97,7 @@ export function TasksPopover({ collapsed }: { collapsed: boolean }) {
             <TasksTool />
           </Suspense>
         </div>
-      </DropdownMenuContent>
-    </DropdownMenu>
+      </PopoverContent>
+    </Popover>
   )
 }

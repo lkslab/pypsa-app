@@ -26,7 +26,7 @@ function apply(theme: Theme): boolean {
   // scheme; the media-scoped tags in index.html only cover the "system" case.
   document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]').forEach((meta) => {
     meta.media = ""
-    meta.content = dark ? "#101010" : "#f2f2f2" // --chrome
+    meta.content = dark ? "#191919" : "#f6f6f6" // --chrome
   })
   return dark
 }

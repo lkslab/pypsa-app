@@ -7,13 +7,13 @@ from pypsa_app.backend.tasks.dispatch import (
     queue_task,
 )
 from pypsa_app.backend.tasks.jobs import (
+    create_workspace_task,
     get_explore_task,
     get_plot_task,
     get_statistics_batch_task,
     get_statistics_task,
     import_network_from_file_task,
     import_network_from_url_task,
-    import_run_outputs_task,
 )
 from pypsa_app.backend.tasks.queue import (
     AsyncResultLike,
@@ -31,6 +31,7 @@ __all__ = [
     "InMemoryAsyncResult",
     "InMemoryTaskQueue",
     "TaskLike",
+    "create_workspace_task",
     "get_explore_task",
     "get_plot_task",
     "get_result",
@@ -39,7 +40,6 @@ __all__ = [
     "get_task_status_response",
     "import_network_from_file_task",
     "import_network_from_url_task",
-    "import_run_outputs_task",
     "queue_task",
     "task_app",
 ]

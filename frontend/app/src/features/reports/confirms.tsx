@@ -2,7 +2,7 @@ import { ConfirmDialog } from "@/components/ConfirmDialog"
 import { useDeleteReport, useReport } from "@/lib/api/queries"
 import type { DialogRequest } from "@/stores/dialogs"
 import { clearDirty, isDirtyKey } from "@/stores/dirty"
-import { useTabStore } from "@/stores/tabs"
+import { groupsOf, useTabStore } from "@/stores/tabs"
 import { clearStash } from "./draft-stash"
 
 type DeleteRequest = Extract<DialogRequest, { kind: "deleteReport" }>
@@ -30,7 +30,7 @@ export function DeleteReportConfirm({
 
 /** The dirty tabs a close would take with it, resolved from the store at render time. */
 function affectedKeys(request: DiscardRequest): { key: string; reportId?: string }[] {
-  const group = useTabStore.getState().groups.find((g) => g.id === request.groupId)
+  const group = groupsOf(useTabStore.getState()).find((g) => g.id === request.groupId)
   const entries = (group?.entries ?? []).filter((e) =>
     request.mode === "close" ? e.key === request.key : e.key !== request.key,
   )

@@ -1,18 +1,29 @@
+"use client"
+
 import * as React from "react"
 
 import { cn } from "@/lib/utils"
+
+function TableComponent({ className, ...props }: React.ComponentProps<"table">) {
+  return (
+    <table
+      data-slot="table"
+      className={cn("w-full caption-bottom text-sm", className)}
+      {...props}
+    />
+  )
+}
 
 function Table({ className, ...props }: React.ComponentProps<"table">) {
   return (
     <div
       data-slot="table-container"
+      // A scroll container with no focusable child is unreachable by keyboard
+      // (WCAG 2.1.1). tabIndex 0 lets arrow keys scroll it.
+      tabIndex={0}
       className="relative w-full overflow-x-auto"
     >
-      <table
-        data-slot="table"
-        className={cn("w-full caption-bottom text-xs", className)}
-        {...props}
-      />
+      <TableComponent className={className} {...props} />
     </div>
   )
 }
@@ -96,13 +107,14 @@ function TableCaption({
   return (
     <caption
       data-slot="table-caption"
-      className={cn("mt-4 text-xs text-muted-foreground", className)}
+      className={cn("mt-4 text-sm text-muted-foreground", className)}
       {...props}
     />
   )
 }
 
 export {
+  TableComponent,
   Table,
   TableHeader,
   TableBody,

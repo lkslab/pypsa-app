@@ -1,0 +1,246 @@
+/**
+ * The sidebar's projects body. One current project shows its tree of networks,
+ * reports and runs inline. Recently visited projects sit below under a Recent
+ * label as plain rows that navigate on click. The tree's categories fold shut
+ * globally via the layout store, and an escape hatch links to all projects.
+ * Collapsed, the whole thing shrinks to one avatar tile per project, current
+ * first. Recency is driven by navigation, so there is nothing to open or close.
+ */
+import { useMemo } from "react"
+import { ChevronDown, ChevronRight, FileText, Folder, FolderOpen } from "lucide-react"
+import { Link, matchPath, useLocation, useNavigate } from "react-router"
+import { Row } from "@/components/list-rows"
+import { PypsaIcon } from "@/components/PypsaIcon"
+import { SidebarGroup, SidebarGroupLabel } from "@/components/ui/sidebar"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { RunStatusDot } from "@/features/runs/status"
+import { PROJECT_NAME_LOOKUP, useProjectContents, useProjects, useProjectWorkdir } from "@/lib/api/queries"
+import { WorkdirTree } from "@/features/projects/WorkdirTree"
+import { useOpenInProject } from "@/features/workspace/open"
+import { groupsOf, tabKey, useTabStore, type TabDescriptor } from "@/stores/tabs"
+import { useWorkspaceLayout } from "@/stores/workspace-layout"
+import { cn } from "@/lib/utils"
+
+/** First two letters of the name, for a collapsed tile. */
+const initials = (name: string) => name.slice(0, 2).toUpperCase()
+
+/** Repo name from a workflow URL, the run's fallback label. */
+const repoName = (workflow: string) => workflow.replace(/\.git$/, "").split("/").filter(Boolean).pop() ?? workflow
+
+/** Basename of the config file, the run's label when it has one. */
+const runLabel = (configfile: string | null | undefined, workflow: string) =>
+  configfile?.split("/").pop() || repoName(workflow)
+
+/**
+ * A foldable tree category. The heading toggles the fold, shared across projects
+ * via the layout store, and shows its item count only while folded so a shut
+ * category never hides that it holds something.
+ */
+function Category({ title, count, children }: { title: string; count: number; children: React.ReactNode }) {
+  const folded = useWorkspaceLayout((s) => s.foldedCategories.includes(title))
+  const toggle = useWorkspaceLayout((s) => s.toggleCategory)
+  return (
+    <div className="flex flex-col">
+      <button
+        type="button"
+        aria-expanded={!folded}
+        onClick={() => toggle(title)}
+        className="flex h-[22px] shrink-0 items-center gap-1 px-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground hover:text-foreground"
+      >
+        {folded ? <ChevronRight className="size-3" /> : <ChevronDown className="size-3" />}
+        <span>{title}</span>
+        {folded && <span className="ml-1 font-normal tabular-nums opacity-70">{count}</span>}
+      </button>
+      {!folded && children}
+    </div>
+  )
+}
+
+/**
+ * The tabs on screen right now, one per editor group. Split view shows two at
+ * once, and the tree marks both rather than picking a winner.
+ */
+function useVisibleKeys(): Set<string> {
+  const groups = useTabStore(groupsOf)
+  return useMemo(() => new Set(groups.flatMap((g) => (g.activeKey ? [g.activeKey] : []))), [groups])
+}
+
+/**
+ * The current project's contents, indented under its row. Networks and reports
+ * open as tabs, runs go to their own pages. Empty categories vanish, and loading
+ * or error states render nothing rather than prose in the rail.
+ */
+function ProjectTree({ projectId }: { projectId: string }) {
+  const { data } = useProjectContents(projectId)
+  const { data: workdir } = useProjectWorkdir(projectId)
+  const open = useOpenInProject(projectId)
+  const visible = useVisibleKeys()
+  const navigate = useNavigate()
+  const { pathname } = useLocation()
+
+  const runPath = matchPath("/runs/:jobId", pathname)?.params.jobId ?? ""
+
+  if (!data?.networks) return null
+
+  const networks = data.networks.map((n) => ({
+    desc: { kind: "network", networkId: n.id } as TabDescriptor,
+    label: n.name ?? n.id,
+    icon: <PypsaIcon className="size-3.5 shrink-0 text-muted-foreground" />,
+  }))
+  const reports = data.reports.map((r) => ({
+    desc: { kind: "report", reportId: r.id } as TabDescriptor,
+    label: r.name,
+    icon: <FileText className="size-3.5 shrink-0 text-muted-foreground" />,
+  }))
+
+  // Contents loaded but empty. A blank tree reads as a failed load, so say so.
+  const isEmpty = networks.length === 0 && reports.length === 0 && data.runs.length === 0
+
+  return (
+    <div className="pl-2">
+      {isEmpty && (
+        <div className="px-2 py-1 text-[13px] italic text-muted-foreground">No items yet</div>
+      )}
+      {networks.length > 0 && (
+        <Category title="Networks" count={networks.length}>
+          {networks.map((row) => {
+            const key = tabKey(row.desc)
+            return (
+              <Row
+                key={key}
+                active={visible.has(key)}
+                onClick={() => open(row.desc)}
+                icon={row.icon}
+                label={row.label}
+                title={row.label}
+              />
+            )
+          })}
+        </Category>
+      )}
+      {reports.length > 0 && (
+        <Category title="Reports" count={reports.length}>
+          {reports.map((row) => {
+            const key = tabKey(row.desc)
+            return (
+              <Row
+                key={key}
+                active={visible.has(key)}
+                onClick={() => open(row.desc)}
+                icon={row.icon}
+                label={row.label}
+                title={row.label}
+              />
+            )
+          })}
+        </Category>
+      )}
+      {data.runs.length > 0 && (
+        <Category title="Runs" count={data.runs.length}>
+          {data.runs.map((run) => {
+            const label = runLabel(run.configfile, run.workflow)
+            return (
+              <Row
+                key={run.job_id}
+                active={run.job_id === runPath}
+                onClick={() => navigate(`/runs/${run.job_id}`)}
+                icon={<RunStatusDot status={run.status} />}
+                label={label}
+                title={label}
+              />
+            )
+          })}
+        </Category>
+      )}
+      {workdir?.files?.length ? (
+        <Category title="Files" count={workdir.files.length}>
+          <WorkdirTree projectId={projectId} openDiff={() => open({ kind: "changes" })} />
+        </Category>
+      ) : null}
+    </div>
+  )
+}
+
+export function SidebarProjects({ expanded }: { expanded: boolean }) {
+  const currentProjectId = useWorkspaceLayout((s) => s.currentProjectId)
+  const recentProjects = useWorkspaceLayout((s) => s.recentProjects)
+  const { pathname } = useLocation()
+  const urlProjectId = matchPath("/projects/:projectId/*", pathname)?.params.projectId ?? ""
+  const { data } = useProjects(PROJECT_NAME_LOOKUP)
+
+  const names = new Map((data?.data ?? []).map((p) => [p.id, p.name] as const))
+  // Ids the query no longer returns are deleted projects, so they are dropped.
+  const resolve = (ids: string[]) => ids.flatMap((id) => (names.has(id) ? [{ id, name: names.get(id)! }] : []))
+  const [current] = resolve([currentProjectId])
+  const recent = resolve(recentProjects)
+
+  if (!current && recent.length === 0) return null
+
+  if (!expanded) {
+    // Current first, then recents, one avatar tile each.
+    const tiles = current ? [current, ...recent] : recent
+    return (
+      <div className="flex flex-col items-center gap-1 py-1">
+        {tiles.map((p) => (
+          <Tooltip key={p.id}>
+            <TooltipTrigger render={<span />}>
+              <Link
+                to={`/projects/${p.id}`}
+                aria-label={p.name}
+                aria-current={p.id === urlProjectId ? "page" : undefined}
+                className={cn(
+                  "flex size-8 items-center justify-center rounded-full text-[10px] font-medium",
+                  p.id === currentProjectId
+                    ? "bg-accent text-accent-foreground"
+                    : "bg-muted text-muted-foreground hover:bg-list-item-hover hover:text-foreground",
+                )}
+              >
+                {initials(p.name)}
+              </Link>
+            </TooltipTrigger>
+            <TooltipContent side="right">{p.name}</TooltipContent>
+          </Tooltip>
+        ))}
+      </div>
+    )
+  }
+
+  return (
+    <SidebarGroup className="gap-0.5 p-0">
+      <SidebarGroupLabel>Projects</SidebarGroupLabel>
+      {current && (
+        <div>
+          {/* Always highlighted, so the current project stays marked even off its URL (a run page). */}
+          <div className="flex h-8 items-center gap-2 rounded-sm bg-accent pl-2 pr-2 text-sm text-accent-foreground">
+            <Link
+              to={`/projects/${current.id}`}
+              aria-current={current.id === urlProjectId ? "page" : undefined}
+              className="flex min-w-0 flex-1 items-center gap-2"
+            >
+              <FolderOpen className="size-4 shrink-0" />
+              <span className="truncate">{current.name}</span>
+            </Link>
+          </div>
+          <ProjectTree projectId={current.id} />
+        </div>
+      )}
+      {recent.length > 0 && <SidebarGroupLabel>Recent</SidebarGroupLabel>}
+      {recent.map((p) => (
+        <Link
+          key={p.id}
+          to={`/projects/${p.id}`}
+          className="flex h-8 items-center gap-2 rounded-sm pl-2 pr-2 text-sm text-muted-foreground hover:bg-list-item-hover hover:text-foreground"
+        >
+          <Folder className="size-4 shrink-0" />
+          <span className="truncate">{p.name}</span>
+        </Link>
+      ))}
+      <Link
+        to="/projects"
+        className="flex h-8 items-center gap-2 rounded-sm pl-2 pr-2 text-sm text-muted-foreground hover:bg-list-item-hover hover:text-foreground"
+      >
+        <span className="truncate pl-6">All projects</span>
+      </Link>
+    </SidebarGroup>
+  )
+}

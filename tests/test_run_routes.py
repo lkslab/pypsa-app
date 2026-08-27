@@ -13,9 +13,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.deps import get_current_user_optional
+from pypsa_app.backend.api.routes.public import router as public_router
 from pypsa_app.backend.api.routes.runs import router as runs_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
+    AgentSession,
+    Project,
     Run,
     RunStatus,
     SnakedispatchBackend,
@@ -27,7 +30,8 @@ from pypsa_app.backend.models import (
 
 @pytest.fixture
 def app(app_factory) -> FastAPI:
-    return app_factory((runs_router, "/runs"))
+    """Runs plus the unauthenticated public router, which reads the same rows."""
+    return app_factory((runs_router, "/runs"), (public_router, "/public"))
 
 
 def add_user(db: Session, role: UserRole = UserRole.USER) -> User:
@@ -101,6 +105,79 @@ def test_list_runs_shape(app: FastAPI, db: Session) -> None:
     assert body["meta"]["workflows"] == ["pypsa-eur"]
 
 
+def add_project(db: Session, owner: User, visibility: Visibility) -> Project:
+    project = Project(user_id=owner.id, name="p", visibility=visibility)
+    db.add(project)
+    db.commit()
+    return project
+
+
+def put_in_project(db: Session, run: Run, project: Project) -> None:
+    run.project_id = project.id
+    db.commit()
+
+
+def test_a_private_project_hides_a_public_flagged_run_from_the_list(
+    app: FastAPI, db: Session
+) -> None:
+    """The project overrides the row's own flag in SQL, not just in can_access."""
+    stranger = add_user(db)
+    run = add_run(db, stranger, Visibility.PUBLIC, workflow="theirs-public")
+    put_in_project(db, run, add_project(db, stranger, Visibility.PRIVATE))
+    authenticate_as(app, add_user(db))
+
+    res = TestClient(app).get("/runs/")
+
+    assert res.status_code == 200
+    body = res.json()
+    assert body["data"] == []
+    assert body["meta"]["workflows"] == []
+
+
+def test_a_public_project_shows_a_private_flagged_run_in_the_list(
+    app: FastAPI, db: Session
+) -> None:
+    stranger = add_user(db)
+    run = add_run(db, stranger, Visibility.PRIVATE, workflow="theirs-private")
+    put_in_project(db, run, add_project(db, stranger, Visibility.PUBLIC))
+    authenticate_as(app, add_user(db))
+
+    res = TestClient(app).get("/runs/")
+
+    assert res.status_code == 200
+    assert {r["workflow"] for r in res.json()["data"]} == {"theirs-private"}
+
+
+def test_public_endpoint_serves_a_public_flagged_run(app: FastAPI, db: Session) -> None:
+    run = add_run(db, add_user(db), Visibility.PUBLIC)
+    anonymous(app)
+
+    assert TestClient(app).get(f"/public/runs/{run.job_id}").status_code == 200
+
+
+def test_public_endpoint_hides_a_public_flagged_run_in_a_private_project(
+    app: FastAPI, db: Session
+) -> None:
+    """The anonymous read path must not leak what require_run already refuses."""
+    owner = add_user(db)
+    run = add_run(db, owner, Visibility.PUBLIC)
+    put_in_project(db, run, add_project(db, owner, Visibility.PRIVATE))
+    anonymous(app)
+
+    assert TestClient(app).get(f"/public/runs/{run.job_id}").status_code == 404
+
+
+def test_public_endpoint_serves_a_private_flagged_run_in_a_public_project(
+    app: FastAPI, db: Session
+) -> None:
+    owner = add_user(db)
+    run = add_run(db, owner, Visibility.PRIVATE)
+    put_in_project(db, run, add_project(db, owner, Visibility.PUBLIC))
+    anonymous(app)
+
+    assert TestClient(app).get(f"/public/runs/{run.job_id}").status_code == 200
+
+
 def test_list_hides_other_users_private_runs(app: FastAPI, db: Session) -> None:
     stranger = add_user(db)
     add_run(db, stranger, Visibility.PRIVATE, workflow="theirs-private")
@@ -130,6 +207,26 @@ def test_get_own_run(app: FastAPI, db: Session) -> None:
     assert body["owner"]["username"] == "system"
     assert body["backend"]["name"] == "local"
     assert body["networks"] == []
+
+
+def test_run_responses_carry_agent_session_id(app: FastAPI, db: Session) -> None:
+    owner = admin_user(db)
+    session = AgentSession(user_id=owner.id)
+    db.add(session)
+    db.commit()
+    agent_run = add_run(db, owner)
+    agent_run.agent_session_id = session.id
+    db.commit()
+    manual_run = add_run(db, owner)
+
+    client = TestClient(app)
+    detail = client.get(f"/runs/{agent_run.job_id}").json()
+    assert detail["agent_session_id"] == str(session.id)
+
+    data = client.get("/runs/").json()["data"]
+    listed = {r["id"]: r["agent_session_id"] for r in data}
+    assert listed[str(agent_run.job_id)] == str(session.id)
+    assert listed[str(manual_run.job_id)] is None
 
 
 def test_unknown_run_is_404(app: FastAPI) -> None:
@@ -166,6 +263,87 @@ def test_owner_updates_visibility(app: FastAPI, db: Session) -> None:
     assert res.status_code == 200
     db.refresh(run)
     assert run.visibility == Visibility.PUBLIC
+
+
+def test_owner_attaches_detaches_and_moves_a_run(app: FastAPI, db: Session) -> None:
+    owner = add_user(db)
+    run = add_run(db, owner, Visibility.PUBLIC)
+    first = add_project(db, owner, Visibility.PRIVATE)
+    second = add_project(db, owner, Visibility.PRIVATE)
+    authenticate_as(app, owner)
+    client = TestClient(app)
+
+    attached = client.patch(f"/runs/{run.job_id}", json={"project_id": str(first.id)})
+    assert attached.status_code == 200
+    assert attached.json()["project_id"] == str(first.id)
+
+    moved = client.patch(f"/runs/{run.job_id}", json={"project_id": str(second.id)})
+    assert moved.json()["project_id"] == str(second.id)
+
+    detached = client.patch(f"/runs/{run.job_id}", json={"project_id": None})
+    assert detached.json()["project_id"] is None
+    db.refresh(run)
+    assert run.project_id is None
+    # The row's own flag survives the round trip untouched.
+    assert run.visibility == Visibility.PUBLIC
+
+
+def test_attaching_a_run_to_someone_elses_project_is_404(
+    app: FastAPI, db: Session
+) -> None:
+    owner = add_user(db)
+    run = add_run(db, owner)
+    stranger_project = add_project(db, add_user(db), Visibility.PUBLIC)
+    authenticate_as(app, owner)
+
+    res = TestClient(app).patch(
+        f"/runs/{run.job_id}", json={"project_id": str(stranger_project.id)}
+    )
+
+    assert res.status_code == 404
+    db.refresh(run)
+    assert run.project_id is None
+
+
+def test_run_patch_without_project_id_leaves_the_attachment(
+    app: FastAPI, db: Session
+) -> None:
+    owner = add_user(db)
+    run = add_run(db, owner)
+    project = add_project(db, owner, Visibility.PRIVATE)
+    put_in_project(db, run, project)
+    authenticate_as(app, owner)
+
+    res = TestClient(app).patch(f"/runs/{run.job_id}", json={"visibility": "public"})
+
+    assert res.status_code == 200
+    db.refresh(run)
+    assert run.project_id == project.id
+
+
+def test_run_list_filters_by_project_and_by_unassigned(
+    app: FastAPI, db: Session
+) -> None:
+    owner = admin_user(db)
+    project = add_project(db, owner, Visibility.PRIVATE)
+    inside = add_run(db, owner, workflow="inside")
+    put_in_project(db, inside, project)
+    add_run(db, owner, workflow="loose")
+    client = TestClient(app)
+
+    in_project = client.get(
+        "/runs/",
+        params={
+            "filter_q": f'{{"type":"in","field":"project","values":["{project.id}"]}}'
+        },
+    )
+    unassigned = client.get(
+        "/runs/",
+        params={"filter_q": '{"type":"in","field":"project","values":["none"]}'},
+    )
+
+    assert [r["workflow"] for r in in_project.json()["data"]] == ["inside"]
+    assert [r["workflow"] for r in unassigned.json()["data"]] == ["loose"]
 
 
 def test_public_run_is_not_writable_by_a_stranger(app: FastAPI, db: Session) -> None:

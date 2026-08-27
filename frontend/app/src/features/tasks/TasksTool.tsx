@@ -1,8 +1,8 @@
 import { CheckCircle2, Loader2, Trash2, XCircle } from "lucide-react"
-import { percentOf, ProgressBar } from "@/components/ui/progress-bar"
+import { Progress } from "@/components/ui/progress"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { TitleAction } from "@/components/list-rows"
-import { formatRelative } from "@/lib/format"
+import { formatRelative, percentOf } from "@/lib/format"
 import { isRunningTask, useTaskStore, type TaskEntry } from "@/stores/tasks"
 
 function TaskRow({ task }: { task: TaskEntry }) {
@@ -27,7 +27,7 @@ function TaskRow({ task }: { task: TaskEntry }) {
         </div>
         {task.message && <div className="truncate text-xs text-muted-foreground">{task.message}</div>}
         {task.error && <div className="truncate text-xs text-destructive">{task.error}</div>}
-        {running && pct !== null && <ProgressBar pct={pct} className="mt-1 w-full" />}
+        {running && pct !== null && <Progress value={pct} className="mt-1 w-full" />}
       </div>
     </div>
   )

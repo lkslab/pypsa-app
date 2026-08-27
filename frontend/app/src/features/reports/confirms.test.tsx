@@ -7,7 +7,7 @@ import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { markDirty, useDirtyStore } from "@/stores/dirty"
-import { openTab, tabKey, useTabStore } from "@/stores/tabs"
+import { groupsOf, openTab, tabKey, useTabStore } from "@/stores/tabs"
 import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import { DeleteReportConfirm, DiscardEditsConfirm } from "./confirms"
 import { peekStash, stashDraft } from "./draft-stash"
@@ -23,6 +23,7 @@ beforeEach(() => {
   http = stubFetch()
   useTabStore.persist?.clearStorage?.()
   useTabStore.setState(useTabStore.getInitialState())
+  useTabStore.getState().setActiveProject("p1")
   useDirtyStore.setState({ keys: {} })
 })
 
@@ -74,7 +75,7 @@ describe("DeleteReportConfirm", () => {
     await userEvent.click(screen.getByRole("button", { name: "Delete" }))
 
     await waitFor(() => {
-      const open = useTabStore.getState().groups.flatMap((g) => g.entries.map((e) => e.key))
+      const open = groupsOf(useTabStore.getState()).flatMap((g) => g.entries.map((e) => e.key))
       expect(open.some((k) => k.includes("r1"))).toBe(false)
     })
   })
@@ -82,7 +83,7 @@ describe("DeleteReportConfirm", () => {
 
 describe("DiscardEditsConfirm", () => {
   const KEY = tabKey({ kind: "report", reportId: "r1" })
-  const openKeys = () => useTabStore.getState().groups.flatMap((g) => g.entries.map((e) => e.key))
+  const openKeys = () => groupsOf(useTabStore.getState()).flatMap((g) => g.entries.map((e) => e.key))
 
   /** A dirty report tab, as the guard would have found it. */
   const dirtyTab = () => {
@@ -92,7 +93,7 @@ describe("DiscardEditsConfirm", () => {
       report: { id: "r1", name: "Belgium 2040" } as ReportResponse,
       error: "Report not found",
     })
-    return useTabStore.getState().groups[0]!.id
+    return groupsOf(useTabStore.getState())[0]!.id
   }
 
   const discard = (groupId: string) => {

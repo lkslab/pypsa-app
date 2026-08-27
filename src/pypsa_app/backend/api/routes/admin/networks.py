@@ -1,6 +1,7 @@
 """Admin network management routes (bypasses owner/visibility rules)."""
 
 import logging
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -9,10 +10,6 @@ from sqlalchemy.orm import Session
 from pypsa_app.backend.api.deps import get_db, load_network, require_permission
 from pypsa_app.backend.api.pagination import FilteredListParams
 from pypsa_app.backend.api.utils.admin import apply_owner_and_visibility
-from pypsa_app.backend.services.network import (
-    delete_network_and_file,
-    list_networks_page,
-)
 from pypsa_app.backend.models import Network, Permission, User
 from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.schemas.network import (
@@ -20,16 +17,20 @@ from pypsa_app.backend.schemas.network import (
     NetworkListResponse,
     NetworkResponse,
 )
+from pypsa_app.backend.services.network import (
+    delete_network_and_file,
+    list_networks_page,
+)
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
 
 
-@router.get("/networks", response_model=NetworkListResponse)
+@router.get("/networks")
 def list_all_networks(
-    filters: FilteredListParams = Depends(),
-    db: Session = Depends(get_db),
-    admin: User = Depends(require_permission(Permission.NETWORKS_MANAGE_ALL)),
+    filters: Annotated[FilteredListParams, Depends()],
+    db: Annotated[Session, Depends(get_db)],
+    admin: Annotated[User, Depends(require_permission(Permission.NETWORKS_MANAGE_ALL))],
 ) -> NetworkListResponse:
     """List ALL networks (admin only).
 
@@ -43,8 +44,8 @@ def list_all_networks(
 def update_network_admin(
     network_id: UUID,
     body: NetworkAdminUpdate,
-    db: Session = Depends(get_db),
-    admin: User = Depends(require_permission(Permission.NETWORKS_MANAGE_ALL)),
+    db: Annotated[Session, Depends(get_db)],
+    admin: Annotated[User, Depends(require_permission(Permission.NETWORKS_MANAGE_ALL))],
 ) -> Network:
     """Update network properties (admin only) - can change owner, visibility, name"""
     network = load_network(db, network_id)
@@ -71,11 +72,11 @@ def update_network_admin(
     return network
 
 
-@router.delete("/networks/{network_id}", response_model=MessageResponse)
+@router.delete("/networks/{network_id}")
 def delete_network_admin(
     network_id: UUID,
-    db: Session = Depends(get_db),
-    admin: User = Depends(require_permission(Permission.NETWORKS_MANAGE_ALL)),
+    db: Annotated[Session, Depends(get_db)],
+    admin: Annotated[User, Depends(require_permission(Permission.NETWORKS_MANAGE_ALL))],
 ) -> MessageResponse:
     """Delete any network (admin only)"""
     network = load_network(db, network_id)

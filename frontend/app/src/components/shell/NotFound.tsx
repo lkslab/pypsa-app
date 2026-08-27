@@ -1,19 +1,45 @@
 import { Link, useLocation } from "react-router"
+import { FileQuestion } from "lucide-react"
+import { Button } from "@/components/ui/button"
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty"
+import { cn } from "@/lib/utils"
 
-/** A stale or mistyped link should say so rather than silently landing somewhere else. */
-export function NotFound() {
+/**
+ * A stale or mistyped link should say so rather than silently landing somewhere
+ * else. Used both as the router's catch-all page and for a tab whose content no
+ * longer resolves, which differ only in button variant and background.
+ */
+export function NotFound({
+  variant = "outline",
+  className,
+}: {
+  variant?: "outline" | "link"
+  className?: string
+}) {
   const { pathname } = useLocation()
   return (
-    <div className="flex h-full flex-col items-center justify-center gap-4 p-8 text-center">
-      <div>
-        <p className="font-medium">Page not found</p>
-        <p className="text-sm text-muted-foreground">
+    <Empty className={cn("h-full border-0", className)}>
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <FileQuestion />
+        </EmptyMedia>
+        <EmptyTitle>Page not found</EmptyTitle>
+        <EmptyDescription>
           Nothing matches <code className="font-mono">{pathname}</code>.
-        </p>
-      </div>
-      <Link to="/networks" className="text-sm text-primary underline underline-offset-4">
-        Go to networks
-      </Link>
-    </div>
+        </EmptyDescription>
+      </EmptyHeader>
+      <EmptyContent>
+        <Button variant={variant} render={<Link to="/networks" />}>
+          Go to networks
+        </Button>
+      </EmptyContent>
+    </Empty>
   )
 }

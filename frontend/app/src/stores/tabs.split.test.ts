@@ -4,10 +4,10 @@
  * own comment names, so it is checked against the shapes it claims to survive.
  */
 import { beforeEach, describe, expect, it } from "vitest"
-import { tabKey, useTabStore, type TabEntry } from "./tabs"
+import { groupsOf, tabKey, useTabStore, type TabEntry } from "./tabs"
 
 const store = () => useTabStore.getState()
-const groups = () => store().groups
+const groups = () => groupsOf(store())
 const group = (i: number) => groups()[i]!
 const keysOf = (i: number) => group(i).entries.map((e) => e.key)
 
@@ -18,6 +18,7 @@ const REP1 = tabKey({ kind: "report", reportId: "r1" })
 beforeEach(() => {
   useTabStore.persist?.clearStorage?.()
   useTabStore.setState(useTabStore.getInitialState())
+  store().setActiveProject("p1")
 })
 
 describe("splitRight", () => {
@@ -28,7 +29,7 @@ describe("splitRight", () => {
     expect(groups()).toHaveLength(2)
     expect(keysOf(0)).toContain(NET1)
     expect(keysOf(1)).toEqual([NET1])
-    expect(store().focusedGroupId).toBe(group(1).id)
+    expect(store().projects.p1!.focusedGroupId).toBe(group(1).id)
   })
 
   it("gives the copy its own state, so the two panes diverge", () => {
@@ -107,13 +108,64 @@ describe("closeEverywhere", () => {
     expect(group(0).entries).toHaveLength(0)
     expect(group(0).activeKey).toBeNull()
   })
+
+  it("sweeps every project, with no project active", () => {
+    // Deletes are fired from the list pages, which are outside any workspace.
+    store().open({ kind: "network", networkId: "n1" })
+    store().setActiveProject("p2")
+    store().open({ kind: "network", networkId: "n1" })
+    store().open({ kind: "report", reportId: "r1" })
+    store().setActiveProject(null)
+
+    store().closeEverywhere({ kind: "network", networkId: "n1" })
+
+    const keysIn = (id: string) => store().projects[id]!.groups.flatMap((g) => g.entries.map((e) => e.key))
+    expect(keysIn("p1")).toEqual([])
+    expect(keysIn("p2")).toEqual([REP1])
+  })
+})
+
+describe("closeTabInProject", () => {
+  it("closes one project's tab from outside that project", () => {
+    store().open({ kind: "network", networkId: "n1" })
+    store().open({ kind: "report", reportId: "r1" })
+    store().setActiveProject(null)
+
+    store().closeTabInProject("p1", NET1)
+
+    expect(store().projects.p1!.groups.flatMap((g) => g.entries.map((e) => e.key))).toEqual([REP1])
+  })
+
+  it("leaves the other projects alone", () => {
+    store().open({ kind: "network", networkId: "n1" })
+    store().setActiveProject("p2")
+    store().open({ kind: "network", networkId: "n1" })
+
+    store().closeTabInProject("p1", NET1)
+
+    expect(store().projects.p2!.groups[0]!.entries.map((e) => e.key)).toEqual([NET1])
+  })
+})
+
+describe("removeProject", () => {
+  it("drops the deleted project's slice", () => {
+    store().open({ kind: "network", networkId: "n1" })
+    store().setActiveProject(null)
+
+    store().removeProject("p1")
+
+    expect(store().projects.p1).toBeUndefined()
+  })
 })
 
 describe("persist merge", () => {
-  /** Feed a persisted blob through the store's own merge, as rehydration would. */
+  /** Feed a persisted project slice through the store's own merge, as rehydration would. */
   const merge = (persisted: unknown) => {
     const options = useTabStore.persist.getOptions()
-    return options.merge!(persisted, useTabStore.getInitialState()) as ReturnType<typeof store>
+    const merged = options.merge!({ projects: { p1: persisted } }, useTabStore.getInitialState()) as ReturnType<
+      typeof store
+    >
+    return merged.projects.p1!
   }
 
   it("restores a well-formed blob unchanged", () => {

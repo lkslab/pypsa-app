@@ -26,6 +26,11 @@ def apply_owner_and_visibility(
             raise HTTPException(400, "Specified owner does not exist")
         entity.user_id = body.user_id
         changes.append(f"owner: {old_owner} -> {new_owner.username}")
+        # A project and its contents share one owner, so a handover has to leave
+        # the project rather than sit in someone else's.
+        if entity.project_id is not None:
+            entity.project_id = None
+            changes.append("project: detached")
     elif "user_id" in body.model_fields_set:
         raise HTTPException(400, "Cannot set owner to null")
 

@@ -2,16 +2,19 @@ import { Fragment, type ComponentType, type ReactNode } from "react"
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Columns3, RefreshCw, Search } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Card } from "@/components/ui/card"
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
+import { Pagination, PaginationContent, PaginationItem } from "@/components/ui/pagination"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { errorMessage } from "@/lib/api/client"
@@ -81,7 +84,7 @@ export function SearchInput({
 
 /**
  * One dropdown per facet, so the options are one click away instead of buried
- * behind a generic "Filter". `labelClassName` lets narrow docks drop the text
+ * behind a generic filter label. `labelClassName` lets narrow panels drop the text
  * and keep the icon plus count badge.
  */
 export function FacetFilter({
@@ -168,7 +171,10 @@ export function ColumnsMenu({
             {c.group && c.group !== columns[i - 1]?.group && (
               <>
                 {i > 0 && <DropdownMenuSeparator />}
-                <DropdownMenuLabel className="text-xs">{c.group}</DropdownMenuLabel>
+                {/* GroupLabel must sit inside a Group or Base UI throws (error #31). */}
+                <DropdownMenuGroup>
+                  <DropdownMenuLabel className="text-xs">{c.group}</DropdownMenuLabel>
+                </DropdownMenuGroup>
               </>
             )}
             <DropdownMenuCheckboxItem
@@ -261,7 +267,7 @@ export function ListTable<T>({
   const span = columns.length + 2
 
   return (
-    <div className="rounded-lg border bg-card">
+    <Card className="gap-0 py-0">
       <Table>
         <TableHeader>
           <TableRow>
@@ -344,7 +350,7 @@ export function ListTable<T>({
           ))}
         </TableBody>
       </Table>
-    </div>
+    </Card>
   )
 }
 
@@ -364,29 +370,36 @@ export function Pager({
   const page = Math.floor(offset / pageSize) + 1
   const pages = Math.max(1, Math.ceil(total / pageSize))
 
+  // Native buttons keep the disabled affordance the Pagination links (anchors) cannot carry.
   return (
-    <div className={cn("flex items-center gap-2", className)}>
-      <Button
-        variant="outline"
-        size="icon-xs"
-        aria-label="Previous page"
-        disabled={offset === 0}
-        onClick={() => onOffset(Math.max(0, offset - pageSize))}
-      >
-        <ChevronLeft />
-      </Button>
-      <span className="text-xs tabular-nums text-muted-foreground">
-        {page} / {pages}
-      </span>
-      <Button
-        variant="outline"
-        size="icon-xs"
-        aria-label="Next page"
-        disabled={offset + pageSize >= total}
-        onClick={() => onOffset(offset + pageSize)}
-      >
-        <ChevronRight />
-      </Button>
-    </div>
+    <Pagination className={cn("mx-0 w-auto justify-start", className)}>
+      <PaginationContent className="gap-2">
+        <PaginationItem>
+          <Button
+            variant="outline"
+            size="icon-xs"
+            aria-label="Previous page"
+            disabled={offset === 0}
+            onClick={() => onOffset(Math.max(0, offset - pageSize))}
+          >
+            <ChevronLeft />
+          </Button>
+        </PaginationItem>
+        <PaginationItem className="px-1 text-xs tabular-nums text-muted-foreground">
+          {page} / {pages}
+        </PaginationItem>
+        <PaginationItem>
+          <Button
+            variant="outline"
+            size="icon-xs"
+            aria-label="Next page"
+            disabled={offset + pageSize >= total}
+            onClick={() => onOffset(offset + pageSize)}
+          >
+            <ChevronRight />
+          </Button>
+        </PaginationItem>
+      </PaginationContent>
+    </Pagination>
   )
 }

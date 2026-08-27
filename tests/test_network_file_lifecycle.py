@@ -11,8 +11,9 @@ import pytest
 from fastapi import FastAPI
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.services.network import delete_network_and_file
 from pypsa_app.backend.models import Network, User, UserRole
+from pypsa_app.backend.services.network import delete_network_and_file
+from pypsa_app.backend.settings import settings
 
 
 @pytest.fixture
@@ -57,7 +58,9 @@ def test_file_missing_turns_true_when_the_file_goes(
 
 
 def test_delete_removes_the_row_and_the_file(db: Session, tmp_path: Path) -> None:
-    path = tmp_path / "doomed.nc"
+    # An owned file under networks_path, which delete unlinks.
+    path = settings.networks_path / "doomed.nc"
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(b"not really netcdf")
     network = make_network(db, path)
     network_id = network.id
@@ -72,7 +75,8 @@ def test_delete_removes_the_row_and_the_file(db: Session, tmp_path: Path) -> Non
 def test_delete_survives_a_file_that_is_already_gone(
     db: Session, tmp_path: Path
 ) -> None:
-    path = tmp_path / "already-gone.nc"
+    path = settings.networks_path / "already-gone.nc"
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(b"not really netcdf")
     network = make_network(db, path)
     network_id = network.id

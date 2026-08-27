@@ -40,8 +40,32 @@ const DeleteReportConfirm = lazy(() =>
 const DiscardEditsConfirm = lazy(() =>
   import("@/features/reports/confirms").then((m) => ({ default: m.DiscardEditsConfirm })),
 )
+const NewProjectDialog = lazy(() =>
+  import("@/features/projects/dialogs").then((m) => ({ default: m.NewProjectDialog })),
+)
+const EditProjectDialog = lazy(() =>
+  import("@/features/projects/dialogs").then((m) => ({ default: m.EditProjectDialog })),
+)
+const DeleteProjectDialog = lazy(() =>
+  import("@/features/projects/dialogs").then((m) => ({ default: m.DeleteProjectDialog })),
+)
 const DeleteUserConfirm = lazy(() =>
   import("@/features/admin/confirms").then((m) => ({ default: m.DeleteUserConfirm })),
+)
+const DeleteServiceAccountConfirm = lazy(() =>
+  import("@/features/admin/confirms").then((m) => ({ default: m.DeleteServiceAccountConfirm })),
+)
+const CreateUserDialog = lazy(() =>
+  import("@/features/admin/dialogs").then((m) => ({ default: m.CreateUserDialog })),
+)
+const ResetPasswordDialog = lazy(() =>
+  import("@/features/admin/dialogs").then((m) => ({ default: m.ResetPasswordDialog })),
+)
+const CreateServiceAccountDialog = lazy(() =>
+  import("@/features/admin/dialogs").then((m) => ({ default: m.CreateServiceAccountDialog })),
+)
+const EditServiceAccountBackendsDialog = lazy(() =>
+  import("@/features/admin/dialogs").then((m) => ({ default: m.EditServiceAccountBackendsDialog })),
 )
 
 /** Every app dialog and confirm, mounted once. */
@@ -52,7 +76,9 @@ export function AppDialogs() {
 
   return (
     <Suspense fallback={null}>
-      {open?.kind === "uploadNetwork" && <UploadNetworkDialog open onOpenChange={onOpenChange} />}
+      {open?.kind === "uploadNetwork" && (
+        <UploadNetworkDialog open onOpenChange={onOpenChange} initialFile={open.file} />
+      )}
       {open?.kind === "newRun" && (
         <CreateRunDialog open initial={open.initial} onOpenChange={onOpenChange} />
       )}
@@ -75,6 +101,26 @@ export function AppDialogs() {
         <DiscardEditsConfirm request={open} onOpenChange={onOpenChange} />
       )}
       {open?.kind === "deleteUser" && <DeleteUserConfirm request={open} onOpenChange={onOpenChange} />}
+      {open?.kind === "createUser" && <CreateUserDialog open onOpenChange={onOpenChange} />}
+      {open?.kind === "resetPassword" && (
+        <ResetPasswordDialog request={open} open onOpenChange={onOpenChange} />
+      )}
+      {open?.kind === "createServiceAccount" && (
+        <CreateServiceAccountDialog open onOpenChange={onOpenChange} />
+      )}
+      {open?.kind === "editServiceAccountBackends" && (
+        <EditServiceAccountBackendsDialog request={open} open onOpenChange={onOpenChange} />
+      )}
+      {open?.kind === "deleteServiceAccount" && (
+        <DeleteServiceAccountConfirm request={open} onOpenChange={onOpenChange} />
+      )}
+      {open?.kind === "new-project" && <NewProjectDialog open onOpenChange={onOpenChange} />}
+      {open?.kind === "edit-project" && (
+        <EditProjectDialog projectId={open.projectId} open onOpenChange={onOpenChange} />
+      )}
+      {open?.kind === "delete-project" && (
+        <DeleteProjectDialog projectId={open.projectId} onOpenChange={onOpenChange} />
+      )}
     </Suspense>
   )
 }

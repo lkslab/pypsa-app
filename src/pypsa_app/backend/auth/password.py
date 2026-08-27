@@ -1,23 +1,26 @@
-"""Demo-mode credential verifier.
+"""Argon2id password hashing for internal accounts."""
 
-Password auth is currently only enabled in DEMO_MODE (enforced in settings)."""
+from argon2 import PasswordHasher
+from argon2.exceptions import Argon2Error, InvalidHashError
 
-from secrets import compare_digest
+# Server-side floor. Routes enforce it. There are no complexity rules.
+MIN_PASSWORD_LENGTH: int = 8
 
-from sqlalchemy import select
-from sqlalchemy.orm import Session
-
-from pypsa_app.backend.models import User
-
-DEMO_USERNAME = "demo"
-DEMO_EMAIL = "demo@example.org"
-DEMO_PASSWORD = "demopypsa"  # noqa: S105
+_hasher = PasswordHasher()
 
 
-def verify_demo_credentials(email: str, password: str, db: Session) -> User | None:
-    """Return the shared demo user if credentials match the seeded values."""
-    email_ok = compare_digest(email.encode(), DEMO_EMAIL.encode())
-    password_ok = compare_digest(password.encode(), DEMO_PASSWORD.encode())
-    if not (email_ok and password_ok):
-        return None
-    return db.scalars(select(User).where(User.username == DEMO_USERNAME)).first()
+def hash_password(password: str) -> str:
+    """Return an argon2id hash of the password, with an embedded random salt."""
+    return _hasher.hash(password)
+
+
+def verify_password(password: str, password_hash: str) -> bool:
+    """Check a password against a stored hash.
+
+    Returns False on any mismatch or malformed hash and never raises, so callers
+    can treat a bad stored value the same as a wrong password.
+    """
+    try:
+        return _hasher.verify(password_hash, password)
+    except (Argon2Error, InvalidHashError):
+        return False

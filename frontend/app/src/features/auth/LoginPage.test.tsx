@@ -1,10 +1,11 @@
 /**
- * The login page renders whatever /auth/providers returns, so a rename on either
- * side of that contract silently locks everyone out. The payloads here are copied
- * from backend/api/routes/auth.py; if the backend's provider `type` changes, this
- * fails instead of the login screen.
+ * The login page posts {identifier, password} to /auth/login. A pending account
+ * comes back 403 "pending" and must be told inline, not bounced. The register
+ * link only exists where the server allows self-service sign-up. The payload
+ * shapes here mirror backend/api/routes/auth.py.
  */
 import { render, screen, waitFor } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import LoginPage from "./LoginPage"
@@ -13,19 +14,21 @@ vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
 }))
 
+const authState = { mode: "anonymous", setupRequired: false, registrationEnabled: false }
 vi.mock("@/stores/auth", () => ({
-  useAuth: () => ({ mode: "anonymous" }),
+  useAuth: () => authState,
 }))
 
 let http: FetchStub
 
 beforeEach(() => {
   http = stubFetch()
+  authState.mode = "anonymous"
+  authState.setupRequired = false
+  authState.registrationEnabled = false
 })
 
-const setup = (providers: unknown[]) => {
-  http.route("/api/v1/auth/providers", { providers })
-  // The harness wrapper already provides the router.
+const setup = () => {
   const Wrapper = wrapper(testQueryClient())
   render(
     <Wrapper>
@@ -34,45 +37,58 @@ const setup = (providers: unknown[]) => {
   )
 }
 
-const PASSWORD = { id: "password", name: "Password", type: "credentials" }
-const GITHUB = {
-  id: "github",
-  name: "GitHub",
-  type: "oauth",
-  login_url: "/api/v1/auth/login/github",
-}
-
 describe("LoginPage", () => {
-  it("renders the password form for the backend's credentials provider", async () => {
-    setup([PASSWORD])
-    expect(await screen.findByLabelText("Email")).toBeInTheDocument()
+  it("renders the identifier and password fields", () => {
+    setup()
+    expect(screen.getByLabelText("Username or email")).toBeInTheDocument()
     expect(screen.getByLabelText("Password")).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: /sign in/i })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Login" })).toBeInTheDocument()
   })
 
-  it("does not claim the server is unconfigured when a provider exists", async () => {
-    setup([PASSWORD])
-    await screen.findByLabelText("Email")
-    expect(screen.queryByText(/no login providers configured/i)).not.toBeInTheDocument()
+  it("posts the credentials to /auth/login", async () => {
+    setup()
+    await userEvent.type(screen.getByLabelText("Username or email"), "ada")
+    await userEvent.type(screen.getByLabelText("Password"), "hunter2")
+    await userEvent.click(screen.getByRole("button", { name: "Login" }))
+
+    await waitFor(() => {
+      const req = http.requests.find((r) => r.path === "/api/v1/auth/login")
+      expect(req).toBeDefined()
+      expect(req?.method).toBe("POST")
+      expect(req?.body).toEqual({ identifier: "ada", password: "hunter2" })
+    })
   })
 
-  it("renders oauth providers as links", async () => {
-    setup([GITHUB])
-    const link = await screen.findByRole("link", { name: /continue with github/i })
-    expect(link).toHaveAttribute("href", "/api/v1/auth/login/github")
-    expect(screen.queryByLabelText("Password")).not.toBeInTheDocument()
+  it("tells an unapproved account it is awaiting approval, without leaving the form", async () => {
+    http.route("/api/v1/auth/login", { detail: "pending" }, 403)
+    setup()
+    await userEvent.type(screen.getByLabelText("Username or email"), "ada")
+    await userEvent.type(screen.getByLabelText("Password"), "hunter2")
+    await userEvent.click(screen.getByRole("button", { name: "Login" }))
+
+    expect(await screen.findByText(/awaiting approval/i)).toBeInTheDocument()
+    expect(screen.getByLabelText("Password")).toBeInTheDocument()
   })
 
-  it("offers both paths when the server enables both", async () => {
-    setup([GITHUB, PASSWORD])
-    expect(await screen.findByLabelText("Password")).toBeInTheDocument()
-    expect(screen.getByRole("link", { name: /continue with github/i })).toBeInTheDocument()
+  it("shows a generic message on bad credentials", async () => {
+    http.route("/api/v1/auth/login", { detail: "Invalid credentials" }, 401)
+    setup()
+    await userEvent.type(screen.getByLabelText("Username or email"), "ada")
+    await userEvent.type(screen.getByLabelText("Password"), "nope")
+    await userEvent.click(screen.getByRole("button", { name: "Login" }))
+
+    expect(await screen.findByText(/incorrect username or password/i)).toBeInTheDocument()
   })
 
-  it("says so only when the server really has no providers", async () => {
-    setup([])
-    await waitFor(() =>
-      expect(screen.getByText(/no login providers configured/i)).toBeInTheDocument(),
-    )
+  it("hides the register link when registration is disabled", () => {
+    authState.registrationEnabled = false
+    setup()
+    expect(screen.queryByRole("link", { name: /sign up/i })).not.toBeInTheDocument()
+  })
+
+  it("offers the register link when registration is enabled", () => {
+    authState.registrationEnabled = true
+    setup()
+    expect(screen.getByRole("link", { name: /sign up/i })).toBeInTheDocument()
   })
 })
