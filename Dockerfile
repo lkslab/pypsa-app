@@ -21,13 +21,15 @@ ENV PATH="/root/.local/bin:$PATH"
 
 COPY pyproject.toml uv.lock MANIFEST.in ./
 COPY src/ src/
-COPY .git/ .git/
 
-# Skip setuptools_scm git lookup when .git is unavailable
-ARG SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP=
-RUN if [ -n "${SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP}" ]; then \
-        export SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP="${SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP}"; \
-    fi && uv sync --frozen --extra full --no-dev
+# The host computes the version from git and injects it, so the build never needs
+# .git (which is a pointer file in worktrees anyway). setuptools_scm reads this env
+# and uv sync bakes it into the package metadata. Required, so a missing version fails
+# loudly here instead of silently shipping a fake one.
+ARG SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP
+RUN : "${SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP:?required build arg, compute it on the host}" \
+    && export SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP \
+    && uv sync --frozen --extra server --extra agent --extra runs --no-dev
 
 # Stage 2: Runtime stage (pypsa-app backend)
 FROM python:3.14-slim@sha256:d7a925f9eb9639a93e455b9f12c167569358818c0f62b51b88edbc8fcf34c421 AS backend
@@ -37,6 +39,7 @@ WORKDIR /app
 # Install minimal runtime libraries
 RUN apt-get update && apt-get install -y \
     curl \
+    git \
     gosu \
     tini \
     libhdf5-310 \
@@ -54,11 +57,18 @@ COPY --from=builder --chown=appuser:appuser /root/.local/bin/uv /usr/local/bin/u
 COPY --from=builder --chown=appuser:appuser /app/.venv /app/.venv
 COPY --from=builder --chown=appuser:appuser /app/src /app/src
 
+# Pixi resolves the conda env of dispatched Snakemake workflows (pypsa-eur et al).
+ADD https://pixi.sh/install.sh /pixi-installer.sh
+RUN PIXI_NO_PATH_UPDATE=1 PIXI_HOME=/usr/local sh /pixi-installer.sh && rm /pixi-installer.sh
+
 COPY --chown=appuser:appuser pyproject.toml uv.lock MANIFEST.in alembic.ini ./
 COPY entrypoint.sh /app/entrypoint.sh
 RUN chmod +x /app/entrypoint.sh
 
 ENV PATH="/app/.venv/bin:$PATH"
+
+# The image always runs the multi-user server stack.
+ENV MODE=server
 
 EXPOSE 8000
 

@@ -13,9 +13,11 @@ here changes what this module assembles, not what those modules already bound.
 import asyncio
 import contextlib
 import logging
-from collections.abc import AsyncIterator, Callable
-from contextlib import asynccontextmanager
+import secrets
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from pathlib import Path
+from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -23,18 +25,18 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from slowapi.errors import RateLimitExceeded
 from sqlalchemy import select, text
-from starlette.middleware.sessions import SessionMiddleware
 from starlette.responses import Response
 
 from pypsa_app.backend.__version__ import __description__, __version__
 from pypsa_app.backend.alembic import run_migrations
 from pypsa_app.backend.api.routes import (
     admin,
-    api_keys,
+    agent,
     auth,
     network_ingest,
     networks,
     plots,
+    projects,
     public,
     reports,
     runs,
@@ -42,28 +44,38 @@ from pypsa_app.backend.api.routes import (
     tasks,
     version,
 )
+from pypsa_app.backend.api.routes import settings as settings_routes
 from pypsa_app.backend.auth import session
 from pypsa_app.backend.auth.authenticate import (
     ensure_demo_user,
     ensure_system_user,
     resolve_current_user,
 )
-from pypsa_app.backend.auth.providers import build_oauth_clients
 from pypsa_app.backend.cache import get_cache_service
 from pypsa_app.backend.database import get_engine, new_session
 from pypsa_app.backend.models import SnakedispatchBackend
 from pypsa_app.backend.ratelimit import (
     APIRateLimitMiddleware,
+    RateLimitIdentity,
     get_limiter,
     rate_limit_exceeded_handler,
 )
+from pypsa_app.backend.services.agent_client import AgentServiceError
+from pypsa_app.backend.services.agent_resume import heal_orphaned_streaming
 from pypsa_app.backend.services.backend_registry import backend_registry
 from pypsa_app.backend.services.snakedispatch import SnakedispatchError
+from pypsa_app.backend.services.snakedispatch_inprocess import (
+    LOCAL_BACKEND_NAME,
+    LOCAL_BACKEND_URL,
+    start_local_snakedispatch,
+    stop_local_snakedispatch,
+)
 from pypsa_app.backend.services.sync import run_sync_loop
 from pypsa_app.backend.settings import (
     API_V1_PREFIX,
     SESSION_COOKIE_NAME,
     Settings,
+    agent_deps_installed,
 )
 from pypsa_app.backend.settings import settings as default_settings
 from pypsa_app.backend.utils.validation import InvalidPathError
@@ -167,6 +179,30 @@ def _sync_backends(settings: Settings) -> None:
         db.close()
 
 
+def _sync_local_backend() -> None:
+    """Upsert the single local backend row and register its in-process client."""
+    backend_registry.clear()
+    db = new_session()
+    try:
+        local_row = None
+        for backend in db.scalars(select(SnakedispatchBackend)).all():
+            if backend.name == LOCAL_BACKEND_NAME:
+                backend.url = LOCAL_BACKEND_URL
+                backend.is_active = True
+                local_row = backend
+            else:
+                backend.is_active = False
+        if local_row is None:
+            local_row = SnakedispatchBackend(
+                name=LOCAL_BACKEND_NAME, url=LOCAL_BACKEND_URL, is_active=True
+            )
+            db.add(local_row)
+        db.commit()
+        backend_registry.register(local_row.id, local_row.name, local_row.url)
+    finally:
+        db.close()
+
+
 def _prepare_database(settings: Settings) -> None:
     """Migrate, verify the connection, and seed the implicit user if there is one."""
     settings.networks_path.mkdir(parents=True, exist_ok=True)
@@ -185,17 +221,10 @@ def _prepare_database(settings: Settings) -> None:
 
 
 def _start_auth(settings: Settings) -> None:
-    """Register OAuth clients and open the session store."""
+    """Open the session store when auth is enabled."""
     if not settings.auth_enabled:
         logger.info("Authentication disabled")
         return
-
-    if settings.auth_oauth_enabled:
-        logger.info("OAuth providers enabled: %s", settings.enabled_oauth_providers)
-        build_oauth_clients(settings)
-
-    if settings.auth_password_enabled:
-        logger.info("Password authentication enabled")
 
     if not get_cache_service().ping():
         msg = (
@@ -209,11 +238,13 @@ def _start_auth(settings: Settings) -> None:
     session.get_session_store()
 
 
-def _make_lifespan(settings: Settings) -> Callable:
+def _make_lifespan(
+    settings: Settings,
+) -> Callable[[FastAPI], AbstractAsyncContextManager[None]]:
     """Build the lifespan for an app configured with these settings."""
 
     @asynccontextmanager
-    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:  # noqa: ARG001 FastAPI lifespan signature
         logger.info(
             "Starting PyPSA Web App API %s against %s",
             __version__,
@@ -223,8 +254,31 @@ def _make_lifespan(settings: Settings) -> Callable:
         _prepare_database(settings)
         _start_auth(settings)
 
+        # Settle turns stranded "streaming" by a crash before this process serves,
+        # so the resume sweep does not skip their sessions forever. Unconditional:
+        # a chat turn can be orphaned even with no run backend configured.
+        healed = heal_orphaned_streaming()
+        if healed:
+            logger.info("Healed %d orphaned streaming turn(s) to interrupted", healed)
+
+        if settings.is_local and agent_deps_installed():
+            # The in-process agent signs its own turn tokens, so mint a secret
+            # for this process rather than sharing one across containers.
+            settings.agent_service_secret = secrets.token_urlsafe(32)
+            logger.info("In-process agent enabled")
+
         sync_task = None
-        if settings.resolved_backends:
+        if settings.is_local:
+            if settings.runs_enabled:
+                start_local_snakedispatch()
+                _sync_local_backend()
+                sync_task = asyncio.create_task(
+                    run_sync_loop(interval=settings.snakedispatch_sync_interval)
+                )
+                logger.info("Local in-process snakedispatch started")
+            else:
+                logger.info("Local mode without runs dependencies; runs disabled")
+        elif settings.resolved_backends:
             # Backends must exist in the DB before the registry can map ids.
             _sync_backends(settings)
             sync_task = asyncio.create_task(
@@ -244,6 +298,8 @@ def _make_lifespan(settings: Settings) -> Callable:
             sync_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await sync_task
+        if settings.is_local:
+            stop_local_snakedispatch()
         get_engine().dispose()
         logger.info("Shutdown complete")
 
@@ -252,22 +308,13 @@ def _make_lifespan(settings: Settings) -> Callable:
 
 def _add_middleware(app: FastAPI, settings: Settings) -> None:
     """Middleware, outermost first. Order is behaviour, so it lives in one place."""
-    app.add_middleware(
-        SessionMiddleware,
-        secret_key=settings.session_secret_key,
-        session_cookie="oauth_session",
-        max_age=600,  # OAuth state only needs to last 10 minutes
-        same_site="lax",
-        https_only=not settings.base_url.startswith("http://localhost"),
-    )
-
     app.state.limiter = get_limiter()
     app.add_middleware(APIRateLimitMiddleware)
 
     @app.middleware("http")
     async def _attach_user_for_ratelimit(
         request: Request,
-        call_next,  # noqa: ANN001
+        call_next: Callable[[Request], Awaitable[Response]],
     ) -> Response:
         """Resolve identity once per request so the rate-limit key_func sees it."""
         request.state.user = None
@@ -281,7 +328,11 @@ def _add_middleware(app: FastAPI, settings: Settings) -> None:
         try:
             db = new_session()
             try:
-                request.state.user = resolve_current_user(request, db)
+                user = resolve_current_user(request, db)
+                if user is not None:
+                    request.state.user = RateLimitIdentity(
+                        id=user.id, username=user.username
+                    )
             finally:
                 db.close()
         except Exception:  # noqa: BLE001
@@ -305,7 +356,8 @@ def _add_middleware(app: FastAPI, settings: Settings) -> None:
 # because it is a property of the deployment and not of the caller.
 _DEMO_POST_ALLOWLIST = frozenset(
     {
-        f"{API_V1_PREFIX}/auth/login/password",
+        f"{API_V1_PREFIX}/auth/login",
+        f"{API_V1_PREFIX}/auth/logout",
         f"{API_V1_PREFIX}/plots/generate",
         f"{API_V1_PREFIX}/plots/explore",
         f"{API_V1_PREFIX}/statistics/",
@@ -319,7 +371,7 @@ def _add_demo_readonly_middleware(app: FastAPI) -> None:
     @app.middleware("http")
     async def _demo_readonly(
         request: Request,
-        call_next,  # noqa: ANN001
+        call_next: Callable[[Request], Awaitable[Response]],
     ) -> Response:
         if (
             request.method not in ("GET", "HEAD", "OPTIONS")
@@ -338,13 +390,22 @@ def _add_exception_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(SnakedispatchError)
     async def snakedispatch_exception_handler(
-        request: Request, exc: SnakedispatchError
+        request: Request,  # noqa: ARG001 FastAPI exception handler signature
+        exc: SnakedispatchError,
+    ) -> JSONResponse:
+        return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+
+    @app.exception_handler(AgentServiceError)
+    async def agent_service_exception_handler(
+        request: Request,  # noqa: ARG001 FastAPI exception handler signature
+        exc: AgentServiceError,
     ) -> JSONResponse:
         return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
 
     @app.exception_handler(InvalidPathError)
     async def invalid_path_handler(
-        request: Request, exc: InvalidPathError
+        request: Request,  # noqa: ARG001 FastAPI exception handler signature
+        exc: InvalidPathError,
     ) -> JSONResponse:
         return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
 
@@ -355,12 +416,12 @@ def _add_exception_handlers(app: FastAPI) -> None:
         if isinstance(exc, HTTPException):
             raise exc
 
-        logger.error(  # noqa: TRY400
+        logger.error(
             "Unexpected %s handling %s %s",
             exc.__class__.__name__,
             request.method,
             request.url.path,
-            exc_info=True,
+            exc_info=exc,
         )
         return JSONResponse(
             status_code=500,
@@ -370,14 +431,10 @@ def _add_exception_handlers(app: FastAPI) -> None:
 
 def _include_routers(app: FastAPI, settings: Settings) -> None:
     """Mount the routers this deployment offers."""
-    app.include_router(auth.router, prefix=f"{API_V1_PREFIX}/auth", tags=["auth"])
     if settings.auth_enabled:
-        app.include_router(
-            api_keys.router, prefix=f"{API_V1_PREFIX}/auth/api-keys", tags=["auth"]
-        )
-        app.include_router(
-            public.router, prefix=f"{API_V1_PREFIX}/public", tags=["public"]
-        )
+        app.include_router(auth.router, prefix=f"{API_V1_PREFIX}/auth", tags=["auth"])
+    # Public share links must not depend on auth being enabled.
+    app.include_router(public.router, prefix=f"{API_V1_PREFIX}/public", tags=["public"])
     app.include_router(admin.router, prefix=f"{API_V1_PREFIX}/admin", tags=["admin"])
     app.include_router(
         networks.router, prefix=f"{API_V1_PREFIX}/networks", tags=["networks"]
@@ -388,6 +445,9 @@ def _include_routers(app: FastAPI, settings: Settings) -> None:
             prefix=f"{API_V1_PREFIX}/networks",
             tags=["networks"],
         )
+    app.include_router(
+        projects.router, prefix=f"{API_V1_PREFIX}/projects", tags=["projects"]
+    )
     app.include_router(
         reports.router, prefix=f"{API_V1_PREFIX}/reports", tags=["reports"]
     )
@@ -401,20 +461,44 @@ def _include_routers(app: FastAPI, settings: Settings) -> None:
         version.router, prefix=f"{API_V1_PREFIX}/version", tags=["version"]
     )
     app.include_router(tasks.router, prefix=f"{API_V1_PREFIX}/tasks", tags=["tasks"])
-    if settings.resolved_backends or settings.demo_mode:
+    # Scoped to the current user, so it serves both server (per-user) and local.
+    app.include_router(
+        settings_routes.router,
+        prefix=f"{API_V1_PREFIX}/settings",
+        tags=["settings"],
+    )
+    if settings.runs_enabled:
         app.include_router(runs.router, prefix=f"{API_V1_PREFIX}/runs", tags=["runs"])
+    # Local mounts whenever the deps are present and gates each turn on the
+    # per-request capability. Server gates the whole router on its env config.
+    agent_mounted = (
+        agent_deps_installed() if settings.is_local else settings.agent_enabled
+    )
+    if agent_mounted:
+        app.include_router(
+            agent.router, prefix=f"{API_V1_PREFIX}/agent", tags=["agent"]
+        )
 
 
-def _add_service_routes(app: FastAPI) -> None:
+def _add_service_routes(app: FastAPI, settings: Settings) -> None:
     """Health and the API root, which belong to the app rather than a domain."""
 
     @app.get("/health")
-    def health_check() -> dict:
+    def health_check() -> dict[str, Any]:
+        if settings.is_local:
+            # No Redis to reach, so the cache is in-memory and always healthy.
+            return {
+                "status": "healthy",
+                "version": __version__,
+                "mode": "local",
+                "cache": {"status": "healthy", "type": "memory"},
+            }
         # ping answers False rather than raising, so there is nothing to catch.
         cache_healthy = get_cache_service().ping()
         return {
             "status": "healthy" if cache_healthy else "degraded",
             "version": __version__,
+            "mode": "server",
             "cache": {
                 "status": "healthy" if cache_healthy else "unhealthy",
                 "type": "redis",
@@ -475,7 +559,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     _add_middleware(app, settings)
     _add_exception_handlers(app)
     _include_routers(app, settings)
-    _add_service_routes(app)
+    _add_service_routes(app, settings)
     # Last: its catch-all route would otherwise swallow everything after it.
     _add_spa_routes(app)
     return app

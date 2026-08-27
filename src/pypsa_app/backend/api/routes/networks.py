@@ -1,13 +1,16 @@
 import logging
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.deps import (
+    UNSET,
     Authorized,
     get_db,
     require_network,
     require_permission,
+    resolve_project_assignment,
 )
 from pypsa_app.backend.api.pagination import (
     FilteredListParams,
@@ -31,11 +34,11 @@ router = APIRouter()
 logger = logging.getLogger(__name__)
 
 
-@router.get("/", response_model=NetworkListResponse)
+@router.get("/")
 def list_networks(
-    filters: FilteredListParams = Depends(),
-    db: Session = Depends(get_db),
-    user: User = Depends(require_permission(Permission.NETWORKS_VIEW)),
+    filters: Annotated[FilteredListParams, Depends()],
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(require_permission(Permission.NETWORKS_VIEW))],
 ) -> NetworkListResponse:
     """List networks with pagination and optional filtering."""
     return list_networks_page(db, user, filters)
@@ -43,7 +46,7 @@ def list_networks(
 
 @router.get("/{network_id}", response_model=NetworkResponse)
 def get_network(
-    auth: Authorized[Network] = Depends(require_network("read")),
+    auth: Annotated[Authorized[Network], Depends(require_network("read"))],
 ) -> Network:
     """Get network by ID with owner info"""
     return auth.model
@@ -52,8 +55,8 @@ def get_network(
 @router.patch("/{network_id}", response_model=NetworkResponse)
 def update_network(
     body: NetworkUpdate,
-    auth: Authorized[Network] = Depends(require_network("modify")),
-    db: Session = Depends(get_db),
+    auth: Annotated[Authorized[Network], Depends(require_network("modify"))],
+    db: Annotated[Session, Depends(get_db)],
 ) -> Network:
     """Update network properties. Only owner or admin can update."""
     network = auth.model
@@ -62,6 +65,10 @@ def update_network(
         network.visibility = body.visibility
     if body.name is not None:
         network.name = body.name
+
+    project = resolve_project_assignment(db, auth.user, network.user_id, body)
+    if project is not UNSET:
+        network.project_id = project
 
     db.commit()
     db.refresh(network)
@@ -79,14 +86,13 @@ def update_network(
 
 @router.get(
     "/{network_id}/components/{component_name}",
-    response_model=ComponentDataResponse,
 )
 def get_component_data(
     component_name: str,
-    auth: Authorized[Network] = Depends(require_network("read")),
-    pagination: PaginationParams = Depends(),
-    search: str | None = Query(None),
-    name_eq: str | None = Query(None),
+    auth: Annotated[Authorized[Network], Depends(require_network("read"))],
+    pagination: Annotated[PaginationParams, Depends()],
+    search: Annotated[str | None, Query()] = None,
+    name_eq: Annotated[str | None, Query()] = None,
 ) -> ComponentDataResponse:
     service = NetworkService(auth.model.file_path)
     try:
@@ -106,10 +112,10 @@ def get_component_data(
     return ComponentDataResponse(**page)
 
 
-@router.delete("/{network_id}", response_model=MessageResponse)
+@router.delete("/{network_id}")
 def delete_network(
-    auth: Authorized[Network] = Depends(require_network("modify")),
-    db: Session = Depends(get_db),
+    auth: Annotated[Authorized[Network], Depends(require_network("modify"))],
+    db: Annotated[Session, Depends(get_db)],
 ) -> MessageResponse:
     """Delete a network and its file."""
     message = delete_network_and_file(auth.model, db)

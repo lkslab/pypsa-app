@@ -1,4 +1,4 @@
-import { Activity, Ban, Loader2, MoreHorizontal, Play, Server, Trash2, X } from "lucide-react"
+import { Activity, Ban, Folder, Loader2, MoreHorizontal, Play, RotateCcw, Server, Trash2, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -7,6 +7,13 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyTitle,
+} from "@/components/ui/empty"
+import {
   ColumnsMenu,
   FacetFilter,
   ListTable,
@@ -14,15 +21,21 @@ import {
   SearchInput,
   type ListColumn,
 } from "@/components/list-controls"
-import { Denied } from "@/components/Denied"
-import { useAuth, useMayWrite } from "@/stores/auth"
-import { type RunSummary } from "@/lib/api/client"
+import { TableSkeleton } from "@/components/skeletons"
+import { useAuth, useIsOwner, useMayWrite } from "@/stores/auth"
+import type { RunStatus, RunSummary } from "@/lib/api/client"
 import { isTerminalRun, useRuns } from "@/lib/api/queries"
-import { formatRelative } from "@/lib/format"
+import { DateTime } from "@/components/date-time"
+import { useNavigate } from "react-router"
 import { useListState, useOffsetGuard } from "@/stores/use-list-state"
 import { showDialog } from "@/stores/dialogs"
-import { openTab } from "@/stores/tabs"
-import { RunProgress, RunStatusBadge } from "./status"
+import { RunProgress, RunStatusBadge, RUN_STATUS_LABEL } from "./status"
+import { useRerun } from "./use-rerun"
+import {
+  AssignProjectMenu,
+  ProjectCell,
+  useProjectFacetOptions,
+} from "@/features/projects/AssignProjectMenu"
 
 const PAGE_SIZE = 25
 
@@ -41,18 +54,26 @@ const COLUMNS: ListColumn<RunSummary>[] = [
     cellClassName: "text-sm",
     cell: (r) => r.backend.name,
   },
+  {
+    value: "project",
+    label: "Project",
+    className: "hidden lg:table-cell",
+    cellClassName: "text-sm text-muted-foreground",
+    cell: (r) => <ProjectCell projectId={r.project_id} />,
+  },
   { value: "owner", label: "Owner", cellClassName: "text-sm", cell: (r) => r.owner.username },
   {
     value: "created",
     label: "Created",
     sortField: "created_at",
     cellClassName: "text-sm text-muted-foreground",
-    cell: (r) => formatRelative(r.created_at),
+    cell: (r) => <DateTime value={r.created_at} />,
   },
 ]
 
-const newRunButton = (
-  <Button onClick={() => showDialog({ kind: "newRun" })}>
+/** Disabled in the demo, where the launch would only fail on submit. */
+const newRunButton = (readOnly: boolean) => (
+  <Button disabled={readOnly} onClick={() => showDialog({ kind: "newRun" })}>
     <Play className="size-4" />
     New run
   </Button>
@@ -60,25 +81,54 @@ const newRunButton = (
 
 /** The runs manager. Every run, with everything you can do to one. */
 export default function RunsListPage() {
-  const { runsEnabled, mode } = useAuth()
+  const { runsEnabled, mode, readOnly, deploymentMode } = useAuth()
+  const navigate = useNavigate()
   const mayWrite = useMayWrite()
+  // Filing under a project is the owner's alone, admin or not.
+  const isOwner = useIsOwner()
+  const { rerun } = useRerun()
 
   const { list, setList, params, visibleColumns, toggleSort, filtered, clearFilters } = useListState(
     "list",
     COLUMNS,
-    { sortBy: "created_at", pageSize: PAGE_SIZE, facets: ["status", "backend"] },
+    { sortBy: "created_at", pageSize: PAGE_SIZE, facets: ["status", "backend", "project"] },
   )
-  const { search, offset, sortBy, sortDir, status, backend } = list
-  const { data, isLoading, isFetching, error } = useRuns(params, runsEnabled && mode !== "loading")
+  const { search, offset, sortBy, sortDir, status, backend, project } = list
+  const projectOptions = useProjectFacetOptions()
+  const { data, isLoading, isFetching, error, refetch } = useRuns(params, runsEnabled && mode !== "loading")
 
   const total = data?.meta.total ?? 0
   useOffsetGuard(offset, total, isLoading, setList)
 
-  const statusOptions = (data?.meta.statuses ?? []).map((s) => ({ value: s, label: s }))
+  // The facet and the badge name the same thing, so they read from one map.
+  const statusOptions = (data?.meta.statuses ?? []).map((s) => ({
+    value: s,
+    label: RUN_STATUS_LABEL[s as RunStatus] ?? s,
+  }))
   const backendOptions = (data?.meta.backends ?? []).map((b) => ({ value: b.id, label: b.name }))
 
   if (mode === "loading") return null
-  if (!runsEnabled) return <Denied>Runs are not enabled on this server.</Denied>
+  if (!runsEnabled)
+    return deploymentMode === "local" ? (
+      <Empty className="h-full border-0">
+        <EmptyHeader>
+          <EmptyTitle>Runs not installed</EmptyTitle>
+          <EmptyDescription>
+            Install the runs extra to launch workflows locally:{" "}
+            <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">
+              pip install &quot;pypsa-app[runs]&quot;
+            </code>
+          </EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    ) : (
+      <Empty className="h-full border-0">
+        <EmptyHeader>
+          <EmptyTitle>Runs unavailable</EmptyTitle>
+          <EmptyDescription>Runs are not enabled on this server.</EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    )
 
   return (
     <div className="h-full overflow-y-auto">
@@ -88,7 +138,7 @@ export default function RunsListPage() {
             <h1 className="text-2xl font-semibold tracking-tight">Runs</h1>
             <p className="text-sm text-muted-foreground">Snakemake workflows launched on a backend.</p>
           </div>
-          {newRunButton}
+          {newRunButton(readOnly)}
         </div>
 
         <div className="flex flex-col gap-3">
@@ -116,6 +166,13 @@ export default function RunsListPage() {
                 selected={backend}
                 onChange={(v) => setList({ backend: v, offset: 0 })}
               />
+              <FacetFilter
+                title="Project"
+                icon={Folder}
+                options={projectOptions}
+                selected={project}
+                onChange={(v) => setList({ project: v, offset: 0 })}
+              />
               {filtered && (
                 <Button variant="ghost" size="sm" onClick={clearFilters}>
                   <X />
@@ -130,77 +187,109 @@ export default function RunsListPage() {
             </div>
           </div>
 
+          {isLoading ? (
+            <TableSkeleton columns={visibleColumns.length + 2} />
+          ) : (
           <ListTable
             columns={visibleColumns}
             rows={data?.data}
             isLoading={isLoading}
             error={error}
             errorLabel="runs"
+            onRetry={refetch}
             primaryHeader="Workflow"
             primarySortField="workflow"
             sortBy={sortBy}
             sortDir={sortDir}
             onSort={toggleSort}
             rowKey={(r) => r.id}
-            // Single click previews, double click keeps the tab.
-            onRowClick={(r) => openTab({ kind: "run", runId: r.id }, { preview: true })}
-            onRowDoubleClick={(r) => openTab({ kind: "run", runId: r.id })}
+            onRowClick={(r) => navigate(`/runs/${r.id}`)}
             renderPrimaryCell={(r) => (
               <>
                 <div className="max-w-72 truncate font-medium">{r.workflow}</div>
                 <div className="truncate text-xs text-muted-foreground">
                   {r.git_sha?.slice(0, 8) ?? r.git_ref ?? "default"}
+                  {r.git_dirty && (
+                    <span
+                      className="ml-1.5 text-amber-600 dark:text-amber-500"
+                      title="this run executed against a modified tree"
+                    >
+                      edited
+                    </span>
+                  )}
                 </div>
               </>
             )}
             rowMenu={(r) =>
               mayWrite(r.owner.username) && (
-                <DropdownMenu>
-                  <DropdownMenuTrigger render={<Button variant="ghost" size="icon" className="size-7" />}>
-                    <MoreHorizontal className="size-4" />
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
-                    {!isTerminalRun(r.status) && (
+                <div className="flex items-center justify-end gap-0.5">
+                  {isOwner(r.owner.username) && (
+                    <AssignProjectMenu
+                      kind="run"
+                      objectId={r.id}
+                      projectId={r.project_id}
+                      effectiveVisibility={r.effective_visibility}
+                      showLabel={false}
+                    />
+                  )}
+                  <DropdownMenu>
+                    <DropdownMenuTrigger render={<Button variant="ghost" size="icon" className="size-7" />}>
+                      <MoreHorizontal className="size-4" />
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      {isTerminalRun(r.status) && !readOnly && (
+                        <DropdownMenuItem onClick={() => rerun(r.id)}>
+                          <RotateCcw className="size-4" />
+                          Run again
+                        </DropdownMenuItem>
+                      )}
+                      {!isTerminalRun(r.status) && (
+                        <DropdownMenuItem
+                          onClick={() => showDialog({ kind: "cancelRun", id: r.id, label: r.workflow })}
+                        >
+                          <Ban className="size-4" />
+                          Cancel
+                        </DropdownMenuItem>
+                      )}
                       <DropdownMenuItem
-                        onClick={() => showDialog({ kind: "cancelRun", id: r.id, label: r.workflow })}
+                        variant="destructive"
+                        onClick={() => showDialog({ kind: "deleteRun", id: r.id, label: r.workflow })}
                       >
-                        <Ban className="size-4" />
-                        Cancel
+                        <Trash2 className="size-4" />
+                        Delete
                       </DropdownMenuItem>
-                    )}
-                    <DropdownMenuItem
-                      variant="destructive"
-                      onClick={() => showDialog({ kind: "deleteRun", id: r.id, label: r.workflow })}
-                    >
-                      <Trash2 className="size-4" />
-                      Delete
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
               )
             }
             filteredEmpty={
               filtered ? (
-                <div className="flex flex-col items-center gap-3 text-center">
-                  <p className="text-muted-foreground">No runs match this filter.</p>
-                  <Button variant="outline" size="sm" onClick={clearFilters}>
-                    Clear filters
-                  </Button>
-                </div>
+                <Empty className="border-0 py-0">
+                  <EmptyHeader>
+                    <EmptyTitle>No runs match this filter.</EmptyTitle>
+                  </EmptyHeader>
+                  <EmptyContent>
+                    <Button variant="outline" size="sm" onClick={clearFilters}>
+                      Clear filters
+                    </Button>
+                  </EmptyContent>
+                </Empty>
               ) : undefined
             }
             empty={
-              <div className="flex flex-col items-center gap-4 text-center">
-                <div>
-                  <p className="font-medium">No runs yet</p>
-                  <p className="text-sm text-muted-foreground">
+              <Empty className="border-0 py-0">
+                <EmptyHeader>
+                  <EmptyTitle>No runs yet</EmptyTitle>
+                  <EmptyDescription>
                     Launch a Snakemake workflow to solve networks on a backend.
-                  </p>
-                </div>
-                {newRunButton}
-              </div>
+                  </EmptyDescription>
+                </EmptyHeader>
+                <EmptyContent>{newRunButton(readOnly)}</EmptyContent>
+              </Empty>
             }
           />
+          )}
 
           <div className="flex items-center justify-between text-sm text-muted-foreground">
             <span>

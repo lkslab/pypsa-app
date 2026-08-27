@@ -95,6 +95,15 @@ function NoNetworks() {
   )
 }
 
+/** Attached but the statistic is empty: usually an unsolved network with no results. */
+function NoData() {
+  return (
+    <p className="flex h-full items-center justify-center px-4 text-center text-xs text-muted-foreground">
+      No results for this statistic. The network may not be solved yet.
+    </p>
+  )
+}
+
 function ChartContent({
   networkIds,
   block,
@@ -119,6 +128,12 @@ function ChartContent({
 
   const title = blockTitle(block)
 
+  // Attached but the result is empty (e.g. an unsolved network) yields a valid
+  // shape with no series/traces, which would otherwise render as blank axes.
+  const isEmpty = isEcharts
+    ? !!stat.data && stat.data.series.length === 0
+    : !!plot.data && (plot.data.data?.length ?? 0) === 0
+
   const body = (
     <>
       {!networkIds.length ? (
@@ -129,6 +144,8 @@ function ChartContent({
         <p className="flex h-full items-center justify-center px-4 text-center text-xs text-destructive">
           {active.error instanceof Error ? active.error.message : String(active.error)}
         </p>
+      ) : isEmpty ? (
+        <NoData />
       ) : !isEcharts && plot.data ? (
         <Suspense fallback={<Spinner />}>
           <PlotlyChart figure={plot.data} onInit={(el) => (plotRef.current = el)} />

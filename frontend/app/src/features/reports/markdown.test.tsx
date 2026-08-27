@@ -90,4 +90,16 @@ describe("renderMarkdown", () => {
       expect(out().querySelector("strong")?.textContent).toBe("<script>alert(1)</script>")
     })
   })
+
+  it("renders headings", () => {
+    render(<div>{renderMarkdown("## Findings\ntext")}</div>)
+    expect(screen.getByText("Findings").tagName).toMatch(/H[34]/)
+  })
+
+  it("renders fenced code blocks verbatim", () => {
+    render(<div>{renderMarkdown("```\nconst a = 1\n**not bold**\n```")}</div>)
+    const pre = screen.getByText(/const a = 1/)
+    expect(pre.closest("pre")).not.toBeNull()
+    expect(screen.getByText(/\*\*not bold\*\*/)).toBeTruthy()
+  })
 })

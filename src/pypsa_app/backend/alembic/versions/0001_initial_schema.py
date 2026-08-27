@@ -206,7 +206,9 @@ def upgrade() -> None:
         sa.Column("meta", sa.JSON(), nullable=True),
         sa.Column("facets", sa.JSON(), nullable=True),
         sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
-        sa.ForeignKeyConstraint(["source_run_id"], ["runs.job_id"], ondelete="SET NULL"),
+        sa.ForeignKeyConstraint(
+            ["source_run_id"], ["runs.job_id"], ondelete="SET NULL"
+        ),
         sa.PrimaryKeyConstraint("id"),
     )
     op.create_index(op.f("ix_networks_user_id"), "networks", ["user_id"])

@@ -8,11 +8,12 @@ import threading
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, TypedDict
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple, TypedDict
 
 import pandas as pd
 import pypsa
 from sqlalchemy import or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import joinedload
 
 from pypsa_app.backend.api.pagination import (
@@ -27,9 +28,15 @@ from pypsa_app.backend.filters import (
     apply_filter_to_query,
     enum_coercer,
     name_to_id,
+    project_coercer,
 )
 from pypsa_app.backend.models import Network, Permission, User, Visibility
-from pypsa_app.backend.permissions import has_permission
+from pypsa_app.backend.permissions import (
+    effective_visibility_clause,
+    effective_visibility_column,
+    has_permission,
+    join_project,
+)
 from pypsa_app.backend.schemas.network import (
     NetworkListMeta,
     NetworkListResponse,
@@ -62,6 +69,7 @@ class ComponentPage(TypedDict):
     offset: int
     limit: int
 
+
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
 
@@ -73,7 +81,7 @@ logger = logging.getLogger(__name__)
 # HDF5 keeps process-global state and is not thread-safe, so two sync routes
 # loading netCDF files on the threadpool at once abort the process. One load at a
 # time. Reading an already-loaded network is pure pandas and stays concurrent.
-# ponytail: one global lock, per-file locks only if load contention shows up.
+# one global lock, per-file locks only if load contention shows up.
 _netcdf_load_lock = threading.Lock()
 
 
@@ -153,7 +161,7 @@ def load_network(file_path: Path, *, use_cache: bool = True) -> pypsa.Network:
 class NetworkService:
     """Service for PyPSA network operations (handles single networks)"""
 
-    def __init__(self, file_path: Path | str, use_cache: bool = True) -> None:
+    def __init__(self, file_path: Path | str, *, use_cache: bool = True) -> None:
         """Load the network at ``file_path``.
 
         A path, never an already-loaded network: file_path is then always set,
@@ -186,9 +194,7 @@ class NetworkService:
             "name": self.n.name,
             "dimensions": self._extract_dimensions(self.n),
             "components_count": {
-                c.name: int(len(c))
-                for c in self.n.components
-                if not c.name.endswith("Type")
+                c.name: len(c) for c in self.n.components if not c.name.endswith("Type")
             },
             "meta": sanitize_metadata(dict(self.n.meta)) if self.n.meta else {},
             "facets": facets or None,
@@ -227,7 +233,7 @@ class NetworkService:
         }
 
     @staticmethod
-    def _extract_carriers(network: pypsa.Network) -> dict[str, dict]:
+    def _extract_carriers(network: pypsa.Network) -> dict[str, dict[str, Any]]:
         """Extract bus carrier information from the network"""
         buses = network.c.buses.static
         carriers_df = network.c.carriers.static
@@ -254,7 +260,7 @@ class NetworkService:
         countries = buses["country"].dropna().unique()
         return sorted(countries)
 
-    def component_page(  # noqa: PLR0913
+    def component_page(
         self,
         component_name: str,
         *,
@@ -297,9 +303,7 @@ class NetworkService:
 
         data = []
         for _, row in page.iterrows():
-            data.append(
-                [None if is_nonfinite_float(v) else v for v in row.tolist()]
-            )
+            data.append([None if is_nonfinite_float(v) else v for v in row.tolist()])
 
         return {
             "component": component_name,
@@ -321,7 +325,7 @@ class NetworkCollectionService:
     """Service for PyPSA network collection operations (handles multiple networks)"""
 
     def __init__(
-        self, file_paths: list[Path] | list[str], use_cache: bool = True
+        self, file_paths: list[Path] | list[str], *, use_cache: bool = True
     ) -> None:
         """Initialize service by loading networks and creating a collection"""
         file_paths = [Path(p) for p in file_paths]
@@ -400,6 +404,31 @@ class NetworkPermissionError(ValueError):
     """
 
 
+def _flush_network(network: Network, db: Session) -> None:
+    """Insert one network, contained in a SAVEPOINT where that is reliable.
+
+    Postgres and its concurrent workers need the savepoint so a lost unique-index
+    race rolls back only this insert, leaving siblings and the batch intact. On
+    SQLite imports run serially in one worker, and pysqlite's savepoints would
+    poison a later batch rollback, so it inserts plainly.
+    """
+    if db.get_bind().dialect.name == "sqlite":
+        db.add(network)
+        db.flush()
+        return
+    with db.begin_nested():
+        db.add(network)
+        db.flush()
+
+
+class ImportedNetwork(NamedTuple):
+    """A network row and the file this call newly moved, if it moved one."""
+
+    network: Network
+    # dest of a fresh owned move, None for dedup hits and owned=False
+    created_path: Path | None
+
+
 def import_network_file(  # noqa: PLR0913
     file_path: Path,
     original_filename: str,
@@ -409,8 +438,19 @@ def import_network_file(  # noqa: PLR0913
     visibility: Visibility = Visibility.PRIVATE,
     *,
     source_path: str | None = None,
-) -> Network:
-    """Import a network file and create a DB record. The file is moved into data_dir."""
+    project_id: uuid.UUID | None = None,
+    owned: bool = True,
+    dest_dir: Path | None = None,
+) -> ImportedNetwork:
+    """Import a network file and create a DB record.
+
+    An owned file is moved into data_dir, into dest_dir when one is given. An
+    unowned file is referenced in place, for a local run whose output already
+    lives under the app data dir.
+
+    Reports the path it newly moved into networks_path so callers know what they
+    own, and self-cleans that file if the row build after the move raises.
+    """
     user = db.get(User, user_id)
     if not user or not has_permission(user, Permission.NETWORKS_MODIFY):
         msg = "User does not have permission to import networks"
@@ -424,32 +464,59 @@ def import_network_file(  # noqa: PLR0913
         )
     ).first()
     if existing:
-        file_path.unlink(missing_ok=True)
-        return existing
+        # Only an owned temp file is ours to drop, a referenced file stays put.
+        if owned:
+            file_path.unlink(missing_ok=True)
+        return ImportedNetwork(existing, None)
 
-    # Store as data_dir/{user_id}/{network_id}.nc so files cannot collide.
-    network_id = uuid.uuid4()
-    user_dir = settings.networks_path / str(user_id)
-    user_dir.mkdir(parents=True, exist_ok=True)
-    dest = user_dir / f"{network_id}.nc"
-    shutil.move(str(file_path), str(dest))
+    if owned:
+        # Store as {target_dir}/{network_id}.nc so files cannot collide.
+        network_id = uuid.uuid4()
+        target_dir = dest_dir or settings.networks_path / str(user_id)
+        target_dir.mkdir(parents=True, exist_ok=True)
+        dest = target_dir / f"{network_id}.nc"
+        shutil.move(str(file_path), str(dest))
+        created_path: Path | None = dest
+    else:
+        dest = file_path
+        created_path = None
 
-    network = Network(
-        user_id=user_id,
-        source_run_id=source_run_id,
-        visibility=visibility,
-        filename=original_filename,
-        file_path=str(dest),
-        source_path=source_path,
-    )
-    _apply_network_metadata(network, dest, file_hash)
-    db.add(network)
-    db.flush()
-    return network
+    try:
+        network = Network(
+            user_id=user_id,
+            source_run_id=source_run_id,
+            project_id=project_id,
+            visibility=visibility,
+            filename=original_filename,
+            file_path=str(dest),
+            source_path=source_path,
+        )
+        _apply_network_metadata(network, dest, file_hash)
+        _flush_network(network, db)
+    except IntegrityError:
+        # Reached only on the Postgres savepoint path when a concurrent worker won
+        # the (user_id, file_hash) race. Fold into its row so the sibling's win
+        # reads as a dedup hit. On SQLite the serial pre-check means this never fires.
+        existing = db.scalars(
+            select(Network).where(
+                Network.user_id == user_id, Network.file_hash == file_hash
+            )
+        ).first()
+        if existing is None:
+            raise
+        if created_path is not None:
+            created_path.unlink(missing_ok=True)
+        return ImportedNetwork(existing, None)
+    except Exception:
+        # The move already happened, so the dest is an orphan with no row. Drop it.
+        if created_path is not None:
+            created_path.unlink(missing_ok=True)
+        raise
+    return ImportedNetwork(network, created_path)
 
 
 def load_network_service(
-    file_paths: list[str] | list[Path], use_cache: bool = True
+    file_paths: list[str] | list[Path], *, use_cache: bool = True
 ) -> NetworkService | NetworkCollectionService:
     """One path gets a NetworkService, several get a NetworkCollectionService."""
     if len(file_paths) == 1:
@@ -460,14 +527,22 @@ def load_network_service(
 def delete_network_and_file(network: Network, db: Session) -> str:
     """Delete a network from the DB and its file. Returns a status message.
 
-    Every network file is moved into data_dir at import, so the app owns all of
-    them and there is no case where the row goes and the file stays.
+    Only an owned file is unlinked, one moved under networks_path or into a
+    project workdir at import. A referenced-in-place file in the scratch dir is
+    left alone and the row goes.
     """
     filename = network.filename
     file_path = Path(network.file_path)
+    resolved = file_path.resolve()
+    owned = resolved.is_relative_to(
+        settings.networks_path.resolve()
+    ) or resolved.is_relative_to(settings.projects_path.resolve())
 
     db.delete(network)
     db.commit()
+
+    if not owned:
+        return f"Network {filename} removed from database"
 
     if file_path.exists():
         try:
@@ -487,7 +562,11 @@ def _build_network_field_map(user: User, db: Session) -> FieldMap:
         "owner": FieldSpec(
             Network.user_id, lambda s: user.id if s == "me" else username_to_id(s)
         ),
-        "visibility": FieldSpec(Network.visibility, enum_coercer(Visibility)),
+        # The effective one, so the facet selects the rows whose badge says so.
+        "visibility": FieldSpec(
+            effective_visibility_column(Network), enum_coercer(Visibility)
+        ),
+        "project": FieldSpec(Network.project_id, project_coercer),
     }
 
 
@@ -498,13 +577,18 @@ def list_networks_page(
 
     Skips the visibility filter for NETWORKS_MANAGE_ALL holders.
     """
-    query = select(Network).options(joinedload(Network.owner))
+    # The project is joined for everyone, not just for the visibility filter.
+    # The facet reads it, and the loader keeps serialization off a per row query.
+    query = join_project(
+        select(Network).options(joinedload(Network.owner), joinedload(Network.project)),
+        Network,
+    )
 
     visibility_filter = None
     if not has_permission(user, Permission.NETWORKS_MANAGE_ALL):
         visibility_filter = or_(
             Network.user_id == user.id,
-            Network.visibility == Visibility.PUBLIC,
+            effective_visibility_clause(Network),
         )
         query = query.where(visibility_filter)
 
@@ -529,7 +613,7 @@ def list_networks_page(
     all_owners: Sequence[User] = []
     owners_query = select(Network.user_id).distinct()
     if visibility_filter is not None:
-        owners_query = owners_query.where(visibility_filter)
+        owners_query = join_project(owners_query, Network).where(visibility_filter)
     owner_ids = db.scalars(owners_query).all()
     if owner_ids:
         all_owners = db.scalars(select(User).where(User.id.in_(owner_ids))).all()

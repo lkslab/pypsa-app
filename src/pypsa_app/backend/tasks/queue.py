@@ -40,7 +40,10 @@ class TaskLike(Protocol):
     def __call__(self, *args: Any, **kwargs: Any) -> Any: ...
 
     def apply_async(
-        self, args: tuple = (), kwargs: dict | None = None, **options: Any
+        self,
+        args: tuple[Any, ...] = (),
+        kwargs: dict[str, Any] | None = None,
+        **options: Any,
     ) -> AsyncResultLike: ...
 
 
@@ -68,7 +71,7 @@ class InMemoryAsyncResult:
     @property
     def state(self) -> str:
         with _lock:
-            return _tasks.get(self.id, {}).get("state", "PENDING")
+            return cast("str", _tasks.get(self.id, {}).get("state", "PENDING"))
 
     @property
     def result(self) -> Any:
@@ -101,7 +104,9 @@ class _TaskContext:
         self.request = _TaskRequest(task_id)
         self._id = task_id
 
-    def update_state(self, state: str | None = None, meta: dict | None = None) -> None:
+    def update_state(
+        self, state: str | None = None, meta: dict[str, Any] | None = None
+    ) -> None:
         _update_task(self._id, state=state, meta=meta)
 
 
@@ -128,7 +133,12 @@ def _register_pending() -> str:
 
 
 def _run_task(
-    task_id: str, func: Callable, args: tuple, kwargs: dict, *, bind: bool
+    task_id: str,
+    func: Callable[..., Any],
+    args: tuple[Any, ...],
+    kwargs: dict[str, Any],
+    *,
+    bind: bool,
 ) -> None:
     """Run one task and record how it ended. Never raises: nothing reads the future."""
     try:
@@ -144,13 +154,19 @@ def _run_task(
 class InMemoryTaskQueue:
     """Stand-in for the Celery app when no broker is configured."""
 
-    def task(self, *args: Any, **kwargs: Any) -> Callable[[Callable], TaskLike]:
+    def task(
+        self,
+        *args: Any,  # noqa: ARG002 mirrors Celery's task() signature
+        **kwargs: Any,
+    ) -> Callable[[Callable[..., Any]], TaskLike]:
         bind = kwargs.get("bind", False)
         name = kwargs.get("name")
 
-        def _decorator(func: Callable) -> TaskLike:
+        def _decorator(func: Callable[..., Any]) -> TaskLike:
             def apply_async(
-                args: tuple = (), kwargs: dict | None = None, **options: Any
+                args: tuple[Any, ...] = (),
+                kwargs: dict[str, Any] | None = None,
+                **options: Any,  # noqa: ARG001 mirrors Celery's apply_async signature
             ) -> InMemoryAsyncResult:
                 task_id = _register_pending()
                 _worker_pool().submit(
@@ -170,28 +186,20 @@ class InMemoryTaskQueue:
 
 @lru_cache(maxsize=1)
 def _backend() -> "Celery | InMemoryTaskQueue":
-    """Celery with Redis when both are there, otherwise the in-memory queue.
+    """In-memory queue in local mode, Celery on Redis in server mode.
 
     Resolved on first use rather than at import, like _worker_pool: importing
     this module for a result handle or a type must not pick a backend from
     whatever settings said at import time.
     """
-    try:
-        from celery import Celery  # noqa: PLC0415  optional dependency
-    except ImportError:
-        logger.warning(
-            "Celery not installed - using in-memory task queue",
-            extra={"backend": "in-memory", "background_tasks_enabled": True},
-        )
+    if settings.is_local:
         return InMemoryTaskQueue()
 
-    # Only use real Celery if Redis URL is configured
-    if not settings.redis_url:
-        logger.warning(
-            "Redis URL not configured - using in-memory task queue",
-            extra={"backend": "in-memory", "background_tasks_enabled": True},
-        )
-        return InMemoryTaskQueue()
+    try:
+        from celery import Celery  # noqa: PLC0415  optional dependency
+    except ImportError as e:
+        msg = "Server mode needs Celery. Install the 'server' extra."
+        raise RuntimeError(msg) from e
 
     app = Celery(
         "pypsa_app",
@@ -240,4 +248,4 @@ def get_result(task_id: str) -> AsyncResultLike:
         return InMemoryAsyncResult(task_id)
     from celery.result import AsyncResult  # noqa: PLC0415  optional dependency
 
-    return AsyncResult(task_id, app=backend)
+    return cast("AsyncResultLike", AsyncResult(task_id, app=backend))

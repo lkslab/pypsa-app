@@ -2,6 +2,7 @@
 
 import uuid
 from datetime import datetime
+from typing import Any
 from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
@@ -11,22 +12,6 @@ from pypsa_app.backend.schemas.auth import UserPublicResponse
 from pypsa_app.backend.schemas.backend import BackendPublicResponse
 from pypsa_app.backend.schemas.common import ListMeta
 from pypsa_app.backend.settings import settings
-
-
-class RunCache(BaseModel):
-    """Cache configuration for a run."""
-
-    key: str = Field(
-        ...,
-        description=(
-            "Cache identifier. Runs sharing a key reuse each other's "
-            "cached directories."
-        ),
-    )
-    dirs: list[str] = Field(
-        ...,
-        description="Directories to cache (e.g. `./data`).",
-    )
 
 
 class OutputFileResponse(BaseModel):
@@ -50,9 +35,16 @@ class RunNetworkSummary(BaseModel):
 class RunCreate(BaseModel):
     """POST /runs request body."""
 
-    workflow: str = Field(
+    project_id: uuid.UUID = Field(
         ...,
-        description="Git URL of the Snakemake workflow repository to clone and run.",
+        description="Project the run belongs to and executes inside.",
+    )
+    workflow: str | None = Field(
+        default=None,
+        description=(
+            "Git URL of the Snakemake workflow to run. Required on a project's "
+            "first run to pin it, then optional and must match the pin."
+        ),
     )
     git_ref: str | None = Field(
         default=None,
@@ -85,19 +77,6 @@ class RunCreate(BaseModel):
         description=(
             "Environment variables set before execution. "
             "Keys are variable names, values are their contents."
-        ),
-    )
-    cache: RunCache | None = Field(
-        default=None,
-        description=(
-            "Optional cache. Restores `dirs` from a previous run with the same `key` "
-            "before launch, saves them back on success."
-        ),
-    )
-    import_networks: list[str] | None = Field(
-        default=None,
-        description=(
-            "Paths of `.nc` output files to import as networks after the run completes."
         ),
     )
     backend_id: uuid.UUID | None = Field(
@@ -147,6 +126,12 @@ class RunSummary(BaseModel):
     status: RunStatus
     owner: UserPublicResponse
     visibility: Visibility = Visibility.PRIVATE
+    # What the run's reach actually is, which the project overrides while
+    # attached. Clients read this rather than recomputing it from the project.
+    effective_visibility: Visibility = Visibility.PRIVATE
+    project_id: uuid.UUID | None = None
+    # Set when an agent turn created the run, so the run links back to its chat.
+    agent_session_id: uuid.UUID | None = None
     backend: BackendPublicResponse
     created_at: datetime
     started_at: datetime | None = None
@@ -155,8 +140,11 @@ class RunSummary(BaseModel):
     configfile: str | None = None
     git_ref: str | None = None
     git_sha: str | None = None
+    git_dirty: bool | None = None
     total_job_count: int | None = None
     jobs_finished: int | None = None
+    # Whether a config snapshot was captured. The content is served separately.
+    has_config_snapshot: bool = False
 
 
 class RunResponse(RunSummary):
@@ -164,8 +152,6 @@ class RunResponse(RunSummary):
 
     snakemake_args: list[str] | None = None
     extra_files: dict[str, str] | None = None
-    cache: RunCache | None = None
-    import_networks: list[str] | None = None
     callback_url: str | None = None
     networks: list[RunNetworkSummary] = []
 
@@ -176,6 +162,23 @@ class RunResponse(RunSummary):
             return None
         parsed = urlparse(v)
         return f"{parsed.scheme}://{parsed.hostname}/***"
+
+
+class ConfigDeviation(BaseModel):
+    """One config leaf whose effective value differs from the workflow default."""
+
+    path: str
+    default: Any | None = None
+    current: Any | None = None
+
+
+class ConfigDeviationsResponse(BaseModel):
+    """Semantic config diff. Knobs the run or workspace changes vs stock defaults."""
+
+    base_sha: str
+    configfile: str
+    default_config_path: str
+    deviations: list[ConfigDeviation]
 
 
 class RunListMeta(ListMeta):
@@ -194,9 +197,19 @@ class RunListResponse(BaseModel):
     meta: RunListMeta
 
 
-class RunUpdate(BaseModel):
+class _RunUpdateBase(BaseModel):
+    """Fields both the owner and the admin form can set."""
+
     visibility: Visibility | None = None
 
 
-class RunAdminUpdate(RunUpdate):
+class RunUpdate(_RunUpdateBase):
+    """An omitted ``project_id`` leaves the attachment alone, null detaches."""
+
+    project_id: uuid.UUID | None = None
+
+
+class RunAdminUpdate(_RunUpdateBase):
+    """No ``project_id``: filing a run under a project is the owner's call."""
+
     user_id: uuid.UUID | None = None

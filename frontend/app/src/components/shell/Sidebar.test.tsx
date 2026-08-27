@@ -1,0 +1,220 @@
+/**
+ * The app shell's expanding sidebar. Fixed blocks divide it, brand and search,
+ * the projects body, global nav, and the footer ending in the account profile.
+ * These tests pin the block order, the gating, the edge rail toggle, and the
+ * labeled Tasks row a refactor could quietly break.
+ */
+import { render, screen } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { MemoryRouter } from "react-router"
+import { QueryClientProvider } from "@tanstack/react-query"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import { testQueryClient } from "@/test/query-harness"
+import { SidebarProvider } from "@/components/ui/sidebar"
+import { TooltipProvider } from "@/components/ui/tooltip"
+import { useShellStore } from "@/stores/shell"
+import { useWorkspaceLayout } from "@/stores/workspace-layout"
+import { Sidebar } from "./Sidebar"
+
+let authState = {
+  mode: "single-user" as string,
+  user: null as unknown,
+  version: null as unknown,
+  runsEnabled: true,
+  canAdminister: true,
+  isDark: false,
+}
+
+let taskCount = 0
+
+vi.mock("@/stores/auth", () => ({
+  useAuth: () => authState,
+  logout: () => {},
+}))
+
+vi.mock("@/lib/api/queries", () => ({
+  useActiveRunCount: () => ({ active: 0, failed: false }),
+  useProjects: () => ({ data: undefined }),
+  useProjectContents: () => ({ data: undefined }),
+  PROJECT_NAME_LOOKUP: {},
+}))
+
+vi.mock("@/stores/tasks", () => ({ useActiveTaskCount: () => taskCount }))
+
+// The Tasks popover lazy-loads its heavy body. A stub keeps opening it cheap.
+vi.mock("@/features/tasks/TasksTool", () => ({
+  default: () => <div>tasks tool</div>,
+  ClearFinishedTasks: () => null,
+}))
+
+beforeEach(() => {
+  authState = { mode: "single-user", user: null, version: null, runsEnabled: true, canAdminister: true, isDark: false }
+  taskCount = 0
+  localStorage.removeItem("pypsa-version-cache")
+  useShellStore.setState({ tasksOpen: false })
+  useWorkspaceLayout.setState({ sidebar: true, currentProjectId: "", recentProjects: [], foldedCategories: [] })
+})
+
+function renderSidebar(path = "/networks") {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <QueryClientProvider client={testQueryClient()}>
+        <TooltipProvider>
+          <SidebarProvider>
+            <Sidebar />
+          </SidebarProvider>
+        </TooltipProvider>
+      </QueryClientProvider>
+    </MemoryRouter>,
+  )
+}
+
+describe("Sidebar blocks", () => {
+  it("orders the projects body above global nav, ending in the account profile", () => {
+    renderSidebar()
+    const links = screen.getAllByRole("link").map((l) => l.getAttribute("aria-label"))
+    // Brand, then global nav, then footer, in document order.
+    expect(links).toEqual(["PyPSA App", "Networks", "Runs", "Settings", "Admin"])
+  })
+
+  it("has no flat Projects nav item", () => {
+    renderSidebar()
+    expect(screen.queryByRole("link", { name: "Projects" })).not.toBeInTheDocument()
+  })
+})
+
+describe("Sidebar toggle", () => {
+  it("drops the redundant footer collapse button, leaving the header trigger and rail", () => {
+    renderSidebar()
+    expect(screen.queryByRole("button", { name: /toggle sidebar/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /collapse/i })).not.toBeInTheDocument()
+  })
+
+  it("flips the store on mod+B", () => {
+    useWorkspaceLayout.setState({ sidebar: true })
+    renderSidebar()
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "b", ctrlKey: true, metaKey: true }))
+    expect(useWorkspaceLayout.getState().sidebar).toBe(false)
+  })
+})
+
+describe("Sidebar tasks row", () => {
+  it("shows the label and count badge when expanded", () => {
+    taskCount = 3
+    useWorkspaceLayout.setState({ sidebar: true })
+    renderSidebar()
+    const tasks = screen.getByRole("button", { name: "Tasks" })
+    expect(tasks).toHaveTextContent("Tasks")
+    expect(tasks).toHaveTextContent("3")
+  })
+
+  it("is icon-only but still opens the popover when collapsed", async () => {
+    useWorkspaceLayout.setState({ sidebar: false })
+    renderSidebar()
+    const tasks = screen.getByRole("button", { name: "Tasks" })
+    expect(tasks).not.toHaveTextContent("Tasks")
+    await userEvent.click(tasks)
+    expect(useShellStore.getState().tasksOpen).toBe(true)
+  })
+})
+
+describe("Sidebar edge rail", () => {
+  // The rail only reaches the store through a controlled provider, as in AppShell.
+  function renderControlled() {
+    function Controlled() {
+      const expanded = useWorkspaceLayout((s) => s.sidebar)
+      return (
+        <SidebarProvider open={expanded} onOpenChange={(v) => useWorkspaceLayout.setState({ sidebar: v })}>
+          <Sidebar />
+        </SidebarProvider>
+      )
+    }
+    return render(
+      <MemoryRouter initialEntries={["/networks"]}>
+        <QueryClientProvider client={testQueryClient()}>
+          <Controlled />
+        </QueryClientProvider>
+      </MemoryRouter>,
+    )
+  }
+
+  it("renders the rail and clicking it collapses the sidebar", async () => {
+    useWorkspaceLayout.setState({ sidebar: true })
+    renderControlled()
+    const rail = screen.getByRole("button", { name: "Sidebar rail" })
+    await userEvent.click(rail)
+    expect(useWorkspaceLayout.getState().sidebar).toBe(false)
+  })
+
+  it("expands a collapsed sidebar on rail click", async () => {
+    useWorkspaceLayout.setState({ sidebar: false })
+    renderControlled()
+    await userEvent.click(screen.getByRole("button", { name: "Sidebar rail" }))
+    expect(useWorkspaceLayout.getState().sidebar).toBe(true)
+  })
+})
+
+describe("Sidebar version badge", () => {
+  it("paints the cached version before /version resolves", () => {
+    localStorage.setItem("pypsa-version-cache", JSON.stringify({ version: "1.0.0", pypsa_version: "0.30" }))
+    renderSidebar()
+    expect(screen.getByText("v1.0.0")).toBeInTheDocument()
+  })
+
+  it("replaces the cached version once fresh data arrives and recaches it", () => {
+    localStorage.setItem("pypsa-version-cache", JSON.stringify({ version: "1.0.0", pypsa_version: "0.30" }))
+    authState = { ...authState, version: { version: "2.0.0", pypsa_version: "0.35" } }
+    renderSidebar()
+    expect(screen.getByText("v2.0.0")).toBeInTheDocument()
+    expect(screen.queryByText("v1.0.0")).not.toBeInTheDocument()
+    expect(JSON.parse(localStorage.getItem("pypsa-version-cache")!)).toMatchObject({
+      version: "2.0.0",
+      pypsa_version: "0.35",
+    })
+  })
+
+  it("renders no badge without fresh data or a cache", () => {
+    authState = { ...authState, version: null }
+    renderSidebar()
+    expect(screen.queryByText(/^v\d/)).not.toBeInTheDocument()
+  })
+
+  it("trims the local segment, keeping only the release and dev count", () => {
+    authState = { ...authState, version: { version: "0.1.0a2.dev362+g1f07f5db.d20260821", pypsa_version: "0.35" } }
+    renderSidebar()
+    expect(screen.getByText("v0.1.0a2.dev362")).toBeInTheDocument()
+    expect(screen.queryByText(/g1f07f5db/)).not.toBeInTheDocument()
+  })
+})
+
+describe("Sidebar collapsed rail", () => {
+  it("carries search, nav, tasks, settings, account and the rail", () => {
+    useWorkspaceLayout.setState({ sidebar: false })
+    renderSidebar()
+    const present = (name: string | RegExp) =>
+      screen.queryByRole("button", { name }) ?? screen.queryByRole("link", { name })
+    for (const name of [/search/i, "Networks", "Runs", "Tasks", "Settings", "Sidebar rail"]) {
+      expect(present(name)).toBeInTheDocument()
+    }
+  })
+})
+
+describe("Sidebar gating", () => {
+  it("hides Runs when runs are disabled", () => {
+    authState = { ...authState, runsEnabled: false }
+    renderSidebar()
+    expect(screen.queryByRole("link", { name: "Runs" })).not.toBeInTheDocument()
+  })
+
+  it("hides Admin unless the user may administer", () => {
+    authState = { ...authState, canAdminister: false }
+    renderSidebar()
+    expect(screen.queryByRole("link", { name: "Admin" })).not.toBeInTheDocument()
+  })
+
+  it("shows Admin when the user may administer", () => {
+    authState = { ...authState, canAdminister: true }
+    renderSidebar()
+    expect(screen.getByRole("link", { name: "Admin" })).toBeInTheDocument()
+  })
+})

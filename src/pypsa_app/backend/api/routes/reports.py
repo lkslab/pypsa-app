@@ -7,6 +7,7 @@ which needs an index rather than a scan of blobs.
 
 import logging
 from datetime import UTC
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -14,14 +15,24 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
 from pypsa_app.backend.api.deps import (
+    UNSET,
     Authorized,
     can_read_report,
     get_db,
     load_networks,
+    load_project,
     require_permission,
     require_report,
+    resolve_project_assignment,
 )
-from pypsa_app.backend.models import Permission, Report, User, report_networks
+from pypsa_app.backend.filters import FieldSpec, apply_filter_to_query, project_coercer
+from pypsa_app.backend.models import (
+    Network,
+    Permission,
+    Report,
+    User,
+    report_networks,
+)
 from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.schemas.report import (
     ReportCreate,
@@ -53,18 +64,28 @@ def _write_networks(db: Session, report: Report, network_ids: list[UUID]) -> Non
 
 @router.get("/", response_model=list[ReportResponse])
 def list_reports(
-    network_id: UUID | None = Query(None, description="Network the reports are about"),
-    db: Session = Depends(get_db),
-    user: User = Depends(require_permission(Permission.NETWORKS_VIEW)),
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(require_permission(Permission.NETWORKS_VIEW))],
+    network_id: Annotated[
+        UUID | None, Query(description="Network the reports are about")
+    ] = None,
+    filter_q: Annotated[str | None, Query(description="JSON filter AST")] = None,
 ) -> list[Report]:
     """Reports the caller may read, newest first. Scoped to a network if given."""
+    # can_read_report reads both projects per row, the report's and each
+    # network's, so they are loaded up front rather than one query at a time.
     query = select(Report).options(
-        joinedload(Report.owner), joinedload(Report.networks)
+        joinedload(Report.owner),
+        joinedload(Report.project),
+        joinedload(Report.networks).joinedload(Network.project),
     )
     if network_id is not None:
         query = query.join(
             report_networks, report_networks.c.report_id == Report.id
         ).where(report_networks.c.network_id == network_id)
+    query = apply_filter_to_query(
+        query, filter_q, {"project": FieldSpec(Report.project_id, project_coercer)}
+    )
     reports = db.scalars(query.order_by(Report.updated_at.desc())).unique().all()
     return [report for report in reports if can_read_report(user, report)]
 
@@ -72,19 +93,26 @@ def list_reports(
 @router.post("/", response_model=ReportResponse, status_code=201)
 def create_report(
     body: ReportCreate,
-    db: Session = Depends(get_db),
-    user: User = Depends(require_permission(Permission.NETWORKS_MODIFY)),
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(require_permission(Permission.NETWORKS_MODIFY))],
 ) -> Report:
-    """Create a report over one or more networks the caller can read.
+    """Create a report in a project the caller owns, over networks they can read.
 
     Omitting ``content`` asks for the default template — this endpoint is the
     template mechanism, so there is nothing else to keep in step with it.
     """
     load_networks(db, [str(nid) for nid in body.network_ids], user)
 
+    # The owner's own project, since the project decides the report's visibility.
+    # 404 on missing or refused, so a probe cannot tell them apart.
+    project = load_project(db, body.project_id)
+    if project is None or project.user_id != user.id:
+        raise HTTPException(404, "Project not found")
+
     content = body.content if body.content is not None else default_report_content()
     report = Report(
         user_id=user.id,
+        project_id=project.id,
         name=body.name,
         content=content.model_dump(mode="json"),
     )
@@ -103,15 +131,17 @@ def create_report(
 
 
 @router.get("/{report_id}", response_model=ReportResponse)
-def get_report(auth: Authorized[Report] = Depends(require_report("read"))) -> Report:
+def get_report(
+    auth: Annotated[Authorized[Report], Depends(require_report("read"))],
+) -> Report:
     return auth.model
 
 
 @router.put("/{report_id}", response_model=ReportResponse)
 def save_report(
     body: ReportUpdate,
-    auth: Authorized[Report] = Depends(require_report("modify")),
-    db: Session = Depends(get_db),
+    auth: Annotated[Authorized[Report], Depends(require_report("modify"))],
+    db: Annotated[Session, Depends(get_db)],
 ) -> Report:
     """Save a report, refusing a write based on a version someone else replaced.
 
@@ -143,15 +173,19 @@ def save_report(
         load_networks(db, [str(nid) for nid in body.network_ids], auth.user)
         _write_networks(db, report, body.network_ids)
 
+    project = resolve_project_assignment(db, auth.user, report.user_id, body)
+    if project is not UNSET:
+        report.project_id = project
+
     db.commit()
     db.refresh(report)
     return report
 
 
-@router.delete("/{report_id}", response_model=MessageResponse)
+@router.delete("/{report_id}")
 def delete_report(
-    auth: Authorized[Report] = Depends(require_report("modify")),
-    db: Session = Depends(get_db),
+    auth: Annotated[Authorized[Report], Depends(require_report("modify"))],
+    db: Annotated[Session, Depends(get_db)],
 ) -> MessageResponse:
     db.delete(auth.model)
     db.commit()

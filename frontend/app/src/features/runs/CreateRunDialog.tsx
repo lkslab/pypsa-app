@@ -1,8 +1,8 @@
-import { useState } from "react"
+import { useRef, useState, type FormEvent } from "react"
 import { ChevronRight, Loader2 } from "lucide-react"
-import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
+import { Combobox } from "@/components/ui/combobox"
 import {
   Dialog,
   DialogContent,
@@ -11,28 +11,53 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import { useCreateRun, useUserBackends } from "@/lib/api/queries"
-import { EMPTY_RUN_FORM, toRunCreate, type RunForm } from "./run-form"
+import { useOwnProjects } from "@/features/projects/AssignProjectMenu"
+import { useWorkspaceLayout } from "@/stores/workspace-layout"
+import { cn } from "@/lib/utils"
+import { EMPTY_RUN_FORM, toRunCreate, type RunForm, type RunFormField } from "./run-form"
+import { requestRunNotifications } from "./use-run-notices"
 
 interface Props {
   open: boolean
+  /** Prefilled fields, for re-running an existing run. */
+  initial?: RunForm
   onOpenChange: (open: boolean) => void
 }
 
-export function CreateRunDialog({ open, onOpenChange }: Props) {
-  const { data: backends } = useUserBackends({ enabled: open })
+/** Fields that live inside the collapsed Advanced section. */
+const ADVANCED_FIELDS: RunFormField[] = ["envVars"]
 
-  const [form, setForm] = useState<RunForm>(EMPTY_RUN_FORM)
+export function CreateRunDialog({ open, initial, onOpenChange }: Props) {
+  const { data: backends, isLoading: backendsLoading } = useUserBackends({ enabled: open })
+  const projects = useOwnProjects()
+  const currentProjectId = useWorkspaceLayout((s) => s.currentProjectId)
+
+  const [form, setForm] = useState<RunForm>(
+    initial ?? { ...EMPTY_RUN_FORM, projectId: currentProjectId },
+  )
+  const [error, setError] = useState<{ field: RunFormField; message: string } | null>(null)
+  const [advancedOpen, setAdvancedOpen] = useState(false)
+  const formRef = useRef<HTMLFormElement>(null)
   const createRun = useCreateRun()
   const busy = createRun.isPending
 
-  const set = <K extends keyof RunForm>(key: K, value: RunForm[K]) =>
+  // The project pins the workflow on its first run, so an already-pinned URL is
+  // shown read-only and the workflow is sent only while the project is unpinned.
+  const project = projects.find((p) => p.id === form.projectId)
+  const pinnedWorkflow = project?.workflow_url ?? null
+
+  const set = <K extends keyof RunForm>(key: K, value: RunForm[K]) => {
     setForm((f) => ({ ...f, [key]: value }))
+    // Clearing on edit keeps the message tied to what is still wrong.
+    setError((e) => (e?.field === key ? null : e))
+  }
 
   /**
    * Every text field is the same three props, so spread them rather than repeat
@@ -42,17 +67,33 @@ export function CreateRunDialog({ open, onOpenChange }: Props) {
   const text = (key: Exclude<keyof RunForm, "isPublic">) => ({
     id: `run-${key}`,
     value: form[key],
+    "aria-invalid": error?.field === key || undefined,
     onChange: (e: { target: { value: string } }) => set(key, e.target.value),
   })
 
-  const activeBackends = backends?.filter((b) => b.is_active) ?? []
+  /** The message under the field it belongs to, rather than in a corner toast. */
+  const fieldError = (key: RunFormField) =>
+    error?.field === key ? <FieldError>{error.message}</FieldError> : null
 
-  const submit = () => {
-    const result = toRunCreate(form)
+  const activeBackends = backends?.filter((b) => b.is_active) ?? []
+  const noBackends = !backendsLoading && activeBackends.length === 0
+
+  const submit = (e?: FormEvent) => {
+    e?.preventDefault()
+    const result = toRunCreate(form, pinnedWorkflow)
     if (!result.ok) {
-      toast.error(result.error)
+      setError({ field: result.field, message: result.error })
+      // A message about a field nobody can see is not a message.
+      if (ADVANCED_FIELDS.includes(result.field)) setAdvancedOpen(true)
+      requestAnimationFrame(() =>
+        formRef.current?.querySelector<HTMLElement>(`#run-${result.field}`)?.focus(),
+      )
       return
     }
+    setError(null)
+    // Launching something that runs for hours is the moment where asking to be
+    // notified makes sense to the user.
+    requestRunNotifications()
     // The hook invalidates the list and opens the new run's tab on success.
     createRun.mutate(result.body, { onSuccess: () => onOpenChange(false) })
   }
@@ -61,28 +102,59 @@ export function CreateRunDialog({ open, onOpenChange }: Props) {
     <Dialog open={open} onOpenChange={(o) => !busy && onOpenChange(o)}>
       <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>New run</DialogTitle>
-          <DialogDescription>Launch a Snakemake workflow on a Snakedispatch backend.</DialogDescription>
+          <DialogTitle>{initial ? "Run again" : "New run"}</DialogTitle>
+          <DialogDescription>
+            Run a Snakemake workflow — a reproducible pipeline defined in a git repository — on a
+            compute backend.
+          </DialogDescription>
         </DialogHeader>
 
-        <div className="flex flex-col gap-3">
-          <div className="grid gap-1.5">
-            <Label htmlFor="run-workflow">Workflow repository *</Label>
-            <Input placeholder="https://github.com/org/workflow.git" {...text("workflow")} />
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div className="grid gap-1.5">
-              <Label htmlFor="run-gitRef">Git ref</Label>
-              <Input placeholder="main" {...text("gitRef")} />
+        <form ref={formRef} onSubmit={submit} className="flex flex-col gap-3">
+          {noBackends && (
+            <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm">
+              No compute backend is available to you. Ask an administrator to configure one before
+              launching a run.
             </div>
-            <div className="grid gap-1.5">
-              <Label htmlFor="run-configfile">Config file</Label>
-              <Input placeholder="config/config.yaml" {...text("configfile")} />
-            </div>
-          </div>
+          )}
+          {initial && (
+            <p className="text-xs text-muted-foreground">
+              Settings copied from the earlier run. Environment variables are not carried over.
+            </p>
+          )}
+          <Field>
+            <FieldLabel>Project *</FieldLabel>
+            <Combobox
+              options={projects.map((p) => ({ value: p.id, label: p.name }))}
+              value={form.projectId || null}
+              onSelect={(v) => set("projectId", v)}
+              placeholder="Select a project"
+              emptyText="No projects yet."
+              aria-label="Project"
+            />
+            {fieldError("projectId")}
+          </Field>
+          {pinnedWorkflow ? (
+            <Field>
+              <FieldLabel htmlFor="run-workflow">Workflow repository</FieldLabel>
+              <Input id="run-workflow" value={pinnedWorkflow} readOnly disabled />
+            </Field>
+          ) : (
+            <Field>
+              <FieldLabel htmlFor="run-workflow">Workflow repository *</FieldLabel>
+              <Input placeholder="https://github.com/org/workflow.git" {...text("workflow")} />
+              {fieldError("workflow")}
+            </Field>
+          )}
+          <Field>
+            <FieldLabel htmlFor="run-configfile">Config file</FieldLabel>
+            <Input placeholder="config/config.yaml" {...text("configfile")} />
+          </Field>
+          {activeBackends.length === 1 && (
+            <p className="text-xs text-muted-foreground">Runs on {activeBackends[0].name}.</p>
+          )}
           {activeBackends.length > 1 && (
-            <div className="grid gap-1.5">
-              <Label>Backend</Label>
+            <Field>
+              <FieldLabel>Backend</FieldLabel>
               <Select
                 value={form.backendId}
                 onValueChange={(v) => v && set("backendId", v)}
@@ -100,12 +172,12 @@ export function CreateRunDialog({ open, onOpenChange }: Props) {
                   ))}
                 </SelectContent>
               </Select>
-            </div>
+            </Field>
           )}
-          <div className="grid gap-1.5">
-            <Label htmlFor="run-snakemakeArgs">Snakemake arguments</Label>
+          <Field>
+            <FieldLabel htmlFor="run-snakemakeArgs">Snakemake arguments</FieldLabel>
             <Input placeholder="--until solve_all_networks" {...text("snakemakeArgs")} />
-          </div>
+          </Field>
           <div className="flex items-center justify-between">
             <Label htmlFor="run-public">Public run</Label>
             <Switch
@@ -115,50 +187,29 @@ export function CreateRunDialog({ open, onOpenChange }: Props) {
             />
           </div>
 
-          <Collapsible>
+          <Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen}>
             <CollapsibleTrigger className="group flex items-center gap-1 text-sm font-medium text-muted-foreground hover:text-foreground">
-              <ChevronRight className="size-4 transition-transform group-data-panel-open:rotate-90" />
+              <ChevronRight
+                className={cn("size-4 transition-transform", advancedOpen && "rotate-90")}
+              />
               Advanced
             </CollapsibleTrigger>
             <CollapsibleContent className="mt-3 flex flex-col gap-3">
-              <div className="grid gap-1.5">
-                <Label htmlFor="run-envVars">Environment variables (KEY=value per line)</Label>
+              <Field>
+                <FieldLabel htmlFor="run-envVars">Environment variables (KEY=value per line)</FieldLabel>
                 <Textarea rows={3} className="font-mono text-xs" {...text("envVars")} />
-              </div>
-              <div className="grid gap-1.5">
-                <Label htmlFor="run-importNetworks">Import networks after run (paths, one per line)</Label>
-                <Textarea
-                  rows={2}
-                  className="font-mono text-xs"
-                  placeholder="results/networks/solved.nc"
-                  {...text("importNetworks")}
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div className="grid gap-1.5">
-                  <Label htmlFor="run-cacheKey">Cache key</Label>
-                  <Input {...text("cacheKey")} />
-                </div>
-                <div className="grid gap-1.5">
-                  <Label htmlFor="run-cacheDirs">Cache dirs (one per line)</Label>
-                  <Textarea
-                    rows={2}
-                    className="font-mono text-xs"
-                    placeholder="./data"
-                    {...text("cacheDirs")}
-                  />
-                </div>
-              </div>
+                {fieldError("envVars")}
+              </Field>
             </CollapsibleContent>
           </Collapsible>
-        </div>
 
-        <DialogFooter>
-          <Button onClick={submit} disabled={busy}>
-            {busy && <Loader2 className="size-4 animate-spin" />}
-            Launch run
-          </Button>
-        </DialogFooter>
+          <DialogFooter>
+            <Button type="submit" disabled={busy || noBackends || !form.projectId}>
+              {busy && <Loader2 className="size-4 animate-spin" />}
+              Launch run
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   )

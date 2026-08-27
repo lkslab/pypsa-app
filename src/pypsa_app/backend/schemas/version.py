@@ -1,10 +1,27 @@
 """Version response schemas"""
 
+from typing import Literal
+
 from pydantic import BaseModel
+
+
+class AuthCapabilities(BaseModel):
+    """What the auth system offers, so the client knows which screens to show."""
+
+    enabled: bool
+    registration_enabled: bool
+    # True only while auth is on and no user exists yet, i.e. first-run bootstrap.
+    setup_required: bool
 
 
 class VersionResponse(BaseModel):
     version: str
     pypsa_version: str
+    mode: Literal["local", "server"]
+    auth_enabled: bool
     demo_mode: bool
     runs_enabled: bool
+    agent_enabled: bool
+    # Models users may pick for the assistant. The first entry is the default.
+    agent_models: list[str]
+    auth: AuthCapabilities

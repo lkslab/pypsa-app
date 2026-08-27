@@ -1,0 +1,315 @@
+"""Event-driven resume of agent sessions when a linked run reaches terminal.
+
+find_pending_resumes claims terminal linked runs once; start_resume_turn injects
+the result payload as a fresh user turn. start_turn is faked so no real turn runs.
+"""
+
+import asyncio
+import uuid
+
+import pytest
+from fastapi import FastAPI
+from sqlalchemy.orm import Session
+
+from pypsa_app.backend.models import (
+    AgentMessage,
+    AgentSession,
+    Network,
+    Run,
+    RunStatus,
+    SnakedispatchBackend,
+    User,
+    UserRole,
+)
+from pypsa_app.backend.services import agent_resume as resume_module
+
+
+@pytest.fixture
+def app(app_factory) -> FastAPI:
+    return app_factory()
+
+
+def add_user(db: Session) -> User:
+    user = User(username=f"u-{uuid.uuid4().hex[:8]}", role=UserRole.USER)
+    db.add(user)
+    db.commit()
+    return user
+
+
+def add_backend(db: Session) -> SnakedispatchBackend:
+    name = f"b-{uuid.uuid4().hex[:6]}"
+    backend = SnakedispatchBackend(name=name, url=f"http://{name}.invalid")
+    db.add(backend)
+    db.commit()
+    return backend
+
+
+def add_session(db: Session, user: User) -> AgentSession:
+    session = AgentSession(user_id=user.id)
+    db.add(session)
+    db.commit()
+    return session
+
+
+def add_run(
+    db: Session,
+    *,
+    user: User,
+    status: RunStatus = RunStatus.COMPLETED,
+    session_id: uuid.UUID | None = None,
+    backend_id: uuid.UUID | None = None,
+    exit_code: int | None = 0,
+) -> Run:
+    run = Run(
+        job_id=uuid.uuid4(),
+        user_id=user.id,
+        backend_id=backend_id,
+        workflow="pypsa-eur",
+        status=status,
+        exit_code=exit_code,
+        agent_session_id=session_id,
+    )
+    db.add(run)
+    db.commit()
+    return run
+
+
+def add_message(
+    db: Session, session: AgentSession, *, role: str = "assistant", status: str
+) -> AgentMessage:
+    message = AgentMessage(session_id=session.id, role=role, parts={}, status=status)
+    db.add(message)
+    db.commit()
+    return message
+
+
+def add_network(db: Session, *, user: User, run: Run, name: str) -> Network:
+    network = Network(
+        user_id=user.id,
+        source_run_id=run.job_id,
+        name=name,
+        filename=f"{name}.nc",
+        file_path=f"/tmp/{uuid.uuid4().hex}.nc",
+    )
+    db.add(network)
+    db.commit()
+    return network
+
+
+# --- find_pending_resumes -------------------------------------------------
+
+
+def test_terminal_linked_run_resumes_exactly_once(app: FastAPI, db: Session) -> None:
+    user = add_user(db)
+    session = add_session(db, user)
+    run = add_run(db, user=user, status=RunStatus.COMPLETED, session_id=session.id)
+
+    first = resume_module.find_pending_resumes()
+    second = resume_module.find_pending_resumes()
+
+    assert first == [run.job_id]
+    assert second == []
+
+
+def test_non_terminal_and_unlinked_runs_are_skipped(app: FastAPI, db: Session) -> None:
+    user = add_user(db)
+    session = add_session(db, user)
+    add_run(db, user=user, status=RunStatus.RUNNING, session_id=session.id)
+    add_run(db, user=user, status=RunStatus.COMPLETED, session_id=None)
+
+    assert resume_module.find_pending_resumes() == []
+
+
+def test_cancelled_linked_run_is_not_resumed(app: FastAPI, db: Session) -> None:
+    user = add_user(db)
+    session = add_session(db, user)
+    add_run(db, user=user, status=RunStatus.CANCELLED, session_id=session.id)
+
+    assert resume_module.find_pending_resumes() == []
+
+
+def test_streaming_session_defers_resume_until_settled(
+    app: FastAPI, db: Session
+) -> None:
+    user = add_user(db)
+    session = add_session(db, user)
+    message = add_message(db, session, status="streaming")
+    run = add_run(db, user=user, status=RunStatus.COMPLETED, session_id=session.id)
+
+    assert resume_module.find_pending_resumes() == []
+
+    message.status = "complete"
+    db.commit()
+
+    assert resume_module.find_pending_resumes() == [run.job_id]
+    assert resume_module.find_pending_resumes() == []
+
+
+# --- heal_orphaned_streaming ----------------------------------------------
+
+
+def test_heal_orphaned_streaming_settles_rows_and_unblocks_resume(
+    app: FastAPI, db: Session
+) -> None:
+    user = add_user(db)
+    session = add_session(db, user)
+    orphan = add_message(db, session, status="streaming")
+    run = add_run(db, user=user, status=RunStatus.COMPLETED, session_id=session.id)
+
+    # The orphaned row blocks the resume until it is healed.
+    assert resume_module.find_pending_resumes() == []
+
+    healed = resume_module.heal_orphaned_streaming()
+
+    assert healed == 1
+    db.refresh(orphan)
+    assert orphan.status == "interrupted"
+    assert resume_module.find_pending_resumes() == [run.job_id]
+
+
+def test_heal_orphaned_streaming_leaves_settled_rows_untouched(
+    app: FastAPI, db: Session
+) -> None:
+    user = add_user(db)
+    session = add_session(db, user)
+    complete = add_message(db, session, status="complete")
+    errored = add_message(db, session, role="assistant", status="error")
+
+    assert resume_module.heal_orphaned_streaming() == 0
+
+    db.refresh(complete)
+    db.refresh(errored)
+    assert complete.status == "complete"
+    assert errored.status == "error"
+
+
+# --- start_resume_turn ----------------------------------------------------
+
+
+def _capture_start_turn(monkeypatch: pytest.MonkeyPatch) -> list[dict]:
+    calls: list[dict] = []
+    monkeypatch.setattr(resume_module, "start_turn", lambda **kw: calls.append(kw))
+    return calls
+
+
+def test_resume_completed_run_injects_user_and_assistant(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _capture_start_turn(monkeypatch)
+    user = add_user(db)
+    session = add_session(db, user)
+    run = add_run(db, user=user, status=RunStatus.COMPLETED, session_id=session.id)
+    net = add_network(db, user=user, run=run, name="base")
+
+    asyncio.run(resume_module.start_resume_turn(run.job_id))
+
+    with_msgs = db.get(AgentSession, session.id)
+    db.refresh(with_msgs)
+    roles = [m.role for m in with_msgs.messages]
+    assert roles == ["event", "assistant"]
+    event_msg, assistant_msg = with_msgs.messages
+    parts = event_msg.parts["parts"]
+    assert [p["type"] for p in parts] == ["text", "run-ref"]
+    text = parts[0]["text"]
+    assert "COMPLETED" in text
+    assert net.name in text
+    assert str(net.id) in text
+    assert parts[1]["run_id"] == str(run.job_id)
+    assert parts[1]["name"] == (run.configfile or run.workflow)
+    assert assistant_msg.status == "streaming"
+    assert len(calls) == 1
+    assert calls[0]["session_id"] == session.id
+    assert calls[0]["message_id"] == assistant_msg.id
+
+
+def test_event_message_reaches_model_as_a_user_turn(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _capture_start_turn(monkeypatch)
+    user = add_user(db)
+    session = add_session(db, user)
+    run = add_run(db, user=user, status=RunStatus.COMPLETED, session_id=session.id)
+
+    asyncio.run(resume_module.start_resume_turn(run.job_id))
+
+    history = calls[0]["history"]
+    assert history[-1]["role"] == "user"
+    assert "COMPLETED" in history[-1]["content"]
+
+
+def test_resume_failed_run_includes_log_tail(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _capture_start_turn(monkeypatch)
+    user = add_user(db)
+    backend = add_backend(db)
+    session = add_session(db, user)
+    run = add_run(
+        db,
+        user=user,
+        status=RunStatus.FAILED,
+        session_id=session.id,
+        backend_id=backend.id,
+        exit_code=1,
+    )
+
+    class _Client:
+        def get_job_logs_text(self, job_id: str):
+            yield b"line one\n"
+            yield b"boom: it failed\n"
+
+    monkeypatch.setattr(
+        resume_module.backend_registry, "get_client", lambda _bid: _Client()
+    )
+
+    asyncio.run(resume_module.start_resume_turn(run.job_id))
+
+    session = db.get(AgentSession, session.id)
+    db.refresh(session)
+    text = session.messages[0].parts["parts"][0]["text"]
+    assert "Recent logs:" in text
+    assert "boom: it failed" in text
+    assert len(calls) == 1
+
+
+def test_resume_failed_run_log_fetch_failure_degrades(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _capture_start_turn(monkeypatch)
+    user = add_user(db)
+    backend = add_backend(db)
+    session = add_session(db, user)
+    run = add_run(
+        db,
+        user=user,
+        status=RunStatus.ERROR,
+        session_id=session.id,
+        backend_id=backend.id,
+        exit_code=1,
+    )
+
+    monkeypatch.setattr(resume_module.backend_registry, "get_client", lambda _bid: None)
+
+    asyncio.run(resume_module.start_resume_turn(run.job_id))
+
+    session = db.get(AgentSession, session.id)
+    db.refresh(session)
+    text = session.messages[0].parts["parts"][0]["text"]
+    assert "logs unavailable" in text
+
+
+def test_resume_deleted_session_is_skipped(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """P3: SQLite does not enforce SET NULL, so a run can point at a gone session."""
+    calls = _capture_start_turn(monkeypatch)
+    user = add_user(db)
+    ghost_session_id = uuid.uuid4()
+    run = add_run(
+        db, user=user, status=RunStatus.COMPLETED, session_id=ghost_session_id
+    )
+
+    asyncio.run(resume_module.start_resume_turn(run.job_id))
+
+    assert calls == []
+    assert db.query(AgentMessage).count() == 0

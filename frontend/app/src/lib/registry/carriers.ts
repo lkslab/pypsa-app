@@ -1,5 +1,5 @@
 import { useMemo } from "react"
-import { type ComponentDataResponse, type NetworkResponse } from "@/lib/api/client"
+import type { ComponentDataResponse, NetworkResponse } from "@/lib/api/client"
 import { useComponentData, useNetwork } from "@/lib/api/queries"
 
 export interface CarrierInfo {
@@ -62,7 +62,7 @@ export function useCarrierColors(networkId: string | undefined) {
 
   // Through the shared hook, so the components key shape and the request live in
   // one place. Gating by a missing id is the same convention the other hooks use.
-  // ponytail: inherits keepPreviousData, so switching networks can show the previous
+  // inherits keepPreviousData, so switching networks can show the previous
   // one's carrier colors for a frame. Give useComponentData an opt-out if that shows.
   const { data: table } = useComponentData(networkId, "Carrier", { limit: 500 })
 

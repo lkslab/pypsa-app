@@ -1,4 +1,9 @@
-import { format as formatDateFns, formatDistanceToNow, parseISO } from "date-fns"
+import {
+  differenceInCalendarDays,
+  format as formatDateFns,
+  formatDistanceToNow,
+  parseISO,
+} from "date-fns"
 
 export function formatNumber(value: unknown, digits = 4): string {
   if (value === null || value === undefined || value === "") return "–"
@@ -25,10 +30,17 @@ export function formatBytes(bytes: number | null | undefined): string {
   return `${v.toFixed(1)} ${units[i]}`
 }
 
+// Backend datetimes are naive UTC (no offset); parseISO would read them as local time,
+// leaving every "created"/"last login" off by the viewer's UTC offset. Tag them UTC.
+function parseServerDate(iso: string): Date {
+  const hasZone = /([zZ]|[+-]\d\d:?\d\d)$/.test(iso)
+  return parseISO(hasZone ? iso : `${iso}Z`)
+}
+
 export function formatDate(iso: string | null | undefined): string {
   if (!iso) return "–"
   try {
-    return formatDateFns(parseISO(iso), "yyyy-MM-dd HH:mm")
+    return formatDateFns(parseServerDate(iso), "yyyy-MM-dd HH:mm")
   } catch {
     return iso
   }
@@ -37,11 +49,79 @@ export function formatDate(iso: string | null | undefined): string {
 export function formatRelative(iso: string | null | undefined): string {
   if (!iso) return "–"
   try {
-    return formatDistanceToNow(parseISO(iso), { addSuffix: true })
+    return formatDistanceToNow(parseServerDate(iso), { addSuffix: true })
   } catch {
     return iso
   }
 }
+
+export type DateGroup = "Today" | "Yesterday" | "Previous 7 days" | "Older"
+
+/** Buckets a server timestamp by age, for date-grouped lists. A future
+ * timestamp (client clock behind the server) counts as today. */
+export function relativeDateGroup(iso: string): DateGroup {
+  const days = differenceInCalendarDays(new Date(), parseServerDate(iso))
+  if (days <= 0) return "Today"
+  if (days === 1) return "Yesterday"
+  if (days <= 7) return "Previous 7 days"
+  return "Older"
+}
+
+const RELATIVE_UNITS: [label: string, seconds: number][] = [
+  ["year", 365 * 24 * 3600],
+  ["month", 30 * 24 * 3600],
+  ["day", 24 * 3600],
+  ["hour", 3600],
+  ["minute", 60],
+]
+
+/** Detailed age like "3 days, 4 hours ago", the two largest units, "just now" under a minute. */
+export function formatRelativeDetailed(iso: string): string {
+  const date = parseISO(iso)
+  if (Number.isNaN(date.getTime())) return iso
+  let seconds = Math.abs(Date.now() - date.getTime()) / 1000
+  if (seconds < 60) return "just now"
+  const parts: string[] = []
+  for (const [label, size] of RELATIVE_UNITS) {
+    if (parts.length === 2) break
+    if (parts.length === 0 && seconds < size) continue
+    const n = Math.floor(seconds / size)
+    seconds -= n * size
+    if (parts.length > 0 && n === 0) break
+    parts.push(`${n} ${label}${n === 1 ? "" : "s"}`)
+  }
+  return `${parts.join(", ")} ago`
+}
+
+const DURATION_UNITS: [label: string, seconds: number][] = [
+  ["d", 86400],
+  ["h", 3600],
+  ["m", 60],
+  ["s", 1],
+]
+
+/** Compact elapsed like "4m 32s" or "3d 2h", the two largest units. End defaults to now. */
+export function formatDuration(startIso: string, endIso?: string | null): string {
+  const start = parseISO(startIso)
+  const end = endIso ? parseISO(endIso) : new Date()
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return "–"
+  let seconds = Math.max(0, Math.floor((end.getTime() - start.getTime()) / 1000))
+  const parts: string[] = []
+  for (const [label, size] of DURATION_UNITS) {
+    if (parts.length === 2) break
+    // Skip leading units that have not registered yet, but never seconds.
+    if (parts.length === 0 && size > 1 && seconds < size) continue
+    const n = Math.floor(seconds / size)
+    seconds -= n * size
+    if (parts.length > 0 && n === 0) break
+    parts.push(`${n}${label}`)
+  }
+  return parts.join(" ")
+}
+
+/** Whole percent of `total`, floored at 0 and capped at 100. */
+export const percentOf = (done: number | null | undefined, total: number) =>
+  Math.max(0, Math.min(100, Math.round(((done ?? 0) / total) * 100)))
 
 /** Human label for a snake_case identifier: "installed_capacity" -> "Installed Capacity". */
 export function humanize(id: string): string {

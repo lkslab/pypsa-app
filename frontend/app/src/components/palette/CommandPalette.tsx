@@ -1,4 +1,5 @@
 import { useEffect } from "react"
+import { useLocation, useNavigate } from "react-router"
 import {
   Command,
   CommandDialog,
@@ -7,14 +8,14 @@ import {
   CommandInput,
   CommandItem,
   CommandList,
-  CommandShortcut,
 } from "@/components/ui/command"
+import { Kbd } from "@/components/ui/kbd"
 import { useAuth } from "@/stores/auth"
-import { NETWORK_NAME_LOOKUP, useNetworks, useRuns } from "@/lib/api/queries"
+import { NETWORK_NAME_LOOKUP, useNetworks, useProjects, useRuns } from "@/lib/api/queries"
 import { isMac } from "@/lib/keys"
 import { usePaletteStore } from "@/stores/palette"
 import { useFocusedNetworkId } from "@/stores/tabs"
-import { groupedCommands, networkCommands, runCommands, type CommandCtx } from "./commands"
+import { groupedCommands, networkCommands, projectCommands, runCommands, type CommandCtx } from "./commands"
 
 function isTypingTarget(target: EventTarget | null) {
   const el = target as HTMLElement | null
@@ -23,18 +24,23 @@ function isTypingTarget(target: EventTarget | null) {
 
 function PaletteBody({ onDone }: { onDone: () => void }) {
   const networkId = useFocusedNetworkId()
+  const navigate = useNavigate()
+  const inWorkspace = useLocation().pathname.startsWith("/projects/")
   const { runsEnabled, canAdminister, readOnly } = useAuth()
   const { data } = useNetworks(NETWORK_NAME_LOOKUP)
-  // Same params as the runs viewlet, so this shares that query rather than adding one.
+  // Same params as the runs list page, so this shares that query rather than adding one.
   const { data: runs } = useRuns({ limit: 50, sort_by: "created_at", sort_dir: "desc" }, runsEnabled)
+  // Same params as the sidebar and the project facet, so this shares their cache entry.
+  const { data: projects } = useProjects()
 
-  const ctx: CommandCtx = { networkId, runsEnabled, canAdminister, readOnly }
+  const ctx: CommandCtx = { networkId, runsEnabled, canAdminister, readOnly, inWorkspace, navigate }
 
   // Not memoized: Editor predicates read live store state, so a cached list would
   // show stale enabled-ness. Building ~150 command objects per render is cheap.
   const groups = groupedCommands(ctx, [
     ...networkCommands(data?.data ?? []),
     ...runCommands(runs?.data ?? []),
+    ...projectCommands(projects?.data ?? []),
   ])
 
   return (
@@ -56,7 +62,7 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
               >
                 {cmd.icon && <cmd.icon />}
                 <span>{cmd.label}</span>
-                {cmd.shortcut && <CommandShortcut>{cmd.shortcut}</CommandShortcut>}
+                {cmd.shortcut && <Kbd className="ml-auto">{cmd.shortcut}</Kbd>}
               </CommandItem>
             ))}
           </CommandGroup>

@@ -1,16 +1,5 @@
 import { useEffect, useRef } from "react"
-import {
-  Activity,
-  FileText,
-  Map as MapIcon,
-  Network,
-  Play,
-  Settings,
-  Shield,
-  Table2,
-  X,
-  type LucideIcon,
-} from "lucide-react"
+import { FileText, GitCompareArrows, X, type LucideIcon } from "lucide-react"
 import { PypsaIcon } from "@/components/PypsaIcon"
 import {
   ContextMenu,
@@ -24,33 +13,27 @@ import { dropTargetForElements } from "@atlaskit/pragmatic-drag-and-drop/element
 import { autoScrollForElements } from "@atlaskit/pragmatic-drag-and-drop-auto-scroll/element"
 import { isTabDragData, type TabDragData, type TailDropData } from "./use-tab-drop"
 import { useEdgeDraggable } from "./use-edge-drag"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { useNetwork, useReport, useRun } from "@/lib/api/queries"
+import { useNetwork, useReport } from "@/lib/api/queries"
 import { ReportsMenu } from "@/features/reports/ReportsMenu"
+import { LensToggle } from "./LensToggle"
+import { requestCloseOthers, requestCloseTab } from "@/stores/close-guard"
 import {
   activeEntry,
+  focusedGroupIdOf,
+  groupsOf,
   useTabStore,
+  asWorkspaceView,
+  NETWORK_LENSES,
   type TabDescriptor,
   type TabEntry,
   type TabGroup,
-  type WorkspaceView,
 } from "@/stores/tabs"
 import { cn } from "@/lib/utils"
 
-const VIEWS: { id: WorkspaceView; label: string; icon: LucideIcon }[] = [
-  { id: "map", label: "Map", icon: MapIcon },
-  { id: "tables", label: "Tables", icon: Table2 },
-]
-
 const ICONS: Record<TabDescriptor["kind"], LucideIcon> = {
-  networks: Network,
-  runs: Activity,
-  reports: FileText,
   network: PypsaIcon,
-  run: Play,
   report: FileText,
-  settings: Settings,
-  admin: Shield,
+  changes: GitCompareArrows,
 }
 
 function NetworkName({ networkId }: { networkId: string }) {
@@ -61,36 +44,15 @@ function NetworkName({ networkId }: { networkId: string }) {
   return <>{network ? network.name || network.filename : "…"}</>
 }
 
-function RunName({ runId }: { runId: string }) {
-  const { data: run } = useRun(runId)
-  // The workflow is how a run is labelled everywhere else; the id is only a fallback.
-  return <>{run ? run.workflow : `Run ${runId.slice(0, 8)}`}</>
-}
-
 function ReportName({ reportId }: { reportId: string }) {
   const { data: report } = useReport(reportId)
   return <>{report ? report.name : "…"}</>
 }
 
 function Title({ desc }: { desc: TabDescriptor }) {
-  switch (desc.kind) {
-    case "networks":
-      return <>Networks</>
-    case "runs":
-      return <>Runs</>
-    case "reports":
-      return <>Reports</>
-    case "report":
-      return <ReportName reportId={desc.reportId} />
-    case "settings":
-      return <>Settings</>
-    case "admin":
-      return <>Admin</>
-    case "run":
-      return <RunName runId={desc.runId} />
-    case "network":
-      return <NetworkName networkId={desc.networkId} />
-  }
+  if (desc.kind === "network") return <NetworkName networkId={desc.networkId} />
+  if (desc.kind === "report") return <ReportName reportId={desc.reportId} />
+  return <>Changes</>
 }
 
 function Tab({
@@ -115,7 +77,9 @@ function Tab({
 }) {
   // Actions off getState(), not the hook: subscribing here re-renders every tab in
   // every group on any tab-state patch, per keystroke in a table's search box.
-  const { activate, close, closeOthers, open, splitRight, moveToOtherGroup } = useTabStore.getState()
+  // close/closeOthers go through the guard rather than the store, so a tab holding
+  // edits that exist nowhere else cannot be closed by accident.
+  const { activate, splitRight, moveToOtherGroup } = useTabStore.getState()
   const Icon = ICONS[entry.desc.kind]
   const data: TabDragData = { type: "tab", groupId, key: entry.key, index }
   const { ref, dragging, closestEdge } = useEdgeDraggable<HTMLDivElement>({
@@ -126,7 +90,7 @@ function Tab({
     isSelf: (source) => source.key === entry.key && source.groupId === groupId,
   })
 
-  const closeTab = () => close(groupId, entry.key)
+  const closeTab = () => requestCloseTab(groupId, entry.key)
 
   return (
     <ContextMenu>
@@ -138,8 +102,6 @@ function Tab({
             aria-selected={active}
             tabIndex={0}
             onClick={() => activate(groupId, entry.key)}
-            // Double-clicking a preview tab keeps it, like VS Code.
-            onDoubleClick={() => open(entry.desc, { groupId })}
             onKeyDown={(e) => {
               if (e.key === "Enter" || e.key === " ") {
                 e.preventDefault()
@@ -172,7 +134,7 @@ function Tab({
             />
           )}
           <Icon className="size-3.5 shrink-0 opacity-60" />
-          <span className={cn("truncate", entry.preview && "italic")}>
+          <span className="truncate">
             <Title desc={entry.desc} />
           </span>
           <button
@@ -191,7 +153,7 @@ function Tab({
       </ContextMenuTrigger>
       <ContextMenuContent>
         <ContextMenuItem onClick={closeTab}>Close</ContextMenuItem>
-        <ContextMenuItem onClick={() => closeOthers(groupId, entry.key)} disabled={onlyTab}>
+        <ContextMenuItem onClick={() => requestCloseOthers(groupId, entry.key)} disabled={onlyTab}>
           Close Others
         </ContextMenuItem>
         <ContextMenuSeparator />
@@ -205,54 +167,10 @@ function Tab({
   )
 }
 
-/**
- * The network editor's view switcher, right-aligned in the tab bar like VS Code's
- * editor actions. Styled as a segmented control so it reads as "which view", not
- * as three unrelated buttons.
- */
-function ViewSwitcher({ groupId, entry }: { groupId: string; entry: TabEntry }) {
-  const view = (entry.state.view as WorkspaceView) ?? "map"
-
-  return (
-    <div
-      role="tablist"
-      aria-label="Network view"
-      className="my-1 mr-2 flex shrink-0 items-center gap-0.5 rounded-md bg-surface-low p-0.5"
-    >
-      {VIEWS.map((v) => (
-        <Tooltip key={v.id}>
-          <TooltipTrigger
-            render={
-              <button
-                role="tab"
-                aria-label={v.label}
-                aria-selected={view === v.id}
-                onClick={() => useTabStore.getState().setTabState(groupId, entry.key, { view: v.id })}
-                className={cn(
-                  "flex h-6 items-center gap-1.5 rounded-sm px-2 text-[12px] transition-colors",
-                  view === v.id
-                    ? "bg-editor text-foreground"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-              />
-            }
-          >
-            <v.icon className="size-3.5" />
-            <span className="hidden lg:inline">{v.label}</span>
-          </TooltipTrigger>
-          <TooltipContent side="bottom" className="lg:hidden">
-            {v.label}
-          </TooltipContent>
-        </Tooltip>
-      ))}
-    </div>
-  )
-}
-
 export function TabStrip({ group }: { group: TabGroup }) {
   const active = activeEntry(group)
-  const focused = useTabStore((s) => s.focusedGroupId === group.id)
-  const soleGroup = useTabStore((s) => s.groups.length === 1)
+  const focused = useTabStore((s) => focusedGroupIdOf(s) === group.id)
+  const soleGroup = useTabStore((s) => groupsOf(s).length === 1)
   const listRef = useRef<HTMLDivElement>(null)
 
   // Tabs are drop targets with a left/right edge; the strip itself catches
@@ -291,7 +209,12 @@ export function TabStrip({ group }: { group: TabGroup }) {
       {active?.desc.kind === "network" && (
         <>
           <ReportsMenu networkId={active.desc.networkId} />
-          <ViewSwitcher groupId={group.id} entry={active} />
+          <LensToggle
+            className="mr-2"
+            options={NETWORK_LENSES}
+            value={asWorkspaceView(active.state.view)}
+            onChange={(v) => useTabStore.getState().setTabState(group.id, active.key, { view: v })}
+          />
         </>
       )}
     </div>

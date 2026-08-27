@@ -1,0 +1,288 @@
+/**
+ * The sidebar's projects body. One current project shows its inline tree of
+ * networks, reports and runs; recently visited projects sit below under a Recent
+ * label as plain rows. Tree categories fold shut globally. These tests pin the
+ * current-only tree, category folding, recent rows, run rows, navigation and the
+ * collapsed tile rail.
+ */
+import { render, screen } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { MemoryRouter, useLocation } from "react-router"
+import { QueryClientProvider } from "@tanstack/react-query"
+import { beforeEach, describe, expect, it } from "vitest"
+import { stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
+import { groupsOf, useTabStore } from "@/stores/tabs"
+import { useWorkspaceLayout } from "@/stores/workspace-layout"
+import { SidebarProjects } from "./SidebarProjects"
+
+const PROJECTS = "/api/v1/projects/"
+
+const projectList = (...names: [string, string][]) => ({
+  data: names.map(([id, name]) => ({ id, name })),
+  meta: { total: names.length, offset: 0, limit: 100, count: names.length },
+})
+
+const contents = (over: Partial<Record<"networks" | "runs" | "reports" | "sessions", unknown[]>> = {}) => ({
+  networks: [],
+  runs: [],
+  reports: [],
+  sessions: [],
+  ...over,
+})
+
+let fetchStub: FetchStub
+
+beforeEach(() => {
+  fetchStub = stubFetch()
+  useTabStore.setState({ projects: {}, activeProjectId: "A" })
+  useWorkspaceLayout.setState({ currentProjectId: "", recentProjects: [], foldedCategories: [] })
+  fetchStub.route(PROJECTS, projectList(["A", "Alpha"], ["B", "Beta"], ["C", "Gamma"]))
+})
+
+function Probe() {
+  const { pathname } = useLocation()
+  return <div data-testid="path">{pathname}</div>
+}
+
+const path = () => screen.getByTestId("path").textContent
+
+function renderProjects(urlId = "A", expanded = true, initialPath?: string) {
+  return render(
+    <MemoryRouter initialEntries={[initialPath ?? `/projects/${urlId}`]}>
+      <QueryClientProvider client={testQueryClient()}>
+        <SidebarProjects expanded={expanded} />
+        <Probe />
+      </QueryClientProvider>
+    </MemoryRouter>,
+  )
+}
+
+const projectLinks = () =>
+  screen.getAllByRole("link").filter((l) => l.getAttribute("href")?.startsWith("/projects/"))
+
+describe("SidebarProjects expanded", () => {
+  it("shows the current project's tree and a recent project as a bare row", async () => {
+    fetchStub.route(
+      "/api/v1/projects/A/contents",
+      contents({ networks: [{ id: "n1", name: "Base case" }], reports: [{ id: "r1", name: "Summary" }] }),
+    )
+    fetchStub.route("/api/v1/projects/B/contents", contents({ networks: [{ id: "n2", name: "Should hide" }] }))
+    useWorkspaceLayout.setState({ currentProjectId: "A", recentProjects: ["B"] })
+    renderProjects("A")
+
+    await screen.findByRole("link", { name: /Alpha/ })
+    expect(screen.getByRole("link", { name: /Beta/ })).toBeInTheDocument()
+    expect(await screen.findByText("Base case")).toBeInTheDocument()
+    expect(screen.getByText("Summary")).toBeInTheDocument()
+    // The recent project's contents never render.
+    expect(screen.queryByText("Should hide")).not.toBeInTheDocument()
+    // aria-current is the only current-project signal a screen reader gets.
+    expect(screen.getByRole("link", { name: /Alpha/ })).toHaveAttribute("aria-current", "page")
+  })
+
+  it("hides empty groups and never shows placeholders", async () => {
+    fetchStub.route("/api/v1/projects/A/contents", contents({ networks: [{ id: "n1", name: "Base case" }] }))
+    useWorkspaceLayout.setState({ currentProjectId: "A" })
+    renderProjects("A")
+
+    await screen.findByText("Base case")
+    expect(screen.getByText("Networks")).toBeInTheDocument()
+    expect(screen.queryByText("Reports")).not.toBeInTheDocument()
+    expect(screen.queryByText("Runs")).not.toBeInTheDocument()
+  })
+
+  it("shows No items yet for a current project with empty contents", async () => {
+    fetchStub.route("/api/v1/projects/A/contents", contents())
+    useWorkspaceLayout.setState({ currentProjectId: "A" })
+    renderProjects("A")
+
+    await screen.findByRole("link", { name: /Alpha/ })
+    expect(await screen.findByText(/no items yet/i)).toBeInTheDocument()
+    expect(screen.queryByText("Networks")).not.toBeInTheDocument()
+  })
+
+  it("renders nothing when there is no current project and no recents", async () => {
+    useWorkspaceLayout.setState({ currentProjectId: "", recentProjects: [] })
+    renderProjects("", true, "/networks")
+
+    await screen.findByTestId("path")
+    expect(screen.queryByText("Projects")).not.toBeInTheDocument()
+    expect(screen.queryByRole("link", { name: /all projects/i })).not.toBeInTheDocument()
+  })
+
+  it("folds a category to a count and unfolds it back, without navigating", async () => {
+    fetchStub.route(
+      "/api/v1/projects/A/contents",
+      contents({ networks: [{ id: "n1", name: "Base case" }, { id: "n2", name: "High wind" }] }),
+    )
+    useWorkspaceLayout.setState({ currentProjectId: "A" })
+    renderProjects("A")
+
+    await screen.findByText("Base case")
+    await userEvent.click(screen.getByRole("button", { name: /networks/i }))
+    expect(useWorkspaceLayout.getState().foldedCategories).toEqual(["Networks"])
+    expect(screen.queryByText("Base case")).not.toBeInTheDocument()
+    expect(screen.getByText("2")).toBeInTheDocument()
+    expect(path()).toBe("/projects/A")
+
+    await userEvent.click(screen.getByRole("button", { name: /networks/i }))
+    expect(screen.getByText("Base case")).toBeInTheDocument()
+  })
+
+  it("renders recents under a Recent label as muted rows", async () => {
+    useWorkspaceLayout.setState({ currentProjectId: "A", recentProjects: ["B"] })
+    renderProjects("A")
+
+    expect(await screen.findByText("Recent")).toBeInTheDocument()
+    const beta = screen.getByRole("link", { name: "Beta" })
+    expect(beta.className).toContain("text-muted-foreground")
+  })
+
+  it("navigates when a recent row is clicked", async () => {
+    useWorkspaceLayout.setState({ currentProjectId: "A", recentProjects: ["B"] })
+    renderProjects("A")
+
+    await userEvent.click(await screen.findByRole("link", { name: "Beta" }))
+    expect(path()).toBe("/projects/B")
+  })
+
+  it("links out to all projects", async () => {
+    useWorkspaceLayout.setState({ currentProjectId: "A" })
+    renderProjects("A")
+
+    expect(await screen.findByRole("link", { name: /all projects/i })).toHaveAttribute("href", "/projects")
+  })
+
+  it("keeps the current row highlighted on a run page", async () => {
+    fetchStub.route("/api/v1/projects/A/contents", contents())
+    useWorkspaceLayout.setState({ currentProjectId: "A" })
+    renderProjects("A", true, "/runs/j1")
+
+    const alpha = await screen.findByRole("link", { name: /Alpha/ })
+    // Off the project URL, so no aria-current, but the row stays visually current.
+    expect(alpha).not.toHaveAttribute("aria-current", "page")
+    expect(alpha.closest("div")?.className).toContain("bg-accent")
+  })
+
+  it("has no close button or context menu", async () => {
+    fetchStub.route("/api/v1/projects/A/contents", contents())
+    useWorkspaceLayout.setState({ currentProjectId: "A", recentProjects: ["B"] })
+    renderProjects("A")
+
+    await screen.findByRole("link", { name: /Alpha/ })
+    expect(screen.queryByRole("button", { name: /close project/i })).not.toBeInTheDocument()
+  })
+
+  it("drops current and recent ids the query no longer returns", async () => {
+    useWorkspaceLayout.setState({ currentProjectId: "Z", recentProjects: ["A", "Y"] })
+    renderProjects("A")
+
+    await screen.findByRole("link", { name: /Alpha/ })
+    // Z and Y are gone, only A survives, and A is a recent (current Z did not resolve).
+    expect(projectLinks().map((l) => l.getAttribute("href"))).toEqual(["/projects/A"])
+  })
+})
+
+describe("SidebarProjects collapsed", () => {
+  it("renders current then recent tiles with the current one marked", async () => {
+    useWorkspaceLayout.setState({ currentProjectId: "A", recentProjects: ["B", "C"] })
+    renderProjects("A", false)
+
+    const alpha = await screen.findByRole("link", { name: "Alpha" })
+    expect(alpha).toHaveTextContent("AL")
+    expect(alpha).toHaveAttribute("aria-current", "page")
+    expect(screen.getByRole("link", { name: "Beta" })).toHaveTextContent("BE")
+    expect(screen.getByRole("link", { name: "Gamma" })).toHaveTextContent("GA")
+    // No all-projects escape hatch in the collapsed rail.
+    expect(screen.queryByRole("link", { name: /all projects/i })).not.toBeInTheDocument()
+  })
+
+  it("renders no tiles when nothing resolves", async () => {
+    useWorkspaceLayout.setState({ currentProjectId: "", recentProjects: [] })
+    renderProjects("", false, "/networks")
+
+    await screen.findByTestId("path")
+    expect(screen.queryByRole("link")).not.toBeInTheDocument()
+  })
+})
+
+describe("SidebarProjects tree rows", () => {
+  it("opens a network row as a tab in its project", async () => {
+    fetchStub.route("/api/v1/projects/A/contents", contents({ networks: [{ id: "n1", name: "Base case" }] }))
+    useWorkspaceLayout.setState({ currentProjectId: "A" })
+    renderProjects("A")
+
+    await userEvent.click(await screen.findByText("Base case"))
+
+    expect(groupsOf(useTabStore.getState())[0].entries.map((e) => e.key)).toEqual(["network:n1"])
+    expect(useTabStore.getState().projects.A.groups[0].activeKey).toBe("network:n1")
+  })
+
+  it("marks the row of the tab on screen and no other", async () => {
+    fetchStub.route(
+      "/api/v1/projects/A/contents",
+      contents({
+        networks: [
+          { id: "n1", name: "Base case" },
+          { id: "n2", name: "High wind" },
+        ],
+      }),
+    )
+    useWorkspaceLayout.setState({ currentProjectId: "A" })
+    renderProjects("A")
+
+    await userEvent.click(await screen.findByText("Base case"))
+
+    const marked = screen.getAllByRole("button", { current: true })
+    expect(marked).toHaveLength(1)
+    expect(marked[0]).toHaveTextContent("Base case")
+  })
+
+  it("labels a run by its config file and navigates to its page", async () => {
+    fetchStub.route(
+      "/api/v1/projects/A/contents",
+      contents({
+        runs: [
+          {
+            job_id: "j1",
+            workflow: "https://github.com/PyPSA/pypsa-eur",
+            configfile: "config/test/config.validator.yaml",
+            status: "RUNNING",
+          },
+        ],
+      }),
+    )
+    useWorkspaceLayout.setState({ currentProjectId: "A" })
+    renderProjects("A")
+
+    await userEvent.click(await screen.findByText("config.validator.yaml"))
+    expect(path()).toBe("/runs/j1")
+  })
+
+  it("falls back to the repo name when a run has no config file", async () => {
+    fetchStub.route(
+      "/api/v1/projects/A/contents",
+      contents({
+        runs: [{ job_id: "j1", workflow: "https://github.com/PyPSA/pypsa-eur", configfile: null, status: "COMPLETED" }],
+      }),
+    )
+    useWorkspaceLayout.setState({ currentProjectId: "A" })
+    renderProjects("A")
+
+    expect(await screen.findByText("pypsa-eur")).toBeInTheDocument()
+  })
+
+  it("marks the run row for the run page on screen", async () => {
+    fetchStub.route(
+      "/api/v1/projects/A/contents",
+      contents({
+        runs: [{ job_id: "j1", workflow: "https://github.com/PyPSA/pypsa-eur", configfile: null, status: "RUNNING" }],
+      }),
+    )
+    useWorkspaceLayout.setState({ currentProjectId: "A" })
+    renderProjects("A", true, "/runs/j1")
+
+    const marked = await screen.findByText("pypsa-eur")
+    expect(marked.closest("[aria-current='true']")).not.toBeNull()
+  })
+})

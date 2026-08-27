@@ -1,46 +1,145 @@
-import { Monitor, Moon, Sun } from "lucide-react"
+import { useState, type FormEvent } from "react"
+import { Loader2, Monitor, Moon, Sun } from "lucide-react"
+import { Button } from "@/components/ui/button"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field"
+import { Input } from "@/components/ui/input"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { useChangePassword } from "@/lib/api/queries"
 import { useAuth } from "@/stores/auth"
 import { useThemeStore, type Theme } from "@/stores/theme"
+import { AgentLLMSettings } from "./AgentLLMSettings"
+
+/** The server rejects a shorter password with a 422, so the form gates on it first. */
+const MIN_PASSWORD = 8
+
+/** Only shown when a real session exists, since single-user mode has no password. */
+function ChangePasswordSection() {
+  const [current, setCurrent] = useState("")
+  const [next, setNext] = useState("")
+  const [confirm, setConfirm] = useState("")
+  const change = useChangePassword()
+
+  const mismatch = confirm.length > 0 && next !== confirm
+  const tooShort = next.length > 0 && next.length < MIN_PASSWORD
+  const valid = current.length > 0 && next.length >= MIN_PASSWORD && next === confirm
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault()
+    if (!valid) return
+    change.mutate(
+      { current_password: current, new_password: next },
+      {
+        onSuccess: () => {
+          setCurrent("")
+          setNext("")
+          setConfirm("")
+        },
+      },
+    )
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Change password</CardTitle>
+      </CardHeader>
+      <CardContent>
+      <form onSubmit={submit} className="flex max-w-sm flex-col gap-4">
+        <Field>
+          <FieldLabel htmlFor="current-password">Current password</FieldLabel>
+          <Input
+            id="current-password"
+            type="password"
+            autoComplete="current-password"
+            value={current}
+            onChange={(e) => setCurrent(e.target.value)}
+          />
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="new-password">New password</FieldLabel>
+          <Input
+            id="new-password"
+            type="password"
+            autoComplete="new-password"
+            value={next}
+            onChange={(e) => setNext(e.target.value)}
+            aria-invalid={tooShort}
+          />
+          <FieldDescription>At least {MIN_PASSWORD} characters.</FieldDescription>
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="confirm-password">Confirm new password</FieldLabel>
+          <Input
+            id="confirm-password"
+            type="password"
+            autoComplete="new-password"
+            value={confirm}
+            onChange={(e) => setConfirm(e.target.value)}
+            aria-invalid={mismatch}
+          />
+          {mismatch && <FieldError>Passwords do not match.</FieldError>}
+        </Field>
+        <Button type="submit" className="w-fit" disabled={!valid || change.isPending}>
+          {change.isPending && <Loader2 className="size-4 animate-spin" />}
+          Change password
+        </Button>
+      </form>
+      </CardContent>
+    </Card>
+  )
+}
 
 export default function SettingsPage() {
   const { theme, setTheme } = useThemeStore()
-  const { version, mode, user } = useAuth()
+  const { version, mode, user, deploymentMode } = useAuth()
 
   return (
     <div className="mx-auto flex h-full max-w-2xl flex-col gap-6 overflow-y-auto p-6">
       <h1 className="text-lg font-semibold">Settings</h1>
 
-      <section className="rounded-lg border bg-card p-4">
-        <h2 className="mb-3 font-medium">Appearance</h2>
-        <ToggleGroup
-          variant="outline"
-          value={[theme]}
-          onValueChange={(v) => v[0] && setTheme(v[0] as Theme)}
-          className="justify-start"
-        >
-          <ToggleGroupItem value="light">
-            <Sun className="size-4" />
-            Light
-          </ToggleGroupItem>
-          <ToggleGroupItem value="dark">
-            <Moon className="size-4" />
-            Dark
-          </ToggleGroupItem>
-          <ToggleGroupItem value="system">
-            <Monitor className="size-4" />
-            System
-          </ToggleGroupItem>
-        </ToggleGroup>
-      </section>
+      <Card>
+        <CardHeader>
+          <CardTitle>Appearance</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <ToggleGroup
+            variant="outline"
+            value={[theme]}
+            onValueChange={(v) => v[0] && setTheme(v[0] as Theme)}
+            className="justify-start"
+          >
+            <ToggleGroupItem value="light">
+              <Sun className="size-4" />
+              Light
+            </ToggleGroupItem>
+            <ToggleGroupItem value="dark">
+              <Moon className="size-4" />
+              Dark
+            </ToggleGroupItem>
+            <ToggleGroupItem value="system">
+              <Monitor className="size-4" />
+              System
+            </ToggleGroupItem>
+          </ToggleGroup>
+        </CardContent>
+      </Card>
 
-      <section className="rounded-lg border bg-card p-4">
-        <h2 className="mb-3 font-medium">About</h2>
+      {(deploymentMode === "local" || mode === "authenticated") && <AgentLLMSettings />}
+      {mode === "authenticated" && <ChangePasswordSection />}
+
+      <Card>
+        <CardHeader>
+          <CardTitle>About</CardTitle>
+        </CardHeader>
+        <CardContent>
         <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1.5 text-sm">
           <dt className="text-muted-foreground">App version</dt>
           <dd>{version?.version ?? "–"}</dd>
           <dt className="text-muted-foreground">PyPSA version</dt>
           <dd>{version?.pypsa_version ?? "–"}</dd>
+          <dt className="text-muted-foreground">Mode</dt>
+          <dd>{version?.mode ?? "–"}</dd>
           <dt className="text-muted-foreground">Demo mode</dt>
           <dd>{version?.demo_mode ? "yes" : "no"}</dd>
           <dt className="text-muted-foreground">Runs enabled</dt>
@@ -52,7 +151,8 @@ export default function SettingsPage() {
               : (user ? `${user.username} (${user.role})` : mode)}
           </dd>
         </dl>
-      </section>
+        </CardContent>
+      </Card>
     </div>
   )
 }

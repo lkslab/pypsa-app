@@ -10,7 +10,7 @@ import threading
 import time
 from collections import OrderedDict
 from functools import lru_cache, wraps
-from typing import TYPE_CHECKING, Any, TypedDict
+from typing import TYPE_CHECKING, Any, TypedDict, cast
 
 from pypsa_app.backend.settings import settings
 
@@ -86,7 +86,7 @@ def cache[**P, R](
             cached_data = get_cache_service().get(cache_key)
             if cached_data:
                 logger.debug("Cache hit", extra={"cache_key": cache_key})
-                return cached_data
+                return cast("R", cached_data)
 
             logger.debug("Cache miss", extra={"cache_key": cache_key})
             result = func(*args, **kwargs)
@@ -104,7 +104,11 @@ class CacheService:
 
     def __init__(self) -> None:
         """Initialize Redis connection"""
-        self.redis_client = redis.from_url(settings.redis_url, decode_responses=True)
+        # redis-py types sync client methods as Awaitable | Any. Annotate as Any
+        # so call sites here don't each have to unwrap it.
+        self.redis_client: Any = redis.Redis.from_url(
+            cast("str", settings.redis_url), decode_responses=True
+        )
         logger.info("Connected to Redis at %s", settings.redis_url)
 
     def get(self, key: str) -> Any:
@@ -186,15 +190,12 @@ class CacheService:
 
 
 class DummyCacheService:
-    """Dummy cache service when Redis is not available"""
+    """No-op cache used in local mode and when Redis is unavailable."""
 
-    def __init__(self) -> None:
-        logger.warning("Redis not available - using dummy cache")
-
-    def get(self, key: str) -> Any:
+    def get(self, key: str) -> Any:  # noqa: ARG002 matches CacheService interface
         return None
 
-    def set(self, key: str, value: Any, ttl: int) -> bool:
+    def set(self, key: str, value: Any, ttl: int) -> bool:  # noqa: ARG002 matches CacheService interface
         return False
 
     def clear_all_cache(self) -> int:
@@ -211,10 +212,14 @@ class DummyCacheService:
 def get_cache_service() -> CacheService | DummyCacheService:
     """The process's cache, connected on first use.
 
-    Deferred rather than built at import, so a process that never caches never
-    dials Redis and a caller can settle the configuration first.
+    Local mode never caches. Server mode uses Redis and degrades to a no-op
+    cache when Redis is missing or unreachable. Deferred rather than built at
+    import, so a caller can settle the configuration first.
     """
-    if not (REDIS_AVAILABLE and settings.redis_url):
+    if settings.is_local:
+        return DummyCacheService()
+    if not REDIS_AVAILABLE:
+        logger.warning("Redis not available - using dummy cache")
         return DummyCacheService()
     try:
         return CacheService()

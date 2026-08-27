@@ -21,10 +21,34 @@ export type RunListResponse = Schemas["RunListResponse"]
 export type BackendPublicResponse = Schemas["BackendPublicResponse"]
 export type BackendResponse = Schemas["BackendResponse"]
 export type OutputFileResponse = Schemas["OutputFileResponse"]
-export type AuthProviderInfo = Schemas["AuthProviderInfo"]
 export type UserPublicResponse = Schemas["UserPublicResponse"]
 export type Visibility = Schemas["Visibility"]
+export type ProjectResponse = Schemas["ProjectResponse"]
+export type ProjectListResponse = Schemas["ProjectListResponse"]
+export type ProjectCreate = Schemas["ProjectCreate"]
+export type ProjectUpdate = Schemas["ProjectUpdate"]
+export type ProjectContentsResponse = Schemas["ProjectContentsResponse"]
+export type DiffSummaryResponse = Schemas["DiffSummaryResponse"]
+export type DiffFileEntry = Schemas["DiffFileEntry"]
+export type ConfigDeviation = Schemas["ConfigDeviation"]
+export type ConfigDeviationsResponse = Schemas["ConfigDeviationsResponse"]
 export type UserRole = Schemas["UserRole"]
+export type UserCreate = Schemas["UserCreate"]
+export type ServiceAccountResponse = Schemas["ServiceAccountResponse"]
+export type ServiceAccountCreate = Schemas["ServiceAccountCreate"]
+export type ServiceAccountCreatedResponse = Schemas["ServiceAccountCreatedResponse"]
+export type AgentSessionResponse = Schemas["AgentSessionResponse"]
+export type AgentSessionCreate = Schemas["AgentSessionCreate"]
+export type AgentMessageResponse = Schemas["AgentMessageResponse"]
+export type AgentMessageParts = Schemas["AgentMessageParts"]
+export type TurnStartedResponse = Schemas["TurnStartedResponse"]
+export type AgentLLMSettingsResponse = Schemas["AgentLLMSettingsResponse"]
+export type AgentLLMSettingsUpdate = Schemas["AgentLLMSettingsUpdate"]
+export type MessagePart = NonNullable<AgentMessageParts["parts"]>[number]
+export type ToolCallPart = Extract<MessagePart, { type: "tool-call" }>
+export type ReportRefPart = Extract<MessagePart, { type: "report-ref" }>
+export type RunRefPart = Extract<MessagePart, { type: "run-ref" }>
+export type ChangeCardPart = Extract<MessagePart, { type: "change-card" }>
 
 export class ApiError extends Error {
   status: number
@@ -40,6 +64,35 @@ export class ApiError extends Error {
   get isDemoReadonly() {
     return this.status === 403 && typeof this.detail === "string" && /demo/i.test(this.detail)
   }
+}
+
+/** Sentences for the statuses a user can do something about. */
+const STATUS_MESSAGE: Record<number, string> = {
+  401: "Your session has expired. Sign in again to continue.",
+  403: "You do not have permission to do that.",
+  404: "That is no longer there.",
+  409: "Someone else changed this first. Reload to see the current version.",
+  413: "That file is too large for this server.",
+  429: "Too many requests. Wait a moment and try again.",
+}
+
+/**
+ * A failure as a sentence. Server detail strings are usually the most specific
+ * thing available and are kept, but a FastAPI 422 body is a JSON array of
+ * {loc, msg, type} — readable to nobody — so those fall back to the status.
+ */
+export function errorMessage(error: unknown): string {
+  if (error instanceof ApiError) {
+    const detail = typeof error.detail === "string" ? error.detail : ""
+    if (detail && !detail.trimStart().startsWith("[") && !detail.trimStart().startsWith("{")) {
+      return detail
+    }
+    return STATUS_MESSAGE[error.status] ?? (error.status >= 500
+      ? "The server had a problem. Try again in a moment."
+      : "That request was not accepted.")
+  }
+  if (error instanceof Error) return error.message
+  return String(error)
 }
 
 const authRedirect: Middleware = {
@@ -81,4 +134,17 @@ export function unwrap<T>(result: { data?: T; error?: unknown; response: Respons
     throw new ApiError(result.response.status, "Empty response body")
   }
   return result.data
+}
+
+/**
+ * The same normalized error, for the 204 endpoints that answer with no body.
+ * unwrap treats a missing body as broken, which is right for the JSON reads but
+ * wrong here, so these calls check the status and return nothing.
+ */
+export function unwrapVoid(result: { error?: unknown; response: Response }): void {
+  if (result.error !== undefined || !result.response.ok) {
+    const err = result.error as { detail?: unknown } | undefined
+    const detail = err?.detail ?? err ?? result.response.statusText
+    throw new ApiError(result.response.status, typeof detail === "string" ? detail : JSON.stringify(detail))
+  }
 }

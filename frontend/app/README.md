@@ -13,42 +13,60 @@ npm run gen:api # regenerate src/lib/api/schema.d.ts from a running backend
 
 ## The shape of the app
 
-The window is a workbench, borrowed from VS Code's model: an activity bar, three docks that
-hold **tools**, and an editor area that holds **tabs**. Two subsystems, each declared in one
-place.
+Almost every screen is an ordinary routed page inside `components/shell/AppShell.tsx`: a nav
+rail on the left, the routed page on the right. Networks, runs, projects, settings and admin
+are all just pages, declared in one route table in `src/App.tsx`.
 
-**Tabs** are opened artifacts — a network, a run, the admin page. `src/stores/tabs.ts` is the
-source of truth; the URL is a projection of the focused group's active tab, maintained by
-`components/shell/UrlSync.tsx`, which is the only code that touches the router for tabs.
-Components never navigate to switch tabs, they call store actions and the URL follows.
-`components/shell/editor-content.ts` maps each tab kind to the lazy component that renders it.
-Content reads *its own* tab through `stores/tab-context.tsx`, never "the active tab", so the
-same component works in both editor groups.
+The exception is the workspace, the app's one tabbed surface, mounted under
+`/projects/:projectId/*`. There the shell reads:
 
-**Tools** are the dockable panels — outline, networks, runs, tasks, inspector, assistant.
-`src/tools/registry.tsx` declares every one of them and `src/tools/types.ts` defines the
-contract: a tool takes no props, so any dock can render it without knowing what it needs.
-`stores/docks.ts` owns which dock holds which tool and which one is showing.
+```
+sidebar | editor | chat
+```
 
-Start at `src/tools/types.ts` and `src/stores/tabs.ts` — between them they explain most of the
-shell.
+The sidebar with the project tree belongs to `AppShell`. `features/workspace/WorkspaceFrame.tsx`
+owns the editor and the chat as two resizable columns, and the chat column only exists where the
+agent is enabled. One chat toggle lives top-right, at the rightmost tab strip's end while the
+chat is closed and inside the chat panel's header once open. `stores/workspace-layout.ts`
+remembers which columns are showing and how wide they sit, so a reload restores the frame the
+user left.
+
+**Tabs** are the artifacts worth editing side by side, and there are exactly two kinds:
+`network` and `report`. `src/stores/tabs.ts` is the source of truth; the URL is a projection of
+the focused group's active tab, maintained by `components/shell/UrlSync.tsx`, which is the only
+code that touches the router for tabs. Components never navigate to switch tabs, they call
+store actions and the URL follows. `components/shell/editor-content.ts` maps each tab kind to
+the lazy component that renders it. Content reads *its own* tab through `stores/tab-context.tsx`,
+never "the active tab", so the same component works in both editor groups.
+
+`components/shell/EditorArea.tsx` lays out the editor groups, one full-size or two side by
+side, and `EditorGroup.tsx` pairs a tab strip with its content.
+
+Start at `src/stores/tabs.ts` and `src/features/workspace/WorkspaceFrame.tsx` — between them
+they explain most of the shell.
 
 ## Directories
 
 | Path | Holds |
 |---|---|
 | `src/components/ui/` | Base UI primitives (Base UI + Tailwind), no domain knowledge |
-| `src/components/shell/` | The workbench chrome: activity bar, docks, tab strip, URL sync |
-| `src/components/` (root) | Widgets shared across features — list controls, confirm dialog, error boundary |
-| `src/features/<domain>/` | One domain each: its pages, its dock tool, its dialogs |
-| `src/stores/` | Zustand stores and the hooks that read them. `tabs`, `docks`, `theme` and `tool-chrome` persist to localStorage. `auth.tsx` is the session and capability source of truth |
+| `src/components/shell/` | App chrome: nav rail, editor area and groups, tab strip, URL sync, dialog host |
+| `src/components/palette/` | The command palette and the commands it offers |
+| `src/components/ai-elements/` | Chat rendering primitives — message, response, tool call |
+| `src/components/` (root) | Widgets shared across features — list controls and rows, confirm dialog, error boundary |
+| `src/features/<domain>/` | One domain each: its pages, its panels, its dialogs |
+| `src/stores/` | Zustand stores and the hooks that read them. `tabs`, `workspace-layout` and `theme` persist to localStorage. `auth.tsx` is the session and capability source of truth |
 | `src/lib/` (root) | Leaf utilities — formatting, keys, small hooks. Imports nothing from the app |
 | `src/lib/api/` | `client.ts` is the HTTP boundary, `queries.ts` the cached reads and writes |
 | `src/lib/registry/` | Static PyPSA knowledge: component specs, carrier colours |
-| `src/tools/` | The dockable-tool registry and its contract |
 
-`features/map`, `features/tables` and `features/reports` are the three views of
-`features/workspace`, the network editor tab.
+Three stores persist, each under its own key: `tabs` as `pypsa-editor-tabs`,
+`workspace-layout` as `pypsa-workspace-layout`, `theme` as `pypsa-theme`. The tab and layout
+stores are versioned and validate what they load, since a stale blob is cheap to drop and
+expensive to crash on.
+
+`features/map` and `features/tables` are the two views of a network tab, switched by
+`components/shell/ViewSwitcher.tsx` and stored on the tab itself.
 
 The report is a document, not a dashboard: `features/reports/blocks.ts` mirrors the backend's
 block union, `Block.tsx` renders one block on any surface (the document today, a map overlay
@@ -67,5 +85,5 @@ someone else saved first.
   prefer its types over hand-written duplicates.
 - Errors from writes surface through `showApiError`; failed reads render inline via
   `ErrorState`, so a dead backend never reads as "nothing here yet".
-- Cross-feature dialogs are requested through `stores/dialogs.ts` and hosted once in the
-  workbench, so a feature never imports another feature's dialog.
+- Cross-feature dialogs are requested through `stores/dialogs.ts` and hosted once in
+  `components/shell/AppDialogs.tsx`, so a feature never imports another feature's dialog.

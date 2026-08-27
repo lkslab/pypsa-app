@@ -1,0 +1,148 @@
+"""Project request and response schemas"""
+
+from datetime import datetime
+from typing import Literal
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from pypsa_app.backend.models import RunStatus, Visibility
+from pypsa_app.backend.schemas.common import ListMeta
+
+
+class ProjectResponse(BaseModel):
+    """Project API response"""
+
+    id: UUID
+    user_id: UUID
+    name: str
+    description: str | None = None
+    workflow_url: str | None = None
+    workflow_sha: str | None = None
+    workflow_ref: str | None = None
+    visibility: Visibility = Visibility.PRIVATE
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class ProjectCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=255)
+    description: str | None = None
+    visibility: Visibility = Visibility.PRIVATE
+
+
+class ProjectUpdate(BaseModel):
+    """Fields a project owner can update. Absent means untouched.
+
+    An explicit null clears the description, which is why the route reads
+    model_fields_set rather than testing for None.
+    """
+
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+    description: str | None = None
+    visibility: Visibility | None = None
+
+
+class ProjectNetworkRef(BaseModel):
+    id: UUID
+    name: str | None = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class ProjectRunRef(BaseModel):
+    job_id: UUID
+    workflow: str
+    configfile: str | None = None
+    status: RunStatus
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class ProjectReportRef(BaseModel):
+    id: UUID
+    name: str
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class ProjectSessionRef(BaseModel):
+    id: UUID
+    name: str
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class ProjectContentsResponse(BaseModel):
+    """Everything a project holds, the blast radius a delete would take."""
+
+    networks: list[ProjectNetworkRef]
+    runs: list[ProjectRunRef]
+    reports: list[ProjectReportRef]
+    sessions: list[ProjectSessionRef]
+
+
+class WorkdirFileResponse(BaseModel):
+    """One file in a project workdir, keyed by its workdir-relative path."""
+
+    path: str
+    size: int
+
+
+class WorkdirListingResponse(BaseModel):
+    """Every file currently in a project workdir."""
+
+    files: list[WorkdirFileResponse]
+
+
+class PromoteRequest(BaseModel):
+    """Promote a produced workdir file into a project-owned network."""
+
+    path: str
+    run_id: UUID | None = None
+
+
+class WorkspaceCreateRequest(BaseModel):
+    """Create a project workspace by cloning ``workflow`` at ``ref``."""
+
+    workflow: str
+    ref: str | None = None
+
+
+class WorkspaceStatusResponse(BaseModel):
+    """Whether a project's workflow clone exists, and its pinned workflow."""
+
+    status: Literal["absent", "ready"]
+    workflow_url: str | None = None
+    workflow_ref: str | None = None
+    workflow_sha: str | None = None
+
+
+class DiffFileEntry(BaseModel):
+    """One changed file in a workflow diff, with its rename origin and counts."""
+
+    path: str
+    status: Literal["added", "modified", "deleted", "renamed"]
+    additions: int | None
+    deletions: int | None
+    old_path: str | None = None
+
+
+class DiffSummaryResponse(BaseModel):
+    """The workflow diff between two trees, anchored to the ground-truth pin."""
+
+    base_sha: str
+    from_tree: str
+    to_tree: str
+    files: list[DiffFileEntry]
+
+
+class ProjectListMeta(ListMeta):
+    """Pagination meta for the project list."""
+
+
+class ProjectListResponse(BaseModel):
+    data: list[ProjectResponse]
+    meta: ProjectListMeta

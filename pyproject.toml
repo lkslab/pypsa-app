@@ -37,13 +37,27 @@ dependencies = [
     "markupsafe>=3.0,<4",
     "platformdirs>=4.10.0,<5",
     "slowapi>=0.1.10,<0.2",
+    "argon2-cffi>=25.1,<26",
 ]
 
 [project.optional-dependencies]
-full = [
+# Server mode backend: PostgreSQL, Redis, and the Celery worker.
+server = [
     "psycopg2-binary>=2.9,<3",
     "redis>=6.4,<7",
     "celery[redis]>=5.6,<6",
+]
+
+agent = [
+    "pydantic-ai-slim[anthropic,openai]>=2,<3",
+]
+
+# Vendored snakedispatch service (src/snakedispatch). asyncssh powers the
+# optional SlurmSSH backend.
+runs = [
+    "sse-starlette>=3.4.5,<4",
+    "pyyaml>=6,<7",
+    "asyncssh>=2.23.1,<3",
 ]
 
 dev = [
@@ -54,6 +68,7 @@ dev = [
     "pytest-cov>=7.0,<8",
     "coverage>=7.14.1,<8",
     "pre-commit>=4.6.0",
+    "respx>=0.22,<0.23",
 ]
 
 [project.scripts]
@@ -90,9 +105,16 @@ ignore = "W004"
 
 [tool.mypy]
 python_version = "3.13"
-files = ["src/pypsa_app"]
+files = ["src/pypsa_app", "src/snakedispatch"]
+strict = true
 ignore_missing_imports = true
 plugins = ["pydantic.mypy"]
+
+# Celery's @task_app.task decorators are untyped, which makes every decorated
+# task appear untyped under strict. Scope the suppression to that one module.
+[[tool.mypy.overrides]]
+module = "pypsa_app.backend.tasks.jobs"
+disable_error_code = ["untyped-decorator"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -132,9 +154,27 @@ select = [
     'SIM',      # flake8-simplify
     'TC',       # flake8-type-checking
     'PTH',      # flake8-use-pathlib
-    'RUF013',   # ruff
+    'RUF',      # ruff
     'ERA',      # eradicate
     'TRY',      # tryceratops
+    'RSE',      # flake8-raise
+    'DTZ',      # flake8-datetimez
+    'ICN',      # flake8-import-conventions
+    'PGH',      # pygrep-hooks
+    'FLY',      # flynt
+    'SLOT',     # flake8-slots
+    'INP',      # flake8-no-pep420
+    'ISC',      # flake8-implicit-str-concat
+    'PD',       # pandas-vet
+    'BLE',      # flake8-blind-except
+    'N',        # pep8-naming
+    'A',        # flake8-builtins
+    'RET',      # flake8-return
+    'LOG',      # flake8-logging
+    'SLF',      # flake8-self
+    'ARG',      # flake8-unused-arguments
+    'FBT',      # flake8-boolean-trap
+    'FAST',     # fastapi
 ]
 
 ignore = [
@@ -144,6 +184,10 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "src/pypsa_app/backend/alembic/**" = ["ALL"]
+"tests/snakedispatch/**" = [
+    'ASYNC240', # Pathlib in async test helpers
+    'E501',     # Line length, kept as upstream
+]
 "{test,tests,examples,doc,docs}/**" = [
     'ERA',      # eradicate
     'S',        # flake8-bandit

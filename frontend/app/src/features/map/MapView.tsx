@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import type { FeatureCollection, Geometry } from "geojson"
 import * as maplibregl from "maplibre-gl"
-import { Map as MlMap, Popup, setWorkerUrl } from "maplibre-gl"
+import type { Map as MlMap, Popup } from "maplibre-gl"
+import { setWorkerUrl } from "maplibre-gl"
 import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url"
 import "maplibre-gl/dist/maplibre-gl.css"
 
@@ -11,6 +12,8 @@ import "maplibre-gl/dist/maplibre-gl.css"
 // import) and hands us the emitted URL.
 setWorkerUrl(maplibreWorkerUrl)
 import { Layers, Loader2, MapPinOff } from "lucide-react"
+import { Card } from "@/components/ui/card"
+import { Checkbox } from "@/components/ui/checkbox"
 import { CarrierSwatch } from "@/components/ComponentValue"
 import { useNetwork } from "@/lib/api/queries"
 import { formatNumber } from "@/lib/format"
@@ -25,9 +28,25 @@ import { useNetworkGeodata, type FeatureProps, type GeodataResult } from "./geod
 const SELECT_COLOR = "#d10a49"
 const CLUSTER_THRESHOLD = 2000
 
+// Design tokens are authored in oklch(), which MapLibre paint specs cannot parse.
+// Reading canvas fillStyle back keeps oklch in modern browsers, so paint one pixel
+// and read it back: getImageData always rasterizes to concrete rgba.
+const colorCanvas = document.createElement("canvas")
+colorCanvas.width = colorCanvas.height = 1
+const colorCtx = colorCanvas.getContext("2d", { willReadFrequently: true })
+function toConcreteColor(value: string): string {
+  if (!colorCtx || !value) return value
+  colorCtx.clearRect(0, 0, 1, 1)
+  colorCtx.fillStyle = value
+  colorCtx.fillRect(0, 0, 1, 1)
+  const [r, g, b, a] = colorCtx.getImageData(0, 0, 1, 1).data
+  return a === 255 ? `rgb(${r}, ${g}, ${b})` : `rgba(${r}, ${g}, ${b}, ${(a / 255).toFixed(3)})`
+}
+
 /** Resolved value of a CSS design token (map paint and canvas images need concrete colors). */
 function cssVar(name: string): string {
-  return getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+  const raw = getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+  return toConcreteColor(raw)
 }
 
 interface LayerToggles {
@@ -444,7 +463,7 @@ export default function MapView({ networkId }: { networkId: string }) {
       )}
 
       {geo && geo.hasGeo && (
-        <div className="absolute bottom-6 left-3 max-h-[60%] w-52 overflow-hidden rounded-lg border bg-card/95 text-sm backdrop-blur">
+        <Card className="absolute bottom-6 left-3 max-h-[60%] w-52 gap-0 bg-card/95 py-0 text-sm backdrop-blur">
           <button
             className="flex w-full items-center gap-2 px-3 py-2 font-medium"
             onClick={() => setLegendOpen((o) => !o)}
@@ -467,11 +486,11 @@ export default function MapView({ networkId }: { networkId: string }) {
                 ] as const
               ).map(([key, label]) => (
                 <label key={key} className="flex cursor-pointer items-center gap-2 py-0.5">
-                  <input
-                    type="checkbox"
-                    className="accent-primary"
+                  <Checkbox
                     checked={toggles[key]}
-                    onChange={(e) => setToggles((t) => ({ ...t, [key]: e.target.checked }))}
+                    onCheckedChange={(checked) =>
+                      setToggles((t) => ({ ...t, [key]: checked === true }))
+                    }
                   />
                   {label}
                 </label>
@@ -491,7 +510,7 @@ export default function MapView({ networkId }: { networkId: string }) {
               )}
             </div>
           )}
-        </div>
+        </Card>
       )}
     </div>
   )

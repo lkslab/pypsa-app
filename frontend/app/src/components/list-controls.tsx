@@ -1,19 +1,23 @@
 import { Fragment, type ComponentType, type ReactNode } from "react"
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Columns3, Search } from "lucide-react"
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Columns3, RefreshCw, Search } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Card } from "@/components/ui/card"
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
+import { Pagination, PaginationContent, PaginationItem } from "@/components/ui/pagination"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { errorMessage } from "@/lib/api/client"
 import { cn } from "@/lib/utils"
 
 /**
@@ -80,7 +84,7 @@ export function SearchInput({
 
 /**
  * One dropdown per facet, so the options are one click away instead of buried
- * behind a generic "Filter". `labelClassName` lets narrow docks drop the text
+ * behind a generic filter label. `labelClassName` lets narrow panels drop the text
  * and keep the icon plus count badge.
  */
 export function FacetFilter({
@@ -167,7 +171,10 @@ export function ColumnsMenu({
             {c.group && c.group !== columns[i - 1]?.group && (
               <>
                 {i > 0 && <DropdownMenuSeparator />}
-                <DropdownMenuLabel className="text-xs">{c.group}</DropdownMenuLabel>
+                {/* GroupLabel must sit inside a Group or Base UI throws (error #31). */}
+                <DropdownMenuGroup>
+                  <DropdownMenuLabel className="text-xs">{c.group}</DropdownMenuLabel>
+                </DropdownMenuGroup>
               </>
             )}
             <DropdownMenuCheckboxItem
@@ -222,6 +229,7 @@ export function ListTable<T>({
   isLoading,
   error,
   errorLabel,
+  onRetry,
   primaryHeader,
   primarySortField,
   sortBy,
@@ -231,7 +239,6 @@ export function ListTable<T>({
   renderPrimaryCell,
   rowMenu,
   onRowClick,
-  onRowDoubleClick,
   empty,
   filteredEmpty,
 }: {
@@ -241,6 +248,8 @@ export function ListTable<T>({
   error: unknown
   /** Plural noun for the error row, e.g. "networks". */
   errorLabel: string
+  /** Refetch, offered in the error row. */
+  onRetry?: () => void
   primaryHeader: string
   primarySortField: string
   sortBy: string
@@ -250,7 +259,6 @@ export function ListTable<T>({
   renderPrimaryCell: (row: T) => ReactNode
   rowMenu: (row: T) => ReactNode
   onRowClick?: (row: T) => void
-  onRowDoubleClick?: (row: T) => void
   empty: ReactNode
   /** Shown instead of `empty` when filters are what emptied the list. */
   filteredEmpty?: ReactNode
@@ -259,7 +267,7 @@ export function ListTable<T>({
   const span = columns.length + 2
 
   return (
-    <div className="rounded-lg border bg-card">
+    <Card className="gap-0 py-0">
       <Table>
         <TableHeader>
           <TableRow>
@@ -293,8 +301,16 @@ export function ListTable<T>({
             ))}
           {!!error && (
             <TableRow className="hover:bg-transparent">
-              <TableCell colSpan={span} className="py-12 text-center text-destructive">
-                Could not load {errorLabel}: {error instanceof Error ? error.message : String(error)}
+              <TableCell colSpan={span} className="py-12 text-center">
+                <p className="text-destructive">
+                  Could not load {errorLabel}: {errorMessage(error)}
+                </p>
+                {onRetry && (
+                  <Button variant="outline" size="sm" className="mt-3" onClick={onRetry}>
+                    <RefreshCw className="size-3.5" />
+                    Try again
+                  </Button>
+                )}
               </TableCell>
             </TableRow>
           )}
@@ -309,8 +325,19 @@ export function ListTable<T>({
             <TableRow
               key={rowKey(row)}
               className={onRowClick && "cursor-pointer"}
+              // Opening a row was mouse-only; the row menu never carried "open".
+              tabIndex={onRowClick ? 0 : undefined}
+              role={onRowClick ? "button" : undefined}
               onClick={onRowClick && (() => onRowClick(row))}
-              onDoubleClick={onRowDoubleClick && (() => onRowDoubleClick(row))}
+              onKeyDown={
+                onRowClick &&
+                ((e) => {
+                  if (e.target !== e.currentTarget) return
+                  if (e.key !== "Enter" && e.key !== " ") return
+                  e.preventDefault()
+                  onRowClick(row)
+                })
+              }
             >
               <TableCell>{renderPrimaryCell(row)}</TableCell>
               {columns.map((col) => (
@@ -323,7 +350,7 @@ export function ListTable<T>({
           ))}
         </TableBody>
       </Table>
-    </div>
+    </Card>
   )
 }
 
@@ -343,29 +370,36 @@ export function Pager({
   const page = Math.floor(offset / pageSize) + 1
   const pages = Math.max(1, Math.ceil(total / pageSize))
 
+  // Native buttons keep the disabled affordance the Pagination links (anchors) cannot carry.
   return (
-    <div className={cn("flex items-center gap-2", className)}>
-      <Button
-        variant="outline"
-        size="icon-xs"
-        aria-label="Previous page"
-        disabled={offset === 0}
-        onClick={() => onOffset(Math.max(0, offset - pageSize))}
-      >
-        <ChevronLeft />
-      </Button>
-      <span className="text-xs tabular-nums text-muted-foreground">
-        {page} / {pages}
-      </span>
-      <Button
-        variant="outline"
-        size="icon-xs"
-        aria-label="Next page"
-        disabled={offset + pageSize >= total}
-        onClick={() => onOffset(offset + pageSize)}
-      >
-        <ChevronRight />
-      </Button>
-    </div>
+    <Pagination className={cn("mx-0 w-auto justify-start", className)}>
+      <PaginationContent className="gap-2">
+        <PaginationItem>
+          <Button
+            variant="outline"
+            size="icon-xs"
+            aria-label="Previous page"
+            disabled={offset === 0}
+            onClick={() => onOffset(Math.max(0, offset - pageSize))}
+          >
+            <ChevronLeft />
+          </Button>
+        </PaginationItem>
+        <PaginationItem className="px-1 text-xs tabular-nums text-muted-foreground">
+          {page} / {pages}
+        </PaginationItem>
+        <PaginationItem>
+          <Button
+            variant="outline"
+            size="icon-xs"
+            aria-label="Next page"
+            disabled={offset + pageSize >= total}
+            onClick={() => onOffset(offset + pageSize)}
+          >
+            <ChevronRight />
+          </Button>
+        </PaginationItem>
+      </PaginationContent>
+    </Pagination>
   )
 }

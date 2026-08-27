@@ -1,27 +1,35 @@
-"""Authentication routes"""
+"""Authentication routes: setup, register, login, logout, me, password change."""
 
 import logging
+from typing import Annotated
 
-from authlib.integrations.starlette_client import OAuthError
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
-from fastapi.responses import JSONResponse, RedirectResponse
-from sqlalchemy import select
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    HTTPException,
+    Request,
+    Response,
+)
+from sqlalchemy import or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.deps import get_current_user_optional, get_db
-from pypsa_app.backend.auth.password import verify_demo_credentials
-from pypsa_app.backend.auth.providers import (
-    OAUTH_PROVIDERS,
-    get_oauth_client,
-    login_or_register_oauth_user,
+from pypsa_app.backend.auth import session as session_module
+from pypsa_app.backend.auth.authenticate import login_capable_user_exists
+from pypsa_app.backend.auth.password import hash_password, verify_password
+from pypsa_app.backend.auth.session import (
+    attach_session_cookie,
+    clear_session_cookie,
 )
-from pypsa_app.backend.auth.session import attach_session_cookie, get_session_store
 from pypsa_app.backend.models import User, UserRole
 from pypsa_app.backend.ratelimit import get_limiter
 from pypsa_app.backend.schemas.auth import (
-    AuthProviderInfo,
-    AuthProvidersResponse,
-    PasswordLoginRequest,
+    LoginRequest,
+    PasswordChangeRequest,
+    RegisterRequest,
+    SetupRequest,
     UserResponse,
 )
 from pypsa_app.backend.services.email import send_new_user_pending_email
@@ -30,139 +38,194 @@ from pypsa_app.backend.settings import SESSION_COOKIE_NAME, settings
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
+# A wrong password and an unknown identifier answer with this exact body, so a
+# probe cannot tell a missing account from a bad password.
+_INVALID_CREDENTIALS = HTTPException(status_code=401, detail="Invalid credentials")
 
-def _get_admin_emails(db: Session) -> list[str]:
-    """Get email addresses of all admin users."""
-    return [
-        a.email
-        for a in db.scalars(
-            select(User).where(User.role == UserRole.ADMIN, User.email.isnot(None))
-        )
-        if a.email
-    ]
+# Verified against when the identifier matches no user, so a missing account
+# costs the same argon2 work as a wrong password and cannot be timed apart.
+_DUMMY_HASH = hash_password("timing-equalizer")
 
 
-@router.get("/providers", response_model=AuthProvidersResponse)
-def get_auth_providers() -> AuthProvidersResponse:
-    items: list[AuthProviderInfo] = []
-    for pid in settings.enabled_oauth_providers:
-        spec = OAUTH_PROVIDERS[pid]
-        items.append(
-            AuthProviderInfo(
-                id=spec.id,
-                name=spec.display_name,
-                type="oauth",
-                login_url=f"/api/v1/auth/login/{spec.id}",
-                icon=spec.icon,
-            )
-        )
-    if settings.auth_password_enabled:
-        items.append(
-            AuthProviderInfo(id="password", name="Password", type="credentials")
-        )
-    return AuthProvidersResponse(providers=items)
+def _sign_in(response: Response, user: User) -> None:
+    """Open a session for the user and set the cookie on the response."""
+    attach_session_cookie(response, user.id, base_url=settings.base_url)
 
 
-@router.get("/login/{provider}")
-async def oauth_login(provider: str, request: Request) -> RedirectResponse:
-    if provider not in settings.enabled_oauth_providers:
-        raise HTTPException(
-            status_code=404, detail=f"OAuth provider '{provider}' not enabled"
-        )
-    client = get_oauth_client(provider)
-    callback_url = f"{settings.base_url}/api/v1/auth/login/{provider}/callback"
-    return await client.authorize_redirect(request, callback_url)
-
-
-@router.get("/login/{provider}/callback")
-async def oauth_callback(
-    provider: str,
-    request: Request,
-    background_tasks: BackgroundTasks,
-    db: Session = Depends(get_db),
-) -> RedirectResponse:
-    if provider not in settings.enabled_oauth_providers:
-        raise HTTPException(
-            status_code=404, detail=f"OAuth provider '{provider}' not enabled"
-        )
-    spec = OAUTH_PROVIDERS[provider]
-    client = get_oauth_client(provider)
-
-    try:
-        token = await client.authorize_access_token(request)
-    except OAuthError as e:
-        client_ip = request.client.host if request.client else "unknown"
-        logger.warning("OAuth error (possible CSRF): %s, client_ip=%s", e, client_ip)
-        raise HTTPException(status_code=400, detail="Authentication failed") from e
-
-    try:
-        canonical = await spec.fetch_user(client, token)
-        user = login_or_register_oauth_user(db, provider=provider, canonical=canonical)
-        is_pending = user.role == UserRole.PENDING
-        admin_emails = _get_admin_emails(db) if is_pending else []
-
-        db.commit()
-        db.refresh(user)
-
-        redirect_url = settings.base_url
-        if is_pending:
-            redirect_url = f"{settings.base_url}/pending-approval"
-            background_tasks.add_task(
-                send_new_user_pending_email, admin_emails, user.username
-            )
-
-        response = RedirectResponse(url=redirect_url)
-        return attach_session_cookie(
-            response, user.id, base_url=settings.base_url, ttl=settings.session_ttl
-        )
-    except Exception as e:
-        logger.exception("OAuth callback error")
-        raise HTTPException(status_code=500, detail="Authentication failed") from e
-
-
-@router.post("/login/password")
+@router.post("/setup", response_model=UserResponse, status_code=201)
 @get_limiter().limit(settings.ratelimit_login)
-def password_login(
-    request: Request,
-    body: PasswordLoginRequest,
-    db: Session = Depends(get_db),
-) -> JSONResponse:
-    if not settings.auth_password_enabled:
-        raise HTTPException(status_code=400, detail="Password login not available")
+def setup(
+    request: Request,  # noqa: ARG001 required by the slowapi rate limiter
+    body: SetupRequest,
+    response: Response,
+    db: Annotated[Session, Depends(get_db)],
+) -> User:
+    """Create the first admin while no login-capable user exists. 409 afterwards.
 
-    user = verify_demo_credentials(body.email, body.password, db)
-    if user is None:
-        raise HTTPException(status_code=401, detail="Invalid credentials")
+    The password-less system row from local mode does not count, so a reused
+    database still reaches setup.
+    """
+    # Recheck inside the request's transaction. The unique constraints below are
+    # the backstop against a concurrent same-username setup; two racing setups
+    # with different usernames are left to the login rate limit.
+    if login_capable_user_exists(db):
+        raise HTTPException(status_code=409, detail="Setup has already been completed")
 
-    response = JSONResponse(content={"ok": True})
-    return attach_session_cookie(
-        response, user.id, base_url=settings.base_url, ttl=settings.session_ttl
+    user = User(
+        username=body.username,
+        email=body.email,
+        password_hash=hash_password(body.password),
+        role=UserRole.ADMIN,
     )
+    db.add(user)
+    try:
+        db.commit()
+    except IntegrityError as e:
+        db.rollback()
+        raise HTTPException(
+            status_code=409, detail="Setup has already been completed"
+        ) from e
+    db.refresh(user)
+
+    _sign_in(response, user)
+    return user
 
 
-@router.get("/logout")
-def logout(request: Request) -> RedirectResponse:
-    if not settings.auth_enabled:
-        raise HTTPException(status_code=400, detail="Authentication is disabled")
+@router.post("/register", response_model=UserResponse, status_code=201)
+@get_limiter().limit(settings.ratelimit_login)
+def register(
+    request: Request,  # noqa: ARG001 required by the slowapi rate limiter
+    body: RegisterRequest,
+    background: BackgroundTasks,
+    db: Annotated[Session, Depends(get_db)],
+) -> User:
+    """Register a pending account awaiting admin approval."""
+    if not settings.auth_registration_enabled:
+        raise HTTPException(status_code=403, detail="Registration is disabled")
 
+    conflict = db.scalar(
+        select(User).where(
+            or_(User.username == body.username, User.email == body.email)
+        )
+    )
+    if conflict is not None:
+        raise HTTPException(
+            status_code=409, detail="Username or email is already taken"
+        )
+
+    user = User(
+        username=body.username,
+        email=body.email,
+        password_hash=hash_password(body.password),
+        role=UserRole.PENDING,
+    )
+    db.add(user)
+    try:
+        db.commit()
+    except IntegrityError as e:
+        db.rollback()
+        raise HTTPException(
+            status_code=409, detail="Username or email is already taken"
+        ) from e
+    db.refresh(user)
+
+    # Notify admins out of band. A failed send must not fail the signup, so it
+    # runs after the response and swallows its own errors.
+    admin_emails = [
+        e
+        for e in db.scalars(
+            select(User.email).where(
+                User.role == UserRole.ADMIN, User.email.is_not(None)
+            )
+        )
+        if e is not None
+    ]
+    if admin_emails:
+        background.add_task(send_new_user_pending_email, admin_emails, user.username)
+
+    return user
+
+
+@router.post("/login", response_model=UserResponse)
+@get_limiter().limit(settings.ratelimit_login)
+def login(
+    request: Request,  # noqa: ARG001 required by the slowapi rate limiter
+    body: LoginRequest,
+    response: Response,
+    db: Annotated[Session, Depends(get_db)],
+) -> User:
+    """Sign in by username or email. 401 on bad creds, 403 for a pending user."""
+    user = db.scalar(
+        select(User).where(
+            or_(User.username == body.identifier, User.email == body.identifier)
+        )
+    )
+    if user is None or user.password_hash is None:
+        # Still verify against a dummy hash so the timing matches a real miss.
+        verify_password(body.password, _DUMMY_HASH)
+        raise _INVALID_CREDENTIALS
+    if not verify_password(body.password, user.password_hash):
+        raise _INVALID_CREDENTIALS
+
+    # Credentials are correct past this point, so a pending account is disclosed
+    # only to whoever actually holds its password.
+    if user.role == UserRole.PENDING:
+        raise HTTPException(status_code=403, detail="pending")
+
+    user.update_last_login()
+    db.commit()
+
+    _sign_in(response, user)
+    return user
+
+
+@router.post("/logout", status_code=204)
+def logout(request: Request) -> Response:
+    """Delete the session and clear the cookie. 204 either way."""
     session_id = request.cookies.get(SESSION_COOKIE_NAME)
     if session_id:
-        get_session_store().delete_session(session_id)
+        session_module.get_session_store().delete_session(session_id)
 
-    response = RedirectResponse(url=f"{settings.base_url}/login", status_code=303)
-    response.delete_cookie(key=SESSION_COOKIE_NAME)
+    response = Response(status_code=204)
+    clear_session_cookie(response, base_url=settings.base_url)
     return response
 
 
 @router.get("/me", response_model=UserResponse)
-def get_current_user_info(
-    user: User | None = Depends(get_current_user_optional),
-) -> User:
-    if not settings.auth_enabled:
-        raise HTTPException(status_code=400, detail="Authentication is disabled")
+def me(user: Annotated[User | None, Depends(get_current_user_optional)]) -> User:
+    """The signed-in user, or 401. Never 400."""
     if user is None:
-        raise HTTPException(
-            status_code=401, detail="Authentication required. Please log in."
-        )
-
+        raise HTTPException(status_code=401, detail="Authentication required")
     return user
+
+
+@router.put("/password", status_code=204)
+def change_password(
+    request: Request,
+    body: PasswordChangeRequest,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User | None, Depends(get_current_user_optional)],
+) -> Response:
+    """Change the signed-in user's password. 403 on a wrong current password."""
+    if user is None:
+        raise HTTPException(status_code=401, detail="Authentication required")
+
+    if user.password_hash is None or not verify_password(
+        body.current_password, user.password_hash
+    ):
+        raise HTTPException(status_code=403, detail="Current password is incorrect")
+
+    user.password_hash = hash_password(body.new_password)
+    db.commit()
+
+    # Log every other session for this user out, but keep the one that just
+    # changed the password. A store outage must not undo the committed change.
+    current_session_id = request.cookies.get(SESSION_COOKIE_NAME)
+    try:
+        session_module.get_session_store().delete_user_sessions(
+            user.id, except_session_id=current_session_id
+        )
+    except session_module.STORE_TRANSIENT_ERRORS:
+        logger.exception("Could not revoke other sessions after password change")
+
+    return Response(status_code=204)

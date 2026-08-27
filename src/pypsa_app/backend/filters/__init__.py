@@ -16,6 +16,7 @@ from pypsa_app.backend.filters.sqla import (
     apply_filter_to_query,
     enum_coercer,
     name_to_id,
+    project_coercer,
     resolve_filter_ast,
     to_sqla,
 )
@@ -34,6 +35,7 @@ __all__ = [
     "apply_filter_to_query",
     "enum_coercer",
     "name_to_id",
+    "project_coercer",
     "resolve_filter_ast",
     "to_sqla",
 ]

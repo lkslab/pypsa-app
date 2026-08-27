@@ -1,14 +1,25 @@
 import { Suspense, useEffect, useRef, useState, type ReactNode } from "react"
+import { Link } from "react-router"
 import { FileStack } from "lucide-react"
 import { dropTargetForElements } from "@atlaskit/pragmatic-drag-and-drop/element/adapter"
 import { ErrorBoundary } from "@/components/ErrorBoundary"
+import { Button } from "@/components/ui/button"
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty"
+import { Kbd } from "@/components/ui/kbd"
 import { Spinner } from "@/components/ui/spinner"
 import { KEYS } from "@/lib/keys"
+import { NotFound } from "@/components/shell/NotFound"
 import { TabProvider } from "@/stores/tab-context"
-import { activeEntry, openTab, useTabStore, type TabGroup } from "@/stores/tabs"
+import { activeEntry, focusedGroupIdOf, groupsOf, useTabStore, type TabGroup } from "@/stores/tabs"
 import { cn } from "@/lib/utils"
 import { TAB_CONTENT } from "./editor-content"
-import { NotFound } from "./NotFound"
 import { TabStrip } from "./TabStrip"
 import { isTabDragData, type ContentDropData } from "./use-tab-drop"
 
@@ -30,12 +41,12 @@ function ContentDropZone({ groupId, children }: { groupId: string; children: Rea
         if (!isTabDragData(source.data)) return false
         // Dragging the sole tab of the sole group in here could only rebuild
         // the same layout — don't even light up.
-        const s = useTabStore.getState()
-        const from = s.groups.find((g) => g.id === source.data.groupId)
-        return !(s.groups.length === 1 && source.data.groupId === groupId && from?.entries.length === 1)
+        const groups = groupsOf(useTabStore.getState())
+        const from = groups.find((g) => g.id === source.data.groupId)
+        return !(groups.length === 1 && source.data.groupId === groupId && from?.entries.length === 1)
       },
       getData: ({ input, element }): ContentDropData => {
-        const soleGroup = useTabStore.getState().groups.length === 1
+        const soleGroup = groupsOf(useTabStore.getState()).length === 1
         const rect = element.getBoundingClientRect()
         const region = soleGroup && input.clientX > rect.left + rect.width / 2 ? "split-right" : "center"
         return { type: "content", groupId, region }
@@ -66,25 +77,28 @@ function ContentDropZone({ groupId, children }: { groupId: string; children: Rea
   )
 }
 
-/** The empty workbench: a sole group whose last tab was closed. */
-function EmptyEditor() {
+/** The empty workspace, no groups at all or a sole group whose last tab was closed. */
+export function EmptyEditor() {
   return (
-    <div className="flex h-full flex-col items-center justify-center gap-4 p-8 text-center">
-      <FileStack className="size-8 text-muted-foreground/50" />
-      <div>
-        <p className="font-medium">No editor open</p>
-        <p className="text-sm text-muted-foreground">
-          Press <kbd className="rounded-sm border border-border px-1 font-mono text-xs">{KEYS.palette}</kbd> to open
-          the command palette.
-        </p>
-      </div>
-      <button
-        onClick={() => openTab({ kind: "networks" })}
-        className="text-sm text-primary underline underline-offset-4"
-      >
-        Browse networks
-      </button>
-    </div>
+    <Empty className="h-full border-0 bg-editor">
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <FileStack />
+        </EmptyMedia>
+        <EmptyTitle>No editor open</EmptyTitle>
+        <EmptyDescription>
+          Open something from the sidebar, or attach networks to this project from the Networks page.
+        </EmptyDescription>
+        <EmptyDescription>
+          Press <Kbd>{KEYS.palette}</Kbd> to open the command palette.
+        </EmptyDescription>
+      </EmptyHeader>
+      <EmptyContent>
+        <Button variant="link" render={<Link to="/networks" />}>
+          Browse networks
+        </Button>
+      </EmptyContent>
+    </Empty>
   )
 }
 
@@ -94,8 +108,14 @@ function EmptyEditor() {
  * workbench; one that merely lacks an active tab is showing an unresolvable
  * URL, which is exactly the notFound case.
  */
-export function EditorGroup({ group, notFound = false }: { group: TabGroup; notFound?: boolean }) {
-  const isFocused = useTabStore((s) => s.focusedGroupId === group.id)
+export function EditorGroup({
+  group,
+  notFound = false,
+}: {
+  group: TabGroup
+  notFound?: boolean
+}) {
+  const isFocused = useTabStore((s) => focusedGroupIdOf(s) === group.id)
   const entry = activeEntry(group)
   const Content = entry && TAB_CONTENT[entry.desc.kind]
 
@@ -109,7 +129,7 @@ export function EditorGroup({ group, notFound = false }: { group: TabGroup; notF
       {group.entries.length === 0 ? (
         <EmptyEditor />
       ) : notFound || !entry || !Content ? (
-        <NotFound />
+        <NotFound variant="link" className="bg-editor" />
       ) : (
         // Keyed by the tab: content never has to handle its artifact changing under it.
         <TabProvider key={entry.key} groupId={group.id} entry={entry} isFocused={isFocused}>

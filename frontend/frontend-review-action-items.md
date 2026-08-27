@@ -277,7 +277,7 @@ more data than the map needs (it uses ~6 columns per component).
 **Fix (backend + frontend):** Add a `GET /networks/{id}/geodata` endpoint that returns
 exactly the needed columns (or ready GeoJSON) in one response. The frontend assembly in
 `buildGeodata` then shrinks to a fetch + colorize. Until then the current worker-pool
-approach is a reasonable stopgap (it's already marked `ponytail:`). Coordinate with
+approach is a reasonable stopgap (already flagged in a comment). Coordinate with
 backend owners.
 
 ### 3.3 Quadratic column lookup in the tables view
@@ -417,7 +417,7 @@ optional polish. RunsPanel: add the Enter/Space handler or make the row a `<butt
 - **MapLibre worker workaround** (`MapView.tsx:9-12`): required by rolldown-vite ×
   maplibre v6; the comment documents why.
 - **Log viewer without virtualization, runs panel without paging, geodata worker pool**:
-  all carry `ponytail:` ceiling comments and are acceptable at current scale.
-- **Mocked AssistantPanel behind `VITE_ASSISTANT`**: correctly hidden by default; decide
-  its fate when a real endpoint exists (it self-labels as mocked, no action now).
+  all carry ceiling comments and are acceptable at current scale.
+- **Mocked AssistantPanel behind `VITE_ASSISTANT`**: resolved. The panel and its flag were
+  deleted. The real endpoint is served by `src/features/assistant/`.
 - **`schema.d.ts` committed**: right call for build reproducibility; see 4.6 for drift.

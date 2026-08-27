@@ -1,0 +1,151 @@
+/**
+ * How a single turn renders each part kind. The chip's own status logic lives
+ * in RunChip.test; here we only assert the parts reach the right renderer.
+ */
+import { render, screen } from "@testing-library/react"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { MessagePart } from "@/lib/api/client"
+import { useTabStore } from "@/stores/tabs"
+import { stubFetch, testQueryClient, wrapper } from "@/test/query-harness"
+import { ChatMessage, type TurnView } from "./ChatMessage"
+
+const RUN_ID = "33333333-3333-3333-3333-333333333333"
+
+function assistantTurn(parts: MessagePart[]): TurnView {
+  return { id: "m1", role: "assistant", parts, status: "complete" }
+}
+
+function renderTurn(view: TurnView) {
+  return render(<ChatMessage view={view} />, { wrapper: wrapper(testQueryClient()) })
+}
+
+beforeEach(() => {
+  useTabStore.setState({ projects: {}, activeProjectId: "p1" })
+})
+
+afterEach(() => vi.unstubAllGlobals())
+
+describe("ChatMessage parts", () => {
+  it("renders a run-ref part as a chip linking to the run", async () => {
+    const fetch = stubFetch()
+    fetch.route("/api/v1/runs/", { data: [], meta: {} })
+    fetch.route(`/api/v1/runs/${RUN_ID}`, { job_id: RUN_ID, status: "COMPLETED" })
+    renderTurn(assistantTurn([{ type: "run-ref", run_id: RUN_ID, name: "cfg.yaml" }]))
+
+    const link = await screen.findByRole("link", { name: /cfg\.yaml/ })
+    expect(link).toHaveAttribute("href", `/runs/${RUN_ID}`)
+  })
+
+  it("renders a report-ref part as a report link", () => {
+    stubFetch()
+    renderTurn(assistantTurn([{ type: "report-ref", report_id: "r1", name: "Dispatch summary" }]))
+
+    expect(screen.getByText("Dispatch summary")).toBeInTheDocument()
+  })
+
+  it("renders nothing for an unknown part type", () => {
+    stubFetch()
+    renderTurn(assistantTurn([{ type: "mystery" } as unknown as MessagePart]))
+
+    expect(screen.queryByRole("link")).not.toBeInTheDocument()
+  })
+
+  it("renders a change-card part with file rows, linking to the Changes tab", () => {
+    stubFetch()
+    renderTurn(
+      assistantTurn([
+        {
+          type: "change-card",
+          files: [
+            { path: "config/config.yaml", status: "modified", additions: 3, deletions: 1 },
+            { path: "scripts/build.py", status: "added", additions: 12, deletions: 0 },
+          ],
+          from_tree: "aaa",
+          to_tree: "bbb",
+        },
+      ]),
+    )
+
+    expect(screen.getByText("config/config.yaml")).toBeInTheDocument()
+    expect(screen.getByText("scripts/build.py")).toBeInTheDocument()
+    expect(screen.getByRole("link")).toHaveAttribute("href", "/projects/p1/changes")
+  })
+
+  it("renders a change-card part as plain text without an active project", () => {
+    useTabStore.setState({ projects: {}, activeProjectId: undefined })
+    stubFetch()
+    renderTurn(
+      assistantTurn([
+        {
+          type: "change-card",
+          files: [{ path: "config/config.yaml", status: "modified", additions: 3, deletions: 1 }],
+          from_tree: "aaa",
+          to_tree: "bbb",
+        },
+      ]),
+    )
+
+    expect(screen.getByText("config/config.yaml")).toBeInTheDocument()
+    expect(screen.queryByRole("link")).not.toBeInTheDocument()
+  })
+})
+
+describe("reasoning part", () => {
+  const reasoningTurn = (status: TurnView["status"]): TurnView => ({
+    id: "m1",
+    role: "assistant",
+    status,
+    parts: [
+      { type: "reasoning", content: "Considering the network topology" },
+    ] as unknown as MessagePart[],
+  })
+
+  it("opens the block while the turn is streaming", () => {
+    stubFetch()
+    renderTurn(reasoningTurn("streaming"))
+
+    expect(screen.getByText("Considering the network topology")).toBeInTheDocument()
+  })
+
+  it("folds the block away once the turn is complete", () => {
+    stubFetch()
+    renderTurn(reasoningTurn("complete"))
+
+    expect(screen.getByText(/thought for/i)).toBeInTheDocument()
+    expect(screen.queryByText("Considering the network topology")).not.toBeInTheDocument()
+  })
+})
+
+describe("event-role message", () => {
+  const eventTurn: TurnView = {
+    id: "e1",
+    role: "event",
+    status: "complete",
+    parts: [
+      {
+        type: "text",
+        text: "Run pypsa-eur finished with status FAILED (exit code 127).\nImported networks: none\n\nRecent logs:\nboom: traceback line",
+      },
+      { type: "run-ref", run_id: RUN_ID, name: "cfg.yaml" },
+    ],
+  }
+
+  it("shows only the first text line and never the log tail", async () => {
+    const fetch = stubFetch()
+    fetch.route("/api/v1/runs/", { data: [], meta: {} })
+    fetch.route(`/api/v1/runs/${RUN_ID}`, { job_id: RUN_ID, status: "FAILED" })
+    renderTurn(eventTurn)
+
+    expect(screen.getByText(/finished with status FAILED/)).toBeInTheDocument()
+    expect(screen.queryByText(/Recent logs/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/boom: traceback/)).not.toBeInTheDocument()
+    expect(await screen.findByRole("link", { name: /cfg\.yaml/ })).toBeInTheDocument()
+  })
+
+  it("does not render as a user or assistant message bubble", () => {
+    stubFetch()
+    const { container } = renderTurn(eventTurn)
+    expect(container.querySelector('[data-from="user"]')).toBeNull()
+    expect(container.querySelector('[data-slot="ai-message"]')).toBeNull()
+  })
+})

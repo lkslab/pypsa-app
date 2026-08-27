@@ -1,15 +1,17 @@
-import { Check, Loader2, Server, Trash2, User, X } from "lucide-react"
+import { Ban, Check, KeyRound, Loader2, Plus, Server, ShieldOff, Sliders, Trash2, User, X } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Card } from "@/components/ui/card"
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table"
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { AppTable } from "@/components/data-table/app-table"
+import type { DataTableColumnDef } from "@/components/niko-table/types"
 import { Spinner } from "@/components/ui/spinner"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import {
@@ -19,9 +21,16 @@ import {
   SearchInput,
   type ListColumn,
 } from "@/components/list-controls"
-import { Denied } from "@/components/Denied"
 import { useAuth } from "@/stores/auth"
-import { type NetworkResponse, type RunSummary, type UserRole } from "@/lib/api/client"
+import type {
+  BackendResponse,
+  NetworkResponse,
+  RunSummary,
+  ServiceAccountResponse,
+  UserResponse,
+  UserRole,
+} from "@/lib/api/client"
+import { useMemo } from "react"
 import {
   USER_ROLES,
   useAdminBackends,
@@ -29,17 +38,22 @@ import {
   useAdminRuns,
   useAdminUsers,
   useApproveUser,
+  useDeactivateUser,
+  useServiceAccounts,
   useSetUserRole,
 } from "@/lib/api/queries"
-import { formatBytes, formatDate, formatRelative } from "@/lib/format"
+import { useNavigate, useParams } from "react-router"
+import { formatBytes, formatDate } from "@/lib/format"
+import { DateTime } from "@/components/date-time"
 import { useListState, useOffsetGuard } from "@/stores/use-list-state"
 import { showDialog } from "@/stores/dialogs"
-import { useTabField } from "@/stores/tab-context"
-import { openTab } from "@/stores/tabs"
 import { RunStatusBadge } from "@/features/runs/status"
 
-const RESOURCES = ["users", "networks", "runs", "backends"] as const
+const RESOURCES = ["users", "service-accounts", "networks", "runs", "backends"] as const
 type Resource = (typeof RESOURCES)[number]
+
+/** Tab labels, where the slug does not read as a title on its own. */
+const RESOURCE_LABELS: Partial<Record<Resource, string>> = { "service-accounts": "Service accounts" }
 
 const PAGE_SIZE = 25
 
@@ -56,7 +70,7 @@ const NETWORK_COLUMNS: ListColumn<NetworkResponse>[] = [
     label: "Created",
     sortField: "created_at",
     cellClassName: "text-sm text-muted-foreground",
-    cell: (n) => formatRelative(n.created_at),
+    cell: (n) => <DateTime value={n.created_at} />,
   },
 ]
 
@@ -69,7 +83,7 @@ const RUN_COLUMNS: ListColumn<RunSummary>[] = [
     label: "Created",
     sortField: "created_at",
     cellClassName: "text-sm text-muted-foreground",
-    cell: (r) => formatRelative(r.created_at),
+    cell: (r) => <DateTime value={r.created_at} />,
   },
 ]
 
@@ -114,50 +128,73 @@ function ListControls({
   )
 }
 
+/** A right-aligned toolbar above an admin table, for its one create action. */
+function TabToolbar({ children }: { children: React.ReactNode }) {
+  return <div className="flex items-center justify-end border-b px-3 py-2">{children}</div>
+}
+
 function UsersTab() {
   const { data, isLoading } = useAdminUsers()
   const setUserRole = useSetUserRole()
   const approveUser = useApproveUser()
+  const deactivateUser = useDeactivateUser()
 
-  if (isLoading) return <Spinner className="py-8" />
-
-  return (
-    <Table>
-      <TableHeader>
-        <TableRow>
-          <TableHead>User</TableHead>
-          <TableHead>Email</TableHead>
-          <TableHead>Role</TableHead>
-          <TableHead>Last login</TableHead>
-          <TableHead className="w-24" />
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {data?.data.map((u) => (
-          <TableRow key={u.id}>
-            <TableCell className="font-medium">{u.username}</TableCell>
-            <TableCell className="text-muted-foreground">{u.email ?? "–"}</TableCell>
-            <TableCell>
-              <Select
-                value={u.role}
-                onValueChange={(role) => setUserRole.mutate({ userId: u.id, role: role as UserRole })}
-              >
-                <SelectTrigger size="sm" className="w-28">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {USER_ROLES.map((r) => (
-                    <SelectItem key={r} value={r}>
-                      {r}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </TableCell>
-            <TableCell className="text-sm text-muted-foreground">{formatRelative(u.last_login)}</TableCell>
-            <TableCell>
-              <div className="flex items-center gap-1">
-                {u.role === "pending" && (
+  const columns = useMemo<DataTableColumnDef<UserResponse>[]>(
+    () => [
+      {
+        id: "user",
+        accessorKey: "username",
+        header: "User",
+        cell: ({ row }) => <span className="font-medium">{row.original.username}</span>,
+      },
+      {
+        id: "email",
+        accessorKey: "email",
+        header: "Email",
+        cell: ({ row }) => (
+          <span className="text-muted-foreground">{row.original.email ?? "–"}</span>
+        ),
+      },
+      {
+        id: "role",
+        header: "Role",
+        cell: ({ row }) => (
+          <Select
+            value={row.original.role}
+            onValueChange={(role) => setUserRole.mutate({ userId: row.original.id, role: role as UserRole })}
+          >
+            <SelectTrigger size="sm" className="w-28">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {USER_ROLES.map((r) => (
+                <SelectItem key={r} value={r}>
+                  {r}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        ),
+      },
+      {
+        id: "last_login",
+        accessorKey: "last_login",
+        header: "Last login",
+        cell: ({ row }) => (
+          <span className="text-sm text-muted-foreground">
+            <DateTime value={row.original.last_login} />
+          </span>
+        ),
+      },
+      {
+        id: "actions",
+        header: () => null,
+        cell: ({ row }) => {
+          const u = row.original
+          return (
+            <div className="flex items-center justify-end gap-1">
+              {u.role === "pending" ? (
+                <>
                   <Button
                     variant="outline"
                     size="icon"
@@ -167,29 +204,180 @@ function UsersTab() {
                   >
                     <Check className="size-4" />
                   </Button>
-                )}
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="size-7"
+                    aria-label="Reject user"
+                    onClick={() => deactivateUser.mutate(u.id)}
+                  >
+                    <X className="size-4" />
+                  </Button>
+                </>
+              ) : (
                 <Button
                   variant="ghost"
                   size="icon"
                   className="size-7"
-                  aria-label="Delete user"
-                  onClick={() => showDialog({ kind: "deleteUser", id: u.id, label: u.username })}
+                  aria-label="Deactivate user"
+                  onClick={() => deactivateUser.mutate(u.id)}
                 >
-                  <Trash2 className="size-4" />
+                  <Ban className="size-4" />
                 </Button>
-              </div>
-            </TableCell>
-          </TableRow>
-        ))}
-      </TableBody>
-    </Table>
+              )}
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-7"
+                aria-label="Reset password"
+                onClick={() => showDialog({ kind: "resetPassword", id: u.id, label: u.username })}
+              >
+                <KeyRound className="size-4" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-7"
+                aria-label="Delete user"
+                onClick={() => showDialog({ kind: "deleteUser", id: u.id, label: u.username })}
+              >
+                <Trash2 className="size-4" />
+              </Button>
+            </div>
+          )
+        },
+      },
+    ],
+    [setUserRole, approveUser, deactivateUser],
+  )
+
+  if (isLoading) return <Spinner className="py-8" />
+
+  return (
+    <>
+      <TabToolbar>
+        <Button size="sm" onClick={() => showDialog({ kind: "createUser" })}>
+          <Plus className="size-4" />
+          Create user
+        </Button>
+      </TabToolbar>
+      <AppTable<UserResponse> columns={columns} data={data?.data ?? []} />
+    </>
   )
 }
 
-// ponytail: NetworksTab and RunsTab below are the same useListState -> ListControls
+const SERVICE_ACCOUNT_COLUMNS: DataTableColumnDef<ServiceAccountResponse>[] = [
+  {
+    id: "name",
+    accessorKey: "name",
+    header: "Name",
+    cell: ({ row }) => <span className="font-medium">{row.original.name}</span>,
+  },
+  {
+    id: "key",
+    header: "Key",
+    cell: ({ row }) => <span className="font-mono text-xs">{row.original.key_prefix}…</span>,
+  },
+  {
+    id: "last_used",
+    accessorKey: "last_used_at",
+    header: "Last used",
+    cell: ({ row }) => (
+      <span className="text-sm text-muted-foreground">
+        <DateTime value={row.original.last_used_at} />
+      </span>
+    ),
+  },
+  {
+    id: "expires",
+    accessorKey: "expires_at",
+    header: "Expires",
+    cell: ({ row }) => (
+      <span className="text-sm text-muted-foreground">
+        {row.original.expires_at ? formatDate(row.original.expires_at) : "never"}
+      </span>
+    ),
+  },
+  {
+    id: "backends",
+    header: "Backends",
+    cell: ({ row }) => (
+      <span className="text-sm text-muted-foreground">
+        {row.original.backends.length ? row.original.backends.map((b) => b.name).join(", ") : "none"}
+      </span>
+    ),
+  },
+  {
+    id: "actions",
+    header: () => null,
+    cell: ({ row }) => {
+      const a = row.original
+      return (
+        <div className="flex items-center justify-end gap-1">
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-7"
+            aria-label="Edit backends"
+            onClick={() =>
+              showDialog({
+                kind: "editServiceAccountBackends",
+                id: a.id,
+                label: a.name,
+                backendIds: a.backends.map((b) => b.id),
+              })
+            }
+          >
+            <Sliders className="size-4" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-7"
+            aria-label="Delete service account"
+            onClick={() => showDialog({ kind: "deleteServiceAccount", id: a.id, label: a.name })}
+          >
+            <Trash2 className="size-4" />
+          </Button>
+        </div>
+      )
+    },
+  },
+]
+
+function ServiceAccountsTab() {
+  const { data, isLoading } = useServiceAccounts()
+
+  if (isLoading) return <Spinner className="py-8" />
+
+  return (
+    <>
+      <TabToolbar>
+        <Button size="sm" onClick={() => showDialog({ kind: "createServiceAccount" })}>
+          <Plus className="size-4" />
+          Create service account
+        </Button>
+      </TabToolbar>
+      <AppTable<ServiceAccountResponse>
+        columns={SERVICE_ACCOUNT_COLUMNS}
+        data={data ?? []}
+        emptyState={
+          <Empty className="border-0 py-0">
+            <EmptyHeader>
+              <EmptyDescription>No service accounts yet.</EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        }
+      />
+    </>
+  )
+}
+
+// NetworksTab and RunsTab below are the same useListState -> ListControls
 // -> ListTable -> ListFooter pipeline with different columns, hook and facet count;
 // extract a shared component with a facets slot when a third admin list arrives.
 function NetworksTab() {
+  const navigate = useNavigate()
   const { list, setList, params, visibleColumns, toggleSort, filtered, clearFilters } = useListState(
     "admin:networks",
     NETWORK_COLUMNS,
@@ -232,11 +420,11 @@ function NetworksTab() {
         sortDir={sortDir}
         onSort={toggleSort}
         rowKey={(n) => n.id}
-        onRowDoubleClick={(n) => openTab({ kind: "network", networkId: n.id })}
+        onRowClick={(n) => navigate(`/networks/${n.id}`)}
         renderPrimaryCell={(n) => (
           <button
             className="truncate font-medium hover:underline"
-            onClick={() => openTab({ kind: "network", networkId: n.id })}
+            onClick={() => navigate(`/networks/${n.id}`)}
           >
             {n.name || n.filename}
           </button>
@@ -254,10 +442,20 @@ function NetworksTab() {
             <Trash2 className="size-4" />
           </Button>
         )}
-        empty={<p className="text-center text-muted-foreground">No networks on this server.</p>}
+        empty={
+          <Empty className="border-0 py-0">
+            <EmptyHeader>
+              <EmptyDescription>No networks on this server.</EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        }
         filteredEmpty={
           filtered ? (
-            <p className="text-center text-muted-foreground">No networks match this filter.</p>
+            <Empty className="border-0 py-0">
+              <EmptyHeader>
+                <EmptyDescription>No networks match this filter.</EmptyDescription>
+              </EmptyHeader>
+            </Empty>
           ) : undefined
         }
       />
@@ -267,6 +465,7 @@ function NetworksTab() {
 }
 
 function RunsTab() {
+  const navigate = useNavigate()
   const { list, setList, params, visibleColumns, toggleSort, filtered, clearFilters } = useListState(
     "admin:runs",
     RUN_COLUMNS,
@@ -316,11 +515,11 @@ function RunsTab() {
         sortDir={sortDir}
         onSort={toggleSort}
         rowKey={(r) => r.id}
-        onRowDoubleClick={(r) => openTab({ kind: "run", runId: r.id })}
+        onRowClick={(r) => navigate(`/runs/${r.id}`)}
         renderPrimaryCell={(r) => (
           <button
             className="max-w-72 truncate font-medium hover:underline"
-            onClick={() => openTab({ kind: "run", runId: r.id })}
+            onClick={() => navigate(`/runs/${r.id}`)}
           >
             {r.workflow}
           </button>
@@ -336,10 +535,20 @@ function RunsTab() {
             <Trash2 className="size-4" />
           </Button>
         )}
-        empty={<p className="text-center text-muted-foreground">No runs on this server.</p>}
+        empty={
+          <Empty className="border-0 py-0">
+            <EmptyHeader>
+              <EmptyDescription>No runs on this server.</EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        }
         filteredEmpty={
           filtered ? (
-            <p className="text-center text-muted-foreground">No runs match this filter.</p>
+            <Empty className="border-0 py-0">
+              <EmptyHeader>
+                <EmptyDescription>No runs match this filter.</EmptyDescription>
+              </EmptyHeader>
+            </Empty>
           ) : undefined
         }
       />
@@ -370,50 +579,75 @@ function ListFooter({
   )
 }
 
+const BACKEND_COLUMNS: DataTableColumnDef<BackendResponse>[] = [
+  {
+    id: "name",
+    accessorKey: "name",
+    header: "Name",
+    cell: ({ row }) => <span className="font-medium">{row.original.name}</span>,
+  },
+  {
+    id: "url",
+    accessorKey: "url",
+    header: "URL",
+    cell: ({ row }) => <span className="font-mono text-xs">{row.original.url}</span>,
+  },
+  {
+    id: "active",
+    header: "Active",
+    cell: ({ row }) =>
+      row.original.is_active ? <Badge>active</Badge> : <Badge variant="secondary">inactive</Badge>,
+  },
+  {
+    id: "created",
+    accessorKey: "created_at",
+    header: "Created",
+    cell: ({ row }) => (
+      <span className="text-sm text-muted-foreground">{formatDate(row.original.created_at)}</span>
+    ),
+  },
+]
+
 function BackendsTab() {
   const { data: backends, isLoading } = useAdminBackends()
 
   if (isLoading) return <Spinner className="py-8" />
 
   return (
-    <Table>
-      <TableHeader>
-        <TableRow>
-          <TableHead>Name</TableHead>
-          <TableHead>URL</TableHead>
-          <TableHead>Active</TableHead>
-          <TableHead>Created</TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {(backends ?? []).map((b) => (
-          <TableRow key={b.id}>
-            <TableCell className="font-medium">{b.name}</TableCell>
-            <TableCell className="font-mono text-xs">{b.url}</TableCell>
-            <TableCell>
-              {b.is_active ? <Badge>active</Badge> : <Badge variant="secondary">inactive</Badge>}
-            </TableCell>
-            <TableCell className="text-sm text-muted-foreground">{formatDate(b.created_at)}</TableCell>
-          </TableRow>
-        ))}
-        {backends?.length === 0 && (
-          <TableRow>
-            <TableCell colSpan={4} className="py-8 text-center text-muted-foreground">
+    <AppTable<BackendResponse>
+      columns={BACKEND_COLUMNS}
+      data={backends ?? []}
+      emptyState={
+        <Empty className="border-0 py-0">
+          <EmptyHeader>
+            <EmptyDescription>
               No backends configured. Set SNAKEDISPATCH_BACKENDS on the server.
-            </TableCell>
-          </TableRow>
-        )}
-      </TableBody>
-    </Table>
+            </EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      }
+    />
   )
 }
 
 export default function AdminPage() {
-  const [resource, setResource] = useTabField("resource", "users")
+  const { resource = "users" } = useParams()
+  const navigate = useNavigate()
   const { canAdminister, mode } = useAuth()
 
   if (mode === "loading") return null
-  if (!canAdminister) return <Denied>You do not have access to administration.</Denied>
+  if (!canAdminister)
+    return (
+      <Empty className="h-full border-0">
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <ShieldOff />
+          </EmptyMedia>
+          <EmptyTitle>Access denied</EmptyTitle>
+          <EmptyDescription>You do not have access to administration.</EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    )
   const active = (RESOURCES as readonly string[]).includes(resource) ? (resource as Resource) : "users"
 
   return (
@@ -427,26 +661,31 @@ export default function AdminPage() {
         </div>
 
         <div className="flex flex-col gap-3">
-          <Tabs value={active} onValueChange={setResource}>
+          <Tabs value={active} onValueChange={(r) => navigate(`/admin/${r}`)}>
             <TabsList>
               {RESOURCES.map((r) => (
                 <TabsTrigger key={r} value={r} className="capitalize">
-                  {r}
+                  {RESOURCE_LABELS[r] ?? r}
                 </TabsTrigger>
               ))}
             </TabsList>
           </Tabs>
           {active === "users" && (
-            <div className="rounded-lg border bg-card">
+            <Card className="gap-0 py-0">
               <UsersTab />
-            </div>
+            </Card>
+          )}
+          {active === "service-accounts" && (
+            <Card className="gap-0 py-0">
+              <ServiceAccountsTab />
+            </Card>
           )}
           {active === "networks" && <NetworksTab />}
           {active === "runs" && <RunsTab />}
           {active === "backends" && (
-            <div className="rounded-lg border bg-card">
+            <Card className="gap-0 py-0">
               <BackendsTab />
-            </div>
+            </Card>
           )}
         </div>
       </div>

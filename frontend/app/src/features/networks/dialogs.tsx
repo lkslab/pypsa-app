@@ -1,6 +1,5 @@
-import { useRef, useState } from "react"
+import { useState, type FormEvent } from "react"
 import { FileUp, Link as LinkIcon, Loader2 } from "lucide-react"
-import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -10,46 +9,52 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { Dropzone } from "@/components/ui/dropzone"
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { type NetworkResponse } from "@/lib/api/client"
+import type { NetworkResponse } from "@/lib/api/client"
 import { useImportNetwork, useUpdateNetwork } from "@/lib/api/queries"
-import { revealTool } from "@/stores/docks"
+import { revealTasks } from "@/stores/shell"
 
 interface DialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
 }
 
-export function UploadNetworkDialog({ open, onOpenChange }: DialogProps) {
-  const fileRef = useRef<HTMLInputElement>(null)
+/** `initialFile` preloads the file tab, which is what a drop onto the list starts. */
+export function UploadNetworkDialog({
+  open,
+  onOpenChange,
+  initialFile,
+}: DialogProps & { initialFile?: File }) {
   const [url, setUrl] = useState("")
+  const [file, setFile] = useState<File | null>(initialFile ?? null)
   const importNetwork = useImportNetwork()
-  const busy = importNetwork.isPending
 
-  /** Progress shows up in the tasks tool, so put it in front of the user first. */
-  const start = (source: { file: File } | { url: string }, done?: () => void) => {
-    revealTool("tasks")
-    importNetwork.mutate(source, {
-      onSuccess: () => {
-        done?.()
-        onOpenChange(false)
-      },
-    })
+  /**
+   * An import runs for minutes, so the dialog gets out of the way at once and
+   * the tasks tool carries the progress. The mutation's own callbacks report the
+   * outcome, so nothing is lost by unmounting here.
+   */
+  const start = (source: { file: File } | { url: string }) => {
+    revealTasks()
+    importNetwork.mutate(source)
+    onOpenChange(false)
   }
 
-  const submitFile = () => {
-    const file = fileRef.current?.files?.[0]
+  const submitFile = (e: FormEvent) => {
+    e.preventDefault()
     if (file) start({ file })
   }
 
-  const submitUrl = () => {
-    if (url.trim()) start({ url: url.trim() }, () => setUrl(""))
+  const submitUrl = (e: FormEvent) => {
+    e.preventDefault()
+    if (url.trim()) start({ url: url.trim() })
   }
 
   return (
-    <Dialog open={open} onOpenChange={(o) => !busy && onOpenChange(o)}>
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Add network</DialogTitle>
@@ -66,31 +71,42 @@ export function UploadNetworkDialog({ open, onOpenChange }: DialogProps) {
               From URL
             </TabsTrigger>
           </TabsList>
-          <TabsContent value="file" className="mt-4 flex flex-col gap-3">
-            <Label htmlFor="nc-file">NetCDF file (.nc)</Label>
-            <Input id="nc-file" type="file" accept=".nc" ref={fileRef} />
-            <DialogFooter>
-              <Button onClick={submitFile} disabled={busy}>
-                {busy && <Loader2 className="size-4 animate-spin" />}
-                Upload
-              </Button>
-            </DialogFooter>
+          <TabsContent value="file" className="mt-4">
+            <form onSubmit={submitFile} className="flex flex-col gap-3">
+              <Field>
+                <FieldLabel>NetCDF file (.nc)</FieldLabel>
+                <Dropzone accept=".nc" onFiles={(files) => setFile(files[0] ?? null)} />
+                {file && <FieldDescription>Selected {file.name}.</FieldDescription>}
+                <FieldDescription>Uploads are private until you share them.</FieldDescription>
+              </Field>
+              <DialogFooter>
+                {/* Enabled with nothing chosen, the click used to be a silent
+                    no-op, which reads as a broken button. */}
+                <Button type="submit" disabled={!file}>
+                  Import
+                </Button>
+              </DialogFooter>
+            </form>
           </TabsContent>
-          <TabsContent value="url" className="mt-4 flex flex-col gap-3">
-            <Label htmlFor="nc-url">URL to .nc file</Label>
-            <Input
-              id="nc-url"
-              type="url"
-              placeholder="https://example.org/network.nc"
-              value={url}
-              onChange={(e) => setUrl(e.target.value)}
-            />
-            <DialogFooter>
-              <Button onClick={submitUrl} disabled={busy}>
-                {busy && <Loader2 className="size-4 animate-spin" />}
-                Import
-              </Button>
-            </DialogFooter>
+          <TabsContent value="url" className="mt-4">
+            <form onSubmit={submitUrl} className="flex flex-col gap-3">
+              <Field>
+                <FieldLabel htmlFor="nc-url">URL to .nc file</FieldLabel>
+                <Input
+                  id="nc-url"
+                  type="url"
+                  placeholder="https://example.org/network.nc"
+                  value={url}
+                  onChange={(e) => setUrl(e.target.value)}
+                />
+                <FieldDescription>Uploads are private until you share them.</FieldDescription>
+              </Field>
+              <DialogFooter>
+                <Button type="submit" disabled={!url.trim()}>
+                  Import
+                </Button>
+              </DialogFooter>
+            </form>
           </TabsContent>
         </Tabs>
       </DialogContent>
@@ -112,29 +128,35 @@ export function RenameNetworkDialog({
         <DialogHeader>
           <DialogTitle>Rename network</DialogTitle>
         </DialogHeader>
-        <div className="grid gap-1.5">
-          <Label htmlFor="net-name">Name</Label>
-          <Input id="net-name" value={name} onChange={(e) => setName(e.target.value)} placeholder={network.filename} />
-        </div>
-        <DialogFooter>
-          <Button
-            onClick={() =>
-              update.mutate(
-                { id: network.id, name: name || null },
-                {
-                  onSuccess: () => {
-                    toast.success("Renamed")
-                    onOpenChange(false)
-                  },
-                },
-              )
-            }
-            disabled={update.isPending}
-          >
-            {update.isPending && <Loader2 className="size-4 animate-spin" />}
-            Save
-          </Button>
-        </DialogFooter>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            // The mutation owns the toast, so renaming from anywhere says the same thing.
+            update.mutate(
+              { id: network.id, name: name || null },
+              { onSuccess: () => onOpenChange(false) },
+            )
+          }}
+          className="flex flex-col gap-4"
+        >
+          <Field>
+            <FieldLabel htmlFor="net-name">Name</FieldLabel>
+            <Input
+              id="net-name"
+              autoFocus
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder={network.filename}
+            />
+            <FieldDescription>Leave blank to show the filename, {network.filename}.</FieldDescription>
+          </Field>
+          <DialogFooter>
+            <Button type="submit" disabled={update.isPending}>
+              {update.isPending && <Loader2 className="size-4 animate-spin" />}
+              Save
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   )

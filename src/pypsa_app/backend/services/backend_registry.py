@@ -5,9 +5,23 @@ import uuid
 from typing import NamedTuple
 
 from pypsa_app.backend.models import SnakedispatchBackend
-from pypsa_app.backend.services.snakedispatch import SnakedispatchClient, SnakedispatchError
+from pypsa_app.backend.services.snakedispatch import (
+    SnakedispatchClient,
+    SnakedispatchError,
+)
+from pypsa_app.backend.services.snakedispatch_inprocess import (
+    LOCAL_BACKEND_URL,
+    InProcessSnakedispatchClient,
+)
 
 logger = logging.getLogger(__name__)
+
+
+def _make_client(url: str) -> SnakedispatchClient:
+    """The in-process client for the local backend, an HTTP client otherwise."""
+    if url == LOCAL_BACKEND_URL:
+        return InProcessSnakedispatchClient(url)
+    return SnakedispatchClient(url)
 
 
 class _BackendEntry(NamedTuple):
@@ -32,7 +46,7 @@ class BackendRegistry:
 
     def register(self, backend_id: uuid.UUID, name: str, url: str) -> None:
         """Register or update a backend client."""
-        self._backends[backend_id] = _BackendEntry(name, SnakedispatchClient(url))
+        self._backends[backend_id] = _BackendEntry(name, _make_client(url))
         logger.info("Registered backend %s (%s) → %s", name, backend_id, url)
 
     def get_client(self, backend_id: uuid.UUID | None) -> SnakedispatchClient | None:
@@ -83,4 +97,4 @@ def client_for_backend(backend: SnakedispatchBackend) -> SnakedispatchClient:
     as a bare constructor call so the second resolution path is findable from
     the first.
     """
-    return SnakedispatchClient(backend.url)
+    return _make_client(backend.url)

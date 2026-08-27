@@ -5,12 +5,15 @@
  * is where the interesting behaviour of that module lives.
  */
 import type { ReactNode } from "react"
+import { MemoryRouter } from "react-router"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { vi } from "vitest"
 
 export interface RecordedRequest {
   method: string
   path: string
+  /** Full URL, for the tests that assert on query params. */
+  url: string
   body: unknown
 }
 
@@ -40,7 +43,7 @@ export function stubFetch(): FetchStub {
         body = null // FormData and other non-JSON bodies
       }
       const path = new URL(request.url).pathname
-      requests.push({ method: request.method, path, body })
+      requests.push({ method: request.method, path, url: request.url, body })
 
       const next = queued.shift() ?? routes.get(path) ?? { body: {}, status: 200 }
       return new Response(next.status === 204 ? null : JSON.stringify(next.body), {
@@ -67,9 +70,12 @@ export function testQueryClient(): QueryClient {
   })
 }
 
-export function wrapper(client: QueryClient) {
+export function wrapper(client: QueryClient, initialEntries: string[] = ["/"]) {
+  // The app always runs under a router, and mutation hooks navigate on success.
   return ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    <MemoryRouter initialEntries={initialEntries}>
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    </MemoryRouter>
   )
 }
 

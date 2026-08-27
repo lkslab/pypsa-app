@@ -14,14 +14,20 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.deps import get_current_user_optional
+from pypsa_app.backend.api.routes.admin.networks import (
+    router as admin_networks_router,
+)
 from pypsa_app.backend.api.routes.networks import router as networks_router
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import Network, User, UserRole, Visibility
+from pypsa_app.backend.models import Network, Project, User, UserRole, Visibility
 
 
 @pytest.fixture
 def app(app_factory) -> FastAPI:
-    return app_factory((networks_router, "/networks"))
+    """The network routes, plus the admin ones that write the same rows."""
+    return app_factory(
+        (networks_router, "/networks"), (admin_networks_router, "/admin")
+    )
 
 
 def add_user(db: Session, role: UserRole = UserRole.USER) -> User:
@@ -98,6 +104,92 @@ def test_list_hides_other_users_private_networks(app: FastAPI, db: Session) -> N
     assert names == {"theirs-public", "mine"}
 
 
+def add_project(db: Session, owner: User, visibility: Visibility) -> Project:
+    project = Project(user_id=owner.id, name="p", visibility=visibility)
+    db.add(project)
+    db.commit()
+    return project
+
+
+def put_in_project(db: Session, network: Network, project: Project) -> None:
+    network.project_id = project.id
+    db.commit()
+
+
+def test_a_private_project_hides_a_public_flagged_network_from_the_list(
+    app: FastAPI, db: Session
+) -> None:
+    """The project overrides the row's own flag in SQL, not just in can_access."""
+    stranger = add_user(db)
+    network = add_network(db, stranger, Visibility.PUBLIC, name="theirs-public")
+    put_in_project(db, network, add_project(db, stranger, Visibility.PRIVATE))
+    authenticate_as(app, add_user(db))
+
+    res = TestClient(app).get("/networks/")
+
+    assert res.status_code == 200
+    body = res.json()
+    assert body["data"] == []
+    assert body["meta"]["owners"] == []
+
+
+def test_a_public_project_shows_a_private_flagged_network_in_the_list(
+    app: FastAPI, db: Session
+) -> None:
+    stranger = add_user(db)
+    network = add_network(db, stranger, Visibility.PRIVATE, name="theirs-private")
+    put_in_project(db, network, add_project(db, stranger, Visibility.PUBLIC))
+    authenticate_as(app, add_user(db))
+
+    res = TestClient(app).get("/networks/")
+
+    assert res.status_code == 200
+    assert {n["name"] for n in res.json()["data"]} == {"theirs-private"}
+
+
+def test_list_reports_the_visibility_the_project_imposes(
+    app: FastAPI, db: Session
+) -> None:
+    """The badge reads effective_visibility, so the list has to carry it."""
+    owner = admin_user(db)
+    published = add_network(db, owner, Visibility.PRIVATE, name="published")
+    put_in_project(db, published, add_project(db, owner, Visibility.PUBLIC))
+    hidden = add_network(db, owner, Visibility.PUBLIC, name="hidden")
+    put_in_project(db, hidden, add_project(db, owner, Visibility.PRIVATE))
+    add_network(db, owner, Visibility.PUBLIC, name="loose")
+
+    res = TestClient(app).get("/networks/")
+
+    assert res.status_code == 200
+    reach = {n["name"]: n["effective_visibility"] for n in res.json()["data"]}
+    assert reach == {"published": "public", "hidden": "private", "loose": "public"}
+
+
+def test_visibility_facet_matches_the_reported_visibility(
+    app: FastAPI, db: Session
+) -> None:
+    """A filter that disagreed with the badge would hide the rows it shows."""
+    owner = admin_user(db)
+    published = add_network(db, owner, Visibility.PRIVATE, name="published")
+    put_in_project(db, published, add_project(db, owner, Visibility.PUBLIC))
+    hidden = add_network(db, owner, Visibility.PUBLIC, name="hidden")
+    put_in_project(db, hidden, add_project(db, owner, Visibility.PRIVATE))
+    client = TestClient(app)
+
+    def facet(value: str) -> set[str]:
+        res = client.get(
+            "/networks/",
+            params={
+                "filter_q": f'{{"type":"in","field":"visibility","values":["{value}"]}}'
+            },
+        )
+        assert res.status_code == 200, res.text
+        return {n["name"] for n in res.json()["data"]}
+
+    assert facet("public") == {"published"}
+    assert facet("private") == {"hidden"}
+
+
 def test_admin_lists_everything(app: FastAPI, db: Session) -> None:
     add_network(db, add_user(db), Visibility.PRIVATE, name="theirs-private")
 
@@ -159,7 +251,149 @@ def test_owner_updates_name_and_visibility(app: FastAPI, db: Session) -> None:
     assert network.visibility == Visibility.PUBLIC
 
 
-def test_public_network_is_not_writable_by_a_stranger(app: FastAPI, db: Session) -> None:
+def test_owner_attaches_a_network_to_their_project(app: FastAPI, db: Session) -> None:
+    owner = add_user(db)
+    network = add_network(db, owner, Visibility.PUBLIC)
+    project = add_project(db, owner, Visibility.PRIVATE)
+    authenticate_as(app, owner)
+
+    res = TestClient(app).patch(
+        f"/networks/{network.id}", json={"project_id": str(project.id)}
+    )
+
+    assert res.status_code == 200
+    assert res.json()["project_id"] == str(project.id)
+    db.refresh(network)
+    assert network.project_id == project.id
+    # Attaching leaves the row's own flag alone, the project just overrides it.
+    assert network.visibility == Visibility.PUBLIC
+
+
+def test_owner_detaches_with_an_explicit_null(app: FastAPI, db: Session) -> None:
+    owner = add_user(db)
+    network = add_network(db, owner)
+    put_in_project(db, network, add_project(db, owner, Visibility.PRIVATE))
+    authenticate_as(app, owner)
+
+    res = TestClient(app).patch(f"/networks/{network.id}", json={"project_id": None})
+
+    assert res.status_code == 200
+    assert res.json()["project_id"] is None
+    db.refresh(network)
+    assert network.project_id is None
+
+
+def test_move_between_projects_is_one_update(app: FastAPI, db: Session) -> None:
+    owner = add_user(db)
+    network = add_network(db, owner)
+    put_in_project(db, network, add_project(db, owner, Visibility.PRIVATE))
+    destination = add_project(db, owner, Visibility.PUBLIC)
+    authenticate_as(app, owner)
+
+    res = TestClient(app).patch(
+        f"/networks/{network.id}", json={"project_id": str(destination.id)}
+    )
+
+    assert res.status_code == 200
+    db.refresh(network)
+    assert network.project_id == destination.id
+
+
+def test_attaching_to_someone_elses_project_is_404(app: FastAPI, db: Session) -> None:
+    owner = add_user(db)
+    network = add_network(db, owner)
+    stranger_project = add_project(db, add_user(db), Visibility.PUBLIC)
+    authenticate_as(app, owner)
+
+    res = TestClient(app).patch(
+        f"/networks/{network.id}", json={"project_id": str(stranger_project.id)}
+    )
+
+    assert res.status_code == 404
+    db.refresh(network)
+    assert network.project_id is None
+
+
+def test_an_admin_cannot_detach_someone_elses_network(
+    app: FastAPI, db: Session
+) -> None:
+    """Detaching can flip effective visibility, so it stays the owner's call.
+
+    The app fixture authenticates as the admin, who may otherwise modify the row.
+    """
+    stranger = add_user(db)
+    network = add_network(db, stranger)
+    project = add_project(db, stranger, Visibility.PRIVATE)
+    put_in_project(db, network, project)
+
+    res = TestClient(app).patch(f"/networks/{network.id}", json={"project_id": None})
+
+    assert res.status_code == 404
+    db.refresh(network)
+    assert network.project_id == project.id
+
+
+def test_admin_owner_transfer_detaches_from_the_project(
+    app: FastAPI, db: Session
+) -> None:
+    """A project and its contents share one owner, so a handover breaks the tie."""
+    owner = add_user(db)
+    network = add_network(db, owner)
+    put_in_project(db, network, add_project(db, owner, Visibility.PRIVATE))
+    new_owner = add_user(db)
+
+    res = TestClient(app).patch(
+        f"/admin/networks/{network.id}", json={"user_id": str(new_owner.id)}
+    )
+
+    assert res.status_code == 200, res.text
+    db.refresh(network)
+    assert network.user_id == new_owner.id
+    assert network.project_id is None
+
+
+def test_patch_without_project_id_leaves_the_attachment(
+    app: FastAPI, db: Session
+) -> None:
+    owner = add_user(db)
+    network = add_network(db, owner)
+    project = add_project(db, owner, Visibility.PRIVATE)
+    put_in_project(db, network, project)
+    authenticate_as(app, owner)
+
+    res = TestClient(app).patch(f"/networks/{network.id}", json={"name": "renamed"})
+
+    assert res.status_code == 200
+    db.refresh(network)
+    assert network.project_id == project.id
+
+
+def test_list_filters_by_project_and_by_unassigned(app: FastAPI, db: Session) -> None:
+    owner = admin_user(db)
+    project = add_project(db, owner, Visibility.PRIVATE)
+    inside = add_network(db, owner, name="inside")
+    put_in_project(db, inside, project)
+    add_network(db, owner, name="loose")
+    client = TestClient(app)
+
+    in_project = client.get(
+        "/networks/",
+        params={
+            "filter_q": f'{{"type":"in","field":"project","values":["{project.id}"]}}'
+        },
+    )
+    unassigned = client.get(
+        "/networks/",
+        params={"filter_q": '{"type":"in","field":"project","values":["none"]}'},
+    )
+
+    assert [n["name"] for n in in_project.json()["data"]] == ["inside"]
+    assert [n["name"] for n in unassigned.json()["data"]] == ["loose"]
+
+
+def test_public_network_is_not_writable_by_a_stranger(
+    app: FastAPI, db: Session
+) -> None:
     """Modify access hides as 404, same as read on a private one."""
     network = add_network(db, add_user(db), Visibility.PUBLIC)
     authenticate_as(app, add_user(db))

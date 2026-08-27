@@ -8,9 +8,9 @@
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { useTabStore } from "@/stores/tabs"
+import { groupsOf, useTabStore } from "@/stores/tabs"
 import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
-import { DeleteNetworkConfirm } from "./confirms"
+import { DeleteNetworkConfirm, PublishNetworkConfirm } from "./confirms"
 
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
@@ -22,6 +22,7 @@ beforeEach(() => {
   http = stubFetch()
   useTabStore.persist?.clearStorage?.()
   useTabStore.setState(useTabStore.getInitialState())
+  useTabStore.getState().setActiveProject("p1")
 })
 
 const setup = (admin?: boolean) => {
@@ -74,8 +75,42 @@ describe("DeleteNetworkConfirm", () => {
     await userEvent.click(screen.getByRole("button", { name: "Delete" }))
 
     await waitFor(() => {
-      const open = useTabStore.getState().groups.flatMap((g) => g.entries.map((e) => e.key))
+      const open = groupsOf(useTabStore.getState()).flatMap((g) => g.entries.map((e) => e.key))
       expect(open.some((k) => k.includes("n1"))).toBe(false)
     })
+  })
+})
+
+describe("PublishNetworkConfirm", () => {
+  const publish = () => {
+    const onOpenChange = vi.fn()
+    const Wrapper = wrapper(testQueryClient())
+    render(
+      <Wrapper>
+        <PublishNetworkConfirm
+          request={{ kind: "publishNetwork", id: "n1", label: "grid.nc" }}
+          onOpenChange={onOpenChange}
+        />
+      </Wrapper>,
+    )
+    return { onOpenChange }
+  }
+
+  const patched = () => http.requests.find((r) => r.method === "PATCH")
+
+  it("widens access only once confirmed", async () => {
+    publish()
+    expect(screen.getByText("Make network public?")).toBeInTheDocument()
+    await userEvent.click(screen.getByRole("button", { name: "Make public" }))
+
+    await waitFor(() => expect(patched()).toBeDefined())
+    expect(patched()).toMatchObject({ path: "/api/v1/networks/n1", body: { visibility: "public" } })
+  })
+
+  it("sends nothing on cancel", async () => {
+    const { onOpenChange } = publish()
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    expect(patched()).toBeUndefined()
+    expect(onOpenChange.mock.calls[0]?.[0]).toBe(false)
   })
 })

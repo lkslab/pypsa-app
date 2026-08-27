@@ -13,6 +13,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -129,9 +130,16 @@ export function BlockDialog({ open, onOpenChange, block, onSubmit }: Props) {
           <DialogTitle>{isKpi ? "Edit metric" : "Edit block"}</DialogTitle>
         </DialogHeader>
 
-        <div className="flex flex-col gap-4">
-          <div className="grid gap-1.5">
-            <Label>Statistic</Label>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            onSubmit(fromForm(form, base))
+            onOpenChange(false)
+          }}
+          className="flex flex-col gap-4"
+        >
+          <Field>
+            <FieldLabel>Statistic</FieldLabel>
             <Select
               value={form.statistic}
               onValueChange={(v) => v && set("statistic", v as StatisticName)}
@@ -149,21 +157,21 @@ export function BlockDialog({ open, onOpenChange, block, onSubmit }: Props) {
                 ))}
               </SelectContent>
             </Select>
-          </div>
+          </Field>
 
-          <div className="grid gap-1.5">
-            <Label>Title{isKpi ? "" : " (optional)"}</Label>
+          <Field>
+            <FieldLabel>Title{isKpi ? "" : " (optional)"}</FieldLabel>
             <Input
               value={form.title}
               onChange={(e) => set("title", e.target.value)}
               placeholder={statisticLabel(form.statistic)}
             />
-          </div>
+          </Field>
 
           {isKpi ? (
             <div className="grid grid-cols-2 gap-4">
-              <div className="grid gap-1.5">
-                <Label>Combine values by</Label>
+              <Field>
+                <FieldLabel>Combine values by</FieldLabel>
                 <Select
                   value={form.agg}
                   onValueChange={(v) => v && set("agg", v as KpiBlock["agg"])}
@@ -180,19 +188,19 @@ export function BlockDialog({ open, onOpenChange, block, onSubmit }: Props) {
                     ))}
                   </SelectContent>
                 </Select>
-              </div>
-              <div className="grid gap-1.5">
-                <Label>Unit</Label>
+              </Field>
+              <Field>
+                <FieldLabel>Unit</FieldLabel>
                 <Input
                   value={form.unit}
                   onChange={(e) => set("unit", e.target.value)}
                   placeholder="MW"
                 />
-              </div>
+              </Field>
             </div>
           ) : (
-            <div className="grid gap-1.5">
-              <Label>Chart</Label>
+            <Field>
+              <FieldLabel>Chart</FieldLabel>
               <ToggleGroup
                 variant="outline"
                 value={[form.viz]}
@@ -205,18 +213,20 @@ export function BlockDialog({ open, onOpenChange, block, onSubmit }: Props) {
                   </ToggleGroupItem>
                 ))}
               </ToggleGroup>
-            </div>
+            </Field>
           )}
 
           {/* A fraction of the reading column, so a row is composed rather than picked. */}
-          <div className="grid gap-1.5">
-            <Label htmlFor="block-width">Width</Label>
+          <Field>
+            <FieldLabel htmlFor="block-width">Width</FieldLabel>
             <Input
               id="block-width"
               type="number"
               min={0.1}
               max={1}
-              step={0.05}
+              // Any fraction in range, matching the check below. A 0.05 step
+              // makes the browser reject values like 0.33 on submit.
+              step="any"
               value={widthText}
               onChange={(e) => {
                 setWidthText(e.target.value)
@@ -226,25 +236,25 @@ export function BlockDialog({ open, onOpenChange, block, onSubmit }: Props) {
               // Whatever was left half-typed or out of range reads back as the width in force.
               onBlur={() => setWidthText(String(form.width))}
             />
-          </div>
+          </Field>
 
           <div className="grid grid-cols-2 gap-4">
-            <div className="grid gap-1.5">
-              <Label>Group by</Label>
+            <Field>
+              <FieldLabel>Group by</FieldLabel>
               <Input
                 value={form.groupby}
                 onChange={(e) => set("groupby", e.target.value)}
                 placeholder="carrier"
               />
-            </div>
-            <div className="grid gap-1.5">
-              <Label>Bus carrier (optional)</Label>
+            </Field>
+            <Field>
+              <FieldLabel>Bus carrier (optional)</FieldLabel>
               <Input
                 value={form.busCarrier}
                 onChange={(e) => set("busCarrier", e.target.value)}
                 placeholder="AC"
               />
-            </div>
+            </Field>
           </div>
 
           {!isKpi && (
@@ -265,18 +275,14 @@ export function BlockDialog({ open, onOpenChange, block, onSubmit }: Props) {
               onCheckedChange={(v) => set("niceNames", v)}
             />
           </div>
-        </div>
 
-        <DialogFooter>
-          <Button
-            onClick={() => {
-              onSubmit(fromForm(form, base))
-              onOpenChange(false)
-            }}
-          >
-            Save
-          </Button>
-        </DialogFooter>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+              Cancel
+            </Button>
+            <Button type="submit">Save</Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   )

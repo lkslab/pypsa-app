@@ -1,9 +1,10 @@
 """FastAPI dependencies"""
 
+import enum
 import logging
 from collections.abc import Callable, Generator
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, Protocol
 from uuid import UUID
 
 from fastapi import Depends, HTTPException, Path, Request
@@ -15,6 +16,7 @@ from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
     Network,
     Permission,
+    Project,
     Report,
     Run,
     SnakedispatchBackend,
@@ -26,7 +28,9 @@ from pypsa_app.backend.permissions import (
     RESOURCE_PERMS,
     can_access,
     can_modify,
+    effective_visibility_clause,
     has_permission,
+    join_project,
 )
 
 logger = logging.getLogger(__name__)
@@ -113,6 +117,7 @@ def load_run(db: Session, run_id: UUID) -> Run | None:
                 joinedload(Run.owner),
                 joinedload(Run.backend),
                 joinedload(Run.networks),
+                joinedload(Run.project),
             )
             .where(Run.job_id == run_id)
         )
@@ -122,15 +127,20 @@ def load_run(db: Session, run_id: UUID) -> Run | None:
 
 
 def load_network(db: Session, network_id: UUID) -> Network | None:
-    """A network with its owner loaded. Shared with the admin routes."""
+    """A network with its owner and project loaded. Shared with the admin routes."""
     return db.scalars(
         select(Network)
-        .options(joinedload(Network.owner))
+        .options(joinedload(Network.owner), joinedload(Network.project))
         .where(Network.id == network_id)
     ).first()
 
 
-def _authorize_resource[T: Network | Run](
+def load_project(db: Session, project_id: UUID) -> Project | None:
+    """A project by id. Nothing to eager load, the response is flat."""
+    return db.get(Project, project_id)
+
+
+def _authorize_resource[T: Network | Run | Project](
     db: Session,
     user: User | None,
     resource_id: UUID,
@@ -201,12 +211,89 @@ def require_network(
     return _dep
 
 
+def require_project(
+    access: AccessLevel = "read",
+) -> Callable[..., Authorized[Project]]:
+    """Authenticate, check permission, fetch project, check access."""
+
+    def _dep(
+        project_id: UUID = Path(..., description="Project UUID"),
+        db: Session = Depends(get_db),
+        user: User | None = Depends(get_current_user_optional),
+    ) -> Authorized[Project]:
+        return _authorize_resource(
+            db,
+            user,
+            project_id,
+            model_type=Project,
+            loader=load_project,
+            access=access,
+            not_found="Project not found",
+        )
+
+    return _dep
+
+
+class Unset(enum.Enum):
+    """Sentinel for an absent request field, distinct from an explicit null."""
+
+    UNSET = "unset"
+
+
+UNSET = Unset.UNSET
+
+
+class HasProjectId(Protocol):
+    """An update body carrying an optional project assignment.
+
+    ``model_fields_set`` is what separates an omitted field from an explicit
+    null, so it is part of the shape rather than an implementation detail.
+    """
+
+    # Read-only members, so a pydantic model's plain attributes satisfy them.
+    @property
+    def project_id(self) -> UUID | None: ...
+
+    @property
+    def model_fields_set(self) -> set[str]: ...
+
+
+def resolve_project_assignment(
+    db: Session, user: User, owner_id: UUID, body: HasProjectId
+) -> UUID | None | Unset:
+    """The project a resource update should move to. UNSET when left untouched.
+
+    An absent ``project_id`` means the caller said nothing about attachment, an
+    explicit null detaches, and an id attaches. Either way it is the owner's
+    call alone, so a manage_all admin editing someone else's row can neither
+    file it under their own project nor detach it, since both change which
+    project decides the row's effective visibility. Attaching further requires a
+    project the caller owns. Anything else is a 404, matching how a refused
+    project reads elsewhere.
+    """
+    if "project_id" not in body.model_fields_set:
+        return UNSET
+    if owner_id != user.id:
+        raise HTTPException(404, "Project not found")
+    project_id = body.project_id
+    if project_id is None:
+        return None
+    project = load_project(db, project_id)
+    if project is None or project.user_id != owner_id:
+        raise HTTPException(404, "Project not found")
+    return project_id
+
+
 def load_report(db: Session, report_id: UUID) -> Report | None:
-    """A report with its owner and the networks it references."""
+    """A report with its owner, its project and the networks it references."""
     return (
         db.scalars(
             select(Report)
-            .options(joinedload(Report.owner), joinedload(Report.networks))
+            .options(
+                joinedload(Report.owner),
+                joinedload(Report.project),
+                joinedload(Report.networks),
+            )
             .where(Report.id == report_id)
         )
         .unique()
@@ -215,12 +302,19 @@ def load_report(db: Session, report_id: UUID) -> Report | None:
 
 
 def can_read_report(user: User, report: Report) -> bool:
-    """Reading a report follows the networks it is about — all of them.
+    """Reading a report follows the networks it is about, all of them.
 
     So a public network keeps its reports visible, and a report that reaches into
     a network the caller cannot see does not leak it back through the report.
     A report with no networks has nothing to follow, so it stays with its owner.
+    In a project the project decides instead, and detaching restores the rule.
     """
+    if report.project_id is not None and report.project is not None:
+        return (
+            report.project.visibility == Visibility.PUBLIC
+            or report.user_id == user.id
+            or has_permission(user, RESOURCE_PERMS[Network].manage_all)
+        )
     if not report.networks:
         return report.user_id == user.id or has_permission(
             user, RESOURCE_PERMS[Network].manage_all
@@ -271,19 +365,16 @@ def require_public_run(
 
     Returns 404 for missing or private runs.
     """
-    run = (
-        db.scalars(
-            select(Run)
-            .options(
-                joinedload(Run.owner),
-                joinedload(Run.backend),
-                joinedload(Run.networks),
-            )
-            .where(Run.job_id == run_id, Run.visibility == Visibility.PUBLIC)
-        )
-        .unique()
-        .first()
-    )
+    query = join_project(
+        select(Run).options(
+            joinedload(Run.owner),
+            joinedload(Run.backend),
+            joinedload(Run.networks),
+            joinedload(Run.project),
+        ),
+        Run,
+    ).where(Run.job_id == run_id, effective_visibility_clause(Run))
+    run = db.scalars(query).unique().first()
     if not run:
         raise HTTPException(404, "Run not found")
     return run
@@ -305,7 +396,13 @@ def load_networks(
     except ValueError as e:
         raise HTTPException(404, "One or more networks not found") from e
 
-    networks = list(db.scalars(select(Network).where(Network.id.in_(uuids))).all())
+    networks = list(
+        db.scalars(
+            select(Network)
+            .options(joinedload(Network.project))
+            .where(Network.id.in_(uuids))
+        ).all()
+    )
 
     if len(networks) != len(network_ids):
         raise HTTPException(404, "One or more networks not found")
@@ -365,6 +462,7 @@ def get_user(
 
 
 __all__ = [
+    "UNSET",
     "Authorized",
     "get_active_user",
     "get_backend",
@@ -374,7 +472,9 @@ __all__ = [
     "load_networks",
     "require_network",
     "require_permission",
-    "require_report",
+    "require_project",
     "require_public_run",
+    "require_report",
     "require_run",
+    "resolve_project_assignment",
 ]

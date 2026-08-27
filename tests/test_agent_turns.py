@@ -1,0 +1,590 @@
+"""Turn buffer replay and turn runner persistence."""
+
+import asyncio
+import contextlib
+import subprocess
+import uuid
+from pathlib import Path
+
+import pytest
+from fastapi import FastAPI
+from sqlalchemy.orm import Session
+
+import pypsa_app.backend.services.agent_turns as turns
+from pypsa_app.backend.models import (
+    AgentMessage,
+    AgentSession,
+    Project,
+    User,
+    UserRole,
+    Visibility,
+)
+from pypsa_app.backend.services import workdir_git
+from pypsa_app.backend.services.agent_client import TurnEvent
+from pypsa_app.backend.services.agent_turns import TurnBuffer
+
+
+@pytest.fixture
+def app(app_factory) -> FastAPI:
+    return app_factory()
+
+
+def add_user(db: Session, role: UserRole = UserRole.USER) -> User:
+    user = User(username=f"u-{uuid.uuid4().hex[:8]}", role=role)
+    db.add(user)
+    db.commit()
+    return user
+
+
+def seed_streaming_message(db: Session) -> tuple[User, AgentSession, AgentMessage]:
+    test_user = add_user(db)
+    session = AgentSession(user_id=test_user.id, name="x")
+    db.add(session)
+    db.flush()
+    msg = AgentMessage(
+        session_id=session.id, role="assistant", parts={}, status="streaming"
+    )
+    db.add(msg)
+    db.commit()
+    return test_user, session, msg
+
+
+def test_build_payload_app_base_url_falls_back_to_base_url(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
+    monkeypatch.setattr(turns.settings, "agent_app_url", None)
+    monkeypatch.setattr(turns.settings, "base_url", "http://localhost:5173")
+    payload = turns._build_payload(uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), [], None)
+    assert payload["app"]["base_url"] == "http://localhost:5173"
+
+
+def test_build_payload_app_base_url_prefers_agent_app_url(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
+    monkeypatch.setattr(turns.settings, "agent_app_url", "http://172.17.0.1:8000")
+    monkeypatch.setattr(turns.settings, "base_url", "http://localhost:5173")
+    payload = turns._build_payload(uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), [], None)
+    assert payload["app"]["base_url"] == "http://172.17.0.1:8000"
+
+
+def test_build_payload_exec_absent_when_disabled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Server mode leaves exec off unless explicitly enabled.
+    monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
+    monkeypatch.setattr(turns.settings, "mode", "server")
+    payload = turns._build_payload(uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), [])
+    assert payload["exec"] is None
+
+
+def test_build_payload_exec_present_when_enabled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
+    # Local mode defaults exec on.
+    monkeypatch.setattr(turns.settings, "mode", "local")
+    monkeypatch.setattr(turns.settings, "projects_root", "/data/projects")
+    monkeypatch.setattr(turns.settings, "agent_exec_python", "/usr/bin/python3")
+    monkeypatch.setattr(turns.settings, "agent_exec_timeout", 120)
+    monkeypatch.setattr(turns.settings, "agent_exec_output_cap", 32768)
+    monkeypatch.setattr(
+        turns.settings,
+        "agent_default_workflow_repo",
+        "https://github.com/PyPSA/pypsa-eur",
+    )
+    payload = turns._build_payload(uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), [])
+    assert payload["exec"] == {
+        "projects_root": "/data/projects",
+        "python": "/usr/bin/python3",
+        "timeout": 120,
+        "output_cap": 32768,
+        "default_repo_url": "https://github.com/PyPSA/pypsa-eur",
+    }
+
+
+def test_build_payload_project_none_by_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
+    payload = turns._build_payload(uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), [])
+    assert payload["project"] is None
+
+
+def test_build_payload_project_maps_fields(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
+    project_id = uuid.uuid4()
+    payload = turns._build_payload(
+        uuid.uuid4(),
+        uuid.uuid4(),
+        uuid.uuid4(),
+        [],
+        project_id=project_id,
+        workflow_url="https://github.com/PyPSA/pypsa-eur",
+    )
+    assert payload["project"] == {
+        "project_id": str(project_id),
+        "workflow_url": "https://github.com/PyPSA/pypsa-eur",
+    }
+
+
+def test_build_payload_model_resolution(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
+    monkeypatch.setattr(turns.settings, "agent_llm_models", "default-model,other-model")
+    args = (uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), [])
+    assert turns._build_payload(*args, model=None)["model"]["model"] == "default-model"
+    assert (
+        turns._build_payload(*args, model="other-model")["model"]["model"]
+        == "other-model"
+    )
+    # A model removed from the allowlist degrades to the default.
+    stale = turns._build_payload(*args, model="retired-model")
+    assert stale["model"]["model"] == "default-model"
+
+
+def test_accumulator_folds_run_created_into_run_ref() -> None:
+    acc = turns._PartsAccumulator()
+    acc.take(TurnEvent("run-created", {"run_id": "r1", "name": "run-x"}))
+    assert acc.parts == [{"type": "run-ref", "run_id": "r1", "name": "run-x"}]
+
+
+async def test_buffer_replays_then_tails() -> None:
+    buffer = TurnBuffer()
+    await buffer.append(TurnEvent("text-delta", {"delta": "a"}))
+
+    received: list[str] = []
+
+    async def consume() -> None:
+        received.extend(
+            [event.data.get("delta", event.event) async for event in buffer.subscribe()]
+        )
+
+    task = asyncio.create_task(consume())
+    await asyncio.sleep(0.01)
+    await buffer.append(TurnEvent("text-delta", {"delta": "b"}))
+    await buffer.close()
+    await asyncio.wait_for(task, 1)
+    assert received == ["a", "b"]
+
+
+async def test_start_turn_passes_session_project_into_payload(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    test_user, session, msg = seed_streaming_message(db)
+    project = Project(
+        user_id=test_user.id,
+        name="p",
+        visibility=Visibility.PRIVATE,
+        workflow_url="https://github.com/PyPSA/pypsa-eur",
+    )
+    db.add(project)
+    db.flush()
+    session.project_id = project.id
+    db.commit()
+    db.refresh(session)
+
+    captured: dict = {}
+
+    async def fake_stream(payload):
+        captured.update(payload)
+        yield TurnEvent("done", {})
+
+    monkeypatch.setattr(turns, "stream_turn", fake_stream)
+    monkeypatch.setattr(
+        "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
+    )
+
+    turns.start_turn(
+        session_id=session.id,
+        message_id=msg.id,
+        user_id=test_user.id,
+        history=[],
+        project_id=session.project_id,
+        workflow_url=project.workflow_url,
+    )
+    await asyncio.wait_for(turns._tasks[msg.id], 5)
+
+    assert captured["project"] == {
+        "project_id": str(project.id),
+        "workflow_url": "https://github.com/PyPSA/pypsa-eur",
+    }
+
+
+async def test_run_turn_persists_message(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    test_user = add_user(db)
+    session = AgentSession(user_id=test_user.id, name="x")
+    db.add(session)
+    db.flush()
+    msg = AgentMessage(
+        session_id=session.id, role="assistant", parts={}, status="streaming"
+    )
+    db.add(msg)
+    db.commit()
+
+    async def fake_stream(payload):
+        yield TurnEvent("text-delta", {"delta": "Hel"})  # codespell:ignore hel
+        yield TurnEvent("text-delta", {"delta": "lo"})
+        yield TurnEvent("tool-call", {"id": "t1", "name": "list_networks", "args": {}})
+        yield TurnEvent(
+            "tool-result",
+            {"id": "t1", "name": "list_networks", "summary": "2 networks"},
+        )
+        yield TurnEvent("usage", {"input_tokens": 10, "output_tokens": 5})
+        yield TurnEvent("done", {})
+
+    monkeypatch.setattr(turns, "stream_turn", fake_stream)
+    monkeypatch.setattr(
+        "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
+    )
+
+    turns.start_turn(
+        session_id=session.id, message_id=msg.id, user_id=test_user.id, history=[]
+    )
+    await asyncio.wait_for(turns._tasks[msg.id], 5)
+
+    db.expire_all()
+    saved = db.get(AgentMessage, msg.id)
+    assert saved.status == "complete"
+    assert saved.output_tokens == 5
+    types = [p["type"] for p in saved.parts["parts"]]
+    assert types == ["text", "tool-call"]
+    assert saved.parts["parts"][0]["text"] == "Hello"
+    assert saved.parts["parts"][1]["summary"] == "2 networks"
+
+
+async def test_upstream_done_not_duplicated(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An upstream `done` must reach subscribers exactly once, not twice."""
+    test_user, session, msg = seed_streaming_message(db)
+
+    async def fake_stream(payload):
+        yield TurnEvent("text-delta", {"delta": "hi"})
+        yield TurnEvent("done", {})
+
+    monkeypatch.setattr(turns, "stream_turn", fake_stream)
+    monkeypatch.setattr(
+        "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
+    )
+
+    turns.start_turn(
+        session_id=session.id, message_id=msg.id, user_id=test_user.id, history=[]
+    )
+    task = turns._tasks[msg.id]
+    buffer = turns.get_buffer(msg.id)
+    events = [event async for event in buffer.subscribe()]
+    await asyncio.wait_for(task, 5)
+
+    done_events = [event for event in events if event.event == "done"]
+    assert len(done_events) == 1
+
+
+async def test_persist_failure_still_cleans_up_registries(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A crash in persistence must not leak the task/buffer registries."""
+    test_user, session, msg = seed_streaming_message(db)
+
+    async def fake_stream(payload):
+        yield TurnEvent("text-delta", {"delta": "hi"})
+        yield TurnEvent("done", {})
+
+    def broken_persist(message_id, acc):
+        error_message = "db is down"
+        raise RuntimeError(error_message)
+
+    monkeypatch.setattr(turns, "stream_turn", fake_stream)
+    monkeypatch.setattr(turns, "_persist", broken_persist)
+    monkeypatch.setattr(
+        "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
+    )
+
+    turns.start_turn(
+        session_id=session.id, message_id=msg.id, user_id=test_user.id, history=[]
+    )
+    task = turns._tasks[msg.id]
+    await asyncio.wait_for(task, 5)
+
+    assert msg.id not in turns._tasks
+    assert msg.id not in turns._buffers
+
+
+def _make_local_repo(tmp_path: Path) -> str:
+    """A tiny local git repo with a committed Snakefile, usable as a clone source."""
+    repo = tmp_path / "origin"
+    repo.mkdir()
+
+    def g(*args: str) -> None:
+        subprocess.run(
+            ["git", "-c", "user.email=t@t", "-c", "user.name=t", *args],
+            cwd=repo,
+            check=True,
+            capture_output=True,
+        )
+
+    g("init", "-b", "master")
+    (repo / "Snakefile").write_text("rule all:\n    input: []\n")
+    g("add", "-A")
+    g("commit", "-m", "init")
+    return str(repo)
+
+
+def _cloned_project(db: Session, user: User, tmp_path: Path) -> Project:
+    """A project with a real workflow clone and a pin, attachable to a session."""
+    project = Project(user_id=user.id, name="p", visibility=Visibility.PRIVATE)
+    db.add(project)
+    db.commit()
+    origin = _make_local_repo(tmp_path)
+    wd = workdir_git.workflow_dir(project.id)
+    wd.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(
+        ["git", "clone", origin, str(wd)], check=True, capture_output=True
+    )
+    head = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=wd,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    project.workflow_url = origin
+    project.workflow_ref = "master"
+    project.workflow_sha = head
+    db.commit()
+    db.refresh(project)
+    return project
+
+
+async def _run_stream(
+    monkeypatch: pytest.MonkeyPatch,
+    session: AgentSession,
+    msg: AgentMessage,
+    user: User,
+    fake_stream,
+) -> list[TurnEvent]:
+    """Start a turn, drain its buffer, and return the replayed events."""
+    monkeypatch.setattr(turns, "stream_turn", fake_stream)
+    monkeypatch.setattr(
+        "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
+    )
+    turns.start_turn(
+        session_id=session.id,
+        message_id=msg.id,
+        user_id=user.id,
+        history=[],
+        project_id=session.project_id,
+    )
+    task = turns._tasks[msg.id]
+    buffer = turns.get_buffer(msg.id)
+    events = [event async for event in buffer.subscribe()]
+    await asyncio.wait_for(task, 5)
+    return events
+
+
+async def test_editing_turn_snapshots_tree_and_emits_change_card(
+    db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user = add_user(db)
+    project = _cloned_project(db, user, tmp_path)
+    session = AgentSession(user_id=user.id, name="x", project_id=project.id)
+    db.add(session)
+    db.flush()
+    msg = AgentMessage(
+        session_id=session.id, role="assistant", parts={}, status="streaming"
+    )
+    db.add(msg)
+    db.commit()
+
+    snakefile = workdir_git.workflow_dir(project.id) / "Snakefile"
+
+    async def fake_stream(payload):
+        snakefile.write_text("rule all:\n    input: []\n    output: []\n")
+        yield TurnEvent("text-delta", {"delta": "edited"})
+        yield TurnEvent("done", {})
+
+    events = await _run_stream(monkeypatch, session, msg, user, fake_stream)
+
+    assert any(e.event == "change-card" for e in events)
+
+    db.expire_all()
+    saved = db.get(AgentMessage, msg.id)
+    assert saved.tree_sha is not None
+    cards = [p for p in saved.parts["parts"] if p["type"] == "change-card"]
+    assert len(cards) == 1
+    entry = next(f for f in cards[0]["files"] if f["path"] == "Snakefile")
+    assert entry["status"] == "modified"
+    assert entry["additions"] == 1 and entry["deletions"] == 0
+    assert cards[0]["to_tree"] == saved.tree_sha
+
+
+async def test_no_change_turn_stores_tree_but_no_card(
+    db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user = add_user(db)
+    project = _cloned_project(db, user, tmp_path)
+    session = AgentSession(user_id=user.id, name="x", project_id=project.id)
+    db.add(session)
+    db.flush()
+    msg = AgentMessage(
+        session_id=session.id, role="assistant", parts={}, status="streaming"
+    )
+    db.add(msg)
+    db.commit()
+
+    async def fake_stream(payload):
+        yield TurnEvent("text-delta", {"delta": "no edits"})
+        yield TurnEvent("done", {})
+
+    events = await _run_stream(monkeypatch, session, msg, user, fake_stream)
+
+    assert not any(e.event == "change-card" for e in events)
+    db.expire_all()
+    saved = db.get(AgentMessage, msg.id)
+    assert saved.tree_sha is not None
+    assert not any(p["type"] == "change-card" for p in saved.parts["parts"])
+
+
+async def test_consecutive_edits_chain_from_previous_tree(
+    db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user = add_user(db)
+    project = _cloned_project(db, user, tmp_path)
+    session = AgentSession(user_id=user.id, name="x", project_id=project.id)
+    db.add(session)
+    db.commit()
+    snakefile = workdir_git.workflow_dir(project.id) / "Snakefile"
+
+    def _seed_msg() -> AgentMessage:
+        m = AgentMessage(
+            session_id=session.id, role="assistant", parts={}, status="streaming"
+        )
+        db.add(m)
+        db.commit()
+        return m
+
+    msg1 = _seed_msg()
+
+    async def stream1(payload):
+        snakefile.write_text("rule all:\n    input: [1]\n")
+        yield TurnEvent("done", {})
+
+    await _run_stream(monkeypatch, session, msg1, user, stream1)
+    db.expire_all()
+    tree1 = db.get(AgentMessage, msg1.id).tree_sha
+
+    msg2 = _seed_msg()
+
+    async def stream2(payload):
+        snakefile.write_text("rule all:\n    input: [1, 2]\n")
+        yield TurnEvent("done", {})
+
+    await _run_stream(monkeypatch, session, msg2, user, stream2)
+    db.expire_all()
+    saved2 = db.get(AgentMessage, msg2.id)
+    cards = [p for p in saved2.parts["parts"] if p["type"] == "change-card"]
+    assert len(cards) == 1
+    assert cards[0]["from_tree"] == tree1
+    assert cards[0]["to_tree"] == saved2.tree_sha
+
+
+async def test_session_without_project_skips_snapshot(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    test_user, session, msg = seed_streaming_message(db)
+
+    async def fake_stream(payload):
+        yield TurnEvent("text-delta", {"delta": "hi"})
+        yield TurnEvent("done", {})
+
+    events = await _run_stream(monkeypatch, session, msg, test_user, fake_stream)
+
+    assert not any(e.event == "change-card" for e in events)
+    db.expire_all()
+    saved = db.get(AgentMessage, msg.id)
+    assert saved.status == "complete"
+    assert saved.tree_sha is None
+
+
+async def test_snapshot_failure_never_fails_the_turn(
+    db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user = add_user(db)
+    project = _cloned_project(db, user, tmp_path)
+    session = AgentSession(user_id=user.id, name="x", project_id=project.id)
+    db.add(session)
+    db.flush()
+    msg = AgentMessage(
+        session_id=session.id, role="assistant", parts={}, status="streaming"
+    )
+    db.add(msg)
+    db.commit()
+
+    # Corrupt the clone so snapshot_tree blows up while a .git still exists
+    # (so has_workflow_clone stays True and we exercise the swallow path).
+    import shutil
+
+    git_dir = workdir_git.workflow_dir(project.id) / ".git"
+    shutil.rmtree(git_dir)
+    git_dir.mkdir()
+
+    async def fake_stream(payload):
+        yield TurnEvent("text-delta", {"delta": "hi"})
+        yield TurnEvent("done", {})
+
+    events = await _run_stream(monkeypatch, session, msg, user, fake_stream)
+
+    assert not any(e.event == "change-card" for e in events)
+    db.expire_all()
+    saved = db.get(AgentMessage, msg.id)
+    assert saved.status == "complete"
+    assert saved.tree_sha is None
+    assert msg.id not in turns._tasks
+    assert msg.id not in turns._buffers
+
+
+async def test_double_cancel_does_not_abort_cleanup(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A second cancel_turn() during cleanup must no-op instead of re-cancelling."""
+    test_user, session, msg = seed_streaming_message(db)
+
+    async def fake_stream(payload):
+        yield TurnEvent("text-delta", {"delta": "Hel"})  # codespell:ignore hel
+        await asyncio.Event().wait()  # blocks until the task is cancelled
+
+    recancel_results: list[bool] = []
+    original_append = TurnBuffer.append
+
+    async def append_and_recancel(self: TurnBuffer, event: TurnEvent) -> None:
+        if event.event == "error" and event.data.get("kind") == "cancelled":
+            # Simulate a second, concurrent cancel request arriving while
+            # the first cancellation is still being handled.
+            recancel_results.append(turns.cancel_turn(msg.id))
+        await original_append(self, event)
+
+    monkeypatch.setattr(turns, "stream_turn", fake_stream)
+    monkeypatch.setattr(TurnBuffer, "append", append_and_recancel)
+    monkeypatch.setattr(
+        "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
+    )
+
+    turns.start_turn(
+        session_id=session.id, message_id=msg.id, user_id=test_user.id, history=[]
+    )
+    task = turns._tasks[msg.id]
+    await asyncio.sleep(0.01)
+    assert turns.cancel_turn(msg.id) is True
+
+    with contextlib.suppress(asyncio.CancelledError):
+        await asyncio.wait_for(task, 5)
+
+    assert recancel_results == [False]
+    assert msg.id not in turns._tasks
+    assert msg.id not in turns._buffers
+
+    db.expire_all()
+    saved = db.get(AgentMessage, msg.id)
+    assert saved.status == "cancelled"

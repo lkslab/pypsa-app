@@ -1,8 +1,11 @@
 import { ConfirmDialog } from "@/components/ConfirmDialog"
-import { useDeleteUser } from "@/lib/api/queries"
+import { useAdminUserStats, useDeleteServiceAccount, useDeleteUser } from "@/lib/api/queries"
+import { formatBytes } from "@/lib/format"
 import type { DialogRequest } from "@/stores/dialogs"
 
 type DeleteRequest = Extract<DialogRequest, { kind: "deleteUser" }>
+
+const plural = (n: number, word: string) => `${n.toLocaleString()} ${word}${n === 1 ? "" : "s"}`
 
 export function DeleteUserConfirm({
   request,
@@ -12,11 +15,52 @@ export function DeleteUserConfirm({
   onOpenChange: (open: boolean) => void
 }) {
   const remove = useDeleteUser()
+  // Every owner FK cascades, so this is not a deactivation. Read what the user
+  // owns and say it, rather than letting "loses access" imply it is reversible.
+  const { data: stats, isLoading } = useAdminUserStats(request.id)
+
+  const owned: string[] = []
+  if (stats?.networks_count) owned.push(plural(stats.networks_count, "network"))
+  if (stats?.runs_total) owned.push(plural(stats.runs_total, "run"))
+
+  const consequence = isLoading
+    ? "Checking what this account owns…"
+    : owned.length
+      ? `This also permanently deletes everything “${request.label}” owns: ${owned.join(" and ")}${
+          stats?.total_storage_bytes ? ` (${formatBytes(stats.total_storage_bytes)})` : ""
+        }, along with their reports. Public networks other people rely on go too. This cannot be undone.`
+      : `“${request.label}” owns no networks or runs. Their account and reports are removed permanently.`
+
   return (
     <ConfirmDialog
       title="Delete user?"
-      description={`“${request.label}” loses access immediately.`}
+      description={consequence}
+      // Gate the destructive case only; deleting an empty account is cheap.
+      confirmPhrase={owned.length ? request.label : undefined}
+      busy={isLoading || remove.isPending}
       onConfirm={() => remove.mutate(request.id)}
+      onOpenChange={onOpenChange}
+    />
+  )
+}
+
+type DeleteServiceAccountRequest = Extract<DialogRequest, { kind: "deleteServiceAccount" }>
+
+export function DeleteServiceAccountConfirm({
+  request,
+  onOpenChange,
+}: {
+  request: DeleteServiceAccountRequest
+  onOpenChange: (open: boolean) => void
+}) {
+  const remove = useDeleteServiceAccount()
+  return (
+    <ConfirmDialog
+      title="Delete service account?"
+      description={`The API key for “${request.label}” stops working immediately. This cannot be undone.`}
+      confirmLabel="Delete"
+      busy={remove.isPending}
+      onConfirm={() => remove.mutate(request.id, { onSuccess: () => onOpenChange(false) })}
       onOpenChange={onOpenChange}
     />
   )

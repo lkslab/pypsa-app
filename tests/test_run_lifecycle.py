@@ -5,19 +5,24 @@ Snakedispatch call, so they run against a bare app. The submit and cancel happy
 paths need a client, so the registry is mocked rather than reaching a backend.
 """
 
+import shutil
 import uuid
+from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.deps import get_current_user_optional
 from pypsa_app.backend.api.routes.runs import router as runs_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
+    Network,
+    Project,
     Run,
     RunStatus,
     SnakedispatchBackend,
@@ -26,8 +31,8 @@ from pypsa_app.backend.models import (
     Visibility,
 )
 from pypsa_app.backend.services import backend_registry as registry_module
+from pypsa_app.backend.services.network import import_network_file, make_temp_path
 from pypsa_app.backend.services.snakedispatch import SnakedispatchError
-from pypsa_app.backend.tasks import import_run_outputs_task
 
 
 @pytest.fixture
@@ -56,6 +61,13 @@ def add_backend(db: Session, name: str = "local") -> SnakedispatchBackend:
     db.add(b)
     db.commit()
     return b
+
+
+def add_project(db: Session, owner: User) -> Project:
+    project = Project(user_id=owner.id, name="p")
+    db.add(project)
+    db.commit()
+    return project
 
 
 def add_run(
@@ -92,16 +104,25 @@ def authenticate_as(app: FastAPI, user: User) -> None:
 
 
 def test_create_without_any_backend_is_503(app: FastAPI, db: Session) -> None:
-    res = TestClient(app).post("/runs/", json={"workflow": "pypsa-eur"})
+    project = add_project(db, admin_user(db))
+    res = TestClient(app).post(
+        "/runs/", json={"project_id": str(project.id), "workflow": "pypsa-eur"}
+    )
 
     assert res.status_code == 503
 
 
 def test_create_with_unknown_backend_id_is_403(app: FastAPI, db: Session) -> None:
     add_backend(db)
+    project = add_project(db, admin_user(db))
 
     res = TestClient(app).post(
-        "/runs/", json={"workflow": "pypsa-eur", "backend_id": str(uuid.uuid4())}
+        "/runs/",
+        json={
+            "project_id": str(project.id),
+            "workflow": "pypsa-eur",
+            "backend_id": str(uuid.uuid4()),
+        },
     )
 
     assert res.status_code == 403
@@ -112,8 +133,11 @@ def test_create_with_multiple_backends_and_no_id_is_400(
 ) -> None:
     add_backend(db, "one")
     add_backend(db, "two")
+    project = add_project(db, admin_user(db))
 
-    res = TestClient(app).post("/runs/", json={"workflow": "pypsa-eur"})
+    res = TestClient(app).post(
+        "/runs/", json={"project_id": str(project.id), "workflow": "pypsa-eur"}
+    )
 
     assert res.status_code == 400
 
@@ -122,6 +146,7 @@ def test_create_submits_through_the_mocked_client(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     backend = add_backend(db)
+    project = add_project(db, admin_user(db))
     job_id = uuid.uuid4()
     client = Mock()
     client.submit_job.return_value = {"job_id": str(job_id), "status": "PENDING"}
@@ -130,7 +155,12 @@ def test_create_submits_through_the_mocked_client(
     )
 
     res = TestClient(app).post(
-        "/runs/", json={"workflow": "pypsa-eur", "backend_id": str(backend.id)}
+        "/runs/",
+        json={
+            "project_id": str(project.id),
+            "workflow": "https://github.com/PyPSA/pypsa-eur",
+            "backend_id": str(backend.id),
+        },
     )
 
     assert res.status_code == 201
@@ -167,6 +197,28 @@ def test_cancel_unknown_run_is_404(app: FastAPI, db: Session) -> None:
     res = TestClient(app).post(f"/runs/{uuid.uuid4()}/cancel")
 
     assert res.status_code == 404
+
+
+# --- get sync -------------------------------------------------------------
+
+
+def test_get_completing_run_syncs_straight_to_completed(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """GET on a run the backend reports COMPLETED settles it in one sync."""
+    run = add_run(db, admin_user(db), status=RunStatus.RUNNING)
+    client = Mock()
+    client.get_job.return_value = {"status": "COMPLETED"}
+    monkeypatch.setattr(
+        registry_module.backend_registry, "get_client", lambda _bid: client
+    )
+
+    res = TestClient(app).get(f"/runs/{run.job_id}")
+
+    assert res.status_code == 200
+    assert res.json()["status"] == "COMPLETED"
+    with new_session() as fresh:
+        assert fresh.get(Run, run.job_id).status == RunStatus.COMPLETED
 
 
 def test_cancel_other_users_private_run_is_404(app: FastAPI, db: Session) -> None:
@@ -236,17 +288,41 @@ def test_demo_logs_wait_message_before_the_run_starts(demo_app: FastAPI) -> None
     assert "Waiting for logs" in res.text
 
 
-# --- output import task ---------------------------------------------------
+# --- schema: network dedup index ------------------------------------------
 
 
-def test_import_task_no_ops_when_run_is_not_uploading(
+def test_serial_reimport_of_the_same_file_yields_one_network(
+    app: FastAPI, db: Session, nc_file: Path
+) -> None:
+    """The existing dedup path still collapses two serial imports under the index."""
+    user = admin_user(db)
+
+    def upload() -> Path:
+        dest = make_temp_path(user.id)
+        shutil.copy(nc_file, dest)
+        return dest
+
+    first = import_network_file(upload(), "net.nc", user.id, db)
+    second = import_network_file(upload(), "net.nc", user.id, db)
+
+    assert second.network.id == first.network.id
+    assert db.scalars(select(Network)).all() == [first.network]
+
+
+def test_duplicate_user_file_hash_cannot_both_persist(
     app: FastAPI, db: Session
 ) -> None:
-    """The status guard: an import only runs for a run left in UPLOADING."""
-    run = add_run(db, admin_user(db), status=RunStatus.RUNNING)
+    """A second row with the same (user_id, file_hash) violates the unique index."""
+    user = admin_user(db)
+    for i in range(2):
+        db.add(
+            Network(
+                user_id=user.id,
+                filename=f"n{i}.nc",
+                file_path=f"/data/n{i}.nc",  # distinct paths, never written
+                file_hash="deadbeef",
+            )
+        )
 
-    # self is unused by the task body; the in-memory queue leaves it unbound.
-    import_run_outputs_task(None, job_id=str(run.job_id))
-
-    with new_session() as fresh:
-        assert fresh.get(Run, run.job_id).status == RunStatus.RUNNING
+    with pytest.raises(IntegrityError):
+        db.commit()

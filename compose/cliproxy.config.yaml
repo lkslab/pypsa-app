@@ -1,0 +1,7 @@
+# Config for the optional cliproxy service in compose.services.yaml.
+# api-keys authenticates downstream clients against the proxy, not OpenAI.
+# The value must match AGENT_LLM_API_KEY in .env.local.
+port: 8317
+auth-dir: /root/.cli-proxy-api
+api-keys:
+  - dev-cliproxy-key-not-for-production

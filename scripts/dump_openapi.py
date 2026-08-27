@@ -1,0 +1,55 @@
+"""Dump the FastAPI OpenAPI spec to the repo-root openapi.json.
+
+The frontend types are generated from the union of every router, but no single
+mode mounts them all: auth and the assistant only exist in server mode, the
+local settings router only in local mode. So the spec is built by merging a
+server-mode app with a local-mode one. No socket is bound and no external
+service is contacted, the apps are only imported and asked for their schema.
+
+Run after changing backend routes/schemas, then regenerate the frontend types
+from the FILE (not a live server), from frontend/app/:
+    npx openapi-typescript ../../openapi.json -o src/lib/api/schema.d.ts
+"""
+
+import json
+import logging
+from pathlib import Path
+from typing import Any
+
+from pypsa_app.backend.main import create_app
+from pypsa_app.backend.settings import Settings
+
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
+# Explicit configs, not the developer .env, so the dump is deterministic.
+Settings.model_config["env_file"] = None
+
+# Placeholder values, nothing connects while reading the schema.
+_SERVER = Settings(
+    mode="server",
+    database_url="postgresql://dummy:dummy@localhost:5432/dummy",
+    redis_url="redis://localhost:6379/0",
+    snakedispatch_backends="local=http://localhost:9999",
+    agent_service_url="http://agent:8000",
+    agent_service_secret="dummy-spec-dump-secret",  # noqa: S106
+    session_secret_key="dummy-spec-dump-secret",  # noqa: S106
+)
+_LOCAL = Settings(mode="local")
+
+
+def _merge(base: dict[str, Any], extra: dict[str, Any]) -> None:
+    """Add paths and schemas from extra that base does not already carry."""
+    for path, item in extra.get("paths", {}).items():
+        base["paths"].setdefault(path, item)
+    base_schemas = base.setdefault("components", {}).setdefault("schemas", {})
+    for name, schema in extra.get("components", {}).get("schemas", {}).items():
+        base_schemas.setdefault(name, schema)
+
+
+spec = create_app(_SERVER).openapi()
+_merge(spec, create_app(_LOCAL).openapi())
+
+out = Path(__file__).parent.parent / "openapi.json"
+out.write_text(json.dumps(spec, indent=1, sort_keys=True) + "\n")
+logger.info("Wrote %s (%d paths)", out, len(spec["paths"]))

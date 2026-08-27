@@ -1,14 +1,13 @@
 """Application configuration using environment variables"""
 
+import importlib.util
 import logging
 from pathlib import Path
-from typing import NamedTuple, Self
+from typing import Literal, NamedTuple, Self
 
 from platformdirs import user_data_dir
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
-
-from pypsa_app.backend.auth._provider_ids import OAUTH_PROVIDER_IDS
 
 logger = logging.getLogger(__name__)
 
@@ -17,6 +16,54 @@ SESSION_COOKIE_NAME = "pypsa_session"
 
 # Sentinel value: when database_url equals this, it is derived from data_dir.
 _DEFAULT_DATABASE_URL_SENTINEL = "__derive_from_data_dir__"
+
+# Field names that only make sense in server mode. Setting any of them under
+# MODE=local is rejected. Agent LLM fields stay env-settable in server mode
+# only, in local mode they live in the runtime store.
+SERVER_ONLY_FIELDS: frozenset[str] = frozenset(
+    {
+        "demo_mode",
+        "auth_registration_enabled",
+        "session_ttl",
+        "snakedispatch_backends",
+        "callback_url_allowed_domains",
+        "agent_service_url",
+        "agent_service_secret",
+        "agent_app_url",
+        "agent_llm_models",
+        "agent_llm_api_key",
+        "agent_llm_base_url",
+        "redis_url",
+        "plot_cache_ttl",
+        "network_cache_ttl",
+        "max_cache_size_mb",
+        "ratelimit_enabled",
+        "ratelimit_default",
+        "ratelimit_login",
+        "ratelimit_expensive",
+        "trust_cloudflare_ip",
+        "smtp_host",
+        "smtp_port",
+        "smtp_username",
+        "smtp_password",
+        "smtp_use_tls",
+        "smtp_from_address",
+    }
+)
+
+
+def runs_deps_installed() -> bool:
+    """Runs-extra deps present. The snakedispatch package itself is vendored."""
+    return (
+        importlib.util.find_spec("sse_starlette") is not None
+        and importlib.util.find_spec("yaml") is not None
+    )
+
+
+def agent_deps_installed() -> bool:
+    """Agent-extra deps present."""
+    return importlib.util.find_spec("pydantic_ai") is not None
+
 
 # Database pool settings (PostgreSQL only)
 DB_POOL_SIZE = 20
@@ -41,6 +88,14 @@ class Settings(BaseSettings):
     )
 
     # Application
+    mode: Literal["local", "server"] = Field(
+        default="local",
+        description=(
+            "Deployment mode. local is single-user on SQLite, "
+            "server is multi-user on PostgreSQL."
+        ),
+        json_schema_extra={"category": "Application"},
+    )
     base_url: str = Field(
         default="http://localhost:5173",
         description="Publicly accessible URL of the application",
@@ -50,14 +105,33 @@ class Settings(BaseSettings):
         default=False,
         description=(
             "Public read-only demo deployment. Disables all write endpoints, "
-            "uses a shared 'demo' user."
+            "uses a shared 'demo' user. Requires AUTH_ENABLED."
         ),
         json_schema_extra={"category": "Application"},
+    )
+    demo_username: str = Field(
+        default="demo",
+        description="Username of the shared demo account.",
+        json_schema_extra={"category": "Application", "depends_on": "demo_mode"},
+    )
+    demo_password: str = Field(
+        default="demopypsa",
+        description="Password of the shared demo account.",
+        json_schema_extra={"category": "Application", "depends_on": "demo_mode"},
     )
     data_dir: str = Field(
         default_factory=lambda: user_data_dir("pypsa-app", "PyPSA"),
         description=(
             "File storage directory to store application data and network files"
+        ),
+        json_schema_extra={"category": "Application"},
+    )
+
+    projects_root: str | None = Field(
+        default=None,
+        description=(
+            "Root directory for project workdirs. "
+            "Defaults to a directory inside data_dir."
         ),
         json_schema_extra={"category": "Application"},
     )
@@ -72,6 +146,13 @@ class Settings(BaseSettings):
         """Computed path to networks directory"""
         return self.data_dir_path / "networks"
 
+    @property
+    def projects_path(self) -> Path:
+        """Project workdirs root, explicit value or a directory under data_dir."""
+        if self.projects_root:
+            return Path(self.projects_root)
+        return self.data_dir_path / "projects"
+
     # Database
     database_url: str = Field(
         default=_DEFAULT_DATABASE_URL_SENTINEL,
@@ -83,50 +164,43 @@ class Settings(BaseSettings):
     )
 
     # Authentication
-    auth_github_client_id: str | None = Field(
-        default=None,
-        description="GitHub OAuth app client ID (create at https://github.com/settings/developers)",
-        json_schema_extra={"category": "Authentication"},
-    )
-    auth_github_client_secret: str | None = Field(
-        default=None,
-        description="GitHub OAuth app client secret",
-        json_schema_extra={"category": "Authentication"},
-    )
-    auth_password_enabled: bool = Field(
-        default=False,
-        description="Enable password based login",
-        json_schema_extra={"category": "Authentication"},
-    )
-    session_secret_key: str = Field(
-        default="dev-secret-key-change-in-production",
-        description=(
-            "Secret key for session cookies (generate with: openssl rand -base64 32)"
-        ),
-        json_schema_extra={"category": "Authentication"},
-    )
     session_ttl: int = Field(
         default=604800,
         description="Session time-to-live in seconds (default: 7 days)",
         json_schema_extra={"category": "Authentication"},
     )
 
-    @property
-    def enabled_oauth_providers(self) -> list[str]:
-        return [
-            p
-            for p in OAUTH_PROVIDER_IDS
-            if getattr(self, f"auth_{p}_client_id", None) is not None
-        ]
+    auth_registration_enabled: bool = Field(
+        default=False,
+        description="Allow self-service account registration in server mode.",
+        json_schema_extra={"category": "Authentication"},
+    )
 
     @property
-    def auth_oauth_enabled(self) -> bool:
-        return bool(self.enabled_oauth_providers)
+    def is_local(self) -> bool:
+        return self.mode == "local"
 
     @property
     def auth_enabled(self) -> bool:
-        """True if any auth provider is active."""
-        return self.auth_oauth_enabled or self.auth_password_enabled
+        """Auth is on in server mode, off in local mode."""
+        return self.mode == "server"
+
+    @property
+    def runs_enabled(self) -> bool:
+        """Local mode runs need only the vendored deps, server needs a backend."""
+        if self.is_local:
+            return runs_deps_installed()
+        return bool(self.resolved_backends) or self.demo_mode
+
+    @property
+    def ratelimit_active(self) -> bool:
+        """Rate limiting only applies in server mode."""
+        return self.mode == "server" and self.ratelimit_enabled
+
+    @property
+    def cookie_secure(self) -> bool:
+        """Secure cookies only in server mode served over https."""
+        return self.mode == "server" and self.base_url.startswith("https")
 
     # Networks
     max_upload_size_mb: int = Field(
@@ -169,6 +243,14 @@ class Settings(BaseSettings):
         ),
         json_schema_extra={"category": "Runs"},
     )
+    workflow_default_config: str = Field(
+        default="config/config.default.yaml",
+        description=(
+            "Workflow-relative path of the stock default config used for "
+            "semantic config diffs."
+        ),
+        json_schema_extra={"category": "Runs/Snakedispatch"},
+    )
 
     @property
     def resolved_backends(self) -> list[BackendConfig]:
@@ -190,6 +272,104 @@ class Settings(BaseSettings):
             backends.append(BackendConfig(name.strip(), url.strip()))
         return backends
 
+    # Agent
+    agent_service_url: str | None = Field(
+        default=None,
+        description=(
+            "URL of the agent service (e.g. http://agent:8000). "
+            "Unset disables the assistant."
+        ),
+        json_schema_extra={"category": "Agent"},
+    )
+    agent_service_secret: str | None = Field(
+        default=None,
+        description="Shared secret signing turn tokens for the agent back-channel.",
+        json_schema_extra={"category": "Agent", "depends_on": "agent_service_url"},
+    )
+    agent_app_url: str | None = Field(
+        default=None,
+        description=(
+            "URL the agent service uses to reach the app API. Falls back to base_url."
+        ),
+        json_schema_extra={"category": "Agent", "depends_on": "agent_service_url"},
+    )
+    agent_llm_models: str = Field(
+        default="claude-sonnet-4-5",
+        description=(
+            "Comma-separated model names users may pick for the assistant. "
+            "The first entry is the default. Planned to become an admin setting."
+        ),
+        json_schema_extra={"category": "Agent", "depends_on": "agent_service_url"},
+    )
+    agent_llm_api_key: str | None = Field(
+        default=None,
+        description="API key for the LLM provider. Optional for local endpoints.",
+        json_schema_extra={"category": "Agent", "depends_on": "agent_service_url"},
+    )
+    agent_llm_base_url: str = Field(
+        default="https://api.anthropic.com/v1/",
+        description=(
+            "OpenAI-compatible API base URL. Anthropic by default. "
+            "OpenAI: https://api.openai.com/v1/. Ollama: http://localhost:11434/v1."
+        ),
+        json_schema_extra={"category": "Agent", "depends_on": "agent_service_url"},
+    )
+    agent_turn_timeout: int = Field(
+        default=600,
+        description="Wall clock limit in seconds for one agent turn.",
+        json_schema_extra={"category": "Agent", "depends_on": "agent_service_url"},
+    )
+    agent_exec_enabled: bool | None = Field(
+        default=None,
+        description=(
+            "Enable agent code execution tools "
+            "(unsandboxed, keep off on multi-user deployments). "
+            "Unset defaults on in local mode, off in server mode."
+        ),
+        json_schema_extra={"category": "Agent", "depends_on": "agent_service_url"},
+    )
+    agent_exec_timeout: int = Field(
+        default=120,
+        description="Wall clock limit in seconds for one execution tool call.",
+        json_schema_extra={"category": "Agent", "depends_on": "agent_service_url"},
+    )
+    agent_exec_output_cap: int = Field(
+        default=32768,
+        description="Max bytes of combined stdout/stderr kept per execution call.",
+        json_schema_extra={"category": "Agent", "depends_on": "agent_service_url"},
+    )
+    agent_exec_python: str = Field(
+        default="python3",
+        description="Interpreter used for the run_python tool.",
+        json_schema_extra={"category": "Agent", "depends_on": "agent_service_url"},
+    )
+    agent_default_workflow_repo: str = Field(
+        default="https://github.com/PyPSA/pypsa-eur",
+        description="Default workflow repo the agent checks out for a new workdir.",
+        json_schema_extra={"category": "Agent", "depends_on": "agent_service_url"},
+    )
+
+    @property
+    def resolved_agent_models(self) -> list[str]:
+        """Allowed assistant models. The first entry is the default.
+
+        The single consumption point for the allowlist, so a future admin
+        setting only has to replace this property.
+        """
+        return [m.strip() for m in self.agent_llm_models.split(",") if m.strip()]
+
+    @property
+    def agent_enabled(self) -> bool:
+        """The assistant needs both a service to call and a secret to sign with."""
+        return bool(self.agent_service_url and self.agent_service_secret)
+
+    @property
+    def agent_exec_active(self) -> bool:
+        """Explicit setting wins, otherwise on in local mode and off in server."""
+        if "agent_exec_enabled" in self.model_fields_set:
+            return bool(self.agent_exec_enabled)
+        return self.is_local
+
     # Caching
     redis_url: str | None = Field(
         default=None,
@@ -204,11 +384,6 @@ class Settings(BaseSettings):
     network_cache_ttl: int = Field(
         default=7200,
         description="Time-to-live in seconds for network cache entries",
-        json_schema_extra={"category": "Redis", "depends_on": "redis_url"},
-    )
-    run_outputs_cache_ttl: int = Field(
-        default=10800,
-        description="Time-to-live in seconds for run output file list cache entries",
         json_schema_extra={"category": "Redis", "depends_on": "redis_url"},
     )
     max_cache_size_mb: int = Field(
@@ -230,7 +405,7 @@ class Settings(BaseSettings):
     )
     ratelimit_login: str = Field(
         default="5/minute;20/hour",
-        description="Rate limit for POST /auth/login/password",
+        description="Rate limit for the auth routes (setup, register, login).",
         json_schema_extra={"category": "Rate limiting"},
     )
     ratelimit_expensive: str = Field(
@@ -293,19 +468,6 @@ class Settings(BaseSettings):
     )
 
     @model_validator(mode="after")
-    def validate_oauth_credential_pairs(self) -> Self:
-        for pid in OAUTH_PROVIDER_IDS:
-            cid = getattr(self, f"auth_{pid}_client_id", None)
-            sec = getattr(self, f"auth_{pid}_client_secret", None)
-            if bool(cid) != bool(sec):
-                msg = (
-                    f"AUTH_{pid.upper()}_CLIENT_ID and "
-                    f"AUTH_{pid.upper()}_CLIENT_SECRET must both be set or unset."
-                )
-                raise ValueError(msg)
-        return self
-
-    @model_validator(mode="after")
     def resolve_database_url(self) -> Self:
         if self.database_url == _DEFAULT_DATABASE_URL_SENTINEL:
             self.database_url = f"sqlite:///{self.data_dir_path}/pypsa-app.db"
@@ -315,8 +477,8 @@ class Settings(BaseSettings):
     def validate_demo_mode(self) -> Self:
         if not self.demo_mode:
             return self
-        if self.auth_oauth_enabled:
-            msg = "DEMO_MODE is incompatible with OAuth credentials."
+        if not self.auth_enabled:
+            msg = "DEMO_MODE requires AUTH_ENABLED (it uses a shared demo account)."
             raise ValueError(msg)
         if self.snakedispatch_backends:
             msg = (
@@ -324,33 +486,32 @@ class Settings(BaseSettings):
                 "(no compute backend)."
             )
             raise ValueError(msg)
-        if not self.auth_password_enabled:
-            msg = "DEMO_MODE requires AUTH_PASSWORD_ENABLED=true."
-            raise ValueError(msg)
         return self
 
     @model_validator(mode="after")
-    def validate_password_auth(self) -> Self:
-        if self.auth_password_enabled and not self.demo_mode:
-            msg = "AUTH_PASSWORD_ENABLED is only supported with DEMO_MODE."
-            raise ValueError(msg)
-        return self
+    def validate_mode_matrix(self) -> Self:
+        if self.is_local:
+            for field in SERVER_ONLY_FIELDS:
+                if field in self.model_fields_set:
+                    msg = f"{field.upper()} is a server-mode setting and MODE=local"
+                    raise ValueError(msg)
+            if (
+                "database_url" in self.model_fields_set
+                and not self.database_url.startswith("sqlite")
+            ):
+                msg = (
+                    "MODE=local requires SQLite; unset DATABASE_URL or set MODE=server"
+                )
+                raise ValueError(msg)
+            return self
 
-    @model_validator(mode="after")
-    def validate_auth_settings(self) -> Self:
-        if self.auth_enabled and self.database_url.startswith("sqlite"):
-            msg = (
-                "Authentication requires PostgreSQL. "
-                "SQLite does not support the features needed for multi-user auth. "
-                "Use a PostgreSQL DATABASE_URL or disable authentication."
-            )
+        # Server mode requires the full stack. Auth is always on and the first-run
+        # setup page provisions the initial admin, so no auth method is set in env.
+        if not self.database_url.startswith("postgresql"):
+            msg = "DATABASE_URL must be a postgresql URL for MODE=server"
             raise ValueError(msg)
-
-        if (
-            self.auth_enabled
-            and self.session_secret_key == "dev-secret-key-change-in-production"  # noqa: S105
-        ):
-            msg = "Must set a secure SESSION_SECRET_KEY when authentication is enabled"
+        if not self.redis_url:
+            msg = "REDIS_URL is required for MODE=server"
             raise ValueError(msg)
         return self
 

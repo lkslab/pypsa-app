@@ -1,5 +1,7 @@
 import os
+import secrets
 from pathlib import Path
+from uuid import UUID
 
 import pypsa
 import pytest
@@ -12,8 +14,87 @@ from sqlalchemy.orm import Session
 import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.alembic import run_migrations
 from pypsa_app.backend.api.deps import get_current_user_optional
+from pypsa_app.backend.auth import session as session_module
 from pypsa_app.backend.database import _session_factory, get_engine, new_session
 from pypsa_app.backend.models import User, UserRole
+from pypsa_app.backend.settings import settings
+
+
+class FakeSessionStore:
+    """In-memory stand-in for the Redis-backed SessionStore.
+
+    Mirrors the public surface (create_session, get_user_id, touch,
+    delete_session, delete_user_sessions, ping) and tracks a per-session
+    remaining TTL so touch's half-life rule is observable without a Redis server.
+    Reused by the auth tests across the overhaul.
+    """
+
+    def __init__(self, ttl: int | None = None) -> None:
+        self.ttl = ttl if ttl is not None else settings.session_ttl
+        # session_id -> (user_id, remaining_ttl_seconds)
+        self._sessions: dict[str, tuple[UUID, int]] = {}
+        self.expire_calls = 0
+
+    def create_session(self, user_id: UUID) -> str:
+        session_id = secrets.token_urlsafe(32)
+        self._sessions[session_id] = (user_id, self.ttl)
+        return session_id
+
+    def get_user_id(self, session_id: str) -> UUID | None:
+        entry = self._sessions.get(session_id)
+        return entry[0] if entry else None
+
+    def ttl_of(self, session_id: str) -> int:
+        """Remaining TTL, or -2 for an unknown session (Redis's convention)."""
+        entry = self._sessions.get(session_id)
+        return entry[1] if entry else -2
+
+    def set_ttl(self, session_id: str, remaining: int) -> None:
+        """Test hook: force the remaining TTL to a known value."""
+        user_id, _ = self._sessions[session_id]
+        self._sessions[session_id] = (user_id, remaining)
+
+    def touch(self, session_id: str) -> None:
+        entry = self._sessions.get(session_id)
+        if entry is None:
+            return
+        user_id, remaining = entry
+        if remaining < 0:
+            return
+        if remaining < self.ttl // 2:
+            self._sessions[session_id] = (user_id, self.ttl)
+            self.expire_calls += 1
+
+    def delete_session(self, session_id: str) -> bool:
+        return self._sessions.pop(session_id, None) is not None
+
+    def delete_user_sessions(
+        self, user_id: UUID, *, except_session_id: str | None = None
+    ) -> int:
+        to_revoke = [
+            sid
+            for sid, (uid, _) in self._sessions.items()
+            if uid == user_id and sid != except_session_id
+        ]
+        for sid in to_revoke:
+            del self._sessions[sid]
+        return len(to_revoke)
+
+    def ping(self) -> bool:
+        return True
+
+
+@pytest.fixture
+def fake_session_store(
+    monkeypatch: pytest.MonkeyPatch,
+) -> FakeSessionStore:
+    """Patch get_session_store everywhere it is looked up to a fresh fake."""
+    store = FakeSessionStore()
+    monkeypatch.setattr(session_module, "get_session_store", lambda: store)
+    import pypsa_app.backend.auth.authenticate as authenticate_module
+
+    monkeypatch.setattr(authenticate_module, "get_session_store", lambda: store)
+    return store
 
 
 @pytest.fixture(autouse=True, scope="session")
@@ -121,6 +202,24 @@ def fresh_engine():
     _session_factory.cache_clear()
 
 
+@pytest.fixture(autouse=True)
+def _drain_task_queue(fresh_engine, monkeypatch):
+    """Drain and reset the in-memory task queue after each test.
+
+    The worker pool and task dict live for the whole process, unlike the
+    per-test engine. Depending on fresh_engine and monkeypatch orders this
+    teardown before theirs, so a still-running background task drains against
+    its own test's engine and settings instead of leaking into the next.
+    """
+    yield
+    from pypsa_app.backend.tasks import queue as queue_module
+
+    pool = queue_module._worker_pool()
+    queue_module._worker_pool.cache_clear()
+    pool.shutdown(wait=True)
+    queue_module._tasks.clear()
+
+
 @pytest.fixture
 def app_factory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """Factory: build a FastAPI test app with isolated sqlite DB and admin user."""
@@ -132,9 +231,6 @@ def app_factory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         url = f"sqlite:///{tmp_path}/test.db"
         monkeypatch.setattr(settings_module.settings, "database_url", url)
         monkeypatch.setattr(settings_module.settings, "data_dir", str(tmp_path))
-        monkeypatch.setattr(settings_module.settings, "auth_github_client_id", None)
-        monkeypatch.setattr(settings_module.settings, "auth_github_client_secret", None)
-        monkeypatch.setattr(settings_module.settings, "auth_password_enabled", False)
         for name, value in settings_overrides.items():
             monkeypatch.setattr(settings_module.settings, name, value)
         run_migrations()

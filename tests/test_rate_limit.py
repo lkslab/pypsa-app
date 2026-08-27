@@ -20,10 +20,10 @@ from pypsa_app.backend.ratelimit import (
 from pypsa_app.backend.settings import Settings
 
 _SERVER_ENV = {
+    "MODE": "server",
     "REDIS_URL": "redis://localhost:6379/0",
     "DATABASE_URL": "postgresql://x/y",
-    "SESSION_SECRET_KEY": "x" * 40,
-    "AUTH_PASSWORD_ENABLED": "true",
+    "AUTH_ENABLED": "true",
     "DEMO_MODE": "true",
 }
 
@@ -190,10 +190,14 @@ def test_expensive_route_enforces_the_configured_tier(
     limit = 3
     try:
         with monkeypatch.context() as m:
+            # Rate limiting only activates in server mode.
+            m.setattr(settings_module.settings, "mode", "server")
             m.setattr(settings_module.settings, "ratelimit_enabled", True)
-            m.setattr(settings_module.settings, "ratelimit_expensive", f"{limit}/minute")
+            m.setattr(
+                settings_module.settings, "ratelimit_expensive", f"{limit}/minute"
+            )
             # In-memory counters: no redis server behind the test.
-            m.setattr(ratelimit_module, "REDIS_AVAILABLE", False)
+            m.setattr(settings_module.settings, "redis_url", None)
             ratelimit_module.get_limiter.cache_clear()
             # Re-decorate the routes with the fresh limiter and the small limit.
             importlib.reload(statistics_module)

@@ -4,11 +4,13 @@ import {
   ArrowRightToLine,
   Columns2,
   FileText,
+  Folder,
+  FolderPlus,
+  GitCompareArrows,
   Map as MapIcon,
   Monitor,
   Moon,
   Network,
-  PanelBottom,
   PanelLeft,
   PanelRight,
   Play,
@@ -20,30 +22,36 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react"
-import { createReport } from "@/features/reports/create"
+import { createProjectReport } from "@/features/reports/create"
 import { KEYS } from "@/lib/keys"
+import { requestCloseTab } from "@/stores/close-guard"
 import { showDialog } from "@/stores/dialogs"
 import {
   activeEntry,
   focusedGroup,
+  focusedGroupIdOf,
+  groupsOf,
   openTab,
   setFocusedTabState,
   useTabStore,
   type WorkspaceView,
 } from "@/stores/tabs"
 import { useThemeStore } from "@/stores/theme"
-import { dockOfTool, useDockStore } from "@/stores/docks"
-import { ASSISTANT_ENABLED, TOOLS, isToolEnabled, toggleDock } from "@/tools/registry"
-import { DOCK_IDS, DOCK_LABELS, type ToolCtx } from "@/tools/types"
+import { useWorkspaceLayout } from "@/stores/workspace-layout"
+import { standalonePath } from "@/features/workspace/open"
 
 export interface CommandCtx {
-  /** Set when the focused tab is a network. */
+  /** Set when the focused workspace tab is a network. */
   networkId?: string
   runsEnabled?: boolean
   /** The administration surface is meaningful — there are other accounts to manage. */
   canAdminister?: boolean
   /** Demo deployments refuse every write, so the commands that write are disabled. */
   readOnly?: boolean
+  /** Whether the workspace route is on screen — gates the Editor and View commands. */
+  inWorkspace?: boolean
+  /** Route navigation, supplied by the palette (commands have no hook scope). */
+  navigate: (to: string) => void
 }
 
 const setView = (view: WorkspaceView) => setFocusedTabState({ view })
@@ -78,12 +86,8 @@ export interface Command {
   run: (ctx: CommandCtx) => void
 }
 
-const inWorkspace = (ctx: CommandCtx) => !!ctx.networkId
-
-const toolCtx = (ctx: CommandCtx): ToolCtx => ({
-  runsEnabled: !!ctx.runsEnabled,
-  assistantEnabled: ASSISTANT_ENABLED,
-})
+const inWorkspace = (ctx: CommandCtx) => !!ctx.inWorkspace
+const onNetwork = (ctx: CommandCtx) => !!ctx.inWorkspace && !!ctx.networkId
 
 /** Static commands. Later features append here; the palette component never changes. */
 export const commands: Command[] = [
@@ -105,41 +109,76 @@ export const commands: Command[] = [
   },
 
   {
+    id: "create.project",
+    label: "New project",
+    group: "Create",
+    icon: FolderPlus,
+    enabled: (c) => !c.readOnly,
+    run: () => showDialog({ kind: "new-project" }),
+  },
+
+  {
     id: "create.report",
     label: "New report",
     group: "Create",
     icon: FileText,
-    enabled: (c) => !c.readOnly,
-    run: (c) => void createReport(c.networkId ? [c.networkId] : []),
+    // A report lives inside a project, so outside a workspace there is nothing
+    // to create it into.
+    enabled: (c) => !c.readOnly && inWorkspace(c),
+    run: (c) => {
+      const projectId = useTabStore.getState().activeProjectId
+      if (!projectId) return
+      const networkIds = c.networkId ? [c.networkId] : []
+      void createProjectReport(projectId, networkIds).then((report) => {
+        if (report) openTab({ kind: "report", reportId: report.id })
+      })
+    },
   },
 
-  { id: "nav.networks", label: "Networks", group: "Navigation", icon: Network, run: () => openTab({ kind: "networks" }) },
-  { id: "nav.reports", label: "Reports", group: "Navigation", icon: FileText, run: () => openTab({ kind: "reports" }) },
+  { id: "nav.networks", label: "Networks", group: "Navigation", icon: Network, run: (c) => c.navigate("/networks") },
   {
     id: "nav.runs",
     label: "Runs",
     group: "Navigation",
     icon: Play,
     enabled: (c) => !!c.runsEnabled,
-    run: () => openTab({ kind: "runs" }),
+    run: (c) => c.navigate("/runs"),
   },
-  { id: "nav.settings", label: "Settings", group: "Navigation", icon: Settings, run: () => openTab({ kind: "settings" }) },
+  {
+    id: "nav.projects",
+    label: "Projects",
+    group: "Navigation",
+    icon: Folder,
+    run: (c) => c.navigate("/projects"),
+  },
+  { id: "nav.settings", label: "Settings", group: "Navigation", icon: Settings, run: (c) => c.navigate("/settings") },
   {
     id: "nav.admin",
     label: "Administration",
     group: "Navigation",
     icon: Shield,
     enabled: (c) => !!c.canAdminister,
-    run: () => openTab({ kind: "admin" }),
+    run: (c) => c.navigate("/admin/users"),
   },
 
-  { id: "view.map", label: "Map", group: "View", icon: MapIcon, enabled: inWorkspace, run: () => setView("map") },
+  {
+    id: "view.changes",
+    label: "Open changes",
+    group: "View",
+    icon: GitCompareArrows,
+    // The changes view belongs to a project, so there is nothing to open outside one.
+    enabled: inWorkspace,
+    run: () => {
+      if (useTabStore.getState().activeProjectId) openTab({ kind: "changes" })
+    },
+  },
+  { id: "view.map", label: "Map", group: "View", icon: MapIcon, enabled: onNetwork, run: () => setView("map") },
   {
     id: "view.tables",
     label: "Tables",
     group: "View",
     icon: Table2,
-    enabled: inWorkspace,
+    enabled: onNetwork,
     run: () => setView("tables"),
   },
   {
@@ -147,10 +186,10 @@ export const commands: Command[] = [
     label: "Close Editor",
     group: "Editor",
     icon: X,
-    enabled: () => !!focusedTab().entry,
+    enabled: (c) => inWorkspace(c) && !!focusedTab().entry,
     run: () => {
-      const { s, group, entry } = focusedTab()
-      if (entry) s.close(group.id, entry.key)
+      const { group, entry } = focusedTab()
+      if (entry) requestCloseTab(group.id, entry.key)
     },
   },
   {
@@ -158,7 +197,8 @@ export const commands: Command[] = [
     label: "Move Editor Left",
     group: "Editor",
     icon: ArrowLeftToLine,
-    enabled: () => {
+    enabled: (c) => {
+      if (!inWorkspace(c)) return false
       const { group, entry } = focusedTab()
       return !!entry && group.entries.findIndex((e) => e.key === entry.key) > 0
     },
@@ -169,7 +209,8 @@ export const commands: Command[] = [
     label: "Move Editor Right",
     group: "Editor",
     icon: ArrowRightToLine,
-    enabled: () => {
+    enabled: (c) => {
+      if (!inWorkspace(c)) return false
       const { group, entry } = focusedTab()
       return !!entry && group.entries.findIndex((e) => e.key === entry.key) < group.entries.length - 1
     },
@@ -180,7 +221,7 @@ export const commands: Command[] = [
     label: "Split Editor Right",
     group: "Editor",
     icon: Columns2,
-    enabled: () => !!focusedTab().entry,
+    enabled: (c) => inWorkspace(c) && !!focusedTab().entry,
     run: () => {
       const { s, group, entry } = focusedTab()
       if (entry) s.splitRight(group.id, entry.key)
@@ -191,9 +232,10 @@ export const commands: Command[] = [
     label: "Move Editor to Other Group",
     group: "Editor",
     icon: ArrowRightLeft,
-    enabled: () => {
+    enabled: (c) => {
+      if (!inWorkspace(c)) return false
       const { s, group, entry } = focusedTab()
-      return !!entry && (s.groups.length > 1 || group.entries.length > 1)
+      return !!entry && (groupsOf(s).length > 1 || group.entries.length > 1)
     },
     run: () => {
       const { s, group, entry } = focusedTab()
@@ -205,62 +247,31 @@ export const commands: Command[] = [
     label: "Focus Other Editor Group",
     group: "Editor",
     icon: Columns2,
-    enabled: () => useTabStore.getState().groups.length > 1,
+    enabled: (c) => inWorkspace(c) && groupsOf(useTabStore.getState()).length > 1,
     run: () => {
       const s = useTabStore.getState()
-      const other = s.groups.find((g) => g.id !== s.focusedGroupId)
+      const other = groupsOf(s).find((g) => g.id !== focusedGroupIdOf(s))
       if (other) s.focusGroup(other.id)
     },
   },
   {
-    id: "panel.left",
-    label: "Toggle primary side bar",
+    id: "panel.sidebar",
+    label: "Toggle sidebar",
     group: "View",
     icon: PanelLeft,
-    shortcut: KEYS.left,
-    run: (c) => toggleDock("left", toolCtx(c)),
+    shortcut: KEYS.sidebar,
+    enabled: inWorkspace,
+    run: () => useWorkspaceLayout.getState().toggle("sidebar"),
   },
   {
-    id: "panel.bottom",
-    label: "Toggle panel",
-    group: "View",
-    icon: PanelBottom,
-    shortcut: KEYS.bottom,
-    run: (c) => toggleDock("bottom", toolCtx(c)),
-  },
-  {
-    id: "panel.right",
-    label: "Toggle secondary side bar",
+    id: "panel.chat",
+    label: "Toggle chat",
     group: "View",
     icon: PanelRight,
-    shortcut: KEYS.right,
-    run: (c) => toggleDock("right", toolCtx(c)),
+    shortcut: KEYS.chat,
+    enabled: inWorkspace,
+    run: () => useWorkspaceLayout.getState().toggle("chat"),
   },
-
-  // Focusing and moving tools comes from the registry, so a new tool is palette-
-  // reachable the moment it is declared.
-  ...TOOLS.map(
-    (tool): Command => ({
-      id: `tool.focus.${tool.id}`,
-      label: `Focus ${tool.title}`,
-      group: "View",
-      icon: tool.icon,
-      enabled: (c) => isToolEnabled(tool, toolCtx(c)),
-      run: () => useDockStore.getState().revealTool(tool.id),
-    }),
-  ),
-  ...TOOLS.flatMap((tool) =>
-    DOCK_IDS.map(
-      (dock): Command => ({
-        id: `tool.move.${tool.id}.${dock}`,
-        label: `Move ${tool.title} to ${DOCK_LABELS[dock].toLowerCase()}`,
-        group: "Move tool",
-        icon: tool.icon,
-        enabled: (c) => isToolEnabled(tool, toolCtx(c)) && dockOfTool(tool.id) !== dock,
-        run: () => useDockStore.getState().moveTool(tool.id, dock),
-      }),
-    ),
-  ),
 
   {
     id: "theme.toggle",
@@ -301,7 +312,18 @@ export function networkCommands(networks: { id: string; name?: string | null; fi
     label: n.name || n.filename,
     group: "Open network",
     icon: Network,
-    run: () => openTab({ kind: "network", networkId: n.id }),
+    // A network from the global list opens on its own page, outside any project.
+    run: (c) => c.navigate(standalonePath({ kind: "network", networkId: n.id })),
+  }))
+}
+
+export function projectCommands(projects: { id: string; name: string }[]): Command[] {
+  return projects.map((p) => ({
+    id: `project.${p.id}`,
+    label: p.name,
+    group: "Open project",
+    icon: Folder,
+    run: (c) => c.navigate(`/projects/${p.id}`),
   }))
 }
 
@@ -311,7 +333,7 @@ export function runCommands(runs: { id: string; workflow: string }[]): Command[]
     label: r.workflow,
     group: "Open run",
     icon: Play,
-    run: () => openTab({ kind: "run", runId: r.id }),
+    run: (c) => c.navigate(`/runs/${r.id}`),
   }))
 }
 

@@ -2,6 +2,7 @@
 
 from collections.abc import Iterator
 from pathlib import PurePosixPath
+from typing import Annotated
 
 from fastapi import APIRouter, Body, Depends, HTTPException, UploadFile
 from sqlalchemy.orm import Session
@@ -29,11 +30,11 @@ def _iter_upload_file(file: UploadFile, chunk_size: int = 8192) -> Iterator[byte
         yield chunk
 
 
-@router.post("/", response_model=TaskQueuedResponse, status_code=202)
+@router.post("/", status_code=202)
 def upload_network(
     file: UploadFile,
-    user: User = Depends(require_permission(Permission.NETWORKS_MODIFY)),
-    db: Session = Depends(get_db),
+    user: Annotated[User, Depends(require_permission(Permission.NETWORKS_MODIFY))],
+    db: Annotated[Session, Depends(get_db)],
 ) -> TaskQueuedResponse:
     """Accept a .nc upload and enqueue import as a background task."""
     if not file.filename or not file.filename.endswith(".nc"):
@@ -65,11 +66,11 @@ def upload_network(
     )
 
 
-@router.post("/from-url", response_model=TaskQueuedResponse, status_code=202)
+@router.post("/from-url", status_code=202)
 def create_network_from_url(
-    url: ExternalHttpUrl = Body(..., embed=True),
-    user: User = Depends(require_permission(Permission.NETWORKS_MODIFY)),
-    db: Session = Depends(get_db),
+    url: Annotated[ExternalHttpUrl, Body(embed=True)],
+    user: Annotated[User, Depends(require_permission(Permission.NETWORKS_MODIFY))],
+    db: Annotated[Session, Depends(get_db)],
 ) -> TaskQueuedResponse:
     """Enqueue a task to download ``url`` and import it as a network."""
     url_str = str(url)

@@ -1,14 +1,18 @@
 import { describe, expect, it } from "vitest"
-import { EMPTY_RUN_FORM, parseKeyValues, toRunCreate, type RunForm } from "./run-form"
+import type { RunResponse } from "@/lib/api/client"
+import { EMPTY_RUN_FORM, parseKeyValues, runToForm, toRunCreate, type RunForm } from "./run-form"
+
+const PROJECT = "11111111-1111-1111-1111-111111111111"
 
 const form = (patch: Partial<RunForm> = {}): RunForm => ({
   ...EMPTY_RUN_FORM,
+  projectId: PROJECT,
   workflow: "https://github.com/org/wf.git",
   ...patch,
 })
 
-const body = (patch: Partial<RunForm> = {}) => {
-  const result = toRunCreate(form(patch))
+const body = (patch: Partial<RunForm> = {}, pinned?: string | null) => {
+  const result = toRunCreate(form(patch), pinned)
   if (!result.ok) throw new Error(`expected ok, got: ${result.error}`)
   return result.body
 }
@@ -28,9 +32,22 @@ describe("parseKeyValues", () => {
 })
 
 describe("toRunCreate", () => {
-  it("requires a workflow", () => {
+  it("requires a project before anything else", () => {
+    const result = toRunCreate(form({ projectId: "" }))
+    expect(result).toEqual({
+      ok: false,
+      error: "Select a project for this run",
+      field: "projectId",
+    })
+  })
+
+  it("requires a workflow on an unpinned project, and names the field to blame", () => {
     const result = toRunCreate(form({ workflow: "   " }))
-    expect(result).toEqual({ ok: false, error: "Workflow repository URL is required" })
+    expect(result).toEqual({
+      ok: false,
+      error: "Workflow repository URL is required",
+      field: "workflow",
+    })
   })
 
   it("reports unparseable environment variables", () => {
@@ -38,18 +55,30 @@ describe("toRunCreate", () => {
     expect(result.ok).toBe(false)
   })
 
-  it("sends null for every blank optional field", () => {
+  it("emits project_id and sends null for every blank optional field", () => {
     expect(body()).toEqual({
+      project_id: PROJECT,
       workflow: "https://github.com/org/wf.git",
-      git_ref: null,
       configfile: null,
       snakemake_args: null,
       env_vars: null,
-      import_networks: null,
-      cache: null,
       backend_id: null,
       visibility: "private",
     })
+  })
+
+  it("never emits a git ref field", () => {
+    expect(body()).not.toHaveProperty("git_ref")
+  })
+
+  it("includes the workflow on a project's first run", () => {
+    expect(body().workflow).toBe("https://github.com/org/wf.git")
+  })
+
+  it("omits the workflow once the project is pinned", () => {
+    const b = body({ workflow: "" }, "https://github.com/org/wf.git")
+    expect(b).not.toHaveProperty("workflow")
+    expect(b.project_id).toBe(PROJECT)
   })
 
   it("splits snakemake arguments on whitespace", () => {
@@ -77,20 +106,30 @@ describe("toRunCreate", () => {
     expect(body({ snakemakeArgs: "   " }).snakemake_args).toBeNull()
   })
 
-  it("trims and drops blank lines in the list fields", () => {
-    expect(body({ importNetworks: " a.nc \n\n b.nc \n" }).import_networks).toEqual(["a.nc", "b.nc"])
-  })
-
-  it("omits the cache unless both a key and at least one directory are given", () => {
-    expect(body({ cacheKey: "k" }).cache).toBeNull()
-    expect(body({ cacheDirs: "./data" }).cache).toBeNull()
-    expect(body({ cacheKey: " k ", cacheDirs: " ./data \n" }).cache).toEqual({
-      key: "k",
-      dirs: ["./data"],
-    })
-  })
-
   it("maps the public switch onto visibility", () => {
     expect(body({ isPublic: true }).visibility).toBe("public")
+  })
+})
+
+describe("runToForm", () => {
+  it("carries the run's project and settings back into the form", () => {
+    const run = {
+      id: "r1",
+      project_id: PROJECT,
+      workflow: "https://github.com/org/wf.git",
+      configfile: "config/test.yaml",
+      backend: { id: "b1", name: "cluster" },
+      snakemake_args: ["--until", "solve"],
+      visibility: "public",
+    } as unknown as RunResponse
+    expect(runToForm(run)).toEqual({
+      projectId: PROJECT,
+      workflow: "https://github.com/org/wf.git",
+      configfile: "config/test.yaml",
+      backendId: "b1",
+      snakemakeArgs: "--until solve",
+      envVars: "",
+      isPublic: true,
+    })
   })
 })

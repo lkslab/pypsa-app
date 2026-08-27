@@ -2,7 +2,7 @@
 
 import json
 import logging
-from typing import Any
+from typing import Any, cast
 
 from pypsa_app.backend.services.network import NetworkService
 
@@ -33,7 +33,7 @@ def _build_explore_defaults(n: Any) -> dict[str, Any]:
             defaults["bus_size"] = eb
             defaults["bus_split_circle"] = True
             defaults["bus_size_max"] = 7000
-    except Exception:
+    except Exception:  # noqa: BLE001 map defaults are best-effort, fall back to none
         logger.warning(
             "Could not compute energy balance for explore defaults",
             exc_info=True,
@@ -54,7 +54,7 @@ def _build_explore_defaults(n: Any) -> dict[str, Any]:
         if any(k.endswith("_flow") for k in defaults):
             defaults["branch_width_max"] = 16
             defaults["arrow_size_factor"] = 2
-    except Exception:
+    except Exception:  # noqa: BLE001 map defaults are best-effort, fall back to none
         logger.warning(
             "Could not compute branch flows for explore defaults",
             exc_info=True,
@@ -65,7 +65,7 @@ def _build_explore_defaults(n: Any) -> dict[str, Any]:
 
 def get_explore(
     file_path: str,
-    parameters: dict | None = None,
+    parameters: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Generate interactive map from a single network using n.plot.explore()."""
     service = NetworkService(file_path, use_cache=True)
@@ -76,4 +76,4 @@ def get_explore(
     explore_kwargs.update(parameters or {})
 
     deck = n.plot.explore(**explore_kwargs)
-    return json.loads(deck.to_json())
+    return cast("dict[str, Any]", json.loads(deck.to_json()))

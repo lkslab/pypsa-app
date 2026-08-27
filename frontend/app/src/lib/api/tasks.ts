@@ -5,6 +5,9 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 const MAX_POLL_FAILURES = 10
 
+/** Counter, not a timestamp: the stat batcher fires several runTask calls in one tick. */
+let localSeq = 0
+
 /**
  * Queue a backend task and poll its status until it settles.
  * Registers progress in the task store so the Tasks tool can show it.
@@ -19,23 +22,29 @@ export async function runTask<T = unknown>(
   timeoutMs = 30 * 60_000,
 ): Promise<T> {
   const store = useTaskStore.getState()
+  const startedAt = Date.now()
+
+  // Queueing a multipart upload takes as long as the upload does, so stand in
+  // for the real task until the backend hands us its id.
+  const localId = `local-${++localSeq}`
+  store.upsert({ id: localId, label, state: "PENDING", startedAt })
+
   let queued: TaskQueuedResponse
   try {
     queued = await queue()
   } catch (e) {
-    const id = `local-${Date.now()}`
-    store.upsert({
-      id,
-      label,
+    store.patch(localId, {
       state: "FAILURE",
       error: e instanceof Error ? e.message : String(e),
-      startedAt: Date.now(),
       finishedAt: Date.now(),
     })
     throw e
   }
 
-  store.upsert({ id: queued.task_id, label, state: "PENDING", startedAt: Date.now() })
+  // New entry in before the placeholder goes out: a dip to zero active tasks
+  // would re-arm the workbench auto-reveal.
+  store.upsert({ id: queued.task_id, label, state: "PENDING", startedAt })
+  store.remove(localId)
 
   const giveUp = (msg: string) => {
     store.patch(queued.task_id, { state: "FAILURE", error: msg, finishedAt: Date.now() })

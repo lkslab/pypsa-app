@@ -38,9 +38,12 @@ def _build_payload(run: Run) -> dict[str, Any]:
     return {"run_id": str(run.job_id), "status": run.status.value}
 
 
-def _log_failure(url: str, payload: dict[str, Any]) -> None:
+def _log_failure(url: str, payload: dict[str, Any], exc: Exception) -> None:
     logger.warning(
-        "Callback failed for run %s to %s", payload.get("run_id"), url, exc_info=True
+        "Callback failed for run %s to %s",
+        payload.get("run_id"),
+        url,
+        exc_info=exc,
     )
 
 
@@ -48,8 +51,8 @@ def _post(url: str, payload: dict[str, Any]) -> None:
     """Blocking POST. Never raises."""
     try:
         httpx.post(url, json=payload, timeout=_TIMEOUT, follow_redirects=False)
-    except Exception:  # noqa: BLE001
-        _log_failure(url, payload)
+    except Exception as exc:  # noqa: BLE001
+        _log_failure(url, payload, exc)
 
 
 def pending_callback(run: Run) -> PendingCallback | None:
@@ -85,5 +88,5 @@ async def send_async(pending: PendingCallback) -> None:
                 timeout=_TIMEOUT,
                 follow_redirects=False,
             )
-    except Exception:  # noqa: BLE001
-        _log_failure(pending.url, pending.payload)
+    except Exception as exc:  # noqa: BLE001
+        _log_failure(pending.url, pending.payload, exc)

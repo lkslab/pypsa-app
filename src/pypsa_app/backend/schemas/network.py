@@ -45,11 +45,15 @@ class NetworkResponse(BaseModel):
 
     # Ownership, visibility and provenance
     visibility: Visibility = Visibility.PRIVATE
+    # What the row's reach actually is, which the project overrides while
+    # attached. Clients read this rather than recomputing it from the project.
+    effective_visibility: Visibility = Visibility.PRIVATE
     owner: UserPublicResponse
     source_run_id: UUID | None = None
+    project_id: UUID | None = None
 
     # Model properties
-    tags: list[str | dict] | None = None
+    tags: list[str | dict[str, Any]] | None = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -70,15 +74,28 @@ class NetworkListResponse(BaseModel):
     meta: NetworkListMeta
 
 
-class NetworkUpdate(BaseModel):
-    """Fields any network owner can update"""
+class _NetworkUpdateBase(BaseModel):
+    """Fields both the owner and the admin form can set."""
 
     visibility: Visibility | None = None
     name: str | None = None
 
 
-class NetworkAdminUpdate(NetworkUpdate):
-    """Admin-only fields"""
+class NetworkUpdate(_NetworkUpdateBase):
+    """Fields any network owner can update.
+
+    An omitted ``project_id`` leaves the attachment alone, null detaches.
+    """
+
+    project_id: UUID | None = None
+
+
+class NetworkAdminUpdate(_NetworkUpdateBase):
+    """Admin-only fields.
+
+    No ``project_id``: filing a row under a project is the owner's call, so
+    advertising the field here would only promise something the handler drops.
+    """
 
     user_id: UUID | None = None
 

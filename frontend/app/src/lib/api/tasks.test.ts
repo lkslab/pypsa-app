@@ -127,6 +127,26 @@ describe("runTask", () => {
     expect(outcome).toEqual({ ok: true, v: { ok: true } })
   })
 
+  it("shows the task while the queue call is still in flight", async () => {
+    // Queueing a file import is the upload itself, so waiting for a task_id
+    // before showing anything would leave the tasks tool empty for minutes.
+    get.mockResolvedValue(reply({ state: "SUCCESS", result: { ok: true } }))
+    let release: (q: TaskQueuedResponse) => void = () => {}
+    const deferred = new Promise<TaskQueuedResponse>((r) => (release = r))
+
+    const running = runTask("Upload grid.nc", () => deferred)
+    const inFlight = Object.values(useTaskStore.getState().tasks)
+    expect(inFlight).toHaveLength(1)
+    expect(inFlight[0]).toMatchObject({ label: "Upload grid.nc", state: "PENDING" })
+
+    release(queued)
+    const outcome = await settle(running)
+    expect(outcome).toEqual({ ok: true, v: { ok: true } })
+    // The placeholder is replaced, not accumulated.
+    expect(Object.values(useTaskStore.getState().tasks)).toHaveLength(1)
+    expect(task()).toMatchObject({ id: "t1", state: "SUCCESS" })
+  })
+
   it("records a task that never queued, so a failed start is still visible", async () => {
     const failing = () => Promise.reject(new ApiError(403, "read-only"))
     const outcome = await settle(runTask("Import", failing))

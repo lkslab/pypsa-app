@@ -1,6 +1,14 @@
 import { lazy, Suspense } from "react"
 import { Unplug } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty"
 import { Spinner } from "@/components/ui/spinner"
 import { useNetwork } from "@/lib/api/queries"
 import { useTabEntry, useTabField } from "@/stores/tab-context"
@@ -9,26 +17,7 @@ import { closeDeletedTab, networkIdOf, type WorkspaceView } from "@/stores/tabs"
 const MapView = lazy(() => import("@/features/map/MapView"))
 const TablesView = lazy(() => import("@/features/tables/TablesView"))
 
-/**
- * A tab pointing at a network that is gone (deleted elsewhere, stale deep link).
- * Without this the views sit on their loading spinner forever.
- */
-function NetworkUnavailable({ networkId, message }: { networkId: string; message: string }) {
-  return (
-    <div className="flex h-full flex-col items-center justify-center gap-4 p-8 text-center">
-      <Unplug className="size-8 text-muted-foreground" />
-      <div>
-        <p className="font-medium">This network is unavailable</p>
-        <p className="max-w-md text-sm text-muted-foreground">{message}</p>
-      </div>
-      <Button variant="outline" onClick={() => closeDeletedTab({ kind: "network", networkId })}>
-        Close tab
-      </Button>
-    </div>
-  )
-}
-
-/** The editor for a network. Workbench chrome (tabs, panels, breadcrumbs) lives in the editor group. */
+/** The editor for a network. Workspace chrome (tabs, panels) lives in the editor group. */
 export default function WorkspacePage() {
   const { entry } = useTabEntry()
   const id = networkIdOf(entry.desc)
@@ -39,12 +28,36 @@ export default function WorkspacePage() {
 
   if (!id) return null
   if (error) {
-    return <NetworkUnavailable networkId={id} message={error instanceof Error ? error.message : String(error)} />
+    return (
+      <Empty className="h-full border-0">
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <Unplug />
+          </EmptyMedia>
+          <EmptyTitle>This network is unavailable</EmptyTitle>
+          <EmptyDescription>
+            {error instanceof Error ? error.message : String(error)}
+          </EmptyDescription>
+        </EmptyHeader>
+        <EmptyContent>
+          <Button
+            variant="outline"
+            onClick={() => closeDeletedTab({ kind: "network", networkId: id })}
+          >
+            Close tab
+          </Button>
+        </EmptyContent>
+      </Empty>
+    )
   }
 
   return (
-    <Suspense fallback={<Spinner />}>
-      {view === "tables" ? <TablesView networkId={id} /> : <MapView networkId={id} />}
-    </Suspense>
+    <div className="flex h-full min-h-0">
+      <div className="min-w-0 flex-1">
+        <Suspense fallback={<Spinner />}>
+          {view === "tables" ? <TablesView networkId={id} /> : <MapView networkId={id} />}
+        </Suspense>
+      </div>
+    </div>
   )
 }

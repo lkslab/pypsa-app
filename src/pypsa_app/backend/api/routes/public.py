@@ -1,5 +1,7 @@
 """Public (unauthenticated) API endpoints"""
 
+from typing import Annotated
+
 from fastapi import APIRouter, Depends
 from starlette.responses import JSONResponse
 
@@ -12,7 +14,7 @@ router = APIRouter()
 
 
 @router.get("/runs/{run_id}", response_model=PublicRunResponse)
-def get_public_run(run: Run = Depends(require_public_run)) -> JSONResponse:
+def get_public_run(run: Annotated[Run, Depends(require_public_run)]) -> JSONResponse:
     data = PublicRunResponse.model_validate(run)
 
     is_terminal = run.status in TERMINAL_STATUSES

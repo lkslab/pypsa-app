@@ -36,10 +36,14 @@ def _check_exists(path: Path) -> None:
 
 
 def validate_path(
-    file_path: str | Path, base_dir: Path | None = None, must_exist: bool = False
+    file_path: str | Path, base_dir: Path | None = None, *, must_exist: bool = False
 ) -> Path:
-    """Validate file path is within base directory."""
-    base_dir = base_dir or settings.networks_path
+    """Validate file path is within base directory.
+
+    The default admits the whole data dir, not just networks_path, so a local run
+    output referenced in place from the snakedispatch scratch dir still loads.
+    """
+    base_dir = base_dir or settings.data_dir_path
     path = Path(file_path).resolve()
 
     try:

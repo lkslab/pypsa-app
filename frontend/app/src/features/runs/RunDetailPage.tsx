@@ -2,69 +2,149 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import {
   ArrowDownToLine,
   Ban,
-  Download,
+  Calendar,
+  CircleAlert,
+  Clock,
+  Copy,
   ExternalLink,
   FileText,
+  GitBranch,
   Globe,
-  Loader2,
   Lock,
+  MessageSquare,
+  RefreshCw,
+  RotateCcw,
+  Server,
   Trash2,
+  Unplug,
 } from "lucide-react"
+import { useQueryClient } from "@tanstack/react-query"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Card } from "@/components/ui/card"
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty"
+import { Input } from "@/components/ui/input"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Switch } from "@/components/ui/switch"
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table"
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { AppTable } from "@/components/data-table/app-table"
+import type { DataTableColumnDef } from "@/components/niko-table/types"
+import { IdentityBar } from "@/components/shell/IdentityBar"
+import { SectionTabs, type SectionDef } from "@/components/shell/SectionTabs"
+import { LensToggle, type LensOption } from "@/components/shell/LensToggle"
 import { Spinner } from "@/components/ui/spinner"
-import { Denied } from "@/components/Denied"
-import { useAuth, useMayWrite } from "@/stores/auth"
+import { Combobox, type ComboboxOption } from "@/components/ui/combobox"
+import { File, FileDiff } from "@pierre/diffs/react"
+import { parseDiffFromFile } from "@pierre/diffs"
+import { diffOptions } from "@/lib/diff-theme"
+import { useAuth, useIsOwner, useMayWrite } from "@/stores/auth"
+import { useIsDark } from "@/stores/theme"
 import { useEventSource } from "@/lib/api/sse"
+import { ApiError } from "@/lib/api/client"
+import { copyToClipboard } from "@/lib/clipboard"
 import {
   isTerminalRun,
   useRun,
+  useRunConfig,
+  useRunConfigDeviations,
   useRunOutputs,
+  useRuns,
   useRunWorkflow,
   useSetRunVisibility,
+  type RunListParams,
 } from "@/lib/api/queries"
-import { formatBytes, formatDate } from "@/lib/format"
+import { Link, useNavigate, useParams } from "react-router"
+import { useUrlField } from "@/stores/use-url-field"
+import { formatBytes, formatDuration } from "@/lib/format"
+import { DateTime } from "@/components/date-time"
+import { DetailSkeleton } from "@/components/skeletons"
+import { useBreadcrumb } from "@/stores/breadcrumb"
 import { showDialog } from "@/stores/dialogs"
-import { useTabEntry, useTabField } from "@/stores/tab-context"
-import { openTab } from "@/stores/tabs"
+import { useWorkspaceLayout } from "@/stores/workspace-layout"
+import { runToForm } from "./run-form"
+import {
+  AssignProjectMenu,
+  useProjectLookup,
+  reachLabel,
+} from "@/features/projects/AssignProjectMenu"
 import { RunProgress, RunStatusBadge } from "./status"
 import { ruleColumns } from "./workflow-table"
+import { WorkdirTree } from "@/features/projects/WorkdirTree"
+import { ConfigDeviations } from "@/features/changes/ConfigDeviations"
+
+const STREAM_LABEL: Record<string, string> = {
+  open: "streaming",
+  connecting: "connecting…",
+  done: "stream ended",
+  error: "stream unavailable",
+}
 
 /** Mounted only while the logs tab is showing, so the stream opens with it. */
 function LogViewer({ runId }: { runId: string }) {
-  const { lines, status } = useEventSource(`/api/v1/runs/${runId}/logs`)
+  const { lines, status, dropped, reconnect } = useEventSource(`/api/v1/runs/${runId}/logs`)
   const [autoscroll, setAutoscroll] = useState(true)
-  const bottomRef = useRef<HTMLDivElement>(null)
+  const [wrap, setWrap] = useState(true)
+  const [query, setQuery] = useState("")
+  const scrollRef = useRef<HTMLDivElement>(null)
+
+  // Keep the original line numbers so a filtered view still says where a hit is.
+  const shown = useMemo(() => {
+    const numbered = lines.map((line, i) => [i + 1, line] as const)
+    if (!query.trim()) return numbered
+    const needle = query.toLowerCase()
+    return numbered.filter(([, line]) => line.toLowerCase().includes(needle))
+  }, [lines, query])
 
   useEffect(() => {
-    if (autoscroll) bottomRef.current?.scrollIntoView({ behavior: "instant" })
-  }, [lines, autoscroll])
+    if (autoscroll && scrollRef.current) {
+      scrollRef.current.scrollTop = scrollRef.current.scrollHeight
+    }
+  }, [shown, autoscroll])
+
+  // Reading back through a live log should not fight the tail. Scrolling away
+  // pauses autoscroll; returning to the bottom re-arms it.
+  const onScroll = () => {
+    const el = scrollRef.current
+    if (!el) return
+    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 24
+    setAutoscroll(atBottom)
+  }
+
+  const copyAll = () => copyToClipboard(shown.map(([, line]) => line).join("\n"))
 
   return (
     <div className="flex h-full flex-col">
-      <div className="flex shrink-0 items-center gap-3 border-b px-3 py-1.5 text-xs text-muted-foreground">
+      <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b px-3 py-1.5 text-xs text-muted-foreground">
         <span>
-          {status === "open" && "streaming"}
-          {status === "connecting" && "connecting…"}
-          {status === "done" && "stream ended"}
-          {status === "error" && "stream unavailable"}
+          {STREAM_LABEL[status]}
           {" · "}
-          {lines.length} lines
+          {query.trim() ? `${shown.length} of ${lines.length} lines` : `${lines.length} lines`}
         </span>
-        <label className="ml-auto flex items-center gap-2">
+        <Input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Filter lines…"
+          aria-label="Filter log lines"
+          className="h-6 w-44 text-xs"
+        />
+        <label className="flex items-center gap-1.5">
+          Wrap
+          <Switch checked={wrap} onCheckedChange={setWrap} />
+        </label>
+        <label className="ml-auto flex items-center gap-1.5">
           Autoscroll
           <Switch checked={autoscroll} onCheckedChange={setAutoscroll} />
         </label>
+        <Button variant="outline" size="sm" className="h-6 text-xs" onClick={copyAll}>
+          <Copy className="size-3" />
+          Copy
+        </Button>
         <Button
           variant="outline"
           size="sm"
@@ -75,18 +155,42 @@ function LogViewer({ runId }: { runId: string }) {
           Download
         </Button>
       </div>
-      <div className="min-h-0 flex-1 overflow-auto bg-surface-low p-3 font-mono text-xs leading-5">
+
+      {status === "error" && (
+        <div className="flex shrink-0 items-center gap-3 border-b border-destructive/40 bg-destructive/10 px-3 py-2 text-xs">
+          <span>The log stream stopped. Output since then is missing.</span>
+          <Button variant="outline" size="sm" className="ml-auto h-6 text-xs" onClick={reconnect}>
+            <RefreshCw className="size-3" />
+            Reconnect
+          </Button>
+        </div>
+      )}
+
+      <div
+        ref={scrollRef}
+        onScroll={onScroll}
+        className="min-h-0 flex-1 overflow-auto bg-surface-low p-3 font-mono text-xs leading-5"
+      >
+        {dropped > 0 && (
+          // The head of a Snakemake log is where the failure usually is, so a
+          // silently shortened buffer would be worse than an unread one.
+          <div className="mb-2 border-b pb-2 text-muted-foreground">
+            {dropped.toLocaleString()} earlier lines dropped from this view — download the log for
+            the full output.
+          </div>
+        )}
         {lines.length === 0 ? (
           <span className="text-muted-foreground">No log output yet.</span>
+        ) : shown.length === 0 ? (
+          <span className="text-muted-foreground">No lines match “{query}”.</span>
         ) : (
-          // ponytail: plain render of a 5000-line ring buffer; virtualize if it ever lags
-          lines.map((line, i) => (
-            <div key={i} className="whitespace-pre-wrap break-all">
+          // plain render of a 5000-line ring buffer; virtualize if it ever lags
+          shown.map(([lineNo, line]) => (
+            <div key={lineNo} className={wrap ? "whitespace-pre-wrap break-words" : "whitespace-pre"}>
               {line}
             </div>
           ))
         )}
-        <div ref={bottomRef} />
       </div>
     </div>
   )
@@ -97,15 +201,94 @@ const NO_RULES: Record<string, unknown>[] = []
 interface WorkflowData {
   rules?: unknown[]
   rulegraph?: unknown
-  errors?: string[]
+  errors?: unknown[]
 }
 
-function WorkflowTab({ runId }: { runId: string }) {
-  const { data, isLoading, error } = useRunWorkflow(runId)
+/** Workflow errors arrive as strings or objects; render something readable, never "[object Object]". */
+function errorLine(e: unknown): string {
+  if (typeof e === "string") return e
+  if (e && typeof e === "object") {
+    const msg = (e as { message?: unknown }).message
+    if (typeof msg === "string" && msg.trim()) return msg
+    return JSON.stringify(e, null, 2)
+  }
+  return String(e)
+}
+
+/**
+ * Why a run failed, shown on the Overview section. The reason exists in the
+ * workflow payload but used to sit behind an unmarked sub-tab, so "Failed" plus a
+ * wall of log lines was the whole explanation a user got.
+ */
+function FailureBanner({
+  runId,
+  onOpenWorkflow,
+  onOpenLogs,
+}: {
+  runId: string
+  onOpenWorkflow: () => void
+  onOpenLogs: () => void
+}) {
+  const { data } = useRunWorkflow(runId)
+  const errors = ((data ?? {}) as WorkflowData).errors ?? []
+
+  // Not every failure reports a rule error, and "Failed" on its own is not an
+  // explanation — point at where the reason will be.
+  if (errors.length === 0) {
+    return (
+      <div className="flex shrink-0 items-center gap-2 border-b border-destructive/40 bg-destructive/10 px-4 py-2.5">
+        <CircleAlert className="size-4 shrink-0 text-destructive" />
+        <span className="text-sm">
+          This run failed without reporting a rule error. The reason is usually near the end of the
+          log.
+        </span>
+        <Button variant="outline" size="sm" className="ml-auto h-6 text-xs" onClick={onOpenLogs}>
+          View logs
+        </Button>
+      </div>
+    )
+  }
+
+  const text = errors.map(errorLine).join("\n")
+  const copy = () => copyToClipboard(text)
+
+  return (
+    <div className="shrink-0 border-b border-destructive/40 bg-destructive/10 px-4 py-2.5">
+      <div className="flex items-center gap-2">
+        <CircleAlert className="size-4 shrink-0 text-destructive" />
+        <span className="text-sm font-medium">This run failed</span>
+        <div className="ml-auto flex items-center gap-1">
+          <Button variant="outline" size="sm" className="h-6 text-xs" onClick={copy}>
+            <Copy className="size-3" />
+            Copy error
+          </Button>
+          <Button variant="outline" size="sm" className="h-6 text-xs" onClick={onOpenWorkflow}>
+            Rule details
+          </Button>
+        </div>
+      </div>
+      <pre className="mt-1.5 max-h-40 overflow-auto whitespace-pre-wrap break-words font-mono text-xs">
+        {text}
+      </pre>
+    </div>
+  )
+}
+
+function WorkflowTab({ runId, live }: { runId: string; live: boolean }) {
+  const { data, isLoading, error } = useRunWorkflow(runId, live)
   const wf = (data ?? {}) as WorkflowData
   const rules = Array.isArray(wf.rules) ? (wf.rules as Record<string, unknown>[]) : NO_RULES
 
   const columns = useMemo(() => ruleColumns(rules), [rules])
+  const tableColumns = useMemo<DataTableColumnDef<Record<string, unknown>>[]>(
+    () =>
+      columns.map((c) => ({
+        id: c,
+        header: () => <span className="font-mono text-xs">{c}</span>,
+        cell: ({ row }) => <span className="font-mono text-xs">{String(row.original[c] ?? "")}</span>,
+      })),
+    [columns],
+  )
 
   if (isLoading) return <Spinner />
   if (error)
@@ -121,34 +304,13 @@ function WorkflowTab({ runId }: { runId: string }) {
         {wf.errors && wf.errors.length > 0 && (
           <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm">
             <div className="mb-1 font-medium text-destructive">Errors</div>
-            <pre className="whitespace-pre-wrap font-mono text-xs">{wf.errors.join("\n")}</pre>
+            <pre className="whitespace-pre-wrap font-mono text-xs">{wf.errors.map(errorLine).join("\n")}</pre>
           </div>
         )}
         {rules.length === 0 ? (
           <div className="text-sm text-muted-foreground">No rules reported.</div>
         ) : typeof rules[0] === "object" && rules[0] !== null ? (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                {columns.map((c) => (
-                  <TableHead key={c} className="font-mono text-xs">
-                    {c}
-                  </TableHead>
-                ))}
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {rules.map((rule, i) => (
-                <TableRow key={i}>
-                  {columns.map((c) => (
-                    <TableCell key={c} className="font-mono text-xs">
-                      {String((rule as Record<string, unknown>)[c] ?? "")}
-                    </TableCell>
-                  ))}
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+          <AppTable<Record<string, unknown>> columns={tableColumns} data={rules} />
         ) : (
           <ul className="list-inside list-disc font-mono text-sm">
             {rules.map((rule, i) => (
@@ -161,73 +323,311 @@ function WorkflowTab({ runId }: { runId: string }) {
   )
 }
 
-function OutputsTab({ runId, networks }: { runId: string; networks: { id: string; name?: string | null; filename: string }[] }) {
-  const { data: outputs, isLoading, error } = useRunOutputs(runId)
-
+function OutputsTab({
+  projectId,
+  runId,
+  networks,
+  live,
+}: {
+  projectId: string | undefined
+  runId: string
+  networks: { id: string; name?: string | null; filename: string }[]
+  live: boolean
+}) {
   return (
     <ScrollArea className="h-full">
       <div className="flex flex-col gap-4 p-4">
         {networks.length > 0 && (
           <div>
-            <div className="mb-2 text-sm font-medium">Imported networks</div>
+            <div className="mb-2 text-sm font-medium">Promoted networks</div>
             <div className="flex flex-col gap-1">
               {networks.map((n) => (
-                <div key={n.id} className="flex items-center gap-2 rounded-md border bg-card px-3 py-2 text-sm">
+                <Card key={n.id} className="flex-row items-center gap-2 px-3 py-2">
                   <span className="truncate">{n.name || n.filename}</span>
                   <Button
                     variant="outline"
                     size="sm"
                     className="ml-auto h-7"
-                    onClick={() => openTab({ kind: "network", networkId: n.id })}
+                    render={<Link to={`/networks/${n.id}`} />}
                   >
                     <ExternalLink className="size-3.5" />
                     Open
                   </Button>
-                </div>
+                </Card>
               ))}
             </div>
           </div>
         )}
         <div>
-          <div className="mb-2 text-sm font-medium">Output files</div>
-          {isLoading ? (
-            <Loader2 className="size-5 animate-spin text-muted-foreground" />
-          ) : error ? (
-            <div className="text-sm text-muted-foreground">
-              Outputs unavailable: {error instanceof Error ? error.message : String(error)}
-            </div>
-          ) : !outputs || outputs.length === 0 ? (
-            <div className="text-sm text-muted-foreground">No output files.</div>
-          ) : (
-            <div className="rounded-md border bg-card">
-              {outputs.map((f) => (
-                <div key={f.path} className="flex items-center gap-2 border-b px-3 py-1.5 text-sm last:border-b-0">
-                  <FileText className="size-3.5 shrink-0 text-muted-foreground" />
-                  <span className="truncate font-mono text-xs">{f.path}</span>
-                  <span className="ml-auto shrink-0 text-xs text-muted-foreground">{formatBytes(f.size)}</span>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="size-6"
-                    render={<a href={`/api/v1/runs/${runId}/outputs/${encodeURIComponent(f.path)}`} download />}
-                  >
-                    <Download className="size-3.5" />
-                  </Button>
-                </div>
-              ))}
-            </div>
-          )}
+          <div className="mb-2 text-sm font-medium">Workdir files</div>
+          <Card className="gap-0 py-1">
+            <WorkdirTree projectId={projectId} live={live} runId={runId} />
+          </Card>
         </div>
       </div>
     </ScrollArea>
   )
 }
 
-function ConfigTab({ run }: { run: object }) {
+// Enough recent runs to find the owner's other snapshots to compare against.
+const CONFIG_COMPARE_PARAMS: RunListParams = { limit: 100, sort_by: "created_at", sort_dir: "desc" }
+
+const runLabel = (r: { workflow: string; id: string }) => `${r.workflow} · ${r.id.slice(0, 8)}`
+
+type ConfigLens = "deviations" | "raw"
+
+const CONFIG_LENSES: LensOption<ConfigLens>[] = [
+  { id: "deviations", label: "Deviations" },
+  { id: "raw", label: "Raw" },
+]
+
+/**
+ * The config file captured when the run was created. Two lenses. The knobs that
+ * deviate from stock defaults (the default) and the raw snapshot. Also diffs
+ * against another of the owner's snapshotted runs. A compare run overrides the
+ * lens. Clearing it restores the lens.
+ * Runs from before snapshots existed answer 404 and get an empty state instead.
+ */
+function ConfigTab({ runId }: { runId: string }) {
+  const { runsEnabled, user } = useAuth()
+  const isDark = useIsDark()
+  const [compareId, setCompareId] = useState<string | null>(null)
+  const [lens, setLens] = useState<ConfigLens>("deviations")
+
+  const current = useRunConfig(runId)
+  const deviations = useRunConfigDeviations(runId)
+  const compared = useRunConfig(compareId ?? undefined)
+  const { data: runs } = useRuns(CONFIG_COMPARE_PARAMS, runsEnabled)
+
+  const candidates = (runs?.data ?? []).filter(
+    (r) => r.has_config_snapshot && r.id !== runId && (!user || r.owner.username === user.username),
+  )
+  const currentSummary = runs?.data.find((r) => r.id === runId)
+  const currentLabel = currentSummary ? runLabel(currentSummary) : `config · ${runId.slice(0, 8)}`
+  const comparedSummary = candidates.find((r) => r.id === compareId)
+  const comparedLabel = comparedSummary ? runLabel(comparedSummary) : (compareId?.slice(0, 8) ?? "")
+
+  // Filter the picker on the workflow title and the run's sha, not just the label.
+  const compareOptions: ComboboxOption[] = candidates.map((r) => ({
+    value: r.id,
+    label: runLabel(r),
+    keywords: [r.workflow, r.id, r.git_sha ?? ""],
+  }))
+
+  const options = diffOptions(isDark)
+
+  // Diffing walks both configs, so recompute only when a side actually changes.
+  const fileDiff = useMemo(() => {
+    if (!compareId || current.data === undefined || compared.data === undefined) return null
+    return parseDiffFromFile(
+      { name: comparedLabel, contents: compared.data, lang: "yaml" },
+      { name: currentLabel, contents: current.data, lang: "yaml" },
+    )
+  }, [compareId, current.data, compared.data, comparedLabel, currentLabel])
+
+  if (current.isLoading)
+    return (
+      <div className="p-6">
+        <Spinner />
+      </div>
+    )
+
+  if (current.error instanceof ApiError && current.error.status === 404)
+    return (
+      <Empty className="h-full border-0">
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <FileText />
+          </EmptyMedia>
+          <EmptyTitle>No config snapshot</EmptyTitle>
+          <EmptyDescription>
+            Runs created before snapshots were introduced don&apos;t have one.
+          </EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    )
+
+  if (current.error || current.data === undefined)
+    return (
+      <div className="p-6 text-sm text-muted-foreground">
+        Config unavailable:{" "}
+        {current.error instanceof Error ? current.error.message : "no snapshot returned"}
+      </div>
+    )
+
+  // Any deviations failure (a 404 with nothing to compare, or a server error)
+  // degrades the lens to absent so the raw snapshot is all there is, rather than
+  // hanging the deviations view on a spinner it can never fill.
+  const showLens = deviations.error == null
+  const showDeviations = !compareId && showLens && lens === "deviations"
+
+  return (
+    <div className="flex h-full flex-col">
+      {(showLens || candidates.length > 0) && (
+        <div className="flex shrink-0 items-center gap-2 border-b px-3 py-1.5 text-xs">
+          {/* A compare run drives the view on its own, so the lens waits its turn. */}
+          {showLens && !compareId && (
+            <LensToggle options={CONFIG_LENSES} value={lens} onChange={setLens} className="h-7" />
+          )}
+          {candidates.length > 0 && (
+            <>
+              <span className="text-muted-foreground">Compare</span>
+              <Combobox
+                options={compareOptions}
+                value={compareId}
+                onSelect={setCompareId}
+                placeholder="Compare with run…"
+                emptyText="No matching runs."
+                className="h-7 w-64 text-xs"
+                aria-label="Compare with another run"
+              />
+              {compareId && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 text-xs"
+                  onClick={() => setCompareId(null)}
+                >
+                  Single file
+                </Button>
+              )}
+            </>
+          )}
+        </div>
+      )}
+      <div className="min-h-0 flex-1 overflow-auto text-xs">
+        {fileDiff ? (
+          <FileDiff fileDiff={fileDiff} options={{ ...options, diffStyle: "split" }} />
+        ) : compareId && compared.isLoading ? (
+          <div className="p-6">
+            <Spinner />
+          </div>
+        ) : showDeviations ? (
+          deviations.data ? (
+            <ConfigDeviations deviations={deviations.data.deviations} baseSha={deviations.data.base_sha} />
+          ) : (
+            <div className="p-6">
+              <Spinner />
+            </div>
+          )
+        ) : (
+          <File file={{ name: "config.yaml", contents: current.data }} options={options} />
+        )}
+      </div>
+    </div>
+  )
+}
+
+type Run = NonNullable<ReturnType<typeof useRun>["data"]>
+
+/**
+ * The landing section. Job progress, the failure reason when failed, imported
+ * networks and a few output files, so a finished run explains itself before the
+ * viewer goes hunting through the other sections.
+ */
+function OverviewTab({
+  run,
+  runId,
+  onOpenSection,
+}: {
+  run: Run
+  runId: string
+  onOpenSection: (id: string) => void
+}) {
+  const { data: outputs } = useRunOutputs(runId)
+  const failed = run.status === "FAILED" || run.status === "ERROR"
+  const topOutputs = outputs?.slice(0, 5) ?? []
+
   return (
     <ScrollArea className="h-full">
-      <pre className="p-4 font-mono text-xs leading-5">{JSON.stringify(run, null, 2)}</pre>
+      <div className="flex flex-col gap-4 p-4">
+        {failed && (
+          <FailureBanner
+            runId={runId}
+            onOpenWorkflow={() => onOpenSection("workflow")}
+            onOpenLogs={() => onOpenSection("logs")}
+          />
+        )}
+        <div>
+          <div className="mb-2 text-sm font-medium">Progress</div>
+          <RunProgress finished={run.jobs_finished} total={run.total_job_count} />
+        </div>
+        {run.networks.length > 0 && (
+          <div>
+            <div className="mb-2 text-sm font-medium">Imported networks</div>
+            <div className="flex flex-col gap-1">
+              {run.networks.map((n) => (
+                <Card key={n.id} className="flex-row items-center gap-2 px-3 py-2">
+                  <span className="truncate">{n.name || n.filename}</span>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="ml-auto h-7"
+                    render={<Link to={`/networks/${n.id}`} />}
+                  >
+                    <ExternalLink className="size-3.5" />
+                    Open
+                  </Button>
+                </Card>
+              ))}
+            </div>
+          </div>
+        )}
+        {topOutputs.length > 0 && (
+          <div>
+            <div className="mb-2 flex items-center gap-2 text-sm font-medium">
+              Output files
+              <Button
+                variant="ghost"
+                size="sm"
+                className="ml-auto h-6 text-xs"
+                onClick={() => onOpenSection("outputs")}
+              >
+                View all
+              </Button>
+            </div>
+            <Card className="gap-0 py-0">
+              {topOutputs.map((f) => (
+                <div
+                  key={f.path}
+                  className="flex items-center gap-2 border-b px-3 py-1.5 text-sm last:border-b-0"
+                >
+                  <FileText className="size-3.5 shrink-0 text-muted-foreground" />
+                  <span className="truncate font-mono text-xs">{f.path}</span>
+                  <span className="ml-auto shrink-0 text-xs text-muted-foreground">
+                    {formatBytes(f.size)}
+                  </span>
+                </div>
+              ))}
+            </Card>
+          </div>
+        )}
+      </div>
     </ScrollArea>
+  )
+}
+
+/** Elapsed run time, ticking each second while live and frozen once terminal. */
+function DurationChip({
+  startedAt,
+  completedAt,
+  terminal,
+}: {
+  startedAt: string
+  completedAt?: string | null
+  terminal: boolean
+}) {
+  const [, tick] = useState(0)
+  useEffect(() => {
+    if (terminal) return
+    const t = setInterval(() => tick((n) => n + 1), 1000)
+    return () => clearInterval(t)
+  }, [terminal])
+  return (
+    <span className="flex items-center gap-1">
+      <Clock className="size-3.5" />
+      {formatDuration(startedAt, terminal ? completedAt : undefined)}
+    </span>
   )
 }
 
@@ -235,96 +635,252 @@ const VisibilityIcon = ({ visibility, className }: { visibility: string; classNa
   visibility === "public" ? <Globe className={className} /> : <Lock className={className} />
 
 export default function RunDetailPage() {
-  const { entry } = useTabEntry()
-  const id = entry.desc.kind === "run" ? entry.desc.runId : undefined
+  const { runId: id } = useParams()
   const { runsEnabled, mode } = useAuth()
   const mayWrite = useMayWrite()
+  const isOwner = useIsOwner()
   // Hooks run before the guards below, so the id is withheld rather than the
   // call skipped: a server with runs off has nothing to answer with.
-  const { data: run, isLoading } = useRun(runsEnabled ? id : undefined)
+  const { data: run, error } = useRun(runsEnabled ? id : undefined)
   const setVisibility = useSetRunVisibility()
-  const [tab, setTab] = useTabField("subTab", "logs")
+  const projects = useProjectLookup()
+  const navigate = useNavigate()
+  const setActiveSession = useWorkspaceLayout((s) => s.setActiveSession)
+  const showPanel = useWorkspaceLayout((s) => s.show)
+  // The section rides the URL, so a logs link and an outputs link are different
+  // addresses. Switching refines the same place, so it replaces rather than pushes.
+  // A live run lands on Logs and a finished one on Overview, but the fallback is
+  // locked to the first resolved status so a later flip does not yank the viewer
+  // off the section they are reading. An explicit ?section= always wins.
+  const initialSection = useRef<string | null>(null)
+  if (run && !initialSection.current)
+    initialSection.current = isTerminalRun(run.status) ? "overview" : "logs"
+  const [section, setSection] = useUrlField("section", initialSection.current ?? "logs")
+
+  // The workflow names the run in the header crumb, nothing while it loads.
+  useBreadcrumb(run ? [{ label: run.workflow }] : [])
+
+  // The last live poll of the workflow and outputs tabs can predate the final
+  // rules and files, so the flip to a terminal status refreshes both once.
+  const qc = useQueryClient()
+  const status = run?.status
+  const wasLive = useRef(false)
+  useEffect(() => {
+    if (!status) return
+    const terminal = isTerminalRun(status)
+    if (wasLive.current && terminal) {
+      void qc.invalidateQueries({ queryKey: ["run-workflow", id] })
+      void qc.invalidateQueries({ queryKey: ["run-outputs", id] })
+    }
+    wasLive.current = !terminal
+  }, [status, id, qc])
 
   if (mode === "loading") return null
-  if (!runsEnabled) return <Denied>Runs are not enabled on this server.</Denied>
+  if (!runsEnabled)
+    return (
+      <Empty className="h-full border-0">
+        <EmptyHeader>
+          <EmptyTitle>Runs unavailable</EmptyTitle>
+          <EmptyDescription>Runs are not enabled on this server.</EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    )
   if (!id) return null
 
-  const terminal = run ? isTerminalRun(run.status) : false
-  const label = run?.workflow ?? id
-  const writable = !!run && mayWrite(run.owner.username)
+  // A page pointing at a run that is gone (deleted elsewhere, stale deep link).
+  // Without this the header sits on its spinner forever. Only fires when nothing
+  // ever loaded, since a failed poll of a run already on screen is not gone.
+  if (error && !run) {
+    return (
+      <Empty className="h-full border-0">
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <Unplug />
+          </EmptyMedia>
+          <EmptyTitle>This run is unavailable</EmptyTitle>
+          <EmptyDescription>
+            {error instanceof Error ? error.message : String(error)}
+          </EmptyDescription>
+        </EmptyHeader>
+        <EmptyContent>
+          <Button variant="outline" render={<Link to="/runs" />}>
+            Back to runs
+          </Button>
+        </EmptyContent>
+      </Empty>
+    )
+  }
 
-  const toggleVisibility = () =>
-    run && setVisibility.mutate({ id, visibility: run.visibility === "public" ? "private" : "public" })
+  // Error and off-server cases handled above, so a missing run here is the
+  // initial load. Hold the layout with a skeleton rather than a bare spinner.
+  if (!run) return <DetailSkeleton />
+
+  const project = run.project_id ? projects.get(run.project_id) : undefined
+  const terminal = isTerminalRun(run.status)
+  const failed = run.status === "FAILED" || run.status === "ERROR"
+  const label = run.workflow
+  const writable = mayWrite(run.owner.username)
+
+  // Reopen the chat that dispatched this run on the session that owns it. Needs a
+  // project, since the chat panel only exists inside a project workspace.
+  const openDispatchingChat = () => {
+    if (!run?.agent_session_id || !run.project_id) return
+    setActiveSession(run.project_id, run.agent_session_id)
+    showPanel("chat")
+    navigate(`/projects/${run.project_id}`)
+  }
+
+  // Taking access away needs no confirm; handing it out does.
+  const toggleVisibility = () => {
+    if (!run) return
+    if (run.visibility === "public") setVisibility.mutate({ id, visibility: "private" })
+    else showDialog({ kind: "publishRun", id, label: run.workflow })
+  }
+
+  const sections: SectionDef[] = [
+    { id: "overview", label: "Overview" },
+    { id: "logs", label: "Logs" },
+    {
+      id: "workflow",
+      label: "Workflow",
+      // The at-a-glance failure signal, now that the banner lives in Overview.
+      indicator: failed ? <span className="ml-1.5 size-1.5 rounded-full bg-destructive" /> : undefined,
+    },
+    { id: "outputs", label: "Outputs" },
+    { id: "config", label: "Config" },
+  ]
 
   return (
     <div className="flex h-full flex-col">
-      <div className="flex shrink-0 flex-wrap items-center gap-3 border-b bg-sidebar px-4 py-2.5">
-        {isLoading || !run ? (
-          <Loader2 className="size-4 animate-spin text-muted-foreground" />
-        ) : (
+      <IdentityBar
+        actions={
           <>
-            <div className="min-w-0">
-              <div className="max-w-96 truncate text-sm font-medium">{run.workflow}</div>
-              <div className="text-xs text-muted-foreground">
-                {run.git_sha?.slice(0, 8) ?? run.git_ref ?? "default"} · {run.backend.name} ·{" "}
-                {formatDate(run.created_at)}
-              </div>
-            </div>
-            <RunStatusBadge status={run.status} />
-            <RunProgress finished={run.jobs_finished} total={run.total_job_count} />
-            <div className="ml-auto flex items-center gap-1">
-              {writable ? (
-                <Button variant="ghost" size="sm" onClick={toggleVisibility}>
-                  <VisibilityIcon visibility={run.visibility} className="size-4" />
-                  {run.visibility}
-                </Button>
-              ) : (
-                <span className="flex items-center gap-1 px-2 text-xs text-muted-foreground">
-                  <VisibilityIcon visibility={run.visibility} className="size-3.5" />
-                  {run.visibility}
-                </span>
-              )}
-              {writable && (
-                <>
-                  {!terminal && (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => showDialog({ kind: "cancelRun", id, label })}
-                    >
-                      <Ban className="size-4" />
-                      Cancel
-                    </Button>
-                  )}
+            {/* Attached, the project decides the reach, so there is nothing to set here. */}
+            {project ? (
+              <span className="flex items-center gap-1 px-2 text-xs text-muted-foreground">
+                <VisibilityIcon visibility={run.effective_visibility} className="size-3.5" />
+                {reachLabel(run.effective_visibility, project.name)}
+              </span>
+            ) : writable ? (
+              <Button variant="ghost" size="sm" onClick={toggleVisibility}>
+                <VisibilityIcon visibility={run.visibility} className="size-4" />
+                {run.visibility}
+              </Button>
+            ) : (
+              <span className="flex items-center gap-1 px-2 text-xs text-muted-foreground">
+                <VisibilityIcon visibility={run.visibility} className="size-3.5" />
+                {run.visibility}
+              </span>
+            )}
+            {/* Filing under a project is the owner's alone, admin or not. */}
+            {isOwner(run.owner.username) && (
+              <AssignProjectMenu
+                kind="run"
+                objectId={id}
+                projectId={run.project_id}
+                effectiveVisibility={run.effective_visibility}
+              />
+            )}
+            {writable && (
+              <>
+                {terminal && (
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={() => showDialog({ kind: "deleteRun", id, label })}
+                    onClick={() => showDialog({ kind: "newRun", initial: runToForm(run) })}
                   >
-                    <Trash2 className="size-4" />
-                    Delete
+                    <RotateCcw className="size-4" />
+                    Run again
                   </Button>
-                </>
-              )}
-            </div>
+                )}
+                {!terminal && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => showDialog({ kind: "cancelRun", id, label })}
+                  >
+                    <Ban className="size-4" />
+                    Cancel
+                  </Button>
+                )}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => showDialog({ kind: "deleteRun", id, label })}
+                >
+                  <Trash2 className="size-4" />
+                  Delete
+                </Button>
+              </>
+            )}
           </>
-        )}
-      </div>
-
-      <Tabs value={tab} onValueChange={setTab} className="min-h-0 flex-1 gap-0">
-        <TabsList className="m-2 shrink-0">
-          <TabsTrigger value="logs">Logs</TabsTrigger>
-          <TabsTrigger value="workflow">Workflow</TabsTrigger>
-          <TabsTrigger value="outputs">Outputs</TabsTrigger>
-          <TabsTrigger value="config">Config</TabsTrigger>
-        </TabsList>
-        <div className="min-h-0 flex-1 border-t">
-          {tab === "logs" && <LogViewer runId={id} />}
-          {tab === "workflow" && <WorkflowTab runId={id} />}
-          {tab === "outputs" && <OutputsTab runId={id} networks={run?.networks ?? []} />}
-          {tab === "config" && run && <ConfigTab run={run} />}
+        }
+      >
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="truncate text-sm font-medium">{run.workflow}</span>
+          <RunStatusBadge status={run.status} />
+          {run.git_dirty && (
+            <Badge
+              variant="outline"
+              className="border-amber-500/40 text-amber-600 dark:text-amber-500"
+              title="this run executed against a modified tree"
+            >
+              edited inputs
+            </Badge>
+          )}
+          {/* Status stays in the bar so it reads on every section. */}
+          <div className="hidden items-center gap-3 text-xs text-muted-foreground sm:flex">
+            <span className="flex items-center gap-1">
+              <GitBranch className="size-3.5" />
+              {run.git_sha?.slice(0, 8) ?? run.git_ref ?? "default"}
+            </span>
+            {run.started_at && (
+              <DurationChip
+                startedAt={run.started_at}
+                completedAt={run.completed_at}
+                terminal={terminal}
+              />
+            )}
+            <span className="flex items-center gap-1">
+              <Calendar className="size-3.5" />
+              <DateTime value={run.created_at} variant="absolute" />
+            </span>
+            <span className="flex items-center gap-1">
+              <Server className="size-3.5" />
+              {run.backend.name}
+            </span>
+          </div>
+          {run.agent_session_id && run.project_id && (
+            <button
+              type="button"
+              onClick={openDispatchingChat}
+              className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+            >
+              <MessageSquare className="size-3.5" />
+              Dispatched from chat
+            </button>
+          )}
         </div>
-      </Tabs>
+      </IdentityBar>
+
+      <SectionTabs sections={sections} value={section} onChange={setSection} />
+
+      <div className="min-h-0 flex-1 border-t">
+        {section === "overview" && (
+          <OverviewTab run={run} runId={id} onOpenSection={setSection} />
+        )}
+        {section === "logs" && <LogViewer runId={id} />}
+        {section === "workflow" && <WorkflowTab runId={id} live={!terminal} />}
+        {section === "outputs" && (
+          <OutputsTab
+            projectId={run.project_id ?? undefined}
+            runId={id}
+            networks={run.networks}
+            live={!terminal}
+          />
+        )}
+        {section === "config" && <ConfigTab runId={id} />}
+      </div>
     </div>
   )
 }

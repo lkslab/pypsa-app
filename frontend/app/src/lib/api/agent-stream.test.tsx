@@ -1,0 +1,261 @@
+/**
+ * useAgentTurn replays the whole turn on every connect. Its real behaviour is
+ * invisible until a turn actually streams or a connection blips. That behaviour
+ * covers folding events into ordered parts, resetting on reconnect, and telling
+ * a cancel apart from a failure and from a transport drop.
+ */
+import { act, renderHook } from "@testing-library/react"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { useAgentTurn } from "./agent-stream"
+
+/** Minimal stand-in, since jsdom ships no EventSource and named events need driving. */
+class MockEventSource {
+  static instances: MockEventSource[] = []
+  onopen: (() => void) | null = null
+  onerror: (() => void) | null = null
+  closed = false
+  url: string
+  private listeners: Record<string, ((e: MessageEvent) => void)[]> = {}
+
+  constructor(url: string, _init?: EventSourceInit) {
+    this.url = url
+    MockEventSource.instances.push(this)
+  }
+
+  addEventListener(type: string, fn: (e: MessageEvent) => void) {
+    ;(this.listeners[type] ??= []).push(fn)
+  }
+
+  emit(type: string, data?: unknown) {
+    const event = { data: data === undefined ? undefined : JSON.stringify(data) } as MessageEvent
+    this.listeners[type]?.forEach((fn) => fn(event))
+  }
+
+  emitOpen() {
+    this.onopen?.()
+  }
+
+  close() {
+    this.closed = true
+  }
+
+  static last() {
+    return MockEventSource.instances.at(-1)!
+  }
+}
+
+beforeEach(() => {
+  MockEventSource.instances = []
+  vi.stubGlobal("EventSource", MockEventSource)
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+describe("useAgentTurn", () => {
+  it("folds deltas, tool calls and reports into ordered parts", () => {
+    vi.useFakeTimers()
+    const { result } = renderHook(() => useAgentTurn("s1", "m1"))
+    const source = MockEventSource.last()
+
+    act(() => {
+      source.emitOpen()
+      source.emit("text-delta", { delta: "Hel" })
+      source.emit("text-delta", { delta: "lo" })
+      source.emit("tool-call", { id: "t1", name: "list_networks", args: { limit: 5 } })
+      source.emit("tool-result", { id: "t1", name: "list_networks", summary: "2 networks" })
+      source.emit("report-created", { report_id: "r1", name: "Dispatch summary" })
+      source.emit("text-delta", { delta: "Done." })
+      vi.advanceTimersByTime(200)
+    })
+
+    expect(result.current.parts).toEqual([
+      { type: "text", text: "Hello" },
+      { type: "tool-call", id: "t1", name: "list_networks", args: { limit: 5 }, summary: "2 networks" },
+      { type: "report-ref", report_id: "r1", name: "Dispatch summary" },
+      { type: "text", text: "Done." },
+    ])
+    expect(result.current.status).toBe("streaming")
+  })
+
+  it("folds a run-created event into a run-ref part", () => {
+    vi.useFakeTimers()
+    const { result } = renderHook(() => useAgentTurn("s1", "m1"))
+    const source = MockEventSource.last()
+
+    act(() => {
+      source.emitOpen()
+      source.emit("run-created", { run_id: "run-1", name: "cfg.yaml" })
+      vi.advanceTimersByTime(200)
+    })
+
+    expect(result.current.parts).toEqual([{ type: "run-ref", run_id: "run-1", name: "cfg.yaml" }])
+  })
+
+  it("folds a change-card event into a change-card part", () => {
+    vi.useFakeTimers()
+    const { result } = renderHook(() => useAgentTurn("s1", "m1"))
+    const source = MockEventSource.last()
+
+    act(() => {
+      source.emitOpen()
+      source.emit("change-card", {
+        type: "change-card",
+        files: [{ path: "config/config.yaml", status: "modified", additions: 3, deletions: 1 }],
+        from_tree: "aaa",
+        to_tree: "bbb",
+      })
+      vi.advanceTimersByTime(200)
+    })
+
+    expect(result.current.parts).toEqual([
+      {
+        type: "change-card",
+        files: [{ path: "config/config.yaml", status: "modified", additions: 3, deletions: 1 }],
+        from_tree: "aaa",
+        to_tree: "bbb",
+      },
+    ])
+  })
+
+  it("patches each tool call's summary by id when results arrive out of order", () => {
+    vi.useFakeTimers()
+    const { result } = renderHook(() => useAgentTurn("s1", "m1"))
+    const source = MockEventSource.last()
+
+    act(() => {
+      source.emitOpen()
+      source.emit("tool-call", { id: "t1", name: "list_networks", args: {} })
+      source.emit("tool-call", { id: "t2", name: "get_statistics", args: { metric: "capex" } })
+      source.emit("tool-result", { id: "t2", summary: "3 rows" })
+      source.emit("tool-result", { id: "t1", summary: "2 networks" })
+      vi.advanceTimersByTime(200)
+    })
+
+    expect(result.current.parts).toEqual([
+      { type: "tool-call", id: "t1", name: "list_networks", args: {}, summary: "2 networks" },
+      {
+        type: "tool-call",
+        id: "t2",
+        name: "get_statistics",
+        args: { metric: "capex" },
+        summary: "3 rows",
+      },
+    ])
+  })
+
+  it("surfaces the usage event's token counts", () => {
+    vi.useFakeTimers()
+    const { result } = renderHook(() => useAgentTurn("s1", "m1"))
+    const source = MockEventSource.last()
+
+    act(() => source.emit("usage", { input_tokens: 1200, output_tokens: 340 }))
+    expect(result.current.usage).toEqual({ input_tokens: 1200, output_tokens: 340 })
+  })
+
+  it("reports a cancelled turn as cancelled rather than as a failure", () => {
+    vi.useFakeTimers()
+    const { result } = renderHook(() => useAgentTurn("s1", "m1"))
+    const source = MockEventSource.last()
+
+    act(() => {
+      source.emit("error", { kind: "cancelled", message: "Cancelled" })
+      source.emit("done", {})
+    })
+
+    expect(result.current.status).toBe("cancelled")
+    expect(result.current.error).toBeNull()
+  })
+
+  /**
+   * The server's named `error` event and the transport-level connection error
+   * share the `error` type string, so the hook tells them apart by payload: a
+   * named error carries JSON data, a transport drop's event carries none.
+   */
+  it("ends a failed turn in error status, surviving the backend's terminal done", () => {
+    vi.useFakeTimers()
+    const { result } = renderHook(() => useAgentTurn("s1", "m1"))
+    const source = MockEventSource.last()
+
+    act(() => {
+      source.emitOpen()
+      source.emit("text-delta", { delta: "Look" })
+      source.emit("error", { kind: "provider", message: "boom" })
+      source.emit("done", {})
+      vi.advanceTimersByTime(200)
+    })
+
+    expect(result.current.status).toBe("error")
+    expect(result.current.error).toBe("boom")
+    expect(source.closed).toBe(true)
+  })
+
+  it("ignores a payload-less transport error", () => {
+    vi.useFakeTimers()
+    const { result } = renderHook(() => useAgentTurn("s1", "m1"))
+    const source = MockEventSource.last()
+
+    act(() => {
+      source.emitOpen()
+      source.emit("text-delta", { delta: "Look" })
+      source.emit("error")
+      vi.advanceTimersByTime(200)
+    })
+
+    expect(result.current.status).toBe("streaming")
+    expect(result.current.error).toBeNull()
+    expect(result.current.parts).toEqual([{ type: "text", text: "Look" }])
+  })
+
+  it("drops the previous connection's parts on reconnect open", () => {
+    vi.useFakeTimers()
+    const { result } = renderHook(() => useAgentTurn("s1", "m1"))
+    const source = MockEventSource.last()
+
+    act(() => {
+      source.emitOpen()
+      source.emit("text-delta", { delta: "abc" })
+      source.emit("usage", { input_tokens: 1, output_tokens: 2 })
+      vi.advanceTimersByTime(200)
+    })
+    act(() => {
+      source.emitOpen()
+      vi.advanceTimersByTime(200)
+    })
+
+    expect(result.current.parts).toEqual([])
+    expect(result.current.usage).toBeNull()
+  })
+
+  it("stays idle and opens no connection without a session or message id", () => {
+    const { result } = renderHook(() => useAgentTurn(null, "m1"))
+    expect(result.current.status).toBe("idle")
+    expect(result.current.parts).toEqual([])
+    expect(MockEventSource.instances).toHaveLength(0)
+  })
+
+  it("finishes and closes the connection on done", () => {
+    vi.useFakeTimers()
+    const { result } = renderHook(() => useAgentTurn("s1", "m1"))
+    const source = MockEventSource.last()
+
+    act(() => {
+      source.emit("text-delta", { delta: "hi" })
+      source.emit("done", {})
+    })
+
+    expect(result.current.status).toBe("done")
+    expect(result.current.parts).toEqual([{ type: "text", text: "hi" }])
+    expect(source.closed).toBe(true)
+  })
+
+  it("closes the connection and stops the flush timer on unmount", () => {
+    vi.useFakeTimers()
+    const { unmount } = renderHook(() => useAgentTurn("s1", "m1"))
+    const source = MockEventSource.last()
+    unmount()
+    expect(source.closed).toBe(true)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+})

@@ -1,7 +1,7 @@
-import { useEffect, useMemo } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
+import { useSearchParams } from "react-router"
 import { buildFilterQ } from "@/lib/api/queries"
 import { useDebounced } from "@/lib/use-debounced"
-import { useTabState } from "./tab-context"
 
 interface BaseListState {
   search: string
@@ -14,41 +14,86 @@ interface BaseListState {
 /** Base state plus one string[] slot per facet the caller declared. */
 export type ListState<N extends string> = BaseListState & Record<N, string[]>
 
-/** What useTabState sees. The precise per-facet type is applied on the way out. */
-type LooseListState = BaseListState & Record<string, unknown>
+const colsKey = (storageKey: string) => `pypsa-cols-${storageKey}`
 
-const blankFacets = (names: readonly string[]) => Object.fromEntries(names.map((n) => [n, []]))
+const readHiddenCols = (storageKey: string): string[] => {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(colsKey(storageKey)) ?? "[]")
+    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === "string") : []
+  } catch {
+    return []
+  }
+}
 
 /**
- * The state every list surface keeps: search, paging, sort, facet filters and
- * column visibility. Held per tab, so two tabs on the same list sort and page
- * independently. Facet names are the caller's — each becomes both a stored key
- * and the filter field sent to the API.
+ * The state every list surface keeps: search, paging, sort and facet filters
+ * live in the URL — a filtered, sorted page is a shareable address, and every
+ * change is a replace so the back button walks pages rather than keystrokes.
+ * Column visibility is a device preference and stays in localStorage. Facet
+ * names are the caller's — each becomes a URL param and the filter field sent
+ * to the API.
  */
 export function useListState<N extends string, C extends { value: string }>(
-  slot: string,
+  storageKey: string,
   columns: readonly C[],
   defaults: { sortBy: string; sortDir?: "asc" | "desc"; pageSize: number; facets: readonly N[] },
 ) {
   const { pageSize, facets: facetNames } = defaults
-  // Facet names are fixed per call site, so a joined key is a stable dep.
-  const facetKey = facetNames.join(",")
+  const defaultDir = defaults.sortDir ?? "desc"
+  const [searchParams, setSearchParams] = useSearchParams()
+  const [hiddenCols, setHiddenCols] = useState(() => readHiddenCols(storageKey))
 
-  const [raw, setRaw] = useTabState<LooseListState>(slot, {
-    search: "",
-    offset: 0,
-    sortBy: defaults.sortBy,
-    sortDir: defaults.sortDir ?? "desc",
-    hiddenCols: [],
-    ...blankFacets(facetNames),
-  })
-  const list = raw as ListState<N>
-  const { search, offset, sortBy, sortDir, hiddenCols } = list
+  const search = searchParams.get("q") ?? ""
+  const offset = Math.max(0, Number.parseInt(searchParams.get("offset") ?? "", 10) || 0)
+  const sortBy = searchParams.get("sort") ?? defaults.sortBy
+  const dir = searchParams.get("dir")
+  const sortDir: "asc" | "desc" = dir === "asc" || dir === "desc" ? dir : defaultDir
   const debouncedSearch = useDebounced(search, 300)
 
+  // searchParams is a fresh object per navigation, so this memo keys off it.
   const facets = useMemo(
-    () => Object.fromEntries(facetKey.split(",").map((n) => [n, raw[n] as string[]])),
-    [raw, facetKey],
+    () => Object.fromEntries(facetNames.map((n) => [n, searchParams.getAll(n)])),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [searchParams, facetNames.join(",")],
+  )
+
+  const list = useMemo(
+    () => ({ search, offset, sortBy, sortDir, hiddenCols, ...facets }) as ListState<N>,
+    [search, offset, sortBy, sortDir, hiddenCols, facets],
+  )
+
+  const setList = useCallback(
+    (patch: Partial<ListState<N>>) => {
+      const { hiddenCols: cols, ...urlPatch } = patch
+      if (cols) {
+        setHiddenCols(cols)
+        localStorage.setItem(colsKey(storageKey), JSON.stringify(cols))
+      }
+      if (Object.keys(urlPatch).length === 0) return
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev)
+          const write = (key: string, value: string, blank: string) => {
+            if (value === blank) next.delete(key)
+            else next.set(key, value)
+          }
+          for (const [key, value] of Object.entries(urlPatch)) {
+            if (key === "search") write("q", value as string, "")
+            else if (key === "offset") write("offset", String(value), "0")
+            else if (key === "sortBy") write("sort", value as string, defaults.sortBy)
+            else if (key === "sortDir") write("dir", value as string, defaultDir)
+            else {
+              next.delete(key)
+              for (const v of value as string[]) next.append(key, v)
+            }
+          }
+          return next
+        },
+        // Refining a list is not a page change, so it must not grow history.
+        { replace: true },
+      )
+    },
+    [setSearchParams, storageKey, defaults.sortBy, defaultDir],
   )
 
   const visibleColumns = useMemo(() => {
@@ -69,25 +114,22 @@ export function useListState<N extends string, C extends { value: string }>(
 
   /** Two-state cycle: re-clicking the sorted column flips it, a new column starts ascending. */
   const toggleSort = (field: string) => {
-    if (sortBy === field) setRaw({ sortDir: sortDir === "asc" ? "desc" : "asc", offset: 0 })
-    else setRaw({ sortBy: field, sortDir: "asc", offset: 0 })
+    if (sortBy === field) setList({ sortDir: sortDir === "asc" ? "desc" : "asc", offset: 0 } as Partial<ListState<N>>)
+    else setList({ sortBy: field, sortDir: "asc", offset: 0 } as Partial<ListState<N>>)
   }
 
-  const filtered = !!search || facetNames.some((n) => list[n].length > 0)
-  const clearFilters = () => setRaw({ search: "", offset: 0, ...blankFacets(facetNames) })
+  const filtered = !!search || facetNames.some((n) => (facets[n]?.length ?? 0) > 0)
+  const clearFilters = () =>
+    setList({
+      search: "",
+      offset: 0,
+      ...Object.fromEntries(facetNames.map((n) => [n, []])),
+    } as Partial<ListState<N>>)
 
-  return {
-    list,
-    setList: setRaw as (patch: Partial<ListState<N>>) => void,
-    params,
-    visibleColumns,
-    toggleSort,
-    filtered,
-    clearFilters,
-  }
+  return { list, setList, params, visibleColumns, toggleSort, filtered, clearFilters }
 }
 
-/** A persisted offset can outlive the result set it was paged into. */
+/** A shared or stale offset can outlive the result set it was paged into. */
 export function useOffsetGuard(
   offset: number,
   total: number,

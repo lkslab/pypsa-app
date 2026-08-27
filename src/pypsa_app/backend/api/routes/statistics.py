@@ -1,4 +1,5 @@
 import logging
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy.orm import Session
@@ -22,14 +23,14 @@ router = APIRouter()
 logger = logging.getLogger(__name__)
 
 
-@router.post("/", response_model=TaskQueuedResponse)
+@router.post("/")
 @get_limiter().limit(settings.ratelimit_expensive)
 def get_statistics(
-    request: Request,
-    response: Response,
+    request: Request,  # noqa: ARG001 slowapi rate limiter needs request/response
+    response: Response,  # noqa: ARG001 slowapi rate limiter needs request/response
     body: StatisticsParams,
-    db: Session = Depends(get_db),
-    user: User = Depends(require_permission(Permission.NETWORKS_VIEW)),
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(require_permission(Permission.NETWORKS_VIEW))],
 ) -> TaskQueuedResponse:
     """Get raw statistics data without plotting"""
     networks = load_networks(db, body.network_ids, user)
@@ -45,14 +46,14 @@ def get_statistics(
     )
 
 
-@router.post("/batch", response_model=TaskQueuedResponse)
+@router.post("/batch")
 @get_limiter().limit(settings.ratelimit_expensive)
 def get_statistics_batch(
-    request: Request,
-    response: Response,
+    request: Request,  # noqa: ARG001 slowapi rate limiter needs request/response
+    response: Response,  # noqa: ARG001 slowapi rate limiter needs request/response
     body: BatchStatisticsParams,
-    db: Session = Depends(get_db),
-    user: User = Depends(require_permission(Permission.NETWORKS_VIEW)),
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(require_permission(Permission.NETWORKS_VIEW))],
 ) -> TaskQueuedResponse:
     """Get several statistics in one task, keyed by the caller's spec keys.
 

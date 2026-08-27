@@ -1,30 +1,11 @@
-import { ChevronDown, ChevronRight, type LucideIcon } from "lucide-react"
+import type { LucideIcon } from "lucide-react"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { Item, ItemActions, ItemContent, ItemMedia } from "@/components/ui/item"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { useToolChromeStore } from "@/stores/tool-chrome"
+import { errorMessage } from "@/lib/api/client"
 import { cn } from "@/lib/utils"
 
-/** Narrow-list building blocks shared by the tools that dock in a side bar. */
-
-/** Collapsible view inside a tool, like Explorer's FOLDERS / OUTLINE / TIMELINE. */
-export function Section({ id, title, children }: { id: string; title: string; children: React.ReactNode }) {
-  const collapsed = useToolChromeStore((s) => s.collapsed[id])
-  const toggle = useToolChromeStore((s) => s.toggleSection)
-  const Chevron = collapsed ? ChevronRight : ChevronDown
-
-  return (
-    <div className="flex min-h-0 flex-col">
-      <button
-        onClick={() => toggle(id)}
-        aria-expanded={!collapsed}
-        className="flex h-[22px] shrink-0 items-center gap-0.5 px-1 text-[11px] font-semibold uppercase tracking-wide hover:bg-list-item-hover"
-      >
-        <Chevron className="size-4 shrink-0" />
-        <span className="truncate">{title}</span>
-      </button>
-      {!collapsed && <div className="min-h-0">{children}</div>}
-    </div>
-  )
-}
+/** Narrow-list building blocks shared by the workspace's side panels. */
 
 export function Row({
   active,
@@ -47,27 +28,36 @@ export function Row({
   title?: string
 }) {
   return (
-    <button
+    // A div with role="button", since the Item slots below are divs and invalid
+    // inside a real <button>. onKeyDown restores native-button Enter/Space activation.
+    <Item
+      size="xs"
+      role="button"
+      tabIndex={0}
       onClick={onClick}
       onDoubleClick={onDoubleClick}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault()
+          onClick?.()
+        }
+      }}
       title={title}
+      // A colour change alone says nothing to a screen reader.
+      aria-current={active ? "true" : undefined}
       className={cn(
-        "flex w-full items-center gap-1.5 px-5 text-[13px] hover:bg-list-item-hover",
+        "w-full flex-nowrap gap-1.5 rounded-none border-0 px-5 py-0 text-[13px] hover:bg-list-item-hover",
         subtitle ? "py-0.5" : "h-[22px]",
         active && "bg-accent text-accent-foreground",
       )}
     >
-      {icon}
-      {subtitle ? (
-        <span className="flex min-w-0 flex-col text-left">
-          <span className="truncate">{label}</span>
-          <span className="truncate text-[11px] text-muted-foreground">{subtitle}</span>
-        </span>
-      ) : (
+      {icon && <ItemMedia className="shrink-0">{icon}</ItemMedia>}
+      <ItemContent className="min-w-0 gap-0">
         <span className="truncate">{label}</span>
-      )}
-      {trailing && <span className="ml-auto shrink-0 pl-2">{trailing}</span>}
-    </button>
+        {subtitle && <span className="truncate text-[11px] text-muted-foreground">{subtitle}</span>}
+      </ItemContent>
+      {trailing && <ItemActions className="shrink-0 pl-2">{trailing}</ItemActions>}
+    </Item>
   )
 }
 
@@ -76,26 +66,52 @@ export function Empty({ children }: { children: React.ReactNode }) {
 }
 
 /** A failed query, so a dead backend never reads as "nothing here yet". */
-export function ErrorState({ error, className }: { error: unknown; className?: string }) {
+export function ErrorState({
+  error,
+  className,
+  onRetry,
+}: {
+  error: unknown
+  className?: string
+  onRetry?: () => void
+}) {
   return (
-    <div className={cn("px-5 py-2 text-[13px] text-destructive", className)}>
-      Could not load: {error instanceof Error ? error.message : String(error)}
-    </div>
+    <Alert
+      variant="destructive"
+      className={cn("gap-1.5 rounded-none border-0 px-5 py-2 text-[13px]", className)}
+    >
+      <AlertTitle>Could not load: {errorMessage(error)}</AlertTitle>
+      {/* Queries retry once and do not refetch on focus, so without this a blip
+          strands the view until the tab is closed and reopened. */}
+      {onRetry && (
+        <AlertDescription>
+          <button
+            onClick={onRetry}
+            className="text-muted-foreground underline underline-offset-2 hover:text-foreground"
+          >
+            Try again
+          </button>
+        </AlertDescription>
+      )}
+    </Alert>
   )
 }
 
 export function InfoRow({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex h-[22px] items-baseline gap-2 px-5 text-[13px]">
+    <Item
+      size="xs"
+      className="h-[22px] flex-nowrap items-baseline gap-2 rounded-none border-0 px-5 py-0 text-[13px]"
+    >
       <span className="shrink-0 text-muted-foreground">{label}</span>
       <span className="ml-auto truncate" title={value}>
         {value}
       </span>
-    </div>
+    </Item>
   )
 }
 
-/** Icon button for a dock header's action slot. */
+/** Icon button for a panel header's action slot. */
 export function TitleAction({
   label,
   icon: Icon,

@@ -1,5 +1,6 @@
 """Generic task status endpoint for all Celery tasks"""
 
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends
@@ -14,11 +15,11 @@ from pypsa_app.backend.tasks import get_task_status_response
 router = APIRouter()
 
 
-@router.get("/status/{task_id}", response_model=TaskStatusResponse)
+@router.get("/status/{task_id}")
 def get_task_status(
     task_id: UUID,
-    user: User = Depends(get_active_user),
-    db: Session = Depends(get_db),
+    user: Annotated[User, Depends(get_active_user)],
+    db: Annotated[Session, Depends(get_db)],
 ) -> TaskStatusResponse:
     """Get status of a background Celery task the caller queued.
 

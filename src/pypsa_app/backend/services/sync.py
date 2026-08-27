@@ -25,6 +25,7 @@ from pypsa_app.backend.filters import (
     apply_filter_to_query,
     enum_coercer,
     name_to_id,
+    project_coercer,
 )
 from pypsa_app.backend.models import (
     Permission,
@@ -34,7 +35,12 @@ from pypsa_app.backend.models import (
     User,
     Visibility,
 )
-from pypsa_app.backend.permissions import has_permission
+from pypsa_app.backend.permissions import (
+    effective_visibility_clause,
+    effective_visibility_column,
+    has_permission,
+    join_project,
+)
 from pypsa_app.backend.schemas.run import (
     RunListMeta,
     RunListResponse,
@@ -50,40 +56,30 @@ from pypsa_app.backend.services.snakedispatch import SnakedispatchError
 
 logger = logging.getLogger(__name__)
 
-# Hold references to fire-and-forget callback tasks to prevent garbage collection.
-_background_tasks: set[asyncio.Task] = set()
 
-# Statuses where the dispatch backend job has settled, so we stop polling it.
-# UPLOADING belongs here because the backend job is done even though the local
-# output import is still running.
-SETTLED_STATUSES = {
-    RunStatus.UPLOADING,
+# Hold references to fire-and-forget callback tasks to prevent garbage collection.
+_background_tasks: set[asyncio.Task[Any]] = set()
+
+# Statuses where the run is finished, so polling and callbacks stop.
+TERMINAL_STATUSES = {
     RunStatus.COMPLETED,
     RunStatus.FAILED,
     RunStatus.ERROR,
     RunStatus.CANCELLED,
 }
 
-# Statuses where import has already been triggered or finished
-_IMPORT_TRIGGERED_STATUSES = {RunStatus.UPLOADING, RunStatus.COMPLETED, RunStatus.ERROR}
-
 _SYNC_FIELDS = [
     "workflow",
     "configfile",
     "git_ref",
     "git_sha",
+    "git_dirty",
     "exit_code",
     "started_at",
     "completed_at",
     "total_job_count",
     "jobs_finished",
 ]
-
-
-# The truly terminal statuses (UPLOADING is settled at the backend but not final).
-TERMINAL_STATUSES = SETTLED_STATUSES - {RunStatus.UPLOADING}
-
-_CALLBACK_STATUSES = TERMINAL_STATUSES
 
 _DATETIME_FIELDS = {"started_at", "completed_at"}
 
@@ -112,7 +108,7 @@ def delete_run_and_remote(run: Run, db: Session) -> str:
     if client:
         try:
             client.delete_job(str(run.job_id))
-        except Exception:
+        except Exception:  # noqa: BLE001 remote cleanup is best-effort, row still goes
             logger.warning(
                 "Remote cleanup failed for run %s", run.job_id, exc_info=True
             )
@@ -127,6 +123,10 @@ def _build_run_field_map(user: User, db: Session) -> FieldMap:
     username_to_id = name_to_id(db, User, "username", "user")
     return {
         "status": FieldSpec(Run.status, enum_coercer(RunStatus)),
+        # The effective one, so the facet selects the rows whose badge says so.
+        "visibility": FieldSpec(
+            effective_visibility_column(Run), enum_coercer(Visibility)
+        ),
         "workflow": FieldSpec(Run.workflow, str),
         "owner": FieldSpec(
             Run.user_id, lambda s: user.id if s == "me" else username_to_id(s)
@@ -136,6 +136,7 @@ def _build_run_field_map(user: User, db: Session) -> FieldMap:
         "backend": FieldSpec(
             Run.backend_id, name_to_id(db, SnakedispatchBackend, "name", "backend")
         ),
+        "project": FieldSpec(Run.project_id, project_coercer),
     }
 
 
@@ -149,7 +150,7 @@ def _run_filter_options(db: Session, user_filter: Any | None) -> dict[str, Any]:
     def distinct(col: Any) -> list[Any]:
         stmt = select(col).where(col.isnot(None)).distinct()
         if user_filter is not None:
-            stmt = stmt.where(user_filter)
+            stmt = join_project(stmt, Run).where(user_filter)
         return sorted(db.scalars(stmt).all())
 
     present_statuses = set(distinct(Run.status))
@@ -190,7 +191,7 @@ def list_runs_page(
     user_filter = (
         or_(
             Run.user_id == user.id,
-            Run.visibility == Visibility.PUBLIC,
+            effective_visibility_clause(Run),
         )
         if not is_admin
         else None
@@ -198,7 +199,14 @@ def list_runs_page(
 
     filter_options = _run_filter_options(db, user_filter)
 
-    query = select(Run).options(joinedload(Run.owner), joinedload(Run.backend))
+    # The project is joined for everyone, not just for the visibility filter.
+    # The facet reads it, and the loader keeps serialization off a per row query.
+    query = join_project(
+        select(Run).options(
+            joinedload(Run.owner), joinedload(Run.backend), joinedload(Run.project)
+        ),
+        Run,
+    )
     if user_filter is not None:
         query = query.where(user_filter)
 
@@ -226,18 +234,10 @@ def list_runs_page(
     )
 
 
-def _apply_status_transition(
-    run: Run, raw_status: Any, db: Session
-) -> tuple[bool, bool]:
-    """Reconcile run.status from the backend's reported status.
-
-    Returns ``(changed, enqueue_import)``: ``changed`` marks a status update for
-    the caller's flush; ``enqueue_import`` signals the completed-with-pending-
-    import case, where the output import task must be dispatched and no callback
-    fires yet.
-    """
+def _apply_status_transition(run: Run, raw_status: Any) -> bool:
+    """Reconcile run.status from the backend's reported status."""
     if not raw_status:
-        return False, False
+        return False
     try:
         new_status = RunStatus(raw_status)
     except ValueError:
@@ -246,38 +246,18 @@ def _apply_status_transition(
             raw_status,
             run.job_id,
         )
-        return False, False
-
-    completed_with_import_pending = (
-        new_status == RunStatus.COMPLETED
-        and run.status not in _IMPORT_TRIGGERED_STATUSES
-    )
-    if completed_with_import_pending and run.import_networks:
-        run.status = RunStatus.UPLOADING
-        db.flush()
-        return False, True
-    if completed_with_import_pending:
-        run.status = RunStatus.COMPLETED
-        return True, False
+        return False
     if run.status != new_status:
         run.status = new_status
-        return True, False
-    return False, False
+        return True
+    return False
 
 
-def _enqueue_output_import(run: Run) -> None:
-    """Dispatch the background task that imports a completed run's outputs."""
-    # Lazy import breaks the services<->tasks import cycle.
-    from pypsa_app.backend.tasks import import_run_outputs_task  # noqa: PLC0415
-
-    import_run_outputs_task.apply_async(kwargs={"job_id": str(run.job_id)})
-
-
-def sync_run_from_job(run: Run, job: dict, db: Session) -> bool:
+def sync_run_from_job(run: Run, job: dict[str, Any], db: Session) -> bool:
     """Update a Run record from a Snakedispatch response dict.
 
-    Returns:
-        True if a callback should be fired after the transaction commits.
+    Returns True when the run freshly entered a terminal status, so the caller
+    fires its callback once after committing.
     """
     old_status = run.status
     changed = False
@@ -287,18 +267,59 @@ def sync_run_from_job(run: Run, job: dict, db: Session) -> bool:
             setattr(run, field, new_val)
             changed = True
 
-    status_changed, enqueue_import = _apply_status_transition(
-        run, job.get("status"), db
-    )
-    if enqueue_import:
-        _enqueue_output_import(run)
-        return False
-    changed = changed or status_changed
+    changed = _apply_status_transition(run, job.get("status")) or changed
+
+    # The earliest run to report a git_sha sets the project's ground truth.
+    # Once pinned it never moves, so guard on the pin being unset.
+    git_sha = job.get("git_sha")
+    if git_sha and run.project is not None and run.project.workflow_sha is None:
+        run.project.workflow_sha = git_sha
+        changed = True
 
     if changed:
         db.flush()
 
-    return run.status in _CALLBACK_STATUSES and old_status not in _CALLBACK_STATUSES
+    return run.status in TERMINAL_STATUSES and old_status not in TERMINAL_STATUSES
+
+
+def _poll_backend_runs(
+    backend_id: Any, client: Any, backend_runs: list[Run], db: Session
+) -> list[Run]:
+    """Sync one backend's runs, collecting the ones due a callback.
+
+    Returns the runs for the caller to act on after it commits the batch. One
+    run's failure is logged and never stops the rest.
+    """
+    callback_runs: list[Run] = []
+    for run in backend_runs:
+        try:
+            job = client.get_job(str(run.job_id))
+            if sync_run_from_job(run, job, db):
+                callback_runs.append(run)
+        except SnakedispatchError as exc:
+            if exc.status_code == 404:  # noqa: PLR2004
+                logger.warning(
+                    "Run %s not found on backend %s, marking as ERROR",
+                    run.job_id,
+                    backend_id,
+                )
+                run.status = RunStatus.ERROR
+                callback_runs.append(run)
+            else:
+                logger.warning(
+                    "Transient error syncing run %s on backend %s: %s",
+                    run.job_id,
+                    backend_id,
+                    exc.detail,
+                )
+        except Exception:  # noqa: BLE001 one run's failure must not stop the batch
+            logger.warning(
+                "Unexpected error syncing run %s on backend %s",
+                run.job_id,
+                backend_id,
+                exc_info=True,
+            )
+    return callback_runs
 
 
 def sync_non_terminal_runs() -> list[PendingCallback]:
@@ -311,7 +332,7 @@ def sync_non_terminal_runs() -> list[PendingCallback]:
     db = new_session()
     try:
         non_terminal = db.scalars(
-            select(Run).where(Run.status.notin_(SETTLED_STATUSES))
+            select(Run).where(Run.status.notin_(TERMINAL_STATUSES))
         ).all()
         if not non_terminal:
             return callbacks
@@ -320,38 +341,10 @@ def sync_non_terminal_runs() -> list[PendingCallback]:
             backend_runs = [r for r in non_terminal if r.backend_id == backend_id]
             if not backend_runs:
                 continue
-            callback_runs: list[Run] = []
-            for run in backend_runs:
-                try:
-                    job = client.get_job(str(run.job_id))
-                    if sync_run_from_job(run, job, db):
-                        callback_runs.append(run)
-                except SnakedispatchError as exc:
-                    if exc.status_code == 404:  # noqa: PLR2004
-                        logger.warning(
-                            "Run %s not found on backend %s, marking as ERROR",
-                            run.job_id,
-                            backend_id,
-                        )
-                        run.status = RunStatus.ERROR
-                        callback_runs.append(run)
-                    else:
-                        logger.warning(
-                            "Transient error syncing run %s on backend %s: %s",
-                            run.job_id,
-                            backend_id,
-                            exc.detail,
-                        )
-                except Exception:
-                    logger.warning(
-                        "Unexpected error syncing run %s on backend %s",
-                        run.job_id,
-                        backend_id,
-                        exc_info=True,
-                    )
+            callback_runs = _poll_backend_runs(backend_id, client, backend_runs, db)
             try:
                 db.commit()
-            except Exception:
+            except Exception:  # noqa: BLE001 commit failure logged, other backends continue
                 db.rollback()
                 logger.warning(
                     "Sync commit failed for backend %s", backend_id, exc_info=True
@@ -365,15 +358,29 @@ def sync_non_terminal_runs() -> list[PendingCallback]:
     return callbacks
 
 
+def _track(task: asyncio.Task[Any]) -> None:
+    """Hold a fire-and-forget task so it is not garbage collected."""
+    _background_tasks.add(task)
+    task.add_done_callback(_background_tasks.discard)
+
+
 async def run_sync_loop(interval: float = 10.0) -> None:
-    """Periodically sync non-terminal runs in a background thread."""
+    """Periodically sync non-terminal runs and resume settled agent runs."""
     while True:
         await asyncio.sleep(interval)
         try:
+            # Lazy import breaks the sync<->agent_resume cycle. Inside the try so
+            # an import failure cannot kill all run syncing. Cached after success.
+            from pypsa_app.backend.services.agent_resume import (  # noqa: PLC0415
+                find_pending_resumes,
+                start_resume_turn,
+            )
+
             callbacks = await asyncio.to_thread(sync_non_terminal_runs)
             for cb in callbacks:
-                task = asyncio.create_task(send_async(cb))
-                _background_tasks.add(task)
-                task.add_done_callback(_background_tasks.discard)
-        except Exception:
+                _track(asyncio.create_task(send_async(cb)))
+            resume_ids = await asyncio.to_thread(find_pending_resumes)
+            for job_id in resume_ids:
+                _track(asyncio.create_task(start_resume_turn(job_id)))
+        except Exception:  # noqa: BLE001 loop must survive any one iteration's failure
             logger.warning("Background run sync failed", exc_info=True)

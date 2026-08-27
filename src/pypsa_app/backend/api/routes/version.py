@@ -1,21 +1,50 @@
 """Version information endpoints"""
 
+from typing import Annotated
+
 import pypsa
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
+from sqlalchemy.orm import Session
 
 from pypsa_app.backend.__version__ import __version__
-from pypsa_app.backend.schemas.version import VersionResponse
+from pypsa_app.backend.api.deps import get_current_user_optional, get_db
+from pypsa_app.backend.auth.authenticate import login_capable_user_exists
+from pypsa_app.backend.models import User
+from pypsa_app.backend.schemas.version import AuthCapabilities, VersionResponse
+from pypsa_app.backend.services.agent_capability import agent_capability
 from pypsa_app.backend.settings import settings
 
 router = APIRouter()
 
 
-@router.get("/", response_model=VersionResponse)
-def get_version() -> VersionResponse:
-    """Get PyPSA and application version information"""
+def _auth_capabilities(db: Session) -> AuthCapabilities:
+    """Report the auth surface. The user table is only read when auth is on."""
+    if not settings.auth_enabled:
+        return AuthCapabilities(
+            enabled=False, registration_enabled=False, setup_required=False
+        )
+    return AuthCapabilities(
+        enabled=True,
+        registration_enabled=settings.auth_registration_enabled,
+        setup_required=not login_capable_user_exists(db),
+    )
+
+
+@router.get("/")
+def get_version(
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User | None, Depends(get_current_user_optional)],
+) -> VersionResponse:
+    """The single bootstrap payload the frontend branches on."""
+    agent = agent_capability(db, user.id if user is not None else None)
     return VersionResponse(
         version=__version__,
         pypsa_version=pypsa.__version__,
+        mode=settings.mode,
+        auth_enabled=settings.auth_enabled,
         demo_mode=settings.demo_mode,
-        runs_enabled=bool(settings.resolved_backends) or settings.demo_mode,
+        runs_enabled=settings.runs_enabled,
+        agent_enabled=agent.enabled,
+        agent_models=agent.models,
+        auth=_auth_capabilities(db),
     )
