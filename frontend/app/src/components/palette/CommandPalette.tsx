@@ -1,4 +1,4 @@
-import { useEffect } from "react"
+import { useEffect, useState } from "react"
 import { useLocation, useNavigate } from "react-router"
 import {
   Command,
@@ -16,6 +16,7 @@ import { isMac } from "@/lib/keys"
 import { usePaletteStore } from "@/stores/palette"
 import { useFocusedNetworkId } from "@/stores/tabs"
 import { groupedCommands, networkCommands, projectCommands, runCommands, type CommandCtx } from "./commands"
+import { searchCommandGroups } from "./search"
 
 function isTypingTarget(target: EventTarget | null) {
   const el = target as HTMLElement | null
@@ -32,30 +33,33 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
   const { data: runs } = useRuns({ limit: 50, sort_by: "created_at", sort_dir: "desc" }, runsEnabled)
   // Same params as the sidebar and the project facet, so this shares their cache entry.
   const { data: projects } = useProjects()
+  const [query, setQuery] = useState("")
 
   const ctx: CommandCtx = { networkId, runsEnabled, canAdminister, readOnly, inWorkspace, navigate }
 
   // Not memoized: Editor predicates read live store state, so a cached list would
   // show stale enabled-ness. Building ~150 command objects per render is cheap.
-  const groups = groupedCommands(ctx, [
-    ...networkCommands(data?.data ?? []),
-    ...runCommands(runs?.data ?? []),
-    ...projectCommands(projects?.data ?? []),
-  ])
+  const groups = searchCommandGroups(
+    groupedCommands(ctx, [
+      ...networkCommands(data?.data ?? []),
+      ...runCommands(runs?.data ?? []),
+      ...projectCommands(projects?.data ?? []),
+    ]),
+    query,
+  )
 
   return (
-    <>
+    <Command items={groups} value={query} onValueChange={setQuery}>
       <CommandInput placeholder="Type a command or search…" />
       <CommandList>
         <CommandEmpty>No results found.</CommandEmpty>
-        {groups.map(([group, cmds]) => (
-          <CommandGroup key={group} heading={group}>
-            {cmds.map((cmd) => (
+        {groups.map((group) => (
+          <CommandGroup key={group.value} heading={group.value} items={group.items}>
+            {group.items.map((cmd) => (
               <CommandItem
                 key={cmd.id}
-                value={cmd.label}
-                keywords={[group]}
-                onSelect={() => {
+                value={cmd}
+                onClick={() => {
                   onDone()
                   cmd.run(ctx)
                 }}
@@ -68,7 +72,7 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
           </CommandGroup>
         ))}
       </CommandList>
-    </>
+    </Command>
   )
 }
 
@@ -89,9 +93,7 @@ export function CommandPalette() {
 
   return (
     <CommandDialog open={open} onOpenChange={setOpen}>
-      <Command>
-        <PaletteBody onDone={() => setOpen(false)} />
-      </Command>
+      <PaletteBody onDone={() => setOpen(false)} />
     </CommandDialog>
   )
 }

@@ -31,6 +31,8 @@ const setup = (props: Partial<Parameters<typeof Combobox>[0]> = {}) => {
 
 const open = async (user: ReturnType<typeof userEvent.setup>) => {
   await user.click(screen.getByRole("combobox"))
+  // The popup opens in a rAF, so wait for it rather than asserting synchronously.
+  await screen.findByPlaceholderText("Search…")
 }
 
 describe("Combobox", () => {
