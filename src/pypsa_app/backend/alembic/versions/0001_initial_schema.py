@@ -269,7 +269,7 @@ def upgrade() -> None:
         sa.Column("project_id", sa.Uuid(), nullable=True),
         sa.Column("agent_session_id", sa.Uuid(), nullable=True),
         sa.Column(
-            "agent_resumed", sa.Boolean(), server_default=sa.text("0"), nullable=False
+            "agent_resumed", sa.Boolean(), server_default=sa.false(), nullable=False
         ),
         sa.Column(
             "created_at",
