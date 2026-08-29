@@ -8,6 +8,7 @@ then emit only the leaves where the merged tree deviates from the default.
 from __future__ import annotations
 
 import copy
+from typing import Any
 
 import yaml
 
@@ -17,7 +18,7 @@ from pypsa_app.backend.schemas.run import ConfigDeviation
 _ABSENT = object()
 
 
-def deep_merge(base: dict, override: dict) -> dict:
+def deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
     """Recursively merge override into base without mutating either.
 
     Two dicts at the same key merge recursively. Anything else, lists included,
@@ -49,7 +50,7 @@ def compute_deviations(default_yaml: str, user_yaml: str) -> list[ConfigDeviatio
     return deviations
 
 
-def _parse_mapping(text: str) -> dict:
+def _parse_mapping(text: str) -> dict[str, Any]:
     """Parse a YAML mapping, empty text as an empty mapping."""
     try:
         parsed = yaml.safe_load(text)
@@ -66,7 +67,10 @@ def _parse_mapping(text: str) -> dict:
 
 
 def _walk(
-    merged: dict, default: object, prefix: list[str], out: list[ConfigDeviation]
+    merged: dict[str, Any],
+    default: object,
+    prefix: list[str],
+    out: list[ConfigDeviation],
 ) -> None:
     """Collect deviating leaves of merged against default under prefix."""
     default_map = default if isinstance(default, dict) else {}

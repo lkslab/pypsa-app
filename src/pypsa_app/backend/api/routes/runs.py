@@ -283,9 +283,9 @@ def get_run_config_deviations(
     if run.project is None:
         raise HTTPException(404, "Run is not attached to a project")
     pin = ensure_ground_truth(db, run.project)
-    if pin is None or not has_workflow_clone(run.project_id):
+    if pin is None or not has_workflow_clone(run.project.id):
         raise HTTPException(404, "Project has no pinned workspace")
-    default_yaml = show_file(run.project_id, pin, settings.workflow_default_config)
+    default_yaml = show_file(run.project.id, pin, settings.workflow_default_config)
     if default_yaml is None:
         raise HTTPException(404, "Default config is absent at the pinned commit")
     try:

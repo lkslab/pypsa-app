@@ -57,6 +57,10 @@ def clone_workspace(project_id: uuid.UUID, workflow_url: str, ref: str | None) -
         )
     )
 
+    if result.git_sha is None:
+        msg = f"clone of {workflow_url} produced no commit sha"
+        raise RuntimeError(msg)
+
     # Short session again. Recheck in case another writer pinned while the clone ran, so
     # the first writer wins and this attempt leaves the pin untouched.
     with new_session() as db:

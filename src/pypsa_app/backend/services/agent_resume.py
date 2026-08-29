@@ -10,12 +10,14 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections import deque
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from sqlalchemy import select, update
 
 if TYPE_CHECKING:
     import uuid
+
+    from sqlalchemy.engine import CursorResult
 
 from pypsa_app.backend.api.routes.agent.sessions import _history
 from pypsa_app.backend.database import new_session
@@ -49,7 +51,7 @@ def heal_orphaned_streaming() -> int:
             .values(status="interrupted")
         )
         db.commit()
-        return result.rowcount
+        return cast("CursorResult[Any]", result).rowcount
 
 
 _LOG_TAIL_LINES = 100

@@ -287,6 +287,8 @@ def get_project_diff(
     try:
         pin = ensure_ground_truth(db, project)
         base_sha = pin if pin is not None else head_sha(project.id)
+        if base_sha is None:
+            raise HTTPException(404, "project workspace has no commits")
         from_tree = commit_tree_of(project.id, from_ if from_ is not None else base_sha)
         to_tree = (
             commit_tree_of(project.id, to)

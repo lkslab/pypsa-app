@@ -62,6 +62,7 @@ runs = [
 
 dev = [
     "mypy>=1.19,<2",
+    "types-PyYAML>=6",
     "pytest>=9.1.1,<10",
     "pytest-asyncio>=1.4.0,<2",
     "pytest-alembic>=0.12,<0.13",
@@ -100,8 +101,9 @@ version_scheme = "no-guess-dev"
 exclude-newer = "7 days"
 
 [tool.check-wheel-contents]
-# Alembic migrations are loaded by file path, not imported
-ignore = "W004"
+# W004: alembic migrations are loaded by file path, not imported.
+# W009: agent and snakedispatch are vendored top-level packages.
+ignore = "W004,W009"
 
 [tool.mypy]
 python_version = "3.13"

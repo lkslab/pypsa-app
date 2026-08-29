@@ -16,14 +16,15 @@ import shutil
 import subprocess
 import tempfile
 from pathlib import Path
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, Literal, NamedTuple
 
 from pypsa_app.backend.services.project_workdir import project_dir
 
 if TYPE_CHECKING:
     import uuid
-    from typing import Literal
 
+
+_Status = Literal["added", "modified", "deleted", "renamed"]
 
 # snakedispatch control files, mirrored from src/snakedispatch/backends/local.py
 # as an own constant so this module never imports the runs-extra package.
@@ -38,7 +39,7 @@ CONTROL_FILES: tuple[str, ...] = (
 # Identity for the few git commands that insist on one, harmless for the rest.
 _IDENTITY = ("-c", "user.email=pypsa-app@localhost", "-c", "user.name=pypsa-app")
 
-_STATUS_MAP = {"A": "added", "M": "modified", "D": "deleted"}
+_STATUS_MAP: dict[str, _Status] = {"A": "added", "M": "modified", "D": "deleted"}
 
 
 class GitReadError(Exception):
@@ -53,7 +54,7 @@ class ChangedFile(NamedTuple):
     """
 
     path: str
-    status: Literal["added", "modified", "deleted", "renamed"]
+    status: _Status
     additions: int | None
     deletions: int | None
     old_path: str | None
@@ -178,10 +179,10 @@ def _git(
 
 def _parse_name_status(
     data: str,
-) -> list[tuple[Literal["added", "modified", "deleted", "renamed"], str | None, str]]:
+) -> list[tuple[_Status, str | None, str]]:
     """Parse `diff --name-status -z` into (status, old_path, path) records."""
     tokens = data.split("\0")
-    records = []
+    records: list[tuple[_Status, str | None, str]] = []
     i = 0
     while i < len(tokens):
         token = tokens[i]

@@ -4,7 +4,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-import yaml  # type: ignore[import-untyped]  # types-PyYAML not in the synced env
+import yaml
 from pydantic import BaseModel, field_validator
 from pydantic_settings import BaseSettings
 
