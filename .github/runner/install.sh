@@ -17,7 +17,7 @@ curl -fsSL "https://github.com/actions/runner/releases/download/v${VERSION}/acti
   | tar -xz -C "$RUNNER_HOME"
 chown -R "$RUNNER_USER:$RUNNER_USER" "$RUNNER_HOME"
 
-apt-get install -y -qq libicu-dev unzip >/dev/null
+apt-get install -y -qq libicu-dev unzip gpg >/dev/null
 (cd "$RUNNER_HOME" && sudo -u "$RUNNER_USER" ./config.sh --unattended \
   --url "$REPO_URL" --token "$TOKEN" --name "$(hostname)" --labels self-hosted,linux,x64 --replace)
 

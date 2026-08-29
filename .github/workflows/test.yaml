@@ -32,6 +32,9 @@ jobs:
     defaults:
       run:
         working-directory: frontend/app
+    env:
+      # puppeteer is a devDependency nothing in CI runs, skip the Chrome download.
+      PUPPETEER_SKIP_DOWNLOAD: 1
     steps:
     - name: Checkout repository
       uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6.0.3
@@ -102,6 +105,8 @@ jobs:
       # skips its postgres parametrization, so the sqlite job also proves the
       # suite passes with no database server available.
       TEST_POSTGRES_URL: ${{ matrix.backend == 'postgres' && 'postgresql+psycopg2://test:test@localhost:5432/test' || '' }}
+      # Unset on the private repo, where tokenless Codecov uploads are refused.
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
     steps:
     - name: Checkout repository
@@ -123,7 +128,7 @@ jobs:
 
     - name: Install dependencies and built wheel
       run: |
-        uv sync --extra dev --extra server --no-install-project
+        uv sync --extra dev --extra server --extra runs --extra agent --no-install-project
         uv pip install dist/*.whl
 
     # docs/configuration.md is generated from Settings. It had documented two
@@ -144,14 +149,14 @@ jobs:
         && uv run --no-sync coverage xml
 
     - name: Upload coverage to Codecov
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && env.CODECOV_TOKEN != '' }}
       uses: codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f  # v7.0.0
       with:
         token: ${{ secrets.CODECOV_TOKEN }}
         flags: unit-tests,backend-${{ matrix.backend }}
 
     - name: Upload test results to Codecov
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && env.CODECOV_TOKEN != '' }}
       uses: codecov/test-results-action@6ba3fdeec616fb91fd6a389b788a2366835a0fa2  # v1.2.1
       with:
         token: ${{ secrets.CODECOV_TOKEN }}
