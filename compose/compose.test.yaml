@@ -1,22 +1,15 @@
-# Test overlay on compose.yaml. It adds the fixture git server and the few settings
-# the integration and e2e suites need. It only adds and tunes, so every service under
-# test is the real one. Driven by `make test-stack-up` / `make test-stack-down`:
-#   docker compose -f compose/compose.yaml -f compose/compose.test.yaml \
-#     --env-file compose/.env.local up -d --build --wait
+# Test overlay on compose.yaml: adds the fixture git server and the settings the
+# integration and e2e suites need on top of the real services. Driven by
+# `make test-stack-up` / `make test-stack-down`.
 
 name: pypsa-app
 
 services:
   api:
     environment:
-      # .env.local points at 172.17.0.1:8010 (the docker0 gateway) because the
-      # dev API also runs on the host. That address is dead on Docker Desktop,
-      # so the tests use the service name, which resolves everywhere.
-      # Setting it on `api` alone is enough. It is the only process that reads
-      # SNAKEDISPATCH_BACKENDS, everything else reaches a backend through the
-      # database row the API lifespan upserts from this value. `celery-worker`
-      # also sits in the `include:`d compose.services.yaml, which an override
-      # file cannot reliably reach.
+      # Overrides .env.local's docker0-gateway address, which is dead on Docker
+      # Desktop, with the service name instead. Only `api` reads this, other
+      # services reach the backend through the database row it upserts.
       SNAKEDISPATCH_BACKENDS: local=http://snakedispatch:8000
       # Runs have to reach a terminal state fast enough for a test to poll them.
       SNAKEDISPATCH_SYNC_INTERVAL: "1.0"
@@ -24,8 +17,7 @@ services:
       # of 5/minute would fail unrelated tests.
       RATELIMIT_LOGIN: 100/minute
       # Off by default, so without this `POST /auth/register` is a flat 403 and
-      # the pending-account path cannot be exercised. Registered users still
-      # land in PENDING and still cannot log in.
+      # the pending-account path cannot be exercised.
       AUTH_REGISTRATION_ENABLED: "true"
 
   # Serves the fixture workflow as http://gitserver/workflow.git over dumb HTTP.

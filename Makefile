@@ -28,14 +28,10 @@ dev:
 	@$(FOLLOW)
 	@$(WATCH)
 
-# Every check the repo has, run before committing. Ordered fastest-failure-first
-# (the frontend build is by far the slowest), and make stops at the first failure.
-# One sync up front, with the extras CI installs, so all three Python steps see
-# the same environment. `--no-sync` then keeps them from re-resolving it.
-# ruff lints src/ only, because tests/ carries ~200 pre-existing violations that
-# are nobody's current job, so widening this glob just makes the target red forever.
-# pytest inherits `-m 'not integration'` from pyproject, so the stack-dependent
-# suites stay out and `check` never needs Docker.
+# Every check the repo has, run before committing, ordered fastest-to-fail first.
+# One `uv sync` up front, then `--no-sync`, so all three Python steps share one
+# environment. ruff runs on src/ only: tests/ still carries pre-existing violations.
+# pytest keeps the stack-dependent suites out via the marker in pyproject.toml.
 check:
 	uv sync --extra dev --extra server --extra runs --extra agent
 	uv run --no-sync ruff check src/
@@ -52,12 +48,10 @@ down:
 logs:
 	@tail -f .compose.log
 
-# Boots the stack the integration and e2e suites run against, which is `dev`
-# without the log follower and the frontend watcher, plus the fixture workflow
-# repo the gitserver container serves.
-# Services are listed explicitly to leave out cliproxy, an external Docker Hub
-# image that only bridges a personal Codex subscription in dev and that no test
-# needs. Everything else, including the real agent service, boots.
+# Boots the stack the integration and e2e suites run against: `dev` without the
+# log follower and frontend watcher, plus the fixture workflow repo the gitserver
+# container serves. Services are listed explicitly to leave out cliproxy, which
+# only bridges a personal Codex subscription and no test needs.
 test-stack-up:
 	scripts/build_fixture_repo.sh
 	cd frontend/app && [ -d node_modules ] || npm ci
@@ -71,15 +65,12 @@ test-stack-down:
 
 # The black-box suite against the stack `test-stack-up` boots. `-m integration`
 # on the command line overrides the ini's `-m 'not integration'`, which is what
-# keeps these out of a plain `uv run pytest`. Re-runnable against a warm stack.
+# keeps these out of a plain `uv run pytest`.
 test-integration:
 	uv run --extra dev pytest tests/integration -m integration -v
 
-# The browser journeys, against the same stack `test-stack-up` boots. Start it
-# first, this target only drives a browser at it. `npm ci` pins the harness to
-# e2e/package-lock.json, and the Chromium build it drives is installed here too.
-# The download is cached, so repeat runs only re-check it. No `--with-deps`, since
-# that path shells out to `sudo apt-get` on every Linux invocation and would
-# prompt for a password inside the recipe. CI installs the OS deps in its own step.
+# The browser journeys against the stack `test-stack-up` boots. Run that first.
+# No `--with-deps`, since it shells out to `sudo apt-get` and would prompt for a
+# password here. CI installs the OS deps in its own step.
 test-e2e:
 	cd e2e && npm ci && npx playwright install chromium && npx playwright test

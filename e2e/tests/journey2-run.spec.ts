@@ -24,14 +24,8 @@ const CONFIGFILE = "config/config.yaml"
  * How long the run gets to reach "Completed".
  *
  * The fixture workflow ships no pixi.lock on purpose, so the first run on a cold
- * stack pays a full conda solve and download before snakemake even starts. That
- * is minutes, not seconds. The workflow itself finishes instantly afterwards.
- * Same budget as `RUN_TIMEOUT` in `tests/integration/test_runs.py`.
- *
- * If CI timing makes this flaky, weaken the final assertion to the run being
- * visible as Running and leave
- * `tests/integration/test_runs.py::test_successful_run_produces_logs_and_outputs`
- * as the authority on the terminal status. Record the weakening on the spec issue.
+ * stack pays a full conda solve before snakemake even starts, minutes not
+ * seconds. Same budget as `RUN_TIMEOUT` in `tests/integration/test_runs.py`.
  */
 const RUN_TIMEOUT_MS = 10 * 60_000
 

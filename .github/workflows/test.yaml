@@ -61,13 +61,9 @@ jobs:
     - name: Build
       run: npx vite build
 
-    # v8 writes coverage paths relative to the vitest root (`src/...`), and this
-    # repo has a second `src/` at the top level for the Python package. The
-    # upload runs from the repo root (the pinned codecov-action has no
-    # working-directory input), so the paths are rebased here rather than left
-    # to Codecov's path fixer, whose guess decides whether codecov.yml's
-    # `frontend` flag (`^frontend/app/src.*`) carries any data at all. `if`
-    # matches the upload's, so a leg that wrote no report is skipped, not failed.
+    # v8 writes paths as `src/...`, but codecov.yml's `frontend` flag matches
+    # `frontend/app/src...`, so rebase here rather than trust Codecov's path fixer.
+    # `if` matches the upload's, so a leg with no report is skipped, not failed.
     - name: Rebase coverage paths on the repo root
       if: ${{ !cancelled() }}
       run: |
