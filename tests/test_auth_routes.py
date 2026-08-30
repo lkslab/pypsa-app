@@ -215,6 +215,32 @@ def test_register_creates_a_pending_user(build_app: Callable[..., FastAPI]) -> N
     assert SESSION_COOKIE_NAME not in res.cookies
 
 
+def test_register_succeeds_with_the_rate_limiter_live(
+    build_app: Callable[..., FastAPI], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Register with the limiter enabled, as it is on a real stack.
+
+    slowapi injects X-RateLimit-* headers after the handler returns, which
+    requires a `response: Response` parameter on every rate-limited endpoint.
+    Register was missing it, turning every real-stack registration into a 500
+    that the suite's blanket `enabled = False` kept invisible.
+    """
+    app = build_app(auth_registration_enabled=True)
+    monkeypatch.setattr(get_limiter(), "enabled", True)
+
+    res = TestClient(app).post(
+        "/auth/register",
+        json={
+            "username": "limited",
+            "email": "limited@example.com",
+            "password": GOOD_PASSWORD,
+        },
+    )
+
+    assert res.status_code == 201, res.text
+    assert "x-ratelimit-limit" in res.headers
+
+
 def test_register_duplicate_username_is_409(
     build_app: Callable[..., FastAPI],
 ) -> None:

@@ -1,0 +1,27 @@
+# Fixture workflow for the integration and e2e suites. Deliberately trivial: one
+# rule, no inputs, no conda envs, so a run reaches a terminal state in seconds.
+# Snakedispatch launches it as `pixi run snakemake --configfile <configfile>`.
+
+
+configfile: "config/config.yaml"
+
+
+rule all:
+    input:
+        "results/output.txt",
+
+
+rule write_output:
+    output:
+        "results/output.txt",
+    params:
+        # Shell has no booleans, so hand it 1/0.
+        fail=int(bool(config.get("fail", False))),
+    shell:
+        """
+        if [ {params.fail} -eq 1 ]; then
+            echo "fixture workflow: failing on purpose" >&2
+            exit 1
+        fi
+        echo "fixture workflow ok" > {output}
+        """

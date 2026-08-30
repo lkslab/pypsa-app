@@ -95,6 +95,7 @@ def setup(
 @get_limiter().limit(settings.ratelimit_login)
 def register(
     request: Request,  # noqa: ARG001 required by the slowapi rate limiter
+    response: Response,  # noqa: ARG001 slowapi needs it to inject rate-limit headers
     body: RegisterRequest,
     background: BackgroundTasks,
     db: Annotated[Session, Depends(get_db)],

@@ -1,0 +1,2 @@
+# Failure config: the single rule exits 1, so the run ends in a failed state.
+fail: true

@@ -61,6 +61,9 @@ runs = [
 ]
 
 dev = [
+    # Pinned to the .pre-commit-config.yaml rev so `make check` and the hook
+    # cannot disagree about what is a lint error. Bump both together.
+    "ruff==0.15.9",
     "mypy>=1.19,<3",
     "types-PyYAML>=6",
     "pytest>=9.1.1,<10",
@@ -121,6 +124,11 @@ disable_error_code = ["untyped-decorator"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+markers = ["integration: needs the running compose stack"]
+# tests/integration talks to a live stack, so it stays out of a plain run.
+# `pytest tests/integration -m integration` re-selects it, because a
+# command-line -m overrides this one.
+addopts = "-m 'not integration'"
 
 [tool.coverage.run]
 branch = true

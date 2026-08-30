@@ -33,8 +33,8 @@ jobs:
       run:
         working-directory: frontend/app
     env:
-      # puppeteer is a devDependency nothing in CI runs, skip the Chrome download.
-      PUPPETEER_SKIP_DOWNLOAD: 1
+      # Unset on the private repo, where tokenless Codecov uploads are refused.
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
     steps:
     - name: Checkout repository
       uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6.0.3
@@ -50,9 +50,37 @@ jobs:
     - name: Lint
       run: npm run lint
 
-    # build chains tsc -b && vitest run && vite build, so this covers all three.
-    - name: Type-check, test and build
-      run: npm run build
+    # `npm run build` chains these three. Split apart so the test leg can emit
+    # coverage without the other two running under --coverage.
+    - name: Type-check
+      run: npx tsc -b
+
+    - name: Test with coverage
+      run: npm run test:coverage
+
+    - name: Build
+      run: npx vite build
+
+    # v8 writes paths as `src/...`, but codecov.yml's `frontend` flag matches
+    # `frontend/app/src...`, so rebase here rather than trust Codecov's path fixer.
+    # `if` matches the upload's, so a leg with no report is skipped, not failed.
+    - name: Rebase coverage paths on the repo root
+      if: ${{ !cancelled() }}
+      run: |
+        [ -f coverage/lcov.info ] || exit 0
+        sed 's|^SF:src/|SF:frontend/app/src/|' coverage/lcov.info > coverage/lcov.repo.info
+        mv coverage/lcov.repo.info coverage/lcov.info
+        # `|| echo`: no SF: records is a truncated report, not a reason to fail
+        # the job, and `run:` blocks exit with their last command's status.
+        grep -m1 '^SF:' coverage/lcov.info || echo "no SF: records in lcov.info"
+
+    - name: Upload coverage to Codecov
+      if: ${{ !cancelled() && env.CODECOV_TOKEN != '' }}
+      uses: codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f  # v7.0.0
+      with:
+        token: ${{ secrets.CODECOV_TOKEN }}
+        files: frontend/app/coverage/lcov.info
+        flags: frontend
 
   typecheck:
     name: Type-check (mypy)
@@ -85,20 +113,6 @@ jobs:
       matrix:
         backend: [sqlite, postgres]
 
-    services:
-      postgres:
-        image: postgres:18-alpine
-        env:
-          POSTGRES_USER: test
-          POSTGRES_PASSWORD: test
-          POSTGRES_DB: test
-        ports:
-        - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U test -d test"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
 
     env:
       # Only the postgres job points at the service. Unset, the db_engine fixture
@@ -142,6 +156,16 @@ jobs:
     # The whole suite, not `-k <backend>`: only the migration tests carry a
     # backend in their node ids, so filtering by it dropped every other test
     # from both jobs. The dialects are covered by the db_engine fixture instead.
+    # A plain container, not `services:`, which GitHub only supports on Linux
+    # runners and the self-hosted one is a Mac.
+    - name: Start postgres
+      if: matrix.backend == 'postgres'
+      run: |
+        docker rm -f ci-postgres 2>/dev/null || true
+        docker run -d --name ci-postgres -p 5432:5432 \
+          -e POSTGRES_USER=test -e POSTGRES_PASSWORD=test -e POSTGRES_DB=test postgres:18-alpine
+        for i in $(seq 1 30); do docker exec ci-postgres pg_isready -U test -d test && exit 0; sleep 2; done
+        docker logs ci-postgres; exit 1
     - name: Run pytest
       run: >
         uv run --no-sync pytest -v
@@ -161,3 +185,125 @@ jobs:
       with:
         token: ${{ secrets.CODECOV_TOKEN }}
         flags: unit-tests,backend-${{ matrix.backend }}
+
+    - name: Stop postgres
+      if: always() && matrix.backend == 'postgres'
+      run: docker rm -f ci-postgres 2>/dev/null || true
+  integration:
+    name: Integration (compose stack)
+    # Pinned to ubuntu-latest instead of ${{ vars.CI_RUNNER }}, because this job
+    # boots the compose stack and the self-hosted runner is not guaranteed to have
+    # a Docker daemon. The other jobs only need Python/Node, so they can keep floating.
+    runs-on: ubuntu-latest
+    # A cold stack builds the app image, and the fixture workflow ships no
+    # pixi.lock, so its first Snakemake run pays a full conda solve.
+    timeout-minutes: 45
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6.0.3
+      with:
+        fetch-depth: 0   # Needed for setuptools_scm
+
+    - name: Install uv
+      uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39  # v8.2.0
+      with:
+        enable-cache: true
+        python-version: "3.13"
+
+    # Node is needed before `make test-stack-up`, not after. That target runs
+    # `npm ci` + `npx vite build` in frontend/app, because the built SPA is
+    # gitignored and bind-mounted into the api container.
+    - uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903  # v6.0.0
+      with:
+        node-version: 22
+        cache: npm
+        cache-dependency-path: frontend/app/package-lock.json
+
+    - name: Install dependencies
+      run: uv sync --extra dev
+
+    - name: Start the test stack
+      run: make test-stack-up
+
+    - name: Run integration suite
+      run: make test-integration
+
+    # Same flags as the Makefile's COMPOSE_TEST, inlined so this file stays the
+    # only thing the CI jobs add.
+    - name: Dump stack diagnostics
+      if: failure()
+      run: |
+        docker compose -f compose/compose.yaml -f compose/compose.test.yaml \
+          --env-file compose/.env.local logs --no-color --tail=300
+        docker ps -a
+
+  e2e:
+    name: E2E (Playwright)
+    # Pinned for the same reason as the integration job, it needs a Docker daemon.
+    runs-on: ubuntu-latest
+    # As above, plus the Chromium download and one Playwright retry.
+    timeout-minutes: 60
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6.0.3
+      with:
+        fetch-depth: 0   # Needed for setuptools_scm
+
+    # Not for a test runner. `make test-stack-up` computes the image version with
+    # setuptools_scm through `uv run`.
+    - name: Install uv
+      uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39  # v8.2.0
+      with:
+        enable-cache: true
+        python-version: "3.13"
+
+    # Before the stack, which builds the frontend with this npm.
+    - uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903  # v6.0.0
+      with:
+        node-version: 22
+        cache: npm
+        cache-dependency-path: e2e/package-lock.json
+
+    # `make test-e2e` unrolled, so the browser install is its own cached-looking
+    # step and a failing journey is not buried under `npm ci` output.
+    - name: Install Playwright harness
+      working-directory: e2e
+      run: npm ci
+
+    # Before the stack, not just before the browser. Playwright transpiles the
+    # specs without checking them, so a type error would otherwise surface
+    # mid-journey, after a cold compose build and a conda solve. Neither step
+    # needs the stack.
+    - name: Type-check
+      working-directory: e2e
+      run: npm run typecheck
+
+    - name: Start the test stack
+      run: make test-stack-up
+
+    - name: Install Chromium
+      working-directory: e2e
+      run: npx playwright install --with-deps chromium
+
+    - name: Run browser journeys
+      working-directory: e2e
+      run: npx playwright test
+
+    # Traces (retain-on-failure) and screenshots for whichever journey broke.
+    - name: Upload Playwright report
+      if: failure()
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+      with:
+        name: playwright-report
+        path: |
+          e2e/playwright-report/
+          e2e/test-results/
+        retention-days: 7
+        if-no-files-found: ignore
+
+    - name: Dump stack diagnostics
+      if: failure()
+      run: |
+        docker compose -f compose/compose.yaml -f compose/compose.test.yaml \
+          --env-file compose/.env.local logs --no-color --tail=300
+        docker ps -a

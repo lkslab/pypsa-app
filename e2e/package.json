@@ -1,0 +1,15 @@
+{
+  "name": "pypsa-app-e2e",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Browser journeys against the compose stack (`make test-stack-up`).",
+  "scripts": {
+    "test": "playwright test",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.62.1",
+    "@types/node": "^22.20.1",
+    "typescript": "^5.9.3"
+  }
+}

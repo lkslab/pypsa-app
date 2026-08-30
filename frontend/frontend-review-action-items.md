@@ -323,8 +323,8 @@ gets cleared on `done`/`error`. Ten lines, removes constant idle re-renders.
 `next-themes`, `react-hook-form`, `@hookform/resolvers`, `zod`, `@tanstack/react-table`
 have zero imports in `src/` (react-hook-form is referenced only by the unused
 `components/ui/form.tsx`). Theming is hand-rolled in `stores/theme.ts`; forms are
-controlled inputs; the table view is hand-rolled. Remove all five (and see 4.2). Keep
-`puppeteer` (used by the headless verification workflow).
+controlled inputs; the table view is hand-rolled. Remove all five (and see 4.2).
+`puppeteer` is gone too: browser testing now lives in `e2e/` under Playwright.
 
 ### 4.2 Delete unused shadcn primitives
 **Files:** `src/components/ui/form.tsx`, `checkbox.tsx`, `popover.tsx`, `sheet.tsx`

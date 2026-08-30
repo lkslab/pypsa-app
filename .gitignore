@@ -81,6 +81,7 @@ logs/
 # Testing
 .coverage
 coverage.xml
+frontend/app/coverage/
 junit.xml
 .pytest_cache/
 htmlcov/

@@ -4,10 +4,10 @@ import asyncio
 import contextlib
 import logging
 import os
-import shlex
 import shutil
 import signal
 import sqlite3
+import subprocess
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -198,13 +198,17 @@ class LocalBackend(ComputeBackend):
         await asyncio.to_thread(script_path.write_text, wrapper_content)
         await asyncio.to_thread(script_path.chmod, 0o755)
 
-        proc = await asyncio.create_subprocess_shell(
-            "nohup bash "
-            f"{shlex.quote(script_path.name)}"
-            " < /dev/null > /dev/null 2>&1 &",
+        # Own session instead of nohup: macOS nohup dies with "can't detach
+        # from console" under launchd services such as the CI runner.
+        await asyncio.to_thread(
+            subprocess.Popen,
+            ["bash", script_path.name],
             cwd=work_dir,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
         )
-        await proc.wait()
 
         pid_path = wd / ".pid"
 

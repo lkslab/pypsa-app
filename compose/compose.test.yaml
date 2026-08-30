@@ -1,0 +1,36 @@
+# Test overlay on compose.yaml: adds the fixture git server and the settings the
+# integration and e2e suites need on top of the real services. Driven by
+# `make test-stack-up` / `make test-stack-down`.
+
+name: pypsa-app
+
+services:
+  api:
+    environment:
+      # Overrides .env.local's docker0-gateway address, which is dead on Docker
+      # Desktop, with the service name instead. Only `api` reads this, other
+      # services reach the backend through the database row it upserts.
+      SNAKEDISPATCH_BACKENDS: local=http://snakedispatch:8000
+      # Runs have to reach a terminal state fast enough for a test to poll them.
+      SNAKEDISPATCH_SYNC_INTERVAL: "1.0"
+      # The suites log in far more often than a human does, and the dev limit
+      # of 5/minute would fail unrelated tests.
+      RATELIMIT_LOGIN: 100/minute
+      # Off by default, so without this `POST /auth/register` is a flat 403 and
+      # the pending-account path cannot be exercised.
+      AUTH_REGISTRATION_ENABLED: "true"
+
+  # Serves the fixture workflow as http://gitserver/workflow.git over dumb HTTP.
+  # Static read-only files are all a git client needs. scripts/build_fixture_repo.sh
+  # writes info/refs and objects/info/packs, so nginx needs no config at all.
+  gitserver:
+    image: nginx:alpine
+    container_name: pypsa-app-gitserver
+    restart: unless-stopped
+    volumes:
+    - ../data/fixture-repo:/usr/share/nginx/html:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost/workflow.git/info/refs"]
+      interval: 5s
+      timeout: 3s
+      retries: 5

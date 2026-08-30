@@ -1,5 +1,8 @@
 COMPOSE := docker compose -f compose/compose.yaml --env-file compose/.env.local
 
+# The same stack plus the fixture git server and the test-only env overrides.
+COMPOSE_TEST := docker compose -f compose/compose.yaml -f compose/compose.test.yaml --env-file compose/.env.local
+
 # Follows every service into .compose.log (truncated each time). Disowned so
 # closing the terminal does not stop it.
 FOLLOW = nohup $(COMPOSE) logs -f > .compose.log 2>&1 & echo "logs -> .compose.log"
@@ -8,7 +11,7 @@ FOLLOW = nohup $(COMPOSE) logs -f > .compose.log 2>&1 & echo "logs -> .compose.l
 # after one `make dev` frontend edits are live (hard-refresh); backend uses --reload.
 WATCH = cd frontend/app && nohup npx vite build --watch > ../../.vite.log 2>&1 & echo "frontend watch -> .vite.log"
 
-.PHONY: dev check down logs
+.PHONY: dev check down logs test-stack-up test-stack-down test-integration test-e2e
 
 # One command: start the stack (backend --reload) and a frontend watcher. --wait
 # blocks until every healthcheck passes, so this returns only once the app is up.
@@ -25,8 +28,16 @@ dev:
 	@$(FOLLOW)
 	@$(WATCH)
 
-# Full checked build (tsc + vitest + vite), run before committing.
+# Every check the repo has, run before committing, ordered fastest-to-fail first.
+# One `uv sync` up front, then `--no-sync`, so all three Python steps share one
+# environment. ruff runs on src/ only: tests/ still carries pre-existing violations.
+# pytest keeps the stack-dependent suites out via the marker in pyproject.toml.
 check:
+	uv sync --extra dev --extra server --extra runs --extra agent
+	uv run --no-sync ruff check src/
+	uv run --no-sync mypy
+	uv run --no-sync pytest
+	cd frontend/app && npm run lint
 	cd frontend/app && npm run build
 
 # Stops the stack and the disowned frontend watcher.
@@ -36,3 +47,30 @@ down:
 
 logs:
 	@tail -f .compose.log
+
+# Boots the stack the integration and e2e suites run against: `dev` without the
+# log follower and frontend watcher, plus the fixture workflow repo the gitserver
+# container serves. Services are listed explicitly to leave out cliproxy, which
+# only bridges a personal Codex subscription and no test needs.
+test-stack-up:
+	scripts/build_fixture_repo.sh
+	cd frontend/app && [ -d node_modules ] || npm ci
+	cd frontend/app && npx vite build
+	PYPSA_APP_VERSION="$$($(SCM_VERSION))" $(COMPOSE_TEST) up -d --build --wait \
+		postgres redis api celery-worker snakedispatch agent gitserver
+
+# -v so the next boot starts from an empty database.
+test-stack-down:
+	$(COMPOSE_TEST) down -v
+
+# The black-box suite against the stack `test-stack-up` boots. `-m integration`
+# on the command line overrides the ini's `-m 'not integration'`, which is what
+# keeps these out of a plain `uv run pytest`.
+test-integration:
+	uv run --extra dev pytest tests/integration -m integration -v
+
+# The browser journeys against the stack `test-stack-up` boots. Run that first.
+# No `--with-deps`, since it shells out to `sudo apt-get` and would prompt for a
+# password here. CI installs the OS deps in its own step.
+test-e2e:
+	cd e2e && npm ci && npx playwright install chromium && npx playwright test

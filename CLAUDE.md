@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 dev-chain: github-issues
 
-GitHub issues/PRs currently live on `lkstrp/pypsa-app-private`, not `PyPSA/pypsa-app`. Use `--repo lkstrp/pypsa-app-private` for all `gh` operations.
+GitHub issues/PRs currently live on `lkslab/pypsa-app`, not `PyPSA/pypsa-app`. Use `--repo lkslab/pypsa-app` for all `gh` operations.
 
 Greenfield policy: while version < 1.0.0 there is no backwards compatibility. No data migrations, no deprecation paths, no compat shims. Delete, don't preserve. Staging data is disposable. Alembic stays squashed to a single revision (regenerate it instead of appending) and `downgrade()` raises. The `/api/v1` prefix stays, but its contents break freely. Ends at 1.0.0.
 
@@ -46,7 +46,12 @@ pre-commit run --all-files
 make dev     # start everything (API :8000 + postgres/redis/celery/snakedispatch), wait until it answers
 make down    # stop the stack and the frontend watcher
 make logs    # tail .compose.log
-make check   # full checked frontend build (tsc + vitest), run before committing
+make check   # every check: ruff + mypy + pytest + oxlint + checked frontend build; run before committing
+
+make test-stack-up     # boot the stack the integration/e2e suites run against
+make test-integration  # black-box HTTP suite against that stack
+make test-e2e          # Playwright browser journeys against that stack
+make test-stack-down   # tear it down (-v, so the next boot starts empty)
 ```
 
 `make dev` is live: the `api` container bind-mounts `src/` and runs with `--reload`, and a
@@ -56,6 +61,41 @@ and hard-refresh the browser. No need to re-run `make dev` after a change. App a
 Raw compose (what the Makefile wraps): `docker compose -f compose/compose.yaml --env-file compose/.env.local up --build`.
 Services-only (Postgres/Redis/Celery/Snakedispatch in Docker, API on host): `compose/compose.services.yaml`, then
 `MODE=server uv run --extra server --env-file compose/.env.local pypsa-app serve --reload`. See README for details.
+
+### Test suites
+
+Four suites, only the first two of which `make check` runs:
+
+| Suite | Where | Needs |
+|---|---|---|
+| Backend unit/in-process | `tests/` | nothing (sqlite; postgres too when `TEST_POSTGRES_URL` is set) |
+| Frontend component | `frontend/app/src/**/*.test.tsx` | nothing |
+| Black-box integration | `tests/integration/` | the compose stack (`make test-stack-up`) |
+| Browser e2e | `e2e/` (Playwright, top-level: it tests the stack, not the frontend package) | the same stack |
+
+The integration suite is carried by a marker: `pyproject.toml` sets `addopts = "-m 'not integration'"`
+and `tests/integration/conftest.py` auto-marks everything under the directory, so a plain
+`uv run pytest` never touches it and a later `-m integration` re-selects it. It is strictly
+black-box — HTTP only, real auth endpoints, no app imports, no DB access.
+
+Both stack suites bootstrap the *first admin* through `POST /api/v1/auth/setup`, which succeeds
+exactly once per database. So `BOOTSTRAP_USER` in `tests/integration/conftest.py` and `E2E_USER` in
+`e2e/helpers/api.ts` **must hold identical credentials** — whichever suite runs second falls through
+to `/auth/login` with them. Changing one without the other breaks the other suite on a warm stack.
+
+Runs are exercised against a fixture Snakemake workflow in `tests/integration/fixtures/workflow/`.
+`scripts/build_fixture_repo.sh` packs it into a bare repo under `data/fixture-repo/`, which the
+`gitserver` container in `compose/compose.test.yaml` serves over dumb HTTP as
+`http://gitserver/workflow.git` — a real https-free git URL that the app's http(s)-only workflow
+check accepts, so no test-only seam exists in production code. The fixture ships no `pixi.lock`, so
+the first run on a fresh stack pays a full conda solve.
+
+Both suites must stay re-runnable against a stack that is never reset: unique names everywhere, no
+assertions on list length or emptiness.
+
+Ruff is scoped to `src/`. `tests/` carries ~197 pre-existing violations (mostly `INP001`, `SLF001`,
+`RUF100`), so `pre-commit run --all-files` cannot pass on any branch until that debt is cleared;
+lint changed files instead.
 
 ## Architecture
 
