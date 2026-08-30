@@ -1,0 +1,188 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+dev-chain: github-issues
+
+GitHub issues/PRs currently live on `lkstrp/pypsa-app-private`, not `PyPSA/pypsa-app`. Use `--repo lkstrp/pypsa-app-private` for all `gh` operations.
+
+Greenfield policy: while version < 1.0.0 there is no backwards compatibility. No data migrations, no deprecation paths, no compat shims. Delete, don't preserve. Staging data is disposable. Alembic stays squashed to a single revision (regenerate it instead of appending) and `downgrade()` raises. The `/api/v1` prefix stays, but its contents break freely. Ends at 1.0.0.
+
+## Common Commands
+
+### Python/Backend
+```bash
+uv sync --extra dev                  # Install dev dependencies (extras: dev, server, agent, runs)
+uv run pypsa-app serve --reload      # Run dev server in local mode (API at :8000)
+uv run pytest                        # Run tests
+uv run pytest tests/test_foo.py::test_bar  # Run single test
+uv run ruff check src/               # Lint Python
+uv run ruff format src/              # Format Python
+```
+
+Migration tests also run against Postgres when `TEST_POSTGRES_URL` is set.
+
+### Frontend (from `frontend/app/`)
+```bash
+npm install          # Install dependencies
+npm run dev          # Dev server at :5173 (proxies /api to :8000)
+npm run build        # Checked build: tsc + vitest + vite (output to src/pypsa_app/backend/static/app)
+npm run test         # vitest only
+npm run lint         # oxlint
+```
+
+Regenerate API types after backend route/schema changes:
+`uv run python scripts/dump_openapi.py` (merges server + local mode into repo-root `openapi.json`), then from `frontend/app/`:
+`npx openapi-typescript ../../openapi.json -o src/lib/api/schema.d.ts`.
+(`npm run gen:api` generates from a live server instead and misses mode-specific routes.)
+
+### Pre-commit (ruff, codespell, gitleaks, actionlint, etc.)
+```bash
+pre-commit run --all-files
+```
+
+### Run the full stack (Docker)
+```bash
+make dev     # start everything (API :8000 + postgres/redis/celery/snakedispatch), wait until it answers
+make down    # stop the stack and the frontend watcher
+make logs    # tail .compose.log
+make check   # full checked frontend build (tsc + vitest), run before committing
+```
+
+`make dev` is live: the `api` container bind-mounts `src/` and runs with `--reload`, and a
+`vite build --watch` runs in the background (`.vite.log`). Edit backend Python and it reloads; edit frontend
+and hard-refresh the browser. No need to re-run `make dev` after a change. App at http://localhost:8000.
+
+Raw compose (what the Makefile wraps): `docker compose -f compose/compose.yaml --env-file compose/.env.local up --build`.
+Services-only (Postgres/Redis/Celery/Snakedispatch in Docker, API on host): `compose/compose.services.yaml`, then
+`MODE=server uv run --extra server --env-file compose/.env.local pypsa-app serve --reload`. See README for details.
+
+## Architecture
+
+### Two deployment modes (`MODE` setting)
+
+- **local**: Single-user, single process, SQLite, in-memory task queue, auth off. Installed as a Python package.
+- **server**: Multi-user Docker stack with PostgreSQL, Redis, Celery workers, and auth. Auth and the assistant only exist in server mode; the local settings router only in local mode (why the OpenAPI dump merges both).
+
+### Backend (`src/pypsa_app/`)
+
+- **`cli.py`** — Click entry point (`pypsa-app serve` / `info`)
+- **`backend/main.py`** — FastAPI app factory, mounts static frontend
+- **`backend/settings.py`** — All config via env vars (pydantic-settings); server-only fields are rejected in local mode
+- **`backend/models.py`** — SQLAlchemy 2.0 ORM models
+- **`backend/alembic/`** — Migrations (config in root `alembic.ini`, tested by `tests/test_migrations.py`)
+- **`backend/api/routes/`** — Endpoints under `/api/v1`, incl. `agent/` (assistant chat) and `admin/`
+- **`backend/services/`** — Business logic (network, project, runs/snakedispatch, agent_*, statistics, sync)
+- **`backend/tasks/`** — Task queue: Celery (server) or in-memory (local) behind `dispatch.py`/`queue.py`
+- **`backend/schemas/`** — Pydantic request/response schemas
+- **`backend/auth/`** — Session, API key, and password auth (server mode)
+
+### Frontend (`frontend/app/`)
+
+- Vite 7 + React 19 + TypeScript SPA (builds to static files served by FastAPI at `/`)
+- react-router v7 (route table in `src/App.tsx`), TanStack Query (server state), zustand (client state in `src/stores/`)
+- shadcn/ui on Base UI + TailwindCSS 4 + Lucide icons; maps MapLibre, charts ECharts, tables TanStack Table
+- `src/lib/api/`: `client.ts` (openapi-fetch) is the HTTP boundary, `queries.ts` the cached reads/writes, `schema.d.ts` generated (never edit)
+- One feature domain per `src/features/<domain>/` (networks, projects, runs, reports, workspace, map, tables, assistant, admin, …); app chrome in `src/components/shell/` (AppShell, tab strip, URL sync, dialog host)
+- `features/map` and `features/tables` are the two views of a network tab, switched by `shell/ViewSwitcher.tsx`
+- The README's Frontend section documents the full layout and conventions (persisted stores, dialog host, error surfacing) — read it before larger frontend work
+
+### Execution flow
+
+Client → FastAPI (serves SPA + API) → Celery/threads → Snakedispatch (Snakemake workflows) → File storage
+
+## Config
+
+- `compose/.env.local` — tracked dev defaults for the compose stack.
+- `compose/.env` — personal overrides (gitignored).
+- `.env.example` and settings docs are generated by `scripts/generate_settings_docs.py`; regenerate after editing `settings.py`.
+
+### API Key (local dev)
+
+```
+<API key from compose/.env>
+```
+
+Use with `Authorization: Bearer <key>` or `X-API-Key: <key>` header.
+
+### Creating runs via API
+
+Runs are created via `POST /api/v1/runs/` with a JSON body. The `Accept: application/json` header is required (otherwise the SPA catch-all serves HTML). Every run belongs to a project and executes in that project's workdir. Key fields:
+
+- `project_id` (required): UUID of the project the run belongs to
+- `workflow`: Git repository URL, e.g. `https://github.com/PyPSA/pypsa-eur`. Required on the project's first run (it pins the project's workflow); omit afterwards to reuse the pin. Passing a different URL than the pin is a 409.
+- `configfile`: Path to config file in the workflow repo
+- `backend_id`: UUID of the snakedispatch backend (use `GET /api/v1/runs/backends` to list)
+
+**Validation run**: A normal run using `config/test/config.validator.yaml` as the configfile. This is a lightweight pypsa-eur config designed for quick validation. It is not a special app mode — just a specific config choice.
+
+```bash
+# Example: validation run on the local backend, pinning the workflow on first use
+curl -X POST http://localhost:8000/api/v1/runs/ \
+  -H "Accept: application/json" \
+  -H "Authorization: Bearer <API key from compose/.env>" \
+  -H "Content-Type: application/json" \
+  -d '{"project_id": "<project-uuid>", "workflow": "https://github.com/PyPSA/pypsa-eur", "configfile": "config/test/config.validator.yaml", "backend_id": "<backend-uuid>"}'
+```
+
+## Remote Dev Instance (app-dev.pypsa.org)
+
+A staging instance runs on `pypsa-app` (SSH alias). Pushes to `main` trigger the GitHub Actions workflow `.github/workflows/push-image.yaml` which builds the Docker image and deploys via SSH.
+
+### Server layout
+
+Compose files live in the **separate** `pypsa-stack` repo at `/home/lkstrp/lt_data/Code/ensys/pypsa-stack/pypsa-app/` and are synced to the VPS via `./sync.sh pypsa-app` (rsync to `~/` on host). Deployed path on VPS: `/opt/pypsa-app-infra/` (legacy — `sync.sh` targets `~/`, see pypsa-stack CLAUDE.md for current layout).
+
+```
+pypsa-stack/pypsa-app/
+├── traefik/
+│   ├── compose.yaml              # Traefik + error-pages nginx + Cloudflare tunnel
+│   └── config/                   # Traefik static/dynamic config
+└── app-dev/
+    ├── compose.yaml              # All app services (postgres, redis, app, celery, snakedispatch, error-pages-init)
+    ├── config.slurm_ssh.yaml     # Snakedispatch → HPC cluster config
+    ├── ssh_key                   # SSH key for HPC access
+    └── data/                     # Persistent data (snakedispatch + pypsa-app)
+```
+
+Error pages HTML source: `src/pypsa_app/backend/static/error-pages/` (baked into Docker image, copied to shared volume by `error-pages-init` container).
+
+### Services (all on `pypsa-app` host)
+
+| Container | Image | Purpose |
+|-----------|-------|---------|
+| `pypsa-app-dev` | `ghcr.io/pypsa/pypsa-app:main` | App at app-dev.pypsa.org |
+| `pypsa-celery-worker-dev` | `ghcr.io/pypsa/pypsa-app:main` | Celery worker |
+| `snakedispatch-cluster-1-dev` | `ghcr.io/pypsa/snakedispatch:main` | Snakedispatch → HPC |
+| `pypsa-postgres` | `postgres:18-alpine` | PostgreSQL |
+| `pypsa-redis` | `redis:8-alpine` | Redis |
+| `error-pages` | `nginx:alpine` | Serves 503 page when app is down |
+| `error-pages-init-dev` | `ghcr.io/pypsa/pypsa-app:main` | Copies error pages to shared volume |
+| `pypsa-app-alloy` | `grafana/alloy:latest` | Pushes host + container metrics + Docker logs to pypsa-ops monitoring stack (CF Access service token auth) |
+
+### Common operations
+
+```bash
+# SSH to server
+ssh pypsa-app
+
+# Restart app stack
+cd /opt/pypsa-app-infra/app-dev && docker compose up -d
+
+# Restart snakedispatch after config change
+cd /opt/pypsa-app-infra/app-dev && docker compose restart snakedispatch-cluster-1
+
+# View logs
+docker logs pypsa-app-dev --tail 50
+docker logs snakedispatch-cluster-1-dev --tail 50
+
+# Change HPC target cluster
+# Edit /opt/pypsa-app-infra/app-dev/config.slurm_ssh.yaml (host field)
+# Then restart snakedispatch-cluster-1
+```
+
+## Code Style
+
+- **Python ≥3.13** required. Relative imports are banned (`ban-relative-imports = "all"`).
+- **Ruff** enforces extensive lint rules including type annotations (ANN), bandit security (S), and no-print (T20). See `pyproject.toml [tool.ruff.lint]` for full list.
+- Commits follow conventional commits format (e.g., `fix:`, `feat:`, `refactor(backend):`).

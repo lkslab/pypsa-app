@@ -56,7 +56,6 @@ infra/
 .claude
 AGENTS.md
 .mcp.json
-CLAUDE.md
 
 # IDEs
 .vscode/
