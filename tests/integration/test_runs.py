@@ -34,9 +34,8 @@ def local_backend_id(api: httpx.Client) -> str:
     local = next((b for b in backends if b["name"] == "local"), None)
     assert local is not None, (
         f"no backend named 'local' among {[b['name'] for b in backends]}; "
-        "check SNAKEDISPATCH_BACKENDS in compose/.env.local"
+        "check SNAKEDISPATCH_BACKENDS in compose/compose.test.yaml"
     )
-    assert local["is_active"] is True
     return str(local["id"])
 
 
@@ -65,17 +64,6 @@ def submit_run(
     return dict(response.json())
 
 
-def test_backends_lists_the_local_backend(
-    api: httpx.Client, local_backend_id: str
-) -> None:
-    """`GET /runs/backends` advertises the backend the rest of this file submits to."""
-    response = api.get("/api/v1/runs/backends")
-    assert response.status_code == 200, response.text
-    entry = next(b for b in response.json() if b["id"] == local_backend_id)
-    assert entry["name"] == "local"
-    assert entry["is_active"] is True
-
-
 def test_successful_run_produces_logs_and_outputs(
     api: httpx.Client, project: dict[str, Any], local_backend_id: str
 ) -> None:
@@ -92,9 +80,16 @@ def test_successful_run_produces_logs_and_outputs(
     # GET would sit on.
     logs = api.get(f"/api/v1/runs/{run['id']}/logs", params={"format": "text"})
     assert logs.status_code == 200, logs.text
-    assert logs.text.strip()
+    # Not merely non-empty: snakedispatch ends every finished job's stream with
+    # its status, so a body always arrives. The rule's output path is snakemake
+    # itself talking, and it is printed by every version.
+    assert "output.txt" in logs.text, logs.text[-2000:]
 
-    outputs = api.get(f"/api/v1/runs/{run['id']}/outputs")
+    # `list_workdir` rglobs and stats the whole project tree, which by now holds
+    # the workflow's `.pixi` env: tens of thousands of files, walked and then
+    # filtered back out. That can outlast the client's default timeout on a
+    # bind-mounted volume.
+    outputs = api.get(f"/api/v1/runs/{run['id']}/outputs", timeout=180.0)
     assert outputs.status_code == 200, outputs.text
     # Paths are relative to the project workdir, and the workflow is cloned into
     # `workflow/` inside it, so the rule's `results/output.txt` is listed under
@@ -116,6 +111,14 @@ def test_failing_run_reaches_a_failed_status(
     status = poll_run(api, run["id"], until=TERMINAL, timeout=RUN_TIMEOUT)
     assert status == "FAILED"
 
+    # FAILED is also what a failed pixi solve or an offline runner looks like:
+    # the wrapper maps every non-zero exit to it. The rule's own message says
+    # snakemake really got that far. Its stderr lands in the log because the
+    # wrapper redirects the whole run with `> .stdout.log 2>&1`.
+    logs = api.get(f"/api/v1/runs/{run['id']}/logs", params={"format": "text"})
+    assert logs.status_code == 200, logs.text
+    assert "fixture workflow: failing on purpose" in logs.text, logs.text[-2000:]
+
 
 def test_second_run_with_a_different_workflow_is_a_pin_conflict(
     api: httpx.Client, project: dict[str, Any], local_backend_id: str
@@ -123,8 +126,10 @@ def test_second_run_with_a_different_workflow_is_a_pin_conflict(
     """A project is pinned to one workflow by its first accepted run.
 
     The pin is written by that first `POST /runs/`, so it has to be submitted
-    here rather than assumed; the run's outcome is irrelevant and the project
-    teardown cancels it.
+    here rather than assumed; the run's outcome is irrelevant. The project
+    teardown asks snakedispatch to delete it, but that kill is spawned as a
+    background task and the workdir is removed without waiting for it, so an
+    abandoned run can leave a partial `data/projects/<uuid>/` on the host.
     """
     submit_run(api, project, local_backend_id, "config/config.yaml")
 

@@ -9,6 +9,20 @@ name: pypsa-app
 services:
   api:
     environment:
+      # .env.local points at 172.17.0.1:8010 — the docker0 gateway plus a
+      # published port — because the dev API also runs on the host. That hop
+      # only exists on Linux; on Docker Desktop it is a dead address, and it is
+      # the single point of failure the whole run suite rests on. Inside the
+      # stack the service name is direct and portable.
+      #
+      # Setting it here is enough for every container: `_sync_backends` (the
+      # API lifespan) upserts this URL onto the `snakedispatch_backends` row,
+      # and anything outside the API — the Celery worker, which has no registry
+      # — builds its client from that row via `client_for_backend`, not from
+      # its own env. Which matters, because `celery-worker` is defined in the
+      # `include:`d compose.services.yaml and an override file cannot reliably
+      # reach an included service.
+      SNAKEDISPATCH_BACKENDS: local=http://snakedispatch:8000
       # Runs have to reach a terminal state fast enough for a test to poll them.
       SNAKEDISPATCH_SYNC_INTERVAL: "1.0"
       # The suites log in far more often than a human does; the dev limit of

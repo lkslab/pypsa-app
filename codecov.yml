@@ -19,7 +19,9 @@ coverage:
         target: auto
 
 flags:
-  backend:
+  # Must match the flags the workflow uploads with, or the flag carries no data:
+  # the pytest matrix legs upload `unit-tests,backend-<sqlite|postgres>`.
+  unit-tests:
     paths:
     - src/pypsa_app
     carryforward: true
