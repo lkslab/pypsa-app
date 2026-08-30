@@ -113,20 +113,6 @@ jobs:
       matrix:
         backend: [sqlite, postgres]
 
-    services:
-      postgres:
-        image: postgres:18-alpine
-        env:
-          POSTGRES_USER: test
-          POSTGRES_PASSWORD: test
-          POSTGRES_DB: test
-        ports:
-        - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U test -d test"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
 
     env:
       # Only the postgres job points at the service. Unset, the db_engine fixture
@@ -170,6 +156,16 @@ jobs:
     # The whole suite, not `-k <backend>`: only the migration tests carry a
     # backend in their node ids, so filtering by it dropped every other test
     # from both jobs. The dialects are covered by the db_engine fixture instead.
+    # A plain container, not `services:`, which GitHub only supports on Linux
+    # runners and the self-hosted one is a Mac.
+    - name: Start postgres
+      if: matrix.backend == 'postgres'
+      run: |
+        docker rm -f ci-postgres 2>/dev/null || true
+        docker run -d --name ci-postgres -p 5432:5432 \
+          -e POSTGRES_USER=test -e POSTGRES_PASSWORD=test -e POSTGRES_DB=test postgres:18-alpine
+        for i in $(seq 1 30); do docker exec ci-postgres pg_isready -U test -d test && exit 0; sleep 2; done
+        docker logs ci-postgres; exit 1
     - name: Run pytest
       run: >
         uv run --no-sync pytest -v
@@ -190,6 +186,9 @@ jobs:
         token: ${{ secrets.CODECOV_TOKEN }}
         flags: unit-tests,backend-${{ matrix.backend }}
 
+    - name: Stop postgres
+      if: always() && matrix.backend == 'postgres'
+      run: docker rm -f ci-postgres 2>/dev/null || true
   integration:
     name: Integration (compose stack)
     # Pinned to ubuntu-latest instead of ${{ vars.CI_RUNNER }}, because this job
