@@ -31,7 +31,11 @@ The `Makefile` wraps the same command detached, with logs followed into `.compos
 make dev     # start the stack + frontend watcher, wait until it answers (edits go live)
 make down    # stop
 make logs    # tail .compose.log
-make check   # full checked frontend build (tsc + vitest), run before committing
+make check   # every check: ruff + mypy + pytest + checked frontend build; run before committing
+
+make test-stack-up     # boot the stack the integration tests run against
+make test-integration  # black-box HTTP suite against that stack
+make test-stack-down   # tear it down (-v, so the next boot starts empty)
 ```
 
 ### Dev mode (for developer convenience)

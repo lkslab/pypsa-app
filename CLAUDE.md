@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 dev-chain: github-issues
 
-GitHub issues/PRs currently live on `lkstrp/pypsa-app-private`, not `PyPSA/pypsa-app`. Use `--repo lkstrp/pypsa-app-private` for all `gh` operations.
+GitHub issues/PRs currently live on `lkslab/pypsa-app`, not `PyPSA/pypsa-app`. Use `--repo lkslab/pypsa-app` for all `gh` operations.
 
 Greenfield policy: while version < 1.0.0 there is no backwards compatibility. No data migrations, no deprecation paths, no compat shims. Delete, don't preserve. Staging data is disposable. Alembic stays squashed to a single revision (regenerate it instead of appending) and `downgrade()` raises. The `/api/v1` prefix stays, but its contents break freely. Ends at 1.0.0.
 
@@ -46,7 +46,11 @@ pre-commit run --all-files
 make dev     # start everything (API :8000 + postgres/redis/celery/snakedispatch), wait until it answers
 make down    # stop the stack and the frontend watcher
 make logs    # tail .compose.log
-make check   # full checked frontend build (tsc + vitest), run before committing
+make check   # every check: ruff + mypy + pytest + checked frontend build; run before committing
+
+make test-stack-up     # boot the stack the integration/e2e suites run against
+make test-integration  # black-box HTTP suite against that stack
+make test-stack-down   # tear it down (-v, so the next boot starts empty)
 ```
 
 `make dev` is live: the `api` container bind-mounts `src/` and runs with `--reload`, and a

@@ -61,6 +61,9 @@ runs = [
 ]
 
 dev = [
+    # Pinned to the .pre-commit-config.yaml rev so `make check` and the hook
+    # cannot disagree about what is a lint error. Bump both together.
+    "ruff==0.15.9",
     "mypy>=1.19,<2",
     "types-PyYAML>=6",
     "pytest>=9.1.1,<10",

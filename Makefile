@@ -28,8 +28,19 @@ dev:
 	@$(FOLLOW)
 	@$(WATCH)
 
-# Full checked build (tsc + vitest + vite), run before committing.
+# Every check the repo has, run before committing. Ordered fastest-failure-first
+# (the frontend build is by far the slowest); make stops at the first failure.
+# One sync up front, with the extras CI installs, so all three Python steps see
+# the same environment; `--no-sync` then keeps them from re-resolving it.
+# ruff lints src/ only: tests/ carries ~200 pre-existing violations that are
+# nobody's current job, so widening this glob just makes the target red forever.
+# pytest inherits `-m 'not integration'` from pyproject, so the stack-dependent
+# suites stay out and `check` never needs Docker.
 check:
+	uv sync --extra dev --extra server --extra runs --extra agent
+	uv run --no-sync ruff check src/
+	uv run --no-sync mypy
+	uv run --no-sync pytest
 	cd frontend/app && npm run build
 
 # Stops the stack and the disowned frontend watcher.
