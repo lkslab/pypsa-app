@@ -11,7 +11,7 @@ FOLLOW = nohup $(COMPOSE) logs -f > .compose.log 2>&1 & echo "logs -> .compose.l
 # after one `make dev` frontend edits are live (hard-refresh); backend uses --reload.
 WATCH = cd frontend/app && nohup npx vite build --watch > ../../.vite.log 2>&1 & echo "frontend watch -> .vite.log"
 
-.PHONY: dev check down logs test-stack-up test-stack-down test-integration
+.PHONY: dev check down logs test-stack-up test-stack-down test-integration test-e2e
 
 # One command: start the stack (backend --reload) and a frontend watcher. --wait
 # blocks until every healthcheck passes, so this returns only once the app is up.
@@ -73,3 +73,11 @@ test-stack-down:
 # keeps these out of a plain `uv run pytest`. Re-runnable against a warm stack.
 test-integration:
 	uv run pytest tests/integration -m integration -v
+
+# The browser journeys, against the same stack `test-stack-up` boots -- start it
+# first, this target only drives a browser at it. `npm ci` pins the harness to
+# e2e/package-lock.json. The Chromium build Playwright drives is installed
+# separately: `cd e2e && npx playwright install --with-deps chromium` once
+# locally, and its own step in CI.
+test-e2e:
+	cd e2e && npm ci && npx playwright test

@@ -35,6 +35,7 @@ make check   # every check: ruff + mypy + pytest + checked frontend build; run b
 
 make test-stack-up     # boot the stack the integration tests run against
 make test-integration  # black-box HTTP suite against that stack
+make test-e2e          # Playwright browser journeys against that stack
 make test-stack-down   # tear it down (-v, so the next boot starts empty)
 ```
 
