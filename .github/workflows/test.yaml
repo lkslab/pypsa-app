@@ -33,8 +33,8 @@ jobs:
       run:
         working-directory: frontend/app
     env:
-      # puppeteer is a devDependency nothing in CI runs, skip the Chrome download.
-      PUPPETEER_SKIP_DOWNLOAD: 1
+      # Unset on the private repo, where tokenless Codecov uploads are refused.
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
     steps:
     - name: Checkout repository
       uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6.0.3
@@ -50,9 +50,24 @@ jobs:
     - name: Lint
       run: npm run lint
 
-    # build chains tsc -b && vitest run && vite build, so this covers all three.
-    - name: Type-check, test and build
-      run: npm run build
+    # `npm run build` chains these three; split apart so the test leg can emit
+    # coverage without the other two running under --coverage.
+    - name: Type-check
+      run: npx tsc -b
+
+    - name: Test with coverage
+      run: npm run test:coverage
+
+    - name: Build
+      run: npx vite build
+
+    - name: Upload coverage to Codecov
+      if: ${{ !cancelled() && env.CODECOV_TOKEN != '' }}
+      uses: codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f  # v7.0.0
+      with:
+        token: ${{ secrets.CODECOV_TOKEN }}
+        files: frontend/app/coverage/lcov.info
+        flags: frontend
 
   typecheck:
     name: Type-check (mypy)

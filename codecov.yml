@@ -2,4 +2,28 @@ comment: false
 
 codecov:
   notify:
-    after_n_builds: 2
+    # 2 pytest matrix legs (sqlite, postgres) + 1 frontend job.
+    after_n_builds: 3
+
+# Ratchet, not a fixed bar: `auto` compares against the base commit, so a PR
+# fails only when it lowers coverage. The threshold absorbs the jitter of
+# partially-covered lines moving around.
+coverage:
+  status:
+    project:
+      default:
+        target: auto
+        threshold: 0.1%
+    patch:
+      default:
+        target: auto
+
+flags:
+  backend:
+    paths:
+    - src/pypsa_app
+    carryforward: true
+  frontend:
+    paths:
+    - frontend/app/src
+    carryforward: true

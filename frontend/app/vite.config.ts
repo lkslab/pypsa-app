@@ -29,5 +29,15 @@ export default defineConfig({
     environment: "jsdom",
     setupFiles: ["./src/test/setup.ts"],
     restoreMocks: true,
+    coverage: {
+      provider: "v8",
+      // text for the CI log, lcov for the Codecov upload.
+      reporter: ["text", "lcov"],
+      reportsDirectory: "./coverage",
+      // Report every source file, not just the ones a test happened to import,
+      // so adding untested code shows up as a drop.
+      include: ["src/**"],
+      exclude: ["src/**/*.d.ts", "src/test/**", "src/**/*.test.{ts,tsx}"],
+    },
   },
 })
