@@ -111,7 +111,10 @@ test("a run launched from a new project reaches completed", async ({ page }) => 
   await expect
     .poll(
       async () => {
-        const label = (await status.innerText()).trim()
+        // `.catch`: only a terminal label may abort the poll. A read that throws
+        // -- the badge detached mid-render, or the regex transiently matching two
+        // nodes while React swaps it -- means keep polling, as `toHaveText` would.
+        const label = (await status.innerText().catch(() => "")).trim()
         if (TERMINAL_FAILURES.includes(label)) throw new Error(`the run ended ${label}, not Completed`)
         return label
       },

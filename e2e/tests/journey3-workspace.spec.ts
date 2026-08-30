@@ -130,6 +130,9 @@ test("a network opens from the list and as a tab in its project", async ({ page,
   // Scoped to the rail, because the header crumb the page publishes for the same
   // project (features/workspace/WorkspaceShell.tsx) renders as a second element
   // with role=link and the same accessible name (components/ui/breadcrumb.tsx).
+  // `sidebar-inner` is the desktop branch only: below 768px the rail is a Sheet
+  // that emits no such node, so a narrower viewport here would time out silently
+  // instead of failing loudly.
   const sidebar = page.locator('[data-slot="sidebar-inner"]')
   await expect(sidebar.getByRole("link", { name: projectName })).toBeVisible()
   await expect(sidebar.getByRole("button", { name: "Networks", exact: true })).toBeVisible()

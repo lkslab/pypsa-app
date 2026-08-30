@@ -4,7 +4,9 @@ Nothing here touches the app in-process: every assertion goes to the compose
 stack over HTTP, through the same public endpoints a browser uses, and the stack
 is assumed to be already running (`make test-stack-up`). Nothing here manages it.
 The app package is still imported on the host, by the `tests/conftest.py` this
-one sits under; the two overrides at the bottom keep that from doing anything.
+one sits under; the two per-test overrides at the bottom keep that from doing
+anything. Its session-scoped `_no_developer_dotenv` still runs, harmlessly:
+nothing here constructs `Settings`.
 
 Everything collected under this directory is marked ``integration`` by the
 hook at the bottom, and the ini ``addopts`` deselects that marker, so a plain

@@ -74,7 +74,9 @@ jobs:
         [ -f coverage/lcov.info ] || exit 0
         sed 's|^SF:src/|SF:frontend/app/src/|' coverage/lcov.info > coverage/lcov.repo.info
         mv coverage/lcov.repo.info coverage/lcov.info
-        grep -m1 '^SF:' coverage/lcov.info
+        # `|| echo`: no SF: records is a truncated report, not a reason to fail
+        # the job -- `run:` blocks exit with their last command's status.
+        grep -m1 '^SF:' coverage/lcov.info || echo "no SF: records in lcov.info"
 
     - name: Upload coverage to Codecov
       if: ${{ !cancelled() && env.CODECOV_TOKEN != '' }}
@@ -267,20 +269,22 @@ jobs:
         cache: npm
         cache-dependency-path: e2e/package-lock.json
 
-    - name: Start the test stack
-      run: make test-stack-up
-
     # `make test-e2e` unrolled, so the browser install is its own cached-looking
     # step and a failing journey is not buried under `npm ci` output.
     - name: Install Playwright harness
       working-directory: e2e
       run: npm ci
 
-    # Before the browser: Playwright transpiles the specs without checking them,
-    # so a type error would otherwise surface mid-journey, after the stack boot.
+    # Before the stack, not just before the browser: Playwright transpiles the
+    # specs without checking them, so a type error would otherwise surface
+    # mid-journey, after a cold compose build and a conda solve. Neither step
+    # needs the stack.
     - name: Type-check
       working-directory: e2e
       run: npm run typecheck
+
+    - name: Start the test stack
+      run: make test-stack-up
 
     - name: Install Chromium
       working-directory: e2e

@@ -78,6 +78,8 @@ test-integration:
 # The browser journeys, against the same stack `test-stack-up` boots -- start it
 # first, this target only drives a browser at it. `npm ci` pins the harness to
 # e2e/package-lock.json, and the Chromium build it drives is installed here too
-# -- a no-op once that download is cached.
+# -- the download is cached, so repeat runs only re-check it. No `--with-deps`:
+# that path shells out to `sudo apt-get` on every Linux invocation and would
+# prompt for a password inside the recipe; CI installs the OS deps in its own step.
 test-e2e:
-	cd e2e && npm ci && npx playwright install --with-deps chromium && npx playwright test
+	cd e2e && npm ci && npx playwright install chromium && npx playwright test
