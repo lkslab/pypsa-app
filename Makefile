@@ -29,11 +29,11 @@ dev:
 	@$(WATCH)
 
 # Every check the repo has, run before committing. Ordered fastest-failure-first
-# (the frontend build is by far the slowest); make stops at the first failure.
+# (the frontend build is by far the slowest), and make stops at the first failure.
 # One sync up front, with the extras CI installs, so all three Python steps see
-# the same environment; `--no-sync` then keeps them from re-resolving it.
-# ruff lints src/ only: tests/ carries ~200 pre-existing violations that are
-# nobody's current job, so widening this glob just makes the target red forever.
+# the same environment. `--no-sync` then keeps them from re-resolving it.
+# ruff lints src/ only, because tests/ carries ~200 pre-existing violations that
+# are nobody's current job, so widening this glob just makes the target red forever.
 # pytest inherits `-m 'not integration'` from pyproject, so the stack-dependent
 # suites stay out and `check` never needs Docker.
 check:
@@ -52,11 +52,11 @@ down:
 logs:
 	@tail -f .compose.log
 
-# Boots the stack the integration and e2e suites run against: `dev` without the
-# log follower and the frontend watcher, plus the fixture workflow repo the
-# gitserver container serves.
-# Services are listed explicitly to leave out cliproxy — an external Docker Hub
-# image that only bridges a personal Codex subscription in dev, and that no test
+# Boots the stack the integration and e2e suites run against, which is `dev`
+# without the log follower and the frontend watcher, plus the fixture workflow
+# repo the gitserver container serves.
+# Services are listed explicitly to leave out cliproxy, an external Docker Hub
+# image that only bridges a personal Codex subscription in dev and that no test
 # needs. Everything else, including the real agent service, boots.
 test-stack-up:
 	scripts/build_fixture_repo.sh
@@ -75,11 +75,11 @@ test-stack-down:
 test-integration:
 	uv run --extra dev pytest tests/integration -m integration -v
 
-# The browser journeys, against the same stack `test-stack-up` boots -- start it
+# The browser journeys, against the same stack `test-stack-up` boots. Start it
 # first, this target only drives a browser at it. `npm ci` pins the harness to
-# e2e/package-lock.json, and the Chromium build it drives is installed here too
-# -- the download is cached, so repeat runs only re-check it. No `--with-deps`:
+# e2e/package-lock.json, and the Chromium build it drives is installed here too.
+# The download is cached, so repeat runs only re-check it. No `--with-deps`, since
 # that path shells out to `sudo apt-get` on every Linux invocation and would
-# prompt for a password inside the recipe; CI installs the OS deps in its own step.
+# prompt for a password inside the recipe. CI installs the OS deps in its own step.
 test-e2e:
 	cd e2e && npm ci && npx playwright install chromium && npx playwright test

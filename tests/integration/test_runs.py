@@ -1,8 +1,8 @@
 """The run lifecycle end to end: submit, poll to terminal, read logs and outputs.
 
 These drive the real snakedispatch backend against the fixture workflow the
-compose test overlay serves, so a green run here means the whole chain — API,
-backend registry, snakedispatch, pixi, snakemake, the shared project tree —
+compose test overlay serves, so a green run here means the whole chain (API,
+backend registry, snakedispatch, pixi, snakemake, the shared project tree)
 actually works together.
 """
 
@@ -11,17 +11,17 @@ from typing import Any
 import httpx
 import pytest
 
-# Sibling module, not a package import: pytest puts this directory on
+# Sibling module, not a package import. pytest puts this directory on
 # sys.path, which is how a test reaches the shared helpers in conftest.
 from conftest import FIXTURE_WORKFLOW_URL, poll_run
 
 # Mirrors `TERMINAL_STATUSES` in the backend. Spelled out rather than imported,
-# because the suite is black-box: it only knows the public status strings.
+# because the suite is black-box and only knows the public status strings.
 TERMINAL = {"COMPLETED", "FAILED", "ERROR", "CANCELLED"}
 
 # The fixture workflow ships no pixi.lock on purpose, so the first run on a cold
 # stack pays a full conda solve and download before snakemake even starts. That
-# is minutes, not seconds; the workflow itself finishes instantly afterwards.
+# is minutes, not seconds. The workflow itself finishes instantly afterwards.
 RUN_TIMEOUT = 600.0
 
 
@@ -80,9 +80,9 @@ def test_successful_run_produces_logs_and_outputs(
     # GET would sit on.
     logs = api.get(f"/api/v1/runs/{run['id']}/logs", params={"format": "text"})
     assert logs.status_code == 200, logs.text
-    # Not merely non-empty: snakedispatch ends every finished job's stream with
-    # its status, so a body always arrives. The rule's output path is snakemake
-    # itself talking, and it is printed by every version.
+    # Not merely non-empty, because snakedispatch ends every finished job's stream
+    # with its status, so a body always arrives. The rule's output path is
+    # snakemake itself talking, and it is printed by every version.
     assert "output.txt" in logs.text, logs.text[-2000:]
 
     # `list_workdir` rglobs and stats the whole project tree, which by now holds
@@ -103,16 +103,16 @@ def test_failing_run_reaches_a_failed_status(
 ) -> None:
     """`config/fail.yaml` makes the single rule exit 1, which surfaces as FAILED.
 
-    Not ERROR: snakedispatch reserves that for a job it could not run at all and
-    maps any non-zero exit code to FAILED.
+    Not ERROR, because snakedispatch reserves that for a job it could not run at
+    all and maps any non-zero exit code to FAILED.
     """
     run = submit_run(api, project, local_backend_id, "config/fail.yaml")
 
     status = poll_run(api, run["id"], until=TERMINAL, timeout=RUN_TIMEOUT)
     assert status == "FAILED"
 
-    # FAILED is also what a failed pixi solve or an offline runner looks like:
-    # the wrapper maps every non-zero exit to it. The rule's own message says
+    # FAILED is also what a failed pixi solve or an offline runner looks like,
+    # since the wrapper maps every non-zero exit to it. The rule's own message says
     # snakemake really got that far. Its stderr lands in the log because the
     # wrapper redirects the whole run with `> .stdout.log 2>&1`.
     logs = api.get(f"/api/v1/runs/{run['id']}/logs", params={"format": "text"})
@@ -126,7 +126,7 @@ def test_second_run_with_a_different_workflow_is_a_pin_conflict(
     """A project is pinned to one workflow by its first accepted run.
 
     The pin is written by that first `POST /runs/`, so it has to be submitted
-    here rather than assumed; the run's outcome is irrelevant. The project
+    here rather than assumed. The run's outcome is irrelevant. The project
     teardown asks snakedispatch to delete it, but that kill is spawned as a
     background task and the workdir is removed without waiting for it, so an
     abandoned run can leave a partial `data/projects/<uuid>/` on the host.

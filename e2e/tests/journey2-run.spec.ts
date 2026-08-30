@@ -1,7 +1,7 @@
 /**
  * Journey 2: make a project, launch a run in it, and watch it reach completed.
  *
- * The one journey that drives the whole execution chain from the browser — the
+ * The one journey that drives the whole execution chain from the browser: the
  * project dialog, the run form, then snakedispatch, pixi and snakemake
  * underneath. Authenticated by the `setup` project's storageState, which the
  * `chromium` project applies by default, so there is no sign-in step here.
@@ -24,12 +24,12 @@ const CONFIGFILE = "config/config.yaml"
  * How long the run gets to reach "Completed".
  *
  * The fixture workflow ships no pixi.lock on purpose, so the first run on a cold
- * stack pays a full conda solve and download before snakemake even starts —
- * minutes, not seconds. The workflow itself finishes instantly afterwards. Same
- * budget as `RUN_TIMEOUT` in `tests/integration/test_runs.py`.
+ * stack pays a full conda solve and download before snakemake even starts. That
+ * is minutes, not seconds. The workflow itself finishes instantly afterwards.
+ * Same budget as `RUN_TIMEOUT` in `tests/integration/test_runs.py`.
  *
- * Fallback, if CI timing makes this flaky: weaken the final assertion to the run
- * being visible as "Running" and leave
+ * If CI timing makes this flaky, weaken the final assertion to the run being
+ * visible as Running and leave
  * `tests/integration/test_runs.py::test_successful_run_produces_logs_and_outputs`
  * as the authority on the terminal status. Record the weakening on the spec issue.
  */
@@ -53,8 +53,8 @@ test("a run launched from a new project reaches completed", async ({ page }) => 
   const projectName = `e2e-run-${randomUUID().slice(0, 8)}`
 
   await page.goto("/projects")
-  // Two "New project" buttons exist while the list is empty — the header one and
-  // the one in the empty state — and a cold stack has an empty list.
+  // Two New project buttons exist while the list is empty (the header one and
+  // the one in the empty state), and a cold stack has an empty list.
   await page.getByRole("button", { name: "New project" }).first().click()
 
   await expect(page.getByRole("heading", { name: "New project" })).toBeVisible()
@@ -62,7 +62,7 @@ test("a run launched from a new project reaches completed", async ({ page }) => 
   await page.getByRole("button", { name: "Create project" }).click()
 
   // The project is real once the list it was added to shows it. No count is
-  // asserted: a warm stack holds other people's projects too.
+  // asserted, because a warm stack holds other people's projects too.
   await expect(page.getByRole("table").getByText(projectName, { exact: true })).toBeVisible()
 
   await page.getByRole("link", { name: "Runs" }).click()
@@ -96,7 +96,7 @@ test("a run launched from a new project reaches completed", async ({ page }) => 
   // keeps the status badge below the only thing on screen reading as a status.
   await page.getByRole("tab", { name: "Overview" }).click()
 
-  // The routed page, not the whole shell: the app nests a <main> for the routed
+  // The routed page, not the whole shell. The app nests a <main> for the routed
   // outlet (components/shell/AppShell.tsx) inside the sidebar's own
   // (components/ui/sidebar.tsx), and the inner one is the run's page.
   const runPage = page.getByRole("main").last()
@@ -105,15 +105,15 @@ test("a run launched from a new project reaches completed", async ({ page }) => 
   await expect(status).toBeVisible()
 
   // Polled rather than `toHaveText(..., { timeout: RUN_TIMEOUT_MS })`, which
-  // would sit out the whole budget — twice, with the CI retry — for a run that
+  // would sit out the whole budget (twice, with the CI retry) for a run that
   // reached Failed in thirty seconds. The budget is unchanged for a run that is
   // merely slow.
   await expect
     .poll(
       async () => {
         // `.catch`: only a terminal label may abort the poll. A read that throws
-        // -- the badge detached mid-render, or the regex transiently matching two
-        // nodes while React swaps it -- means keep polling, as `toHaveText` would.
+        // (the badge detached mid-render, or the regex transiently matching two
+        // nodes while React swaps it) means keep polling, as `toHaveText` would.
         const label = (await status.innerText().catch(() => "")).trim()
         if (TERMINAL_FAILURES.includes(label)) throw new Error(`the run ended ${label}, not Completed`)
         return label

@@ -1,9 +1,9 @@
 """Auth endpoints against the live stack.
 
-Every assertion here is about what the API answers to an HTTP request; nothing
+Every assertion here is about what the API answers to an HTTP request. Nothing
 imports the app or reads its database.
 
-Nothing here cleans up after itself: every invocation leaves one more
+Nothing here cleans up after itself. Every invocation leaves one more
 `pending-<hex>` account behind, so a long-lived stack accumulates them until
 `make test-stack-down` resets it.
 """
@@ -13,7 +13,7 @@ from uuid import uuid4
 import httpx
 import pytest
 
-# Sibling module, not a package import: pytest puts this directory on
+# Sibling module, not a package import. pytest puts this directory on
 # sys.path, which is how a test reaches the shared helpers in conftest.
 from conftest import BOOTSTRAP_USER
 
@@ -37,7 +37,7 @@ def test_setup_is_closed_once_an_admin_exists(
 ) -> None:
     """The second `POST /auth/setup` is a 409, whoever sends it.
 
-    Depends on `api` for the ordering as much as the client: that fixture is what
+    Depends on `api` for the ordering as much as the client. That fixture is what
     bootstraps the admin, so requesting it first is what makes "once an admin
     exists" true on a cold stack.
     """
@@ -52,13 +52,13 @@ def test_register_creates_a_pending_user_that_cannot_log_in(
 ) -> None:
     """A self-registered account exists but is refused at login until approved.
 
-    Depends on `api` for the ordering, not the client: a registered user carries
+    Depends on `api` for the ordering, not the client. A registered user carries
     a password hash, and that alone is what closes `/auth/setup`, whatever the
     user's role. Registering first on a cold stack would lock the bootstrap
     admin out for good, so the admin has to exist before this runs.
 
-    Username and email are both unique per run: `register` 409s on either, and
-    the stack is not reset between `make test-integration` invocations.
+    Username and email are both unique per run, because `register` 409s on either
+    and the stack is not reset between `make test-integration` invocations.
     """
     capabilities = anon.get("/api/v1/version/").json()["auth"]
     assert capabilities["registration_enabled"], (
@@ -78,8 +78,8 @@ def test_register_creates_a_pending_user_that_cannot_log_in(
     assert registered.json()["username"] == credentials["username"]
     assert registered.json()["role"] == "pending"
 
-    # Correct credentials, but the account still awaits an admin. 403, not 401:
-    # the account is real and the caller proved it owns it.
+    # Correct credentials, but the account still awaits an admin. 403, not 401,
+    # because the account is real and the caller proved it owns it.
     login = anon.post(
         "/api/v1/auth/login",
         json={"identifier": credentials["username"], "password": _TEST_PASSWORD},

@@ -1,7 +1,7 @@
 /**
  * Browser journeys against the real compose stack.
  *
- * The stack is not started here on purpose: `make test-stack-up` owns its
+ * The stack is not started here on purpose. `make test-stack-up` owns its
  * lifecycle, so a failing journey never gets blamed on a boot timeout and a
  * warm stack can be re-run against for free. Point `PYPSA_APP_E2E_URL` at
  * another deployment to drive that one instead.
@@ -11,7 +11,7 @@ import path from "node:path"
 
 /**
  * Where the `setup` project parks the logged-in session cookie. Journeys pick
- * it up through the `chromium` project's `use`; a journey that has to start
+ * it up through the `chromium` project's `use`. A journey that has to start
  * signed out (journey 1) opts back out with
  * `test.use({ storageState: { cookies: [], origins: [] } })`.
  */

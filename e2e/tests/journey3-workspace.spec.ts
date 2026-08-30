@@ -3,9 +3,9 @@
  * workspace of the project that holds it.
  *
  * The network is put on the stack through the public API rather than through the
- * upload dialog: seeding is not what this journey is about, and the import is a
- * background task whose progress the browser would only be waiting on. Every
- * assertion below is still about what the app renders.
+ * upload dialog, because seeding is not what this journey is about, and the
+ * import is a background task whose progress the browser would only be waiting
+ * on. Every assertion below is still about what the app renders.
  *
  * Authenticated by the `setup` project's storageState, which the `chromium`
  * project applies to both the browser and the `request` fixture, so the seeding
@@ -19,7 +19,7 @@ import { expect, test, type APIRequestContext } from "@playwright/test"
 /** Committed by `scripts/make_e2e_network.py`. A few buses, a few snapshots. */
 const FIXTURE = path.join(__dirname, "..", "fixtures", "network.nc")
 
-/** The import reads the file and extracts its metadata; seconds, not minutes. */
+/** The import reads the file and extracts its metadata, so seconds, not minutes. */
 const IMPORT_TIMEOUT_MS = 120_000
 const POLL_INTERVAL_MS = 1_000
 
@@ -37,7 +37,7 @@ interface TaskStatus {
 /**
  * Upload the fixture and wait for the import task, returning the network's id.
  *
- * `POST /api/v1/networks/` answers 202 with a task id: the file is on disk but
+ * `POST /api/v1/networks/` answers 202 with a task id. The file is on disk but
  * the row does not exist yet, so a browser sent to the list too early would find
  * nothing there.
  */
@@ -86,8 +86,9 @@ async function importFixtureNetwork(request: APIRequestContext): Promise<string>
 }
 
 test("a network opens from the list and as a tab in its project", async ({ page, request }) => {
-  // Unique names throughout: the stack is shared and may already hold projects
-  // and networks from an earlier run of this suite or of the integration suite.
+  // Unique names throughout, because the stack is shared and may already hold
+  // projects and networks from an earlier run of this suite or of the
+  // integration suite.
   const suffix = randomUUID().slice(0, 8)
   const projectName = `e2e-workspace-${suffix}`
   const networkName = `e2e-network-${suffix}`
@@ -100,21 +101,21 @@ test("a network opens from the list and as a tab in its project", async ({ page,
 
   // Two things at once, both needed below: the name every surface labels the
   // network with, and the project whose workspace can hold it as a tab. The
-  // rename also survives the importer's de-duplication — the same file uploaded
-  // twice folds into the first row, so the filename cannot identify this run's.
+  // rename also survives the importer's de-duplication (the same file uploaded
+  // twice folds into the first row, so the filename cannot identify this run's).
   const rename = await request.patch(`/api/v1/networks/${networkId}`, {
     data: { name: networkName, project_id: projectId },
   })
   expect(rename.status(), await rename.text()).toBe(200)
 
   // The global list spans every project, so a row there opens the network on its
-  // own page. No count or emptiness is asserted: other rows are expected.
+  // own page. No count or emptiness is asserted, other rows are expected.
   await page.goto("/networks")
   await page.getByPlaceholder("Search networks…").fill(networkName)
   await page.getByRole("table").getByText(networkName, { exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/networks/${networkId}`))
 
-  // The routed page, not the whole shell: the app nests a <main> for the routed
+  // The routed page, not the whole shell. The app nests a <main> for the routed
   // outlet (components/shell/AppShell.tsx) inside the sidebar's own
   // (components/ui/sidebar.tsx), and the inner one is the network's page.
   await expect(page.getByRole("main").last().getByText(networkName, { exact: true })).toBeVisible()
@@ -126,11 +127,11 @@ test("a network opens from the list and as a tab in its project", async ({ page,
   await page.getByRole("table").getByText(projectName, { exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/projects/${projectId}`))
 
-  // The outline: the sidebar names the project it is on and lists what it holds.
+  // The outline sidebar names the project it is on and lists what it holds.
   // Scoped to the rail, because the header crumb the page publishes for the same
   // project (features/workspace/WorkspaceShell.tsx) renders as a second element
   // with role=link and the same accessible name (components/ui/breadcrumb.tsx).
-  // `sidebar-inner` is the desktop branch only: below 768px the rail is a Sheet
+  // `sidebar-inner` is the desktop branch only. Below 768px the rail is a Sheet
   // that emits no such node, so a narrower viewport here would time out silently
   // instead of failing loudly.
   const sidebar = page.locator('[data-slot="sidebar-inner"]')

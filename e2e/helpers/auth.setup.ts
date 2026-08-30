@@ -4,16 +4,16 @@
  *
  * It drives the real login form rather than injecting a cookie, so the stored
  * session is one the app itself issued. The form selectors are spelled out
- * again in `tests/journey1-login.spec.ts` on purpose — journey 1 *is* the login
- * journey and has to exercise the form step by step, not through a helper.
+ * again in `tests/journey1-login.spec.ts` on purpose, because journey 1 *is* the
+ * login journey and has to exercise the form step by step, not through a helper.
  */
 import { expect, test as setup } from "@playwright/test"
 import { STORAGE_STATE } from "../playwright.config"
 import { E2E_USER, ensureUser } from "./api"
 
 setup("authenticate", async ({ page, request }) => {
-  // Before the browser opens /login: that page bounces to /setup while the
-  // stack has no admin yet.
+  // Before the browser opens /login, because that page bounces to /setup while
+  // the stack has no admin yet.
   await ensureUser(request)
 
   await page.goto("/login")

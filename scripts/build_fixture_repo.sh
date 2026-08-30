@@ -36,7 +36,7 @@ git -C "$work_dir" \
 # --no-hardlinks: the source is a temp dir that is about to disappear.
 git clone --quiet --bare --no-hardlinks "$work_dir" "$bare_repo"
 
-# Dumb HTTP has no server side: the client reads info/refs and objects/info/packs
+# Dumb HTTP has no server side. The client reads info/refs and objects/info/packs
 # straight off nginx, so both must exist on disk. Packing first keeps the clone to
 # a handful of requests instead of one per loose object.
 git -C "$bare_repo" repack --quiet -a -d

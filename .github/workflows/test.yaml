@@ -50,7 +50,7 @@ jobs:
     - name: Lint
       run: npm run lint
 
-    # `npm run build` chains these three; split apart so the test leg can emit
+    # `npm run build` chains these three. Split apart so the test leg can emit
     # coverage without the other two running under --coverage.
     - name: Type-check
       run: npx tsc -b
@@ -63,11 +63,11 @@ jobs:
 
     # v8 writes coverage paths relative to the vitest root (`src/...`), and this
     # repo has a second `src/` at the top level for the Python package. The
-    # upload runs from the repo root — the pinned codecov-action declares no
-    # working-directory input — so the paths are rebased here instead of left to
-    # Codecov's path fixer, whose guess decides whether codecov.yml's `frontend`
-    # flag (`^frontend/app/src.*`) carries any data at all. `if` matches the
-    # upload's; a leg that wrote no report is skipped rather than failed.
+    # upload runs from the repo root (the pinned codecov-action has no
+    # working-directory input), so the paths are rebased here rather than left
+    # to Codecov's path fixer, whose guess decides whether codecov.yml's
+    # `frontend` flag (`^frontend/app/src.*`) carries any data at all. `if`
+    # matches the upload's, so a leg that wrote no report is skipped, not failed.
     - name: Rebase coverage paths on the repo root
       if: ${{ !cancelled() }}
       run: |
@@ -75,7 +75,7 @@ jobs:
         sed 's|^SF:src/|SF:frontend/app/src/|' coverage/lcov.info > coverage/lcov.repo.info
         mv coverage/lcov.repo.info coverage/lcov.info
         # `|| echo`: no SF: records is a truncated report, not a reason to fail
-        # the job -- `run:` blocks exit with their last command's status.
+        # the job, and `run:` blocks exit with their last command's status.
         grep -m1 '^SF:' coverage/lcov.info || echo "no SF: records in lcov.info"
 
     - name: Upload coverage to Codecov
@@ -196,12 +196,12 @@ jobs:
 
   integration:
     name: Integration (compose stack)
-    # Pinned to ubuntu-latest instead of ${{ vars.CI_RUNNER }}: this job boots the
-    # compose stack, and the self-hosted runner is not guaranteed to have a Docker
-    # daemon. The other jobs only need Python/Node, so they can keep floating.
+    # Pinned to ubuntu-latest instead of ${{ vars.CI_RUNNER }}, because this job
+    # boots the compose stack and the self-hosted runner is not guaranteed to have
+    # a Docker daemon. The other jobs only need Python/Node, so they can keep floating.
     runs-on: ubuntu-latest
-    # Cold stack: builds the app image, and the fixture workflow ships no pixi.lock,
-    # so its first Snakemake run pays a full conda solve.
+    # A cold stack builds the app image, and the fixture workflow ships no
+    # pixi.lock, so its first Snakemake run pays a full conda solve.
     timeout-minutes: 45
     steps:
     - name: Checkout repository
@@ -215,7 +215,7 @@ jobs:
         enable-cache: true
         python-version: "3.13"
 
-    # Node is needed before `make test-stack-up`, not after: that target runs
+    # Node is needed before `make test-stack-up`, not after. That target runs
     # `npm ci` + `npx vite build` in frontend/app, because the built SPA is
     # gitignored and bind-mounted into the api container.
     - uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903  # v6.0.0
@@ -244,7 +244,7 @@ jobs:
 
   e2e:
     name: E2E (Playwright)
-    # Pinned for the same reason as the integration job: needs a Docker daemon.
+    # Pinned for the same reason as the integration job, it needs a Docker daemon.
     runs-on: ubuntu-latest
     # As above, plus the Chromium download and one Playwright retry.
     timeout-minutes: 60
@@ -254,7 +254,7 @@ jobs:
       with:
         fetch-depth: 0   # Needed for setuptools_scm
 
-    # Not for a test runner: `make test-stack-up` computes the image version with
+    # Not for a test runner. `make test-stack-up` computes the image version with
     # setuptools_scm through `uv run`.
     - name: Install uv
       uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39  # v8.2.0
@@ -275,7 +275,7 @@ jobs:
       working-directory: e2e
       run: npm ci
 
-    # Before the stack, not just before the browser: Playwright transpiles the
+    # Before the stack, not just before the browser. Playwright transpiles the
     # specs without checking them, so a type error would otherwise surface
     # mid-journey, after a cold compose build and a conda solve. Neither step
     # needs the stack.

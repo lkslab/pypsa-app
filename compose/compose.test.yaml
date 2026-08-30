@@ -1,6 +1,6 @@
-# Test overlay on compose.yaml: adds the fixture git server and the few settings the
-# integration and e2e suites need. It only adds and tunes; every service under test is
-# the real one. Driven by `make test-stack-up` / `make test-stack-down`:
+# Test overlay on compose.yaml. It adds the fixture git server and the few settings
+# the integration and e2e suites need. It only adds and tunes, so every service under
+# test is the real one. Driven by `make test-stack-up` / `make test-stack-down`:
 #   docker compose -f compose/compose.yaml -f compose/compose.test.yaml \
 #     --env-file compose/.env.local up -d --build --wait
 
@@ -9,33 +9,27 @@ name: pypsa-app
 services:
   api:
     environment:
-      # .env.local points at 172.17.0.1:8010 — the docker0 gateway plus a
-      # published port — because the dev API also runs on the host. That hop
-      # only exists on Linux; on Docker Desktop it is a dead address, and it is
-      # the single point of failure the whole run suite rests on. Inside the
-      # stack the service name is direct and portable.
-      #
-      # Setting it on `api` alone is enough: it is the only process that reads
-      # SNAKEDISPATCH_BACKENDS and the only one that talks to snakedispatch —
-      # the route handlers and the sync loop both run there. Everything else
-      # reaches a backend through the `snakedispatch_backends` row `_sync_backends`
-      # (the API lifespan) upserts from this value. Which matters, because
-      # `celery-worker` is defined in the `include:`d compose.services.yaml and an
-      # override file cannot reliably reach an included service.
+      # .env.local points at 172.17.0.1:8010 (the docker0 gateway) because the
+      # dev API also runs on the host. That address is dead on Docker Desktop,
+      # so the tests use the service name, which resolves everywhere.
+      # Setting it on `api` alone is enough. It is the only process that reads
+      # SNAKEDISPATCH_BACKENDS, everything else reaches a backend through the
+      # database row the API lifespan upserts from this value. `celery-worker`
+      # also sits in the `include:`d compose.services.yaml, which an override
+      # file cannot reliably reach.
       SNAKEDISPATCH_BACKENDS: local=http://snakedispatch:8000
       # Runs have to reach a terminal state fast enough for a test to poll them.
       SNAKEDISPATCH_SYNC_INTERVAL: "1.0"
-      # The suites log in far more often than a human does; the dev limit of
-      # 5/minute would fail unrelated tests.
+      # The suites log in far more often than a human does, and the dev limit
+      # of 5/minute would fail unrelated tests.
       RATELIMIT_LOGIN: 100/minute
       # Off by default, so without this `POST /auth/register` is a flat 403 and
-      # the pending-account path has no way to be exercised. Registered users
-      # still land in PENDING and still cannot log in — this opens the door to
-      # the waiting room, not past it.
+      # the pending-account path cannot be exercised. Registered users still
+      # land in PENDING and still cannot log in.
       AUTH_REGISTRATION_ENABLED: "true"
 
   # Serves the fixture workflow as http://gitserver/workflow.git over dumb HTTP.
-  # Static read-only files are all a git client needs: scripts/build_fixture_repo.sh
+  # Static read-only files are all a git client needs. scripts/build_fixture_repo.sh
   # writes info/refs and objects/info/packs, so nginx needs no config at all.
   gitserver:
     image: nginx:alpine

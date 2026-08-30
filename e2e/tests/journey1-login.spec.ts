@@ -2,8 +2,7 @@
  * Journey 1: a signed-out visitor logs in and reaches the networks list.
  *
  * The one journey that must start anonymous, so it throws away the session the
- * `setup` project stored. Journeys 2 and 3 simply omit this `test.use` and
- * inherit it.
+ * `setup` project stored. Journeys 2 and 3 omit this `test.use` and inherit it.
  */
 import { expect, test } from "@playwright/test"
 import { E2E_USER, ensureUser } from "../helpers/api"
@@ -31,9 +30,9 @@ test("logging in from the landing page lands on the networks list", async ({ pag
   await expect(page).toHaveURL(/\/networks$/)
   await expect(page.getByRole("heading", { name: "Networks", level: 1 })).toBeVisible()
 
-  // The list surface itself, whichever it is: the table holds the rows when the
-  // stack has networks and the empty state when it does not, and the count line
-  // sits under both. A warm stack may hold data, so neither is asserted away.
+  // The table holds the rows when the stack has networks and the empty state
+  // when it does not, and the count line sits under both. A warm stack may hold
+  // data, so neither is asserted away.
   await expect(page.getByRole("table")).toBeVisible()
   await expect(page.getByText(/^\d+ networks?\b/)).toBeVisible()
 })

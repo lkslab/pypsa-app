@@ -1,11 +1,11 @@
 """Build the tiny PyPSA network the browser journeys upload.
 
-Run once by hand and commit the result; nothing regenerates it automatically:
+Run once by hand and commit the result. Nothing regenerates it automatically:
 
     uv run python scripts/make_e2e_network.py
 
-The network is deliberately minimal -- three buses, two generators, one load,
-three snapshots -- so the committed file stays a few kilobytes and the import
+The network is deliberately minimal (three buses, two generators, one load,
+three snapshots), so the committed file stays a few kilobytes and the import
 task the e2e suite polls finishes in well under a second. Coordinates and
 carriers are set anyway, because the workspace renders the network on a map and
 an empty one would tell a passing journey nothing.
@@ -23,7 +23,7 @@ import pypsa
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-# Next to the specs that upload it, not under tests/: this is e2e fixture data.
+# Next to the specs that upload it, not under tests/, because this is e2e fixture data.
 OUTPUT = Path(__file__).resolve().parent.parent / "e2e" / "fixtures" / "network.nc"
 
 # Three hours is enough for the tables view to show a time series and short
