@@ -121,6 +121,11 @@ disable_error_code = ["untyped-decorator"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+markers = ["integration: needs the running compose stack"]
+# tests/integration talks to a live stack, so it stays out of a plain run.
+# `pytest tests/integration -m integration` re-selects it: a command-line -m
+# overrides this one.
+addopts = "-m 'not integration'"
 
 [tool.coverage.run]
 branch = true
