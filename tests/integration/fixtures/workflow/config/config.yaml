@@ -1,0 +1,2 @@
+# Default config: the run succeeds and writes results/output.txt.
+fail: false
