@@ -62,6 +62,41 @@ Raw compose (what the Makefile wraps): `docker compose -f compose/compose.yaml -
 Services-only (Postgres/Redis/Celery/Snakedispatch in Docker, API on host): `compose/compose.services.yaml`, then
 `MODE=server uv run --extra server --env-file compose/.env.local pypsa-app serve --reload`. See README for details.
 
+### Test suites
+
+Four suites, only the first two of which `make check` runs:
+
+| Suite | Where | Needs |
+|---|---|---|
+| Backend unit/in-process | `tests/` | nothing (sqlite; postgres too when `TEST_POSTGRES_URL` is set) |
+| Frontend component | `frontend/app/src/**/*.test.tsx` | nothing |
+| Black-box integration | `tests/integration/` | the compose stack (`make test-stack-up`) |
+| Browser e2e | `e2e/` (Playwright, top-level: it tests the stack, not the frontend package) | the same stack |
+
+The integration suite is carried by a marker: `pyproject.toml` sets `addopts = "-m 'not integration'"`
+and `tests/integration/conftest.py` auto-marks everything under the directory, so a plain
+`uv run pytest` never touches it and a later `-m integration` re-selects it. It is strictly
+black-box — HTTP only, real auth endpoints, no app imports, no DB access.
+
+Both stack suites bootstrap the *first admin* through `POST /api/v1/auth/setup`, which succeeds
+exactly once per database. So `BOOTSTRAP_USER` in `tests/integration/conftest.py` and `E2E_USER` in
+`e2e/helpers/api.ts` **must hold identical credentials** — whichever suite runs second falls through
+to `/auth/login` with them. Changing one without the other breaks the other suite on a warm stack.
+
+Runs are exercised against a fixture Snakemake workflow in `tests/integration/fixtures/workflow/`.
+`scripts/build_fixture_repo.sh` packs it into a bare repo under `data/fixture-repo/`, which the
+`gitserver` container in `compose/compose.test.yaml` serves over dumb HTTP as
+`http://gitserver/workflow.git` — a real https-free git URL that the app's http(s)-only workflow
+check accepts, so no test-only seam exists in production code. The fixture ships no `pixi.lock`, so
+the first run on a fresh stack pays a full conda solve.
+
+Both suites must stay re-runnable against a stack that is never reset: unique names everywhere, no
+assertions on list length or emptiness.
+
+Ruff is scoped to `src/`. `tests/` carries ~197 pre-existing violations (mostly `INP001`, `SLF001`,
+`RUF100`), so `pre-commit run --all-files` cannot pass on any branch until that debt is cleared;
+lint changed files instead.
+
 ## Architecture
 
 ### Two deployment modes (`MODE` setting)
