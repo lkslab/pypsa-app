@@ -5,7 +5,7 @@
 
 [workspace]
 name = "fixture-workflow"
-channels = ["conda-forge"]
+channels = ["conda-forge", "bioconda"]
 platforms = ["linux-64", "linux-aarch64"]
 
 [dependencies]
