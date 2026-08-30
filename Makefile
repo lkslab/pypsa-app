@@ -11,7 +11,7 @@ FOLLOW = nohup $(COMPOSE) logs -f > .compose.log 2>&1 & echo "logs -> .compose.l
 # after one `make dev` frontend edits are live (hard-refresh); backend uses --reload.
 WATCH = cd frontend/app && nohup npx vite build --watch > ../../.vite.log 2>&1 & echo "frontend watch -> .vite.log"
 
-.PHONY: dev check down logs test-stack-up test-stack-down
+.PHONY: dev check down logs test-stack-up test-stack-down test-integration
 
 # One command: start the stack (backend --reload) and a frontend watcher. --wait
 # blocks until every healthcheck passes, so this returns only once the app is up.
@@ -56,3 +56,9 @@ test-stack-up:
 # -v so the next boot starts from an empty database.
 test-stack-down:
 	$(COMPOSE_TEST) down -v
+
+# The black-box suite against the stack `test-stack-up` boots. `-m integration`
+# on the command line overrides the ini's `-m 'not integration'`, which is what
+# keeps these out of a plain `uv run pytest`. Re-runnable against a warm stack.
+test-integration:
+	uv run pytest tests/integration -m integration -v

@@ -14,6 +14,11 @@ services:
       # The suites log in far more often than a human does; the dev limit of
       # 5/minute would fail unrelated tests.
       RATELIMIT_LOGIN: 100/minute
+      # Off by default, so without this `POST /auth/register` is a flat 403 and
+      # the pending-account path has no way to be exercised. Registered users
+      # still land in PENDING and still cannot log in — this opens the door to
+      # the waiting room, not past it.
+      AUTH_REGISTRATION_ENABLED: "true"
 
   # Serves the fixture workflow as http://gitserver/workflow.git over dumb HTTP.
   # Static read-only files are all a git client needs: scripts/build_fixture_repo.sh
