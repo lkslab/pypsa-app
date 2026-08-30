@@ -127,10 +127,14 @@ test("a network opens from the list and as a tab in its project", async ({ page,
   await expect(page).toHaveURL(new RegExp(`/projects/${projectId}`))
 
   // The outline: the sidebar names the project it is on and lists what it holds.
-  await expect(page.getByRole("link", { name: projectName })).toBeVisible()
-  await expect(page.getByRole("button", { name: "Networks", exact: true })).toBeVisible()
+  // Scoped to the rail, because the header crumb the page publishes for the same
+  // project (features/workspace/WorkspaceShell.tsx) renders as a second element
+  // with role=link and the same accessible name (components/ui/breadcrumb.tsx).
+  const sidebar = page.locator('[data-slot="sidebar-inner"]')
+  await expect(sidebar.getByRole("link", { name: projectName })).toBeVisible()
+  await expect(sidebar.getByRole("button", { name: "Networks", exact: true })).toBeVisible()
 
-  const outlineEntry = page.getByRole("button", { name: networkName })
+  const outlineEntry = sidebar.getByRole("button", { name: networkName })
   await expect(outlineEntry).toBeVisible()
   await outlineEntry.click()
 

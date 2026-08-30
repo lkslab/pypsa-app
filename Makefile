@@ -41,6 +41,7 @@ check:
 	uv run --no-sync ruff check src/
 	uv run --no-sync mypy
 	uv run --no-sync pytest
+	cd frontend/app && npm run lint
 	cd frontend/app && npm run build
 
 # Stops the stack and the disowned frontend watcher.
@@ -72,12 +73,11 @@ test-stack-down:
 # on the command line overrides the ini's `-m 'not integration'`, which is what
 # keeps these out of a plain `uv run pytest`. Re-runnable against a warm stack.
 test-integration:
-	uv run pytest tests/integration -m integration -v
+	uv run --extra dev pytest tests/integration -m integration -v
 
 # The browser journeys, against the same stack `test-stack-up` boots -- start it
 # first, this target only drives a browser at it. `npm ci` pins the harness to
-# e2e/package-lock.json. The Chromium build Playwright drives is installed
-# separately: `cd e2e && npx playwright install --with-deps chromium` once
-# locally, and its own step in CI.
+# e2e/package-lock.json, and the Chromium build it drives is installed here too
+# -- a no-op once that download is cached.
 test-e2e:
-	cd e2e && npm ci && npx playwright test
+	cd e2e && npm ci && npx playwright install --with-deps chromium && npx playwright test

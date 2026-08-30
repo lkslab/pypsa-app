@@ -38,6 +38,12 @@ const RUN_TIMEOUT_MS = 10 * 60_000
 /** Every label `RUN_STATUS_LABEL` can put in the badge (features/runs/status.tsx). */
 const RUN_STATUS = /^(Queued|Preparing|Running|Completed|Failed|Error|Cancelled)$/
 
+/** The labels of the states a run never leaves again, minus the wanted one. */
+const TERMINAL_FAILURES = ["Failed", "Error", "Cancelled"]
+
+/** How often the badge is re-read while the run works. */
+const POLL_INTERVAL_MS = 2_000
+
 // The wait for the run dwarfs the 60s default from playwright.config.ts.
 test.setTimeout(RUN_TIMEOUT_MS + 2 * 60_000)
 
@@ -97,5 +103,19 @@ test("a run launched from a new project reaches completed", async ({ page }) => 
   const status = runPage.getByText(RUN_STATUS)
 
   await expect(status).toBeVisible()
-  await expect(status).toHaveText("Completed", { timeout: RUN_TIMEOUT_MS })
+
+  // Polled rather than `toHaveText(..., { timeout: RUN_TIMEOUT_MS })`, which
+  // would sit out the whole budget — twice, with the CI retry — for a run that
+  // reached Failed in thirty seconds. The budget is unchanged for a run that is
+  // merely slow.
+  await expect
+    .poll(
+      async () => {
+        const label = (await status.innerText()).trim()
+        if (TERMINAL_FAILURES.includes(label)) throw new Error(`the run ended ${label}, not Completed`)
+        return label
+      },
+      { timeout: RUN_TIMEOUT_MS, intervals: [POLL_INTERVAL_MS] },
+    )
+    .toBe("Completed")
 })

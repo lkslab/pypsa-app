@@ -15,13 +15,13 @@ services:
       # the single point of failure the whole run suite rests on. Inside the
       # stack the service name is direct and portable.
       #
-      # Setting it here is enough for every container: `_sync_backends` (the
-      # API lifespan) upserts this URL onto the `snakedispatch_backends` row,
-      # and anything outside the API — the Celery worker, which has no registry
-      # — builds its client from that row via `client_for_backend`, not from
-      # its own env. Which matters, because `celery-worker` is defined in the
-      # `include:`d compose.services.yaml and an override file cannot reliably
-      # reach an included service.
+      # Setting it on `api` alone is enough: it is the only process that reads
+      # SNAKEDISPATCH_BACKENDS and the only one that talks to snakedispatch —
+      # the route handlers and the sync loop both run there. Everything else
+      # reaches a backend through the `snakedispatch_backends` row `_sync_backends`
+      # (the API lifespan) upserts from this value. Which matters, because
+      # `celery-worker` is defined in the `include:`d compose.services.yaml and an
+      # override file cannot reliably reach an included service.
       SNAKEDISPATCH_BACKENDS: local=http://snakedispatch:8000
       # Runs have to reach a terminal state fast enough for a test to poll them.
       SNAKEDISPATCH_SYNC_INTERVAL: "1.0"

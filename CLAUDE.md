@@ -46,10 +46,11 @@ pre-commit run --all-files
 make dev     # start everything (API :8000 + postgres/redis/celery/snakedispatch), wait until it answers
 make down    # stop the stack and the frontend watcher
 make logs    # tail .compose.log
-make check   # every check: ruff + mypy + pytest + checked frontend build; run before committing
+make check   # every check: ruff + mypy + pytest + oxlint + checked frontend build; run before committing
 
 make test-stack-up     # boot the stack the integration/e2e suites run against
 make test-integration  # black-box HTTP suite against that stack
+make test-e2e          # Playwright browser journeys against that stack
 make test-stack-down   # tear it down (-v, so the next boot starts empty)
 ```
 

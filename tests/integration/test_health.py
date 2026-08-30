@@ -11,8 +11,14 @@ import httpx
 def test_health_ok(anon: httpx.Client) -> None:
     health = anon.get("/health")
     assert health.status_code == 200
-    assert health.json()["status"] in {"healthy", "degraded"}
+    body = health.json()
 
     # The suite only makes sense against the server-mode stack: local mode has
     # no auth to bootstrap and no separate snakedispatch to submit to.
-    assert health.json()["mode"] == "server"
+    assert body["mode"] == "server"
+
+    # Not `in {"healthy", "degraded"}`: server mode reports "degraded" exactly
+    # when Redis is unreachable (backend/main.py), which is a miswired stack —
+    # the one thing this test exists to catch.
+    assert body["status"] == "healthy"
+    assert body["cache"] == {"status": "healthy", "type": "redis"}

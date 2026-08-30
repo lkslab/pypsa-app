@@ -1,8 +1,10 @@
 """Fixtures for the black-box integration suite.
 
-These tests never import the app. They talk to the compose stack from Task 1
-over HTTP, through the same public endpoints a browser uses, and assume it is
-already running (`make test-stack-up`). Nothing here manages the stack.
+Nothing here touches the app in-process: every assertion goes to the compose
+stack over HTTP, through the same public endpoints a browser uses, and the stack
+is assumed to be already running (`make test-stack-up`). Nothing here manages it.
+The app package is still imported on the host, by the `tests/conftest.py` this
+one sits under; the two overrides at the bottom keep that from doing anything.
 
 Everything collected under this directory is marked ``integration`` by the
 hook at the bottom, and the ini ``addopts`` deselects that marker, so a plain
@@ -158,6 +160,22 @@ def poll_run(api: httpx.Client, run_id: str, until: set[str], timeout: float) ->
         f"run {run_id} was still {status} after {timeout}s, "
         f"waiting for one of {sorted(until)}"
     )
+
+
+# `tests/conftest.py` runs two autouse fixtures around every test under `tests/`:
+# `fresh_engine` clears the engine caches and disposes the engine, and
+# `_drain_task_queue` builds and shuts down the in-process worker pool. Both
+# exist to isolate in-process tests from each other. Here they only mutate host
+# module state between HTTP calls that never read it, so they are overridden
+# away rather than left to run for no reason.
+@pytest.fixture(autouse=True)
+def fresh_engine() -> None:
+    """No in-process engine to rebuild: the database lives in the stack."""
+
+
+@pytest.fixture(autouse=True)
+def _drain_task_queue() -> None:
+    """No in-process task queue to drain: tasks run in the stack's workers."""
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:

@@ -61,6 +61,21 @@ jobs:
     - name: Build
       run: npx vite build
 
+    # v8 writes coverage paths relative to the vitest root (`src/...`), and this
+    # repo has a second `src/` at the top level for the Python package. The
+    # upload runs from the repo root — the pinned codecov-action declares no
+    # working-directory input — so the paths are rebased here instead of left to
+    # Codecov's path fixer, whose guess decides whether codecov.yml's `frontend`
+    # flag (`^frontend/app/src.*`) carries any data at all. `if` matches the
+    # upload's; a leg that wrote no report is skipped rather than failed.
+    - name: Rebase coverage paths on the repo root
+      if: ${{ !cancelled() }}
+      run: |
+        [ -f coverage/lcov.info ] || exit 0
+        sed 's|^SF:src/|SF:frontend/app/src/|' coverage/lcov.info > coverage/lcov.repo.info
+        mv coverage/lcov.repo.info coverage/lcov.info
+        grep -m1 '^SF:' coverage/lcov.info
+
     - name: Upload coverage to Codecov
       if: ${{ !cancelled() && env.CODECOV_TOKEN != '' }}
       uses: codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f  # v7.0.0
@@ -214,10 +229,6 @@ jobs:
       run: make test-stack-up
 
     - name: Run integration suite
-      # The target's bare `uv run pytest` would otherwise re-sync the environment
-      # without `--extra dev` and drop pytest back out of it.
-      env:
-        UV_NO_SYNC: "1"
       run: make test-integration
 
     # Same flags as the Makefile's COMPOSE_TEST, inlined so this file stays the
@@ -264,6 +275,12 @@ jobs:
     - name: Install Playwright harness
       working-directory: e2e
       run: npm ci
+
+    # Before the browser: Playwright transpiles the specs without checking them,
+    # so a type error would otherwise surface mid-journey, after the stack boot.
+    - name: Type-check
+      working-directory: e2e
+      run: npm run typecheck
 
     - name: Install Chromium
       working-directory: e2e
