@@ -38,6 +38,7 @@ dependencies = [
     "platformdirs>=4.10.0,<5",
     "slowapi>=0.1.10,<0.2",
     "argon2-cffi>=25.1,<26",
+    "prefect>=3.4,<4",
 ]
 
 [project.optional-dependencies]
