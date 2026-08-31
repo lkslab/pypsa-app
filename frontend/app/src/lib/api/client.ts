@@ -60,10 +60,6 @@ export class ApiError extends Error {
     this.status = status
     this.detail = detail
   }
-
-  get isDemoReadonly() {
-    return this.status === 403 && typeof this.detail === "string" && /demo/i.test(this.detail)
-  }
 }
 
 /** Sentences for the statuses a user can do something about. */

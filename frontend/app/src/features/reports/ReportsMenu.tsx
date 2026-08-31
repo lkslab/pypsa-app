@@ -9,7 +9,6 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { useOpenInProject } from "@/features/workspace/open"
 import { useNetwork, useNetworkReports } from "@/lib/api/queries"
-import { useAuth } from "@/stores/auth"
 import { openTab, useTabStore } from "@/stores/tabs"
 import { createProjectReport } from "./create"
 
@@ -18,7 +17,6 @@ import { createProjectReport } from "./create"
  * own, so this is the way back to them from the network being read.
  */
 export function ReportsMenu({ networkId }: { networkId: string }) {
-  const { readOnly } = useAuth()
   const { data: reports } = useNetworkReports(networkId)
   // Named after the network, so a list of these stays tellable apart.
   const { data: network } = useNetwork(networkId)
@@ -57,7 +55,7 @@ export function ReportsMenu({ networkId }: { networkId: string }) {
           </DropdownMenuItem>
         ))}
         {reports?.length ? <DropdownMenuSeparator /> : null}
-        <DropdownMenuItem disabled={readOnly || !projectId} onClick={() => void newReport()}>
+        <DropdownMenuItem disabled={!projectId} onClick={() => void newReport()}>
           <Plus />
           New report for this network
         </DropdownMenuItem>

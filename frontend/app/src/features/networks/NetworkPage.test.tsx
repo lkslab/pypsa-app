@@ -73,7 +73,7 @@ const setup = ({
   role = "user",
   permissions = [] as string[],
 } = {}) => {
-  http.route("/api/v1/version/", { version: "1.0.0", mode: "server", auth_enabled: true, demo_mode: false, runs_enabled: false })
+  http.route("/api/v1/version/", { version: "1.0.0", mode: "server", auth_enabled: true, runs_enabled: false })
   http.route("/api/v1/auth/me", { username: "alice", role, permissions })
   http.route("/api/v1/projects/", { data: [], meta: { total: 0, owners: [] } })
   http.route(

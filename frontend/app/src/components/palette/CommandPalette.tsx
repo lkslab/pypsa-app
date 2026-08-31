@@ -27,7 +27,7 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
   const networkId = useFocusedNetworkId()
   const navigate = useNavigate()
   const inWorkspace = useLocation().pathname.startsWith("/projects/")
-  const { runsEnabled, canAdminister, readOnly } = useAuth()
+  const { runsEnabled, canAdminister } = useAuth()
   const { data } = useNetworks(NETWORK_NAME_LOOKUP)
   // Same params as the runs list page, so this shares that query rather than adding one.
   const { data: runs } = useRuns({ limit: 50, sort_by: "created_at", sort_dir: "desc" }, runsEnabled)
@@ -35,7 +35,7 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
   const { data: projects } = useProjects()
   const [query, setQuery] = useState("")
 
-  const ctx: CommandCtx = { networkId, runsEnabled, canAdminister, readOnly, inWorkspace, navigate }
+  const ctx: CommandCtx = { networkId, runsEnabled, canAdminister, inWorkspace, navigate }
 
   // Not memoized: Editor predicates read live store state, so a cached list would
   // show stale enabled-ness. Building ~150 command objects per render is cheap.

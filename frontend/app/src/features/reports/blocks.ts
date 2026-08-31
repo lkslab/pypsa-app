@@ -206,8 +206,8 @@ export function moveSection(content: ReportContent, sectionId: string, index: nu
 
 /**
  * The starting document, for the one case the server cannot supply it: a
- * deployment that refuses the create (the read-only demo). Mirrors
- * services/report.py — if they drift, the demo is the one that looks wrong.
+ * deployment that refuses the create. Mirrors services/report.py — if they
+ * drift, this fallback is the one that looks wrong.
  */
 export function defaultContent(): ReportContent {
   const chart = (statistic: StatisticName, title: string) =>

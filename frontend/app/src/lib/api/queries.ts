@@ -1254,9 +1254,5 @@ export function useUpdateAgentLLMSettings() {
 // ---------- Shared error toast ----------
 
 export function showApiError(error: unknown) {
-  if (error instanceof ApiError && error.isDemoReadonly) {
-    toast.warning("Demo deployment is read-only")
-    return
-  }
   toast.error(error instanceof Error ? error.message : String(error))
 }
