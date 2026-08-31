@@ -78,7 +78,7 @@ class TestPrepareKeyed:
         self, backend: LocalBackend, origin_repo: Path, tmp_path: Path
     ) -> None:
         result1 = await backend.prepare_keyed("job-1", "proj-1", str(origin_repo), None)
-        work_dir = tmp_path / "workdirs" / "proj-1" / "workflow"
+        work_dir = tmp_path / "workdirs" / "proj-1"
         assert result1.work_dir == str(work_dir)
         assert (work_dir / "Snakefile").exists()
         assert result1.git_sha == _git("rev-parse", "HEAD", cwd=origin_repo)
@@ -138,6 +138,53 @@ class TestPrepareKeyed:
 
         with pytest.raises(RuntimeError, match="origin"):
             await backend.prepare_keyed("job-2", "proj-1", str(other), None)
+
+    async def test_non_git_workdir_errors(
+        self, backend: LocalBackend, origin_repo: Path, tmp_path: Path
+    ) -> None:
+        squatter = tmp_path / "workdirs" / "proj-1"
+        squatter.mkdir(parents=True)
+        (squatter / "leftover.txt").write_text("not a clone")
+
+        with pytest.raises(
+            RuntimeError, match="workdir 'proj-1' exists but is not a git repository"
+        ):
+            await backend.prepare_keyed("job-1", "proj-1", str(origin_repo), None)
+
+        assert (squatter / "leftover.txt").read_text() == "not a clone"
+
+    async def test_empty_workdir_is_cloned_into(
+        self, backend: LocalBackend, origin_repo: Path, tmp_path: Path
+    ) -> None:
+        (tmp_path / "workdirs" / "proj-1").mkdir(parents=True)
+
+        result = await backend.prepare_keyed("job-1", "proj-1", str(origin_repo), None)
+
+        assert (Path(result.work_dir) / "Snakefile").exists()
+
+    async def test_control_dir_git_excluded_once(
+        self, backend: LocalBackend, origin_repo: Path
+    ) -> None:
+        result1 = await backend.prepare_keyed("job-1", "proj-1", str(origin_repo), None)
+        exclude = Path(result1.work_dir) / ".git" / "info" / "exclude"
+        assert exclude.read_text().splitlines().count(f"{CONTROL_DIR}/") == 1
+
+        await backend.prepare_keyed("job-2", "proj-1", str(origin_repo), None)
+        assert exclude.read_text().splitlines().count(f"{CONTROL_DIR}/") == 1
+
+    async def test_leftover_control_dir_content_not_dirty(
+        self, backend: LocalBackend, origin_repo: Path
+    ) -> None:
+        result = await backend.prepare_keyed("job-1", "proj-1", str(origin_repo), None)
+        control = Path(result.work_dir) / CONTROL_DIR
+        control.mkdir(parents=True, exist_ok=True)
+        (control / "leftover.log").write_text("not a known control file")
+
+        result2 = await backend.prepare_keyed(
+            "job-2", "proj-1", str(origin_repo), "feature"
+        )
+        assert result2.git_dirty is False
+        assert result2.git_sha == _git("rev-parse", "feature", cwd=origin_repo)
 
     async def test_shared_dir_symlinked_into_clone(
         self, origin_repo: Path, tmp_path: Path
@@ -355,7 +402,7 @@ def _keyed_prepare_stub() -> AsyncMock:
         job_id: str, workdir_key: str, workflow: str, git_ref: str | None
     ) -> KeyedPrepareResult:
         return KeyedPrepareResult(
-            work_dir=f"/workdirs/{workdir_key}/workflow",
+            work_dir=f"/workdirs/{workdir_key}",
             git_ref=None,
             git_sha="abc123",
             git_dirty=False,
@@ -478,7 +525,7 @@ class TestWorkdirKeyRoute:
     ) -> None:
         mock_backend.accepts_workdir_key = True
         mock_backend.prepare_keyed.return_value = KeyedPrepareResult(
-            work_dir="/workdirs/proj-1/workflow",
+            work_dir="/workdirs/proj-1",
             git_ref=None,
             git_sha="abc123",
             git_dirty=False,
@@ -505,7 +552,7 @@ class TestWorkdirKeyRoute:
             workdir_key="proj-1",
         )
         store.mark_finished(job_id, 0)
-        record.work_dir = str(tmp_path / "workdirs" / "proj-1" / "workflow")
+        record.work_dir = str(tmp_path / "workdirs" / "proj-1")
 
         removed = asyncio.Event()
 

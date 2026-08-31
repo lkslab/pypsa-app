@@ -92,14 +92,17 @@ class LocalBackend(ComputeBackend):
         workflow_url: str,
         git_ref: str | None,
     ) -> KeyedPrepareResult:
-        """Prepare the persistent keyed workdir, cloning or reusing workflow/."""
+        """Prepare the persistent keyed workdir, cloning or reusing it in place."""
         if self._config.workdir_root is None:
             msg = "workdir_root is not configured for this backend"
             raise RuntimeError(msg)
-        clone_dir = Path(self._config.workdir_root) / workdir_key / "workflow"
+        clone_dir = Path(self._config.workdir_root) / workdir_key
         await asyncio.to_thread(clone_dir.parent.mkdir, parents=True, exist_ok=True)
 
-        if not await asyncio.to_thread(clone_dir.is_dir):
+        if not await asyncio.to_thread((clone_dir / ".git").exists):
+            if await asyncio.to_thread(self._has_entries, clone_dir):
+                msg = f"workdir '{workdir_key}' exists but is not a git repository"
+                raise RuntimeError(msg)
             logger.info("Job %s: cloning %s into %s", job_id, workflow_url, clone_dir)
             await self._run_git_cmd("git", "clone", workflow_url, str(clone_dir))
         else:
@@ -115,6 +118,8 @@ class LocalBackend(ComputeBackend):
                     f"cannot run {workflow_url}"
                 )
                 raise RuntimeError(msg)
+
+        await asyncio.to_thread(self._exclude_control_dir, clone_dir)
 
         if git_ref is not None:
             status = await self._run_git_cmd(
@@ -144,6 +149,22 @@ class LocalBackend(ComputeBackend):
             work_dir=str(clone_dir), git_ref=git_ref, git_sha=sha, git_dirty=dirty
         )
 
+    def _has_entries(self, path: Path) -> bool:
+        """True when path is a directory holding at least one entry."""
+        return path.is_dir() and any(path.iterdir())
+
+    def _exclude_control_dir(self, clone_dir: Path) -> None:
+        """Git-exclude the control dir so it never shows up as a local change."""
+        entry = f"{CONTROL_DIR}/"
+        exclude = clone_dir / ".git" / "info" / "exclude"
+        existing = exclude.read_text() if exclude.exists() else ""
+        if entry in existing.splitlines():
+            return
+        prefix = "" if not existing or existing.endswith("\n") else "\n"
+        exclude.parent.mkdir(parents=True, exist_ok=True)
+        with exclude.open("a") as f:
+            f.write(f"{prefix}{entry}\n")
+
     def _link_shared_dirs(self, clone_dir: Path) -> None:
         """Symlink each configured shared dir into the clone, never clobbering."""
         for entry in self._config.shared_dirs:
@@ -160,9 +181,7 @@ class LocalBackend(ComputeBackend):
 
     def _user_dirty(self, status: str) -> bool:
         """True when porcelain output shows changes the backend did not create."""
-        ignored = {CONTROL_DIR} | {
-            Path(entry).name for entry in self._config.shared_dirs
-        }
+        ignored = {Path(entry).name for entry in self._config.shared_dirs}
         return any(
             line[3:].strip().strip('"').rstrip("/") not in ignored
             for line in status.splitlines()

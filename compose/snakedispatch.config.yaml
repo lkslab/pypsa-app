@@ -5,7 +5,7 @@ local:
   scratch_dir: /data/scratch
   pixi_path: pixi
   poll_interval: 5
-  # The shared project tree. Keyed jobs clone into {workdir_root}/{key}/workflow/ and stay.
+  # The shared project tree. Keyed jobs clone into {workdir_root}/{key}/ and stay.
   workdir_root: /data/projects
   # Directories symlinked into every clone as workflow/{basename}, for shared caches.
   # shared_dirs: ["/data/shared/cutouts"]
