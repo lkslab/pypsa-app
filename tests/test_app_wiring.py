@@ -28,10 +28,12 @@ def build(**overrides: object) -> FastAPI:
 
 
 def build_authenticated(**overrides: object) -> FastAPI:
+    # Limiter off, or every request over the app would count against Redis.
     return build(
         mode="server",
         database_url=POSTGRES_URL,
         redis_url=REDIS_URL,
+        ratelimit_enabled=False,
         **overrides,
     )
 

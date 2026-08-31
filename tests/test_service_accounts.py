@@ -23,7 +23,6 @@ from pypsa_app.backend.api.routes.admin import router as admin_router
 from pypsa_app.backend.api.routes.auth import router as auth_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import ApiKey, SnakedispatchBackend, User, UserRole
-from pypsa_app.backend.ratelimit import get_limiter
 from pypsa_app.backend.settings import SESSION_COOKIE_NAME
 
 
@@ -50,7 +49,6 @@ def harness(
     monkeypatch.setattr(settings_module.settings, "data_dir", str(tmp_path))
     monkeypatch.setattr(settings_module.settings, "mode", "server")
     run_migrations()
-    monkeypatch.setattr(get_limiter(), "enabled", False)
     monkeypatch.setattr(authenticate_module, "get_auth_disabled_user", lambda: None)
 
     with new_session() as db:

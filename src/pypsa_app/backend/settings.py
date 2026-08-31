@@ -17,41 +17,6 @@ SESSION_COOKIE_NAME = "pypsa_session"
 # Sentinel value: when database_url equals this, it is derived from data_dir.
 _DEFAULT_DATABASE_URL_SENTINEL = "__derive_from_data_dir__"
 
-# Field names that only make sense in server mode. Setting any of them under
-# MODE=local is rejected. Agent LLM fields stay env-settable in server mode
-# only, in local mode they live in the runtime store.
-SERVER_ONLY_FIELDS: frozenset[str] = frozenset(
-    {
-        "demo_mode",
-        "auth_registration_enabled",
-        "session_ttl",
-        "snakedispatch_backends",
-        "callback_url_allowed_domains",
-        "prefect_api_url",
-        "agent_service_url",
-        "agent_service_secret",
-        "agent_app_url",
-        "agent_llm_models",
-        "agent_llm_api_key",
-        "agent_llm_base_url",
-        "redis_url",
-        "plot_cache_ttl",
-        "network_cache_ttl",
-        "max_cache_size_mb",
-        "ratelimit_enabled",
-        "ratelimit_default",
-        "ratelimit_login",
-        "ratelimit_expensive",
-        "trust_cloudflare_ip",
-        "smtp_host",
-        "smtp_port",
-        "smtp_username",
-        "smtp_password",
-        "smtp_use_tls",
-        "smtp_from_address",
-    }
-)
-
 
 def runs_deps_installed() -> bool:
     """Runs-extra deps present. The snakedispatch package itself is vendored."""
@@ -108,7 +73,7 @@ class Settings(BaseSettings):
             "Public read-only demo deployment. Disables all write endpoints, "
             "uses a shared 'demo' user. Requires AUTH_ENABLED."
         ),
-        json_schema_extra={"category": "Application"},
+        json_schema_extra={"server_only": True, "category": "Application"},
     )
     demo_username: str = Field(
         default="demo",
@@ -168,13 +133,13 @@ class Settings(BaseSettings):
     session_ttl: int = Field(
         default=604800,
         description="Session time-to-live in seconds (default: 7 days)",
-        json_schema_extra={"category": "Authentication"},
+        json_schema_extra={"server_only": True, "category": "Authentication"},
     )
 
     auth_registration_enabled: bool = Field(
         default=False,
         description="Allow self-service account registration in server mode.",
-        json_schema_extra={"category": "Authentication"},
+        json_schema_extra={"server_only": True, "category": "Authentication"},
     )
 
     @property
@@ -219,7 +184,7 @@ class Settings(BaseSettings):
             "local mode runs an ephemeral Prefect under data_dir and "
             "requires this unset."
         ),
-        json_schema_extra={"category": "Tasks"},
+        json_schema_extra={"server_only": True, "category": "Tasks"},
     )
 
     # Runs
@@ -236,7 +201,7 @@ class Settings(BaseSettings):
             "Callbacks are rejected unless the host matches. "
             "Empty disables callbacks entirely."
         ),
-        json_schema_extra={"category": "Runs"},
+        json_schema_extra={"server_only": True, "category": "Runs"},
     )
 
     @property
@@ -254,7 +219,7 @@ class Settings(BaseSettings):
             "Comma-separated list of Snakedispatch backends in name=url format "
             "(e.g. cluster-a=http://sd-a:8000,cluster-b=http://sd-b:8000)"
         ),
-        json_schema_extra={"category": "Runs"},
+        json_schema_extra={"server_only": True, "category": "Runs"},
     )
     workflow_default_config: str = Field(
         default="config/config.default.yaml",
@@ -292,19 +257,27 @@ class Settings(BaseSettings):
             "URL of the agent service (e.g. http://agent:8000). "
             "Unset disables the assistant."
         ),
-        json_schema_extra={"category": "Agent"},
+        json_schema_extra={"server_only": True, "category": "Agent"},
     )
     agent_service_secret: str | None = Field(
         default=None,
         description="Shared secret signing turn tokens for the agent back-channel.",
-        json_schema_extra={"category": "Agent", "depends_on": "agent_service_url"},
+        json_schema_extra={
+            "server_only": True,
+            "category": "Agent",
+            "depends_on": "agent_service_url",
+        },
     )
     agent_app_url: str | None = Field(
         default=None,
         description=(
             "URL the agent service uses to reach the app API. Falls back to base_url."
         ),
-        json_schema_extra={"category": "Agent", "depends_on": "agent_service_url"},
+        json_schema_extra={
+            "server_only": True,
+            "category": "Agent",
+            "depends_on": "agent_service_url",
+        },
     )
     agent_llm_models: str = Field(
         default="claude-sonnet-4-5",
@@ -312,12 +285,20 @@ class Settings(BaseSettings):
             "Comma-separated model names users may pick for the assistant. "
             "The first entry is the default. Planned to become an admin setting."
         ),
-        json_schema_extra={"category": "Agent", "depends_on": "agent_service_url"},
+        json_schema_extra={
+            "server_only": True,
+            "category": "Agent",
+            "depends_on": "agent_service_url",
+        },
     )
     agent_llm_api_key: str | None = Field(
         default=None,
         description="API key for the LLM provider. Optional for local endpoints.",
-        json_schema_extra={"category": "Agent", "depends_on": "agent_service_url"},
+        json_schema_extra={
+            "server_only": True,
+            "category": "Agent",
+            "depends_on": "agent_service_url",
+        },
     )
     agent_llm_base_url: str = Field(
         default="https://api.anthropic.com/v1/",
@@ -325,7 +306,11 @@ class Settings(BaseSettings):
             "OpenAI-compatible API base URL. Anthropic by default. "
             "OpenAI: https://api.openai.com/v1/. Ollama: http://localhost:11434/v1."
         ),
-        json_schema_extra={"category": "Agent", "depends_on": "agent_service_url"},
+        json_schema_extra={
+            "server_only": True,
+            "category": "Agent",
+            "depends_on": "agent_service_url",
+        },
     )
     agent_turn_timeout: int = Field(
         default=600,
@@ -387,44 +372,56 @@ class Settings(BaseSettings):
     redis_url: str | None = Field(
         default=None,
         description="Redis connection URL for caching (optional)",
-        json_schema_extra={"category": "Redis"},
+        json_schema_extra={"server_only": True, "category": "Redis"},
     )
     plot_cache_ttl: int = Field(
         default=86400,
         description="Time-to-live in seconds for plot cache entries",
-        json_schema_extra={"category": "Redis", "depends_on": "redis_url"},
+        json_schema_extra={
+            "server_only": True,
+            "category": "Redis",
+            "depends_on": "redis_url",
+        },
     )
     network_cache_ttl: int = Field(
         default=7200,
         description="Time-to-live in seconds for network cache entries",
-        json_schema_extra={"category": "Redis", "depends_on": "redis_url"},
+        json_schema_extra={
+            "server_only": True,
+            "category": "Redis",
+            "depends_on": "redis_url",
+        },
     )
     max_cache_size_mb: int = Field(
         default=50,
         description="Maximum cache size in megabytes",
-        json_schema_extra={"category": "Redis", "depends_on": "redis_url"},
+        json_schema_extra={
+            "server_only": True,
+            "category": "Redis",
+            "depends_on": "redis_url",
+        },
     )
 
     # Rate limiting
     ratelimit_enabled: bool = Field(
         default=True,
         description="Enable per route rate limiting.",
-        json_schema_extra={"category": "Rate limiting"},
+        json_schema_extra={"server_only": True, "category": "Rate limiting"},
     )
     ratelimit_default: str = Field(
         default="120/minute",
         description="Default per key rate limit applied to all routes",
-        json_schema_extra={"category": "Rate limiting"},
+        json_schema_extra={"server_only": True, "category": "Rate limiting"},
     )
     ratelimit_login: str = Field(
         default="5/minute;20/hour",
         description="Rate limit for the auth routes (setup, register, login).",
-        json_schema_extra={"category": "Rate limiting"},
+        json_schema_extra={"server_only": True, "category": "Rate limiting"},
     )
     ratelimit_expensive: str = Field(
         default="60/minute;600/hour",
         description="Rate limit for task queueing routes (plots, statistics).",
-        json_schema_extra={"category": "Rate limiting"},
+        json_schema_extra={"server_only": True, "category": "Rate limiting"},
     )
     trust_cloudflare_ip: bool = Field(
         default=False,
@@ -432,39 +429,59 @@ class Settings(BaseSettings):
             "Trust the CF-Connecting-IP header as the client IP for rate limiting. "
             "Only enable when the app sits behind a Cloudflare tunnel."
         ),
-        json_schema_extra={"category": "Rate limiting"},
+        json_schema_extra={"server_only": True, "category": "Rate limiting"},
     )
 
     # SMTP
     smtp_host: str | None = Field(
         default=None,
         description="SMTP server hostname (enables email notifications when set)",
-        json_schema_extra={"category": "Email"},
+        json_schema_extra={"server_only": True, "category": "Email"},
     )
     smtp_port: int = Field(
         default=587,
         description="SMTP server port",
-        json_schema_extra={"category": "Email", "depends_on": "smtp_host"},
+        json_schema_extra={
+            "server_only": True,
+            "category": "Email",
+            "depends_on": "smtp_host",
+        },
     )
     smtp_username: str | None = Field(
         default=None,
         description="SMTP authentication username",
-        json_schema_extra={"category": "Email", "depends_on": "smtp_host"},
+        json_schema_extra={
+            "server_only": True,
+            "category": "Email",
+            "depends_on": "smtp_host",
+        },
     )
     smtp_password: str | None = Field(
         default=None,
         description="SMTP authentication password",
-        json_schema_extra={"category": "Email", "depends_on": "smtp_host"},
+        json_schema_extra={
+            "server_only": True,
+            "category": "Email",
+            "depends_on": "smtp_host",
+        },
     )
     smtp_use_tls: bool = Field(
         default=True,
         description="Use TLS/STARTTLS for SMTP connection",
-        json_schema_extra={"category": "Email", "depends_on": "smtp_host"},
+        json_schema_extra={
+            "server_only": True,
+            "category": "Email",
+            "depends_on": "smtp_host",
+        },
     )
     smtp_from_address: str = Field(
         default="noreply@pypsa-app.local",
         description="Sender email address for notifications",
-        json_schema_extra={"category": "Email", "depends_on": "smtp_host"},
+        json_schema_extra={
+            "server_only": True,
+            "category": "Email",
+            "depends_on": "smtp_host",
+        },
     )
 
     @property
@@ -527,6 +544,18 @@ class Settings(BaseSettings):
             msg = "REDIS_URL is required for MODE=server"
             raise ValueError(msg)
         return self
+
+
+# Field names that only make sense in server mode, collected from each field's
+# json_schema_extra "server_only" marker. Setting any of them under MODE=local
+# is rejected. Agent LLM fields stay env-settable in server mode only, in local
+# mode they live in the runtime store.
+SERVER_ONLY_FIELDS: frozenset[str] = frozenset(
+    name
+    for name, field in Settings.model_fields.items()
+    if isinstance(field.json_schema_extra, dict)
+    and field.json_schema_extra.get("server_only")
+)
 
 
 settings = Settings()
