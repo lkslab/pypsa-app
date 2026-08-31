@@ -1690,6 +1690,7 @@ export interface paths {
          *     - PROGRESS: Task is running (includes progress metadata)
          *     - SUCCESS: Task completed successfully
          *     - FAILURE: Task failed with error
+         *     - REVOKED: Task was cancelled
          */
         get: operations["get_task_status_api_v1_tasks_status__task_id__get"];
         put?: never;

@@ -63,9 +63,7 @@ The host-run API talks to the containerized Postgres, so it runs in server mode.
 MODE=server uv run --extra server --env-file compose/.env.local pypsa-app serve --reload
 ```
 
-Background flows (statistics, plots, imports) execute in a separate worker. It runs on
-the host too — a containerized worker would persist flow results under container paths
-the host API cannot read back:
+In a second terminal, start the task worker:
 
 ```bash
 MODE=server uv run --extra server --env-file compose/.env.local python -m pypsa_app.worker

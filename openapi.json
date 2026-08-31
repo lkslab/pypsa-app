@@ -4652,7 +4652,7 @@
  "info": {
   "description": "tbd",
   "title": "PyPSA App",
-  "version": "0.0.post1.dev153+gf8efb4c70.d20260831"
+  "version": "0.0.post1.dev155+g77d7c9757.d20260831"
  },
  "openapi": "3.1.0",
  "paths": {
@@ -9789,7 +9789,7 @@
   },
   "/api/v1/tasks/status/{task_id}": {
    "get": {
-    "description": "Get status of a background task the caller queued.\n\nSomeone else's task, or one whose ownership record has expired, is a 404.\n\nStates:\n- PENDING: Task is waiting to be processed\n- PROGRESS: Task is running (includes progress metadata)\n- SUCCESS: Task completed successfully\n- FAILURE: Task failed with error",
+    "description": "Get status of a background task the caller queued.\n\nSomeone else's task, or one whose ownership record has expired, is a 404.\n\nStates:\n- PENDING: Task is waiting to be processed\n- PROGRESS: Task is running (includes progress metadata)\n- SUCCESS: Task completed successfully\n- FAILURE: Task failed with error\n- REVOKED: Task was cancelled",
     "operationId": "get_task_status_api_v1_tasks_status__task_id__get",
     "parameters": [
      {

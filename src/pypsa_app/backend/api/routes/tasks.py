@@ -30,6 +30,7 @@ async def get_task_status(
     - PROGRESS: Task is running (includes progress metadata)
     - SUCCESS: Task completed successfully
     - FAILURE: Task failed with error
+    - REVOKED: Task was cancelled
     """
     require_task_access(str(task_id), user, db)
     return await get_task_status_response(str(task_id))
