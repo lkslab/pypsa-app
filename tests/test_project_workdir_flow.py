@@ -7,6 +7,7 @@ stubbed so no real snakemake executes.
 
 from __future__ import annotations
 
+import subprocess
 import time
 import uuid
 from typing import TYPE_CHECKING
@@ -268,7 +269,7 @@ def test_run_deletion_leaves_workdir_files_on_disk(local_app: TestClient) -> Non
     _poll(local_app, run_id, "COMPLETED")
 
     # A file the run would have produced in the shared workdir.
-    sentinel = project_dir(uuid.UUID(project_id)) / "workflow" / "results" / "out.csv"
+    sentinel = project_dir(uuid.UUID(project_id)) / "results" / "out.csv"
     sentinel.parent.mkdir(parents=True, exist_ok=True)
     sentinel.write_text("kept")
 
@@ -288,13 +289,24 @@ def _write_workdir_file(project_id: str, rel: str, data: bytes) -> None:
     dest.write_bytes(data)
 
 
+def _materialize_workspace(project_id: str) -> None:
+    """Stand in for the clone: turn the project dir into a git checkout."""
+    root = project_dir(uuid.UUID(project_id))
+    root.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["git", "init", "-q"], cwd=root, check=True, capture_output=True)
+
+
 def test_workdir_lists_and_downloads_files(local_app: TestClient) -> None:
     project_id = _create_project_full(local_app)
     _write_workdir_file(project_id, "results/output.csv", b"a,b\n1,2\n")
+    # App state and git internals sit dot-hidden inside the same checkout.
+    _write_workdir_file(project_id, ".pypsa-app/project.json", b"{}")
+    _write_workdir_file(project_id, ".git/config", b"x")
 
     listing = local_app.get(f"{API}/projects/{project_id}/workdir", headers=JSON)
     assert listing.status_code == 200, listing.text
-    assert "results/output.csv" in [f["path"] for f in listing.json()["files"]]
+    # Outputs sit at the root of the checkout, with no workflow/ level.
+    assert [f["path"] for f in listing.json()["files"]] == ["results/output.csv"]
 
     dl = local_app.get(
         f"{API}/projects/{project_id}/workdir/results/output.csv", headers=JSON
@@ -305,6 +317,7 @@ def test_workdir_lists_and_downloads_files(local_app: TestClient) -> None:
 
 def test_upload_lands_at_relative_path(local_app: TestClient) -> None:
     project_id = _create_project_full(local_app)
+    _materialize_workspace(project_id)
     res = local_app.post(
         f"{API}/projects/{project_id}/workdir/files",
         headers=JSON,
@@ -317,19 +330,39 @@ def test_upload_lands_at_relative_path(local_app: TestClient) -> None:
     assert on_disk.read_bytes() == b"payload"
 
 
-def test_upload_to_networks_is_422(local_app: TestClient) -> None:
+def test_upload_to_networks_is_ordinary_repo_content(local_app: TestClient) -> None:
     project_id = _create_project_full(local_app)
+    _materialize_workspace(project_id)
+
     res = local_app.post(
         f"{API}/projects/{project_id}/workdir/files",
         headers=JSON,
         data={"path": "networks/x.nc"},
         files={"file": ("x.nc", b"data", "application/octet-stream")},
     )
-    assert res.status_code == 422
+
+    assert res.status_code == 201, res.text
+    assert res.json() == {"path": "networks/x.nc", "size": 4}
+
+
+def test_upload_before_the_workspace_exists_is_409(local_app: TestClient) -> None:
+    project_id = _create_project_full(local_app)
+
+    res = local_app.post(
+        f"{API}/projects/{project_id}/workdir/files",
+        headers=JSON,
+        data={"path": "config.yaml"},
+        files={"file": ("config.yaml", b"x", "text/plain")},
+    )
+
+    assert res.status_code == 409, res.text
+    # An early write would leave the clone a non-empty target it refuses.
+    assert not project_dir(uuid.UUID(project_id)).exists()
 
 
 def test_traversal_rejected_on_read_and_write(local_app: TestClient) -> None:
     project_id = _create_project_full(local_app)
+    _materialize_workspace(project_id)
     # Read escape via percent-encoded dot segments, which the URL keeps intact.
     read = local_app.get(
         f"{API}/projects/{project_id}/workdir/%2e%2e%2f%2e%2e%2fsecret",
@@ -364,8 +397,8 @@ def test_promote_creates_network_with_provenance(
     assert net["source_run_id"] == run_id
     assert net["project_id"] == project_id
 
-    # The promoted copy lives under the project's networks/ dir.
-    networks_dir = project_dir(uuid.UUID(project_id)) / "networks"
+    # The promoted copy lives under the app-owned dir, out of the checkout.
+    networks_dir = project_dir(uuid.UUID(project_id)) / ".pypsa-app" / "networks"
     assert list(networks_dir.glob("*.nc"))
 
     # The promoted network's component data is queryable through network routes.

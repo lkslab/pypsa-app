@@ -21,12 +21,12 @@ from pypsa_app.backend.services.agent_client import (
     TurnEvent,
     stream_turn,
 )
+from pypsa_app.backend.services.project_workdir import has_workflow_clone
 from pypsa_app.backend.services.runtime_settings import agent_llm_config
 from pypsa_app.backend.services.workdir_git import (
     anchor_ref,
     commit_tree_of,
     diff_summary,
-    has_workflow_clone,
     snapshot_tree,
 )
 from pypsa_app.backend.settings import settings

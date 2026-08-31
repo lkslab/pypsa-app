@@ -1,8 +1,9 @@
 """Read-only git access to a project's workflow clone.
 
-The one module in pypsa-app that shells out to git. It reads a project's
-workflow clone to build the diff story: what a run changed, how the effective
-config deviates from the pinned commit, per-turn snapshots.
+The one module in pypsa-app that shells out to git. The project workdir is the
+clone, so every command here runs in `project_dir(project_id)`. It reads that
+tree to build the diff story: what a run changed, how the effective config
+deviates from the pinned commit, per-turn snapshots.
 
 Read-only means it never mutates the working tree, the real index, or HEAD.
 The only writes it makes are object-db writes (a tree built through a throwaway
@@ -18,23 +19,16 @@ import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
-from pypsa_app.backend.services.project_workdir import project_dir
+from pypsa_app.backend.services.project_workdir import (
+    has_workflow_clone,
+    project_dir,
+)
 
 if TYPE_CHECKING:
     import uuid
 
 
 _Status = Literal["added", "modified", "deleted", "renamed"]
-
-# snakedispatch control files, mirrored from src/snakedispatch/backends/local.py
-# as an own constant so this module never imports the runs-extra package.
-CONTROL_FILES: tuple[str, ...] = (
-    ".run.sh",
-    ".pid",
-    ".exitcode",
-    ".stdout.log",
-    "snkmt.db",
-)
 
 # Identity for the few git commands that insist on one, harmless for the rest.
 _IDENTITY = ("-c", "user.email=pypsa-app@localhost", "-c", "user.name=pypsa-app")
@@ -60,16 +54,6 @@ class ChangedFile(NamedTuple):
     old_path: str | None
 
 
-def workflow_dir(project_id: uuid.UUID) -> Path:
-    """The workflow clone directory inside a project's workdir."""
-    return project_dir(project_id) / "workflow"
-
-
-def has_workflow_clone(project_id: uuid.UUID) -> bool:
-    """True when the project has a workflow git clone."""
-    return (workflow_dir(project_id) / ".git").exists()
-
-
 def head_sha(project_id: uuid.UUID) -> str | None:
     """HEAD commit SHA of the clone, or None when there is no clone."""
     if not has_workflow_clone(project_id):
@@ -85,18 +69,18 @@ def commit_tree_of(project_id: uuid.UUID, committish: str) -> str:
 def snapshot_tree(project_id: uuid.UUID) -> str:
     """Tree SHA of the current working tree, built through a throwaway index.
 
-    The repo's .gitignore is honoured, so results/resources/.snakemake never
-    enter the tree. Control files and top-level symlinks (the shared-dir links)
-    are dropped. Untracked non-ignored files become tree entries and later show
-    up as added-file patches.
+    The repo's .gitignore and .git/info/exclude are honoured, so
+    results/resources/.snakemake and the app's own .pypsa-app/ never enter the
+    tree. Top-level symlinks (the shared-dir links) are dropped. Untracked
+    non-ignored files become tree entries and later show up as added-file
+    patches.
     """
-    wd = workflow_dir(project_id)
+    wd = project_dir(project_id)
     index_dir = tempfile.mkdtemp(prefix="pypsa-app-git-")
     try:
         env = {**os.environ, "GIT_INDEX_FILE": str(Path(index_dir) / "index")}
         _git(project_id, "add", "-A", env=env)
-        drop = list(CONTROL_FILES)
-        drop += [entry.name for entry in wd.iterdir() if entry.is_symlink()]
+        drop = [entry.name for entry in wd.iterdir() if entry.is_symlink()]
         if drop:
             _git(
                 project_id,
@@ -165,7 +149,7 @@ def _git(
     """Run a git command in the project's clone, raising GitReadError on failure."""
     result = subprocess.run(  # noqa: S603
         ["git", *_IDENTITY, *args],  # noqa: S607
-        cwd=workflow_dir(project_id),
+        cwd=project_dir(project_id),
         env=env,
         capture_output=True,
         text=True,

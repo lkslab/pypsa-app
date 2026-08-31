@@ -1,8 +1,8 @@
 """Read-only git module, contracted against real fixture repos.
 
-Each test builds an origin repo, clones it into a project's workflow dir, and
-drives the module the way later tasks will. Nothing here touches a real
-working tree the module isn't allowed to mutate.
+Each test builds an origin repo, clones it into the project workdir itself, and
+drives the module the way the routes do. Nothing here touches a real working
+tree the module isn't allowed to mutate.
 """
 
 import subprocess
@@ -11,20 +11,21 @@ from pathlib import Path
 
 import pytest
 
-from pypsa_app.backend.services.project_workdir import project_dir
+from pypsa_app.backend.services.project_workdir import (
+    app_dir,
+    has_workflow_clone,
+    project_dir,
+)
 from pypsa_app.backend.services.workdir_git import (
-    CONTROL_FILES,
     ChangedFile,
     GitReadError,
     anchor_ref,
     commit_tree_of,
     diff_summary,
     file_patch,
-    has_workflow_clone,
     head_sha,
     show_file,
     snapshot_tree,
-    workflow_dir,
 )
 from pypsa_app.backend.settings import settings
 
@@ -42,7 +43,7 @@ def _git(*args: str, cwd: Path) -> str:
 
 @pytest.fixture
 def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[uuid.UUID, Path]:
-    """A project whose workflow dir is a clone of a small origin repo."""
+    """A project whose workdir is a clone of a small origin repo."""
     monkeypatch.setattr(settings, "projects_root", str(tmp_path / "projects"))
     origin = tmp_path / "origin"
     origin.mkdir()
@@ -54,9 +55,11 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[uuid.UUID,
     _git("commit", "-m", "init", cwd=origin)
 
     pid = uuid.uuid4()
-    wd = workflow_dir(pid)
+    wd = project_dir(pid)
     wd.parent.mkdir(parents=True)
     _git("clone", str(origin), str(wd), cwd=tmp_path)
+    # What prepare_keyed leaves behind, so the app dir never dirties the tree.
+    (wd / ".git" / "info" / "exclude").write_text(".pypsa-app/\n")
     return pid, wd
 
 
@@ -162,13 +165,16 @@ def test_gitignored_file_stays_out_of_tree(
     assert show_file(pid, snap, "results/net.nc") is None
 
 
-def test_control_file_and_top_level_symlink_stay_out(
+def test_app_dir_and_top_level_symlink_stay_out(
     project: tuple[uuid.UUID, Path],
 ) -> None:
     pid, wd = project
     head_tree = commit_tree_of(pid, "HEAD")
-    (wd / ".pid").write_text("12345")
-    (wd / "snkmt.db").write_text("stale")
+    control = app_dir(pid)
+    control.mkdir()
+    (control / ".pid").write_text("12345")
+    (control / "snkmt.db").write_text("stale")
+    (control / "project.json").write_text("{}")
     shared = wd.parent / "shared_cutouts"
     shared.mkdir()
     (wd / "cutouts").symlink_to(shared)
@@ -223,11 +229,11 @@ def test_git_failure_surfaces_as_git_read_error(
         commit_tree_of(pid, "no-such-committish")
 
 
-def test_workflow_dir_and_control_files_constant(
+def test_the_clone_is_the_project_dir_itself(
     project: tuple[uuid.UUID, Path],
 ) -> None:
     pid, wd = project
 
-    assert workflow_dir(pid) == project_dir(pid) / "workflow"
-    assert workflow_dir(pid) == wd
-    assert CONTROL_FILES == (".run.sh", ".pid", ".exitcode", ".stdout.log", "snkmt.db")
+    assert wd == project_dir(pid)
+    assert (project_dir(pid) / ".git").is_dir()
+    assert not (project_dir(pid) / "workflow").exists()

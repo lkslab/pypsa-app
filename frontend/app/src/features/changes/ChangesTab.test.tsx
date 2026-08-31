@@ -137,9 +137,9 @@ describe("ChangesTab config lens", () => {
     http.route(DIFF, { base_sha: "abc", from_tree: "t", to_tree: "t", files: [] })
     http.route(WORKDIR, {
       files: [
-        { path: "workflow/config/test.yaml", size: 10 },
-        { path: "workflow/config/other.yml", size: 10 },
-        { path: "workflow/scripts/run.py", size: 10 },
+        { path: "config/test.yaml", size: 10 },
+        { path: "config/other.yml", size: 10 },
+        { path: "scripts/run.py", size: 10 },
         { path: "results/base.nc", size: 10 },
       ],
     })
@@ -158,11 +158,11 @@ describe("ChangesTab config lens", () => {
     expect(await screen.findByText("solving.solver.name")).toBeInTheDocument()
     expect(screen.getByText('"gurobi"')).toBeInTheDocument()
 
-    // The deviations request carried the workflow-relative configfile.
+    // The deviations request carried the checkout-relative configfile.
     const req = http.requests.find((r) => r.path === DEVIATIONS)
     expect(new URL(req!.url).searchParams.get("configfile")).toBe("config/test.yaml")
 
-    // Only the workflow yaml files are offered as candidates.
+    // Only the tree's yaml files are offered as candidates.
     await userEvent.click(screen.getByRole("combobox", { name: /config file to compare/i }))
     expect(await screen.findByRole("option", { name: "config/other.yml" })).toBeInTheDocument()
     expect(screen.queryByRole("option", { name: /run\.py/ })).not.toBeInTheDocument()

@@ -102,26 +102,26 @@ describe("WorkdirTree", () => {
     expect(http.requests.filter((r) => r.path === WORKDIR).length).toBeGreaterThan(before)
   })
 
-  it("offers the diff action only under workflow/ and fires openDiff with the path", async () => {
+  it("offers the diff action on listed files and fires openDiff with the path", async () => {
     http.route(WORKDIR, {
       files: [
-        { path: "workflow/config/config.yaml", size: 100 },
+        { path: "config/config.yaml", size: 100 },
         { path: "results/base.nc", size: 2048 },
       ],
     })
     const openDiff = vi.fn()
     mount({ openDiff })
 
-    // Only the workflow file carries a diff button.
+    // The workdir is the checkout, so every listed file carries a diff button.
     const diffs = await screen.findAllByRole("button", { name: /^Diff / })
-    expect(diffs).toHaveLength(1)
+    expect(diffs).toHaveLength(2)
 
     await userEvent.click(diffs[0])
-    expect(openDiff).toHaveBeenCalledWith("workflow/config/config.yaml")
+    expect(openDiff).toHaveBeenCalledWith("config/config.yaml")
   })
 
   it("omits the diff action when no openDiff is wired", async () => {
-    http.route(WORKDIR, { files: [{ path: "workflow/config.yaml", size: 10 }] })
+    http.route(WORKDIR, { files: [{ path: "config.yaml", size: 10 }] })
     mount()
     await screen.findByText("config.yaml")
     expect(screen.queryByRole("button", { name: /^Diff / })).not.toBeInTheDocument()
