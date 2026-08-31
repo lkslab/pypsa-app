@@ -1321,23 +1321,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/public/runs/{run_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Public Run */
-        get: operations["get_public_run_api_v1_public_runs__run_id__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/reports/": {
         parameters: {
             query?: never;
@@ -2701,41 +2684,6 @@ export interface components {
             path: string;
             /** Run Id */
             run_id?: string | null;
-        };
-        /** PublicRunResponse */
-        PublicRunResponse: {
-            backend: components["schemas"]["BackendPublicResponse"];
-            /** Completed At */
-            completed_at?: string | null;
-            /** Configfile */
-            configfile?: string | null;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            /** Git Ref */
-            git_ref?: string | null;
-            /** Git Sha */
-            git_sha?: string | null;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Jobs Finished */
-            jobs_finished?: number | null;
-            /** Networks */
-            networks: components["schemas"]["RunNetworkSummary"][];
-            owner: components["schemas"]["UserPublicResponse"];
-            /** Started At */
-            started_at?: string | null;
-            status: components["schemas"]["RunStatus"];
-            /** Total Job Count */
-            total_job_count?: number | null;
-            visibility: components["schemas"]["Visibility"];
-            /** Workflow */
-            workflow: string;
         };
         /** RedisStatsResponse */
         RedisStatsResponse: {
@@ -6058,38 +6006,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TaskQueuedResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_public_run_api_v1_public_runs__run_id__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Run UUID */
-                run_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PublicRunResponse"];
                 };
             };
             /** @description Validation Error */
