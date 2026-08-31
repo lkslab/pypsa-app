@@ -15,6 +15,9 @@
 # volume and ~/dev/previews/main/data (rsync excludes /data).
 set -euo pipefail
 export PATH="/opt/homebrew/bin:$HOME/.local/bin:$PATH"
+# Serial builds: all four backend services share one image; parallel builds
+# export the same 2GB layers four times and blow the colima disk.
+export COMPOSE_PARALLEL_LIMIT=1
 
 NAME=${1:?usage: preview_deploy.sh <name> <port>}
 PORT=${2:?usage: preview_deploy.sh <name> <port>}
