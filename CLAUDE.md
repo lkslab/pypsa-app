@@ -101,7 +101,7 @@ lint changed files instead.
 
 ### Two deployment modes (`MODE` setting)
 
-- **local**: Single-user, single process, SQLite, in-memory task queue, auth off. Installed as a Python package.
+- **local**: Single-user, single process, SQLite, ephemeral Prefect under data_dir, auth off. Installed as a Python package.
 - **server**: Multi-user Docker stack with PostgreSQL, Redis, a Prefect server + worker, and auth. Auth and the assistant only exist in server mode; the local settings router only in local mode (why the OpenAPI dump merges both).
 
 ### Backend (`src/pypsa_app/`)
@@ -192,7 +192,7 @@ Error pages HTML source: `src/pypsa_app/backend/static/error-pages/` (baked into
 | Container | Image | Purpose |
 |-----------|-------|---------|
 | `pypsa-app-dev` | `ghcr.io/pypsa/pypsa-app:main` | App at app-dev.pypsa.org |
-| `pypsa-celery-worker-dev` | `ghcr.io/pypsa/pypsa-app:main` | Celery worker |
+| `pypsa-celery-worker-dev` | `ghcr.io/pypsa/pypsa-app:main` | Celery worker (stale: the app dropped Celery for Prefect, pypsa-stack must swap in prefect-server + `python -m pypsa_app.worker`) |
 | `snakedispatch-cluster-1-dev` | `ghcr.io/pypsa/snakedispatch:main` | Snakedispatch → HPC |
 | `pypsa-postgres` | `postgres:18-alpine` | PostgreSQL |
 | `pypsa-redis` | `redis:8-alpine` | Redis |
