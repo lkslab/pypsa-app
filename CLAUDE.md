@@ -12,7 +12,7 @@ Greenfield policy: while version < 1.0.0 there is no backwards compatibility. No
 
 ### Python/Backend
 ```bash
-uv sync --extra dev                  # Install dev dependencies (extras: dev, server, agent, runs)
+uv sync --extra dev --extra server --extra agent --extra runs  # Install all extras (the unit suite needs server+agent installed to pass)
 uv run pypsa-app serve --reload      # Run dev server in local mode (API at :8000)
 uv run pytest                        # Run tests
 uv run pytest tests/test_foo.py::test_bar  # Run single test
