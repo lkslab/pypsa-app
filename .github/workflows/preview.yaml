@@ -28,6 +28,9 @@ jobs:
       pull-requests: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Full history + tags: the deploy computes the version via setuptools-scm.
+          fetch-depth: 0
       - name: Deploy
         run: |
           PR=${{ github.event.pull_request.number }}
@@ -45,8 +48,8 @@ jobs:
           # Marker on its own line with a blank line after it: a leading HTML
           # comment opens an HTML block and GitHub stops rendering markdown there.
           body=$(printf '%s\n\nPreview deployed: [pypsa-app-pr-%s.home.lkstrp.de](https://pypsa-app-pr-%s.home.lkstrp.de)\n\n**Redeployed on every push and online until this PR is closed.**' "$marker" "$pr" "$pr")
-          cid=$(gh api "repos/$GITHUB_REPOSITORY/issues/$pr/comments" \
-            --jq "[.[] | select(.body | startswith(\"$marker\"))][0].id // empty")
+          cid=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$pr/comments" \
+            --jq "[.[] | select(.body | startswith(\"$marker\"))][0].id // empty" | head -1)
           if [ -n "$cid" ]; then
             gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$cid" -f body="$body" >/dev/null
           else
@@ -58,6 +61,9 @@ jobs:
     runs-on: self-hosted
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Full history + tags: the deploy computes the version via setuptools-scm.
+          fetch-depth: 0
       - name: Deploy
         run: |
           ./scripts/preview_deploy.sh main 8300
@@ -84,11 +90,12 @@ jobs:
       - name: Tear down stacks of closed PRs
         run: |
           export PATH="/opt/homebrew/bin:$PATH"
-          docker compose ls --format json |
+          docker compose ls -a --format json |
             python3 -c "import json,sys; [print(p[\"Name\"][9:]) for p in json.load(sys.stdin) if p[\"Name\"].startswith(\"pypsa-pr-\")]" |
           while read -r n; do
             state=$(gh pr view "$n" --repo "$GITHUB_REPOSITORY" --json state -q .state || echo UNKNOWN)
+            # One failed teardown must not abort the rest of the sweep.
             if [ "$state" = "CLOSED" ] || [ "$state" = "MERGED" ]; then
-              ./scripts/preview_teardown.sh "pr-$n"
+              ./scripts/preview_teardown.sh "pr-$n" || true
             fi
           done

@@ -6,6 +6,10 @@
 services:
   api:
     container_name: !reset null
+    # Loopback only: caddy proxies from localhost, nothing else should reach
+    # the API around the ingress chain.
+    ports: !override
+      - "127.0.0.1:${APP_PORT:?}:8000"
     environment:
       BASE_URL: https://pypsa-app-${PREVIEW_NAME:?}.home.lkstrp.de
       SNAKEDISPATCH_BACKENDS: local=http://snakedispatch:8000

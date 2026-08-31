@@ -21,7 +21,7 @@ export COMPOSE_PARALLEL_LIMIT=1
 
 NAME=${1:?usage: preview_deploy.sh <name> <port>}
 PORT=${2:?usage: preview_deploy.sh <name> <port>}
-case "$NAME" in main|pr-[0-9]*) ;; *) echo "bad name: $NAME (want main or pr-<n>)" >&2; exit 1 ;; esac
+[[ "$NAME" == main || "$NAME" =~ ^pr-[0-9]+$ ]] || { echo "bad name: $NAME (want main or pr-<n>)" >&2; exit 1; }
 
 DEST="$HOME/dev/previews/$NAME"
 PROJECT="pypsa-$NAME"
@@ -29,7 +29,7 @@ COMPOSE=(docker compose -p "$PROJECT" -f compose/compose.yaml -f compose/compose
 
 # Cap: at most 3 concurrent PR stacks (a redeploy of self does not count).
 if [[ "$NAME" == pr-* ]]; then
-  count=$(docker compose ls --format json | PROJECT="$PROJECT" python3 -c "
+  count=$(docker compose ls -a --format json | PROJECT="$PROJECT" python3 -c "
 import json, os, sys
 print(sum(1 for p in json.load(sys.stdin)
           if p[\"Name\"].startswith(\"pypsa-pr-\") and p[\"Name\"] != os.environ[\"PROJECT\"]))")
@@ -43,19 +43,29 @@ fi
 PYPSA_APP_VERSION=$(uv run --quiet --with setuptools-scm --no-project python -c "from setuptools_scm import get_version; print(get_version())")
 export PYPSA_APP_VERSION APP_PORT="$PORT" PREVIEW_NAME="$NAME"
 
+# The n % 90 port formula collides for PRs 90 apart; fail with a name instead
+# of an opaque bind error from `up`.
+other=$(grep -ls ":$PORT\$" "$HOME"/dev/previews/caddy/*.caddy 2>/dev/null | grep -v "/$NAME.caddy" || true)
+[[ -z "$other" ]] || { echo "port $PORT already used by $(basename "$other" .caddy)" >&2; exit 1; }
+
 mkdir -p "$DEST" "$HOME/dev/previews/caddy"
 rsync -a --delete --exclude=.git --exclude=/data --exclude=frontend/app/node_modules ./ "$DEST/"
 
 cd "$DEST"
-( cd frontend/app && { [ -d node_modules ] || npm ci; } && npx vite build )
+# npm ci when the lockfile changed since the last install (npm stamps a copy).
+( cd frontend/app && { cmp -s package-lock.json node_modules/.package-lock.json || npm ci; } && npx vite build )
 
 if [[ "$NAME" == pr-* ]]; then
-  "${COMPOSE[@]}" down -v --remove-orphans 2>/dev/null || true
+  # A failed down must fail the deploy, or the old volume survives and the
+  # fresh-DB guarantee silently breaks (setup's 409 would mask it).
+  "${COMPOSE[@]}" down -v --remove-orphans
+  # The bind-mounted data/ tree is not a named volume; clear it too.
+  rm -rf "$DEST/data"
 fi
 "${COMPOSE[@]}" up -d --build --wait
 
 # Idempotent first-admin bootstrap: 201 first run, 409 afterwards.
-code=$(curl -s -o /dev/null -w "%{http_code}" -X POST "http://127.0.0.1:$PORT/api/v1/auth/setup" -H "Content-Type: application/json" -d "{\"username\":\"dev\",\"email\":\"dev@lkstrp.de\",\"password\":\"dev-preview-pw\"}")
+code=$(curl -s -o /dev/null --max-time 30 -w "%{http_code}" -X POST "http://127.0.0.1:$PORT/api/v1/auth/setup" -H "Content-Type: application/json" -d "{\"username\":\"dev\",\"email\":\"dev@lkstrp.de\",\"password\":\"dev-preview-pw\"}" || echo 000)
 case "$code" in 201|409) ;; *) echo "auth/setup returned $code" >&2; exit 1 ;; esac
 
 printf "pypsa-app-%s.home.lkstrp.de:8080 {\n\treverse_proxy 127.0.0.1:%s\n}\n" "$NAME" "$PORT" > "$HOME/dev/previews/caddy/$NAME.caddy"

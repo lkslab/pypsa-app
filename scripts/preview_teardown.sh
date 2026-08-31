@@ -6,7 +6,7 @@ set -euo pipefail
 export PATH="/opt/homebrew/bin:$PATH"
 
 NAME=${1:?usage: preview_teardown.sh <name>}
-case "$NAME" in main|pr-[0-9]*) ;; *) echo "bad name: $NAME" >&2; exit 1 ;; esac
+[[ "$NAME" == main || "$NAME" =~ ^pr-[0-9]+$ ]] || { echo "bad name: $NAME" >&2; exit 1; }
 PROJECT="pypsa-$NAME"
 
 if [[ "$NAME" == main ]]; then
