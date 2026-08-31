@@ -7,19 +7,19 @@ Environment variables for PyPSA App.
 | Variable | Description | Default | Mode |
 |----------|-------------|---------|------|
 | `MODE` | Deployment mode. local is single-user on SQLite, server is multi-user on PostgreSQL. | `local` | both |
-| `BASE_URL` | Publicly accessible URL of the application | `http://localhost:5173` | both |
+| `BASE_URL` | Publicly accessible URL of the application | `http://localhost:5173` | server |
 | `DEMO_MODE` | Public read-only demo deployment. Disables all write endpoints, uses a shared 'demo' user. Requires AUTH_ENABLED. | `false` | server |
-| `DEMO_USERNAME` | Username of the shared demo account. | `demo` | both |
-| `DEMO_PASSWORD` | Password of the shared demo account. | `demopypsa` | both |
+| `DEMO_USERNAME` | Username of the shared demo account. | `demo` | server |
+| `DEMO_PASSWORD` | Password of the shared demo account. | `demopypsa` | server |
 | `DATA_DIR` | File storage directory to store application data and network files | - | both |
-| `PROJECTS_ROOT` | Root directory for project workdirs. Defaults to a directory inside data_dir. | - | both |
-| `CORS_ORIGINS` | Comma-separated list of allowed CORS origins for the separate frontend | `http://localhost:5173,http://localhost:5174` | both |
+| `PROJECTS_ROOT` | Root directory for project workdirs. Defaults to a directory inside data_dir. | - | server |
+| `CORS_ORIGINS` | Comma-separated list of allowed CORS origins for the separate frontend | `http://localhost:5173,http://localhost:5174` | server |
 
 ## Database
 
 | Variable | Description | Default | Mode |
 |----------|-------------|---------|------|
-| `DATABASE_URL` | Database URL (SQLite and PostgreSQL are supported). Defaults to a SQLite file inside data_dir. | `__derive_from_data_dir__` | both |
+| `DATABASE_URL` | Database URL (SQLite and PostgreSQL are supported). Defaults to a SQLite file inside data_dir. | `__derive_from_data_dir__` | server |
 
 ## Authentication
 
@@ -32,7 +32,7 @@ Environment variables for PyPSA App.
 
 | Variable | Description | Default | Mode |
 |----------|-------------|---------|------|
-| `MAX_UPLOAD_SIZE_MB` | Maximum network file upload size in megabytes | `2000` | both |
+| `MAX_UPLOAD_SIZE_MB` | Maximum network file upload size in megabytes | `2000` | server |
 
 ## Tasks
 
@@ -44,7 +44,7 @@ Environment variables for PyPSA App.
 
 | Variable | Description | Default | Mode |
 |----------|-------------|---------|------|
-| `SNAKEDISPATCH_SYNC_INTERVAL` | Interval in seconds between background Snakedispatch sync cycles | `10.0` | both |
+| `SNAKEDISPATCH_SYNC_INTERVAL` | Interval in seconds between background Snakedispatch sync cycles | `10.0` | server |
 | `CALLBACK_URL_ALLOWED_DOMAINS` | Comma-separated list of allowed domains for run callback URLs (e.g. hooks.myorg.dev,example.com). Callbacks are rejected unless the host matches. Empty disables callbacks entirely. | `` | server |
 | `SNAKEDISPATCH_BACKENDS` | Comma-separated list of Snakedispatch backends in name=url format (e.g. cluster-a=http://sd-a:8000,cluster-b=http://sd-b:8000) | - | server |
 
@@ -52,7 +52,7 @@ Environment variables for PyPSA App.
 
 | Variable | Description | Default | Mode |
 |----------|-------------|---------|------|
-| `WORKFLOW_DEFAULT_CONFIG` | Workflow-relative path of the stock default config used for semantic config diffs. | `config/config.default.yaml` | both |
+| `WORKFLOW_DEFAULT_CONFIG` | Workflow-relative path of the stock default config used for semantic config diffs. | `config/config.default.yaml` | server |
 
 ## Agent
 
@@ -64,12 +64,12 @@ Environment variables for PyPSA App.
 | `AGENT_LLM_MODELS` | Comma-separated model names users may pick for the assistant. The first entry is the default. Planned to become an admin setting. | `claude-sonnet-4-5` | server |
 | `AGENT_LLM_API_KEY` | API key for the LLM provider. Optional for local endpoints. | - | server |
 | `AGENT_LLM_BASE_URL` | OpenAI-compatible API base URL. Anthropic by default. OpenAI: https://api.openai.com/v1/. Ollama: http://localhost:11434/v1. | `https://api.anthropic.com/v1/` | server |
-| `AGENT_TURN_TIMEOUT` | Wall clock limit in seconds for one agent turn. | `600` | both |
-| `AGENT_EXEC_ENABLED` | Enable agent code execution tools (unsandboxed, keep off on multi-user deployments). Unset defaults on in local mode, off in server mode. | - | both |
-| `AGENT_EXEC_TIMEOUT` | Wall clock limit in seconds for one execution tool call. | `120` | both |
-| `AGENT_EXEC_OUTPUT_CAP` | Max bytes of combined stdout/stderr kept per execution call. | `32768` | both |
-| `AGENT_EXEC_PYTHON` | Interpreter used for the run_python tool. | `python3` | both |
-| `AGENT_DEFAULT_WORKFLOW_REPO` | Default workflow repo the agent checks out for a new workdir. | `https://github.com/PyPSA/pypsa-eur` | both |
+| `AGENT_TURN_TIMEOUT` | Wall clock limit in seconds for one agent turn. | `600` | server |
+| `AGENT_EXEC_ENABLED` | Enable agent code execution tools (unsandboxed, keep off on multi-user deployments). Unset defaults on in local mode, off in server mode. | - | server |
+| `AGENT_EXEC_TIMEOUT` | Wall clock limit in seconds for one execution tool call. | `120` | server |
+| `AGENT_EXEC_OUTPUT_CAP` | Max bytes of combined stdout/stderr kept per execution call. | `32768` | server |
+| `AGENT_EXEC_PYTHON` | Interpreter used for the run_python tool. | `python3` | server |
+| `AGENT_DEFAULT_WORKFLOW_REPO` | Default workflow repo the agent checks out for a new workdir. | `https://github.com/PyPSA/pypsa-eur` | server |
 
 ## Redis
 

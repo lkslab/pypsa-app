@@ -65,7 +65,7 @@ class Settings(BaseSettings):
     base_url: str = Field(
         default="http://localhost:5173",
         description="Publicly accessible URL of the application",
-        json_schema_extra={"category": "Application"},
+        json_schema_extra={"server_only": True, "category": "Application"},
     )
     demo_mode: bool = Field(
         default=False,
@@ -78,12 +78,20 @@ class Settings(BaseSettings):
     demo_username: str = Field(
         default="demo",
         description="Username of the shared demo account.",
-        json_schema_extra={"category": "Application", "depends_on": "demo_mode"},
+        json_schema_extra={
+            "server_only": True,
+            "category": "Application",
+            "depends_on": "demo_mode",
+        },
     )
     demo_password: str = Field(
         default="demopypsa",
         description="Password of the shared demo account.",
-        json_schema_extra={"category": "Application", "depends_on": "demo_mode"},
+        json_schema_extra={
+            "server_only": True,
+            "category": "Application",
+            "depends_on": "demo_mode",
+        },
     )
     data_dir: str = Field(
         default_factory=lambda: user_data_dir("pypsa-app", "PyPSA"),
@@ -99,7 +107,7 @@ class Settings(BaseSettings):
             "Root directory for project workdirs. "
             "Defaults to a directory inside data_dir."
         ),
-        json_schema_extra={"category": "Application"},
+        json_schema_extra={"server_only": True, "category": "Application"},
     )
 
     @property
@@ -126,7 +134,7 @@ class Settings(BaseSettings):
             "Database URL (SQLite and PostgreSQL are supported). "
             "Defaults to a SQLite file inside data_dir."
         ),
-        json_schema_extra={"category": "Database"},
+        json_schema_extra={"server_only": True, "category": "Database"},
     )
 
     # Authentication
@@ -172,7 +180,7 @@ class Settings(BaseSettings):
     max_upload_size_mb: int = Field(
         default=2000,
         description="Maximum network file upload size in megabytes",
-        json_schema_extra={"category": "Networks"},
+        json_schema_extra={"server_only": True, "category": "Networks"},
     )
 
     # Tasks
@@ -191,7 +199,7 @@ class Settings(BaseSettings):
     snakedispatch_sync_interval: float = Field(
         default=10.0,
         description="Interval in seconds between background Snakedispatch sync cycles",
-        json_schema_extra={"category": "Runs"},
+        json_schema_extra={"server_only": True, "category": "Runs"},
     )
     callback_url_allowed_domains: str = Field(
         default="",
@@ -227,7 +235,7 @@ class Settings(BaseSettings):
             "Workflow-relative path of the stock default config used for "
             "semantic config diffs."
         ),
-        json_schema_extra={"category": "Runs/Snakedispatch"},
+        json_schema_extra={"server_only": True, "category": "Runs/Snakedispatch"},
     )
 
     @property
@@ -315,7 +323,11 @@ class Settings(BaseSettings):
     agent_turn_timeout: int = Field(
         default=600,
         description="Wall clock limit in seconds for one agent turn.",
-        json_schema_extra={"category": "Agent", "depends_on": "agent_service_url"},
+        json_schema_extra={
+            "server_only": True,
+            "category": "Agent",
+            "depends_on": "agent_service_url",
+        },
     )
     agent_exec_enabled: bool | None = Field(
         default=None,
@@ -324,27 +336,47 @@ class Settings(BaseSettings):
             "(unsandboxed, keep off on multi-user deployments). "
             "Unset defaults on in local mode, off in server mode."
         ),
-        json_schema_extra={"category": "Agent", "depends_on": "agent_service_url"},
+        json_schema_extra={
+            "server_only": True,
+            "category": "Agent",
+            "depends_on": "agent_service_url",
+        },
     )
     agent_exec_timeout: int = Field(
         default=120,
         description="Wall clock limit in seconds for one execution tool call.",
-        json_schema_extra={"category": "Agent", "depends_on": "agent_service_url"},
+        json_schema_extra={
+            "server_only": True,
+            "category": "Agent",
+            "depends_on": "agent_service_url",
+        },
     )
     agent_exec_output_cap: int = Field(
         default=32768,
         description="Max bytes of combined stdout/stderr kept per execution call.",
-        json_schema_extra={"category": "Agent", "depends_on": "agent_service_url"},
+        json_schema_extra={
+            "server_only": True,
+            "category": "Agent",
+            "depends_on": "agent_service_url",
+        },
     )
     agent_exec_python: str = Field(
         default="python3",
         description="Interpreter used for the run_python tool.",
-        json_schema_extra={"category": "Agent", "depends_on": "agent_service_url"},
+        json_schema_extra={
+            "server_only": True,
+            "category": "Agent",
+            "depends_on": "agent_service_url",
+        },
     )
     agent_default_workflow_repo: str = Field(
         default="https://github.com/PyPSA/pypsa-eur",
         description="Default workflow repo the agent checks out for a new workdir.",
-        json_schema_extra={"category": "Agent", "depends_on": "agent_service_url"},
+        json_schema_extra={
+            "server_only": True,
+            "category": "Agent",
+            "depends_on": "agent_service_url",
+        },
     )
 
     @property
@@ -494,14 +526,8 @@ class Settings(BaseSettings):
         description=(
             "Comma-separated list of allowed CORS origins for the separate frontend"
         ),
-        json_schema_extra={"category": "Application"},
+        json_schema_extra={"server_only": True, "category": "Application"},
     )
-
-    @model_validator(mode="after")
-    def resolve_database_url(self) -> Self:
-        if self.database_url == _DEFAULT_DATABASE_URL_SENTINEL:
-            self.database_url = f"sqlite:///{self.data_dir_path}/pypsa-app.db"
-        return self
 
     @model_validator(mode="after")
     def validate_demo_mode(self) -> Self:
@@ -520,19 +546,14 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_mode_matrix(self) -> Self:
+        # Runs before resolve_database_url: that validator derives database_url
+        # from the sentinel and, by assigning it, would otherwise mark it as
+        # user-set for every local-mode Settings() that never passed it.
         if self.is_local:
             for field in SERVER_ONLY_FIELDS:
                 if field in self.model_fields_set:
                     msg = f"{field.upper()} is a server-mode setting and MODE=local"
                     raise ValueError(msg)
-            if (
-                "database_url" in self.model_fields_set
-                and not self.database_url.startswith("sqlite")
-            ):
-                msg = (
-                    "MODE=local requires SQLite; unset DATABASE_URL or set MODE=server"
-                )
-                raise ValueError(msg)
             return self
 
         # Server mode requires the full stack. Auth is always on and the first-run
@@ -543,6 +564,12 @@ class Settings(BaseSettings):
         if not self.redis_url:
             msg = "REDIS_URL is required for MODE=server"
             raise ValueError(msg)
+        return self
+
+    @model_validator(mode="after")
+    def resolve_database_url(self) -> Self:
+        if self.database_url == _DEFAULT_DATABASE_URL_SENTINEL:
+            self.database_url = f"sqlite:///{self.data_dir_path}/pypsa-app.db"
         return self
 
 

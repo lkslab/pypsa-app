@@ -1,5 +1,7 @@
 """MODE field and the local/server validity matrix."""
 
+from pathlib import Path
+
 import pytest
 
 from pypsa_app.backend.settings import SERVER_ONLY_FIELDS, Settings
@@ -9,10 +11,19 @@ REDIS_URL = "redis://localhost:6379/0"
 
 EXPECTED_SERVER_ONLY = {
     "demo_mode",
+    "demo_username",
+    "demo_password",
     "auth_registration_enabled",
     "session_ttl",
+    "database_url",
+    "base_url",
+    "cors_origins",
+    "projects_root",
+    "max_upload_size_mb",
+    "snakedispatch_sync_interval",
     "snakedispatch_backends",
     "callback_url_allowed_domains",
+    "workflow_default_config",
     "prefect_api_url",
     "agent_service_url",
     "agent_service_secret",
@@ -20,6 +31,12 @@ EXPECTED_SERVER_ONLY = {
     "agent_llm_models",
     "agent_llm_api_key",
     "agent_llm_base_url",
+    "agent_turn_timeout",
+    "agent_exec_enabled",
+    "agent_exec_timeout",
+    "agent_exec_output_cap",
+    "agent_exec_python",
+    "agent_default_workflow_repo",
     "redis_url",
     "plot_cache_ttl",
     "network_cache_ttl",
@@ -35,6 +52,42 @@ EXPECTED_SERVER_ONLY = {
     "smtp_password",
     "smtp_use_tls",
     "smtp_from_address",
+}
+
+# Every field the SERVER_ONLY_FIELDS matrix rejects under MODE=local, minus
+# database_url (covered separately: it also has a server-mode format check).
+NEWLY_SERVER_ONLY = [
+    "base_url",
+    "cors_origins",
+    "projects_root",
+    "max_upload_size_mb",
+    "snakedispatch_sync_interval",
+    "workflow_default_config",
+    "demo_username",
+    "demo_password",
+    "agent_turn_timeout",
+    "agent_exec_enabled",
+    "agent_exec_timeout",
+    "agent_exec_output_cap",
+    "agent_exec_python",
+    "agent_default_workflow_repo",
+]
+
+NEWLY_SERVER_ONLY_VALUES: dict[str, object] = {
+    "base_url": "http://example.com",
+    "cors_origins": "http://example.com",
+    "projects_root": "/tmp/projects",
+    "max_upload_size_mb": 100,
+    "snakedispatch_sync_interval": 5.0,
+    "workflow_default_config": "config/other.yaml",
+    "demo_username": "demo2",
+    "demo_password": "secret",
+    "agent_turn_timeout": 60,
+    "agent_exec_enabled": True,
+    "agent_exec_timeout": 30,
+    "agent_exec_output_cap": 1024,
+    "agent_exec_python": "python3.13",
+    "agent_default_workflow_repo": "https://github.com/PyPSA/pypsa-eur",
 }
 
 
@@ -72,7 +125,8 @@ def test_server_only_field_in_local_names_the_env_var_and_mode() -> None:
 
 
 def test_explicit_postgres_database_url_in_local_is_rejected() -> None:
-    with pytest.raises(ValueError, match="MODE=local requires SQLite"):
+    """database_url is server-only now; any explicit value is rejected in local."""
+    with pytest.raises(ValueError, match="DATABASE_URL.*MODE=local"):
         Settings(database_url=POSTGRES_URL)
 
 
@@ -97,6 +151,31 @@ def test_each_server_requirement_missing_fails(drop: str, match: str) -> None:
         Settings(**kwargs)
 
 
+@pytest.mark.parametrize("field", NEWLY_SERVER_ONLY)
+def test_newly_server_only_field_is_rejected_in_local(field: str) -> None:
+    with pytest.raises(ValueError, match=f"{field.upper()}.*MODE=local"):
+        Settings(**{field: NEWLY_SERVER_ONLY_VALUES[field]})
+
+
+def test_database_url_is_rejected_in_local_even_when_sqlite() -> None:
+    """database_url joining SERVER_ONLY_FIELDS subsumes the old sqlite-only check."""
+    with pytest.raises(ValueError, match="DATABASE_URL.*MODE=local"):
+        Settings(database_url="sqlite:////tmp/explicit.db")
+
+
+def test_database_url_still_required_postgres_in_server() -> None:
+    with pytest.raises(ValueError, match="DATABASE_URL must be a postgresql URL"):
+        Settings(**server_kwargs(database_url="sqlite:////tmp/x.db"))
+
+
+def test_local_mode_with_only_data_dir_resolves_db_path_under_it(
+    tmp_path: Path,
+) -> None:
+    s = Settings(data_dir=str(tmp_path))
+    assert s.database_url == f"sqlite:///{s.data_dir_path}/pypsa-app.db"
+    assert s.mode == "local"
+
+
 def test_prefect_api_url_is_server_only() -> None:
     """Local mode runs ephemeral Prefect, which a configured API URL would bypass."""
     with pytest.raises(ValueError, match="PREFECT_API_URL.*MODE=local"):
@@ -117,7 +196,10 @@ def test_ratelimit_active_is_false_in_local() -> None:
 
 
 def test_agent_exec_active_defaults_by_mode_and_explicit_wins() -> None:
+    """agent_exec_enabled is server-only; explicit overrides only apply there."""
     assert Settings().agent_exec_active is True
     assert Settings(**server_kwargs()).agent_exec_active is False
-    assert Settings(agent_exec_enabled=False).agent_exec_active is False
+    assert (
+        Settings(**server_kwargs(agent_exec_enabled=False)).agent_exec_active is False
+    )
     assert Settings(**server_kwargs(agent_exec_enabled=True)).agent_exec_active is True
