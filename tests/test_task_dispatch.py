@@ -20,7 +20,11 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from prefect.client.orchestration import get_client
 from prefect.client.schemas.objects import StateType
-from prefect.settings import PREFECT_LOCAL_STORAGE_PATH, temporary_settings
+from prefect.settings import (
+    PREFECT_LOCAL_STORAGE_PATH,
+    PREFECT_SERVER_DATABASE_CONNECTION_URL,
+    temporary_settings,
+)
 from sqlalchemy import select
 
 from pypsa_app.backend.api.routes.statistics import router as statistics_router
@@ -196,8 +200,16 @@ def test_statistics_task_end_to_end_through_the_serve_loop(
     app: FastAPI, nc_file: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The real local path: serve loop, run_deployment, subprocess, status poll."""
-    # The flow runs as a fresh subprocess that builds Settings from the
-    # environment, so the test's data_dir has to reach it that way.
+    # The flow subprocess resolves settings from the environment, not from the
+    # session harness's in-process context. It must not get PREFECT_API_URL —
+    # that is a server-only app setting and local mode rejects it — so it
+    # boots its own ephemeral server, exactly as in production; pointing that
+    # at the harness's database keeps its state visible to this test. DATA_DIR
+    # is the app-settings side of the same handoff.
+    monkeypatch.setenv(
+        "PREFECT_SERVER_DATABASE_CONNECTION_URL",
+        PREFECT_SERVER_DATABASE_CONNECTION_URL.value(),
+    )
     monkeypatch.setenv("DATA_DIR", settings.data_dir)
 
     _stored_network(nc_file)

@@ -215,34 +215,26 @@ def fresh_engine():
 def _prefect_harness() -> Iterator[None]:
     """One throwaway Prefect API server for the whole test session.
 
-    The harness applies its settings through an in-process context that other
-    threads never see, so the API URL is also exported to the environment:
-    that is what flow runs executed in worker threads and subprocesses resolve.
-    Result storage gets the same treatment — pinned to one session directory in
-    both the context and the environment — because Prefect's default resolves
-    to ``~/.prefect/storage`` regardless of PREFECT_HOME, and reader and writer
-    must agree on it.
+    Everything in-process (the eager seam below, direct flow calls) inherits
+    the harness settings through the context. Result storage is pinned to one
+    session directory on top, because Prefect's default resolves to
+    ``~/.prefect/storage`` regardless of PREFECT_HOME. Deliberately not
+    exported to the environment: PREFECT_API_URL in the env would read into
+    the app's server-only `prefect_api_url` setting and break every
+    local-mode `Settings()` a test builds. The one test that spawns real
+    subprocesses (`prefect_serve`) exports what it needs itself.
     """
     import prefect.settings
     from prefect.testing.utilities import prefect_test_harness
 
     storage = Path(os.environ["PREFECT_HOME"]) / "storage"
-    exported = {"PREFECT_LOCAL_STORAGE_PATH": str(storage)}
-    with prefect_test_harness():
-        exported["PREFECT_API_URL"] = prefect.settings.PREFECT_API_URL.value()
-        previous = {key: os.environ.get(key) for key in exported}
-        os.environ.update(exported)
-        with prefect.settings.temporary_settings(
+    with (
+        prefect_test_harness(),
+        prefect.settings.temporary_settings(
             updates={prefect.settings.PREFECT_LOCAL_STORAGE_PATH: str(storage)}
-        ):
-            try:
-                yield
-            finally:
-                for key, value in previous.items():
-                    if value is None:
-                        os.environ.pop(key, None)
-                    else:
-                        os.environ[key] = value
+        ),
+    ):
+        yield
 
 
 @pytest.fixture(autouse=True)

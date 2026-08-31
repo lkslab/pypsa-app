@@ -1,4 +1,4 @@
-# Containerized mode: runs the full backend stack in Docker (postgres/redis/celery-worker + API).
+# Containerized mode: runs the full backend stack in Docker (postgres/redis/prefect + API).
 # This is the supported way to verify the app works end to end. Run with:
 #   docker compose -f compose/compose.yaml --env-file compose/.env.local up --build
 
@@ -23,7 +23,7 @@ services:
     container_name: pypsa-app-api
     restart: unless-stopped
     # Bind-mounted src + --reload, so backend edits are live without `make dev` again
-    # (matches celery/agent/snakedispatch).
+    # (matches the worker/agent/snakedispatch).
     command: ["pypsa-app", "serve", "--reload"]
     env_file: .env.local
     environment:
@@ -37,6 +37,11 @@ services:
       # Absolute in-container mount path. The .env.local value is host-relative for the
       # host-run dev API and would resolve to /app/data here instead.
       PROJECTS_ROOT: /data/projects
+      # Container-perspective overrides of the host-relative .env.local values.
+      # The storage path must be the same string in the api and worker
+      # containers: persisted results record it absolutely.
+      PREFECT_API_URL: http://prefect-server:4200/api
+      PREFECT_LOCAL_STORAGE_PATH: /data/prefect-results
     ports:
     - "${APP_PORT:-8000}:8000"
     volumes:
@@ -52,9 +57,49 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      prefect-server:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
       interval: 10s
       timeout: 5s
       retries: 5
       start_period: 30s
+
+  # Executes the background flows. Lives here rather than in
+  # compose.services.yaml because it must share the API's view of /data: in
+  # services-only mode (API on the host) the worker runs on the host too.
+  prefect-worker:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      target: backend
+      args:
+        # Host-computed version, passed in by `make dev`. Empty default so non-build
+        # compose commands never need it, the Dockerfile requires it at build time.
+        SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP: ${PYPSA_APP_VERSION:-}
+    container_name: pypsa-app-prefect-worker
+    restart: unless-stopped
+    env_file: .env.local
+    environment:
+      MODE: server
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      REDIS_URL: redis://redis:6379/0
+      DATA_DIR: /data
+      PROJECTS_ROOT: /data/projects
+      PREFECT_API_URL: http://prefect-server:4200/api
+      PREFECT_LOCAL_STORAGE_PATH: /data/prefect-results
+    # watchfiles (already in the image via uvicorn[standard]) restarts the worker
+    # on src changes, matching the API's --reload.
+    command: ["watchfiles", "--filter", "python", "python -m pypsa_app.worker", "/app/src"]
+    volumes:
+    - ../src:/app/src
+    - ../data:/data
+    - ../data/projects:/data/projects
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      prefect-server:
+        condition: service_healthy

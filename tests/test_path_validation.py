@@ -1,7 +1,7 @@
 """Path validation answers the API with a status and the worker with a message.
 
 It used to raise HTTPException from the service layer. Routes were fine; the
-Celery worker, which loads networks through the same call, turned it into
+task worker, which loads networks through the same call, turned it into
 "An unexpected error occurred" and lost the reason.
 """
 
@@ -74,8 +74,8 @@ def test_the_worker_reports_the_reason(status_code: int, detail: str) -> None:
 
 def test_the_real_app_translates_it_to_the_carried_status() -> None:
     """create_app must register the handler, or routes would 500 on a bad path."""
-    from pypsa_app.backend.main import create_app  # noqa: PLC0415
-    from pypsa_app.backend.settings import Settings  # noqa: PLC0415
+    from pypsa_app.backend.main import create_app
+    from pypsa_app.backend.settings import Settings
 
     app: FastAPI = create_app(Settings())
     assert InvalidPathError in app.exception_handlers

@@ -27,6 +27,7 @@ SERVER_ONLY_FIELDS: frozenset[str] = frozenset(
         "session_ttl",
         "snakedispatch_backends",
         "callback_url_allowed_domains",
+        "prefect_api_url",
         "agent_service_url",
         "agent_service_secret",
         "agent_app_url",
@@ -207,6 +208,18 @@ class Settings(BaseSettings):
         default=2000,
         description="Maximum network file upload size in megabytes",
         json_schema_extra={"category": "Networks"},
+    )
+
+    # Tasks
+    prefect_api_url: str | None = Field(
+        default=None,
+        description=(
+            "Prefect API URL the app submits background flows to "
+            "(e.g. http://prefect-server:4200/api). Server mode only: "
+            "local mode runs an ephemeral Prefect under data_dir and "
+            "requires this unset."
+        ),
+        json_schema_extra={"category": "Tasks"},
     )
 
     # Runs
