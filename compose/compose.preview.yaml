@@ -1,0 +1,34 @@
+# Overrides for the PR/main preview stacks on mbp (scripts/preview_deploy.sh).
+# Fixed container names and host ports collide across side-by-side stacks, so
+# they are reset here. Only the API port (APP_PORT) stays published; the host
+# caddy routes pypsa-<name>.home.lkstrp.de:8080 to it.
+# No shared LLM bridge yet: cliproxy is disabled, assistant calls fail.
+services:
+  api:
+    container_name: !reset null
+    environment:
+      BASE_URL: https://pypsa-${PREVIEW_NAME:?}.home.lkstrp.de
+      SNAKEDISPATCH_BACKENDS: local=http://snakedispatch:8000
+  prefect-server:
+    container_name: !reset null
+    ports: !reset []
+  prefect-worker:
+    container_name: !reset null
+    environment:
+      SNAKEDISPATCH_BACKENDS: local=http://snakedispatch:8000
+  postgres:
+    container_name: !reset null
+    ports: !reset []
+  redis:
+    container_name: !reset null
+    ports: !reset []
+  snakedispatch:
+    container_name: !reset null
+    ports: !reset []
+  agent:
+    container_name: !reset null
+    ports: !reset []
+    environment:
+      AGENT_APP_URL: http://api:8000
+  cliproxy:
+    profiles: [disabled]
