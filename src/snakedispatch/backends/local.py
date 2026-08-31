@@ -13,10 +13,12 @@ from typing import TYPE_CHECKING
 
 from snakedispatch.backends.base import (
     CHUNK_SIZE,
+    CONTROL_DIR,
     SNKMT_DB_FILENAME,
     ComputeBackend,
     DirtyWorkdirError,
     KeyedPrepareResult,
+    control_path,
 )
 from snakedispatch.config import (
     LocalConfig,  # noqa: TC001 re-exported and imported from this module at runtime
@@ -35,7 +37,7 @@ logger = logging.getLogger(__name__)
 
 
 # snakedispatch control files, safe to remove from an in-place work dir.
-_CONTROL_FILES = (".run.sh", ".pid", ".exitcode", ".stdout.log", "snkmt.db")
+_CONTROL_FILES = (".run.sh", ".pid", ".exitcode", ".stdout.log", SNKMT_DB_FILENAME)
 
 
 class LocalBackend(ComputeBackend):
@@ -154,11 +156,11 @@ class LocalBackend(ComputeBackend):
         """Delete per-job control files left by a previous run."""
         for name in _CONTROL_FILES:
             with contextlib.suppress(OSError):
-                (wd / name).unlink(missing_ok=True)
+                control_path(wd, name).unlink(missing_ok=True)
 
     def _user_dirty(self, status: str) -> bool:
         """True when porcelain output shows changes the backend did not create."""
-        ignored = set(_CONTROL_FILES) | {
+        ignored = {CONTROL_DIR} | {
             Path(entry).name for entry in self._config.shared_dirs
         }
         return any(
@@ -188,13 +190,18 @@ class LocalBackend(ComputeBackend):
         env_vars: dict[str, str] | None = None,
     ) -> None:
         self._validate_configfile(configfile)
-        snkmt_db_path = str(Path(work_dir).resolve() / SNKMT_DB_FILENAME)  # noqa: ASYNC240 quick local path resolve, heavy I/O already threaded
+        snkmt_db_path = str(control_path(Path(work_dir).resolve(), SNKMT_DB_FILENAME))  # noqa: ASYNC240 quick local path resolve, heavy I/O already threaded
         wrapper_content = build_wrapper_script(
-            self._config.pixi_path, snkmt_db_path, configfile, snakemake_args, env_vars
+            self._config.pixi_path,
+            snkmt_db_path,
+            CONTROL_DIR,
+            configfile,
+            snakemake_args,
+            env_vars,
         )
 
-        wd = Path(work_dir)
-        script_path = wd / ".run.sh"
+        script_path = control_path(work_dir, ".run.sh")
+        await asyncio.to_thread(script_path.parent.mkdir, parents=True, exist_ok=True)
         await asyncio.to_thread(script_path.write_text, wrapper_content)
         await asyncio.to_thread(script_path.chmod, 0o755)
 
@@ -202,7 +209,7 @@ class LocalBackend(ComputeBackend):
         # from console" under launchd services such as the CI runner.
         await asyncio.to_thread(
             subprocess.Popen,
-            ["bash", script_path.name],
+            ["bash", f"{CONTROL_DIR}/{script_path.name}"],
             cwd=work_dir,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
@@ -210,7 +217,7 @@ class LocalBackend(ComputeBackend):
             start_new_session=True,
         )
 
-        pid_path = wd / ".pid"
+        pid_path = control_path(work_dir, ".pid")
 
         async def _pid_exists() -> bool:
             return await asyncio.to_thread(pid_path.exists)
@@ -224,9 +231,8 @@ class LocalBackend(ComputeBackend):
         log_callback: Callable[[str], None],
         byte_offset: int = 0,
     ) -> int:
-        wd = Path(work_dir)
-        log_path = wd / ".stdout.log"
-        exitcode_path = wd / ".exitcode"
+        log_path = control_path(work_dir, ".stdout.log")
+        exitcode_path = control_path(work_dir, ".exitcode")
         offset = byte_offset
         consecutive_errors = 0
 
@@ -278,14 +284,13 @@ class LocalBackend(ComputeBackend):
 
     async def check_job_status(self, job_id: str, work_dir: str) -> int | None:  # noqa: ARG002 job_id part of the ComputeBackend interface
         """Check if a job process has finished without blocking."""
-        wd = Path(work_dir)
-        exitcode_path = wd / ".exitcode"
+        exitcode_path = control_path(work_dir, ".exitcode")
         if exitcode_path.exists():
             try:
                 return int(exitcode_path.read_text(encoding="utf-8").strip())
             except (ValueError, OSError):
                 return None
-        pid_path = wd / ".pid"
+        pid_path = control_path(work_dir, ".pid")
         if pid_path.exists():
             try:
                 pid = int(pid_path.read_text(encoding="utf-8").strip())
@@ -338,8 +343,8 @@ class LocalBackend(ComputeBackend):
             await asyncio.to_thread(f.close)
 
     async def sync_snkmt_db(self, job_id: str, work_dir: str, local_path: Path) -> None:  # noqa: ARG002 job_id part of the ComputeBackend interface
-        """Sync {work_dir}/snkmt.db to local_path via sqlite3 backup."""
-        src = Path(work_dir).resolve() / SNKMT_DB_FILENAME  # noqa: ASYNC240 quick local path resolve, heavy I/O already threaded
+        """Sync the work dir's control-dir snkmt.db to local_path via sqlite3 backup."""
+        src = control_path(Path(work_dir).resolve(), SNKMT_DB_FILENAME)  # noqa: ASYNC240 quick local path resolve, heavy I/O already threaded
         if not src.exists():
             return
         local_path.parent.mkdir(parents=True, exist_ok=True)
@@ -367,7 +372,7 @@ class LocalBackend(ComputeBackend):
 
     async def _kill_wrapper(self, job_id: str, wd: Path) -> None:
         """Terminate the wrapper process recorded in .pid, if any."""
-        pid_path = wd / ".pid"
+        pid_path = control_path(wd, ".pid")
         if not pid_path.exists():
             return
         try:

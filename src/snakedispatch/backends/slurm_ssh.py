@@ -15,7 +15,12 @@ except ImportError as _err:
     )
     raise ImportError(msg) from _err
 
-from snakedispatch.backends.base import CHUNK_SIZE, SNKMT_DB_FILENAME, ComputeBackend
+from snakedispatch.backends.base import (
+    CHUNK_SIZE,
+    CONTROL_DIR,
+    SNKMT_DB_FILENAME,
+    ComputeBackend,
+)
 from snakedispatch.models import JobStatus, SnkmtJobResponse, WorkflowFileInfo
 from snakedispatch.utils import (
     build_wrapper_script,
@@ -51,9 +56,10 @@ MONITOR_DEAD_SENTINEL = "DEAD"
 
 def _build_status_check_cmd(work_dir_quoted: str) -> str:
     """Build shell command to check job exit status via .exitcode / PID probe."""
+    ctl = f"{work_dir_quoted}/{CONTROL_DIR}"
     return (
-        f"test -f {work_dir_quoted}/.exitcode && cat {work_dir_quoted}/.exitcode "
-        f"|| (kill -0 $(cat {work_dir_quoted}/.pid 2>/dev/null) 2>/dev/null "
+        f"test -f {ctl}/.exitcode && cat {ctl}/.exitcode "
+        f"|| (kill -0 $(cat {ctl}/.pid 2>/dev/null) 2>/dev/null "
         f"&& echo {MONITOR_RUNNING_SENTINEL} "
         f"|| echo {MONITOR_DEAD_SENTINEL})"
     )
@@ -269,15 +275,24 @@ class SlurmSSHBackend(ComputeBackend):
     ) -> None:
         cfg = self._config
         self._validate_configfile(configfile)
-        snkmt_db_path = f"{work_dir}/{SNKMT_DB_FILENAME}"
+        control_dir = f"{work_dir}/{CONTROL_DIR}"
+        snkmt_db_path = f"{control_dir}/{SNKMT_DB_FILENAME}"
         wrapper_content = build_wrapper_script(
-            cfg.pixi_path, snkmt_db_path, configfile, snakemake_args, env_vars
+            cfg.pixi_path,
+            snkmt_db_path,
+            CONTROL_DIR,
+            configfile,
+            snakemake_args,
+            env_vars,
         )
+
+        # The control dir must exist before the SFTP write lands in it
+        await self._run_ssh(f"mkdir -p {shlex.quote(control_dir)}")
 
         # Write wrapper script via SFTP, then make executable and launch detached
         conn = await self._get_conn()
         async with conn.start_sftp_client() as sftp:
-            script_path = f"{work_dir}/.run.sh"
+            script_path = f"{control_dir}/.run.sh"
             async with sftp.open(script_path, "w") as f:
                 await f.write(wrapper_content)
 
@@ -285,9 +300,9 @@ class SlurmSSHBackend(ComputeBackend):
         # & - run in background
         # /dev/null redirects - detach stdin/stdout/stderr so nothing blocks
         launch_cmd = (
-            f"chmod +x {shlex.quote(work_dir)}/.run.sh && "
+            f"chmod +x {shlex.quote(work_dir)}/{CONTROL_DIR}/.run.sh && "
             f"cd {shlex.quote(work_dir)} && "
-            f"nohup bash .run.sh < /dev/null > /dev/null 2>&1 &"
+            f"nohup bash {CONTROL_DIR}/.run.sh < /dev/null > /dev/null 2>&1 &"
         )
         async with conn.create_process(launch_cmd) as proc:
             try:
@@ -296,7 +311,7 @@ class SlurmSSHBackend(ComputeBackend):
             except TimeoutError:
                 logger.debug("Launch process timed out (expected for detached process)")
 
-        pid_path = f"{work_dir}/.pid"
+        pid_path = f"{control_dir}/.pid"
 
         async def _pid_exists() -> bool:
             result = await self._run_ssh(
@@ -320,8 +335,9 @@ class SlurmSSHBackend(ComputeBackend):
         while True:
             try:
                 wd = shlex.quote(work_dir)
+                log_file = f"{wd}/{CONTROL_DIR}/.stdout.log"
                 cmd = (
-                    f"tail -c +{offset + 1} {wd}/.stdout.log 2>/dev/null; "
+                    f"tail -c +{offset + 1} {log_file} 2>/dev/null; "
                     f"echo '{MONITOR_LOG_MARKER}'; "
                     f"{_build_status_check_cmd(wd)}"
                 )
@@ -425,9 +441,9 @@ class SlurmSSHBackend(ComputeBackend):
             raise FileNotFoundError(full_path) from exc
 
     async def sync_snkmt_db(self, job_id: str, work_dir: str, local_path: Path) -> None:  # noqa: ARG002 job_id part of the ComputeBackend interface
-        """Sync {work_dir}/snkmt.db from remote via sqlite3 .backup + SFTP download."""
-        remote_db = f"{work_dir}/{SNKMT_DB_FILENAME}"
-        remote_bak = f"{work_dir}/{SNKMT_DB_FILENAME}.bak"
+        """Sync the remote control dir's snkmt.db via sqlite3 .backup + SFTP get."""
+        remote_db = f"{work_dir}/{CONTROL_DIR}/{SNKMT_DB_FILENAME}"
+        remote_bak = f"{remote_db}.bak"
         # Create consistent snapshot on remote (safe while DB is being written)
         result = await self._run_ssh(
             f'sqlite3 {shlex.quote(remote_db)} ".backup {shlex.quote(remote_bak)}"',
@@ -497,7 +513,7 @@ class SlurmSSHBackend(ComputeBackend):
         work_dir: str,
     ) -> None:
         # 1. Kill the wrapper process if a PID file exists
-        pid_file = f"{shlex.quote(work_dir)}/.pid"
+        pid_file = f"{shlex.quote(work_dir)}/{CONTROL_DIR}/.pid"
         await self._run_ssh(
             f"test -f {pid_file} && kill $(cat {pid_file}) 2>/dev/null || true",
             check=False,

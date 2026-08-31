@@ -7,7 +7,11 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from snakedispatch.backends.base import DirtyWorkdirError, KeyedPrepareResult
+from snakedispatch.backends.base import (
+    CONTROL_DIR,
+    DirtyWorkdirError,
+    KeyedPrepareResult,
+)
 from snakedispatch.backends.local import LocalBackend
 from snakedispatch.config import LocalConfig
 from snakedispatch.models import JobStatus
@@ -22,8 +26,10 @@ _JOB_ARTIFACTS = (".run.sh", ".pid", ".exitcode", ".stdout.log", "snkmt.db")
 
 
 def _write_job_artifacts(work_dir: Path) -> None:
+    control = work_dir / CONTROL_DIR
+    control.mkdir(parents=True, exist_ok=True)
     for name in _JOB_ARTIFACTS:
-        (work_dir / name).write_text("stale")
+        (control / name).write_text("stale")
 
 
 def _git(*args: str, cwd: Path | None = None) -> str:
@@ -195,7 +201,7 @@ class TestPrepareKeyed:
         result2 = await backend.prepare_keyed("job-2", "proj-1", str(origin_repo), None)
         assert result2.git_dirty is False
         for name in _JOB_ARTIFACTS:
-            assert not (Path(result2.work_dir) / name).exists()
+            assert not (Path(result2.work_dir) / CONTROL_DIR / name).exists()
 
     async def test_user_change_still_dirty_alongside_control_files(
         self, backend: LocalBackend, origin_repo: Path
@@ -327,9 +333,11 @@ class TestKeyedCleanup:
     ) -> None:
         result = await backend.prepare_keyed("job-1", "proj-1", str(origin_repo), None)
         work_dir = Path(result.work_dir)
+        control = work_dir / CONTROL_DIR
+        control.mkdir(parents=True, exist_ok=True)
         (work_dir / "results.csv").write_text("a,b\n")
-        (work_dir / ".pid").write_text("999999999")
-        (work_dir / ".exitcode").write_text("0")
+        (control / ".pid").write_text("999999999")
+        (control / ".exitcode").write_text("0")
 
         await try_cleanup_keyed_job(
             backend, "job-1", str(work_dir), "proj-1", {}, kill=True
@@ -338,8 +346,8 @@ class TestKeyedCleanup:
         assert work_dir.exists()
         assert (work_dir / "Snakefile").exists()
         assert (work_dir / "results.csv").read_text() == "a,b\n"
-        assert not (work_dir / ".pid").exists()
-        assert not (work_dir / ".exitcode").exists()
+        assert not (control / ".pid").exists()
+        assert not (control / ".exitcode").exists()
 
 
 def _keyed_prepare_stub() -> AsyncMock:

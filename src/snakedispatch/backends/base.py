@@ -19,6 +19,15 @@ logger = logging.getLogger(__name__)
 CHUNK_SIZE = 65536  # 64 KB
 SNKMT_DB_FILENAME = "snkmt.db"
 
+# Every run-control file lives in this subdirectory of the work dir, so the
+# work dir itself only ever holds workflow content.
+CONTROL_DIR = ".pypsa-app"
+
+
+def control_path(work_dir: str | Path, name: str) -> Path:
+    """Return the path of control file name inside work_dir's control dir."""
+    return Path(work_dir) / CONTROL_DIR / name
+
 
 class DirtyWorkdirError(Exception):
     """A keyed workdir has local changes that block a ref checkout."""
@@ -230,8 +239,8 @@ class ComputeBackend(ABC):
         env_vars: dict[str, str] | None = None,
     ) -> None:
         """
-        Write the .run.sh wrapper script, launch it via nohup/disown,
-        and verify .pid file appears within a timeout.
+        Write the .run.sh wrapper script into the control dir, launch it via
+        nohup/disown, and verify .pid file appears within a timeout.
         """
         ...
 
@@ -244,7 +253,8 @@ class ComputeBackend(ABC):
         byte_offset: int = 0,
     ) -> int:
         """
-        Poll .stdout.log and .exitcode until the process completes.
+        Poll the control dir's .stdout.log and .exitcode until the process
+        completes.
         """
         ...
 

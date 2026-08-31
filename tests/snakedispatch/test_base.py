@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+from pathlib import Path
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, patch
 
 import pytest
 
 from snakedispatch.backends import create_backend
-from snakedispatch.backends.base import ComputeBackend
+from snakedispatch.backends.base import CONTROL_DIR, ComputeBackend, control_path
 from snakedispatch.backends.local import LocalBackend
 from snakedispatch.config import LocalConfig
 from snakedispatch.utils import build_wrapper_script
@@ -70,49 +71,84 @@ class TestCreateBackend:
         assert isinstance(backend, LocalBackend)
 
 
+class TestControlPath:
+    def test_control_dir_is_pypsa_app(self):
+        assert CONTROL_DIR == ".pypsa-app"
+
+    def test_resolves_under_control_dir(self):
+        assert control_path("/work/job-1", ".pid") == Path(
+            "/work/job-1/.pypsa-app/.pid"
+        )
+
+    def test_accepts_path_work_dir(self):
+        assert control_path(Path("/work/job-1"), "snkmt.db") == Path(
+            "/work/job-1/.pypsa-app/snkmt.db"
+        )
+
+
 class TestBuildWrapperScript:
     def test_contains_pid_capture(self):
-        script = build_wrapper_script("/opt/pixi", "/work/snkmt.db", None, None)
-        assert "echo $$ > .pid" in script
+        script = build_wrapper_script(
+            "/opt/pixi", "/work/snkmt.db", CONTROL_DIR, None, None
+        )
+        assert "echo $$ > .pypsa-app/.pid" in script
 
     def test_contains_exitcode_capture(self):
-        script = build_wrapper_script("/opt/pixi", "/work/snkmt.db", None, None)
-        assert "echo $? > .exitcode" in script
+        script = build_wrapper_script(
+            "/opt/pixi", "/work/snkmt.db", CONTROL_DIR, None, None
+        )
+        assert "echo $? > .pypsa-app/.exitcode" in script
+
+    def test_log_redirected_into_control_dir(self):
+        script = build_wrapper_script(
+            "/opt/pixi", "/work/snkmt.db", CONTROL_DIR, None, None
+        )
+        assert "> .pypsa-app/.stdout.log 2>&1" in script
 
     def test_pixi_path_quoted(self):
         script = build_wrapper_script(
-            "/path with spaces/pixi", "/work/snkmt.db", None, None
+            "/path with spaces/pixi", "/work/snkmt.db", CONTROL_DIR, None, None
         )
         assert "'/path with spaces/pixi'" in script
 
     def test_snkmt_db_path_quoted(self):
-        script = build_wrapper_script("/opt/pixi", "/work dir/snkmt.db", None, None)
+        script = build_wrapper_script(
+            "/opt/pixi", "/work dir/snkmt.db", CONTROL_DIR, None, None
+        )
         assert "'/work dir/snkmt.db'" in script
 
     def test_configfile_included_when_set(self):
         script = build_wrapper_script(
-            "/opt/pixi", "/work/snkmt.db", "config/prod.yaml", None
+            "/opt/pixi", "/work/snkmt.db", CONTROL_DIR, "config/prod.yaml", None
         )
         assert "--configfile config/prod.yaml" in script
 
     def test_no_configfile_arg_when_none(self):
-        script = build_wrapper_script("/opt/pixi", "/work/snkmt.db", None, None)
+        script = build_wrapper_script(
+            "/opt/pixi", "/work/snkmt.db", CONTROL_DIR, None, None
+        )
         assert "--configfile" not in script
 
     def test_snakemake_args_appended(self):
         script = build_wrapper_script(
-            "/opt/pixi", "/work/snkmt.db", None, ["--cores", "4", "--forceall"]
+            "/opt/pixi",
+            "/work/snkmt.db",
+            CONTROL_DIR,
+            None,
+            ["--cores", "4", "--forceall"],
         )
         assert "--cores 4 --forceall" in script
 
     def test_snakemake_args_with_spaces_quoted(self):
         script = build_wrapper_script(
-            "/opt/pixi", "/work/snkmt.db", None, ["--config", "key=val ue"]
+            "/opt/pixi", "/work/snkmt.db", CONTROL_DIR, None, ["--config", "key=val ue"]
         )
         assert "'key=val ue'" in script
 
     def test_no_extra_args_when_none(self):
-        script = build_wrapper_script("/opt/pixi", "/work/snkmt.db", None, None)
+        script = build_wrapper_script(
+            "/opt/pixi", "/work/snkmt.db", CONTROL_DIR, None, None
+        )
         # Should end before any extra args after the db path
         assert script.count("snakemake") >= 1
 
