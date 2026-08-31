@@ -6,26 +6,26 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi import Depends, FastAPI, Request
-from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 from limits.aio.storage import MemoryStorage
 from limits.errors import StorageError
-from slowapi import Limiter
-from slowapi.errors import RateLimitExceeded
 
-import pypsa_app.backend.ratelimit as ratelimit_module
+import pypsa_app.backend.auth.authenticate as authenticate_module
+import pypsa_app.backend.main as main_module
 import pypsa_app.backend.settings as settings_module
+from pypsa_app.backend.alembic import run_migrations
 from pypsa_app.backend.api.deps import get_current_user_optional
+from pypsa_app.backend.api.routes.statistics import router as statistics_router
+from pypsa_app.backend.main import create_app
 from pypsa_app.backend.ratelimit import (
     build_rate_limiter,
     get_client_ip,
     rate_limit_default,
-    rate_limit_exceeded_handler,
     rate_limit_expensive,
     rate_limit_key,
     rate_limit_login,
 )
-from pypsa_app.backend.settings import Settings
+from pypsa_app.backend.settings import API_V1_PREFIX, Settings
 
 _SERVER_ENV = {
     "MODE": "server",
@@ -114,123 +114,6 @@ def test_rate_limit_key(
     monkeypatch.setattr(settings_module.settings, "trust_cloudflare_ip", trust_cf)
     req = _fake_request(user=user, client_host=client_host, cf_ip=cf_ip)
     assert rate_limit_key(req, user) == expected
-
-
-def _make_rl_app(monkeypatch: pytest.MonkeyPatch, limit: str) -> FastAPI:
-    """Minimal FastAPI app exercising slowapi end-to-end with a fresh Limiter."""
-    monkeypatch.setattr(settings_module.settings, "trust_cloudflare_ip", True)
-    test_limiter = Limiter(
-        key_func=lambda request: rate_limit_key(
-            request, getattr(request.state, "user", None)
-        ),
-        storage_uri="memory://",
-        enabled=True,
-        swallow_errors=True,
-        headers_enabled=True,
-        strategy="moving-window",
-    )
-    # Reuse the production exception handler — it pulls the limiter off
-    # `request.app.state.limiter`, so the test app must register the test one.
-    monkeypatch.setattr(ratelimit_module, "get_limiter", lambda: test_limiter)
-
-    app = FastAPI()
-    app.state.limiter = test_limiter
-    app.add_exception_handler(RateLimitExceeded, rate_limit_exceeded_handler)
-
-    @app.middleware("http")
-    async def _attach_user(request, call_next):  # noqa: ANN001
-        request.state.user = None
-        return await call_next(request)
-
-    @app.post("/route")
-    @test_limiter.limit(limit)
-    async def route(request: Request) -> JSONResponse:  # noqa: ARG001
-        # Return a Response (not a dict) so slowapi can inject rate-limit
-        # headers without erroring.
-        return JSONResponse({"ok": True})
-
-    return app
-
-
-def test_429_threshold_and_headers(monkeypatch: pytest.MonkeyPatch) -> None:
-    """N requests under limit pass, N+1th returns 429 with rate-limit headers."""
-    limit = 5
-    app = _make_rl_app(monkeypatch, f"{limit}/minute")
-    with TestClient(app) as client:
-        headers = {"CF-Connecting-IP": "10.0.0.1"}
-        responses = [client.post("/route", headers=headers) for _ in range(limit + 1)]
-    codes = [r.status_code for r in responses]
-    assert codes == [200] * limit + [429], codes
-    last = responses[-1]
-    assert last.json()["detail"].startswith("Too many requests.")
-    assert "retry-after" in {h.lower() for h in last.headers}
-    assert any(h.lower().startswith("x-ratelimit-") for h in last.headers)
-
-
-def test_per_ip_isolation_via_cf_header(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Different CF-Connecting-IP values are separate buckets."""
-    app = _make_rl_app(monkeypatch, "5/minute")
-    with TestClient(app) as client:
-        codes_a = [
-            client.post("/route", headers={"CF-Connecting-IP": "10.0.0.3"}).status_code
-            for _ in range(6)
-        ]
-        # Fresh IP, fresh bucket.
-        code_b = client.post(
-            "/route", headers={"CF-Connecting-IP": "10.0.0.4"}
-        ).status_code
-    assert codes_a == [200] * 5 + [429], codes_a
-    assert code_b == 200
-
-
-def test_expensive_route_enforces_the_configured_tier(
-    app_factory, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The statistics route answers 429 once settings.ratelimit_expensive is spent.
-
-    Behavioural, not structural: the route module is reloaded with a small limit
-    and driven over it, instead of asserting on slowapi's private registries.
-    Requests under the limit are 404s because the network id is invented, which
-    proves the limiter ran before the handler body did.
-    """
-    import importlib  # noqa: PLC0415
-
-    import pypsa_app.backend.api.routes.statistics as statistics_module  # noqa: PLC0415
-
-    limit = 3
-    try:
-        with monkeypatch.context() as m:
-            # Rate limiting only activates in server mode.
-            m.setattr(settings_module.settings, "mode", "server")
-            m.setattr(settings_module.settings, "ratelimit_enabled", True)
-            m.setattr(
-                settings_module.settings, "ratelimit_expensive", f"{limit}/minute"
-            )
-            # In-memory counters: no redis server behind the test.
-            m.setattr(settings_module.settings, "redis_url", None)
-            ratelimit_module.get_limiter.cache_clear()
-            # Re-decorate the routes with the fresh limiter and the small limit.
-            importlib.reload(statistics_module)
-
-            app = app_factory((statistics_module.router, "/statistics"))
-            app.state.limiter = ratelimit_module.get_limiter()
-            app.add_exception_handler(RateLimitExceeded, rate_limit_exceeded_handler)
-
-            body = {"network_ids": [str(uuid.uuid4())], "statistic": "capex"}
-            with TestClient(app) as client:
-                responses = [
-                    client.post("/statistics/", json=body) for _ in range(limit + 1)
-                ]
-
-        codes = [r.status_code for r in responses]
-        assert codes == [404] * limit + [429], codes
-        last = responses[-1]
-        assert last.json()["detail"].startswith("Too many requests.")
-        assert "retry-after" in {h.lower() for h in last.headers}
-    finally:
-        # Rebind the module to a limiter built from restored settings.
-        ratelimit_module.get_limiter.cache_clear()
-        importlib.reload(statistics_module)
 
 
 # --- limits-based core: dependency functions over the HTTP boundary ---
@@ -406,4 +289,107 @@ def test_limits_missing_app_state_disables_the_dependency() -> None:
     )
     with TestClient(app) as client:
         codes = [client.post("/default").status_code for _ in range(5)]
+    assert codes == [200] * 5, codes
+
+
+# --- real app assembly (create_app wiring) ------------------------------------
+
+
+@pytest.fixture
+def real_app(tmp_path, monkeypatch: pytest.MonkeyPatch):
+    """create_app on an isolated sqlite DB, limiter off so no Redis is built.
+
+    Tests that want enforcement set app.state.rate_limiter themselves — the
+    dependencies read it at request time, so no reload tricks are needed.
+    """
+
+    def _make(**overrides: object) -> FastAPI:
+        url = f"sqlite:///{tmp_path}/test.db"
+        monkeypatch.setattr(settings_module.settings, "database_url", url)
+        monkeypatch.setattr(settings_module.settings, "data_dir", str(tmp_path))
+        monkeypatch.setattr(settings_module.settings, "ratelimit_enabled", False)
+        for name, value in overrides.items():
+            monkeypatch.setattr(settings_module.settings, name, value)
+        run_migrations()
+        monkeypatch.setattr(authenticate_module, "get_auth_disabled_user", lambda: None)
+        return create_app(settings_module.settings)
+
+    return _make
+
+
+def test_default_tier_covers_routes_mounted_by_create_app(real_app) -> None:
+    """The router-level default tier reaches a real mounted API route."""
+    app = real_app(mode="server", ratelimit_default="3/minute")
+    app.state.rate_limiter = build_rate_limiter(
+        settings_module.settings, storage=MemoryStorage()
+    )
+    client = TestClient(app)
+    codes = [
+        client.get(f"{API_V1_PREFIX}/version/").status_code for _ in range(4)
+    ]
+    assert codes == [200] * 3 + [429], codes
+
+
+def test_expensive_route_enforces_the_configured_tier(
+    app_factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The statistics route answers 429 once settings.ratelimit_expensive is spent.
+
+    Requests under the limit are 404s because the network id is invented, which
+    proves the limiter ran before the handler body did.
+    """
+    limit = 3
+    monkeypatch.setattr(
+        settings_module.settings, "ratelimit_expensive", f"{limit}/minute"
+    )
+    app = app_factory((statistics_router, "/statistics"))
+    app.state.rate_limiter = build_rate_limiter(
+        settings_module.settings, storage=MemoryStorage()
+    )
+
+    body = {"network_ids": [str(uuid.uuid4())], "statistic": "capex"}
+    client = TestClient(app)
+    responses = [client.post("/statistics/", json=body) for _ in range(limit + 1)]
+
+    codes = [r.status_code for r in responses]
+    assert codes == [404] * limit + [429], codes
+    last = responses[-1]
+    assert _DETAIL_RE.fullmatch(last.json()["detail"])
+    assert "retry-after" in {h.lower() for h in last.headers}
+
+
+def test_startup_refuses_an_unreachable_storage(
+    real_app, fake_session_store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A limiter whose storage fails its health check refuses to serve."""
+
+    class _DeadStorage(MemoryStorage):
+        async def check(self) -> bool:
+            return False
+
+    # Server-mode lifespan checks the session store's Redis before the limiter.
+    monkeypatch.setattr(
+        main_module,
+        "get_cache_service",
+        lambda: SimpleNamespace(ping=lambda: True),
+    )
+    app = real_app(mode="server")
+    app.state.rate_limiter = build_rate_limiter(
+        settings_module.settings, storage=_DeadStorage()
+    )
+    with (
+        pytest.raises(RuntimeError, match="Rate limit storage unreachable"),
+        TestClient(app),
+    ):
+        pass
+
+
+def test_disabled_settings_leave_the_limiter_unset(real_app) -> None:
+    """ratelimit_active False: no limiter on app.state, requests unlimited."""
+    app = real_app(mode="local", ratelimit_default="1/minute")
+    assert app.state.rate_limiter is None
+    client = TestClient(app)
+    codes = [
+        client.get(f"{API_V1_PREFIX}/version/").status_code for _ in range(5)
+    ]
     assert codes == [200] * 5, codes

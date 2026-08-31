@@ -1,26 +1,22 @@
 import logging
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.deps import get_db, load_networks, require_permission
 from pypsa_app.backend.models import Permission, User
-from pypsa_app.backend.ratelimit import get_limiter
+from pypsa_app.backend.ratelimit import rate_limit_expensive
 from pypsa_app.backend.schemas.plot import ExploreRequest, PlotParams
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
-from pypsa_app.backend.settings import settings
 from pypsa_app.backend.tasks import get_explore_task, get_plot_task, queue_task
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
 
 
-@router.post("/generate")
-@get_limiter().limit(settings.ratelimit_expensive)
+@router.post("/generate", dependencies=[Depends(rate_limit_expensive)])
 def generate_plot(
-    request: Request,  # noqa: ARG001 slowapi rate limiter needs request/response
-    response: Response,  # noqa: ARG001 slowapi rate limiter needs request/response
     body: PlotParams,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_permission(Permission.NETWORKS_VIEW))],
@@ -40,11 +36,8 @@ def generate_plot(
     )
 
 
-@router.post("/explore")
-@get_limiter().limit(settings.ratelimit_expensive)
+@router.post("/explore", dependencies=[Depends(rate_limit_expensive)])
 def generate_explore(
-    request: Request,  # noqa: ARG001 slowapi rate limiter needs request/response
-    response: Response,  # noqa: ARG001 slowapi rate limiter needs request/response
     body: ExploreRequest,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_permission(Permission.NETWORKS_VIEW))],

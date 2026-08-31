@@ -1,18 +1,17 @@
 import logging
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.deps import get_db, load_networks, require_permission
 from pypsa_app.backend.models import Permission, User
-from pypsa_app.backend.ratelimit import get_limiter
+from pypsa_app.backend.ratelimit import rate_limit_expensive
 from pypsa_app.backend.schemas.statistics import (
     BatchStatisticsParams,
     StatisticsParams,
 )
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
-from pypsa_app.backend.settings import settings
 from pypsa_app.backend.tasks import (
     get_statistics_batch_task,
     get_statistics_task,
@@ -23,11 +22,8 @@ router = APIRouter()
 logger = logging.getLogger(__name__)
 
 
-@router.post("/")
-@get_limiter().limit(settings.ratelimit_expensive)
+@router.post("/", dependencies=[Depends(rate_limit_expensive)])
 def get_statistics(
-    request: Request,  # noqa: ARG001 slowapi rate limiter needs request/response
-    response: Response,  # noqa: ARG001 slowapi rate limiter needs request/response
     body: StatisticsParams,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_permission(Permission.NETWORKS_VIEW))],
@@ -46,11 +42,8 @@ def get_statistics(
     )
 
 
-@router.post("/batch")
-@get_limiter().limit(settings.ratelimit_expensive)
+@router.post("/batch", dependencies=[Depends(rate_limit_expensive)])
 def get_statistics_batch(
-    request: Request,  # noqa: ARG001 slowapi rate limiter needs request/response
-    response: Response,  # noqa: ARG001 slowapi rate limiter needs request/response
     body: BatchStatisticsParams,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_permission(Permission.NETWORKS_VIEW))],

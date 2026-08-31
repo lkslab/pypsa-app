@@ -18,7 +18,6 @@ from pypsa_app.backend.auth.authenticate import ensure_demo_user
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.models import UserRole
-from pypsa_app.backend.ratelimit import get_limiter
 from pypsa_app.backend.settings import API_V1_PREFIX, SESSION_COOKIE_NAME
 
 LOGIN = f"{API_V1_PREFIX}/auth/login"
@@ -44,10 +43,11 @@ def demo_app(
         monkeypatch.setattr(settings_module.settings, "base_url", "http://localhost")
         monkeypatch.setattr(settings_module.settings, "mode", "server")
         monkeypatch.setattr(settings_module.settings, "demo_mode", True)
+        # Off before create_app, so no Redis-backed limiter is ever constructed.
+        monkeypatch.setattr(settings_module.settings, "ratelimit_enabled", False)
         for name, value in overrides.items():
             monkeypatch.setattr(settings_module.settings, name, value)
         run_migrations()
-        monkeypatch.setattr(get_limiter(), "enabled", False)
         monkeypatch.setattr(authenticate_module, "get_auth_disabled_user", lambda: None)
         return create_app(settings_module.settings)
 
