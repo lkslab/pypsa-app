@@ -1,21 +1,29 @@
-"""Tests for slowapi-backed per-route rate limiting."""
+"""Tests for per-route rate limiting."""
 
+import re
 import uuid
 from types import SimpleNamespace
 
 import pytest
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
+from limits.aio.storage import MemoryStorage
+from limits.errors import StorageError
 from slowapi import Limiter
 from slowapi.errors import RateLimitExceeded
 
 import pypsa_app.backend.ratelimit as ratelimit_module
 import pypsa_app.backend.settings as settings_module
+from pypsa_app.backend.api.deps import get_current_user_optional
 from pypsa_app.backend.ratelimit import (
+    build_rate_limiter,
     get_client_ip,
+    rate_limit_default,
     rate_limit_exceeded_handler,
+    rate_limit_expensive,
     rate_limit_key,
+    rate_limit_login,
 )
 from pypsa_app.backend.settings import Settings
 
@@ -105,14 +113,16 @@ def test_rate_limit_key(
 ) -> None:
     monkeypatch.setattr(settings_module.settings, "trust_cloudflare_ip", trust_cf)
     req = _fake_request(user=user, client_host=client_host, cf_ip=cf_ip)
-    assert rate_limit_key(req) == expected
+    assert rate_limit_key(req, user) == expected
 
 
 def _make_rl_app(monkeypatch: pytest.MonkeyPatch, limit: str) -> FastAPI:
     """Minimal FastAPI app exercising slowapi end-to-end with a fresh Limiter."""
     monkeypatch.setattr(settings_module.settings, "trust_cloudflare_ip", True)
     test_limiter = Limiter(
-        key_func=rate_limit_key,
+        key_func=lambda request: rate_limit_key(
+            request, getattr(request.state, "user", None)
+        ),
         storage_uri="memory://",
         enabled=True,
         swallow_errors=True,
@@ -221,3 +231,179 @@ def test_expensive_route_enforces_the_configured_tier(
         # Rebind the module to a limiter built from restored settings.
         ratelimit_module.get_limiter.cache_clear()
         importlib.reload(statistics_module)
+
+
+# --- limits-based core: dependency functions over the HTTP boundary ---
+
+
+_DETAIL_RE = re.compile(r"Too many requests\. Try again in \d+ seconds\.")
+
+
+def _limits_settings(**overrides: object) -> Settings:
+    return Settings(
+        mode="server",
+        database_url="postgresql://x/y",
+        redis_url="redis://localhost:6379/0",
+        auth_enabled=True,
+        **overrides,  # type: ignore[arg-type]
+    )
+
+
+class _Identity:
+    """Mutable holder so a test can switch the requesting user mid-client."""
+
+    def __init__(self) -> None:
+        self.user: object | None = None
+
+
+def _limits_app(
+    settings: Settings,
+    identity: _Identity,
+    storage: MemoryStorage | None = None,
+    *,
+    limiter: bool = True,
+) -> FastAPI:
+    """Real dependency functions on test routes, MemoryStorage-backed."""
+    app = FastAPI()
+    if limiter:
+        app.state.rate_limiter = build_rate_limiter(
+            settings, storage=storage if storage is not None else MemoryStorage()
+        )
+    app.dependency_overrides[get_current_user_optional] = lambda: identity.user
+
+    @app.post("/default", dependencies=[Depends(rate_limit_default)])
+    async def default_route() -> dict[str, bool]:
+        return {"ok": True}
+
+    @app.post("/login", dependencies=[Depends(rate_limit_login)])
+    async def login_route() -> dict[str, bool]:
+        return {"ok": True}
+
+    @app.post(
+        "/both",
+        dependencies=[Depends(rate_limit_default), Depends(rate_limit_expensive)],
+    )
+    async def both_route() -> dict[str, bool]:
+        return {"ok": True}
+
+    return app
+
+
+def test_limits_429_threshold_headers_and_detail() -> None:
+    """N requests pass, the N+1th is a 429 with Retry-After and no X-RateLimit-*."""
+    app = _limits_app(_limits_settings(ratelimit_default="3/minute"), _Identity())
+    with TestClient(app) as client:
+        responses = [client.post("/default") for _ in range(4)]
+    codes = [r.status_code for r in responses]
+    assert codes == [200] * 3 + [429], codes
+    last = responses[-1]
+    assert _DETAIL_RE.fullmatch(last.json()["detail"])
+    assert "retry-after" in {h.lower() for h in last.headers}
+    assert not any(h.lower().startswith("x-ratelimit-") for h in last.headers)
+
+
+def test_limits_per_user_isolation() -> None:
+    """Two authenticated users are separate buckets."""
+    identity = _Identity()
+    identity.user = SimpleNamespace(id="user-a", username="alice")
+    app = _limits_app(_limits_settings(ratelimit_default="2/minute"), identity)
+    with TestClient(app) as client:
+        codes_a = [client.post("/default").status_code for _ in range(3)]
+        identity.user = SimpleNamespace(id="user-b", username="bob")
+        code_b = client.post("/default").status_code
+    assert codes_a == [200, 200, 429], codes_a
+    assert code_b == 200
+
+
+def test_limits_per_ip_isolation_via_trusted_cf_header(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Trusted CF-Connecting-IP values are separate buckets."""
+    monkeypatch.setattr(settings_module.settings, "trust_cloudflare_ip", True)
+    app = _limits_app(_limits_settings(ratelimit_default="2/minute"), _Identity())
+    with TestClient(app) as client:
+        codes_a = [
+            client.post(
+                "/default", headers={"CF-Connecting-IP": "10.0.0.3"}
+            ).status_code
+            for _ in range(3)
+        ]
+        code_b = client.post(
+            "/default", headers={"CF-Connecting-IP": "10.0.0.4"}
+        ).status_code
+    assert codes_a == [200, 200, 429], codes_a
+    assert code_b == 200
+
+
+def test_limits_untrusted_cf_header_shares_the_transport_bucket(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With trust off, different CF headers still land in one client-IP bucket."""
+    monkeypatch.setattr(settings_module.settings, "trust_cloudflare_ip", False)
+    app = _limits_app(_limits_settings(ratelimit_default="2/minute"), _Identity())
+    with TestClient(app) as client:
+        codes = [
+            client.post(
+                "/default", headers={"CF-Connecting-IP": f"10.0.0.{i}"}
+            ).status_code
+            for i in range(3)
+        ]
+    assert codes == [200, 200, 429], codes
+
+
+def test_limits_multi_window_string_enforces_the_tighter_window() -> None:
+    """`5/minute;2/hour`: the hour window 429s the third request."""
+    app = _limits_app(
+        _limits_settings(ratelimit_default="5/minute;2/hour"), _Identity()
+    )
+    with TestClient(app) as client:
+        codes = [client.post("/default").status_code for _ in range(3)]
+    assert codes == [200, 200, 429], codes
+
+
+def test_limits_tier_stacking_increments_both_counters() -> None:
+    """Default + expensive stacked: expensive 429s first, default still counts."""
+    app = _limits_app(
+        _limits_settings(
+            ratelimit_default="4/minute", ratelimit_expensive="2/minute"
+        ),
+        _Identity(),
+    )
+    with TestClient(app) as client:
+        both_codes = [client.post("/both").status_code for _ in range(3)]
+        # The three /both requests each hit the default counter (the 429d one
+        # included), so only one default request remains — fewer than a fresh
+        # key's four.
+        default_codes = [client.post("/default").status_code for _ in range(2)]
+    assert both_codes == [200, 200, 429], both_codes
+    assert default_codes == [200, 429], default_codes
+
+
+def test_limits_storage_error_fails_closed_with_503() -> None:
+    class _BrokenStorage(MemoryStorage):
+        async def acquire_sliding_window_entry(
+            self, *args: object, **kwargs: object
+        ) -> bool:
+            raise StorageError(RuntimeError("redis down"))
+
+    app = _limits_app(
+        _limits_settings(ratelimit_default="5/minute"),
+        _Identity(),
+        storage=_BrokenStorage(),
+    )
+    with TestClient(app) as client:
+        response = client.post("/default")
+    assert response.status_code == 503
+    assert response.json()["detail"] == (
+        "Rate limiting temporarily unavailable. Please try again."
+    )
+
+
+def test_limits_missing_app_state_disables_the_dependency() -> None:
+    """No app.state.rate_limiter: the dependencies no-op and requests pass."""
+    app = _limits_app(
+        _limits_settings(ratelimit_default="1/minute"), _Identity(), limiter=False
+    )
+    with TestClient(app) as client:
+        codes = [client.post("/default").status_code for _ in range(5)]
+    assert codes == [200] * 5, codes
