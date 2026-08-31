@@ -42,7 +42,9 @@ jobs:
           export PATH="/opt/homebrew/bin:$PATH"
           pr=${{ github.event.pull_request.number }}
           marker="<!-- preview-url -->"
-          body="$marker Preview deployed: [pypsa-pr-$pr.home.lkstrp.de](https://pypsa-pr-$pr.home.lkstrp.de) — redeployed on every push, online until this PR is closed."
+          # Marker on its own line with a blank line after it: a leading HTML
+          # comment opens an HTML block and GitHub stops rendering markdown there.
+          body=$(printf '%s\n\nPreview deployed: [pypsa-pr-%s.home.lkstrp.de](https://pypsa-pr-%s.home.lkstrp.de) \xe2\x80\x94 redeployed on every push, online until this PR is closed.' "$marker" "$pr" "$pr")
           cid=$(gh api "repos/$GITHUB_REPOSITORY/issues/$pr/comments" \
             --jq "[.[] | select(.body | startswith(\"$marker\"))][0].id // empty")
           if [ -n "$cid" ]; then
