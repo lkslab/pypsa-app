@@ -41,6 +41,11 @@ def format_val(v: Any) -> str | None:
 
 
 def is_commented(field: FieldInfo) -> bool:
+    # MODE=local is the template's default, and local mode rejects every
+    # server-only field outright (regardless of value), so all of them must
+    # stay commented out for the template to be usable verbatim as a .env.
+    if get_extra(field, "server_only"):
+        return True
     dep = get_extra(field, "depends_on")
     if not dep:
         return field.default is None
