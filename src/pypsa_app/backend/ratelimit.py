@@ -1,9 +1,9 @@
 """Per route rate limiting, dependency-injected on top of the limits library.
 
 Keyed by `user:<id>` for authenticated non demo users, otherwise by client IP.
-Counters live in the storage of `app.state.rate_limiter` (Redis in server mode);
-an app without that attribute is not rate limited at all. Storage failure is a
-503 on the request: fail closed rather than open.
+Counters live in the storage of `app.state.rate_limiter` (Redis in server mode),
+and an app without that attribute is not rate limited at all. Storage failure is
+a 503 on the request, fail closed rather than open.
 """
 
 import logging
@@ -74,8 +74,8 @@ async def _enforce(request: Request, user: User | None, tier: str) -> None:
     """Count this request against every window of the tier, 429 when one is spent.
 
     The tier name is an extra counter identifier, so two tiers configured with
-    an identical limit string never share a bucket. Storage failure is a 503:
-    fail closed, matching the session store's Redis-outage policy.
+    an identical limit string never share a bucket. Storage failure is a 503,
+    fail closed like the session store on a Redis outage.
     """
     limiter: RateLimiter | None = getattr(request.app.state, "rate_limiter", None)
     if limiter is None:

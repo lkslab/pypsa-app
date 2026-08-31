@@ -116,7 +116,7 @@ def test_rate_limit_key(
     assert rate_limit_key(req, user) == expected
 
 
-# --- limits-based core: dependency functions over the HTTP boundary ---
+# --- limits-based dependency functions over the HTTP boundary ---
 
 
 _DETAIL_RE = re.compile(r"Too many requests\. Try again in \d+ seconds\.")
@@ -235,7 +235,7 @@ def test_limits_untrusted_cf_header_shares_the_transport_bucket(
 
 
 def test_limits_multi_window_string_enforces_the_tighter_window() -> None:
-    """`5/minute;2/hour`: the hour window 429s the third request."""
+    """With `5/minute;2/hour` the hour window 429s the third request."""
     app = _limits_app(
         _limits_settings(ratelimit_default="5/minute;2/hour"), _Identity()
     )
@@ -247,16 +247,13 @@ def test_limits_multi_window_string_enforces_the_tighter_window() -> None:
 def test_limits_tier_stacking_increments_both_counters() -> None:
     """Default + expensive stacked: expensive 429s first, default still counts."""
     app = _limits_app(
-        _limits_settings(
-            ratelimit_default="4/minute", ratelimit_expensive="2/minute"
-        ),
+        _limits_settings(ratelimit_default="4/minute", ratelimit_expensive="2/minute"),
         _Identity(),
     )
     with TestClient(app) as client:
         both_codes = [client.post("/both").status_code for _ in range(3)]
         # The three /both requests each hit the default counter (the 429d one
-        # included), so only one default request remains — fewer than a fresh
-        # key's four.
+        # included), so only one default request remains of a fresh key's four.
         default_codes = [client.post("/default").status_code for _ in range(2)]
     assert both_codes == [200, 200, 429], both_codes
     assert default_codes == [200, 429], default_codes
@@ -299,7 +296,7 @@ def test_limits_missing_app_state_disables_the_dependency() -> None:
 def real_app(tmp_path, monkeypatch: pytest.MonkeyPatch):
     """create_app on an isolated sqlite DB, limiter off so no Redis is built.
 
-    Tests that want enforcement set app.state.rate_limiter themselves — the
+    Tests that want enforcement set app.state.rate_limiter themselves. The
     dependencies read it at request time, so no reload tricks are needed.
     """
 
@@ -324,9 +321,7 @@ def test_default_tier_covers_routes_mounted_by_create_app(real_app) -> None:
         settings_module.settings, storage=MemoryStorage()
     )
     client = TestClient(app)
-    codes = [
-        client.get(f"{API_V1_PREFIX}/version/").status_code for _ in range(4)
-    ]
+    codes = [client.get(f"{API_V1_PREFIX}/version/").status_code for _ in range(4)]
     assert codes == [200] * 3 + [429], codes
 
 
@@ -385,11 +380,9 @@ def test_startup_refuses_an_unreachable_storage(
 
 
 def test_disabled_settings_leave_the_limiter_unset(real_app) -> None:
-    """ratelimit_active False: no limiter on app.state, requests unlimited."""
+    """ratelimit_active False leaves no limiter on app.state and requests unlimited."""
     app = real_app(mode="local", ratelimit_default="1/minute")
     assert app.state.rate_limiter is None
     client = TestClient(app)
-    codes = [
-        client.get(f"{API_V1_PREFIX}/version/").status_code for _ in range(5)
-    ]
+    codes = [client.get(f"{API_V1_PREFIX}/version/").status_code for _ in range(5)]
     assert codes == [200] * 5, codes
