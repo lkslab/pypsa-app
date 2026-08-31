@@ -11,7 +11,7 @@ name: pypsa-app
 
 services:
   postgres:
-    image: postgres:18-alpine
+    image: postgres:18-alpine@sha256:d3e1620b530c944afa6e887d22eb899824da68e19c52024bf98f5220c88a65b2
     container_name: pypsa-app-postgres
     restart: unless-stopped
     env_file: .env.local
@@ -33,7 +33,7 @@ services:
       retries: 5
 
   redis:
-    image: redis:8-alpine
+    image: redis:8-alpine@sha256:becdda6c7f4b3fb42e42fd7f120bbf5c54c4caaaf16f26da24e4563d2c1f0576
     container_name: pypsa-app-redis
     restart: unless-stopped
     env_file: .env.local
@@ -50,7 +50,7 @@ services:
   # on the shared Postgres; finished flow runs are vacuumed so it stays bounded
   # (durable history lives in the app DB).
   prefect-server:
-    image: prefecthq/prefect:3-latest
+    image: prefecthq/prefect:3.8.4-python3.12@sha256:6c0dc14195cae814eddeb66104a8333810a0a9886a5d7f0c45443136f167b3e0
     container_name: pypsa-app-prefect-server
     restart: unless-stopped
     command: ["prefect", "server", "start", "--host", "0.0.0.0"]
@@ -137,7 +137,7 @@ services:
   # Then switch the AGENT_LLM_* overrides in .env.local. List available models:
   #   curl -H "Authorization: Bearer <api-key>" http://localhost:8317/v1/models
   cliproxy:
-    image: eceasy/cli-proxy-api:latest
+    image: eceasy/cli-proxy-api:latest@sha256:238691ac26ce55e4d1c5219d72e3ad74838f81eda26359912eeb415e2820d163
     container_name: pypsa-app-cliproxy
     ports:
     - "127.0.0.1:${CLIPROXY_PORT:-8317}:8317"
