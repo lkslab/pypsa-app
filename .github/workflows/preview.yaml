@@ -31,30 +31,29 @@ jobs:
         with:
           # Full history + tags: the deploy computes the version via setuptools-scm.
           fetch-depth: 0
+      # Flip the sticky comment while the deploy runs, so nobody trusts a
+      # preview that still serves the previous commit.
+      - name: Mark preview as deploying
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          pr=${{ github.event.pull_request.number }}
+          printf 'Deploying `%s` — [pypsa-app-pr-%s.home.lkstrp.de](https://pypsa-app-pr-%s.home.lkstrp.de) still serves the previous state.\n\nLogin: `dev` / `dev-preview-pw`' "${HEAD_SHA:0:7}" "$pr" "$pr" \
+            | ./scripts/preview_comment.sh "$pr"
       - name: Deploy
         run: |
           PR=${{ github.event.pull_request.number }}
           PORT=$((8310 + PR % 90))
           ./scripts/preview_deploy.sh "pr-$PR" "$PORT"
           echo "Preview: https://pypsa-app-pr-$PR.home.lkstrp.de" >> "$GITHUB_STEP_SUMMARY"
-      # One sticky comment holding the preview link, edited in place on redeploys.
       - name: Comment preview URL
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          export PATH="/opt/homebrew/bin:$PATH"
           pr=${{ github.event.pull_request.number }}
-          marker="<!-- preview-url -->"
-          # Marker on its own line with a blank line after it: a leading HTML
-          # comment opens an HTML block and GitHub stops rendering markdown there.
-          body=$(printf '%s\n\nPreview deployed: [pypsa-app-pr-%s.home.lkstrp.de](https://pypsa-app-pr-%s.home.lkstrp.de)\n\nLogin: `dev` / `dev-preview-pw`\n\n*Redeployed on every push and online until this PR is closed.*' "$marker" "$pr" "$pr")
-          cid=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$pr/comments" \
-            --jq "[.[] | select(.body | startswith(\"$marker\"))][0].id // empty" | head -1)
-          if [ -n "$cid" ]; then
-            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$cid" -f body="$body" >/dev/null
-          else
-            gh api "repos/$GITHUB_REPOSITORY/issues/$pr/comments" -f body="$body" >/dev/null
-          fi
+          printf 'Preview deployed: [pypsa-app-pr-%s.home.lkstrp.de](https://pypsa-app-pr-%s.home.lkstrp.de)\n\nLogin: `dev` / `dev-preview-pw`\n\n*Redeployed on every push and online until this PR is closed.*' "$pr" "$pr" \
+            | ./scripts/preview_comment.sh "$pr"
 
   deploy-main:
     if: github.event_name == 'push'
