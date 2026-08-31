@@ -13,6 +13,9 @@ services:
     environment:
       BASE_URL: https://pypsa-app-${PREVIEW_NAME:?}.home.lkstrp.de
       SNAKEDISPATCH_BACKENDS: local=http://snakedispatch:8000
+      # compose.test.yaml enables registration for the suites; previews keep
+      # the single seeded admin.
+      AUTH_REGISTRATION_ENABLED: "false"
   prefect-server:
     container_name: !reset null
     ports: !reset []
@@ -36,3 +39,7 @@ services:
       AGENT_APP_URL: http://api:8000
   cliproxy:
     profiles: [disabled]
+  # From compose.test.yaml (previews stack it to get the fixture workflow
+  # gitserver for seeded runs).
+  gitserver:
+    container_name: !reset null

@@ -25,7 +25,9 @@ PORT=${2:?usage: preview_deploy.sh <name> <port>}
 
 DEST="$HOME/dev/previews/$NAME"
 PROJECT="pypsa-$NAME"
-COMPOSE=(docker compose -p "$PROJECT" -f compose/compose.yaml -f compose/compose.preview.yaml --env-file compose/.env.local)
+# compose.test.yaml adds the fixture-workflow gitserver the seeded run clones
+# from; compose.preview.yaml stays last so its resets win.
+COMPOSE=(docker compose -p "$PROJECT" -f compose/compose.yaml -f compose/compose.test.yaml -f compose/compose.preview.yaml --env-file compose/.env.local)
 
 # Cap: at most 3 concurrent PR stacks (a redeploy of self does not count).
 if [[ "$NAME" == pr-* ]]; then
@@ -62,11 +64,16 @@ if [[ "$NAME" == pr-* ]]; then
   # The bind-mounted data/ tree is not a named volume; clear it too.
   rm -rf "$DEST/data"
 fi
+# The gitserver bind-mounts data/fixture-repo; build it before up.
+./scripts/build_fixture_repo.sh >/dev/null
 "${COMPOSE[@]}" up -d --build --wait
 
 # Idempotent first-admin bootstrap: 201 first run, 409 afterwards.
 code=$(curl -s -o /dev/null --max-time 30 -w "%{http_code}" -X POST "http://127.0.0.1:$PORT/api/v1/auth/setup" -H "Content-Type: application/json" -d "{\"username\":\"dev\",\"email\":\"dev@lkstrp.de\",\"password\":\"dev-preview-pw\"}" || echo 000)
 case "$code" in 201|409) ;; *) echo "auth/setup returned $code" >&2; exit 1 ;; esac
+
+# Seed the e2e data surface (network, project, one fixture run).
+./scripts/preview_seed.sh "$PORT"
 
 printf "pypsa-app-%s.home.lkstrp.de:8080 {\n\treverse_proxy 127.0.0.1:%s\n}\n" "$NAME" "$PORT" > "$HOME/dev/previews/caddy/$NAME.caddy"
 caddy reload --config /opt/homebrew/etc/Caddyfile
