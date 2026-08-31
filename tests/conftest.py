@@ -1,7 +1,16 @@
+import contextvars
 import os
 import secrets
+import tempfile
+from collections.abc import Iterator
 from pathlib import Path
 from uuid import UUID
+
+# Set before anything imports prefect, to keep its profile and result storage
+# out of the developer's real ~/.prefect for the whole test process.
+os.environ.setdefault(
+    "PREFECT_HOME", tempfile.mkdtemp(prefix="pypsa-app-test-prefect-")
+)
 
 import pypsa
 import pytest
@@ -202,22 +211,82 @@ def fresh_engine():
     _session_factory.cache_clear()
 
 
-@pytest.fixture(autouse=True)
-def _drain_task_queue(fresh_engine, monkeypatch):
-    """Drain and reset the in-memory task queue after each test.
+@pytest.fixture(scope="session", autouse=True)
+def _prefect_harness() -> Iterator[None]:
+    """One throwaway Prefect API server for the whole test session.
 
-    The worker pool and task dict live for the whole process, unlike the
-    per-test engine. Depending on fresh_engine and monkeypatch orders this
-    teardown before theirs, so a still-running background task drains against
-    its own test's engine and settings instead of leaking into the next.
+    Everything in-process (the eager seam below, direct flow calls) inherits
+    the harness settings through the context. Result storage is pinned to one
+    session directory on top, because Prefect's default resolves to
+    ``~/.prefect/storage`` regardless of PREFECT_HOME. Deliberately not
+    exported to the environment, because PREFECT_API_URL in the env would read
+    into the app's server-only `prefect_api_url` setting and break every
+    local-mode `Settings()` a test builds. The one test that spawns real
+    subprocesses (`prefect_serve`) exports what it needs itself.
     """
-    yield
-    from pypsa_app.backend.tasks import queue as queue_module
+    import prefect.settings
+    from prefect.testing.utilities import prefect_test_harness
 
-    pool = queue_module._worker_pool()
-    queue_module._worker_pool.cache_clear()
+    storage = Path(os.environ["PREFECT_HOME"]) / "storage"
+    with (
+        prefect_test_harness(),
+        prefect.settings.temporary_settings(
+            updates={prefect.settings.PREFECT_LOCAL_STORAGE_PATH: str(storage)}
+        ),
+    ):
+        yield
+
+
+@pytest.fixture(autouse=True)
+def _eager_flow_runs(request: pytest.FixtureRequest, fresh_engine, monkeypatch):
+    """Execute submitted flows in-process instead of through a serve loop.
+
+    A real serve loop runs flow runs as fresh subprocesses, which would see
+    neither the per-test database nor any monkeypatched service. This seam
+    replaces only the submission: a real flow run is created against the
+    session's Prefect API and executed by the real flow engine in a worker
+    thread, so ids, states, and persisted results stay authentic.
+
+    Depending on fresh_engine and monkeypatch orders this teardown before
+    theirs, so a still-running flow finishes against its own test's engine and
+    settings instead of leaking into the next. Tests marked `prefect_serve`
+    opt out and drive the real deployment path.
+    """
+    if request.node.get_closest_marker("prefect_serve"):
+        yield
+        return
+
+    from concurrent.futures import ThreadPoolExecutor
+
+    from prefect.client.orchestration import get_client
+    from prefect.flow_engine import run_flow
+
+    import pypsa_app.backend.main as main_module
+    from pypsa_app.backend.tasks import dispatch, serving
+
+    # A lifespan run in an unrelated test must not start the real serve loop.
+    # The daemon thread and its environment edits are process-wide and would
+    # outlive the test that spawned them.
+    monkeypatch.setattr(main_module, "start_local_prefect", lambda: None)
+
+    flows_by_path = {
+        f"{fl.name}/{serving.DEPLOYMENT_NAME}": fl for fl in serving.SERVED_FLOWS
+    }
+    pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="test-flow")
+
+    async def _submit_in_thread(name, parameters=None, **_):
+        flow = flows_by_path[str(name)]
+        async with get_client() as client:
+            flow_run = await client.create_flow_run(flow, parameters=parameters)
+        # The flow engine must see the harness's settings context, which
+        # plain threads do not inherit.
+        ctx = contextvars.copy_context()
+        pool.submit(ctx.run, run_flow, flow, flow_run=flow_run, parameters=parameters)
+        return flow_run
+
+    monkeypatch.setattr(dispatch, "arun_deployment", _submit_in_thread)
+    yield
     pool.shutdown(wait=True)
-    queue_module._tasks.clear()
 
 
 @pytest.fixture

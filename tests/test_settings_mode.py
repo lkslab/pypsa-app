@@ -55,6 +55,15 @@ def test_each_server_requirement_missing_fails(drop: str, match: str) -> None:
         Settings(**kwargs)
 
 
+def test_prefect_api_url_is_server_only() -> None:
+    """Local mode runs ephemeral Prefect, which a configured API URL would bypass."""
+    with pytest.raises(ValueError, match="PREFECT_API_URL.*MODE=local"):
+        Settings(prefect_api_url="http://prefect-server:4200/api")
+
+    s = Settings(**server_kwargs(prefect_api_url="http://prefect-server:4200/api"))
+    assert s.prefect_api_url == "http://prefect-server:4200/api"
+
+
 def test_auth_enabled_tracks_mode() -> None:
     assert Settings().auth_enabled is False
     assert Settings(**server_kwargs()).auth_enabled is True

@@ -1681,7 +1681,7 @@ export interface paths {
         };
         /**
          * Get Task Status
-         * @description Get status of a background Celery task the caller queued.
+         * @description Get status of a background task the caller queued.
          *
          *     Someone else's task, or one whose ownership record has expired, is a 404.
          *
@@ -1690,6 +1690,7 @@ export interface paths {
          *     - PROGRESS: Task is running (includes progress metadata)
          *     - SUCCESS: Task completed successfully
          *     - FAILURE: Task failed with error
+         *     - REVOKED: Task was cancelled
          */
         get: operations["get_task_status_api_v1_tasks_status__task_id__get"];
         put?: never;
@@ -3275,7 +3276,7 @@ export interface components {
              * State
              * @enum {string}
              */
-            state: "PENDING" | "STARTED" | "PROGRESS" | "RETRY" | "SUCCESS" | "FAILURE" | "REVOKED";
+            state: "PENDING" | "PROGRESS" | "SUCCESS" | "FAILURE" | "REVOKED";
             /** Task Id */
             task_id: string;
             /** Total */

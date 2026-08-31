@@ -24,7 +24,7 @@ services:
   # Static read-only files are all a git client needs. scripts/build_fixture_repo.sh
   # writes info/refs and objects/info/packs, so nginx needs no config at all.
   gitserver:
-    image: nginx:alpine
+    image: nginx:alpine@sha256:db35bfc6b2951e7f8a72db5db120288c127ffaeeb4a6d4b95a26fead017d5913
     container_name: pypsa-app-gitserver
     restart: unless-stopped
     volumes:

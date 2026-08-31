@@ -57,7 +57,7 @@ test-stack-up:
 	cd frontend/app && [ -d node_modules ] || npm ci
 	cd frontend/app && npx vite build
 	PYPSA_APP_VERSION="$$($(SCM_VERSION))" $(COMPOSE_TEST) up -d --build --wait \
-		postgres redis api celery-worker snakedispatch agent gitserver
+		postgres redis prefect-server api prefect-worker snakedispatch agent gitserver
 
 # -v so the next boot starts from an empty database.
 test-stack-down:

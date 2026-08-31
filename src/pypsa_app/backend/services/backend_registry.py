@@ -33,7 +33,7 @@ class BackendRegistry:
     """Maps backend_id → SnakedispatchClient.
 
     Filled by the API's lifespan, so it is populated in the uvicorn process and
-    empty everywhere else. A Celery worker never runs that lifespan and must use
+    empty everywhere else. A task worker never runs that lifespan and must use
     ``client_for_backend`` with a row it loaded itself; asking the registry there
     returns None for every id.
 
@@ -93,7 +93,7 @@ backend_registry = BackendRegistry()
 def client_for_backend(backend: SnakedispatchBackend) -> SnakedispatchClient:
     """A client built straight from a backend row.
 
-    For the Celery worker, which has no registry to ask. Named rather than left
+    For a task worker, which has no registry to ask. Named rather than left
     as a bare constructor call so the second resolution path is findable from
     the first.
     """

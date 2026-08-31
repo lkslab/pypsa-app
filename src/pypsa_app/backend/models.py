@@ -570,8 +570,9 @@ class Run(Base, ProjectScoped):
 class TaskOwner(Base):
     """Who queued a background task, so its result is only served back to them.
 
-    Celery's result backend holds no identity, so this is the only record of it.
-    Rows are pruned past the result TTL, after which the task_id is meaningless.
+    Prefect's flow-run record holds no app identity, so this is the only record
+    of it. Rows are pruned past the result TTL, after which the task_id is
+    meaningless.
     """
 
     __tablename__ = "task_owners"
