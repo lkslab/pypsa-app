@@ -8,7 +8,7 @@ configfile: "config/config.yaml"
 
 rule all:
     input:
-        "results/output.txt",
+        config.get("target", "results/output.txt"),
 
 
 rule write_output:
@@ -24,4 +24,19 @@ rule write_output:
             exit 1
         fi
         echo "fixture workflow ok" > {output}
+        """
+
+
+# Preview seeding (config/network.yaml). "Produces" the committed fixture
+# network as a run output, so the app can import a network that came out of a
+# real run with real logs, still with zero workflow dependencies.
+rule make_network:
+    input:
+        "data/network.nc",
+    output:
+        "results/network.nc",
+    shell:
+        """
+        echo "fixture workflow: writing network"
+        cp {input} {output}
         """

@@ -1,0 +1,100 @@
+# Full-stack preview deployments on the mbp devbox (see scripts/preview_deploy.sh).
+# Every open PR gets https://pypsa-app-pr-<n>.home.lkstrp.de, main gets
+# https://pypsa-app-main.home.lkstrp.de. Capped at 3 concurrent PR stacks.
+# A cap-exceeded deploy fails the check and a later synchronize retries.
+name: preview
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, closed]
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 4 * * *"
+
+# One group per PR so a new push cancels the running deploy and a close beats
+# a stale deploy. Non-PR events fall back to the event name so the sweep never
+# cancels a main deploy.
+concurrency:
+  group: preview-${{ github.event.pull_request.number || github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  deploy-preview:
+    if: github.event_name == 'pull_request' && github.event.action != 'closed'
+    runs-on: self-hosted
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Full history + tags: the deploy computes the version via setuptools-scm.
+          fetch-depth: 0
+      # Flip the sticky comment while the deploy runs, so nobody trusts a
+      # preview that still serves the previous commit.
+      - name: Mark preview as deploying
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          pr=${{ github.event.pull_request.number }}
+          printf 'Deploying `%s` — [pypsa-app-pr-%s.home.lkstrp.de](https://pypsa-app-pr-%s.home.lkstrp.de) still serves the previous state.\n\nLogin: `dev` / `dev-preview-pw`' "${HEAD_SHA:0:7}" "$pr" "$pr" \
+            | ./scripts/preview_comment.sh "$pr"
+      - name: Deploy
+        run: |
+          PR=${{ github.event.pull_request.number }}
+          PORT=$((8310 + PR % 90))
+          ./scripts/preview_deploy.sh "pr-$PR" "$PORT"
+          echo "Preview: https://pypsa-app-pr-$PR.home.lkstrp.de" >> "$GITHUB_STEP_SUMMARY"
+      - name: Comment preview URL
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pr=${{ github.event.pull_request.number }}
+          printf 'Preview deployed: [pypsa-app-pr-%s.home.lkstrp.de](https://pypsa-app-pr-%s.home.lkstrp.de)\n\nLogin: `dev` / `dev-preview-pw`\n\n*Redeployed on every push and online until this PR is closed.*' "$pr" "$pr" \
+            | ./scripts/preview_comment.sh "$pr"
+
+  deploy-main:
+    if: github.event_name == 'push'
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Full history + tags: the deploy computes the version via setuptools-scm.
+          fetch-depth: 0
+      - name: Deploy
+        run: |
+          ./scripts/preview_deploy.sh main 8300
+          echo "Preview: https://pypsa-app-main.home.lkstrp.de" >> "$GITHUB_STEP_SUMMARY"
+
+  teardown-preview:
+    if: github.event_name == 'pull_request' && github.event.action == 'closed'
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The merge ref is gone once a PR closes; the head sha survives.
+          ref: ${{ github.event.pull_request.head.sha }}
+      - run: ./scripts/preview_teardown.sh "pr-${{ github.event.pull_request.number }}"
+
+  # Safety net for teardowns that never ran (runner offline at close time).
+  sweep:
+    if: github.event_name == 'schedule'
+    runs-on: self-hosted
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tear down stacks of closed PRs
+        run: |
+          export PATH="/opt/homebrew/bin:$PATH"
+          docker compose ls -a --format json |
+            python3 -c "import json,sys; [print(p[\"Name\"][9:]) for p in json.load(sys.stdin) if p[\"Name\"].startswith(\"pypsa-pr-\")]" |
+          while read -r n; do
+            state=$(gh pr view "$n" --repo "$GITHUB_REPOSITORY" --json state -q .state || echo UNKNOWN)
+            # One failed teardown must not abort the rest of the sweep.
+            if [ "$state" = "CLOSED" ] || [ "$state" = "MERGED" ]; then
+              ./scripts/preview_teardown.sh "pr-$n" || true
+            fi
+          done
