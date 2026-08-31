@@ -145,13 +145,14 @@ jobs:
         uv sync --extra dev --extra server --extra runs --extra agent --no-install-project
         uv pip install dist/*.whl
 
-    # docs/configuration.md is generated from Settings. It had documented two
-    # variables that no longer existed, because nothing checked.
-    - name: Check settings docs are current
+    # Generated-from-source files, committed for reviewable diffs. A stale one
+    # means someone changed a route or Setting and forgot to regenerate.
+    - name: Check generated files are current
       if: matrix.backend == 'sqlite'
       run: |
         uv run --no-sync python scripts/generate_settings_docs.py
-        git diff --exit-code docs/configuration.md
+        uv run --no-sync python scripts/dump_openapi.py
+        git diff --exit-code docs/configuration.md compose/.env.example openapi.json
 
     # The whole suite, not `-k <backend>`: only the migration tests carry a
     # backend in their node ids, so filtering by it dropped every other test

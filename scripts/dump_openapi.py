@@ -50,6 +50,10 @@ def _merge(base: dict[str, Any], extra: dict[str, Any]) -> None:
 spec = create_app(_SERVER).openapi()
 _merge(spec, create_app(_LOCAL).openapi())
 
+# Pin the version, the setuptools_scm dev version changes every commit and only
+# churns the diff. The frontend types don't use it.
+spec["info"]["version"] = "0"
+
 out = Path(__file__).parent.parent / "openapi.json"
 out.write_text(json.dumps(spec, indent=1, sort_keys=True) + "\n")
 logger.info("Wrote %s (%d paths)", out, len(spec["paths"]))

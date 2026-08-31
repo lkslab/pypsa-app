@@ -4652,7 +4652,7 @@
  "info": {
   "description": "tbd",
   "title": "PyPSA App",
-  "version": "0.0.post1.dev155+g77d7c9757.d20260831"
+  "version": "0"
  },
  "openapi": "3.1.0",
  "paths": {
