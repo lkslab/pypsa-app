@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   deploy-preview:
-    if: github.event_name == pull_request && github.event.action != closed
+    if: github.event_name == 'pull_request' && github.event.action != 'closed'
     runs-on: self-hosted
     steps:
       - uses: actions/checkout@v4
@@ -33,7 +33,7 @@ jobs:
           echo "Preview: https://pypsa-pr-$PR.home.lkstrp.de" >> "$GITHUB_STEP_SUMMARY"
 
   deploy-main:
-    if: github.event_name == push
+    if: github.event_name == 'push'
     runs-on: self-hosted
     steps:
       - uses: actions/checkout@v4
@@ -43,7 +43,7 @@ jobs:
           echo "Preview: https://pypsa-main.home.lkstrp.de" >> "$GITHUB_STEP_SUMMARY"
 
   teardown-preview:
-    if: github.event_name == pull_request && github.event.action == closed
+    if: github.event_name == 'pull_request' && github.event.action == 'closed'
     runs-on: self-hosted
     steps:
       - uses: actions/checkout@v4
@@ -54,7 +54,7 @@ jobs:
 
   # Safety net for teardowns that never ran (runner offline at close time).
   sweep:
-    if: github.event_name == schedule
+    if: github.event_name == 'schedule'
     runs-on: self-hosted
     env:
       GH_TOKEN: ${{ github.token }}
