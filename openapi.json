@@ -8061,7 +8061,7 @@
   },
   "/api/v1/projects/{project_id}/config/deviations": {
    "get": {
-    "description": "How a live working-tree config deviates from the workflow's stock default.\n\nThe user side is the live file under workflow/, the default side is read from\nthe pinned commit, so editing the default in the tree never moves the baseline.",
+    "description": "How a live working-tree config deviates from the workflow's stock default.\n\nThe user side is the live file in the checkout, the default side is read from\nthe pinned commit, so editing the default in the tree never moves the baseline.",
     "operationId": "get_project_config_deviations_api_v1_projects__project_id__config_deviations_get",
     "parameters": [
      {
@@ -8419,7 +8419,7 @@
   },
   "/api/v1/projects/{project_id}/workdir/files": {
    "post": {
-    "description": "Upload a file to a workdir-relative path. Rejects networks/ writes.",
+    "description": "Upload a file to a workdir-relative path. Needs a materialized workspace.",
     "operationId": "upload_project_workdir_file_api_v1_projects__project_id__workdir_files_post",
     "parameters": [
      {

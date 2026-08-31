@@ -1138,7 +1138,7 @@ export interface paths {
          * Get Project Config Deviations
          * @description How a live working-tree config deviates from the workflow's stock default.
          *
-         *     The user side is the live file under workflow/, the default side is read from
+         *     The user side is the live file in the checkout, the default side is read from
          *     the pinned commit, so editing the default in the tree never moves the baseline.
          */
         get: operations["get_project_config_deviations_api_v1_projects__project_id__config_deviations_get"];
@@ -1268,7 +1268,7 @@ export interface paths {
         put?: never;
         /**
          * Upload Project Workdir File
-         * @description Upload a file to a workdir-relative path. Rejects networks/ writes.
+         * @description Upload a file to a workdir-relative path. Needs a materialized workspace.
          */
         post: operations["upload_project_workdir_file_api_v1_projects__project_id__workdir_files_post"];
         delete?: never;
