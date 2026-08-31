@@ -67,24 +67,6 @@ class Settings(BaseSettings):
         description="Publicly accessible URL of the application",
         json_schema_extra={"category": "Application"},
     )
-    demo_mode: bool = Field(
-        default=False,
-        description=(
-            "Public read-only demo deployment. Disables all write endpoints, "
-            "uses a shared 'demo' user. Requires AUTH_ENABLED."
-        ),
-        json_schema_extra={"server_only": True, "category": "Application"},
-    )
-    demo_username: str = Field(
-        default="demo",
-        description="Username of the shared demo account.",
-        json_schema_extra={"category": "Application", "depends_on": "demo_mode"},
-    )
-    demo_password: str = Field(
-        default="demopypsa",
-        description="Password of the shared demo account.",
-        json_schema_extra={"category": "Application", "depends_on": "demo_mode"},
-    )
     data_dir: str = Field(
         default_factory=lambda: user_data_dir("pypsa-app", "PyPSA"),
         description=(
@@ -156,7 +138,7 @@ class Settings(BaseSettings):
         """Local mode runs need only the vendored deps, server needs a backend."""
         if self.is_local:
             return runs_deps_installed()
-        return bool(self.resolved_backends) or self.demo_mode
+        return bool(self.resolved_backends)
 
     @property
     def ratelimit_active(self) -> bool:
@@ -501,21 +483,6 @@ class Settings(BaseSettings):
     def resolve_database_url(self) -> Self:
         if self.database_url == _DEFAULT_DATABASE_URL_SENTINEL:
             self.database_url = f"sqlite:///{self.data_dir_path}/pypsa-app.db"
-        return self
-
-    @model_validator(mode="after")
-    def validate_demo_mode(self) -> Self:
-        if not self.demo_mode:
-            return self
-        if not self.auth_enabled:
-            msg = "DEMO_MODE requires AUTH_ENABLED (it uses a shared demo account)."
-            raise ValueError(msg)
-        if self.snakedispatch_backends:
-            msg = (
-                "DEMO_MODE does not support SNAKEDISPATCH_BACKENDS "
-                "(no compute backend)."
-            )
-            raise ValueError(msg)
         return self
 
     @model_validator(mode="after")

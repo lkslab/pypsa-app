@@ -42,7 +42,6 @@ def get_version(
         pypsa_version=pypsa.__version__,
         mode=settings.mode,
         auth_enabled=settings.auth_enabled,
-        demo_mode=settings.demo_mode,
         runs_enabled=settings.runs_enabled,
         agent_enabled=agent.enabled,
         agent_models=agent.models,
