@@ -42,7 +42,7 @@ jobs:
           export PATH="/opt/homebrew/bin:$PATH"
           pr=${{ github.event.pull_request.number }}
           marker="<!-- preview-url -->"
-          body="$marker Preview deployed: https://pypsa-pr-$pr.home.lkstrp.de"
+          body="$marker Preview deployed: [pypsa-pr-$pr.home.lkstrp.de](https://pypsa-pr-$pr.home.lkstrp.de) — redeployed on every push, online until this PR is closed."
           cid=$(gh api "repos/$GITHUB_REPOSITORY/issues/$pr/comments" \
             --jq "[.[] | select(.body | startswith(\"$marker\"))][0].id // empty")
           if [ -n "$cid" ]; then
