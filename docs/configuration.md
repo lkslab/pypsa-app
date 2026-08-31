@@ -34,6 +34,12 @@ Environment variables for PyPSA App.
 |----------|-------------|---------|
 | `MAX_UPLOAD_SIZE_MB` | Maximum network file upload size in megabytes | `2000` |
 
+## Tasks
+
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `PREFECT_API_URL` | Prefect API URL the app submits background flows to (e.g. http://prefect-server:4200/api). Server mode only: local mode runs an ephemeral Prefect under data_dir and requires this unset. | - |
+
 ## Runs
 
 | Variable | Description | Default |

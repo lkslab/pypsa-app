@@ -9,14 +9,14 @@ from pypsa_app.backend.models import Permission, User
 from pypsa_app.backend.ratelimit import rate_limit_expensive
 from pypsa_app.backend.schemas.plot import ExploreRequest, PlotParams
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
-from pypsa_app.backend.tasks import get_explore_task, get_plot_task, queue_task
+from pypsa_app.backend.tasks import get_explore_flow, get_plot_flow, queue_task
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
 
 
 @router.post("/generate", dependencies=[Depends(rate_limit_expensive)])
-def generate_plot(
+async def generate_plot(
     body: PlotParams,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_permission(Permission.NETWORKS_VIEW))],
@@ -25,8 +25,8 @@ def generate_plot(
     networks = load_networks(db, body.network_ids, user)
     file_paths = [net.file_path for net in networks]
 
-    return queue_task(
-        get_plot_task,
+    return await queue_task(
+        get_plot_flow,
         owner=user,
         db=db,
         file_paths=file_paths,
@@ -37,7 +37,7 @@ def generate_plot(
 
 
 @router.post("/explore", dependencies=[Depends(rate_limit_expensive)])
-def generate_explore(
+async def generate_explore(
     body: ExploreRequest,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_permission(Permission.NETWORKS_VIEW))],
@@ -51,8 +51,8 @@ def generate_explore(
     if body.geometry:
         parameters["geometry"] = True
 
-    return queue_task(
-        get_explore_task,
+    return await queue_task(
+        get_explore_flow,
         owner=user,
         db=db,
         file_path=networks[0].file_path,

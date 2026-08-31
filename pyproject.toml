@@ -38,14 +38,14 @@ dependencies = [
     "platformdirs>=4.10.0,<5",
     "limits>=5.8,<6",
     "argon2-cffi>=25.1,<26",
+    "prefect>=3.4,<4",
 ]
 
 [project.optional-dependencies]
-# Server mode backend: PostgreSQL, Redis, and the Celery worker.
+# Server mode backend: PostgreSQL and Redis (sessions + cache).
 server = [
     "psycopg2-binary>=2.9,<3",
     "redis>=6.4,<7",
-    "celery[redis]>=5.6,<6",
 ]
 
 agent = [
@@ -115,16 +115,13 @@ strict = true
 ignore_missing_imports = true
 plugins = ["pydantic.mypy"]
 
-# Celery's @task_app.task decorators are untyped, which makes every decorated
-# task appear untyped under strict. Scope the suppression to that one module.
-[[tool.mypy.overrides]]
-module = "pypsa_app.backend.tasks.jobs"
-disable_error_code = ["untyped-decorator"]
-
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
-markers = ["integration: needs the running compose stack"]
+markers = [
+    "integration: needs the running compose stack",
+    "prefect_serve: drives the real serve loop instead of the eager test seam",
+]
 # tests/integration talks to a live stack, so it stays out of a plain run.
 # `pytest tests/integration -m integration` re-selects it, because a
 # command-line -m overrides this one.

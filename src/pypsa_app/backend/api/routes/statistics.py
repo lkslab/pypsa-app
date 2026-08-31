@@ -13,8 +13,8 @@ from pypsa_app.backend.schemas.statistics import (
 )
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
 from pypsa_app.backend.tasks import (
-    get_statistics_batch_task,
-    get_statistics_task,
+    get_statistics_batch_flow,
+    get_statistics_flow,
     queue_task,
 )
 
@@ -23,7 +23,7 @@ logger = logging.getLogger(__name__)
 
 
 @router.post("/", dependencies=[Depends(rate_limit_expensive)])
-def get_statistics(
+async def get_statistics(
     body: StatisticsParams,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_permission(Permission.NETWORKS_VIEW))],
@@ -32,8 +32,8 @@ def get_statistics(
     networks = load_networks(db, body.network_ids, user)
     file_paths = [net.file_path for net in networks]
 
-    return queue_task(
-        get_statistics_task,
+    return await queue_task(
+        get_statistics_flow,
         owner=user,
         db=db,
         file_paths=file_paths,
@@ -43,7 +43,7 @@ def get_statistics(
 
 
 @router.post("/batch", dependencies=[Depends(rate_limit_expensive)])
-def get_statistics_batch(
+async def get_statistics_batch(
     body: BatchStatisticsParams,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_permission(Permission.NETWORKS_VIEW))],
@@ -56,8 +56,8 @@ def get_statistics_batch(
     networks = load_networks(db, body.network_ids, user)
     file_paths = [net.file_path for net in networks]
 
-    return queue_task(
-        get_statistics_batch_task,
+    return await queue_task(
+        get_statistics_batch_flow,
         owner=user,
         db=db,
         file_paths=file_paths,

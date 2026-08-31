@@ -43,7 +43,7 @@ pre-commit run --all-files
 
 ### Run the full stack (Docker)
 ```bash
-make dev     # start everything (API :8000 + postgres/redis/celery/snakedispatch), wait until it answers
+make dev     # start everything (API :8000 + postgres/redis/prefect/snakedispatch), wait until it answers
 make down    # stop the stack and the frontend watcher
 make logs    # tail .compose.log
 make check   # every check: ruff + mypy + pytest + oxlint + checked frontend build; run before committing
@@ -59,7 +59,7 @@ make test-stack-down   # tear it down (-v, so the next boot starts empty)
 and hard-refresh the browser. No need to re-run `make dev` after a change. App at http://localhost:8000.
 
 Raw compose (what the Makefile wraps): `docker compose -f compose/compose.yaml --env-file compose/.env.local up --build`.
-Services-only (Postgres/Redis/Celery/Snakedispatch in Docker, API on host): `compose/compose.services.yaml`, then
+Services-only (Postgres/Redis/Prefect-server/Snakedispatch in Docker, API + worker on host): `compose/compose.services.yaml`, then
 `MODE=server uv run --extra server --env-file compose/.env.local pypsa-app serve --reload`. See README for details.
 
 ### Test suites
@@ -101,8 +101,8 @@ lint changed files instead.
 
 ### Two deployment modes (`MODE` setting)
 
-- **local**: Single-user, single process, SQLite, in-memory task queue, auth off. Installed as a Python package.
-- **server**: Multi-user Docker stack with PostgreSQL, Redis, Celery workers, and auth. Auth and the assistant only exist in server mode; the local settings router only in local mode (why the OpenAPI dump merges both).
+- **local**: Single-user, single process, SQLite, ephemeral Prefect under data_dir, auth off. Installed as a Python package.
+- **server**: Multi-user Docker stack with PostgreSQL, Redis, a Prefect server + worker, and auth. Auth and the assistant only exist in server mode; the local settings router only in local mode (why the OpenAPI dump merges both).
 
 ### Backend (`src/pypsa_app/`)
 
@@ -113,7 +113,7 @@ lint changed files instead.
 - **`backend/alembic/`** — Migrations (config in root `alembic.ini`, tested by `tests/test_migrations.py`)
 - **`backend/api/routes/`** — Endpoints under `/api/v1`, incl. `agent/` (assistant chat) and `admin/`
 - **`backend/services/`** — Business logic (network, project, runs/snakedispatch, agent_*, statistics, sync)
-- **`backend/tasks/`** — Task queue: Celery (server) or in-memory (local) behind `dispatch.py`/`queue.py`
+- **`backend/tasks/`** — Background flows (Prefect): definitions in `flows.py`, serving in `serving.py`, submission/status in `dispatch.py`. Local mode serves in-process (ephemeral Prefect under data_dir); server mode serves from `python -m pypsa_app.worker`
 - **`backend/schemas/`** — Pydantic request/response schemas
 - **`backend/auth/`** — Session, API key, and password auth (server mode)
 
@@ -129,7 +129,7 @@ lint changed files instead.
 
 ### Execution flow
 
-Client → FastAPI (serves SPA + API) → Celery/threads → Snakedispatch (Snakemake workflows) → File storage
+Client → FastAPI (serves SPA + API) → Prefect flows → Snakedispatch (Snakemake workflows) → File storage
 
 ## Config
 
@@ -192,7 +192,7 @@ Error pages HTML source: `src/pypsa_app/backend/static/error-pages/` (baked into
 | Container | Image | Purpose |
 |-----------|-------|---------|
 | `pypsa-app-dev` | `ghcr.io/pypsa/pypsa-app:main` | App at app-dev.pypsa.org |
-| `pypsa-celery-worker-dev` | `ghcr.io/pypsa/pypsa-app:main` | Celery worker |
+| `pypsa-celery-worker-dev` | `ghcr.io/pypsa/pypsa-app:main` | Celery worker (stale: the app dropped Celery for Prefect, pypsa-stack must swap in prefect-server + `python -m pypsa_app.worker`) |
 | `snakedispatch-cluster-1-dev` | `ghcr.io/pypsa/snakedispatch:main` | Snakedispatch → HPC |
 | `pypsa-postgres` | `postgres:18-alpine` | PostgreSQL |
 | `pypsa-redis` | `redis:8-alpine` | Redis |

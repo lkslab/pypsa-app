@@ -1,7 +1,7 @@
 /**
  * runTask is the polling loop behind every background operation — network
  * import, statistics, plot generation. Its branches are the ones a user only
- * meets on a bad day: a flaky poll, a lost backend, a Celery task that succeeds
+ * meets on a bad day: a flaky poll, a lost backend, a background task that succeeds
  * while the operation inside it failed.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -76,7 +76,7 @@ describe("runTask", () => {
   })
 
   it("treats a succeeded task carrying an error result as a failure", async () => {
-    // The backend can complete the Celery task while the operation inside failed.
+    // The backend can complete the task while the operation inside failed.
     get.mockResolvedValue(reply({ state: "SUCCESS", result: { status: "error", message: "no buses" } }))
     const outcome = await settle(runTask("Import", queue))
     expect(outcome.ok).toBe(false)
@@ -109,7 +109,7 @@ describe("runTask", () => {
   })
 
   it("settles a cancelled task instead of polling to the deadline", async () => {
-    // The backend revokes a cancelled Celery task; REVOKED is terminal and no
+    // The backend revokes a cancelled task; REVOKED is terminal and no
     // result is ever coming, so the awaiting caller must not wait 30 minutes.
     get.mockResolvedValue(reply({ state: "REVOKED" }))
     const outcome = await settle(runTask("Import", queue))

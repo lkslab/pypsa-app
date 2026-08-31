@@ -1,54 +1,27 @@
-"""Task queue backend, job definitions, and dispatch helpers."""
-
-from typing import TYPE_CHECKING
+"""Background flows, their serving layer, and dispatch helpers."""
 
 from pypsa_app.backend.tasks.dispatch import (
     get_task_status_response,
     queue_task,
 )
-from pypsa_app.backend.tasks.jobs import (
-    create_workspace_task,
-    get_explore_task,
-    get_plot_task,
-    get_statistics_batch_task,
-    get_statistics_task,
-    import_network_from_file_task,
-    import_network_from_url_task,
+from pypsa_app.backend.tasks.flows import (
+    create_workspace_flow,
+    get_explore_flow,
+    get_plot_flow,
+    get_statistics_batch_flow,
+    get_statistics_flow,
+    import_network_from_file_flow,
+    import_network_from_url_flow,
 )
-from pypsa_app.backend.tasks.queue import (
-    AsyncResultLike,
-    InMemoryAsyncResult,
-    InMemoryTaskQueue,
-    TaskLike,
-    get_result,
-)
-
-if TYPE_CHECKING:
-    from celery import Celery
 
 __all__ = [
-    "AsyncResultLike",
-    "InMemoryAsyncResult",
-    "InMemoryTaskQueue",
-    "TaskLike",
-    "create_workspace_task",
-    "get_explore_task",
-    "get_plot_task",
-    "get_result",
-    "get_statistics_batch_task",
-    "get_statistics_task",
+    "create_workspace_flow",
+    "get_explore_flow",
+    "get_plot_flow",
+    "get_statistics_batch_flow",
+    "get_statistics_flow",
     "get_task_status_response",
-    "import_network_from_file_task",
-    "import_network_from_url_task",
+    "import_network_from_file_flow",
+    "import_network_from_url_flow",
     "queue_task",
-    "task_app",
 ]
-
-
-def __getattr__(name: str) -> "Celery | InMemoryTaskQueue":
-    """Resolve `task_app` lazily through the queue module's own `__getattr__`."""
-    if name == "task_app":
-        from pypsa_app.backend.tasks import queue  # noqa: PLC0415  keeps it lazy
-
-        return queue.task_app
-    raise AttributeError(name)

@@ -1,4 +1,4 @@
-"""Celery tasks for long-running PyPSA operations"""
+"""Prefect flows for long-running PyPSA operations"""
 
 import logging
 import uuid as _uuid
@@ -8,6 +8,8 @@ from pathlib import Path, PurePosixPath
 from typing import Any, cast
 
 import httpx
+from prefect import flow
+from prefect.context import FlowRunContext, get_run_context
 
 from pypsa_app.backend.cache import cache
 from pypsa_app.backend.database import new_session
@@ -18,7 +20,6 @@ from pypsa_app.backend.services.network import (
     make_temp_path,
     stream_to_file_with_limit,
 )
-from pypsa_app.backend.services.statistics import BatchSpec
 from pypsa_app.backend.services.statistics import get_plot as get_plot_service
 from pypsa_app.backend.services.statistics import (
     get_statistics as get_statistics_service,
@@ -28,27 +29,33 @@ from pypsa_app.backend.services.statistics import (
 )
 from pypsa_app.backend.services.workspace import clone_workspace
 from pypsa_app.backend.settings import settings
-from pypsa_app.backend.tasks.queue import task_app
 from pypsa_app.backend.utils.errors import sanitize_task_error
 from pypsa_app.backend.utils.validation import validate_external_url
 
 logger = logging.getLogger(__name__)
 
 
-def _execute_task(
-    self: Any, name: str, func: Callable[..., Any], **kwargs: Any
-) -> TaskResult:
-    """Execute task with progress tracking, error handling, and result formatting"""
-    self.update_state(state="PROGRESS", meta={"status": f"{name} in progress"})
+def _flow_run_id() -> str:
+    """The running flow's id, which is the task id the client polls with."""
+    # Every flow below runs inside a flow run, so both the context and its run
+    # are set. The narrowing only keeps the Optionals honest.
+    context = get_run_context()
+    flow_run = context.flow_run if isinstance(context, FlowRunContext) else None
+    return str(flow_run.id) if flow_run is not None else ""
+
+
+def _execute(name: str, func: Callable[..., Any], **kwargs: Any) -> TaskResult:
+    """Execute work with error handling and result formatting"""
+    task_id = _flow_run_id()
     try:
         data = func(**kwargs)
-        # model_dump loses the TypedDict shape; the model's fields are TaskResult's.
+        # model_dump loses the TypedDict shape. The model's fields are TaskResult's.
         return cast(
             "TaskResult",
             TaskResultResponse(
                 status="success",
-                task_id=self.request.id,
-                # SQLite stores naive datetimes; strip tzinfo but always generate UTC
+                task_id=task_id,
+                # SQLite stores naive datetimes, so strip tzinfo but always generate UTC
                 generated_at=datetime.now(UTC).replace(tzinfo=None).isoformat(),
                 data=data,
                 request=kwargs,
@@ -59,7 +66,7 @@ def _execute_task(
             "%s failed",
             name,
             extra={
-                "task_id": self.request.id,
+                "task_id": task_id,
                 "error": str(e),
                 "error_type": type(e).__name__,
                 **kwargs,
@@ -68,19 +75,18 @@ def _execute_task(
         return cast(
             "TaskResult",
             TaskResultResponse(
-                status="error", task_id=self.request.id, error=sanitize_task_error(e)
+                status="error", task_id=task_id, error=sanitize_task_error(e)
             ).model_dump(),
         )
 
 
-@task_app.task(bind=True, name="tasks.get_statistics")
-def get_statistics_task(
-    self: Any, *, file_paths: list[str], statistic: str, parameters: dict[str, Any]
+@flow(persist_result=True)
+def get_statistics_flow(
+    *, file_paths: list[str], statistic: str, parameters: dict[str, Any]
 ) -> TaskResult:
-    """Background task for statistics generation"""
+    """Background flow for statistics generation"""
     func = cache("statistics", ttl=settings.plot_cache_ttl)(get_statistics_service)
-    return _execute_task(
-        self,
+    return _execute(
         "Statistics generation",
         func,
         file_paths=file_paths,
@@ -89,17 +95,16 @@ def get_statistics_task(
     )
 
 
-@task_app.task(bind=True, name="tasks.get_statistics_batch")
-def get_statistics_batch_task(
-    self: Any, *, file_paths: list[str], specs: list[BatchSpec]
+@flow(persist_result=True)
+def get_statistics_batch_flow(
+    *, file_paths: list[str], specs: list[dict[str, Any]]
 ) -> TaskResult:
-    """Background task for several statistics over one network load.
+    """Background flow for several statistics over one network load.
 
-    Uncached as a whole: the service caches each spec individually, so a batch
+    Uncached as a whole. The service caches each spec individually, so a batch
     that differs by one block still reuses the rest.
     """
-    return _execute_task(
-        self,
+    return _execute(
         "Statistics batch",
         get_statistics_batch_service,
         file_paths=file_paths,
@@ -107,19 +112,17 @@ def get_statistics_batch_task(
     )
 
 
-@task_app.task(bind=True, name="tasks.get_plot")
-def get_plot_task(
-    self: Any,
+@flow(persist_result=True)
+def get_plot_flow(
     *,
     file_paths: list[str],
     statistic: str,
     plot_type: str,
     parameters: dict[str, Any],
 ) -> TaskResult:
-    """Background task for plot generation"""
+    """Background flow for plot generation"""
     func = cache("plot", ttl=settings.plot_cache_ttl)(get_plot_service)
-    return _execute_task(
-        self,
+    return _execute(
         "Plot generation",
         func,
         file_paths=file_paths,
@@ -129,14 +132,11 @@ def get_plot_task(
     )
 
 
-@task_app.task(bind=True, name="tasks.get_explore")
-def get_explore_task(
-    self: Any, *, file_path: str, parameters: dict[str, Any]
-) -> TaskResult:
-    """Background task for explore map generation"""
+@flow(persist_result=True)
+def get_explore_flow(*, file_path: str, parameters: dict[str, Any]) -> TaskResult:
+    """Background flow for explore map generation"""
     func = cache("explore", ttl=settings.plot_cache_ttl)(get_explore_service)
-    return _execute_task(
-        self,
+    return _execute(
         "Explore map generation",
         func,
         file_path=file_path,
@@ -202,13 +202,12 @@ def _import_from_url(*, url: str, user_id: str) -> dict[str, Any]:
     )
 
 
-@task_app.task(bind=True, name="tasks.create_workspace")
-def create_workspace_task(
-    self: Any, *, project_id: str, workflow_url: str, ref: str | None
+@flow(persist_result=True)
+def create_workspace_flow(
+    *, project_id: str, workflow_url: str, ref: str | None
 ) -> TaskResult:
     """Clone and pin a project's workflow in the background."""
-    return _execute_task(
-        self,
+    return _execute(
         "Workspace creation",
         clone_workspace,
         project_id=_uuid.UUID(project_id),
@@ -217,13 +216,12 @@ def create_workspace_task(
     )
 
 
-@task_app.task(bind=True, name="tasks.import_network_from_file")
-def import_network_from_file_task(
-    self: Any, *, tmp_path: str, original_filename: str, user_id: str
+@flow(persist_result=True)
+def import_network_from_file_flow(
+    *, tmp_path: str, original_filename: str, user_id: str
 ) -> TaskResult:
     """Import a previously-uploaded network file and create the DB record."""
-    return _execute_task(
-        self,
+    return _execute(
         "Network import",
         _import_from_file,
         tmp_path=tmp_path,
@@ -232,11 +230,10 @@ def import_network_from_file_task(
     )
 
 
-@task_app.task(bind=True, name="tasks.import_network_from_url")
-def import_network_from_url_task(self: Any, *, url: str, user_id: str) -> TaskResult:
+@flow(persist_result=True)
+def import_network_from_url_flow(*, url: str, user_id: str) -> TaskResult:
     """Download a network from ``url`` and import it."""
-    return _execute_task(
-        self,
+    return _execute(
         "Network import from URL",
         _import_from_url,
         url=url,

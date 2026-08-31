@@ -14,8 +14,8 @@ Both modes serve the frontend from the host: run `npm run build` once (container
 
 ### Containerized mode (supported)
 
-Runs the full backend stack in Docker (Postgres, Redis, Celery worker, Snakedispatch, and the
-Python API). This is the supported way to verify the app works end to end.
+Runs the full backend stack in Docker (Postgres, Redis, Prefect server + worker, Snakedispatch,
+and the Python API). This is the supported way to verify the app works end to end.
 
 **Requirements:** [Docker](https://docs.docker.com/get-docker/) with Compose
 
@@ -48,19 +48,25 @@ and faster iteration during development.
 - Python ≥ 3.13 + [uv](https://docs.astral.sh/uv/)
 - [Docker](https://docs.docker.com/get-docker/) with Compose
 
-**1. Start Postgres, Redis, the Celery worker, and Snakedispatch**
+**1. Start Postgres, Redis, the Prefect server, and Snakedispatch**
 
 ```bash
 docker compose -f compose/compose.services.yaml --env-file compose/.env.local up
 ```
 
-**2. Run the backend API**
+**2. Run the backend API and the task worker**
 
 The host-run API talks to the containerized Postgres, so it runs in server mode. Set
 `MODE=server` in your local env (edit the untracked `.env` by hand):
 
 ```bash
 MODE=server uv run --extra server --env-file compose/.env.local pypsa-app serve --reload
+```
+
+In a second terminal, start the task worker:
+
+```bash
+MODE=server uv run --extra server --env-file compose/.env.local python -m pypsa_app.worker
 ```
 
 API docs available at [`http://localhost:8000/docs`](http://localhost:8000/docs).

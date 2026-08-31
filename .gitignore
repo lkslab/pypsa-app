@@ -130,3 +130,9 @@ src/pypsa_app/backend/static/app/
 src/pypsa_app/backend/static/map/
 
 scorecard.png
+
+# Local dev-chain scratch (the ledger lives on the GitHub issue)
+.docs/
+
+# Prefect home/results from local test runs
+.prefect-test/

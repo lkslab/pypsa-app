@@ -4029,9 +4029,7 @@
      "state": {
       "enum": [
        "PENDING",
-       "STARTED",
        "PROGRESS",
-       "RETRY",
        "SUCCESS",
        "FAILURE",
        "REVOKED"
@@ -9791,7 +9789,7 @@
   },
   "/api/v1/tasks/status/{task_id}": {
    "get": {
-    "description": "Get status of a background Celery task the caller queued.\n\nSomeone else's task, or one whose ownership record has expired, is a 404.\n\nStates:\n- PENDING: Task is waiting to be processed\n- PROGRESS: Task is running (includes progress metadata)\n- SUCCESS: Task completed successfully\n- FAILURE: Task failed with error",
+    "description": "Get status of a background task the caller queued.\n\nSomeone else's task, or one whose ownership record has expired, is a 404.\n\nStates:\n- PENDING: Task is waiting to be processed\n- PROGRESS: Task is running (includes progress metadata)\n- SUCCESS: Task completed successfully\n- FAILURE: Task failed with error\n- REVOKED: Task was cancelled",
     "operationId": "get_task_status_api_v1_tasks_status__task_id__get",
     "parameters": [
      {

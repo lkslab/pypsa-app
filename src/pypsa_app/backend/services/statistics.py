@@ -35,7 +35,7 @@ def get_statistics(
 
 
 class BatchSpec(TypedDict):
-    """One statistic in a batch request, as it crosses the Celery boundary."""
+    """One statistic in a batch request, as it crosses the task boundary."""
 
     key: str
     statistic: str

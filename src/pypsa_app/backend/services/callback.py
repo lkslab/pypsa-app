@@ -4,7 +4,7 @@ Three entry points, one per context the app sends from:
 
 - ``send_after_response`` for a request handler, so the POST goes out once the
   response has been sent;
-- ``send_now`` for the Celery worker, which has no response to wait for;
+- ``send_now`` for a background worker, which has no response to wait for;
 - ``pending_callback`` plus ``send_async`` for the background sync loop, which
   captures the callback while its DB session is open and sends after closing it.
 
