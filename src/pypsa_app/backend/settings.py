@@ -546,9 +546,8 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_mode_matrix(self) -> Self:
-        # Runs before resolve_database_url: that validator derives database_url
-        # from the sentinel and, by assigning it, would otherwise mark it as
-        # user-set for every local-mode Settings() that never passed it.
+        # Must run before resolve_database_url, whose assignment would mark
+        # database_url as user-set for every local-mode Settings() otherwise.
         if self.is_local:
             for field in SERVER_ONLY_FIELDS:
                 if field in self.model_fields_set:

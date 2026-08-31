@@ -55,7 +55,8 @@ EXPECTED_SERVER_ONLY = {
 }
 
 # Every field the SERVER_ONLY_FIELDS matrix rejects under MODE=local, minus
-# database_url (covered separately: it also has a server-mode format check).
+# database_url, which is covered separately since it also has a server-mode
+# format check.
 NEWLY_SERVER_ONLY = [
     "base_url",
     "cors_origins",
@@ -125,7 +126,7 @@ def test_server_only_field_in_local_names_the_env_var_and_mode() -> None:
 
 
 def test_explicit_postgres_database_url_in_local_is_rejected() -> None:
-    """database_url is server-only now; any explicit value is rejected in local."""
+    """database_url is server-only now, so any explicit value is rejected in local."""
     with pytest.raises(ValueError, match="DATABASE_URL.*MODE=local"):
         Settings(database_url=POSTGRES_URL)
 
@@ -158,7 +159,7 @@ def test_newly_server_only_field_is_rejected_in_local(field: str) -> None:
 
 
 def test_database_url_is_rejected_in_local_even_when_sqlite() -> None:
-    """database_url joining SERVER_ONLY_FIELDS subsumes the old sqlite-only check."""
+    """database_url now lives in SERVER_ONLY_FIELDS, subsuming the old sqlite-only check."""
     with pytest.raises(ValueError, match="DATABASE_URL.*MODE=local"):
         Settings(database_url="sqlite:////tmp/explicit.db")
 
@@ -196,7 +197,7 @@ def test_ratelimit_active_is_false_in_local() -> None:
 
 
 def test_agent_exec_active_defaults_by_mode_and_explicit_wins() -> None:
-    """agent_exec_enabled is server-only; explicit overrides only apply there."""
+    """agent_exec_enabled is server-only, so explicit overrides only apply in server mode."""
     assert Settings().agent_exec_active is True
     assert Settings(**server_kwargs()).agent_exec_active is False
     assert (

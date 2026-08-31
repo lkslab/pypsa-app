@@ -95,9 +95,8 @@ def ensure_ground_truth(db: Session, project: Project) -> str | None:
     """
     if not project_workdir.has_workflow_clone(project.id):
         return project.workflow_sha
-    # First sighting of a materialized checkout stamps the app dir, so a
-    # run-triggered clone ends up with the identity file a clone_workspace one
-    # gets on the way out.
+    # A clone made outside clone_workspace, e.g. by a run, never got its
+    # identity file stamped, so stamp it here on first sighting.
     project_workdir.ensure_app_dir(project.id)
     if project.workflow_sha is not None:
         return project.workflow_sha

@@ -25,7 +25,7 @@ CONTROL_DIR = ".pypsa-app"
 
 
 def control_path(work_dir: str | Path, name: str) -> Path:
-    """Return the path of control file name inside work_dir's control dir."""
+    """Return the path of the control file `name` inside work_dir's control dir."""
     return Path(work_dir) / CONTROL_DIR / name
 
 

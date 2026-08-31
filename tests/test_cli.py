@@ -52,13 +52,7 @@ def test_serve_explicit_host_wins_in_local():
 
 
 def test_serve_sets_no_server_only_env_vars_in_local(tmp_path: Path):
-    """serve must not export a var that MODE=local's Settings() would reject.
-
-    BASE_URL used to be pinned here for the agent back-channel/cookies, but
-    both only exist in server mode, so local serve has no reason to touch any
-    server-only setting: it should leave the local env surface at MODE (unset,
-    defaulting to local) and DATA_DIR only.
-    """
+    """serve must not export a var that MODE=local's Settings() would reject."""
     _run(["--port", "9000", "--data-dir", str(tmp_path)])
     leaked = SERVER_ONLY_FIELDS & {k.lower() for k in os.environ}
     assert not leaked

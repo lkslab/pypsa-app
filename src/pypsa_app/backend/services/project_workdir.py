@@ -1,7 +1,7 @@
 """Project workdir store, the one module that owns workdir paths.
 
-The workdir is the workflow git checkout itself: repo content at the root,
-app-owned state under a git-excluded `.pypsa-app/` inside it. Callers hand in a
+The workdir is the workflow git checkout itself, with repo content at the root
+and app-owned state under a git-excluded `.pypsa-app/` inside it. Callers hand in a
 project id plus a workdir-relative key and get resolution, listing, writes,
 and promotion of run outputs into Network rows. Nothing else in pypsa-app
 may touch workdir paths.
@@ -66,8 +66,8 @@ def app_dir(project_id: uuid.UUID) -> Path:
 def ensure_app_dir(project_id: uuid.UUID) -> Path:
     """Create the app-owned dir with its identity file and return it.
 
-    Only ever called once a checkout exists: creating it earlier would leave a
-    non-empty non-git directory that the keyed clone refuses to clone into.
+    Only ever called once a checkout exists, since creating it earlier would
+    leave a non-empty non-git directory that the keyed clone refuses to clone into.
     """
     path = app_dir(project_id)
     path.mkdir(parents=True, exist_ok=True)
@@ -125,8 +125,8 @@ def write_workdir_file(
 ) -> WorkdirEntry:
     """Stream chunks to a key inside the workdir, creating parent dirs.
 
-    Needs the checkout to exist: a write into an empty project dir would leave
-    the keyed clone with a non-empty target it refuses to clone into.
+    Needs the checkout to exist, since a write into an empty project dir would
+    leave the keyed clone with a non-empty target it refuses to clone into.
     """
     root = project_dir(project_id)
     # Key first, so an escape is refused as one whether or not a clone exists.

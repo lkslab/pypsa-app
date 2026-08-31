@@ -7,7 +7,7 @@ local:
   poll_interval: 5
   # The shared project tree. Keyed jobs clone into {workdir_root}/{key}/ and stay.
   workdir_root: /data/projects
-  # Directories symlinked into every clone as workflow/{basename}, for shared caches.
+  # Directories symlinked into every clone's checkout root as {basename}, for shared caches.
   # shared_dirs: ["/data/shared/cutouts"]
   # Snakemake refuses to run without a core count.
   default_snakemake_args: ["--cores", "all"]
