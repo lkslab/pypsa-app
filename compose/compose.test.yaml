@@ -7,10 +7,6 @@ name: pypsa-app
 services:
   api:
     environment:
-      # Overrides .env.local's docker0-gateway address, which is dead on Docker
-      # Desktop, with the service name instead. Only `api` reads this, other
-      # services reach the backend through the database row it upserts.
-      SNAKEDISPATCH_BACKENDS: local=http://snakedispatch:8000
       # Runs have to reach a terminal state fast enough for a test to poll them.
       SNAKEDISPATCH_SYNC_INTERVAL: "1.0"
       # The suites log in far more often than a human does, and the dev limit
