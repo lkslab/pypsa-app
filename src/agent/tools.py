@@ -92,17 +92,14 @@ def project_instructions(ctx: RunContext[TurnDeps]) -> str:
     root = _project_dir_path(deps.exec_config, deps.project)
     workflow = deps.project.workflow_url or "the project workflow"
     return (
-        f"This session works in the project directory {root}, which is a "
-        f"checkout of {workflow} itself. Paths for the file and exec tools are "
-        "relative to this directory. The dot-hidden .pypsa-app/ inside it is "
-        "app-managed state, not workflow content; promote networks instead of "
-        "writing there. If the directory is empty, call create_workspace before "
-        "reading or editing files; the clone finishes in the background, so tell "
-        "the user it is materializing and end the turn. Once it is there, edit "
-        "the config, dispatch with the snakemake tool, read the produced files "
-        "in place, then promote a solved .nc with promote_network. Inspect the "
-        "tree with `git status` and `git diff` before modifying files, since it "
-        "may already carry edits from earlier turns."
+        f"This session works in {root}, a checkout of {workflow}; tool paths "
+        "are relative to it. .pypsa-app/ inside it is app state, not workflow "
+        "content; promote networks instead of writing there. If the directory "
+        "is empty, call create_workspace, tell the user the clone is "
+        "materializing in the background, and end the turn. Otherwise edit the "
+        "config, dispatch with the snakemake tool, read outputs in place, and "
+        "promote a solved .nc with promote_network. Check `git status` and "
+        "`git diff` first; the tree may carry edits from earlier turns."
     )
 
 

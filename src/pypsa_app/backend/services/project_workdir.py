@@ -20,6 +20,7 @@ from pypsa_app.backend.services.network import (
 )
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.validation import InvalidPathError, validate_path
+from pypsa_app.constants import APP_DIR_NAME
 
 if TYPE_CHECKING:
     import uuid
@@ -30,11 +31,6 @@ if TYPE_CHECKING:
 
     from pypsa_app.backend.models import Project, Run, User
     from pypsa_app.backend.services.network import ImportedNetwork
-
-
-# Mirrored from snakedispatch.backends.base.CONTROL_DIR as an own constant so
-# this module never imports the runs-extra package.
-APP_DIR_NAME = ".pypsa-app"
 
 
 class WorkdirEntry(NamedTuple):
