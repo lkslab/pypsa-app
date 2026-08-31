@@ -61,8 +61,8 @@ services:
       retries: 5
       start_period: 30s
 
-  # Executes the background flows. Shares the API's view of /data: persisted flow
-  # results record absolute paths, so both must resolve them identically.
+  # Executes the background flows. Persisted flow results record absolute paths,
+  # so the worker must see /data exactly as the API does.
   prefect-worker:
     build:
       context: ..
@@ -188,10 +188,10 @@ services:
       start_period: 30s
 
   # Assistant backend. Reached by the API through the service name (AGENT_SERVICE_URL
-  # above), no published port: unauthenticated /turns has no business being reachable
-  # off-stack. Egress from this container deliberately reaches the app, the LLM
-  # provider API, and git hosting (github.com) for cloning workflow repos into agent
-  # workdirs.
+  # above), with no published port, unauthenticated /turns has no business being
+  # reachable off-stack. Egress from this container deliberately reaches the app, the
+  # LLM provider API, and git hosting (github.com) for cloning workflow repos into
+  # agent workdirs.
   agent:
     build:
       context: ..
