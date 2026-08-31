@@ -9,13 +9,11 @@ and custom integrations.
 
 ## Running the App
 
-Both modes serve the frontend from the host: run `npm run build` once (containerized mode) or
-`npm run dev` (dev mode). See [Frontend](#frontend) below.
-
-### Containerized mode (supported)
+The frontend is served from the host: run `npm run build` once, or `npm run dev` for hot
+reload. See [Frontend](#frontend) below.
 
 Runs the full backend stack in Docker (Postgres, Redis, Prefect server + worker, Snakedispatch,
-and the Python API). This is the supported way to verify the app works end to end.
+and the Python API). Backend source is bind-mounted with `--reload`, so edits are live.
 
 **Requirements:** [Docker](https://docs.docker.com/get-docker/) with Compose
 
@@ -39,40 +37,8 @@ make test-e2e          # Playwright browser journeys against that stack
 make test-stack-down   # tear it down (-v, so the next boot starts empty)
 ```
 
-### Dev mode (for developer convenience)
-
-Runs infrastructure services in Docker while the API runs on the host, enabling hot-reload
-and faster iteration during development.
-
-**Requirements:**
-- Python ≥ 3.13 + [uv](https://docs.astral.sh/uv/)
-- [Docker](https://docs.docker.com/get-docker/) with Compose
-
-**1. Start Postgres, Redis, the Prefect server, and Snakedispatch**
-
-```bash
-docker compose -f compose/compose.services.yaml --env-file compose/.env.local up
-```
-
-**2. Run the backend API and the task worker**
-
-The host-run API talks to the containerized Postgres, so it runs in server mode. Set
-`MODE=server` in your local env (edit the untracked `.env` by hand):
-
-```bash
-MODE=server uv run --extra server --env-file compose/.env.local pypsa-app serve --reload
-```
-
-In a second terminal, start the task worker:
-
-```bash
-MODE=server uv run --extra server --env-file compose/.env.local python -m pypsa_app.worker
-```
-
-API docs available at [`http://localhost:8000/docs`](http://localhost:8000/docs).
-
-Both modes ship a local [Snakedispatch](https://github.com/PyPSA/snakedispatch) backend on port
-8010, so the runs feature is enabled by default (`SNAKEDISPATCH_BACKENDS` in `compose/.env.local`).
+The stack ships a local [Snakedispatch](https://github.com/PyPSA/snakedispatch) backend, so the
+runs feature is enabled by default (`SNAKEDISPATCH_BACKENDS` in `compose/compose.yaml`).
 
 ### Frontend
 
