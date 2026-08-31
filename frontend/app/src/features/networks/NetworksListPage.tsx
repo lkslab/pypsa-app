@@ -129,7 +129,6 @@ export default function NetworksListPage() {
 
   const projectOf = (n: NetworkResponse) => (n.project_id ? projects.get(n.project_id) : undefined)
 
-  // The whole page is a drop target.
   const [dragging, setDragging] = useState(false)
   // Enter and leave fire per child, so a depth count keeps the overlay steady.
   const dragDepth = useRef(0)

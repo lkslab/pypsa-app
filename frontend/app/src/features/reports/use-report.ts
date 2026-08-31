@@ -12,7 +12,7 @@
  * cannot 409 against the app's own previous save.
  *
  * A report whose save is refused still edits, in memory, and says so. There
- * is no browser-local copy: a stale layout resurfacing
+ * is no browser-local copy, a stale layout resurfacing
  * in one browser and nowhere else was worse than not saving. Edits whose save
  * failed are the one exception, held in memory by draft-stash.ts so switching
  * tabs away and back does not discard them.
