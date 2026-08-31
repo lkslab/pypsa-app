@@ -115,12 +115,6 @@ strict = true
 ignore_missing_imports = true
 plugins = ["pydantic.mypy"]
 
-# Celery's @task_app.task decorators are untyped, which makes every decorated
-# task appear untyped under strict. Scope the suppression to that one module.
-[[tool.mypy.overrides]]
-module = "pypsa_app.backend.tasks.jobs"
-disable_error_code = ["untyped-decorator"]
-
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"

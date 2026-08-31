@@ -85,6 +85,9 @@ def _configure_ephemeral_prefect() -> None:
     os.environ["PREFECT_HOME"] = str(prefect_home)
     os.environ["PREFECT_SERVER_ALLOW_EPHEMERAL_MODE"] = "true"
     os.environ["PREFECT_SERVER_ANALYTICS_ENABLED"] = "false"
+    # Vacuum finished flow runs so the local SQLite stays bounded; durable
+    # history lives in the app DB (mirrors the prefect-server container env).
+    os.environ["PREFECT_SERVER_SERVICES_DB_VACUUM_ENABLED"] = "events,flow_runs"
     os.environ["PREFECT_LOCAL_STORAGE_PATH"] = str(prefect_home / "results")
     refresh_global_settings_context()
 

@@ -14,7 +14,7 @@ let localSeq = 0
  *
  * Resolves with the task result only when state === SUCCESS and the result
  * itself does not report status === "error" (the backend can succeed the
- * Celery task while the operation failed).
+ * background task while the operation failed).
  */
 export async function runTask<T = unknown>(
   label: string,

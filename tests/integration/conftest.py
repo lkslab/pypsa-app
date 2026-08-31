@@ -164,20 +164,25 @@ def poll_run(api: httpx.Client, run_id: str, until: set[str], timeout: float) ->
     )
 
 
-# `tests/conftest.py` runs two autouse fixtures around every test under `tests/`:
-# `fresh_engine` clears the engine caches and disposes the engine, and
-# `_drain_task_queue` builds and shuts down the in-process worker pool. Both
-# exist to isolate in-process tests from each other. Here they only mutate host
-# module state between HTTP calls that never read it, so they are overridden
-# away rather than left to run for no reason.
+# `tests/conftest.py` runs autouse fixtures around every test under `tests/`:
+# `fresh_engine` clears the engine caches, `_prefect_harness` boots a throwaway
+# Prefect server for the session, and `_eager_flow_runs` monkeypatches the flow
+# submission seam. All exist to isolate in-process tests from each other. This
+# suite is black-box HTTP against the stack — no app imports, no in-process
+# state — so they are overridden away rather than left to run for no reason.
 @pytest.fixture(autouse=True)
 def fresh_engine() -> None:
     """No in-process engine to rebuild: the database lives in the stack."""
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _prefect_harness() -> None:
+    """No in-process Prefect: flows run in the stack's worker."""
+
+
 @pytest.fixture(autouse=True)
-def _drain_task_queue() -> None:
-    """No in-process task queue to drain: tasks run in the stack's workers."""
+def _eager_flow_runs() -> None:
+    """No in-process flow submission to reroute: HTTP is the only surface."""
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:

@@ -10,6 +10,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
+from fastapi import HTTPException
 from prefect.client.orchestration import get_client
 from prefect.client.schemas.objects import FlowRun, State, StateType
 from prefect.deployments.flow_runs import arun_deployment
@@ -25,8 +26,8 @@ from pypsa_app.backend.tasks.serving import DEPLOYMENT_NAME
 
 logger = logging.getLogger(__name__)
 
-# Past this the Prefect vacuum may have dropped the flow run, so the ownership
-# row has nothing left to protect.
+# How long a task's result stays readable to its owner; past it the row has
+# nothing left to protect. Carried over from the old queue's 24h result TTL.
 OWNERSHIP_RETENTION = timedelta(seconds=86400)
 
 
@@ -48,9 +49,15 @@ async def queue_task(
     flow: Flow[Any, Any], *, owner: User, db: Session, **kwargs: object
 ) -> TaskQueuedResponse:
     """Submit ``flow`` for ``owner`` and return the standard queued response."""
-    flow_run = await arun_deployment(
-        f"{flow.name}/{DEPLOYMENT_NAME}", parameters=dict(kwargs), timeout=0
-    )
+    try:
+        flow_run = await arun_deployment(
+            f"{flow.name}/{DEPLOYMENT_NAME}", parameters=dict(kwargs), timeout=0
+        )
+    except ObjectNotFound as e:
+        # The serve loop registers deployments asynchronously at startup, so a
+        # request landing in that window finds no deployment yet. A retryable
+        # 503 instead of the opaque 500 the lookup error would become.
+        raise HTTPException(503, "Task backend is starting up, retry shortly") from e
     task_id = str(flow_run.id)
     _record_owner(db, task_id, owner.id)
     logger.debug("Queued flow run", extra={"flow_name": flow.name, "task_id": task_id})
