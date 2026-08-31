@@ -78,6 +78,7 @@ from pypsa_app.backend.settings import (
     agent_deps_installed,
 )
 from pypsa_app.backend.settings import settings as default_settings
+from pypsa_app.backend.tasks.serving import start_local_prefect
 from pypsa_app.backend.utils.validation import InvalidPathError
 
 
@@ -269,6 +270,9 @@ def _make_lifespan(
 
         sync_task = None
         if settings.is_local:
+            # Server mode never serves flows from the API process; the worker
+            # container does (python -m pypsa_app.worker).
+            start_local_prefect()
             if settings.runs_enabled:
                 start_local_snakedispatch()
                 _sync_local_backend()

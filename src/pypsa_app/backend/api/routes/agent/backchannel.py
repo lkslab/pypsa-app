@@ -44,7 +44,7 @@ from pypsa_app.backend.services.project_workdir import (
 )
 from pypsa_app.backend.services.workdir_git import GitReadError
 from pypsa_app.backend.services.workspace import ensure_ground_truth, workspace_status
-from pypsa_app.backend.tasks import create_workspace_task, queue_task
+from pypsa_app.backend.tasks import create_workspace_flow, queue_task
 from pypsa_app.backend.utils.agent_token import verify_turn_token
 
 logger = logging.getLogger(__name__)
@@ -176,7 +176,7 @@ def _session_project(db: Session, context: TurnContext) -> Project:
 
 
 @router.post("/workspace")
-def create_agent_workspace(
+async def create_agent_workspace(
     body: AgentWorkspaceCreate,
     db: Annotated[Session, Depends(get_db)],
     context: Annotated[TurnContext, Depends(get_turn_context)],
@@ -186,8 +186,8 @@ def create_agent_workspace(
     if workspace_status(project) == "ready" or project.workflow_sha is not None:
         raise HTTPException(409, "project already has a workspace")
     workflow_url = resolve_workspace_workflow(project, body.workflow)
-    queued = queue_task(
-        create_workspace_task,
+    queued = await queue_task(
+        create_workspace_flow,
         owner=context.user,
         db=db,
         project_id=str(project.id),

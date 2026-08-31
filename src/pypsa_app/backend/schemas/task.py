@@ -17,12 +17,9 @@ class TaskStatusResponse(BaseModel):
     """Response when polling task status"""
 
     task_id: str
-    # Celery's own states plus the PROGRESS one the tasks set themselves. The
-    # handler used to answer four of these and a catch-all message, which the
-    # narrower Literal then rejected — a 500 exactly when a task was retrying.
-    state: Literal[
-        "PENDING", "STARTED", "PROGRESS", "RETRY", "SUCCESS", "FAILURE", "REVOKED"
-    ]
+    # The public states every Prefect state type collapses onto; the mapping
+    # lives in tasks/dispatch.py.
+    state: Literal["PENDING", "PROGRESS", "SUCCESS", "FAILURE", "REVOKED"]
     message: str | None = None
     current: int | None = None
     total: int | None = None
@@ -43,9 +40,10 @@ class TaskResultResponse(BaseModel):
 
 class TaskResult(TypedDict):
     """
-    TaskResultResponse after model_dump — the shape Celery stores and the client
-    polls back. Celery results have to be plain JSON, so the boundary is a dict;
-    naming it keeps callers from having to read the task body to learn the keys.
+    TaskResultResponse after model_dump — the shape the flow persists and the
+    client polls back. Persisted results have to be plain JSON, so the boundary
+    is a dict; naming it keeps callers from having to read the flow body to
+    learn the keys.
     A `status` of "error" means the task completed but the work inside failed.
     """
 

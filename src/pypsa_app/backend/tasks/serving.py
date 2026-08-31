@@ -12,6 +12,7 @@ import threading
 from typing import Any, cast
 
 from prefect import serve
+from prefect.context import refresh_global_settings_context
 from prefect.deployments.runner import RunnerDeployment
 from prefect.flows import Flow
 
@@ -33,7 +34,7 @@ DEPLOYMENT_NAME = "pypsa-app"
 CONCURRENCY_ENV_VAR = "PREFECT_WORKER_CONCURRENCY"
 DEFAULT_CONCURRENCY = 2
 
-_SERVED_FLOWS: tuple[Flow[Any, Any], ...] = (
+SERVED_FLOWS: tuple[Flow[Any, Any], ...] = (
     get_statistics_flow,
     get_statistics_batch_flow,
     get_plot_flow,
@@ -51,7 +52,7 @@ def all_deployments() -> list[RunnerDeployment]:
     # to_deployment is sync-compatible: awaitable only when called from async code.
     return [
         cast("RunnerDeployment", flow.to_deployment(name=DEPLOYMENT_NAME))
-        for flow in _SERVED_FLOWS
+        for flow in SERVED_FLOWS
     ]
 
 
@@ -75,9 +76,9 @@ def concurrency_limit() -> int:
 def _configure_ephemeral_prefect() -> None:
     """Point Prefect at ``data_dir`` and let it run its API in-process.
 
-    Prefect reads these from the environment the first time a client is built
-    and then caches the profile, so this has to happen before anything else
-    touches Prefect.
+    In the environment so the flow-run subprocesses inherit it, and refreshed
+    into the global settings context because Prefect froze that at import time
+    and would otherwise never see these values in this process.
     """
     prefect_home = settings.data_dir_path / "prefect"
     (prefect_home / "results").mkdir(parents=True, exist_ok=True)
@@ -85,6 +86,7 @@ def _configure_ephemeral_prefect() -> None:
     os.environ["PREFECT_SERVER_ALLOW_EPHEMERAL_MODE"] = "true"
     os.environ["PREFECT_SERVER_ANALYTICS_ENABLED"] = "false"
     os.environ["PREFECT_LOCAL_STORAGE_PATH"] = str(prefect_home / "results")
+    refresh_global_settings_context()
 
 
 def start_local_prefect() -> None:

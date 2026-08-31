@@ -1,65 +1,33 @@
-"""Shared utilities for task status responses"""
+"""Submitting background flows and answering status polls.
+
+The app DB records only who queued which task (`TaskOwner`); everything else —
+state, result, error — is read live from Prefect by flow-run id. The public
+task_id is the Prefect flow-run UUID as a string.
+"""
 
 import logging
 from datetime import UTC, datetime, timedelta
+from typing import Any
 from uuid import UUID
 
+from prefect.client.orchestration import get_client
+from prefect.client.schemas.objects import FlowRun, State, StateType
+from prefect.deployments.flow_runs import arun_deployment
+from prefect.exceptions import ObjectNotFound
+from prefect.flows import Flow
 from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.models import TaskOwner, User
 from pypsa_app.backend.schemas.task import TaskQueuedResponse, TaskStatusResponse
 from pypsa_app.backend.settings import API_V1_PREFIX
-from pypsa_app.backend.tasks.queue import TaskLike, get_result
-from pypsa_app.backend.utils.errors import sanitize_task_error
+from pypsa_app.backend.tasks.serving import DEPLOYMENT_NAME
 
 logger = logging.getLogger(__name__)
 
-# Matches the Celery result_expires: past it the task_id resolves to nothing,
-# so the ownership row has nothing left to protect.
+# Past this the Prefect vacuum may have dropped the flow run, so the ownership
+# row has nothing left to protect.
 OWNERSHIP_RETENTION = timedelta(seconds=86400)
-
-
-def get_task_status_response(task_id: str) -> TaskStatusResponse:
-    """Get standardized task status response"""
-    task = get_result(task_id)
-    response = {"task_id": task_id, "state": task.state}
-
-    match task.state:
-        case "PENDING":
-            response["message"] = "Task is waiting to be executed"
-        case "PROGRESS":
-            info = task.info or {}
-            response["message"] = info.get("status", "Processing...")
-            if current := info.get("current"):
-                response["current"] = current
-            if total := info.get("total"):
-                response["total"] = total
-        case "SUCCESS":
-            response["result"] = task.result
-        case "FAILURE":
-            # Celery surfaces the exception object, the in-memory queue the
-            # exception text. Sanitize both into the same envelope.
-            info = task.info
-            if isinstance(info, Exception):
-                response["error"] = sanitize_task_error(info)
-            else:
-                response["error"] = str(info) if info else "Task failed unexpectedly"
-        case "STARTED":
-            response["message"] = "Task has started"
-        case "RETRY":
-            response["message"] = "Task is being retried"
-        case "REVOKED":
-            response["error"] = "Task was cancelled"
-        case _:
-            # A state the schema does not list would fail response validation,
-            # so report it as pending: the client polls on, which is right for
-            # anything that is neither a success nor a failure.
-            logger.warning("Unknown task state %r for %s", task.state, task_id)
-            response["state"] = "PENDING"
-            response["message"] = "Task in unknown state"
-
-    return TaskStatusResponse(**response)
 
 
 def _record_owner(db: Session, task_id: str, user_id: UUID) -> None:
@@ -76,21 +44,84 @@ def _record_owner(db: Session, task_id: str, user_id: UUID) -> None:
     db.commit()
 
 
-def queue_task(
-    celery_task: TaskLike, *, owner: User, db: Session, **kwargs: object
+async def queue_task(
+    flow: Flow[Any, Any], *, owner: User, db: Session, **kwargs: object
 ) -> TaskQueuedResponse:
-    """Queue Celery task for ``owner`` and return standard response."""
-    task = celery_task.apply_async(kwargs=kwargs)
-    _record_owner(db, task.id, owner.id)
-    logger.debug(
-        "Queued Celery task",
-        extra={
-            "task_name": celery_task.name,
-            "task_id": task.id,
-        },
+    """Submit ``flow`` for ``owner`` and return the standard queued response."""
+    flow_run = await arun_deployment(
+        f"{flow.name}/{DEPLOYMENT_NAME}", parameters=dict(kwargs), timeout=0
     )
+    task_id = str(flow_run.id)
+    _record_owner(db, task_id, owner.id)
+    logger.debug("Queued flow run", extra={"flow_name": flow.name, "task_id": task_id})
 
     return TaskQueuedResponse(
-        task_id=task.id,
-        status_url=f"{API_V1_PREFIX}/tasks/status/{task.id}",
+        task_id=task_id,
+        status_url=f"{API_V1_PREFIX}/tasks/status/{task_id}",
     )
+
+
+async def get_task_status_response(task_id: str) -> TaskStatusResponse:
+    """Read the flow run behind ``task_id`` and map it to the public envelope."""
+    async with get_client() as client:
+        try:
+            flow_run = await client.read_flow_run(UUID(task_id))
+        except ObjectNotFound:
+            # Submitted-but-not-yet-visible and long-vacuumed ids look the
+            # same from here; polling on is right for both.
+            return TaskStatusResponse(
+                task_id=task_id,
+                state="PENDING",
+                message="Task is waiting to be executed",
+            )
+    return await status_from_flow_run(task_id, flow_run)
+
+
+async def status_from_flow_run(task_id: str, flow_run: FlowRun) -> TaskStatusResponse:
+    """Map one Prefect flow run onto the public task-status contract."""
+    state = flow_run.state
+    if state is None:
+        return TaskStatusResponse(
+            task_id=task_id, state="PENDING", message="Task is waiting to be executed"
+        )
+
+    match state.type:
+        case StateType.COMPLETED:
+            return await _completed_response(task_id, state)
+        case StateType.FAILED | StateType.CRASHED:
+            # Flows catch their own exceptions into an error result, so a
+            # FAILED run is infrastructure-level; its message carries no
+            # application internals.
+            return TaskStatusResponse(
+                task_id=task_id,
+                state="FAILURE",
+                error=state.message or "Task failed unexpectedly",
+            )
+        case StateType.CANCELLING | StateType.CANCELLED:
+            return TaskStatusResponse(
+                task_id=task_id, state="REVOKED", error="Task was cancelled"
+            )
+        case StateType.RUNNING:
+            return TaskStatusResponse(
+                task_id=task_id, state="PROGRESS", message="Processing..."
+            )
+        case _:  # SCHEDULED, PENDING, PAUSED
+            return TaskStatusResponse(
+                task_id=task_id,
+                state="PENDING",
+                message="Task is waiting to be executed",
+            )
+
+
+async def _completed_response(task_id: str, state: State[Any]) -> TaskStatusResponse:
+    """Fetch the persisted result; a lost result degrades rather than 500s."""
+    try:
+        result = await state.aresult(raise_on_failure=False)
+    except Exception:
+        logger.exception("Could not read result for task %s", task_id)
+        return TaskStatusResponse(
+            task_id=task_id,
+            state="FAILURE",
+            error="Task result is no longer available",
+        )
+    return TaskStatusResponse(task_id=task_id, state="SUCCESS", result=result)

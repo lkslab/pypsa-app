@@ -10,7 +10,7 @@ from pypsa_app.backend.ratelimit import get_limiter
 from pypsa_app.backend.schemas.plot import ExploreRequest, PlotParams
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
 from pypsa_app.backend.settings import settings
-from pypsa_app.backend.tasks import get_explore_task, get_plot_task, queue_task
+from pypsa_app.backend.tasks import get_explore_flow, get_plot_flow, queue_task
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 
 @router.post("/generate")
 @get_limiter().limit(settings.ratelimit_expensive)
-def generate_plot(
+async def generate_plot(
     request: Request,  # noqa: ARG001 slowapi rate limiter needs request/response
     response: Response,  # noqa: ARG001 slowapi rate limiter needs request/response
     body: PlotParams,
@@ -29,8 +29,8 @@ def generate_plot(
     networks = load_networks(db, body.network_ids, user)
     file_paths = [net.file_path for net in networks]
 
-    return queue_task(
-        get_plot_task,
+    return await queue_task(
+        get_plot_flow,
         owner=user,
         db=db,
         file_paths=file_paths,
@@ -42,7 +42,7 @@ def generate_plot(
 
 @router.post("/explore")
 @get_limiter().limit(settings.ratelimit_expensive)
-def generate_explore(
+async def generate_explore(
     request: Request,  # noqa: ARG001 slowapi rate limiter needs request/response
     response: Response,  # noqa: ARG001 slowapi rate limiter needs request/response
     body: ExploreRequest,
@@ -58,8 +58,8 @@ def generate_explore(
     if body.geometry:
         parameters["geometry"] = True
 
-    return queue_task(
-        get_explore_task,
+    return await queue_task(
+        get_explore_flow,
         owner=user,
         db=db,
         file_path=networks[0].file_path,

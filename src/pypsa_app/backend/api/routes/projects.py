@@ -68,7 +68,7 @@ from pypsa_app.backend.services.workspace import (
     workspace_status,
 )
 from pypsa_app.backend.settings import runs_deps_installed, settings
-from pypsa_app.backend.tasks import create_workspace_task, queue_task
+from pypsa_app.backend.tasks import create_workspace_flow, queue_task
 from pypsa_app.backend.utils.validation import InvalidPathError
 
 router = APIRouter()
@@ -227,7 +227,7 @@ def resolve_workspace_workflow(project: Project, workflow: str | None) -> str:
 
 
 @router.post("/{project_id}/workspace", status_code=202)
-def create_project_workspace(
+async def create_project_workspace(
     body: WorkspaceCreateRequest,
     auth: Annotated[Authorized[Project], Depends(require_project("modify"))],
     db: Annotated[Session, Depends(get_db)],
@@ -239,8 +239,8 @@ def create_project_workspace(
     if workspace_status(project) == "ready" or project.workflow_sha is not None:
         raise HTTPException(409, "project already has a workspace")
     workflow_url = resolve_workspace_workflow(project, body.workflow)
-    return queue_task(
-        create_workspace_task,
+    return await queue_task(
+        create_workspace_flow,
         owner=auth.user,
         db=db,
         project_id=str(project.id),

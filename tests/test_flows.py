@@ -15,17 +15,9 @@ import httpx
 import prefect
 import pytest
 import respx
-from prefect.testing.utilities import prefect_test_harness
 
 import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.tasks import flows
-
-
-@pytest.fixture(scope="session", autouse=True)
-def _prefect_api() -> Iterator[None]:
-    """One ephemeral Prefect API for the module: standing it up costs seconds."""
-    with prefect_test_harness():
-        yield
 
 
 @contextmanager

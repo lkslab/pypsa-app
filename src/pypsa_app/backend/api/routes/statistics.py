@@ -14,8 +14,8 @@ from pypsa_app.backend.schemas.statistics import (
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.tasks import (
-    get_statistics_batch_task,
-    get_statistics_task,
+    get_statistics_batch_flow,
+    get_statistics_flow,
     queue_task,
 )
 
@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 
 @router.post("/")
 @get_limiter().limit(settings.ratelimit_expensive)
-def get_statistics(
+async def get_statistics(
     request: Request,  # noqa: ARG001 slowapi rate limiter needs request/response
     response: Response,  # noqa: ARG001 slowapi rate limiter needs request/response
     body: StatisticsParams,
@@ -36,8 +36,8 @@ def get_statistics(
     networks = load_networks(db, body.network_ids, user)
     file_paths = [net.file_path for net in networks]
 
-    return queue_task(
-        get_statistics_task,
+    return await queue_task(
+        get_statistics_flow,
         owner=user,
         db=db,
         file_paths=file_paths,
@@ -48,7 +48,7 @@ def get_statistics(
 
 @router.post("/batch")
 @get_limiter().limit(settings.ratelimit_expensive)
-def get_statistics_batch(
+async def get_statistics_batch(
     request: Request,  # noqa: ARG001 slowapi rate limiter needs request/response
     response: Response,  # noqa: ARG001 slowapi rate limiter needs request/response
     body: BatchStatisticsParams,
@@ -63,8 +63,8 @@ def get_statistics_batch(
     networks = load_networks(db, body.network_ids, user)
     file_paths = [net.file_path for net in networks]
 
-    return queue_task(
-        get_statistics_batch_task,
+    return await queue_task(
+        get_statistics_batch_flow,
         owner=user,
         db=db,
         file_paths=file_paths,

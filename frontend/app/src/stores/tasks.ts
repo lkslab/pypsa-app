@@ -1,11 +1,10 @@
 import { create } from "zustand"
 
-/** The states the task API reports. Celery's own set, so nothing is dropped. */
-export type TaskState = "PENDING" | "STARTED" | "PROGRESS" | "RETRY" | "SUCCESS" | "FAILURE" | "REVOKED"
+/** The states the task API reports. */
+export type TaskState = "PENDING" | "PROGRESS" | "SUCCESS" | "FAILURE" | "REVOKED"
 
 /** Whether a task is still going, and so counts towards the shell's activity. */
-export const isRunningTask = (state: TaskState) =>
-  state === "PENDING" || state === "STARTED" || state === "PROGRESS" || state === "RETRY"
+export const isRunningTask = (state: TaskState) => state === "PENDING" || state === "PROGRESS"
 
 export interface TaskEntry {
   id: string

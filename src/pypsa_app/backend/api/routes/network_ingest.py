@@ -16,8 +16,8 @@ from pypsa_app.backend.services.network import (
 )
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.tasks import (
-    import_network_from_file_task,
-    import_network_from_url_task,
+    import_network_from_file_flow,
+    import_network_from_url_flow,
     queue_task,
 )
 from pypsa_app.backend.utils.validation import ExternalHttpUrl
@@ -31,7 +31,7 @@ def _iter_upload_file(file: UploadFile, chunk_size: int = 8192) -> Iterator[byte
 
 
 @router.post("/", status_code=202)
-def upload_network(
+async def upload_network(
     file: UploadFile,
     user: Annotated[User, Depends(require_permission(Permission.NETWORKS_MODIFY))],
     db: Annotated[Session, Depends(get_db)],
@@ -56,8 +56,8 @@ def upload_network(
         tmp.unlink(missing_ok=True)
         raise
 
-    return queue_task(
-        import_network_from_file_task,
+    return await queue_task(
+        import_network_from_file_flow,
         owner=user,
         db=db,
         tmp_path=str(tmp),
@@ -67,7 +67,7 @@ def upload_network(
 
 
 @router.post("/from-url", status_code=202)
-def create_network_from_url(
+async def create_network_from_url(
     url: Annotated[ExternalHttpUrl, Body(embed=True)],
     user: Annotated[User, Depends(require_permission(Permission.NETWORKS_MODIFY))],
     db: Annotated[Session, Depends(get_db)],
@@ -79,8 +79,8 @@ def create_network_from_url(
     if not url_str.lower().endswith(".nc"):
         raise HTTPException(400, "URL must point to a .nc file")
 
-    return queue_task(
-        import_network_from_url_task,
+    return await queue_task(
+        import_network_from_url_flow,
         owner=user,
         db=db,
         url=url_str,
