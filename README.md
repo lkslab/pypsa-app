@@ -12,7 +12,7 @@ and custom integrations.
 The frontend is served from the host: run `npm run build` once, or `npm run dev` for hot
 reload. See [Frontend](#frontend) below.
 
-Runs the full backend stack in Docker (Postgres, Redis, Prefect server + worker, Snakedispatch,
+The backend stack runs in Docker (Postgres, Redis, Prefect server + worker, Snakedispatch,
 and the Python API). Backend source is bind-mounted with `--reload`, so edits are live.
 
 **Requirements:** [Docker](https://docs.docker.com/get-docker/) with Compose
