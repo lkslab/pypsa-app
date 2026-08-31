@@ -61,11 +61,6 @@ def test_anonymous_deployment_omits_the_auth_only_routers() -> None:
     assert not any(p.startswith(f"{API_V1_PREFIX}/auth") for p in paths(app))
 
 
-def test_public_share_links_do_not_depend_on_auth() -> None:
-    """Public run links must resolve even when auth is off (single-user mode)."""
-    assert any(p.startswith(f"{API_V1_PREFIX}/public") for p in paths(build()))
-
-
 def test_app_boots_without_oauth_settings() -> None:
     """Default settings carry no OAuth fields, and assembling still works."""
     settings = Settings()

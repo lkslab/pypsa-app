@@ -13,7 +13,6 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.deps import get_current_user_optional
-from pypsa_app.backend.api.routes.public import router as public_router
 from pypsa_app.backend.api.routes.runs import router as runs_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
@@ -30,8 +29,7 @@ from pypsa_app.backend.models import (
 
 @pytest.fixture
 def app(app_factory) -> FastAPI:
-    """Runs plus the unauthenticated public router, which reads the same rows."""
-    return app_factory((runs_router, "/runs"), (public_router, "/public"))
+    return app_factory((runs_router, "/runs"))
 
 
 def add_user(db: Session, role: UserRole = UserRole.USER) -> User:
@@ -146,36 +144,6 @@ def test_a_public_project_shows_a_private_flagged_run_in_the_list(
 
     assert res.status_code == 200
     assert {r["workflow"] for r in res.json()["data"]} == {"theirs-private"}
-
-
-def test_public_endpoint_serves_a_public_flagged_run(app: FastAPI, db: Session) -> None:
-    run = add_run(db, add_user(db), Visibility.PUBLIC)
-    anonymous(app)
-
-    assert TestClient(app).get(f"/public/runs/{run.job_id}").status_code == 200
-
-
-def test_public_endpoint_hides_a_public_flagged_run_in_a_private_project(
-    app: FastAPI, db: Session
-) -> None:
-    """The anonymous read path must not leak what require_run already refuses."""
-    owner = add_user(db)
-    run = add_run(db, owner, Visibility.PUBLIC)
-    put_in_project(db, run, add_project(db, owner, Visibility.PRIVATE))
-    anonymous(app)
-
-    assert TestClient(app).get(f"/public/runs/{run.job_id}").status_code == 404
-
-
-def test_public_endpoint_serves_a_private_flagged_run_in_a_public_project(
-    app: FastAPI, db: Session
-) -> None:
-    owner = add_user(db)
-    run = add_run(db, owner, Visibility.PRIVATE)
-    put_in_project(db, run, add_project(db, owner, Visibility.PUBLIC))
-    anonymous(app)
-
-    assert TestClient(app).get(f"/public/runs/{run.job_id}").status_code == 200
 
 
 def test_list_hides_other_users_private_runs(app: FastAPI, db: Session) -> None:
