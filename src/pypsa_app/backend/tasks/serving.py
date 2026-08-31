@@ -2,7 +2,7 @@
 
 One deployment per flow, all sharing a single deployment name, so a caller can
 address any of them as ``{flow.name}/{DEPLOYMENT_NAME}``. Local mode serves them
-in-process against an ephemeral API; server mode serves the same table from a
+in-process against an ephemeral API. Server mode serves the same table from a
 separate worker process (see :mod:`pypsa_app.worker`).
 """
 
@@ -49,7 +49,7 @@ _serve_thread: threading.Thread | None = None
 
 def all_deployments() -> list[RunnerDeployment]:
     """Every background flow, deployed under the shared deployment name."""
-    # to_deployment is sync-compatible: awaitable only when called from async code.
+    # to_deployment is sync-compatible, awaitable only when called from async code.
     return [
         cast("RunnerDeployment", flow.to_deployment(name=DEPLOYMENT_NAME))
         for flow in SERVED_FLOWS
@@ -85,8 +85,8 @@ def _configure_ephemeral_prefect() -> None:
     os.environ["PREFECT_HOME"] = str(prefect_home)
     os.environ["PREFECT_SERVER_ALLOW_EPHEMERAL_MODE"] = "true"
     os.environ["PREFECT_SERVER_ANALYTICS_ENABLED"] = "false"
-    # Vacuum finished flow runs so the local SQLite stays bounded; durable
-    # history lives in the app DB (mirrors the prefect-server container env).
+    # Vacuum finished flow runs so the local SQLite stays bounded. Durable
+    # history lives in the app DB.
     os.environ["PREFECT_SERVER_SERVICES_DB_VACUUM_ENABLED"] = "events,flow_runs"
     os.environ["PREFECT_LOCAL_STORAGE_PATH"] = str(prefect_home / "results")
     refresh_global_settings_context()
@@ -96,7 +96,7 @@ def start_local_prefect() -> None:
     """Serve the background flows in this process, on a daemon thread.
 
     Idempotent, a second call while already serving is a no-op. There is no
-    graceful stop: the thread is a daemon and dies with the process, which is
+    graceful stop. The thread is a daemon and dies with the process, which is
     what local mode wants from a desktop app being closed.
     """
     global _serve_thread  # noqa: PLW0603
@@ -107,7 +107,7 @@ def start_local_prefect() -> None:
     limit = concurrency_limit()
 
     def _serve() -> None:
-        # serve() owns the thread forever; it only returns on interpreter exit.
+        # serve() owns the thread forever. It only returns on interpreter exit.
         serve(*all_deployments(), limit=limit, print_starting_message=False)
 
     _serve_thread = threading.Thread(target=_serve, name="prefect-serve", daemon=True)

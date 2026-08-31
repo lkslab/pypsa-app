@@ -1,7 +1,7 @@
 """Submitting background flows and answering status polls.
 
-The app DB records only who queued which task (`TaskOwner`); everything else —
-state, result, error — is read live from Prefect by flow-run id. The public
+The app DB records only who queued which task (`TaskOwner`). State, result,
+and error are read live from Prefect by flow-run id. The public
 task_id is the Prefect flow-run UUID as a string.
 """
 
@@ -26,8 +26,8 @@ from pypsa_app.backend.tasks.serving import DEPLOYMENT_NAME
 
 logger = logging.getLogger(__name__)
 
-# How long a task's result stays readable to its owner; past it the row has
-# nothing left to protect. Carried over from the old queue's 24h result TTL.
+# How long a task's result stays readable to its owner. Past it the row has
+# nothing left to protect.
 OWNERSHIP_RETENTION = timedelta(seconds=86400)
 
 
@@ -75,7 +75,7 @@ async def get_task_status_response(task_id: str) -> TaskStatusResponse:
             flow_run = await client.read_flow_run(UUID(task_id))
         except ObjectNotFound:
             # Submitted-but-not-yet-visible and long-vacuumed ids look the
-            # same from here; polling on is right for both.
+            # same from here, and polling on is right for both.
             return TaskStatusResponse(
                 task_id=task_id,
                 state="PENDING",
@@ -97,7 +97,7 @@ async def status_from_flow_run(task_id: str, flow_run: FlowRun) -> TaskStatusRes
             return await _completed_response(task_id, state)
         case StateType.FAILED | StateType.CRASHED:
             # Flows catch their own exceptions into an error result, so a
-            # FAILED run is infrastructure-level; its message carries no
+            # FAILED run is infrastructure-level and its message carries no
             # application internals.
             return TaskStatusResponse(
                 task_id=task_id,
@@ -121,7 +121,7 @@ async def status_from_flow_run(task_id: str, flow_run: FlowRun) -> TaskStatusRes
 
 
 async def _completed_response(task_id: str, state: State[Any]) -> TaskStatusResponse:
-    """Fetch the persisted result; a lost result degrades rather than 500s."""
+    """Fetch the persisted result. A lost result degrades rather than 500s."""
     try:
         result = await state.aresult(raise_on_failure=False)
     except Exception:

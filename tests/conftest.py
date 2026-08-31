@@ -6,8 +6,8 @@ from collections.abc import Iterator
 from pathlib import Path
 from uuid import UUID
 
-# Before anything imports prefect: keep its profile and result storage out of
-# the developer's real ~/.prefect for the whole test process.
+# Set before anything imports prefect, to keep its profile and result storage
+# out of the developer's real ~/.prefect for the whole test process.
 os.environ.setdefault(
     "PREFECT_HOME", tempfile.mkdtemp(prefix="pypsa-app-test-prefect-")
 )
@@ -219,8 +219,8 @@ def _prefect_harness() -> Iterator[None]:
     the harness settings through the context. Result storage is pinned to one
     session directory on top, because Prefect's default resolves to
     ``~/.prefect/storage`` regardless of PREFECT_HOME. Deliberately not
-    exported to the environment: PREFECT_API_URL in the env would read into
-    the app's server-only `prefect_api_url` setting and break every
+    exported to the environment, because PREFECT_API_URL in the env would read
+    into the app's server-only `prefect_api_url` setting and break every
     local-mode `Settings()` a test builds. The one test that spawns real
     subprocesses (`prefect_serve`) exports what it needs itself.
     """
@@ -264,8 +264,8 @@ def _eager_flow_runs(request: pytest.FixtureRequest, fresh_engine, monkeypatch):
     import pypsa_app.backend.main as main_module
     from pypsa_app.backend.tasks import dispatch, serving
 
-    # A lifespan run in an unrelated test must not start the real serve loop:
-    # the daemon thread and its environment edits are process-wide and would
+    # A lifespan run in an unrelated test must not start the real serve loop.
+    # The daemon thread and its environment edits are process-wide and would
     # outlive the test that spawned them.
     monkeypatch.setattr(main_module, "start_local_prefect", lambda: None)
 
@@ -278,8 +278,8 @@ def _eager_flow_runs(request: pytest.FixtureRequest, fresh_engine, monkeypatch):
         flow = flows_by_path[str(name)]
         async with get_client() as client:
             flow_run = await client.create_flow_run(flow, parameters=parameters)
-        # copy_context: the flow engine must see the harness's settings
-        # context, which plain threads do not inherit.
+        # The flow engine must see the harness's settings context, which
+        # plain threads do not inherit.
         ctx = contextvars.copy_context()
         pool.submit(ctx.run, run_flow, flow, flow_run=flow_run, parameters=parameters)
         return flow_run

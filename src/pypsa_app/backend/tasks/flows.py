@@ -38,7 +38,7 @@ logger = logging.getLogger(__name__)
 def _flow_run_id() -> str:
     """The running flow's id, which is the task id the client polls with."""
     # Every flow below runs inside a flow run, so both the context and its run
-    # are set; the narrowing only keeps the Optionals honest.
+    # are set. The narrowing only keeps the Optionals honest.
     context = get_run_context()
     flow_run = context.flow_run if isinstance(context, FlowRunContext) else None
     return str(flow_run.id) if flow_run is not None else ""
@@ -49,13 +49,13 @@ def _execute(name: str, func: Callable[..., Any], **kwargs: Any) -> TaskResult:
     task_id = _flow_run_id()
     try:
         data = func(**kwargs)
-        # model_dump loses the TypedDict shape; the model's fields are TaskResult's.
+        # model_dump loses the TypedDict shape. The model's fields are TaskResult's.
         return cast(
             "TaskResult",
             TaskResultResponse(
                 status="success",
                 task_id=task_id,
-                # SQLite stores naive datetimes; strip tzinfo but always generate UTC
+                # SQLite stores naive datetimes, so strip tzinfo but always generate UTC
                 generated_at=datetime.now(UTC).replace(tzinfo=None).isoformat(),
                 data=data,
                 request=kwargs,
@@ -101,7 +101,7 @@ def get_statistics_batch_flow(
 ) -> TaskResult:
     """Background flow for several statistics over one network load.
 
-    Uncached as a whole: the service caches each spec individually, so a batch
+    Uncached as a whole. The service caches each spec individually, so a batch
     that differs by one block still reuses the rest.
     """
     return _execute(

@@ -201,10 +201,10 @@ def test_statistics_task_end_to_end_through_the_serve_loop(
 ) -> None:
     """The real local path: serve loop, run_deployment, subprocess, status poll."""
     # The flow subprocess resolves settings from the environment, not from the
-    # session harness's in-process context. It must not get PREFECT_API_URL —
-    # that is a server-only app setting and local mode rejects it — so it
-    # boots its own ephemeral server, exactly as in production; pointing that
-    # at the harness's database keeps its state visible to this test. DATA_DIR
+    # session harness's in-process context. It cannot get PREFECT_API_URL,
+    # a server-only app setting local mode rejects, so it boots its own
+    # ephemeral server exactly as in production. Pointing that at the
+    # harness's database keeps its state visible to this test, and DATA_DIR
     # is the app-settings side of the same handoff.
     monkeypatch.setenv(
         "PREFECT_SERVER_DATABASE_CONNECTION_URL",
@@ -221,7 +221,7 @@ def test_statistics_task_end_to_end_through_the_serve_loop(
         network_id = str(db.scalar(select(Network)).id)
 
     # The flow subprocess persists its result where start_local_prefect pointed
-    # the environment; the status poll reads in this thread, where the session
+    # the environment. The status poll reads in this thread, where the session
     # harness's settings context would win, so align it explicitly.
     storage = os.environ["PREFECT_LOCAL_STORAGE_PATH"]
     with temporary_settings(updates={PREFECT_LOCAL_STORAGE_PATH: storage}):

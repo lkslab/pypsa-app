@@ -1,7 +1,7 @@
 """Server-mode entrypoint that serves the background flows.
 
 Run as ``python -m pypsa_app.worker``. Unlike local mode there is no ephemeral
-API here: a Prefect server container owns the database, and this process waits
+API here. A Prefect server container owns the database, and this process waits
 for it before it starts polling for flow runs.
 """
 

@@ -17,8 +17,7 @@ class TaskStatusResponse(BaseModel):
     """Response when polling task status"""
 
     task_id: str
-    # The public states every Prefect state type collapses onto; the mapping
-    # lives in tasks/dispatch.py.
+    # The public states every Prefect state type collapses onto.
     state: Literal["PENDING", "PROGRESS", "SUCCESS", "FAILURE", "REVOKED"]
     message: str | None = None
     current: int | None = None
