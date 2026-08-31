@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Upsert the one sticky preview comment on a PR. Body comes from stdin; the
-# marker line is prepended here. Needs GH_TOKEN and GITHUB_REPOSITORY.
+# Upsert the one sticky preview comment on a PR. The body comes from stdin
+# and the marker line is prepended here. Needs GH_TOKEN and GITHUB_REPOSITORY.
 # Usage: preview_comment.sh <pr-number> <<< "body markdown"
 set -euo pipefail
 export PATH="/opt/homebrew/bin:$PATH"
 
 pr=${1:?usage: preview_comment.sh <pr-number>}
 marker="<!-- preview-url -->"
-# Marker on its own line with a blank line after it: a leading HTML comment
-# opens an HTML block and GitHub stops rendering markdown there.
+# The marker needs its own line and a blank line after it. A leading HTML
+# comment opens an HTML block and GitHub stops rendering markdown there.
 body="$marker
 
 $(cat)"

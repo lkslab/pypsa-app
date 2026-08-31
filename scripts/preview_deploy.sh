@@ -11,12 +11,12 @@
 #   username dev / password dev-preview-pw / email dev@lkstrp.de
 # (the server enforces only a minimum length of 8).
 #
-# PR stacks are ephemeral: down -v before every deploy. main keeps its DB
+# PR stacks are ephemeral (down -v before every deploy). main keeps its DB
 # volume and ~/dev/previews/main/data (rsync excludes /data).
 set -euo pipefail
 export PATH="/opt/homebrew/bin:$HOME/.local/bin:$PATH"
-# Serial builds: all four backend services share one image; parallel builds
-# export the same 2GB layers four times and blow the colima disk.
+# Serial builds. All four backend services share one image, and parallel
+# builds export the same 2GB layers four times and blow the colima disk.
 export COMPOSE_PARALLEL_LIMIT=1
 
 NAME=${1:?usage: preview_deploy.sh <name> <port>}
@@ -26,7 +26,7 @@ PORT=${2:?usage: preview_deploy.sh <name> <port>}
 DEST="$HOME/dev/previews/$NAME"
 PROJECT="pypsa-$NAME"
 # compose.test.yaml adds the fixture-workflow gitserver the seeded run clones
-# from; compose.preview.yaml stays last so its resets win.
+# from. compose.preview.yaml stays last so its resets win.
 COMPOSE=(docker compose -p "$PROJECT" -f compose/compose.yaml -f compose/compose.test.yaml -f compose/compose.preview.yaml --env-file compose/.env.local)
 
 # Cap: at most 3 concurrent PR stacks (a redeploy of self does not count).
@@ -45,7 +45,7 @@ fi
 PYPSA_APP_VERSION=$(uv run --quiet --with setuptools-scm --no-project python -c "from setuptools_scm import get_version; print(get_version())")
 export PYPSA_APP_VERSION APP_PORT="$PORT" PREVIEW_NAME="$NAME"
 
-# The n % 90 port formula collides for PRs 90 apart; fail with a name instead
+# The n % 90 port formula collides for PRs 90 apart. Fail with a name instead
 # of an opaque bind error from `up`.
 other=$(grep -ls ":$PORT\$" "$HOME"/dev/previews/caddy/*.caddy 2>/dev/null | grep -v "/$NAME.caddy" || true)
 [[ -z "$other" ]] || { echo "port $PORT already used by $(basename "$other" .caddy)" >&2; exit 1; }

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Seed a freshly deployed preview with the e2e data surface: the fixture
 # network, one project, and one minimal snakemake run against the fixture
-# workflow served by the gitserver. Idempotent: skips whatever already exists.
+# workflow served by the gitserver. Idempotent, skips whatever already exists.
 # Run from the deployed checkout root. Usage: preview_seed.sh <port>
 set -euo pipefail
 
@@ -29,8 +29,8 @@ fi
 if [[ $(api GET "/projects/" | count) -eq 0 ]]; then
   pid=$(api POST /projects/ -H 'Content-Type: application/json' -d '{"name":"seed"}' \
     | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
-  # Fire and forget: the run completes in the background (first run on a cold
-  # stack pays the pixi/conda solve, minutes not seconds).
+  # Fire and forget. The run completes in the background (the first run on a
+  # cold stack pays the pixi/conda solve, minutes not seconds).
   api POST /runs/ -H 'Content-Type: application/json' \
     -d "{\"project_id\":\"$pid\",\"workflow\":\"http://gitserver/workflow.git\",\"configfile\":\"config/config.yaml\"}" -o /dev/null
   echo "seeded project + fixture run"

@@ -1,7 +1,7 @@
 # Full-stack preview deployments on the mbp devbox (see scripts/preview_deploy.sh).
 # Every open PR gets https://pypsa-app-pr-<n>.home.lkstrp.de, main gets
-# https://pypsa-app-main.home.lkstrp.de. Capped at 3 concurrent PR stacks: a
-# cap-exceeded deploy fails the check and a later synchronize retries.
+# https://pypsa-app-main.home.lkstrp.de. Capped at 3 concurrent PR stacks.
+# A cap-exceeded deploy fails the check and a later synchronize retries.
 name: preview
 
 on:

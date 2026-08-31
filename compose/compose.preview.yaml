@@ -2,18 +2,18 @@
 # Fixed container names and host ports collide across side-by-side stacks, so
 # they are reset here. Only the API port (APP_PORT) stays published; the host
 # caddy routes pypsa-app-<name>.home.lkstrp.de:8080 to it.
-# No shared LLM bridge yet: cliproxy is disabled, assistant calls fail.
+# No shared LLM bridge yet, so cliproxy is disabled and assistant calls fail.
 services:
   api:
     container_name: !reset null
-    # Loopback only: caddy proxies from localhost, nothing else should reach
-    # the API around the ingress chain.
+    # Loopback only. Caddy proxies from localhost and nothing else should
+    # reach the API around the ingress chain.
     ports: !override
       - "127.0.0.1:${APP_PORT:?}:8000"
     environment:
       BASE_URL: https://pypsa-app-${PREVIEW_NAME:?}.home.lkstrp.de
       SNAKEDISPATCH_BACKENDS: local=http://snakedispatch:8000
-      # compose.test.yaml enables registration for the suites; previews keep
+      # compose.test.yaml enables registration for the suites. Previews keep
       # the single seeded admin.
       AUTH_REGISTRATION_ENABLED: "false"
   prefect-server:
