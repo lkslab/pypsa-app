@@ -58,8 +58,8 @@ fi
 code=$(curl -s -o /dev/null -w "%{http_code}" -X POST "http://127.0.0.1:$PORT/api/v1/auth/setup" -H "Content-Type: application/json" -d "{\"username\":\"dev\",\"email\":\"dev@lkstrp.de\",\"password\":\"dev-preview-pw\"}")
 case "$code" in 201|409) ;; *) echo "auth/setup returned $code" >&2; exit 1 ;; esac
 
-printf "pypsa-%s.home.lkstrp.de:8080 {\n\treverse_proxy 127.0.0.1:%s\n}\n" "$NAME" "$PORT" > "$HOME/dev/previews/caddy/$NAME.caddy"
+printf "pypsa-app-%s.home.lkstrp.de:8080 {\n\treverse_proxy 127.0.0.1:%s\n}\n" "$NAME" "$PORT" > "$HOME/dev/previews/caddy/$NAME.caddy"
 caddy reload --config /opt/homebrew/etc/Caddyfile
 
 docker image prune -f >/dev/null
-echo "deployed https://pypsa-$NAME.home.lkstrp.de (API :$PORT, project $PROJECT)"
+echo "deployed https://pypsa-app-$NAME.home.lkstrp.de (API :$PORT, project $PROJECT)"

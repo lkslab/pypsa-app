@@ -1,6 +1,6 @@
 # Full-stack preview deployments on the mbp devbox (see scripts/preview_deploy.sh).
-# Every open PR gets https://pypsa-pr-<n>.home.lkstrp.de, main gets
-# https://pypsa-main.home.lkstrp.de. Capped at 3 concurrent PR stacks: a
+# Every open PR gets https://pypsa-app-pr-<n>.home.lkstrp.de, main gets
+# https://pypsa-app-main.home.lkstrp.de. Capped at 3 concurrent PR stacks: a
 # cap-exceeded deploy fails the check and a later synchronize retries.
 name: preview
 
@@ -33,7 +33,7 @@ jobs:
           PR=${{ github.event.pull_request.number }}
           PORT=$((8310 + PR % 90))
           ./scripts/preview_deploy.sh "pr-$PR" "$PORT"
-          echo "Preview: https://pypsa-pr-$PR.home.lkstrp.de" >> "$GITHUB_STEP_SUMMARY"
+          echo "Preview: https://pypsa-app-pr-$PR.home.lkstrp.de" >> "$GITHUB_STEP_SUMMARY"
       # One sticky comment holding the preview link, edited in place on redeploys.
       - name: Comment preview URL
         env:
@@ -44,7 +44,7 @@ jobs:
           marker="<!-- preview-url -->"
           # Marker on its own line with a blank line after it: a leading HTML
           # comment opens an HTML block and GitHub stops rendering markdown there.
-          body=$(printf '%s\n\nPreview deployed: [pypsa-pr-%s.home.lkstrp.de](https://pypsa-pr-%s.home.lkstrp.de)\n\n**Redeployed on every push and online until this PR is closed.**' "$marker" "$pr" "$pr")
+          body=$(printf '%s\n\nPreview deployed: [pypsa-app-pr-%s.home.lkstrp.de](https://pypsa-app-pr-%s.home.lkstrp.de)\n\n**Redeployed on every push and online until this PR is closed.**' "$marker" "$pr" "$pr")
           cid=$(gh api "repos/$GITHUB_REPOSITORY/issues/$pr/comments" \
             --jq "[.[] | select(.body | startswith(\"$marker\"))][0].id // empty")
           if [ -n "$cid" ]; then
@@ -61,7 +61,7 @@ jobs:
       - name: Deploy
         run: |
           ./scripts/preview_deploy.sh main 8300
-          echo "Preview: https://pypsa-main.home.lkstrp.de" >> "$GITHUB_STEP_SUMMARY"
+          echo "Preview: https://pypsa-app-main.home.lkstrp.de" >> "$GITHUB_STEP_SUMMARY"
 
   teardown-preview:
     if: github.event_name == 'pull_request' && github.event.action == 'closed'
