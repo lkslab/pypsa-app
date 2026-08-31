@@ -2,10 +2,52 @@
 
 import pytest
 
-from pypsa_app.backend.settings import Settings
+from pypsa_app.backend.settings import SERVER_ONLY_FIELDS, Settings
 
 POSTGRES_URL = "postgresql+psycopg2://u:p@localhost:5432/db"
 REDIS_URL = "redis://localhost:6379/0"
+
+EXPECTED_SERVER_ONLY = {
+    "demo_mode",
+    "auth_registration_enabled",
+    "session_ttl",
+    "snakedispatch_backends",
+    "callback_url_allowed_domains",
+    "prefect_api_url",
+    "agent_service_url",
+    "agent_service_secret",
+    "agent_app_url",
+    "agent_llm_models",
+    "agent_llm_api_key",
+    "agent_llm_base_url",
+    "redis_url",
+    "plot_cache_ttl",
+    "network_cache_ttl",
+    "max_cache_size_mb",
+    "ratelimit_enabled",
+    "ratelimit_default",
+    "ratelimit_login",
+    "ratelimit_expensive",
+    "trust_cloudflare_ip",
+    "smtp_host",
+    "smtp_port",
+    "smtp_username",
+    "smtp_password",
+    "smtp_use_tls",
+    "smtp_from_address",
+}
+
+
+def test_server_only_fields_match_field_markers() -> None:
+    """SERVER_ONLY_FIELDS is derived from per-field server_only markers."""
+    assert SERVER_ONLY_FIELDS == EXPECTED_SERVER_ONLY
+    marked = {
+        name
+        for name, field in Settings.model_fields.items()
+        if isinstance(field.json_schema_extra, dict)
+        and field.json_schema_extra.get("server_only")
+    }
+    assert marked == EXPECTED_SERVER_ONLY
 
 
 def server_kwargs(**overrides: object) -> dict[str, object]:

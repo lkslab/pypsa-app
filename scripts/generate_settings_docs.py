@@ -22,7 +22,6 @@ DOCKER_VARS = """
 APP_PORT=8000
 
 # PostgreSQL settings (used by postgres container and to build DATABASE_URL)
-POSTGRES_HOST=postgres
 POSTGRES_DB=pypsa_app
 POSTGRES_USER=pypsa_app
 POSTGRES_PASSWORD=changeme
@@ -65,7 +64,9 @@ def generate_env() -> str:
         lines += [f"# {cat}", "# " + "-" * len(cat), ""]
         for name, field in fields:
             if field.description:
-                lines.append(f"# {field.description}")
+                server_only = get_extra(field, "server_only")
+                suffix = " [server mode only]" if server_only else ""
+                lines.append(f"# {field.description}{suffix}")
             val = format_val(field.default)
             prefix = "# " if is_commented(field) else ""
             lines += [f"{prefix}{name.upper()}={val or ''}", ""]
@@ -83,14 +84,16 @@ def generate_docs() -> str:
         lines += [
             f"## {cat}",
             "",
-            "| Variable | Description | Default |",
-            "|----------|-------------|---------|",
+            "| Variable | Description | Default | Mode |",
+            "|----------|-------------|---------|------|",
         ]
         for name, field in fields:
             val = format_val(field.default)
             default_str = "-" if val is None else f"`{val}`"
+            mode = "server" if get_extra(field, "server_only") else "both"
             lines.append(
-                f"| `{name.upper()}` | {field.description or ''} | {default_str} |"
+                f"| `{name.upper()}` | {field.description or ''} "
+                f"| {default_str} | {mode} |"
             )
         lines.append("")
     return "\n".join(lines)
