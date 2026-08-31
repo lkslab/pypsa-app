@@ -47,7 +47,7 @@ jobs:
           marker="<!-- preview-url -->"
           # Marker on its own line with a blank line after it: a leading HTML
           # comment opens an HTML block and GitHub stops rendering markdown there.
-          body=$(printf '%s\n\nPreview deployed: [pypsa-app-pr-%s.home.lkstrp.de](https://pypsa-app-pr-%s.home.lkstrp.de)\n\n**Redeployed on every push and online until this PR is closed.**' "$marker" "$pr" "$pr")
+          body=$(printf '%s\n\nPreview deployed: [pypsa-app-pr-%s.home.lkstrp.de](https://pypsa-app-pr-%s.home.lkstrp.de)\n\n*Redeployed on every push and online until this PR is closed.*' "$marker" "$pr" "$pr")
           cid=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$pr/comments" \
             --jq "[.[] | select(.body | startswith(\"$marker\"))][0].id // empty" | head -1)
           if [ -n "$cid" ]; then
