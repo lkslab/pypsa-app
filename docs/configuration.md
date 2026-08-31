@@ -8,9 +8,6 @@ Environment variables for PyPSA App.
 |----------|-------------|---------|------|
 | `MODE` | Deployment mode. local is single-user on SQLite, server is multi-user on PostgreSQL. | `local` | both |
 | `BASE_URL` | Publicly accessible URL of the application | `http://localhost:5173` | both |
-| `DEMO_MODE` | Public read-only demo deployment. Disables all write endpoints, uses a shared 'demo' user. Requires AUTH_ENABLED. | `false` | server |
-| `DEMO_USERNAME` | Username of the shared demo account. | `demo` | both |
-| `DEMO_PASSWORD` | Password of the shared demo account. | `demopypsa` | both |
 | `DATA_DIR` | File storage directory to store application data and network files | - | both |
 | `PROJECTS_ROOT` | Root directory for project workdirs. Defaults to a directory inside data_dir. | - | both |
 | `CORS_ORIGINS` | Comma-separated list of allowed CORS origins for the separate frontend | `http://localhost:5173,http://localhost:5174` | both |
