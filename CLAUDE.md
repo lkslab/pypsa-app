@@ -129,8 +129,14 @@ lint changed files instead.
 
 ### Project workdirs
 
-A project's workdir (`{projects_root}/{project_id}`) *is* the workflow git checkout: repo content at
-the root, so a rule's `results/output.txt` lists as `results/output.txt` with no prefix. App-owned
+A project's workdir *is* the workflow git checkout: repo content at the root, so a rule's
+`results/output.txt` lists as `results/output.txt` with no prefix. Provisioned projects live under
+`{projects_root}/{project_id}`; registered projects (local mode, `Project.path` set) use the user's
+own directory in place. The app is a guest in registered directories: runs execute the working tree
+as-is on the local backend with HEAD recorded per run, git state is never mutated, the only writes
+are `.pypsa-app/` content plus an idempotent `.pypsa-app/` line in `.git/info/exclude`, and delete
+only unregisters. Identity lives in `.pypsa-app/project.json`, so a moved directory reattaches to
+the same project row on re-registration. App-owned
 state lives in a git-excluded `.pypsa-app/` inside it (`project.json`, promoted networks, the run
 control files snakedispatch writes). Listings and file resolution hide every dot-prefixed segment, so
 `.pypsa-app/`, `.git/` and `.snakemake/` never surface through the API.
