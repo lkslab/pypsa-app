@@ -26,9 +26,15 @@ class ExecuteJobParams:
     configfile: str | None = None
     git_ref: str | None = None
     workdir_key: str | None = None
+    workdir_path: str | None = None
     snakemake_args: list[str] | None = None
     extra_files: dict[str, str] | None = None
     env_vars: dict[str, str] | None = None
+
+    @property
+    def workdir_lock_key(self) -> str | None:
+        """Serialization key of the persistent workdir, None for ephemeral jobs."""
+        return self.workdir_key or self.workdir_path
 
 
 logger = logging.getLogger(__name__)
@@ -134,16 +140,17 @@ async def try_cleanup_keyed_job(
     backend: ComputeBackend,
     job_id: str,
     work_dir: str,
-    workdir_key: str,
+    lock_key: str,
     workdir_locks: dict[str, asyncio.Lock],
     *,
     kill: bool,
 ) -> None:
-    """Clean up a keyed job without disturbing a successor on the same key.
+    """Clean up an in-place job without disturbing a successor on the same workdir.
 
+    lock_key is the job's workdir_key or workdir_path, whichever it ran under.
     Callers passing kill=True must schedule this before cancelling the job's
     execute task, so the pid file still belongs to the job being killed.
-    Control files are only removed under the key lock, never while another
+    Control files are only removed under that lock, never while another
     job runs in the shared workdir. Without a kill the job is long terminal,
     a busy key then means a successor already scrubbed its control files and
     the removal is skipped instead of blocking the caller.
@@ -151,7 +158,7 @@ async def try_cleanup_keyed_job(
     try:
         if kill:
             await backend.kill_in_place(job_id, work_dir)
-        lock = workdir_locks.setdefault(workdir_key, asyncio.Lock())
+        lock = workdir_locks.setdefault(lock_key, asyncio.Lock())
         if not kill and lock.locked():
             logger.debug("Key busy, skipping control file removal for %s", job_id)
             return
@@ -186,23 +193,29 @@ async def execute_job(
 ) -> None:
     """Background task: prepare, launch, and monitor a Snakemake workflow.
 
-    Jobs sharing a workdir_key are serialized FIFO via the workdir_locks
-    registry. The job stays PENDING while it waits for the key's lock.
+    Jobs sharing a persistent workdir (same workdir_key or same workdir_path)
+    are serialized FIFO via the workdir_locks registry. The job stays PENDING
+    while it waits for that lock.
     """
     params = params or ExecuteJobParams()
     record = store.get_job(job_id)
     if record is None:
         msg = f"execute_job: job {job_id} not found in store"
         raise RuntimeError(msg)
+    lock_key = params.workdir_lock_key
     lock: AbstractAsyncContextManager[object] = contextlib.nullcontext()
-    if params.workdir_key is not None and workdir_locks is not None:
-        lock = workdir_locks.setdefault(params.workdir_key, asyncio.Lock())
+    if lock_key is not None and workdir_locks is not None:
+        lock = workdir_locks.setdefault(lock_key, asyncio.Lock())
     try:
         async with lock:
             git_dirty: bool | None = None
-            if params.workdir_key is not None:
+            if lock_key is not None:
                 keyed = await backend.prepare_keyed(
-                    job_id, params.workdir_key, cast("str", workflow), params.git_ref
+                    job_id,
+                    params.workdir_key,
+                    cast("str", workflow),
+                    params.git_ref,
+                    workdir_path=params.workdir_path,
                 )
                 work_dir = keyed.work_dir
                 git_ref = keyed.git_ref
@@ -332,14 +345,16 @@ async def gc_loop(
                         age_hours,
                     )
                     if record.work_dir:
-                        if record.workdir_key is not None:
-                            # Keyed workdirs are persistent and the aged-out
-                            # job is long dead, never signal the shared pid.
+                        lock_key = record.workdir_lock_key
+                        if lock_key is not None:
+                            # Persistent workdirs outlive their job. Only drop
+                            # control files, never signal the long-dead job's
+                            # shared pid.
                             await try_cleanup_keyed_job(
                                 backend,
                                 job_id,
                                 record.work_dir,
-                                record.workdir_key,
+                                lock_key,
                                 workdir_locks if workdir_locks is not None else {},
                                 kill=False,
                             )

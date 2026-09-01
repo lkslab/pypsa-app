@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import subprocess
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
@@ -17,6 +18,29 @@ def _control_dir(work_dir: Path) -> Path:
     control = work_dir / CONTROL_DIR
     control.mkdir(parents=True, exist_ok=True)
     return control
+
+
+def _git(*args: str, cwd: Path | None = None) -> str:
+    result = subprocess.run(
+        ["git", "-c", "user.email=test@test", "-c", "user.name=test", *args],
+        cwd=cwd,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return result.stdout.strip()
+
+
+@pytest.fixture
+def checkout(tmp_path) -> Path:
+    """A user-owned git checkout, as a registered project directory would be."""
+    repo = tmp_path / "user-project"
+    repo.mkdir()
+    _git("init", "-b", "main", cwd=repo)
+    (repo / "Snakefile").write_text("rule all: pass\n")
+    _git("add", ".", cwd=repo)
+    _git("commit", "-m", "initial", cwd=repo)
+    return repo
 
 
 @pytest.fixture
@@ -225,7 +249,9 @@ class TestLaunch:
         # The poll only succeeds because .pid sits inside the control dir.
         (_control_dir(work_dir) / ".pid").write_text("12345")
 
-        with patch("snakedispatch.backends.local.asyncio.sleep", new_callable=AsyncMock):
+        with patch(
+            "snakedispatch.backends.local.asyncio.sleep", new_callable=AsyncMock
+        ):
             await backend.launch("job-1", str(work_dir), configfile=None)
 
     async def test_rejects_path_traversal_configfile(self, backend, tmp_path):
@@ -345,7 +371,9 @@ class TestMonitor:
         async def _raise_cancelled(*args, **kwargs):
             raise asyncio.CancelledError
 
-        with patch("snakedispatch.backends.local.asyncio.sleep", side_effect=_raise_cancelled):
+        with patch(
+            "snakedispatch.backends.local.asyncio.sleep", side_effect=_raise_cancelled
+        ):
             with pytest.raises(asyncio.CancelledError):
                 await backend.monitor("job-cancel", str(work_dir), AsyncMock())
 
@@ -401,6 +429,133 @@ class TestCleanup:
     async def test_cleanup_nonexistent_dir_is_noop(self, backend, tmp_path):
         work_dir = tmp_path / "scratch" / "jobs" / "nonexistent"
         await backend.cleanup("job-1", str(work_dir))
+
+
+class TestPrepareWorkdirPath:
+    """prepare_keyed against a user-owned checkout passed as workdir_path."""
+
+    async def test_runs_dirty_tree_in_place_without_touching_git_state(
+        self, backend, checkout
+    ):
+        head_before = _git("rev-parse", "HEAD", cwd=checkout)
+        (checkout / "Snakefile").write_text("rule all: shell('edited')\n")
+        (checkout / "untracked.txt").write_text("scratch\n")
+
+        result = await backend.prepare_keyed(
+            "job-1", None, "informational-only", None, workdir_path=str(checkout)
+        )
+
+        assert result.work_dir == str(checkout)
+        assert result.git_sha == head_before
+        assert result.git_ref is None
+        assert result.git_dirty is True
+        # The working tree is the payload, so nothing resets or cleans it.
+        assert (checkout / "Snakefile").read_text() == "rule all: shell('edited')\n"
+        assert (checkout / "untracked.txt").read_text() == "scratch\n"
+        assert _git("rev-parse", "HEAD", cwd=checkout) == head_before
+        assert _git("rev-parse", "--abbrev-ref", "HEAD", cwd=checkout) == "main"
+
+    async def test_clean_tree_reports_not_dirty(self, backend, checkout):
+        result = await backend.prepare_keyed(
+            "job-1", None, "informational-only", None, workdir_path=str(checkout)
+        )
+
+        assert result.git_dirty is False
+        assert result.git_sha == _git("rev-parse", "HEAD", cwd=checkout)
+
+    async def test_stale_control_files_removed_and_dir_excluded_once(
+        self, backend, checkout
+    ):
+        control = _control_dir(checkout)
+        for name in (".run.sh", ".pid", ".exitcode", ".stdout.log", "snkmt.db"):
+            (control / name).write_text("stale")
+
+        result = await backend.prepare_keyed(
+            "job-1", None, "informational-only", None, workdir_path=str(checkout)
+        )
+
+        for name in (".run.sh", ".pid", ".exitcode", ".stdout.log", "snkmt.db"):
+            assert not (control / name).exists()
+        exclude = checkout / ".git" / "info" / "exclude"
+        assert exclude.read_text().splitlines().count(f"{CONTROL_DIR}/") == 1
+        assert result.git_dirty is False
+
+        await backend.prepare_keyed(
+            "job-2", None, "informational-only", None, workdir_path=str(checkout)
+        )
+        assert exclude.read_text().splitlines().count(f"{CONTROL_DIR}/") == 1
+
+    async def test_non_git_path_errors(self, backend, tmp_path):
+        plain = tmp_path / "plain"
+        plain.mkdir()
+        (plain / "Snakefile").write_text("rule all: pass\n")
+
+        with pytest.raises(RuntimeError, match="workdir_path is not a git repository"):
+            await backend.prepare_keyed(
+                "job-1", None, "informational-only", None, workdir_path=str(plain)
+            )
+
+        assert (plain / "Snakefile").exists()
+
+    async def test_git_file_instead_of_dir_errors(self, backend, tmp_path):
+        linked = tmp_path / "linked"
+        linked.mkdir()
+        (linked / ".git").write_text("gitdir: /elsewhere/.git/worktrees/linked\n")
+
+        with pytest.raises(RuntimeError, match="workdir_path is not a git repository"):
+            await backend.prepare_keyed(
+                "job-1", None, "informational-only", None, workdir_path=str(linked)
+            )
+
+    async def test_missing_path_errors(self, backend, tmp_path):
+        with pytest.raises(RuntimeError, match="workdir_path is not a git repository"):
+            await backend.prepare_keyed(
+                "job-1",
+                None,
+                "informational-only",
+                None,
+                workdir_path=str(tmp_path / "gone"),
+            )
+
+    async def test_git_ref_rejected(self, backend, checkout):
+        with pytest.raises(RuntimeError, match="git_ref"):
+            await backend.prepare_keyed(
+                "job-1",
+                None,
+                "informational-only",
+                "feature",
+                workdir_path=str(checkout),
+            )
+
+    async def test_shared_dirs_not_linked(self, tmp_path, checkout):
+        shared = tmp_path / "shared" / "cutouts"
+        shared.mkdir(parents=True)
+        backend = LocalBackend(
+            LocalConfig(
+                scratch_dir=str(tmp_path / "scratch"),
+                shared_dirs=[str(shared)],
+            )
+        )
+
+        await backend.prepare_keyed(
+            "job-1", None, "informational-only", None, workdir_path=str(checkout)
+        )
+
+        assert not (checkout / "cutouts").exists()
+
+    async def test_workdir_root_not_required(self, tmp_path, checkout):
+        backend = LocalBackend(LocalConfig(scratch_dir=str(tmp_path / "scratch")))
+        assert backend._config.workdir_root is None
+
+        result = await backend.prepare_keyed(
+            "job-1", None, "informational-only", None, workdir_path=str(checkout)
+        )
+
+        assert result.work_dir == str(checkout)
+
+    async def test_missing_workdir_key_and_path_errors(self, backend):
+        with pytest.raises(RuntimeError, match="workdir_key"):
+            await backend.prepare_keyed("job-1", None, "https://x/y.git", None)
 
 
 class TestConfigLoading:

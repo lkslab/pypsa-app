@@ -1,16 +1,19 @@
 """Project workdir store, the one module that owns workdir paths.
 
 The workdir is the workflow git checkout itself, with repo content at the root
-and app-owned state under a git-excluded `.pypsa-app/` inside it. Callers hand in a
-project id plus a workdir-relative key and get resolution, listing, writes,
-and promotion of run outputs into Network rows. Nothing else in pypsa-app
-may touch workdir paths.
+and app-owned state under a git-excluded `.pypsa-app/` inside it. A provisioned
+project's workdir sits under `projects_path/{id}`. A registered one *is* the
+directory the user handed us, carried on `Project.path`. Callers hand in a
+project plus a workdir-relative key and get resolution, listing, writes, and
+promotion of run outputs into Network rows. Nothing else in pypsa-app may touch
+workdir paths.
 """
 
 from __future__ import annotations
 
 import json
 import shutil
+from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
 from pypsa_app.backend.services.network import (
@@ -23,9 +26,7 @@ from pypsa_app.backend.utils.validation import InvalidPathError, validate_path
 from pypsa_app.constants import APP_DIR_NAME
 
 if TYPE_CHECKING:
-    import uuid
     from collections.abc import Iterable
-    from pathlib import Path
 
     from sqlalchemy.orm import Session
 
@@ -44,38 +45,51 @@ class WorkspaceNotReadyError(Exception):
     """A write needs the workflow checkout, which is not materialized yet."""
 
 
-def project_dir(project_id: uuid.UUID) -> Path:
-    """The workdir root for a project. Pure path math, no I/O."""
-    return settings.projects_path / str(project_id)
+def project_dir(project: Project) -> Path:
+    """The workdir root for a project. Pure path math, no I/O.
+
+    A registered project resolves to its own directory, a provisioned one to the
+    id-keyed dir under projects_path.
+    """
+    if project.path is not None:
+        return Path(project.path)
+    return settings.projects_path / str(project.id)
 
 
-def has_workflow_clone(project_id: uuid.UUID) -> bool:
+def has_workflow_clone(project: Project) -> bool:
     """True when the workdir has been materialized as a workflow checkout."""
-    return (project_dir(project_id) / ".git").exists()
+    return (project_dir(project) / ".git").exists()
 
 
-def app_dir(project_id: uuid.UUID) -> Path:
+def app_dir(project: Project) -> Path:
     """The app-owned dir inside the checkout. Pure path math, no I/O."""
-    return project_dir(project_id) / APP_DIR_NAME
+    return project_dir(project) / APP_DIR_NAME
 
 
-def ensure_app_dir(project_id: uuid.UUID) -> Path:
+def ensure_app_dir(project: Project) -> Path:
     """Create the app-owned dir with its identity file and return it.
 
-    Only ever called once a checkout exists, since creating it earlier would
-    leave a non-empty non-git directory that the keyed clone refuses to clone into.
+    For a provisioned project this only ever runs once a checkout exists, since
+    creating it earlier would leave a non-empty non-git directory that the keyed
+    clone refuses to clone into.
     """
-    path = app_dir(project_id)
+    path = app_dir(project)
     path.mkdir(parents=True, exist_ok=True)
     identity = path / "project.json"
     if not identity.exists():
-        identity.write_text(json.dumps({"project_id": str(project_id)}))
+        identity.write_text(json.dumps({"project_id": str(project.id)}))
     return path
 
 
-def delete_project_dir(project_id: uuid.UUID) -> None:
-    """Remove the workdir tree, tolerating one that never existed."""
-    shutil.rmtree(project_dir(project_id), ignore_errors=True)
+def delete_project_dir(project: Project) -> None:
+    """Remove the workdir tree, tolerating one that never existed.
+
+    A registered directory belongs to the user, so deleting the project forgets
+    it rather than touching anything inside it.
+    """
+    if project.path is not None:
+        return
+    shutil.rmtree(project_dir(project), ignore_errors=True)
 
 
 def _resolve_visible(root: Path, rel_path: str, *, must_exist: bool) -> Path:
@@ -91,13 +105,13 @@ def _resolve_visible(root: Path, rel_path: str, *, must_exist: bool) -> Path:
     return path
 
 
-def list_workdir(project_id: uuid.UUID) -> list[WorkdirEntry]:
+def list_workdir(project: Project) -> list[WorkdirEntry]:
     """All files in the workdir as sorted relative POSIX paths with sizes.
 
     Any dot-prefixed segment hides the file, which keeps .git and .snakemake
     out of the listing.
     """
-    root = project_dir(project_id)
+    root = project_dir(project)
     if not root.is_dir():
         return []
     entries = []
@@ -111,24 +125,24 @@ def list_workdir(project_id: uuid.UUID) -> list[WorkdirEntry]:
     return sorted(entries, key=lambda entry: entry.path)
 
 
-def resolve_workdir_file(project_id: uuid.UUID, rel_path: str) -> Path:
+def resolve_workdir_file(project: Project, rel_path: str) -> Path:
     """Resolve a key to an existing file inside the workdir."""
-    return _resolve_visible(project_dir(project_id), rel_path, must_exist=True)
+    return _resolve_visible(project_dir(project), rel_path, must_exist=True)
 
 
 def write_workdir_file(
-    project_id: uuid.UUID, rel_path: str, chunks: Iterable[bytes], max_bytes: int
+    project: Project, rel_path: str, chunks: Iterable[bytes], max_bytes: int
 ) -> WorkdirEntry:
     """Stream chunks to a key inside the workdir, creating parent dirs.
 
     Needs the checkout to exist, since a write into an empty project dir would
     leave the keyed clone with a non-empty target it refuses to clone into.
     """
-    root = project_dir(project_id)
+    root = project_dir(project)
     # Key first, so an escape is refused as one whether or not a clone exists.
     path = _resolve_visible(root, rel_path, must_exist=False)
     rel = path.relative_to(root.resolve())
-    if not has_workflow_clone(project_id):
+    if not has_workflow_clone(project):
         msg = "workspace not ready"
         raise WorkspaceNotReadyError(msg)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -149,7 +163,7 @@ def promote_network(
     file is never touched. Dedup inside import_network_file keys on the file
     hash and returns the existing row for a re-promotion of the same bytes.
     """
-    source = resolve_workdir_file(project.id, rel_path)
+    source = resolve_workdir_file(project, rel_path)
     if source.suffix != ".nc":
         msg = f"Only .nc files can be promoted, got: {rel_path}"
         raise ValueError(msg)
@@ -164,5 +178,5 @@ def promote_network(
         source_path=rel_path,
         project_id=project.id,
         owned=True,
-        dest_dir=ensure_app_dir(project.id) / "networks",
+        dest_dir=ensure_app_dir(project) / "networks",
     )

@@ -16,7 +16,7 @@ from pypsa_app.backend.services.project_workdir import resolve_workdir_file
 from pypsa_app.backend.utils.validation import InvalidPathError
 
 if TYPE_CHECKING:
-    import uuid
+    from pypsa_app.backend.models import Project
 
 logger = logging.getLogger(__name__)
 
@@ -58,7 +58,7 @@ def fetch_config_snapshot(
 
 
 def run_config_snapshot(
-    project_id: uuid.UUID,
+    project: Project,
     workflow_url: str,
     configfile: str | None,
     ref: str | None,
@@ -71,7 +71,7 @@ def run_config_snapshot(
     """
     if configfile:
         try:
-            local = resolve_workdir_file(project_id, configfile)
+            local = resolve_workdir_file(project, configfile)
             return local.read_text()
         except (InvalidPathError, OSError):
             pass

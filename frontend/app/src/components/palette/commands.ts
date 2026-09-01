@@ -5,6 +5,7 @@ import {
   Columns2,
   FileText,
   Folder,
+  FolderOpen,
   FolderPlus,
   GitCompareArrows,
   Map as MapIcon,
@@ -14,11 +15,11 @@ import {
   PanelLeft,
   PanelRight,
   Play,
+  Plus,
   Settings,
   Shield,
   Sun,
   Table2,
-  Upload,
   X,
   type LucideIcon,
 } from "lucide-react"
@@ -48,6 +49,8 @@ export interface CommandCtx {
   canAdminister?: boolean
   /** Whether the workspace route is on screen — gates the Editor and View commands. */
   inWorkspace?: boolean
+  /** True in local mode, gates commands that need a real filesystem (e.g. Open folder). */
+  isLocal?: boolean
   /** Route navigation, supplied by the palette (commands have no hook scope). */
   navigate: (to: string) => void
 }
@@ -91,9 +94,9 @@ const onNetwork = (ctx: CommandCtx) => !!ctx.inWorkspace && !!ctx.networkId
 export const commands: Command[] = [
   {
     id: "create.network",
-    label: "Upload network",
+    label: "Add network",
     group: "Create",
-    icon: Upload,
+    icon: Plus,
     run: () => showDialog({ kind: "uploadNetwork" }),
   },
   {
@@ -111,6 +114,16 @@ export const commands: Command[] = [
     group: "Create",
     icon: FolderPlus,
     run: () => showDialog({ kind: "new-project" }),
+  },
+
+  {
+    id: "create.openFolder",
+    label: "Open folder",
+    group: "Create",
+    icon: FolderOpen,
+    // The register endpoint only exists in local mode.
+    enabled: (c) => !!c.isLocal,
+    run: () => showDialog({ kind: "open-folder" }),
   },
 
   {

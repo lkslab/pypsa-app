@@ -364,6 +364,11 @@ def _include_routers(app: FastAPI, settings: Settings) -> None:
     if settings.auth_enabled:
         api.include_router(auth.router, prefix=f"{API_V1_PREFIX}/auth", tags=["auth"])
     api.include_router(admin.router, prefix=f"{API_V1_PREFIX}/admin", tags=["admin"])
+    # Before the main networks router, so /register is never read as a network id.
+    if settings.is_local:
+        api.include_router(
+            networks.local_router, prefix=f"{API_V1_PREFIX}/networks", tags=["networks"]
+        )
     api.include_router(
         networks.router, prefix=f"{API_V1_PREFIX}/networks", tags=["networks"]
     )
@@ -372,6 +377,12 @@ def _include_routers(app: FastAPI, settings: Settings) -> None:
         prefix=f"{API_V1_PREFIX}/networks",
         tags=["networks"],
     )
+    # Before the main projects router, whose /{project_id} would otherwise claim
+    # /browse and answer a bad-UUID error.
+    if settings.is_local:
+        api.include_router(
+            projects.local_router, prefix=f"{API_V1_PREFIX}/projects", tags=["projects"]
+        )
     api.include_router(
         projects.router, prefix=f"{API_V1_PREFIX}/projects", tags=["projects"]
     )

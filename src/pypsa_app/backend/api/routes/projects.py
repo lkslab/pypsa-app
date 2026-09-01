@@ -1,4 +1,9 @@
-"""Project routes. A project owns its contents, so deleting one takes them with it."""
+"""Project routes. A project owns its contents, so deleting one takes them with it.
+
+`local_router` carries the two routes that only make sense on the user's own
+machine, adopting a directory as a project and browsing the filesystem to find
+one. Server mode never mounts it.
+"""
 
 import contextlib
 import logging
@@ -10,7 +15,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, UploadFile
 from fastapi import Path as PathParam
-from fastapi.responses import PlainTextResponse, StreamingResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.deps import (
@@ -27,9 +32,12 @@ from pypsa_app.backend.schemas.network import NetworkResponse
 from pypsa_app.backend.schemas.project import (
     DiffFileEntry,
     DiffSummaryResponse,
+    DirectoryEntry,
+    DirectoryListingResponse,
     ProjectContentsResponse,
     ProjectCreate,
     ProjectListResponse,
+    ProjectRegisterRequest,
     ProjectResponse,
     ProjectUpdate,
     PromoteRequest,
@@ -45,6 +53,10 @@ from pypsa_app.backend.services.project import (
     delete_project_cascade,
     list_projects_page,
     project_contents,
+)
+from pypsa_app.backend.services.project_registry import (
+    RegistrationError,
+    register_project_dir,
 )
 from pypsa_app.backend.services.project_workdir import (
     WorkspaceNotReadyError,
@@ -68,10 +80,15 @@ from pypsa_app.backend.services.workspace import (
     workspace_status,
 )
 from pypsa_app.backend.settings import runs_deps_installed, settings
-from pypsa_app.backend.tasks import create_workspace_flow, queue_task
-from pypsa_app.backend.utils.validation import InvalidPathError
+from pypsa_app.backend.tasks import (
+    create_workspace_flow,
+    queue_task,
+    register_cloned_workflow_flow,
+)
+from pypsa_app.backend.utils.validation import InvalidPathError, is_http_git_url
 
 router = APIRouter()
+local_router = APIRouter()
 logger = logging.getLogger(__name__)
 
 
@@ -190,9 +207,14 @@ def delete_project(
     auth: Annotated[Authorized[Project], Depends(require_project("modify"))],
     db: Annotated[Session, Depends(get_db)],
 ) -> MessageResponse:
-    """Delete a project and everything in it."""
+    """Delete a project and everything in it.
+
+    A registered project's directory is the user's, so deleting one only
+    forgets it, the rows go and nothing inside the directory is touched.
+    """
     project = auth.model
     project_id = project.id
+    registered = project.path is not None
     try:
         delete_project_cascade(project, db)
     except Exception as exc:
@@ -201,7 +223,101 @@ def delete_project(
         db.rollback()
         logger.exception("Project delete failed", extra={"project_id": str(project_id)})
         raise HTTPException(500, "Failed to delete project") from exc
-    return MessageResponse(message="Project deleted")
+    return MessageResponse(
+        message="Project unregistered" if registered else "Project deleted"
+    )
+
+
+@local_router.post(
+    "/register",
+    response_model=ProjectResponse,
+    status_code=201,
+    responses={202: {"model": TaskQueuedResponse, "description": "Clone queued"}},
+)
+async def register_project(
+    body: ProjectRegisterRequest,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(require_permission(Permission.PROJECTS_MODIFY))],
+) -> Project | JSONResponse:
+    """Adopt a local directory as a project, cloning a workflow into it first.
+
+    Without a workflow this is synchronous, the directory is already a
+    checkout. With one, the clone runs as a background task and the response
+    is the usual queued envelope.
+    """
+    if body.workflow is not None:
+        queued = await queue_task(
+            register_cloned_workflow_flow,
+            owner=user,
+            db=db,
+            path=body.path,
+            workflow_url=body.workflow,
+            ref=body.ref,
+            user_id=str(user.id),
+        )
+        return JSONResponse(status_code=202, content=queued.model_dump())
+    try:
+        return register_project_dir(db, Path(body.path), user)
+    except RegistrationError as exc:
+        raise HTTPException(exc.status_code, exc.message) from exc
+
+
+def _is_git_repo(path: Path) -> bool:
+    """Whether a directory is a checkout, tolerating one we cannot look into."""
+    try:
+        return (path / ".git").is_dir()
+    except OSError:
+        return False
+
+
+@local_router.get(
+    "/browse",
+    dependencies=[Depends(require_permission(Permission.PROJECTS_VIEW))],
+)
+def browse_directories(
+    path: Annotated[
+        str | None, Query(description="Absolute directory path, default the home dir")
+    ] = None,
+    files: Annotated[
+        Literal["nc"] | None, Query(description="'nc' to include .nc files")
+    ] = None,
+) -> DirectoryListingResponse:
+    """List the immediate children of a directory, for picking one in the UI.
+
+    Directories always, plus .nc files when asked for them. Dot-prefixed names
+    stay hidden, the same rule the workdir listing applies.
+    """
+    root = Path(path).expanduser() if path else Path.home()
+    if not root.is_absolute():
+        raise HTTPException(422, "path must be absolute")
+    if not root.is_dir():
+        raise HTTPException(404, f"Directory not found: {root}")
+    try:
+        children = sorted(root.iterdir(), key=lambda child: child.name.lower())
+    except OSError as exc:
+        raise HTTPException(403, f"Directory not readable: {root}") from exc
+
+    entries = []
+    for child in children:
+        if child.name.startswith("."):
+            continue
+        if child.is_dir():
+            entries.append(
+                DirectoryEntry(
+                    name=child.name,
+                    path=str(child),
+                    kind="dir",
+                    is_git_repo=_is_git_repo(child),
+                )
+            )
+        elif files == "nc" and child.is_file() and child.suffix == ".nc":
+            entries.append(
+                DirectoryEntry(name=child.name, path=str(child), kind="file")
+            )
+    # Directories first, so the way down the tree is not buried in files.
+    entries.sort(key=lambda entry: entry.kind != "dir")
+    parent = str(root.parent) if root.parent != root else None
+    return DirectoryListingResponse(path=str(root), parent=parent, entries=entries)
 
 
 def resolve_workspace_workflow(project: Project, workflow: str | None) -> str:
@@ -219,8 +335,7 @@ def resolve_workspace_workflow(project: Project, workflow: str | None) -> str:
         return project.workflow_url
     if not workflow:
         raise HTTPException(409, "project has no workflow; pass one to clone")
-    parsed = urllib.parse.urlparse(workflow)
-    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+    if not is_http_git_url(workflow):
         raise HTTPException(422, "workflow must be an http(s) git URL")
     return workflow
 
@@ -281,18 +396,16 @@ def get_project_diff(
     base_sha always echoes the pin, or the clone HEAD when no pin exists yet.
     """
     project = auth.model
-    if not has_workflow_clone(project.id):
+    if not has_workflow_clone(project):
         raise HTTPException(404, "project has no workspace")
     try:
         pin = ensure_ground_truth(db, project)
-        base_sha = pin if pin is not None else head_sha(project.id)
+        base_sha = pin if pin is not None else head_sha(project)
         if base_sha is None:
             raise HTTPException(404, "project workspace has no commits")
-        from_tree = commit_tree_of(project.id, from_ if from_ is not None else base_sha)
+        from_tree = commit_tree_of(project, from_ if from_ is not None else base_sha)
         to_tree = (
-            commit_tree_of(project.id, to)
-            if to is not None
-            else snapshot_tree(project.id)
+            commit_tree_of(project, to) if to is not None else snapshot_tree(project)
         )
         files = [
             DiffFileEntry(
@@ -302,7 +415,7 @@ def get_project_diff(
                 deletions=change.deletions,
                 old_path=change.old_path,
             )
-            for change in diff_summary(project.id, from_tree, to_tree)
+            for change in diff_summary(project, from_tree, to_tree)
         ]
     except GitReadError as exc:
         raise HTTPException(422, str(exc)) from exc
@@ -324,12 +437,12 @@ def get_project_diff_file(
     A path unchanged between the two trees is a 404.
     """
     project = auth.model
-    if not has_workflow_clone(project.id):
+    if not has_workflow_clone(project):
         raise HTTPException(404, "project has no workspace")
     try:
-        from_tree = commit_tree_of(project.id, from_)
-        to_tree = commit_tree_of(project.id, to)
-        patch = file_patch(project.id, from_tree, to_tree, path)
+        from_tree = commit_tree_of(project, from_)
+        to_tree = commit_tree_of(project, to)
+        patch = file_patch(project, from_tree, to_tree, path)
     except GitReadError as exc:
         raise HTTPException(422, str(exc)) from exc
     if not patch:
@@ -350,13 +463,13 @@ def get_project_config_deviations(
     """
     project = auth.model
     pin = ensure_ground_truth(db, project)
-    if pin is None or not has_workflow_clone(project.id):
+    if pin is None or not has_workflow_clone(project):
         raise HTTPException(404, "project has no workspace")
-    default_yaml = show_file(project.id, pin, settings.workflow_default_config)
+    default_yaml = show_file(project, pin, settings.workflow_default_config)
     if default_yaml is None:
         raise HTTPException(404, "default config is absent at the pinned commit")
     try:
-        user_path = resolve_workdir_file(project.id, configfile)
+        user_path = resolve_workdir_file(project, configfile)
         user_yaml = user_path.read_text()
     except (InvalidPathError, OSError) as exc:
         raise HTTPException(404, "configfile not found in the workspace") from exc
@@ -379,7 +492,7 @@ def list_project_workdir(
     """List every file in the project workdir, the live tree as it stands."""
     files = [
         WorkdirFileResponse(path=entry.path, size=entry.size)
-        for entry in list_workdir(auth.model.id)
+        for entry in list_workdir(auth.model)
     ]
     return WorkdirListingResponse(files=files)
 
@@ -394,7 +507,7 @@ def download_project_workdir_file(
     ] = None,
 ) -> StreamingResponse:
     """Download a workdir file, or display inline with ?format=text."""
-    file_path = resolve_workdir_file(auth.model.id, path)
+    file_path = resolve_workdir_file(auth.model, path)
     return file_download_response(file_path, path, output_format)
 
 
@@ -407,9 +520,7 @@ def upload_project_workdir_file(
     """Upload a file to a workdir-relative path. Needs a materialized workspace."""
     max_bytes = settings.max_upload_size_mb * 1024 * 1024
     try:
-        entry = write_workdir_file(
-            auth.model.id, path, _iter_upload_file(file), max_bytes
-        )
+        entry = write_workdir_file(auth.model, path, _iter_upload_file(file), max_bytes)
     except WorkspaceNotReadyError as exc:
         raise HTTPException(409, str(exc)) from exc
     except ValueError as exc:

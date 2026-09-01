@@ -31,6 +31,8 @@ export type DialogRequest =
   | { kind: "editServiceAccountBackends"; id: string; label: string; backendIds: string[] }
   | { kind: "deleteServiceAccount"; id: string; label: string }
   | { kind: "new-project" }
+  /** Adopt a checkout on this machine as a project. Local mode only. */
+  | { kind: "open-folder" }
   /** The project is read by id, so a rename elsewhere cannot leave stale words here. */
   | { kind: "edit-project"; projectId: string }
   | { kind: "delete-project"; projectId: string }

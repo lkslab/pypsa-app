@@ -88,11 +88,18 @@ class LocalBackend(ComputeBackend):
     async def prepare_keyed(
         self,
         job_id: str,
-        workdir_key: str,
+        workdir_key: str | None,
         workflow_url: str,
         git_ref: str | None,
+        *,
+        workdir_path: str | None = None,
     ) -> KeyedPrepareResult:
         """Prepare the persistent keyed workdir, cloning or reusing it in place."""
+        if workdir_path is not None:
+            return await self._prepare_in_place(job_id, workdir_path, git_ref)
+        if workdir_key is None:
+            msg = "prepare_keyed needs either workdir_key or workdir_path"
+            raise RuntimeError(msg)
         if self._config.workdir_root is None:
             msg = "workdir_root is not configured for this backend"
             raise RuntimeError(msg)
@@ -147,6 +154,46 @@ class LocalBackend(ComputeBackend):
 
         return KeyedPrepareResult(
             work_dir=str(clone_dir), git_ref=git_ref, git_sha=sha, git_dirty=dirty
+        )
+
+    async def _prepare_in_place(
+        self,
+        job_id: str,
+        workdir_path: str,
+        git_ref: str | None,
+    ) -> KeyedPrepareResult:
+        """Run in a user-owned checkout, recording its HEAD without touching it.
+
+        The only writes are removing stale control files and the
+        git-exclude entry for the control dir.
+        """
+        work_dir = Path(workdir_path)
+        if not await asyncio.to_thread((work_dir / ".git").is_dir):
+            msg = f"workdir_path is not a git repository: {workdir_path}"
+            raise RuntimeError(msg)
+        if git_ref is not None:
+            msg = (
+                f"git_ref '{git_ref}' cannot be checked out in workdir_path "
+                f"{workdir_path}; the working tree runs as-is"
+            )
+            raise RuntimeError(msg)
+
+        logger.info("Job %s: running in place in %s", job_id, work_dir)
+        await asyncio.to_thread(self._remove_control_files, work_dir)
+        await asyncio.to_thread(self._exclude_control_dir, work_dir)
+
+        sha = (
+            await self._run_git_cmd("git", "-C", str(work_dir), "rev-parse", "HEAD")
+        ).strip()
+        status = await self._run_git_cmd(
+            "git", "-C", str(work_dir), "status", "--porcelain"
+        )
+
+        return KeyedPrepareResult(
+            work_dir=str(work_dir),
+            git_ref=None,
+            git_sha=sha,
+            git_dirty=bool(status.strip()),
         )
 
     def _has_entries(self, path: Path) -> bool:

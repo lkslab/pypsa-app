@@ -13,7 +13,9 @@ Greenfield policy: while version < 1.0.0 there is no backwards compatibility. No
 ### Python/Backend
 ```bash
 uv sync --extra dev --extra server --extra agent --extra runs  # Install all extras (the unit suite needs server+agent installed to pass)
-uv run pypsa-app serve --reload      # Run dev server in local mode (API at :8000)
+uv run pypsa-app --reload            # Run dev server in local mode (API at :8000, opens a browser)
+uv run pypsa-app ~/my-study          # Same, registering a directory (project) or .nc file (network) first
+uv run pypsa-app --no-browser        # Same without the browser; --info prints the installation info
 uv run pytest                        # Run tests
 uv run pytest tests/test_foo.py::test_bar  # Run single test
 uv run ruff check src/               # Lint Python
@@ -104,7 +106,7 @@ lint changed files instead.
 
 ### Backend (`src/pypsa_app/`)
 
-- **`cli.py`** — Click entry point (`pypsa-app serve` / `info`)
+- **`cli.py`** — Click entry point: one flat command, `pypsa-app [TARGET]`, which registers TARGET (local mode only) and then serves
 - **`backend/main.py`** — FastAPI app factory, mounts static frontend
 - **`backend/settings.py`** — All config via env vars (pydantic-settings); server-only fields are rejected in local mode
 - **`backend/models.py`** — SQLAlchemy 2.0 ORM models
@@ -127,8 +129,14 @@ lint changed files instead.
 
 ### Project workdirs
 
-A project's workdir (`{projects_root}/{project_id}`) *is* the workflow git checkout: repo content at
-the root, so a rule's `results/output.txt` lists as `results/output.txt` with no prefix. App-owned
+A project's workdir *is* the workflow git checkout: repo content at the root, so a rule's
+`results/output.txt` lists as `results/output.txt` with no prefix. Provisioned projects live under
+`{projects_root}/{project_id}`; registered projects (local mode, `Project.path` set) use the user's
+own directory in place. The app is a guest in registered directories: runs execute the working tree
+as-is on the local backend with HEAD recorded per run, git state is never mutated, the only writes
+are `.pypsa-app/` content plus an idempotent `.pypsa-app/` line in `.git/info/exclude`, and delete
+only unregisters. Identity lives in `.pypsa-app/project.json`, so a moved directory reattaches to
+the same project row on re-registration. App-owned
 state lives in a git-excluded `.pypsa-app/` inside it (`project.json`, promoted networks, the run
 control files snakedispatch writes). Listings and file resolution hide every dot-prefixed segment, so
 `.pypsa-app/`, `.git/` and `.snakemake/` never surface through the API.

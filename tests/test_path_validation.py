@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 from fastapi import FastAPI  # noqa: TC002
 
+import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.utils.errors import sanitize_task_error
 from pypsa_app.backend.utils.validation import InvalidPathError, validate_path
 
@@ -57,6 +58,31 @@ def test_a_real_file_passes_through(tmp_path: Path) -> None:
     path.write_bytes(b"x")
 
     assert validate_path(path, base_dir=tmp_path, must_exist=True) == path.resolve()
+
+
+def test_local_mode_admits_a_path_outside_the_data_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A registered network file lives where the user keeps it, not in data_dir."""
+    monkeypatch.setattr(settings_module.settings, "mode", "local")
+    monkeypatch.setattr(settings_module.settings, "data_dir", str(tmp_path / "data"))
+    outside = tmp_path / "elsewhere" / "study.nc"
+    outside.parent.mkdir()
+    outside.write_bytes(b"x")
+
+    assert validate_path(outside, must_exist=True) == outside.resolve()
+
+
+def test_server_mode_still_contains_the_default_to_the_data_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings_module.settings, "mode", "server")
+    monkeypatch.setattr(settings_module.settings, "data_dir", str(tmp_path / "data"))
+
+    with pytest.raises(InvalidPathError) as raised:
+        validate_path(tmp_path / "elsewhere" / "study.nc")
+
+    assert raised.value.status_code == 403
 
 
 @pytest.mark.parametrize(

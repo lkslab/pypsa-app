@@ -1,10 +1,11 @@
 """Project request and response schemas"""
 
 from datetime import datetime
-from typing import Literal
+from pathlib import Path
+from typing import Literal, Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from pypsa_app.backend.models import RunStatus, Visibility
 from pypsa_app.backend.schemas.common import ListMeta
@@ -17,6 +18,12 @@ class ProjectResponse(BaseModel):
     user_id: UUID
     name: str
     description: str | None = None
+    # Set for a registered project, the user's own directory and its workdir.
+    # Null for a provisioned one, whose workdir the app owns.
+    path: str | None = None
+    # Whether that directory is currently gone. Derived rather than stored, so
+    # it answers for the tree as it is now.
+    path_missing: bool = False
     workflow_url: str | None = None
     workflow_sha: str | None = None
     workflow_ref: str | None = None
@@ -25,6 +32,12 @@ class ProjectResponse(BaseModel):
     updated_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+    @model_validator(mode="after")
+    def _flag_a_vanished_directory(self) -> Self:
+        if self.path is not None and not Path(self.path).is_dir():
+            self.path_missing = True
+        return self
 
 
 class ProjectCreate(BaseModel):
@@ -137,6 +150,36 @@ class DiffSummaryResponse(BaseModel):
     from_tree: str
     to_tree: str
     files: list[DiffFileEntry]
+
+
+class ProjectRegisterRequest(BaseModel):
+    """Register the checkout at ``path``, cloning ``workflow`` into it first.
+
+    Without ``workflow`` the directory must already be a checkout and is adopted
+    synchronously. With one, ``path`` must be empty or absent and the clone runs
+    as a background task.
+    """
+
+    path: str = Field(min_length=1)
+    workflow: str | None = None
+    ref: str | None = None
+
+
+class DirectoryEntry(BaseModel):
+    """One child of a browsed directory, as the directory picker shows it."""
+
+    name: str
+    path: str
+    kind: Literal["dir", "file"]
+    is_git_repo: bool = False
+
+
+class DirectoryListingResponse(BaseModel):
+    """The immediate children of one directory, plus the way back up."""
+
+    path: str
+    parent: str | None = None
+    entries: list[DirectoryEntry]
 
 
 class ProjectListMeta(ListMeta):

@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+from pypsa_app.backend.models import Project
 from pypsa_app.backend.services.project_workdir import (
     app_dir,
     has_workflow_clone,
@@ -24,6 +25,8 @@ from pypsa_app.backend.services.workdir_git import (
     diff_summary,
     file_patch,
     head_sha,
+    head_sha_at,
+    origin_url,
     show_file,
     snapshot_tree,
 )
@@ -42,7 +45,7 @@ def _git(*args: str, cwd: Path) -> str:
 
 
 @pytest.fixture
-def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[uuid.UUID, Path]:
+def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Project, Path]:
     """A project whose workdir is a clone of a small origin repo."""
     monkeypatch.setattr(settings, "projects_root", str(tmp_path / "projects"))
     origin = tmp_path / "origin"
@@ -54,97 +57,97 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[uuid.UUID,
     _git("add", ".", cwd=origin)
     _git("commit", "-m", "init", cwd=origin)
 
-    pid = uuid.uuid4()
-    wd = project_dir(pid)
+    proj = Project(id=uuid.uuid4(), name="p")
+    wd = project_dir(proj)
     wd.parent.mkdir(parents=True)
     _git("clone", str(origin), str(wd), cwd=tmp_path)
     # What prepare_keyed leaves behind, so the app dir never dirties the tree.
     (wd / ".git" / "info" / "exclude").write_text(".pypsa-app/\n")
-    return pid, wd
+    return proj, wd
 
 
-def test_clone_detection_and_head(project: tuple[uuid.UUID, Path]) -> None:
-    pid, wd = project
+def test_clone_detection_and_head(project: tuple[Project, Path]) -> None:
+    proj, wd = project
 
-    assert has_workflow_clone(pid) is True
-    assert head_sha(pid) == _git("rev-parse", "HEAD", cwd=wd)
+    assert has_workflow_clone(proj) is True
+    assert head_sha(proj) == _git("rev-parse", "HEAD", cwd=wd)
 
 
 def test_no_clone_project() -> None:
-    pid = uuid.uuid4()
+    proj = Project(id=uuid.uuid4(), name="p")
 
-    assert has_workflow_clone(pid) is False
-    assert head_sha(pid) is None
+    assert has_workflow_clone(proj) is False
+    assert head_sha(proj) is None
 
 
 def test_snapshot_of_clean_clone_equals_head_tree(
-    project: tuple[uuid.UUID, Path],
+    project: tuple[Project, Path],
 ) -> None:
-    pid, _wd = project
-    head_tree = commit_tree_of(pid, "HEAD")
+    proj, _wd = project
+    head_tree = commit_tree_of(proj, "HEAD")
 
-    snap = snapshot_tree(pid)
+    snap = snapshot_tree(proj)
 
     assert snap == head_tree
-    assert diff_summary(pid, head_tree, snap) == []
+    assert diff_summary(proj, head_tree, snap) == []
 
 
 def test_modified_file_reports_counts_and_patch(
-    project: tuple[uuid.UUID, Path],
+    project: tuple[Project, Path],
 ) -> None:
-    pid, wd = project
-    head_tree = commit_tree_of(pid, "HEAD")
+    proj, wd = project
+    head_tree = commit_tree_of(proj, "HEAD")
     (wd / "config.yaml").write_text("scenario: high\nyears:\n  - 2030\n  - 2040\n")
 
-    snap = snapshot_tree(pid)
-    changes = diff_summary(pid, head_tree, snap)
+    snap = snapshot_tree(proj)
+    changes = diff_summary(proj, head_tree, snap)
 
     assert changes == [
         ChangedFile("config.yaml", "modified", additions=2, deletions=1, old_path=None)
     ]
-    patch = file_patch(pid, head_tree, snap, "config.yaml")
+    patch = file_patch(proj, head_tree, snap, "config.yaml")
     assert "diff --git" in patch
     assert "--- a/config.yaml" in patch
     assert "+++ b/config.yaml" in patch
     assert "@@" in patch
 
 
-def test_added_untracked_file(project: tuple[uuid.UUID, Path]) -> None:
-    pid, wd = project
-    head_tree = commit_tree_of(pid, "HEAD")
+def test_added_untracked_file(project: tuple[Project, Path]) -> None:
+    proj, wd = project
+    head_tree = commit_tree_of(proj, "HEAD")
     (wd / "new.txt").write_text("hello\nworld\n")
 
-    snap = snapshot_tree(pid)
-    changes = diff_summary(pid, head_tree, snap)
+    snap = snapshot_tree(proj)
+    changes = diff_summary(proj, head_tree, snap)
 
     assert changes == [
         ChangedFile("new.txt", "added", additions=2, deletions=0, old_path=None)
     ]
-    patch = file_patch(pid, head_tree, snap, "new.txt")
+    patch = file_patch(proj, head_tree, snap, "new.txt")
     assert "+hello" in patch
     assert "+world" in patch
 
 
-def test_deleted_file(project: tuple[uuid.UUID, Path]) -> None:
-    pid, wd = project
-    head_tree = commit_tree_of(pid, "HEAD")
+def test_deleted_file(project: tuple[Project, Path]) -> None:
+    proj, wd = project
+    head_tree = commit_tree_of(proj, "HEAD")
     (wd / "Snakefile").unlink()
 
-    snap = snapshot_tree(pid)
-    changes = diff_summary(pid, head_tree, snap)
+    snap = snapshot_tree(proj)
+    changes = diff_summary(proj, head_tree, snap)
 
     assert changes == [
         ChangedFile("Snakefile", "deleted", additions=0, deletions=2, old_path=None)
     ]
 
 
-def test_renamed_file(project: tuple[uuid.UUID, Path]) -> None:
-    pid, wd = project
-    head_tree = commit_tree_of(pid, "HEAD")
+def test_renamed_file(project: tuple[Project, Path]) -> None:
+    proj, wd = project
+    head_tree = commit_tree_of(proj, "HEAD")
     (wd / "Snakefile").rename(wd / "Snakefile.moved")
 
-    snap = snapshot_tree(pid)
-    changes = diff_summary(pid, head_tree, snap)
+    snap = snapshot_tree(proj)
+    changes = diff_summary(proj, head_tree, snap)
 
     assert changes == [
         ChangedFile("Snakefile.moved", "renamed", 0, 0, old_path="Snakefile")
@@ -152,88 +155,132 @@ def test_renamed_file(project: tuple[uuid.UUID, Path]) -> None:
 
 
 def test_gitignored_file_stays_out_of_tree(
-    project: tuple[uuid.UUID, Path],
+    project: tuple[Project, Path],
 ) -> None:
-    pid, wd = project
-    head_tree = commit_tree_of(pid, "HEAD")
+    proj, wd = project
+    head_tree = commit_tree_of(proj, "HEAD")
     (wd / "results").mkdir()
     (wd / "results" / "net.nc").write_text("ignored output")
 
-    snap = snapshot_tree(pid)
+    snap = snapshot_tree(proj)
 
     assert snap == head_tree
-    assert show_file(pid, snap, "results/net.nc") is None
+    assert show_file(proj, snap, "results/net.nc") is None
 
 
 def test_app_dir_and_top_level_symlink_stay_out(
-    project: tuple[uuid.UUID, Path],
+    project: tuple[Project, Path],
 ) -> None:
-    pid, wd = project
-    head_tree = commit_tree_of(pid, "HEAD")
-    control = app_dir(pid)
+    proj, wd = project
+    head_tree = commit_tree_of(proj, "HEAD")
+    control = app_dir(proj)
     control.mkdir()
-    (control / ".pid").write_text("12345")
+    (control / ".proj").write_text("12345")
     (control / "snkmt.db").write_text("stale")
     (control / "project.json").write_text("{}")
     shared = wd.parent / "shared_cutouts"
     shared.mkdir()
     (wd / "cutouts").symlink_to(shared)
 
-    snap = snapshot_tree(pid)
+    snap = snapshot_tree(proj)
 
     assert snap == head_tree
-    assert diff_summary(pid, head_tree, snap) == []
+    assert diff_summary(proj, head_tree, snap) == []
 
 
 def test_file_patch_unchanged_returns_empty(
-    project: tuple[uuid.UUID, Path],
+    project: tuple[Project, Path],
 ) -> None:
-    pid, _wd = project
-    head_tree = commit_tree_of(pid, "HEAD")
+    proj, _wd = project
+    head_tree = commit_tree_of(proj, "HEAD")
 
-    snap = snapshot_tree(pid)
+    snap = snapshot_tree(proj)
 
-    assert file_patch(pid, head_tree, snap, "config.yaml") == ""
+    assert file_patch(proj, head_tree, snap, "config.yaml") == ""
 
 
 def test_show_file_at_pinned_sha_and_missing_path(
-    project: tuple[uuid.UUID, Path],
+    project: tuple[Project, Path],
 ) -> None:
-    pid, _wd = project
+    proj, _wd = project
 
-    content = show_file(pid, "HEAD", "config.yaml")
+    content = show_file(proj, "HEAD", "config.yaml")
     assert content == "scenario: base\nyears:\n  - 2030\n"
-    assert show_file(pid, "HEAD", "does/not/exist.txt") is None
+    assert show_file(proj, "HEAD", "does/not/exist.txt") is None
 
 
 def test_anchor_ref_keeps_snapshot_tree_alive_across_gc(
-    project: tuple[uuid.UUID, Path],
+    project: tuple[Project, Path],
 ) -> None:
-    pid, wd = project
+    proj, wd = project
     (wd / "config.yaml").write_text("scenario: gc-test\n")
-    snap = snapshot_tree(pid)
+    snap = snapshot_tree(proj)
     assert _git("cat-file", "-t", snap, cwd=wd) == "tree"
 
-    anchor_ref(pid, "snap-1", snap)
+    anchor_ref(proj, "snap-1", snap)
     _git("gc", "--prune=now", cwd=wd)
 
     assert _git("cat-file", "-t", snap, cwd=wd) == "tree"
 
 
 def test_git_failure_surfaces_as_git_read_error(
-    project: tuple[uuid.UUID, Path],
+    project: tuple[Project, Path],
 ) -> None:
-    pid, _wd = project
+    proj, _wd = project
 
     with pytest.raises(GitReadError):
-        commit_tree_of(pid, "no-such-committish")
+        commit_tree_of(proj, "no-such-committish")
 
 
 def test_the_clone_is_the_project_dir_itself(
-    project: tuple[uuid.UUID, Path],
+    project: tuple[Project, Path],
 ) -> None:
-    pid, wd = project
+    proj, wd = project
 
-    assert wd == project_dir(pid)
-    assert (project_dir(pid) / ".git").is_dir()
-    assert not (project_dir(pid) / "workflow").exists()
+    assert wd == project_dir(proj)
+    assert (project_dir(proj) / ".git").is_dir()
+    assert not (project_dir(proj) / "workflow").exists()
+
+
+def test_a_registered_project_reads_its_own_directory(
+    project: tuple[Project, Path], tmp_path: Path
+) -> None:
+    # The same clone, reached through Project.path instead of the id-keyed dir.
+    _proj, wd = project
+    registered = Project(id=uuid.uuid4(), name="r", path=str(wd))
+
+    assert has_workflow_clone(registered) is True
+    assert head_sha(registered) == _git("rev-parse", "HEAD", cwd=wd)
+    assert project_dir(registered) == wd
+
+
+# --- path-based helpers, for registration before a row exists -------------
+
+
+def test_head_sha_at_reads_a_repo_by_path(project: tuple[Project, Path]) -> None:
+    _proj, wd = project
+
+    assert head_sha_at(wd) == _git("rev-parse", "HEAD", cwd=wd)
+
+
+def test_head_sha_at_is_none_for_a_non_repo(tmp_path: Path) -> None:
+    plain = tmp_path / "plain"
+    plain.mkdir()
+
+    assert head_sha_at(plain) is None
+
+
+def test_origin_url_reads_the_remote_by_path(
+    project: tuple[Project, Path], tmp_path: Path
+) -> None:
+    _proj, wd = project
+
+    assert origin_url(wd) == str(tmp_path / "origin")
+
+
+def test_origin_url_is_none_without_a_remote(tmp_path: Path) -> None:
+    solo = tmp_path / "solo"
+    solo.mkdir()
+    _git("init", "-b", "main", cwd=solo)
+
+    assert origin_url(solo) is None

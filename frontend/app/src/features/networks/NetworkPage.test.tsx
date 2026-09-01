@@ -66,16 +66,33 @@ function LocationProbe() {
 const location = () => screen.getByTestId("location").textContent
 const goBack = () => userEvent.click(screen.getByRole("button", { name: "go back" }))
 
+const PROJECT_ID = "22222222-2222-2222-2222-222222222222"
+
+const project = {
+  id: PROJECT_ID,
+  user_id: "u1",
+  name: "Nordics",
+  description: null,
+  visibility: "private",
+  created_at: "2026-01-01T00:00:00Z",
+  updated_at: "2026-01-01T00:00:00Z",
+}
+
 const setup = ({
   search = "",
   status = 200,
   owner = "alice",
   role = "user",
   permissions = [] as string[],
+  mode = "server",
+  projectId = null as string | null,
 } = {}) => {
-  http.route("/api/v1/version/", { version: "1.0.0", mode: "server", auth_enabled: true, runs_enabled: false })
+  http.route("/api/v1/version/", { version: "1.0.0", mode, auth_enabled: true, runs_enabled: false })
   http.route("/api/v1/auth/me", { username: "alice", role, permissions })
-  http.route("/api/v1/projects/", { data: [], meta: { total: 0, owners: [] } })
+  http.route("/api/v1/projects/", {
+    data: projectId ? [project] : [],
+    meta: { total: projectId ? 1 : 0, owners: [] },
+  })
   http.route(
     `/api/v1/networks/${NETWORK_ID}`,
     status === 200
@@ -86,7 +103,7 @@ const setup = ({
           visibility: "private",
           effective_visibility: "private",
           owner: { username: owner },
-          project_id: null,
+          project_id: projectId,
           components_count: { Bus: 3, Line: 2 },
         }
       : { detail: "Network not found" },
@@ -197,6 +214,19 @@ describe("NetworkPage", () => {
 
     await screen.findByTestId("map-view")
     expect(screen.queryByRole("button", { name: /move to project/i })).not.toBeInTheDocument()
+  })
+
+  it("names the project's reach beside the title on a server", async () => {
+    setup({ projectId: PROJECT_ID })
+    expect(await screen.findByText(/private via nordics/i)).toBeInTheDocument()
+  })
+
+  it("names no reach in local mode, which has no visibility concept", async () => {
+    setup({ projectId: PROJECT_ID, mode: "local" })
+    // The assign menu naming the project proves both lookups have landed.
+    await screen.findByText("Base")
+    await screen.findByRole("button", { name: /project: nordics/i })
+    expect(screen.queryByText(/private via/i)).not.toBeInTheDocument()
   })
 
   it("says so when the network is gone rather than spinning forever", async () => {

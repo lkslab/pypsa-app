@@ -7,6 +7,7 @@ snakedispatch app, with the ComputeBackend stubbed so no real snakemake runs.
 from __future__ import annotations
 
 import asyncio
+import subprocess
 import threading
 import time
 import uuid
@@ -19,6 +20,7 @@ from fastapi.testclient import TestClient
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+    from pathlib import Path
 
 import pypsa_app.backend.services.snakedispatch_inprocess as sip
 import pypsa_app.backend.settings as settings_module
@@ -40,20 +42,35 @@ JSON = {"Accept": "application/json"}
 
 @pytest.fixture
 def stub_backend(tmp_path, monkeypatch: pytest.MonkeyPatch):
-    """Replace LocalBackend with a stub so execute_job runs no snakemake."""
+    """Replace LocalBackend with a stub so execute_job runs no snakemake.
+
+    prepare_keyed delegates to the real LocalBackend when given a workdir_path, so a
+    registered project's HEAD and dirtiness come from real git. Every other call stays
+    stubbed.
+    """
     from snakedispatch.backends.base import KeyedPrepareResult  # noqa: PLC0415
+    from snakedispatch.backends.local import LocalBackend  # noqa: PLC0415
+    from snakedispatch.config import LocalConfig  # noqa: PLC0415
 
     work_dir = str(tmp_path / "work")
+    real = LocalBackend(LocalConfig(scratch_dir=str(tmp_path / "scratch")))
+    keyed = KeyedPrepareResult(
+        work_dir=work_dir, git_ref="main", git_sha="abc123", git_dirty=False
+    )
+
+    async def _prepare_keyed(job_id, key, workflow, git_ref, *, workdir_path=None):  # noqa: ANN001, ANN202
+        if workdir_path is None:
+            return keyed
+        return await real.prepare_keyed(
+            job_id, key, workflow, git_ref, workdir_path=workdir_path
+        )
+
     backend = AsyncMock()
     backend.accepts_local_path = True
     backend.accepts_workdir_key = True
     backend.prepare = AsyncMock(return_value=(work_dir, "main", "abc123"))
     backend.prepare_in_place = AsyncMock(return_value=(work_dir, "main", "abc123"))
-    backend.prepare_keyed = AsyncMock(
-        return_value=KeyedPrepareResult(
-            work_dir=work_dir, git_ref="main", git_sha="abc123", git_dirty=False
-        )
-    )
+    backend.prepare_keyed = AsyncMock(side_effect=_prepare_keyed)
     backend.setup = AsyncMock()
     backend.launch = AsyncMock()
     backend.restore_cache = AsyncMock(return_value=False)
@@ -149,6 +166,96 @@ def test_log_streaming_returns_bytes(local_app: TestClient) -> None:
     assert res.status_code == 200
     assert isinstance(res.content, bytes)
     assert b"hello from run" in res.content
+
+
+# --- a registered project runs the user's own checkout -------------------
+
+
+def _git(*args: str, cwd: Path) -> str:
+    result = subprocess.run(
+        ["git", "-c", "user.email=test@test", "-c", "user.name=test", *args],
+        cwd=cwd,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return result.stdout.strip()
+
+
+def make_repo(path: Path) -> Path:
+    """A checkout with one commit, the way a user's own workflow dir looks."""
+    path.mkdir(parents=True, exist_ok=True)
+    _git("init", "-q", "-b", "main", cwd=path)
+    (path / "Snakefile").write_text("rule all:\n    shell: 'echo committed'\n")
+    _git("add", ".", cwd=path)
+    _git("commit", "-q", "-m", "init", cwd=path)
+    return path
+
+
+def _register(client: TestClient, repo: Path) -> str:
+    res = client.post(
+        f"{API}/projects/register", headers=JSON, json={"path": str(repo)}
+    )
+    assert res.status_code == 201, res.text
+    return res.json()["id"]
+
+
+def _submit_registered(client: TestClient, project_id: str) -> str:
+    """Submits with no workflow and no ref. The tree is the whole request."""
+    res = client.post(f"{API}/runs/", headers=JSON, json={"project_id": project_id})
+    assert res.status_code == 201, res.text
+    return res.json()["id"]
+
+
+def test_registered_project_run_executes_the_working_tree(
+    local_app: TestClient, tmp_path: Path, stub_backend
+) -> None:
+    repo = make_repo(tmp_path / "study")
+    project_id = _register(local_app, repo)
+    # Uncommitted, since the working tree runs, not HEAD.
+    (repo / "Snakefile").write_text("rule all:\n    shell: 'echo edited'\n")
+    (repo / "results").mkdir()
+    (repo / "results" / "output.txt").write_text("from the edited tree")
+
+    run_id = _submit_registered(local_app, project_id)
+    assert _poll_status(local_app, run_id, "COMPLETED") == "COMPLETED"
+
+    detail = local_app.get(f"{API}/runs/{run_id}", headers=JSON).json()
+    assert detail["workflow"] == str(repo)
+    assert detail["git_sha"] == _git("rev-parse", "HEAD", cwd=repo)
+    assert detail["git_dirty"] is True
+
+    # In place, no key to clone into.
+    kwargs = stub_backend.prepare_keyed.await_args.kwargs
+    assert kwargs["workdir_path"] == str(repo)
+
+    # In-place execution never checks out or resets, so edits survive.
+    assert "edited" in (repo / "Snakefile").read_text()
+    outputs = local_app.get(f"{API}/runs/{run_id}/outputs", headers=JSON).json()
+    assert "results/output.txt" in [f["path"] for f in outputs]
+
+
+def test_registered_project_run_leaves_the_registration_pin(
+    local_app: TestClient, tmp_path: Path
+) -> None:
+    """HEAD moves with the user's commits, but the registration pin does not."""
+    repo = make_repo(tmp_path / "study")
+    project_id = _register(local_app, repo)
+    pinned = local_app.get(f"{API}/projects/{project_id}", headers=JSON).json()[
+        "workflow_sha"
+    ]
+    (repo / "extra.txt").write_text("x")
+    _git("add", ".", cwd=repo)
+    _git("commit", "-q", "-m", "second", cwd=repo)
+
+    run_id = _submit_registered(local_app, project_id)
+    assert _poll_status(local_app, run_id, "COMPLETED") == "COMPLETED"
+
+    detail = local_app.get(f"{API}/runs/{run_id}", headers=JSON).json()
+    head = _git("rev-parse", "HEAD", cwd=repo)
+    assert detail["git_sha"] == head != pinned
+    project = local_app.get(f"{API}/projects/{project_id}", headers=JSON).json()
+    assert project["workflow_sha"] == pinned
 
 
 def test_registry_builds_inprocess_only_for_local_url() -> None:

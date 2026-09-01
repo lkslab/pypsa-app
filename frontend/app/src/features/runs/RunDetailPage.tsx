@@ -636,7 +636,7 @@ const VisibilityIcon = ({ visibility, className }: { visibility: string; classNa
 
 export default function RunDetailPage() {
   const { runId: id } = useParams()
-  const { runsEnabled, mode } = useAuth()
+  const { runsEnabled, mode, deploymentMode } = useAuth()
   const mayWrite = useMayWrite()
   const isOwner = useIsOwner()
   // Hooks run before the guards below, so the id is withheld rather than the
@@ -755,23 +755,25 @@ export default function RunDetailPage() {
       <IdentityBar
         actions={
           <>
-            {/* Attached, the project decides the reach, so there is nothing to set here. */}
-            {project ? (
-              <span className="flex items-center gap-1 px-2 text-xs text-muted-foreground">
-                <VisibilityIcon visibility={run.effective_visibility} className="size-3.5" />
-                {reachLabel(run.effective_visibility, project.name)}
-              </span>
-            ) : writable ? (
-              <Button variant="ghost" size="sm" onClick={toggleVisibility}>
-                <VisibilityIcon visibility={run.visibility} className="size-4" />
-                {run.visibility}
-              </Button>
-            ) : (
-              <span className="flex items-center gap-1 px-2 text-xs text-muted-foreground">
-                <VisibilityIcon visibility={run.visibility} className="size-3.5" />
-                {run.visibility}
-              </span>
-            )}
+            {/* Attached, the project decides the reach, so there is nothing to
+                set here. Local mode has no visibility concept at all. */}
+            {deploymentMode !== "local" &&
+              (project ? (
+                <span className="flex items-center gap-1 px-2 text-xs text-muted-foreground">
+                  <VisibilityIcon visibility={run.effective_visibility} className="size-3.5" />
+                  {reachLabel(run.effective_visibility, project.name)}
+                </span>
+              ) : writable ? (
+                <Button variant="ghost" size="sm" onClick={toggleVisibility}>
+                  <VisibilityIcon visibility={run.visibility} className="size-4" />
+                  {run.visibility}
+                </Button>
+              ) : (
+                <span className="flex items-center gap-1 px-2 text-xs text-muted-foreground">
+                  <VisibilityIcon visibility={run.visibility} className="size-3.5" />
+                  {run.visibility}
+                </span>
+              ))}
             {/* Filing under a project is the owner's alone, admin or not. */}
             {isOwner(run.owner.username) && (
               <AssignProjectMenu

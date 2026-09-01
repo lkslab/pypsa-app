@@ -1341,6 +1341,72 @@
     "title": "DimensionsInfo",
     "type": "object"
    },
+   "DirectoryEntry": {
+    "description": "One child of a browsed directory, as the directory picker shows it.",
+    "properties": {
+     "is_git_repo": {
+      "default": false,
+      "title": "Is Git Repo",
+      "type": "boolean"
+     },
+     "kind": {
+      "enum": [
+       "dir",
+       "file"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "path": {
+      "title": "Path",
+      "type": "string"
+     }
+    },
+    "required": [
+     "name",
+     "path",
+     "kind"
+    ],
+    "title": "DirectoryEntry",
+    "type": "object"
+   },
+   "DirectoryListingResponse": {
+    "description": "The immediate children of one directory, plus the way back up.",
+    "properties": {
+     "entries": {
+      "items": {
+       "$ref": "#/components/schemas/DirectoryEntry"
+      },
+      "title": "Entries",
+      "type": "array"
+     },
+     "parent": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Parent"
+     },
+     "path": {
+      "title": "Path",
+      "type": "string"
+     }
+    },
+    "required": [
+     "path",
+     "entries"
+    ],
+    "title": "DirectoryListingResponse",
+    "type": "object"
+   },
    "ExploreRequest": {
     "description": "Request schema for interactive map via n.plot.explore()",
     "properties": {
@@ -1681,6 +1747,20 @@
      "meta"
     ],
     "title": "NetworkListResponse",
+    "type": "object"
+   },
+   "NetworkRegisterRequest": {
+    "description": "A `.nc` file on this machine to adopt in place. Local mode only.",
+    "properties": {
+     "path": {
+      "title": "Path",
+      "type": "string"
+     }
+    },
+    "required": [
+     "path"
+    ],
+    "title": "NetworkRegisterRequest",
     "type": "object"
    },
    "NetworkResponse": {
@@ -2235,6 +2315,43 @@
     "title": "ProjectNetworkRef",
     "type": "object"
    },
+   "ProjectRegisterRequest": {
+    "description": "Register the checkout at ``path``, cloning ``workflow`` into it first.\n\nWithout ``workflow`` the directory must already be a checkout and is adopted\nsynchronously. With one, ``path`` must be empty or absent and the clone runs\nas a background task.",
+    "properties": {
+     "path": {
+      "minLength": 1,
+      "title": "Path",
+      "type": "string"
+     },
+     "ref": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Ref"
+     },
+     "workflow": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Workflow"
+     }
+    },
+    "required": [
+     "path"
+    ],
+    "title": "ProjectRegisterRequest",
+    "type": "object"
+   },
    "ProjectReportRef": {
     "properties": {
      "id": {
@@ -2281,6 +2398,22 @@
      "name": {
       "title": "Name",
       "type": "string"
+     },
+     "path": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Path"
+     },
+     "path_missing": {
+      "default": false,
+      "title": "Path Missing",
+      "type": "boolean"
      },
      "updated_at": {
       "format": "date-time",
@@ -6293,7 +6426,7 @@
   },
   "/api/v1/agent/runs": {
    "post": {
-    "description": "Dispatch a keyed run in the session's project workdir.\n\nThe run reuses the project's pinned workflow and is keyed on the project id,\nso snakedispatch serializes concurrent runs on the same workdir instead of\nthe app rejecting them.",
+    "description": "Dispatch a run in the session's project workdir.\n\nA provisioned project runs a keyed clone of its pinned workflow. A\nregistered project runs the user's checkout in place, like the runs route.",
     "operationId": "create_agent_run_api_v1_agent_runs_post",
     "parameters": [
      {
@@ -7260,6 +7393,48 @@
     ]
    }
   },
+  "/api/v1/networks/register": {
+   "post": {
+    "description": "Adopt a local `.nc` file as a network, referencing it where it lies.\n\nRegistering a path already known re-reads the file onto its existing row, so\nthe same call both adds a network and picks up an edit to one.",
+    "operationId": "register_network_api_v1_networks_register_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/NetworkRegisterRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/NetworkResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Register Network",
+    "tags": [
+     "networks"
+    ]
+   }
+  },
   "/api/v1/networks/{network_id}": {
    "delete": {
     "description": "Delete a network and its file.",
@@ -7782,9 +7957,132 @@
     ]
    }
   },
+  "/api/v1/projects/browse": {
+   "get": {
+    "description": "List the immediate children of a directory, for picking one in the UI.\n\nDirectories always, plus .nc files when asked for them. Dot-prefixed names\nstay hidden, the same rule the workdir listing applies.",
+    "operationId": "browse_directories_api_v1_projects_browse_get",
+    "parameters": [
+     {
+      "description": "Absolute directory path, default the home dir",
+      "in": "query",
+      "name": "path",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "Absolute directory path, default the home dir",
+       "title": "Path"
+      }
+     },
+     {
+      "description": "'nc' to include .nc files",
+      "in": "query",
+      "name": "files",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "const": "nc",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "'nc' to include .nc files",
+       "title": "Files"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/DirectoryListingResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Browse Directories",
+    "tags": [
+     "projects"
+    ]
+   }
+  },
+  "/api/v1/projects/register": {
+   "post": {
+    "description": "Adopt a local directory as a project, cloning a workflow into it first.\n\nWithout a workflow this is synchronous, the directory is already a\ncheckout. With one, the clone runs as a background task and the response\nis the usual queued envelope.",
+    "operationId": "register_project_api_v1_projects_register_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ProjectRegisterRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProjectResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "202": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TaskQueuedResponse"
+        }
+       }
+      },
+      "description": "Clone queued"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Register Project",
+    "tags": [
+     "projects"
+    ]
+   }
+  },
   "/api/v1/projects/{project_id}": {
    "delete": {
-    "description": "Delete a project and everything in it.",
+    "description": "Delete a project and everything in it.\n\nA registered project's directory is the user's, so deleting one only\nforgets it, the rows go and nothing inside the directory is touched.",
     "operationId": "delete_project_api_v1_projects__project_id__delete",
     "parameters": [
      {
@@ -8880,7 +9178,7 @@
     ]
    },
    "post": {
-    "description": "Submit a new run inside its project's keyed workdir.",
+    "description": "Submit a new run inside its project's workdir.\n\nA provisioned project runs a keyed clone of its pinned workflow. A\nregistered one runs the user's own checkout in place.",
     "operationId": "create_run_api_v1_runs__post",
     "requestBody": {
      "content": {

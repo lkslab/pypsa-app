@@ -85,7 +85,6 @@ def delete_project_cascade(project: Project, db: Session) -> None:
     Runs go last because deleting one talks to the backend, and a network's
     source_run_id is SET NULL anyway, so nothing here depends on the order.
     """
-    project_id = project.id
     contents = project_contents(db, project)
 
     for network in contents.networks:
@@ -98,9 +97,10 @@ def delete_project_cascade(project: Project, db: Session) -> None:
     for run in contents.runs:
         delete_run_and_remote(run, db)
 
+    # Before the row goes, since resolving the workdir reads the project.
+    delete_project_dir(project)
     db.delete(project)
     db.commit()
-    delete_project_dir(project_id)
 
 
 def _build_project_field_map(user: User, db: Session) -> FieldMap:

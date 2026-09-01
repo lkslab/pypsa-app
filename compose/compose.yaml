@@ -20,7 +20,7 @@ services:
     restart: unless-stopped
     # Bind-mounted src + --reload, so backend edits are live without `make dev` again
     # (matches the worker/agent/snakedispatch).
-    command: ["pypsa-app", "serve", "--reload"]
+    command: ["pypsa-app", "--reload"]
     env_file: .env.local
     environment:
       MODE: server

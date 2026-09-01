@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react"
-import { FileUp, Link as LinkIcon, Loader2 } from "lucide-react"
+import { FileUp, FolderOpen, Link as LinkIcon, Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -13,8 +13,10 @@ import { Dropzone } from "@/components/ui/dropzone"
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { DirectoryPicker } from "@/features/projects/DirectoryPicker"
 import type { NetworkResponse } from "@/lib/api/client"
-import { useImportNetwork, useUpdateNetwork } from "@/lib/api/queries"
+import { useImportNetwork, useRegisterNetwork, useUpdateNetwork } from "@/lib/api/queries"
+import { useAuth } from "@/stores/auth"
 import { revealTasks } from "@/stores/shell"
 
 interface DialogProps {
@@ -28,9 +30,13 @@ export function UploadNetworkDialog({
   onOpenChange,
   initialFile,
 }: DialogProps & { initialFile?: File }) {
+  const { deploymentMode } = useAuth()
+  const isLocal = deploymentMode === "local"
   const [url, setUrl] = useState("")
   const [file, setFile] = useState<File | null>(initialFile ?? null)
+  const [localPath, setLocalPath] = useState<string>()
   const importNetwork = useImportNetwork()
+  const registerNetwork = useRegisterNetwork()
 
   /**
    * An import runs for minutes, so the dialog gets out of the way at once and
@@ -53,41 +59,62 @@ export function UploadNetworkDialog({
     if (url.trim()) start({ url: url.trim() })
   }
 
+  /** Registration reads a file already on disk, so this waits for the response instead of using the tasks tool. */
+  const submitLocal = (e: FormEvent) => {
+    e.preventDefault()
+    if (localPath) registerNetwork.mutate(localPath, { onSuccess: () => onOpenChange(false) })
+  }
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Add network</DialogTitle>
-          <DialogDescription>Import a PyPSA network from a NetCDF file or a URL.</DialogDescription>
+          <DialogDescription>
+            {isLocal
+              ? "Use a NetCDF file where it lies on this machine, or import one from a URL."
+              : "Import a PyPSA network from a NetCDF file or a URL."}
+          </DialogDescription>
         </DialogHeader>
-        <Tabs defaultValue="file">
+        <Tabs defaultValue={isLocal ? "local" : "file"}>
           <TabsList className="grid w-full grid-cols-2">
-            <TabsTrigger value="file">
-              <FileUp className="size-4" />
-              Upload file
-            </TabsTrigger>
+            {/* Local mode links the file in place instead of uploading a copy of
+                what is already on disk; other modes have no filesystem to point at. */}
+            {isLocal ? (
+              <TabsTrigger value="local">
+                <FolderOpen className="size-4" />
+                Local file
+              </TabsTrigger>
+            ) : (
+              <TabsTrigger value="file">
+                <FileUp className="size-4" />
+                Upload file
+              </TabsTrigger>
+            )}
             <TabsTrigger value="url">
               <LinkIcon className="size-4" />
               From URL
             </TabsTrigger>
           </TabsList>
-          <TabsContent value="file" className="mt-4">
-            <form onSubmit={submitFile} className="flex flex-col gap-3">
-              <Field>
-                <FieldLabel>NetCDF file (.nc)</FieldLabel>
-                <Dropzone accept=".nc" onFiles={(files) => setFile(files[0] ?? null)} />
-                {file && <FieldDescription>Selected {file.name}.</FieldDescription>}
-                <FieldDescription>Uploads are private until you share them.</FieldDescription>
-              </Field>
-              <DialogFooter>
-                {/* Enabled with nothing chosen, the click used to be a silent
-                    no-op, which reads as a broken button. */}
-                <Button type="submit" disabled={!file}>
-                  Import
-                </Button>
-              </DialogFooter>
-            </form>
-          </TabsContent>
+          {!isLocal && (
+            <TabsContent value="file" className="mt-4">
+              <form onSubmit={submitFile} className="flex flex-col gap-3">
+                <Field>
+                  <FieldLabel>NetCDF file (.nc)</FieldLabel>
+                  <Dropzone accept=".nc" onFiles={(files) => setFile(files[0] ?? null)} />
+                  {file && <FieldDescription>Selected {file.name}.</FieldDescription>}
+                  <FieldDescription>Uploads are private until you share them.</FieldDescription>
+                </Field>
+                <DialogFooter>
+                  {/* Enabled with nothing chosen, the click used to be a silent
+                      no-op, which reads as a broken button. */}
+                  <Button type="submit" disabled={!file}>
+                    Import
+                  </Button>
+                </DialogFooter>
+              </form>
+            </TabsContent>
+          )}
           <TabsContent value="url" className="mt-4">
             <form onSubmit={submitUrl} className="flex flex-col gap-3">
               <Field>
@@ -99,7 +126,10 @@ export function UploadNetworkDialog({
                   value={url}
                   onChange={(e) => setUrl(e.target.value)}
                 />
-                <FieldDescription>Uploads are private until you share them.</FieldDescription>
+                {/* Local mode has no sharing to speak of. */}
+                {!isLocal && (
+                  <FieldDescription>Uploads are private until you share them.</FieldDescription>
+                )}
               </Field>
               <DialogFooter>
                 <Button type="submit" disabled={!url.trim()}>
@@ -108,6 +138,26 @@ export function UploadNetworkDialog({
               </DialogFooter>
             </form>
           </TabsContent>
+          {isLocal && (
+            <TabsContent value="local" className="mt-4">
+              <form onSubmit={submitLocal} className="flex flex-col gap-3">
+                <Field>
+                  <FieldLabel>NetCDF file on this machine</FieldLabel>
+                  <DirectoryPicker mode="nc" value={localPath} onChange={setLocalPath} />
+                  <FieldDescription>
+                    The file is read where it lies, never copied. Removing the network later
+                    leaves it on disk.
+                  </FieldDescription>
+                </Field>
+                <DialogFooter>
+                  <Button type="submit" disabled={!localPath || registerNetwork.isPending}>
+                    {registerNetwork.isPending && <Loader2 className="size-4 animate-spin" />}
+                    Add network
+                  </Button>
+                </DialogFooter>
+              </form>
+            </TabsContent>
+          )}
         </Tabs>
       </DialogContent>
     </Dialog>

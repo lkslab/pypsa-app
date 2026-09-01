@@ -42,9 +42,18 @@ def validate_path(
 
     The default admits the whole data dir, not just networks_path, so a local run
     output referenced in place from the snakedispatch scratch dir still loads.
+
+    In local mode, an unset base_dir skips the traversal guard entirely, since
+    there is one user on their own machine and the files live wherever they
+    registered them from.
     """
-    base_dir = base_dir or settings.data_dir_path
     path = Path(file_path).resolve()
+    if base_dir is None and settings.is_local:
+        if must_exist:
+            _check_exists(path)
+        return path
+
+    base_dir = base_dir or settings.data_dir_path
 
     try:
         path.relative_to(base_dir.resolve())
@@ -66,6 +75,17 @@ def validate_path(
         _check_exists(path)
 
     return path
+
+
+def is_http_git_url(url: str) -> bool:
+    """Whether a workflow url is one the app is willing to clone.
+
+    http(s) with a host, which rules out scp-style, file:// and git://. Shared
+    by the workspace clone and the local clone-and-register, so both surfaces
+    accept exactly the same set.
+    """
+    parsed = urllib.parse.urlparse(url)
+    return parsed.scheme in ("http", "https") and bool(parsed.netloc)
 
 
 def validate_external_url(url: str) -> None:

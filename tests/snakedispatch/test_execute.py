@@ -380,6 +380,21 @@ class TestGcLoop:
         # Job should still be removed despite cleanup failure
         assert store.get_job("gc-cleanup-err") is None
 
+    async def test_workdir_path_job_scrubbed_not_deleted(self, mock_backend, tmp_path):
+        store = JobStore(data_dir=tmp_path)
+        old = store.create_job("gc-in-place", workdir_path="/user/project")
+        store.mark_finished("gc-in-place", 0)
+        old.work_dir = "/user/project"
+        old.completed_at = datetime.now(UTC) - timedelta(hours=25)
+
+        await _run_one_iteration(gc_loop, store, mock_backend, max_age_hours=24)
+
+        assert store.get_job("gc-in-place") is None
+        mock_backend.cleanup.assert_not_called()
+        mock_backend.remove_control_files.assert_called_once_with(
+            "gc-in-place", "/user/project"
+        )
+
     async def test_keeps_recent_jobs(self, mock_backend, tmp_path):
         store = JobStore(data_dir=tmp_path)
         recent = store.create_job("gc-keep")

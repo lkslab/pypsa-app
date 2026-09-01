@@ -175,6 +175,35 @@ def test_version_agent_flags_flip_after_a_settings_put(
     assert after["agent_models"] == ["gpt-4o"]
 
 
+REGISTER_PATH = f"{API_V1_PREFIX}/projects/register"
+BROWSE_PATH = f"{API_V1_PREFIX}/projects/browse"
+NETWORK_REGISTER_PATH = f"{API_V1_PREFIX}/networks/register"
+
+
+def test_local_mode_mounts_the_registration_routes() -> None:
+    """Registration adopts what is on this machine, so it is local-only."""
+    assert {REGISTER_PATH, BROWSE_PATH, NETWORK_REGISTER_PATH} <= paths(build())
+
+
+def test_server_mode_omits_the_registration_routes() -> None:
+    server_paths = paths(build_authenticated())
+
+    assert REGISTER_PATH not in server_paths
+    assert BROWSE_PATH not in server_paths
+    assert NETWORK_REGISTER_PATH not in server_paths
+
+
+def test_browse_is_mounted_before_the_project_id_route() -> None:
+    """/browse must be registered before /{project_id}, which would otherwise
+    swallow it as a bad UUID.
+    """
+    ordered = list(build().openapi()["paths"])
+
+    assert ordered.index(BROWSE_PATH) < ordered.index(
+        f"{API_V1_PREFIX}/projects/{{project_id}}"
+    )
+
+
 @pytest.mark.parametrize("attribute", ["cors_origins"], ids=["cors"])
 def test_app_reads_the_settings_it_was_given(
     attribute: str, monkeypatch: pytest.MonkeyPatch
