@@ -7,8 +7,16 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
+from snakedispatch.backends.base import CONTROL_DIR, control_path
 from snakedispatch.backends.local import LocalBackend
 from snakedispatch.config import LocalConfig
+
+
+def _control_dir(work_dir: Path) -> Path:
+    """Create and return the control dir of work_dir."""
+    control = work_dir / CONTROL_DIR
+    control.mkdir(parents=True, exist_ok=True)
+    return control
 
 
 @pytest.fixture
@@ -182,7 +190,7 @@ class TestSetup:
 
 
 class TestLaunch:
-    async def test_writes_run_script(self, backend, tmp_path):
+    async def test_writes_run_script_into_control_dir(self, backend, tmp_path):
         work_dir = tmp_path / "scratch" / "jobs" / "job-1"
         work_dir.mkdir(parents=True)
 
@@ -191,11 +199,34 @@ class TestLaunch:
         ):
             await backend.launch("job-1", str(work_dir), configfile=None)
 
-        script = work_dir / ".run.sh"
+        script = control_path(work_dir, ".run.sh")
         assert script.exists()
+        assert not (work_dir / ".run.sh").exists()
         content = script.read_text()
-        assert "echo $$ > .pid" in content
+        assert "echo $$ > .pypsa-app/.pid" in content
         assert "snakemake" in content
+
+    async def test_snkmt_db_path_points_into_control_dir(self, backend, tmp_path):
+        work_dir = tmp_path / "scratch" / "jobs" / "job-1"
+        work_dir.mkdir(parents=True)
+
+        with patch.object(
+            backend, "_poll_until_pid_file", new=AsyncMock(return_value=None)
+        ):
+            await backend.launch("job-1", str(work_dir), configfile=None)
+
+        content = control_path(work_dir, ".run.sh").read_text()
+        assert str(control_path(work_dir.resolve(), "snkmt.db")) in content
+
+    async def test_polls_pid_inside_control_dir(self, backend, tmp_path):
+        work_dir = tmp_path / "scratch" / "jobs" / "job-1"
+        work_dir.mkdir(parents=True)
+
+        # The poll only succeeds because .pid sits inside the control dir.
+        (_control_dir(work_dir) / ".pid").write_text("12345")
+
+        with patch("snakedispatch.backends.local.asyncio.sleep", new_callable=AsyncMock):
+            await backend.launch("job-1", str(work_dir), configfile=None)
 
     async def test_rejects_path_traversal_configfile(self, backend, tmp_path):
         work_dir = tmp_path / "scratch" / "jobs" / "job-1"
@@ -247,11 +278,9 @@ class TestMonitor:
         self, backend, tmp_path
     ):
         work_dir = tmp_path / "scratch" / "jobs" / "job-mon"
-        work_dir.mkdir(parents=True)
-        log_path = work_dir / ".stdout.log"
-        exit_path = work_dir / ".exitcode"
-        log_path.write_text("line1\nline2\n")
-        exit_path.write_text("0")
+        control = _control_dir(work_dir)
+        (control / ".stdout.log").write_text("line1\nline2\n")
+        (control / ".exitcode").write_text("0")
 
         lines: list[str] = []
 
@@ -266,9 +295,9 @@ class TestMonitor:
 
     async def test_returns_nonzero_exit_code(self, backend, tmp_path):
         work_dir = tmp_path / "scratch" / "jobs" / "job-fail"
-        work_dir.mkdir(parents=True)
-        (work_dir / ".stdout.log").write_text("")
-        (work_dir / ".exitcode").write_text("1")
+        control = _control_dir(work_dir)
+        (control / ".stdout.log").write_text("")
+        (control / ".exitcode").write_text("1")
 
         code = await backend.monitor(
             "job-fail", str(work_dir), lambda _line: asyncio.sleep(0)
@@ -278,10 +307,9 @@ class TestMonitor:
 
     async def test_byte_offset_skips_already_seen_data(self, backend, tmp_path):
         work_dir = tmp_path / "scratch" / "jobs" / "job-offset"
-        work_dir.mkdir(parents=True)
-        log_path = work_dir / ".stdout.log"
-        log_path.write_text("already-seen\nnew-line\n")
-        (work_dir / ".exitcode").write_text("0")
+        control = _control_dir(work_dir)
+        (control / ".stdout.log").write_text("already-seen\nnew-line\n")
+        (control / ".exitcode").write_text("0")
 
         lines: list[str] = []
 
@@ -297,9 +325,8 @@ class TestMonitor:
 
     async def test_consecutive_errors_raise_after_10(self, backend, tmp_path):
         work_dir = tmp_path / "scratch" / "jobs" / "job-err"
-        work_dir.mkdir(parents=True)
         # Log file must exist so _drain_log calls asyncio.to_thread
-        (work_dir / ".stdout.log").write_text("data")
+        (_control_dir(work_dir) / ".stdout.log").write_text("data")
 
         with (
             patch(
@@ -328,8 +355,7 @@ class TestSyncSnkmtDb:
         import sqlite3
 
         work_dir = tmp_path / "scratch" / "jobs" / "job-sync"
-        work_dir.mkdir(parents=True)
-        src_db = work_dir / "snkmt.db"
+        src_db = _control_dir(work_dir) / "snkmt.db"
         conn = sqlite3.connect(str(src_db))
         conn.execute("CREATE TABLE workflows (id TEXT PRIMARY KEY)")
         conn.execute("INSERT INTO workflows VALUES ('wf-1')")
@@ -348,6 +374,8 @@ class TestSyncSnkmtDb:
     async def test_noop_when_snkmt_db_missing(self, backend, tmp_path):
         work_dir = tmp_path / "scratch" / "jobs" / "job-nosync"
         work_dir.mkdir(parents=True)
+        # A file of the same name at the workdir root is not the job's db
+        (work_dir / "snkmt.db").write_text("not a database")
         local_path = tmp_path / "data" / "jobs" / "job-nosync" / "snkmt.db"
 
         await backend.sync_snkmt_db("job-nosync", str(work_dir), local_path)
@@ -513,27 +541,28 @@ class TestLocalBackendIntegration:
         assert record.completed_at is not None
         # Snakefile should have been copied to work dir
         assert (Path(record.work_dir) / "Snakefile").exists()
+        # Control files stay out of the workflow tree
+        assert control_path(record.work_dir, ".exitcode").read_text().strip() == "0"
+        assert control_path(record.work_dir, ".pid").exists()
+        assert not (Path(record.work_dir) / ".exitcode").exists()
 
 
 class TestCheckJobStatus:
     async def test_returns_exit_code_when_exitcode_file_exists(self, backend, tmp_path):
         work_dir = tmp_path / "job"
-        work_dir.mkdir()
-        (work_dir / ".exitcode").write_text("0")
+        (_control_dir(work_dir) / ".exitcode").write_text("0")
         result = await backend.check_job_status("j1", str(work_dir))
         assert result == 0
 
     async def test_returns_none_when_pid_alive(self, backend, tmp_path):
         work_dir = tmp_path / "job"
-        work_dir.mkdir()
-        (work_dir / ".pid").write_text(str(os.getpid()))
+        (_control_dir(work_dir) / ".pid").write_text(str(os.getpid()))
         result = await backend.check_job_status("j2", str(work_dir))
         assert result is None  # our own PID is alive
 
     async def test_returns_negative_one_when_pid_dead(self, backend, tmp_path):
         work_dir = tmp_path / "job"
-        work_dir.mkdir()
-        (work_dir / ".pid").write_text("999999999")  # non-existent PID
+        (_control_dir(work_dir) / ".pid").write_text("999999999")  # non-existent PID
         result = await backend.check_job_status("j3", str(work_dir))
         assert result == -1
 
@@ -541,4 +570,12 @@ class TestCheckJobStatus:
         work_dir = tmp_path / "job"
         work_dir.mkdir()
         result = await backend.check_job_status("j4", str(work_dir))
+        assert result is None
+
+    async def test_ignores_control_files_at_workdir_root(self, backend, tmp_path):
+        work_dir = tmp_path / "job"
+        work_dir.mkdir()
+        (work_dir / ".exitcode").write_text("0")
+        (work_dir / ".pid").write_text("999999999")
+        result = await backend.check_job_status("j5", str(work_dir))
         assert result is None

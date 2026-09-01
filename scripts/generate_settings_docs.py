@@ -58,16 +58,17 @@ def grouped_fields() -> dict[str, list[tuple[str, FieldInfo]]]:
 def generate_env() -> str:
     lines = [
         "# Copy this file to .env and adjust values as needed.",
+        "# This template configures a server-mode deployment (the compose stack);",
+        "# local mode reads no env file.",
         "",
     ]
     for cat, fields in grouped_fields().items():
         lines += [f"# {cat}", "# " + "-" * len(cat), ""]
         for name, field in fields:
             if field.description:
-                server_only = get_extra(field, "server_only")
-                suffix = " [server mode only]" if server_only else ""
-                lines.append(f"# {field.description}{suffix}")
-            val = format_val(field.default)
+                lines.append(f"# {field.description}")
+            # The template is a server deployment, whatever the code default.
+            val = "server" if name == "mode" else format_val(field.default)
             prefix = "# " if is_commented(field) else ""
             lines += [f"{prefix}{name.upper()}={val or ''}", ""]
     return "\n".join(lines) + DOCKER_VARS

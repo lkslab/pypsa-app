@@ -19,9 +19,9 @@ from pypsa_app.backend.models import (
     UserRole,
     Visibility,
 )
-from pypsa_app.backend.services import workdir_git
 from pypsa_app.backend.services.agent_client import TurnEvent
 from pypsa_app.backend.services.agent_turns import TurnBuffer
+from pypsa_app.backend.services.project_workdir import project_dir
 
 
 @pytest.fixture
@@ -333,16 +333,16 @@ def _make_local_repo(tmp_path: Path) -> str:
 
 
 def _cloned_project(db: Session, user: User, tmp_path: Path) -> Project:
-    """A project with a real workflow clone and a pin, attachable to a session."""
+    """A project whose workdir is a real workflow clone with a pin."""
     project = Project(user_id=user.id, name="p", visibility=Visibility.PRIVATE)
     db.add(project)
     db.commit()
     origin = _make_local_repo(tmp_path)
-    wd = workdir_git.workflow_dir(project.id)
+    wd = project_dir(project.id)
     wd.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run(
-        ["git", "clone", origin, str(wd)], check=True, capture_output=True
-    )
+    subprocess.run(["git", "clone", origin, str(wd)], check=True, capture_output=True)
+    # What prepare_keyed leaves behind, so the app dir never dirties the tree.
+    (wd / ".git" / "info" / "exclude").write_text(".pypsa-app/\n")
     head = subprocess.run(
         ["git", "rev-parse", "HEAD"],
         cwd=wd,
@@ -398,7 +398,7 @@ async def test_editing_turn_snapshots_tree_and_emits_change_card(
     db.add(msg)
     db.commit()
 
-    snakefile = workdir_git.workflow_dir(project.id) / "Snakefile"
+    snakefile = project_dir(project.id) / "Snakefile"
 
     async def fake_stream(payload):
         snakefile.write_text("rule all:\n    input: []\n    output: []\n")
@@ -455,7 +455,7 @@ async def test_consecutive_edits_chain_from_previous_tree(
     session = AgentSession(user_id=user.id, name="x", project_id=project.id)
     db.add(session)
     db.commit()
-    snakefile = workdir_git.workflow_dir(project.id) / "Snakefile"
+    snakefile = project_dir(project.id) / "Snakefile"
 
     def _seed_msg() -> AgentMessage:
         m = AgentMessage(
@@ -526,7 +526,7 @@ async def test_snapshot_failure_never_fails_the_turn(
     # (so has_workflow_clone stays True and we exercise the swallow path).
     import shutil
 
-    git_dir = workdir_git.workflow_dir(project.id) / ".git"
+    git_dir = project_dir(project.id) / ".git"
     shutil.rmtree(git_dir)
     git_dir.mkdir()
 

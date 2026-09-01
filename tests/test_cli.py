@@ -1,11 +1,13 @@
 """Tests for the pypsa-app CLI."""
 
 import os
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 from click.testing import CliRunner
 
+from pypsa_app.backend.settings import SERVER_ONLY_FIELDS, Settings
 from pypsa_app.cli import main
 
 
@@ -13,7 +15,7 @@ from pypsa_app.cli import main
 def _isolate_env():
     """Fully restore os.environ, since serve writes to it directly."""
     saved = dict(os.environ)
-    for key in ("MODE", "BASE_URL"):
+    for key in ("MODE", "DATA_DIR", *(f.upper() for f in SERVER_ONLY_FIELDS)):
         os.environ.pop(key, None)
     yield
     os.environ.clear()
@@ -49,12 +51,16 @@ def test_serve_explicit_host_wins_in_local():
     assert run.call_args.kwargs["host"] == "192.0.2.10"
 
 
-def test_serve_injects_base_url_in_local():
-    _run(["--port", "9000"])
-    assert os.environ["BASE_URL"] == "http://127.0.0.1:9000"
+def test_serve_sets_no_server_only_env_vars_in_local(tmp_path: Path):
+    """serve must not export a var that MODE=local's Settings() would reject."""
+    _run(["--port", "9000", "--data-dir", str(tmp_path)])
+    leaked = SERVER_ONLY_FIELDS & {k.lower() for k in os.environ}
+    assert not leaked
+
+    # The documented startup path must actually construct without raising.
+    Settings()
 
 
-def test_serve_no_base_url_in_server_mode():
-    os.environ["MODE"] = "server"
-    _run([])
-    assert "BASE_URL" not in os.environ
+def test_serve_data_dir_flag_sets_data_dir_env(tmp_path: Path):
+    _run(["--data-dir", str(tmp_path)])
+    assert os.environ["DATA_DIR"] == str(tmp_path)

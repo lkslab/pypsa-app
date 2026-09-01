@@ -99,7 +99,7 @@ lint changed files instead.
 
 ### Two deployment modes (`MODE` setting)
 
-- **local**: Single-user, single process, SQLite, ephemeral Prefect under data_dir, auth off. Installed as a Python package.
+- **local**: Single-user, single process, SQLite, ephemeral Prefect under data_dir, auth off. Installed as a Python package. Its whole env surface is `MODE` + `DATA_DIR`; every other setting is server-only and is rejected with "is a server-mode setting".
 - **server**: Multi-user Docker stack with PostgreSQL, Redis, a Prefect server + worker, and auth. Auth and the assistant only exist in server mode; the local settings router only in local mode (why the OpenAPI dump merges both).
 
 ### Backend (`src/pypsa_app/`)
@@ -124,6 +124,15 @@ lint changed files instead.
 - One feature domain per `src/features/<domain>/` (networks, projects, runs, reports, workspace, map, tables, assistant, admin, …); app chrome in `src/components/shell/` (AppShell, tab strip, URL sync, dialog host)
 - `features/map` and `features/tables` are the two views of a network tab, switched by `shell/ViewSwitcher.tsx`
 - The README's Frontend section documents the full layout and conventions (persisted stores, dialog host, error surfacing) — read it before larger frontend work
+
+### Project workdirs
+
+A project's workdir (`{projects_root}/{project_id}`) *is* the workflow git checkout: repo content at
+the root, so a rule's `results/output.txt` lists as `results/output.txt` with no prefix. App-owned
+state lives in a git-excluded `.pypsa-app/` inside it (`project.json`, promoted networks, the run
+control files snakedispatch writes). Listings and file resolution hide every dot-prefixed segment, so
+`.pypsa-app/`, `.git/` and `.snakemake/` never surface through the API.
+`backend/services/project_workdir.py` is the only module allowed to touch workdir paths.
 
 ### Execution flow
 

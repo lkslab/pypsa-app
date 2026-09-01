@@ -1172,7 +1172,7 @@ def local_agent_client(
         ) -> object:
             import subprocess  # noqa: PLC0415
 
-            clone = Path(self._root) / workdir_key / "workflow"
+            clone = Path(self._root) / workdir_key
             clone.mkdir(parents=True, exist_ok=True)
 
             def g(*a: str) -> str:
@@ -1187,6 +1187,7 @@ def local_agent_client(
             g("init", "-b", "main")
             g("-c", "user.email=t@t", "-c", "user.name=t", "commit",
               "--allow-empty", "-m", "i")
+            (clone / ".git" / "info" / "exclude").write_text(".pypsa-app/\n")
             sha = g("rev-parse", "HEAD")
             return KeyedPrepareResult(
                 work_dir=str(clone), git_ref=git_ref, git_sha=sha, git_dirty=False

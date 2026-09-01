@@ -47,7 +47,7 @@ from pypsa_app.backend.services.callback import send_after_response
 from pypsa_app.backend.services.config_deviations import compute_deviations
 from pypsa_app.backend.services.config_snapshot import run_config_snapshot
 from pypsa_app.backend.services.project_workdir import (
-    ensure_project_dirs,
+    has_workflow_clone,
     list_workdir,
     resolve_workdir_file,
 )
@@ -58,7 +58,7 @@ from pypsa_app.backend.services.sync import (
     list_runs_page,
     sync_run_from_job,
 )
-from pypsa_app.backend.services.workdir_git import has_workflow_clone, show_file
+from pypsa_app.backend.services.workdir_git import show_file
 from pypsa_app.backend.services.workspace import ensure_ground_truth
 from pypsa_app.backend.settings import settings
 
@@ -168,7 +168,6 @@ def create_run(
 
     _guard_ref(project, body.git_ref)
     workflow = _pin_workflow(project, body.workflow)
-    ensure_project_dirs(project.id)
 
     payload: dict[str, Any] = {
         "workflow": workflow,

@@ -1,5 +1,5 @@
 /**
- * The workspace Changes tab. Two lenses of the cumulative `workflow/` change
+ * The workspace Changes tab. Two lenses of the cumulative workflow change
  * against the ground-truth pin. Files (per-file unified diff) and Config (the
  * semantic view of which config knobs deviate from stock defaults for a chosen
  * config file). Opened from the workdir tree's diff action or the chat change
@@ -179,11 +179,11 @@ function FilesLens({ projectId }: { projectId: string }) {
 
 const YAML = /\.ya?ml$/i
 
-/** The workflow-relative yaml config files present in the live tree. */
+/** The yaml config files present in the live tree, checkout-relative. */
 function configCandidates(files: { path: string }[] | undefined): string[] {
   return (files ?? [])
-    .filter((f) => f.path.startsWith("workflow/") && YAML.test(f.path))
-    .map((f) => f.path.slice("workflow/".length))
+    .filter((f) => YAML.test(f.path))
+    .map((f) => f.path)
     .sort()
 }
 

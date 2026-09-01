@@ -47,7 +47,8 @@ from pypsa_app.backend.services.project import (
     project_contents,
 )
 from pypsa_app.backend.services.project_workdir import (
-    ensure_project_dirs,
+    WorkspaceNotReadyError,
+    has_workflow_clone,
     list_workdir,
     promote_network,
     resolve_workdir_file,
@@ -58,7 +59,6 @@ from pypsa_app.backend.services.workdir_git import (
     commit_tree_of,
     diff_summary,
     file_patch,
-    has_workflow_clone,
     head_sha,
     show_file,
     snapshot_tree,
@@ -140,7 +140,6 @@ def create_project(
     db.add(project)
     db.commit()
     db.refresh(project)
-    ensure_project_dirs(project.id)
     return project
 
 
@@ -346,7 +345,7 @@ def get_project_config_deviations(
 ) -> ConfigDeviationsResponse:
     """How a live working-tree config deviates from the workflow's stock default.
 
-    The user side is the live file under workflow/, the default side is read from
+    The user side is the live file in the checkout, the default side is read from
     the pinned commit, so editing the default in the tree never moves the baseline.
     """
     project = auth.model
@@ -357,7 +356,7 @@ def get_project_config_deviations(
     if default_yaml is None:
         raise HTTPException(404, "default config is absent at the pinned commit")
     try:
-        user_path = resolve_workdir_file(project.id, f"workflow/{configfile}")
+        user_path = resolve_workdir_file(project.id, configfile)
         user_yaml = user_path.read_text()
     except (InvalidPathError, OSError) as exc:
         raise HTTPException(404, "configfile not found in the workspace") from exc
@@ -405,14 +404,16 @@ def upload_project_workdir_file(
     file: UploadFile,
     path: Annotated[str, Form(description="Workdir-relative destination")],
 ) -> WorkdirFileResponse:
-    """Upload a file to a workdir-relative path. Rejects networks/ writes."""
+    """Upload a file to a workdir-relative path. Needs a materialized workspace."""
     max_bytes = settings.max_upload_size_mb * 1024 * 1024
     try:
         entry = write_workdir_file(
             auth.model.id, path, _iter_upload_file(file), max_bytes
         )
+    except WorkspaceNotReadyError as exc:
+        raise HTTPException(409, str(exc)) from exc
     except ValueError as exc:
-        # Size overflow is a payload problem, a networks/ write is a bad request.
+        # The only remaining service-level refusal is a size overflow.
         status = 413 if "too large" in str(exc) else 422
         raise HTTPException(status, str(exc)) from exc
     return WorkdirFileResponse(path=entry.path, size=entry.size)

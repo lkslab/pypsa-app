@@ -38,10 +38,7 @@ from pypsa_app.backend.schemas.agent import (
 from pypsa_app.backend.schemas.project import PromoteRequest, WorkspaceStatusResponse
 from pypsa_app.backend.services.agent_report import markdown_to_report_content
 from pypsa_app.backend.services.backend_registry import backend_registry
-from pypsa_app.backend.services.project_workdir import (
-    ensure_project_dirs,
-    promote_network,
-)
+from pypsa_app.backend.services.project_workdir import promote_network
 from pypsa_app.backend.services.workdir_git import GitReadError
 from pypsa_app.backend.services.workspace import ensure_ground_truth, workspace_status
 from pypsa_app.backend.tasks import create_workspace_flow, queue_task
@@ -252,7 +249,6 @@ def create_agent_run(
             400, "backend_id is required when multiple backends are available"
         )
 
-    ensure_project_dirs(project.id)
     # Snakedispatch has no targets field, so targets ride the tail of snakemake_args.
     snakemake_args = (body.snakemake_args or []) + (body.targets or []) or None
     payload = {

@@ -1,10 +1,12 @@
 """The project workdir store, unit level.
 
 The store owns every workdir path decision. Covers key-based resolution and its
-escape guards, the dotfile-hiding listing, the size-limited write, promotion of
-run outputs into Network rows, and the create/delete wiring around it.
+escape guards, the dotfile-hiding listing, the size-limited write, the app-owned
+.pypsa-app/ dir, promotion of run outputs into Network rows, and the
+create/delete wiring around it.
 """
 
+import json
 import shutil
 import uuid
 from pathlib import Path
@@ -20,7 +22,9 @@ from pypsa_app.backend.services.network import delete_network_and_file
 from pypsa_app.backend.services.project import delete_project_cascade
 from pypsa_app.backend.services.project_workdir import (
     WorkdirEntry,
-    ensure_project_dirs,
+    WorkspaceNotReadyError,
+    app_dir,
+    ensure_app_dir,
     list_workdir,
     project_dir,
     promote_network,
@@ -33,7 +37,7 @@ from pypsa_app.backend.utils.validation import InvalidPathError
 
 @pytest.fixture
 def store_env(app_factory):
-    """An app, its admin user, and a project whose workdir tree exists."""
+    """An app, its admin user, and a project whose workspace is materialized."""
     app_factory()
     with new_session() as db:
         user = db.scalars(sa.select(User)).one()
@@ -41,8 +45,15 @@ def store_env(app_factory):
         db.add(project)
         db.commit()
         db.refresh(project)
-        ensure_project_dirs(project.id)
+        materialize(project.id)
         yield db, user, project
+
+
+def materialize(project_id: uuid.UUID) -> Path:
+    """What a clone leaves behind, as far as the store cares: a .git marker."""
+    root = project_dir(project_id)
+    (root / ".git").mkdir(parents=True, exist_ok=True)
+    return root
 
 
 def put_file(project_id: uuid.UUID, rel_path: str, data: bytes = b"x") -> Path:
@@ -71,12 +82,44 @@ def test_explicit_projects_root_wins(app_factory, tmp_path: Path) -> None:
     assert settings.projects_path == tmp_path / "proot"
 
 
-def test_ensure_creates_the_workdir_tree(store_env) -> None:
+def test_app_dir_is_dot_hidden_inside_the_workdir(store_env) -> None:
     _db, _user, project = store_env
 
-    root = project_dir(project.id)
-    assert (root / "data").is_dir()
-    assert (root / "networks").is_dir()
+    assert app_dir(project.id) == project_dir(project.id) / ".pypsa-app"
+    assert not app_dir(project.id).exists()
+
+
+def test_ensure_app_dir_writes_the_project_identity(store_env) -> None:
+    _db, _user, project = store_env
+
+    path = ensure_app_dir(project.id)
+
+    assert path == app_dir(project.id)
+    assert json.loads((path / "project.json").read_text()) == {
+        "project_id": str(project.id)
+    }
+
+
+def test_ensure_app_dir_leaves_an_existing_identity_alone(store_env) -> None:
+    _db, _user, project = store_env
+    ensure_app_dir(project.id)
+    (app_dir(project.id) / "project.json").write_text('{"project_id": "kept"}')
+
+    ensure_app_dir(project.id)
+
+    assert json.loads((app_dir(project.id) / "project.json").read_text()) == {
+        "project_id": "kept"
+    }
+
+
+def test_app_dir_stays_out_of_the_listing_and_resolution(store_env) -> None:
+    _db, _user, project = store_env
+    ensure_app_dir(project.id)
+    put_file(project.id, "Snakefile")
+
+    assert [e.path for e in list_workdir(project.id)] == ["Snakefile"]
+    with pytest.raises(InvalidPathError):
+        resolve_workdir_file(project.id, ".pypsa-app/project.json")
 
 
 def test_resolve_returns_the_file_inside_the_workdir(store_env) -> None:
@@ -181,11 +224,28 @@ def test_write_creates_parents_and_reports_the_entry(store_env) -> None:
     assert written.read_bytes() == b"abcd"
 
 
-def test_write_refuses_the_networks_dir(store_env) -> None:
+def test_write_accepts_a_networks_key_as_repo_content(store_env) -> None:
     _db, _user, project = store_env
 
-    with pytest.raises(ValueError, match="networks"):
-        write_workdir_file(project.id, "networks/n.nc", [b"x"], max_bytes=100)
+    entry = write_workdir_file(project.id, "networks/n.nc", [b"x"], max_bytes=100)
+
+    assert entry == WorkdirEntry("networks/n.nc", 1)
+
+
+def test_write_before_the_clone_refuses(app_factory) -> None:
+    app_factory()
+    with new_session() as db:
+        user = db.scalars(sa.select(User)).one()
+        project = Project(user_id=user.id, name="p", visibility=Visibility.PRIVATE)
+        db.add(project)
+        db.commit()
+        project_id = project.id
+
+    with pytest.raises(WorkspaceNotReadyError):
+        write_workdir_file(project_id, "config.yaml", [b"x"], max_bytes=100)
+
+    # Nothing was created, so a later clone still finds an empty target.
+    assert not project_dir(project_id).exists()
 
 
 def test_write_refuses_escapes(store_env) -> None:
@@ -223,7 +283,7 @@ def test_promotion_creates_a_network_under_the_project_tree(promote_env) -> None
     result = promote_network(db, project, "results/net.nc", user)
 
     network = result.network
-    assert Path(network.file_path).parent == project_dir(project.id) / "networks"
+    assert Path(network.file_path).parent == app_dir(project.id) / "networks"
     assert Path(network.file_path).exists()
     assert result.created_path == Path(network.file_path)
     assert network.project_id == project.id
@@ -271,16 +331,15 @@ def test_promotion_with_a_run_links_source_run_id(promote_env) -> None:
 # --- wiring ---------------------------------------------------------------
 
 
-def test_create_project_route_makes_the_workdir_tree(app_factory) -> None:
+def test_create_project_route_touches_no_filesystem(app_factory) -> None:
     app = app_factory((projects_router, "/projects"))
     client = TestClient(app)
 
     response = client.post("/projects/", json={"name": "fresh"})
 
     assert response.status_code == 201
-    root = project_dir(uuid.UUID(response.json()["id"]))
-    assert (root / "data").is_dir()
-    assert (root / "networks").is_dir()
+    # The clone needs an empty target, so creation pre-creates nothing.
+    assert not project_dir(uuid.UUID(response.json()["id"])).exists()
 
 
 def test_cascade_delete_removes_the_workdir(promote_env) -> None:

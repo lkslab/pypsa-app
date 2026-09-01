@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from snakedispatch.backends.base import CONTROL_DIR
 from snakedispatch.backends.slurm_ssh import (
     MONITOR_DEAD_SENTINEL,
     MONITOR_LOG_MARKER,
@@ -38,12 +39,11 @@ def backend(slurm_config) -> SlurmSSHBackend:
 class TestBuildStatusCheckCmd:
     def test_contains_exitcode_check(self):
         cmd = _build_status_check_cmd("'/work/dir'")
-        assert ".exitcode" in cmd
-        assert "'/work/dir'" in cmd
+        assert "'/work/dir'/.pypsa-app/.exitcode" in cmd
 
     def test_contains_pid_probe(self):
         cmd = _build_status_check_cmd("'/work/dir'")
-        assert ".pid" in cmd
+        assert "'/work/dir'/.pypsa-app/.pid" in cmd
         assert "kill -0" in cmd
 
     def test_contains_sentinels(self):
@@ -96,25 +96,29 @@ class TestWorkDir:
 
 class TestBuildWrapperScript:
     def test_script_contains_pid_and_snakemake(self):
-        script = build_wrapper_script("/opt/pixi", "/work/snkmt.db", None, None)
-        assert "echo $$ > .pid" in script
+        script = build_wrapper_script(
+            "/opt/pixi", "/work/snkmt.db", CONTROL_DIR, None, None
+        )
+        assert "echo $$ > .pypsa-app/.pid" in script
         assert "snakemake" in script
         assert "/opt/pixi" in script
 
     def test_configfile_arg_included(self):
         script = build_wrapper_script(
-            "/opt/pixi", "/work/snkmt.db", "config/prod.yaml", None
+            "/opt/pixi", "/work/snkmt.db", CONTROL_DIR, "config/prod.yaml", None
         )
         assert "--configfile config/prod.yaml" in script
 
     def test_extra_args_included(self):
         script = build_wrapper_script(
-            "/opt/pixi", "/work/snkmt.db", None, ["--cores", "4"]
+            "/opt/pixi", "/work/snkmt.db", CONTROL_DIR, None, ["--cores", "4"]
         )
         assert "--cores 4" in script
 
     def test_no_configfile_no_extra_args(self):
-        script = build_wrapper_script("/opt/pixi", "/work/snkmt.db", None, None)
+        script = build_wrapper_script(
+            "/opt/pixi", "/work/snkmt.db", CONTROL_DIR, None, None
+        )
         assert "--configfile" not in script
 
 
@@ -187,6 +191,85 @@ class TestMonitorParsing:
 
         assert exit_code == 0
         assert call_count == 2
+
+
+class _SftpFile:
+    """Minimal async-context stand-in for an asyncssh SFTP file handle."""
+
+    def __init__(self, path: str, sink: dict[str, str]) -> None:
+        self._path = path
+        self._sink = sink
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc_info):
+        return False
+
+    async def write(self, data: str) -> None:
+        self._sink[self._path] = data
+
+
+class _SftpClient:
+    def __init__(self, sink: dict[str, str]) -> None:
+        self._sink = sink
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc_info):
+        return False
+
+    def open(self, path: str, mode: str):  # noqa: ARG002 mirrors asyncssh signature
+        return _SftpFile(path, self._sink)
+
+
+class _RemoteProcess:
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc_info):
+        return False
+
+    async def wait(self) -> int:
+        return 0
+
+
+class TestLaunchPaths:
+    async def test_control_files_live_in_control_dir(self, backend):
+        written: dict[str, str] = {}
+        ssh_calls: list[str] = []
+
+        conn = MagicMock()
+        conn.start_sftp_client = MagicMock(return_value=_SftpClient(written))
+        conn.create_process = MagicMock(return_value=_RemoteProcess())
+
+        exists = MagicMock()
+        exists.stdout = "EXISTS"
+        exists.exit_status = 0
+
+        async def run_ssh(cmd, **kwargs):
+            ssh_calls.append(cmd)
+            return exists
+
+        with (
+            patch.object(backend, "_get_conn", new=AsyncMock(return_value=conn)),
+            patch.object(backend, "_run_ssh", side_effect=run_ssh),
+            patch("snakedispatch.backends.base.asyncio.sleep", new_callable=AsyncMock),
+        ):
+            await backend.launch("job-1", "/scratch/jobs/job-1", configfile=None)
+
+        assert list(written) == ["/scratch/jobs/job-1/.pypsa-app/.run.sh"]
+        script = written["/scratch/jobs/job-1/.pypsa-app/.run.sh"]
+        assert "echo $$ > .pypsa-app/.pid" in script
+        assert "/scratch/jobs/job-1/.pypsa-app/snkmt.db" in script
+
+        assert any("mkdir -p" in cmd and CONTROL_DIR in cmd for cmd in ssh_calls)
+        assert any("/.pypsa-app/.pid" in cmd for cmd in ssh_calls)
+
+        launch_cmd = conn.create_process.call_args.args[0]
+        assert "/.pypsa-app/.run.sh" in launch_cmd
+        assert "bash .pypsa-app/.run.sh" in launch_cmd
 
 
 class TestLaunchRejection:
@@ -416,6 +499,7 @@ class TestMonitorByteOffset:
         assert received_cmds
         # tail -c +N is 1-based, so offset 100 → "+101"
         assert "+101" in received_cmds[0]
+        assert "/scratch/jobs/job-1/.pypsa-app/.stdout.log" in received_cmds[0]
 
 
 class TestMonitorErrorRecovery:
@@ -652,3 +736,27 @@ class TestCleanupSlurm:
         assert any("kill -9" in cmd for cmd in ssh_calls)
         assert any("scancel" in cmd for cmd in ssh_calls)
         assert any("rm -rf" in cmd for cmd in ssh_calls)
+        kill_cmds = [cmd for cmd in ssh_calls if "kill" in cmd]
+        assert all(
+            "/scratch/jobs/job-1/.pypsa-app/.pid" in cmd for cmd in kill_cmds
+        )
+
+
+class TestSyncSnkmtDbSlurm:
+    async def test_backs_up_db_from_control_dir(self, backend, tmp_path):
+        ssh_calls: list[str] = []
+
+        async def run_ssh(cmd, **kwargs):
+            ssh_calls.append(cmd)
+            result = MagicMock()
+            result.exit_status = 1  # backup "fails", so no download is attempted
+            result.stdout = ""
+            return result
+
+        with patch.object(backend, "_run_ssh", side_effect=run_ssh):
+            await backend.sync_snkmt_db(
+                "job-1", "/scratch/jobs/job-1", tmp_path / "snkmt.db"
+            )
+
+        assert "/scratch/jobs/job-1/.pypsa-app/snkmt.db" in ssh_calls[0]
+        assert "/scratch/jobs/job-1/.pypsa-app/snkmt.db.bak" in ssh_calls[0]

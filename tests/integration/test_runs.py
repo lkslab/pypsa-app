@@ -91,11 +91,10 @@ def test_successful_run_produces_logs_and_outputs(
     # bind-mounted volume.
     outputs = api.get(f"/api/v1/runs/{run['id']}/outputs", timeout=180.0)
     assert outputs.status_code == 200, outputs.text
-    # Paths are relative to the project workdir, and the workflow is cloned into
-    # `workflow/` inside it, so the rule's `results/output.txt` is listed under
-    # that prefix.
+    # Paths are relative to the project workdir, which is the workflow checkout
+    # itself, so the rule's output is listed at `results/output.txt` with no prefix.
     paths = [entry["path"] for entry in outputs.json()]
-    assert any(path.endswith("results/output.txt") for path in paths), paths
+    assert "results/output.txt" in paths, paths
 
 
 def test_failing_run_reaches_a_failed_status(

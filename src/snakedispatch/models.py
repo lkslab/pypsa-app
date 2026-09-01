@@ -52,7 +52,7 @@ class JobCreate(BaseModel):
     workdir_key: str | None = Field(
         None,
         description="Persistent workdir identifier. The job runs inside "
-        "{workdir_root}/{workdir_key}/workflow, reused across jobs. "
+        "{workdir_root}/{workdir_key}, reused across jobs. "
         "Requires a git-URL workflow.",
     )
     git_ref: str | None = Field(

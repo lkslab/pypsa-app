@@ -42,7 +42,7 @@ def test_agent_models_parse_with_first_as_default() -> None:
 
 
 def test_agent_app_url_falls_back_to_base_url() -> None:
-    s = Settings(base_url="http://localhost:5173")
+    s = server(base_url="http://localhost:5173")
     assert s.agent_app_url is None
     assert (s.agent_app_url or s.base_url) == "http://localhost:5173"
 

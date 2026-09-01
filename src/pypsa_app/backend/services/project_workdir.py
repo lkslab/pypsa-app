@@ -1,6 +1,7 @@
 """Project workdir store, the one module that owns workdir paths.
 
-Every path decision for a project's workdir lives here. Callers hand in a
+The workdir is the workflow git checkout itself, with repo content at the root
+and app-owned state under a git-excluded `.pypsa-app/` inside it. Callers hand in a
 project id plus a workdir-relative key and get resolution, listing, writes,
 and promotion of run outputs into Network rows. Nothing else in pypsa-app
 may touch workdir paths.
@@ -8,6 +9,7 @@ may touch workdir paths.
 
 from __future__ import annotations
 
+import json
 import shutil
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -18,6 +20,7 @@ from pypsa_app.backend.services.network import (
 )
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.validation import InvalidPathError, validate_path
+from pypsa_app.constants import APP_DIR_NAME
 
 if TYPE_CHECKING:
     import uuid
@@ -37,17 +40,37 @@ class WorkdirEntry(NamedTuple):
     size: int
 
 
+class WorkspaceNotReadyError(Exception):
+    """A write needs the workflow checkout, which is not materialized yet."""
+
+
 def project_dir(project_id: uuid.UUID) -> Path:
     """The workdir root for a project. Pure path math, no I/O."""
     return settings.projects_path / str(project_id)
 
 
-def ensure_project_dirs(project_id: uuid.UUID) -> Path:
-    """Create the workdir with its data/ and networks/ subdirs."""
-    root = project_dir(project_id)
-    for sub in ("data", "networks"):
-        (root / sub).mkdir(parents=True, exist_ok=True)
-    return root
+def has_workflow_clone(project_id: uuid.UUID) -> bool:
+    """True when the workdir has been materialized as a workflow checkout."""
+    return (project_dir(project_id) / ".git").exists()
+
+
+def app_dir(project_id: uuid.UUID) -> Path:
+    """The app-owned dir inside the checkout. Pure path math, no I/O."""
+    return project_dir(project_id) / APP_DIR_NAME
+
+
+def ensure_app_dir(project_id: uuid.UUID) -> Path:
+    """Create the app-owned dir with its identity file and return it.
+
+    Only ever called once a checkout exists, since creating it earlier would
+    leave a non-empty non-git directory that the keyed clone refuses to clone into.
+    """
+    path = app_dir(project_id)
+    path.mkdir(parents=True, exist_ok=True)
+    identity = path / "project.json"
+    if not identity.exists():
+        identity.write_text(json.dumps({"project_id": str(project_id)}))
+    return path
 
 
 def delete_project_dir(project_id: uuid.UUID) -> None:
@@ -98,14 +121,16 @@ def write_workdir_file(
 ) -> WorkdirEntry:
     """Stream chunks to a key inside the workdir, creating parent dirs.
 
-    Refuses keys under networks/, which the app manages through promotion.
+    Needs the checkout to exist, since a write into an empty project dir would
+    leave the keyed clone with a non-empty target it refuses to clone into.
     """
     root = project_dir(project_id)
+    # Key first, so an escape is refused as one whether or not a clone exists.
     path = _resolve_visible(root, rel_path, must_exist=False)
     rel = path.relative_to(root.resolve())
-    if rel.parts and rel.parts[0] == "networks":
-        msg = "networks/ is app-managed, promote networks instead"
-        raise ValueError(msg)
+    if not has_workflow_clone(project_id):
+        msg = "workspace not ready"
+        raise WorkspaceNotReadyError(msg)
     path.parent.mkdir(parents=True, exist_ok=True)
     try:
         size = stream_to_file_with_limit(chunks, path, max_bytes)
@@ -139,5 +164,5 @@ def promote_network(
         source_path=rel_path,
         project_id=project.id,
         owned=True,
-        dest_dir=project_dir(project.id) / "networks",
+        dest_dir=ensure_app_dir(project.id) / "networks",
     )

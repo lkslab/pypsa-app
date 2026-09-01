@@ -65,13 +65,13 @@ def run_config_snapshot(
 ) -> str | None:
     """Snapshot the config the run launches with, preferring the local tree.
 
-    If the configfile already exists under the project's workflow/ clone, that
-    is the tree that actually runs, so snapshot it. Otherwise fall back to the
-    remote fetch. Any failure returns None and never breaks run creation.
+    If the configfile already exists in the project's checkout, that is the tree
+    that actually runs, so snapshot it. Otherwise fall back to the remote fetch.
+    Any failure returns None and never breaks run creation.
     """
     if configfile:
         try:
-            local = resolve_workdir_file(project_id, f"workflow/{configfile}")
+            local = resolve_workdir_file(project_id, configfile)
             return local.read_text()
         except (InvalidPathError, OSError):
             pass

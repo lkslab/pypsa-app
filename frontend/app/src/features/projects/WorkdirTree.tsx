@@ -31,12 +31,9 @@ const emptyNode = (name: string): TreeNode => ({ name, dirs: new Map(), files: [
 /** The per-file actions the tree threads down to its rows. */
 interface TreeActions {
   promote: ReturnType<typeof usePromoteNetwork>
-  /** Open the workflow diff at a file, offered only under `workflow/`. */
+  /** Open the workflow diff at a file. The workdir is the checkout itself. */
   openDiff?: (path: string) => void
 }
-
-/** Files the workflow diff speaks for live under `workflow/`. */
-const isWorkflowFile = (path: string) => path.startsWith("workflow/")
 
 /** Fold the flat listing into a nested tree, splitting each path on "/". */
 function buildTree(files: FileEntry[]): TreeNode {
@@ -97,7 +94,7 @@ function FileRow({
               Promote
             </Button>
           )}
-          {openDiff && isWorkflowFile(file.path) && (
+          {openDiff && (
             <Button
               variant="ghost"
               size="icon"
