@@ -125,11 +125,14 @@ function NewChatLauncher() {
 /** The projects manager. A project is the container everything else lives in. */
 export default function ProjectsListPage() {
   const { isAdmin, user, agentEnabled, deploymentMode } = useAuth()
+  // Local mode shares with no one, so nothing on this page speaks of visibility.
+  const isLocal = deploymentMode === "local"
   const navigate = useNavigate()
 
+  const columns = isLocal ? COLUMNS.filter((c) => c.value !== "visibility") : COLUMNS
   const { list, setList, params, visibleColumns, toggleSort, filtered, clearFilters } = useListState(
     "projects",
-    COLUMNS,
+    columns,
     { sortBy: "created_at", pageSize: PAGE_SIZE, facets: ["owner", "visibility"] },
   )
   const { search, offset, sortBy, sortDir, owner, visibility } = list
@@ -147,7 +150,9 @@ export default function ProjectsListPage() {
           <div className="min-w-0 flex-1">
             <h1 className="text-2xl font-semibold tracking-tight">Projects</h1>
             <p className="text-sm text-muted-foreground">
-              Group networks, runs, reports and chats, and share them as one.
+              {isLocal
+                ? "Group networks, runs, reports and chats."
+                : "Group networks, runs, reports and chats, and share them as one."}
             </p>
           </div>
           {/* Only local mode has a filesystem of the user's to adopt from. */}
@@ -182,13 +187,15 @@ export default function ProjectsListPage() {
                 selected={owner}
                 onChange={(v) => setList({ owner: v, offset: 0 })}
               />
-              <FacetFilter
-                title="Visibility"
-                icon={Eye}
-                options={VISIBILITY_OPTIONS}
-                selected={visibility}
-                onChange={(v) => setList({ visibility: v, offset: 0 })}
-              />
+              {!isLocal && (
+                <FacetFilter
+                  title="Visibility"
+                  icon={Eye}
+                  options={VISIBILITY_OPTIONS}
+                  selected={visibility}
+                  onChange={(v) => setList({ visibility: v, offset: 0 })}
+                />
+              )}
               {filtered && (
                 <Button variant="ghost" size="sm" onClick={clearFilters}>
                   <X />
@@ -196,7 +203,7 @@ export default function ProjectsListPage() {
                 </Button>
               )}
               <ColumnsMenu
-                columns={COLUMNS}
+                columns={columns}
                 hidden={list.hiddenCols}
                 onChange={(v) => setList({ hiddenCols: v })}
               />
@@ -222,11 +229,12 @@ export default function ProjectsListPage() {
             onRowClick={(p) => navigate(`/projects/${p.id}`)}
             renderPrimaryCell={(p) => (
               <div className="flex items-center gap-2">
-                {p.visibility === "public" ? (
-                  <Globe className="size-3.5 shrink-0 text-muted-foreground" />
-                ) : (
-                  <Lock className="size-3.5 shrink-0 text-muted-foreground" />
-                )}
+                {!isLocal &&
+                  (p.visibility === "public" ? (
+                    <Globe className="size-3.5 shrink-0 text-muted-foreground" />
+                  ) : (
+                    <Lock className="size-3.5 shrink-0 text-muted-foreground" />
+                  ))}
                 <div className="min-w-0">
                   <div className="truncate font-medium">{p.name}</div>
                   {/* Shows the path, the only thing telling apart two checkouts of the same workflow. */}

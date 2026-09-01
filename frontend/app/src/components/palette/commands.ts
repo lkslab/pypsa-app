@@ -15,11 +15,11 @@ import {
   PanelLeft,
   PanelRight,
   Play,
+  Plus,
   Settings,
   Shield,
   Sun,
   Table2,
-  Upload,
   X,
   type LucideIcon,
 } from "lucide-react"
@@ -94,9 +94,9 @@ const onNetwork = (ctx: CommandCtx) => !!ctx.inWorkspace && !!ctx.networkId
 export const commands: Command[] = [
   {
     id: "create.network",
-    label: "Upload network",
+    label: "Add network",
     group: "Create",
-    icon: Upload,
+    icon: Plus,
     run: () => showDialog({ kind: "uploadNetwork" }),
   },
   {

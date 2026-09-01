@@ -115,8 +115,9 @@ const setup = ({
   runsList = [] as Record<string, unknown>[],
   path = `/runs/${RUN_ID}`,
   workflow = { rules: [] } as Record<string, unknown>,
+  mode = "server",
 } = {}) => {
-  http.route("/api/v1/version/", { version: "1.0.0", mode: "server", auth_enabled: true, runs_enabled: runsEnabled })
+  http.route("/api/v1/version/", { version: "1.0.0", mode, auth_enabled: true, runs_enabled: runsEnabled })
   http.route("/api/v1/auth/me", { username, role: "user", permissions })
   if (runMissing) {
     http.route(`/api/v1/runs/${RUN_ID}`, { detail: "Run not found" }, 404)
@@ -223,6 +224,13 @@ describe("RunDetailPage", () => {
     await screen.findByText("pypsa-eur")
     expect(screen.queryByRole("button", { name: /private/i })).not.toBeInTheDocument()
     expect(screen.getByText("private")).toBeInTheDocument()
+  })
+
+  it("shows no visibility at all in local mode, which has no one to share with", async () => {
+    setup({ mode: "local" })
+    await screen.findByText("pypsa-eur")
+    expect(screen.queryByRole("button", { name: /private/i })).not.toBeInTheDocument()
+    expect(screen.queryByText("private")).not.toBeInTheDocument()
   })
 
   it("lets an admin act on a run they do not own", async () => {

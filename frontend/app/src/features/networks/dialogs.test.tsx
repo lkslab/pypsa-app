@@ -133,6 +133,21 @@ describe("UploadNetworkDialog in local mode", () => {
     return { onOpenChange }
   }
 
+  it("offers linking and URL import only — an upload would copy what is already on disk", async () => {
+    setupLocal()
+    expect(await screen.findByRole("tab", { name: /local file/i })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    )
+    expect(screen.queryByRole("tab", { name: /upload file/i })).not.toBeInTheDocument()
+  })
+
+  it("says nothing about sharing, which local mode has no concept of", async () => {
+    setupLocal()
+    await userEvent.click(await screen.findByRole("tab", { name: /from url/i }))
+    expect(screen.queryByText(/share/i)).not.toBeInTheDocument()
+  })
+
   it("registers the picked file in place and closes on the answer", async () => {
     const { onOpenChange } = setupLocal()
     await userEvent.click(await screen.findByRole("tab", { name: /local file/i }))

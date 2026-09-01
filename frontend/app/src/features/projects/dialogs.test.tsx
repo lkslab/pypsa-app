@@ -85,6 +85,27 @@ describe("the publish warning", () => {
   })
 })
 
+describe("EditProjectDialog in local mode", () => {
+  it("offers no public switch, since there is no one to share with", async () => {
+    const http = stubFetch()
+    http.route("/api/v1/version/", {
+      version: "1.0.0",
+      mode: "local",
+      auth_enabled: false,
+      runs_enabled: true,
+    })
+    http.route(`/api/v1/projects/${PROJECT_ID}`, {
+      ...PROJECT,
+      path: "/home/ada/wf",
+      path_missing: false,
+    })
+    renderDialog(<EditProjectDialog projectId={PROJECT_ID} open onOpenChange={vi.fn()} />)
+
+    await screen.findByLabelText("Name")
+    expect(screen.queryByRole("switch", { name: /public project/i })).not.toBeInTheDocument()
+  })
+})
+
 const HOME = "/home/ada"
 
 const PROJECT = {

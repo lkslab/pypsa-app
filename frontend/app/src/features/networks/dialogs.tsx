@@ -72,45 +72,49 @@ export function UploadNetworkDialog({
           <DialogTitle>Add network</DialogTitle>
           <DialogDescription>
             {isLocal
-              ? "Import a PyPSA network from a NetCDF file or a URL, or use one where it lies."
+              ? "Use a NetCDF file where it lies on this machine, or import one from a URL."
               : "Import a PyPSA network from a NetCDF file or a URL."}
           </DialogDescription>
         </DialogHeader>
-        <Tabs defaultValue="file">
-          <TabsList className={isLocal ? "grid w-full grid-cols-3" : "grid w-full grid-cols-2"}>
-            <TabsTrigger value="file">
-              <FileUp className="size-4" />
-              Upload file
-            </TabsTrigger>
-            <TabsTrigger value="url">
-              <LinkIcon className="size-4" />
-              From URL
-            </TabsTrigger>
-            {/* Local mode only, other modes have no local filesystem to point at. */}
-            {isLocal && (
+        <Tabs defaultValue={isLocal ? "local" : "file"}>
+          <TabsList className="grid w-full grid-cols-2">
+            {/* Local mode links the file in place instead of uploading a copy of
+                what is already on disk; other modes have no filesystem to point at. */}
+            {isLocal ? (
               <TabsTrigger value="local">
                 <FolderOpen className="size-4" />
                 Local file
               </TabsTrigger>
+            ) : (
+              <TabsTrigger value="file">
+                <FileUp className="size-4" />
+                Upload file
+              </TabsTrigger>
             )}
+            <TabsTrigger value="url">
+              <LinkIcon className="size-4" />
+              From URL
+            </TabsTrigger>
           </TabsList>
-          <TabsContent value="file" className="mt-4">
-            <form onSubmit={submitFile} className="flex flex-col gap-3">
-              <Field>
-                <FieldLabel>NetCDF file (.nc)</FieldLabel>
-                <Dropzone accept=".nc" onFiles={(files) => setFile(files[0] ?? null)} />
-                {file && <FieldDescription>Selected {file.name}.</FieldDescription>}
-                <FieldDescription>Uploads are private until you share them.</FieldDescription>
-              </Field>
-              <DialogFooter>
-                {/* Enabled with nothing chosen, the click used to be a silent
-                    no-op, which reads as a broken button. */}
-                <Button type="submit" disabled={!file}>
-                  Import
-                </Button>
-              </DialogFooter>
-            </form>
-          </TabsContent>
+          {!isLocal && (
+            <TabsContent value="file" className="mt-4">
+              <form onSubmit={submitFile} className="flex flex-col gap-3">
+                <Field>
+                  <FieldLabel>NetCDF file (.nc)</FieldLabel>
+                  <Dropzone accept=".nc" onFiles={(files) => setFile(files[0] ?? null)} />
+                  {file && <FieldDescription>Selected {file.name}.</FieldDescription>}
+                  <FieldDescription>Uploads are private until you share them.</FieldDescription>
+                </Field>
+                <DialogFooter>
+                  {/* Enabled with nothing chosen, the click used to be a silent
+                      no-op, which reads as a broken button. */}
+                  <Button type="submit" disabled={!file}>
+                    Import
+                  </Button>
+                </DialogFooter>
+              </form>
+            </TabsContent>
+          )}
           <TabsContent value="url" className="mt-4">
             <form onSubmit={submitUrl} className="flex flex-col gap-3">
               <Field>
@@ -122,7 +126,10 @@ export function UploadNetworkDialog({
                   value={url}
                   onChange={(e) => setUrl(e.target.value)}
                 />
-                <FieldDescription>Uploads are private until you share them.</FieldDescription>
+                {/* Local mode has no sharing to speak of. */}
+                {!isLocal && (
+                  <FieldDescription>Uploads are private until you share them.</FieldDescription>
+                )}
               </Field>
               <DialogFooter>
                 <Button type="submit" disabled={!url.trim()}>

@@ -1,0 +1,107 @@
+/**
+ * The networks manager wears a different surface per deployment: a server
+ * uploads files and shares them, local mode links files in place and has no
+ * visibility concept at all. That split is what is pinned here.
+ */
+import { fireEvent, render, screen } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import { AuthProvider } from "@/stores/auth"
+import { useDialogStore } from "@/stores/dialogs"
+import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import NetworksListPage from "./NetworksListPage"
+
+vi.mock("sonner", () => ({
+  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
+}))
+
+const network = {
+  id: "n1",
+  name: "Base",
+  filename: "base.nc",
+  visibility: "private",
+  effective_visibility: "private",
+  owner: { username: "alice" },
+  project_id: null,
+  created_at: "2026-01-01T00:00:00Z",
+  file_size: 1024,
+  file_missing: false,
+  components_count: { Bus: 3 },
+}
+
+let http: FetchStub
+
+beforeEach(() => {
+  useDialogStore.getState().close()
+  http = stubFetch()
+})
+
+const setup = ({ mode = "server" } = {}) => {
+  // The explicit auth block makes local mode single-user, the way it really runs.
+  http.route("/api/v1/version/", {
+    version: "1.0.0",
+    mode,
+    auth: mode === "server" ? undefined : { enabled: false },
+    runs_enabled: false,
+  })
+  http.route("/api/v1/auth/me", { id: "u1", username: "alice", role: "user", permissions: [] })
+  http.route("/api/v1/networks/", {
+    data: [network],
+    meta: { total: 1, offset: 0, limit: 25, count: 1, owners: [{ username: "alice" }] },
+  })
+  http.route("/api/v1/projects/", { data: [], meta: { total: 0 } })
+
+  const Wrapper = wrapper(testQueryClient(), ["/networks"])
+  render(
+    <Wrapper>
+      <AuthProvider>
+        <NetworksListPage />
+      </AuthProvider>
+    </Wrapper>,
+  )
+}
+
+const dropFile = () =>
+  fireEvent.drop(screen.getByText("Networks"), {
+    dataTransfer: { files: [new File(["netcdf"], "grid.nc")], types: ["Files"] },
+  })
+
+describe("NetworksListPage on a server", () => {
+  it("offers Add network, the visibility facet and the publish toggle", async () => {
+    setup()
+    expect(await screen.findByText("Base")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Add network" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /visibility/i })).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole("button", { name: /network actions/i }))
+    expect(await screen.findByRole("menuitem", { name: /make public/i })).toBeInTheDocument()
+  })
+
+  it("opens the add dialog preloaded with a dropped file", async () => {
+    setup()
+    await screen.findByText("Base")
+    dropFile()
+    expect(useDialogStore.getState().open).toMatchObject({ kind: "uploadNetwork" })
+  })
+})
+
+describe("NetworksListPage in local mode", () => {
+  it("shows no visibility concept anywhere", async () => {
+    setup({ mode: "local" })
+    expect(await screen.findByText("Base")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /visibility/i })).not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole("button", { name: /network actions/i }))
+    expect(await screen.findByRole("menuitem", { name: /rename/i })).toBeInTheDocument()
+    expect(
+      screen.queryByRole("menuitem", { name: /make (public|private)/i }),
+    ).not.toBeInTheDocument()
+  })
+
+  it("ignores a dropped file, there is no upload to feed it to", async () => {
+    setup({ mode: "local" })
+    await screen.findByText("Base")
+    dropFile()
+    expect(useDialogStore.getState().open).toBeNull()
+  })
+})

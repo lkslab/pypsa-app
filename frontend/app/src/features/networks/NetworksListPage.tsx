@@ -1,5 +1,5 @@
 import { useRef, useState, type DragEvent } from "react"
-import { Eye, Folder, Globe, Loader2, Lock, MoreHorizontal, Pencil, Play, Trash2, Upload, User, X } from "lucide-react"
+import { Eye, Folder, Globe, Loader2, Lock, MoreHorizontal, Pencil, Play, Plus, Trash2, User, X } from "lucide-react"
 import { toast } from "sonner"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -103,7 +103,10 @@ function componentSummary(network: NetworkResponse): string {
 
 /** The networks manager. The full list, with everything you can do to a network. */
 export default function NetworksListPage() {
-  const { runsEnabled } = useAuth()
+  const { runsEnabled, deploymentMode } = useAuth()
+  // Local mode links files in place and shares with no one, so upload, drop
+  // and every visibility control disappear from this page there.
+  const isLocal = deploymentMode === "local"
   const navigate = useNavigate()
   const openNetwork = useOpenStandalone()
   const activeRuns = useActiveRunCount({ enabled: runsEnabled }).active
@@ -156,7 +159,10 @@ export default function NetworksListPage() {
     showDialog({ kind: "uploadNetwork", file })
   }
 
-  const dropHandlers = { onDragEnter, onDragLeave, onDragOver: (e: DragEvent) => e.preventDefault(), onDrop }
+  // A dropped browser file carries no path, so local mode has nothing to link and takes no drops.
+  const dropHandlers = isLocal
+    ? {}
+    : { onDragEnter, onDragLeave, onDragOver: (e: DragEvent) => e.preventDefault(), onDrop }
 
   return (
     <div className="relative h-full overflow-y-auto" {...dropHandlers}>
@@ -175,8 +181,8 @@ export default function NetworksListPage() {
           </div>
           <div className="flex items-center gap-2">
             <Button variant="outline" onClick={() => showDialog({ kind: "uploadNetwork" })}>
-              <Upload className="size-4" />
-              Upload network
+              <Plus className="size-4" />
+              Add network
             </Button>
             {runsEnabled && (
               <Button onClick={() => showDialog({ kind: "newRun" })}>
@@ -216,13 +222,15 @@ export default function NetworksListPage() {
                 selected={owner}
                 onChange={(v) => setList({ owner: v, offset: 0 })}
               />
-              <FacetFilter
-                title="Visibility"
-                icon={Eye}
-                options={VISIBILITY_OPTIONS}
-                selected={visibility}
-                onChange={(v) => setList({ visibility: v, offset: 0 })}
-              />
+              {!isLocal && (
+                <FacetFilter
+                  title="Visibility"
+                  icon={Eye}
+                  options={VISIBILITY_OPTIONS}
+                  selected={visibility}
+                  onChange={(v) => setList({ visibility: v, offset: 0 })}
+                />
+              )}
               <FacetFilter
                 title="Project"
                 icon={Folder}
@@ -266,13 +274,15 @@ export default function NetworksListPage() {
               <div className="flex items-center gap-2">
                 {/* A project decides the reach of what it holds, so the server's
                     effective visibility is what the badge states. */}
-                <span className="shrink-0" title={reachLabel(n.effective_visibility, projectOf(n)?.name)}>
-                  {n.effective_visibility === "public" ? (
-                    <Globe className="size-3.5 text-muted-foreground" />
-                  ) : (
-                    <Lock className="size-3.5 text-muted-foreground" />
-                  )}
-                </span>
+                {!isLocal && (
+                  <span className="shrink-0" title={reachLabel(n.effective_visibility, projectOf(n)?.name)}>
+                    {n.effective_visibility === "public" ? (
+                      <Globe className="size-3.5 text-muted-foreground" />
+                    ) : (
+                      <Lock className="size-3.5 text-muted-foreground" />
+                    )}
+                  </span>
+                )}
                 <div className="min-w-0">
                   <div className="truncate font-medium">{n.name || n.filename}</div>
                   {n.name && <div className="truncate text-xs text-muted-foreground">{n.filename}</div>}
@@ -293,7 +303,11 @@ export default function NetworksListPage() {
                     />
                   )}
                   <DropdownMenu>
-                    <DropdownMenuTrigger render={<Button variant="ghost" size="icon" className="size-7" />}>
+                    <DropdownMenuTrigger
+                      render={
+                        <Button variant="ghost" size="icon" className="size-7" aria-label="Network actions" />
+                      }
+                    >
                       <MoreHorizontal className="size-4" />
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end">
@@ -302,7 +316,7 @@ export default function NetworksListPage() {
                         Rename
                       </DropdownMenuItem>
                       {/* While attached the project owns the reach, so there is nothing to set here. */}
-                      {!projectOf(n) && (
+                      {!isLocal && !projectOf(n) && (
                         <DropdownMenuItem
                           onClick={() =>
                             // Taking access away needs no confirm, handing it out does.
@@ -361,8 +375,8 @@ export default function NetworksListPage() {
                 </EmptyHeader>
                 <EmptyContent>
                   <Button onClick={() => showDialog({ kind: "uploadNetwork" })}>
-                    <Upload className="size-4" />
-                    Upload network
+                    <Plus className="size-4" />
+                    Add network
                   </Button>
                 </EmptyContent>
               </Empty>

@@ -266,6 +266,8 @@ function EditProjectForm({
   onOpenChange: (open: boolean) => void
 }) {
   const update = useUpdateProject(project.id)
+  // Local mode has no one to share with, so the visibility controls do not exist there.
+  const canShare = useAuth().deploymentMode !== "local"
   const [form, setForm] = useState({
     name: project.name,
     description: project.description ?? "",
@@ -273,7 +275,7 @@ function EditProjectForm({
   })
   const set = (patch: Partial<typeof form>) => setForm({ ...form, ...patch })
 
-  const publishing = form.isPublic && project.visibility !== "public"
+  const publishing = canShare && form.isPublic && project.visibility !== "public"
   const exposed = usePrivateMembers(publishing ? project.id : undefined)
   // Reports and chats have no visibility of their own, so the project's reach is
   // the whole of theirs and a publish hands over every one of them.
@@ -316,14 +318,16 @@ function EditProjectForm({
           onChange={(e) => set({ description: e.target.value })}
         />
       </Field>
-      <div className="flex items-center justify-between">
-        <Label htmlFor="edit-project-public">Public project</Label>
-        <Switch
-          id="edit-project-public"
-          checked={form.isPublic}
-          onCheckedChange={(v) => set({ isPublic: v })}
-        />
-      </div>
+      {canShare && (
+        <div className="flex items-center justify-between">
+          <Label htmlFor="edit-project-public">Public project</Label>
+          <Switch
+            id="edit-project-public"
+            checked={form.isPublic}
+            onCheckedChange={(v) => set({ isPublic: v })}
+          />
+        </div>
+      )}
       {publishing && (
         <div className="border border-amber-500/50 bg-amber-500/10 p-3 text-xs">
           <p className="font-medium">Everyone signed in to this server will be able to open it.</p>

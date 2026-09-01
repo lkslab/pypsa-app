@@ -20,7 +20,7 @@ import {
 } from "@/components/ui/empty"
 import { Spinner } from "@/components/ui/spinner"
 import { useNetwork } from "@/lib/api/queries"
-import { useIsOwner } from "@/stores/auth"
+import { useAuth, useIsOwner } from "@/stores/auth"
 import { useBreadcrumb } from "@/stores/breadcrumb"
 import {
   AssignProjectMenu,
@@ -35,6 +35,7 @@ const TablesView = lazy(() => import("@/features/tables/TablesView"))
 
 function NetworkEditor({ networkId }: { networkId: string }) {
   const { data: network, error } = useNetwork(networkId)
+  const { deploymentMode } = useAuth()
   const isOwner = useIsOwner()
   const projects = useProjectLookup()
   const [rawView, setView] = useTabField("view", "map")
@@ -85,8 +86,9 @@ function NetworkEditor({ networkId }: { networkId: string }) {
         }
       >
         <span className="truncate text-[13px] font-medium">{network ? network.name || network.filename : "…"}</span>
-        {/* Attached, the project decides the reach, so it is what the header states. */}
-        {network && project && (
+        {/* Attached, the project decides the reach, so it is what the header
+            states. Local mode has no reach to speak of. */}
+        {network && project && deploymentMode !== "local" && (
           <span className="shrink-0 text-xs text-muted-foreground">
             {reachLabel(network.effective_visibility, project.name)}
           </span>

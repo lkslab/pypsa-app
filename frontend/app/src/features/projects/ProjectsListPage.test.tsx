@@ -98,6 +98,13 @@ describe("ProjectsListPage", () => {
     expect(screen.getByText("Scenario sweep for the Nordic zone")).toBeInTheDocument()
   })
 
+  it("offers the visibility facet and column on a server", async () => {
+    setup()
+    await screen.findByText("Nordics 2040")
+    expect(screen.getByRole("button", { name: /visibility/i })).toBeInTheDocument()
+    expect(screen.getByRole("columnheader", { name: /visibility/i })).toBeInTheDocument()
+  })
+
   it("opens the project on a row click", async () => {
     setup()
     await userEvent.click(await screen.findByText("Nordics 2040"))
@@ -176,6 +183,14 @@ describe("ProjectsListPage in local mode", () => {
   it("flags a directory that has gone away", async () => {
     setup({ mode: "local", projects: [{ ...registered, path_missing: true }] })
     expect(await screen.findByText(/directory missing/i)).toBeInTheDocument()
+  })
+
+  it("carries no visibility concept, since there is no one to share with", async () => {
+    setup({ mode: "local", projects: [registered] })
+    await screen.findByText("wf")
+    expect(screen.queryByRole("button", { name: /visibility/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole("columnheader", { name: /visibility/i })).not.toBeInTheDocument()
+    expect(screen.queryByText(/share them as one/i)).not.toBeInTheDocument()
   })
 })
 
