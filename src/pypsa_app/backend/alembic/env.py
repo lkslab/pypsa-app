@@ -12,9 +12,13 @@ from pypsa_app.backend.settings import settings
 config = context.config
 
 # Interpret the config file for Python logging.
-# This line sets up loggers basically.
+# This line sets up loggers basically. disable_existing_loggers defaults to
+# True, which would silently disable every logger not named in alembic.ini's
+# tiny [loggers] list (root, sqlalchemy, alembic) for the rest of the
+# process -- including libraries configuring loggers of their own in-process,
+# such as Prefect's log shipping to its API.
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 # What autogenerate diffs the database against. Empty unless models has been
 # imported, which is what the import above is for.
