@@ -8,7 +8,10 @@ imports `datarecord` and the storage format stays swappable from one file.
 
 Failures cross the door as `RecordError`, never as whatever pypsa, duckdb or
 narwhals happened to raise underneath: callers refuse a bad file on one
-exception type instead of guessing at a library's exception tree.
+exception type instead of guessing at a library's exception tree. Their
+messages are written for the user and name no path the app chose, since a
+`ValueError` reaches the client verbatim (`utils.errors.sanitize_task_error`);
+the underlying error stays chained, for the logs.
 
 Each call opens its own in-memory DuckDB connection: connections are cheap,
 carry the record root they were opened against, and a shared one would need a
@@ -69,7 +72,7 @@ def load_source_network(path: Path) -> pypsa.Network:
         with _source_load_lock:
             return pypsa.Network(str(path))
     except Exception as exc:
-        msg = f"could not be read as a network: {exc}"
+        msg = f"{path.name} could not be read as a network"
         raise SourceLoadError(msg) from exc
 
 
@@ -86,7 +89,7 @@ def write_network_record(n: pypsa.Network, dest: Path) -> None:
     try:
         write_record(None, PyPSA.to_datarecord(n), connect(), uri=str(dest))
     except Exception as exc:
-        msg = f"could not be converted into a record: {exc}"
+        msg = "the network could not be converted into a record"
         raise RecordWriteError(msg) from exc
 
 
@@ -100,7 +103,7 @@ def build_network(path: Path) -> pypsa.Network:
     try:
         return cast("pypsa.Network", PyPSA.build(_OrderedRecord(open_record(path))))
     except Exception as exc:
-        msg = f"record at {path.name} could not be read as a network: {exc}"
+        msg = "the stored network could not be read"
         raise RecordBuildError(msg) from exc
 
 

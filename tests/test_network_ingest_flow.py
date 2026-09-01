@@ -9,8 +9,8 @@ from __future__ import annotations
 
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING
 
+import pypsa
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -22,9 +22,6 @@ from pypsa_app.backend.api.routes.tasks import router as tasks_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Network
 from pypsa_app.backend.settings import settings
-
-if TYPE_CHECKING:
-    import pypsa
 
 
 @pytest.fixture
@@ -158,6 +155,44 @@ def test_a_corrupt_source_fails_the_task_and_files_no_network(
         assert not db.scalars(select(Network)).all()
     # No orphan record directory either: the user dir holds no subdirectory.
     assert not [p for p in settings.networks_path.rglob("*/*") if p.is_dir()]
+
+
+def test_a_failed_import_tells_the_client_nothing_about_the_storage(
+    app: FastAPI, tmp_path: Path
+) -> None:
+    """The reader's own message would name the file it choked on, path and all.
+
+    Conversion failures are ValueErrors, which the task sanitizer passes to the
+    client verbatim, so the message the record boundary writes is the message
+    the client reads — it has to name no path and no user of ours.
+    """
+    corrupt = tmp_path / "broken.nc"
+    corrupt.write_bytes(b"not netCDF at all")
+    client = TestClient(app)
+
+    error = await_task(client, upload(client, corrupt))["error"]
+
+    assert error
+    assert "/" not in error
+    for user_dir in settings.networks_path.iterdir():
+        assert user_dir.name not in error
+
+
+def test_an_unconvertible_network_fails_the_task_without_naming_a_path(
+    app: FastAPI, tmp_path: Path
+) -> None:
+    """A file pypsa reads happily but datarecord cannot store."""
+    unconvertible = pypsa.Network()
+    unconvertible.add("Bus", "b0")
+    unconvertible.export_to_netcdf(tmp_path / "toy.nc")
+    client = TestClient(app)
+
+    result = await_task(client, upload(client, tmp_path / "toy.nc"))
+
+    assert result["status"] == "error", result
+    assert "/" not in result["error"]
+    with new_session() as db:
+        assert not db.scalars(select(Network)).all()
 
 
 def test_a_url_of_an_unsupported_type_is_refused(app: FastAPI) -> None:
