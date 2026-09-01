@@ -2,7 +2,7 @@
 
 Revision ID: 0001
 Revises:
-Create Date: 2026-08-27 14:56:54.951380
+Create Date: 2026-09-01 13:49:50.554753
 
 """
 
@@ -105,6 +105,7 @@ def upgrade() -> None:
         sa.Column("user_id", sa.Uuid(), nullable=False),
         sa.Column("name", sa.String(length=255), nullable=False),
         sa.Column("description", sa.Text(), nullable=True),
+        sa.Column("path", sa.Text(), nullable=True),
         sa.Column("workflow_url", sa.Text(), nullable=True),
         sa.Column("workflow_sha", sa.String(length=40), nullable=True),
         sa.Column("workflow_ref", sa.String(length=255), nullable=True),
@@ -127,6 +128,7 @@ def upgrade() -> None:
         ),
         sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
+        sa.UniqueConstraint("path"),
     )
     op.create_index(op.f("ix_projects_user_id"), "projects", ["user_id"], unique=False)
     op.create_index(

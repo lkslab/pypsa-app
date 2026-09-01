@@ -304,6 +304,11 @@ class Project(Base):
     name: Mapped[str] = mapped_column(String(255))
     description: Mapped[str | None] = mapped_column(Text)
 
+    # Absolute directory of a registered project, the workdir the user owns.
+    # Null means provisioned, so the workdir lives under projects_path/{id}.
+    # Unique, so one directory is never registered twice.
+    path: Mapped[str | None] = mapped_column(Text, unique=True)
+
     # Git URL the project's runs execute from, pinned on the first run.
     workflow_url: Mapped[str | None] = mapped_column(Text)
 
