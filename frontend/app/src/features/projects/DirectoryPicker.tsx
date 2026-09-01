@@ -9,7 +9,7 @@
  * In "nc" mode directories are only the way to the files, and a file is picked by
  * clicking it.
  */
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { ChevronUp, FileText, Folder, GitBranch, Loader2 } from "lucide-react"
 import { ErrorState, Row } from "@/components/list-rows"
 import { useBrowseDirectory } from "@/lib/api/queries"
@@ -34,8 +34,17 @@ export function DirectoryPicker({
   const shown = data?.path
   const parent = data?.parent
 
+  /**
+   * The contract is one report per directory shown, so it is guarded by the last
+   * path reported rather than by the effect's deps. An unstable `onChange` — an
+   * inline arrow, which is the normal way to pass one — would otherwise re-fire
+   * this on every render and overwrite whatever the caller did with the value.
+   */
+  const reported = useRef<string | undefined>(undefined)
   useEffect(() => {
-    if (mode === "dir" && shown) onChange(shown)
+    if (mode !== "dir" || !shown || reported.current === shown) return
+    reported.current = shown
+    onChange(shown)
   }, [mode, shown, onChange])
 
   const openDir = (path: string) => setCwd(path)

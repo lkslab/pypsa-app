@@ -169,6 +169,27 @@ describe("NewProjectDialog", () => {
     expect(onOpenChange).toHaveBeenCalledWith(false)
   })
 
+  it("clones into a target the user typed over the suggestion", async () => {
+    const http = localSetup()
+    http.route("/api/v1/projects/register", { task_id: "t1", status_url: "/x" }, 202)
+    renderDialog(<NewProjectDialog open onOpenChange={vi.fn()} />)
+
+    await userEvent.type(
+      await screen.findByLabelText(/workflow repository/i),
+      "https://github.com/PyPSA/pypsa-eur",
+    )
+    const target = screen.getByLabelText(/target folder/i)
+    await waitFor(() => expect(target).toHaveValue(`${HOME}/pypsa-eur`))
+
+    // The edit has to survive the picker, which reports the folder it is showing.
+    await userEvent.clear(target)
+    await userEvent.type(target, "/tmp/eur-2040")
+    expect(target).toHaveValue("/tmp/eur-2040")
+
+    await userEvent.click(screen.getByRole("button", { name: /clone and register/i }))
+    await waitFor(() => expect(registerPost(http)?.body).toMatchObject({ path: "/tmp/eur-2040" }))
+  })
+
   it("asks for a name and nothing else on a server", async () => {
     const http = stubFetch()
     http.route("/api/v1/version/", {

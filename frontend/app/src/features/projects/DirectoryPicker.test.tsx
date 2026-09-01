@@ -5,6 +5,7 @@
  * one reported (so a register can never adopt a folder the user is not looking
  * at), and that in "nc" mode a folder is a step and a file is the choice.
  */
+import { useState } from "react"
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -92,6 +93,41 @@ describe("DirectoryPicker in dir mode", () => {
 
     await userEvent.click(screen.getByRole("button", { name: /up one level/i }))
     await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(HOME))
+  })
+
+  /**
+   * The report is once per directory, not once per render. A caller that passes
+   * an inline arrow — the normal way — and keeps its own state from it would
+   * otherwise have that state overwritten on every render it causes.
+   */
+  it("reports a directory once, however often it is re-rendered", async () => {
+    const seen: string[] = []
+    const Wrapper = wrapper(testQueryClient())
+    const Host = () => {
+      const [edited, setEdited] = useState("")
+      return (
+        <>
+          <DirectoryPicker
+            mode="dir"
+            onChange={(p) => {
+              seen.push(p)
+              setEdited(p)
+            }}
+          />
+          <input aria-label="target" value={edited} onChange={(e) => setEdited(e.target.value)} />
+        </>
+      )
+    }
+    render(
+      <Wrapper>
+        <Host />
+      </Wrapper>,
+    )
+
+    await waitFor(() => expect(seen).toEqual([HOME]))
+    await userEvent.type(screen.getByLabelText("target"), "/wf")
+    expect(screen.getByLabelText("target")).toHaveValue(`${HOME}/wf`)
+    expect(seen).toEqual([HOME])
   })
 
   it("does not ask for files, since only a folder can be a project", async () => {
