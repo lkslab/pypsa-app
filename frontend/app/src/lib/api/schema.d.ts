@@ -660,10 +660,8 @@ export interface paths {
          * Create Agent Run
          * @description Dispatch a run in the session's project workdir.
          *
-         *     A provisioned project reuses its pinned workflow, keyed on the project id so
-         *     snakedispatch serializes concurrent runs on the same workdir instead of the
-         *     app rejecting them. A registered project runs the user's own checkout in
-         *     place, exactly as the runs route does.
+         *     A provisioned project runs a keyed clone of its pinned workflow. A
+         *     registered project runs the user's checkout in place, like the runs route.
          */
         post: operations["create_agent_run_api_v1_agent_runs_post"];
         delete?: never;
@@ -1159,9 +1157,9 @@ export interface paths {
          * Register Project
          * @description Adopt a local directory as a project, cloning a workflow into it first.
          *
-         *     Without a workflow this is synchronous and offline: the directory already is
-         *     a checkout, so there is nothing to fetch. With one, the clone is a background
-         *     task and the response is the usual queued envelope.
+         *     Without a workflow this is synchronous, the directory is already a
+         *     checkout. With one, the clone runs as a background task and the response
+         *     is the usual queued envelope.
          */
         post: operations["register_project_api_v1_projects_register_post"];
         delete?: never;
@@ -1188,8 +1186,8 @@ export interface paths {
          * Delete Project
          * @description Delete a project and everything in it.
          *
-         *     A registered project's directory is the user's, so deleting one only forgets
-         *     it: the rows go, nothing inside the directory is touched.
+         *     A registered project's directory is the user's, so deleting one only
+         *     forgets it, the rows go and nothing inside the directory is touched.
          */
         delete: operations["delete_project_api_v1_projects__project_id__delete"];
         options?: never;
@@ -1464,7 +1462,7 @@ export interface paths {
          * Create Run
          * @description Submit a new run inside its project's workdir.
          *
-         *     A provisioned project runs a keyed clone of its pinned workflow; a
+         *     A provisioned project runs a keyed clone of its pinned workflow. A
          *     registered one runs the user's own checkout in place.
          */
         post: operations["create_run_api_v1_runs__post"];

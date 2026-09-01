@@ -6426,7 +6426,7 @@
   },
   "/api/v1/agent/runs": {
    "post": {
-    "description": "Dispatch a run in the session's project workdir.\n\nA provisioned project reuses its pinned workflow, keyed on the project id so\nsnakedispatch serializes concurrent runs on the same workdir instead of the\napp rejecting them. A registered project runs the user's own checkout in\nplace, exactly as the runs route does.",
+    "description": "Dispatch a run in the session's project workdir.\n\nA provisioned project runs a keyed clone of its pinned workflow. A\nregistered project runs the user's checkout in place, like the runs route.",
     "operationId": "create_agent_run_api_v1_agent_runs_post",
     "parameters": [
      {
@@ -8030,7 +8030,7 @@
   },
   "/api/v1/projects/register": {
    "post": {
-    "description": "Adopt a local directory as a project, cloning a workflow into it first.\n\nWithout a workflow this is synchronous and offline: the directory already is\na checkout, so there is nothing to fetch. With one, the clone is a background\ntask and the response is the usual queued envelope.",
+    "description": "Adopt a local directory as a project, cloning a workflow into it first.\n\nWithout a workflow this is synchronous, the directory is already a\ncheckout. With one, the clone runs as a background task and the response\nis the usual queued envelope.",
     "operationId": "register_project_api_v1_projects_register_post",
     "requestBody": {
      "content": {
@@ -8082,7 +8082,7 @@
   },
   "/api/v1/projects/{project_id}": {
    "delete": {
-    "description": "Delete a project and everything in it.\n\nA registered project's directory is the user's, so deleting one only forgets\nit: the rows go, nothing inside the directory is touched.",
+    "description": "Delete a project and everything in it.\n\nA registered project's directory is the user's, so deleting one only\nforgets it, the rows go and nothing inside the directory is touched.",
     "operationId": "delete_project_api_v1_projects__project_id__delete",
     "parameters": [
      {
@@ -9178,7 +9178,7 @@
     ]
    },
    "post": {
-    "description": "Submit a new run inside its project's workdir.\n\nA provisioned project runs a keyed clone of its pinned workflow; a\nregistered one runs the user's own checkout in place.",
+    "description": "Submit a new run inside its project's workdir.\n\nA provisioned project runs a keyed clone of its pinned workflow. A\nregistered one runs the user's own checkout in place.",
     "operationId": "create_run_api_v1_runs__post",
     "requestBody": {
      "content": {
