@@ -41,6 +41,7 @@ from pypsa_app.backend.schemas.network import (
 )
 from pypsa_app.backend.services.record import (
     SUPPORTED_SOURCE_SUFFIXES,
+    RecordError,
     build_network,
     load_source_network,
     record_size,
@@ -499,11 +500,31 @@ def register_network_path(db: Session, path: Path, user: User) -> Network:
         )
     ).first()
 
+    try:
+        return _register_or_refresh(db, path, user, existing)
+    except NetworkPermissionError:
+        raise
+    except (OSError, RecordError) as exc:
+        # The user picks the file, so a read failure is a refusal, not a crash.
+        msg = f"{path.name} is not a readable network file"
+        raise NetworkRegistrationError(422, msg) from exc
+
+
+def _register_or_refresh(
+    db: Session, path: Path, user: User, existing: Network | None
+) -> Network:
+    """File a new row for ``path`` or re-read it onto the row it already has.
+
+    Owns the cleanup of what it writes: whatever raises once the new record is
+    on disk takes that directory with it, so the row either keeps the record it
+    already had or never came into being. Only a committed row keeps a record,
+    and only a committed refresh drops the one it superseded.
+    """
     written: Path | None = None
     try:
         if existing is not None:
             superseded = Path(existing.record_path)
-            _refresh_registered_network(existing, path)
+            written = _refresh_registered_network(existing, path)
             db.commit()
             shutil.rmtree(superseded, ignore_errors=True)
             db.refresh(existing)
@@ -518,34 +539,36 @@ def register_network_path(db: Session, path: Path, user: User) -> Network:
         )
         written = Path(network.record_path)
         db.commit()
-    except NetworkPermissionError:
+    except Exception:
         db.rollback()
-        raise
-    except (OSError, ValueError) as exc:
-        # The user picks the file, so a read failure is a refusal, not a crash.
-        db.rollback()
-        # A record written for a row the rollback took away is an orphan.
         if written is not None:
             shutil.rmtree(written, ignore_errors=True)
-        msg = f"{path.name} is not a readable network file"
-        raise NetworkRegistrationError(422, msg) from exc
+        raise
     db.refresh(network)
     return network
 
 
-def _refresh_registered_network(network: Network, path: Path) -> None:
+def _refresh_registered_network(network: Network, path: Path) -> Path:
     """Re-read ``path`` onto an existing row, into a new record directory.
 
     A fresh directory rather than an overwrite, so a conversion that fails
-    halfway leaves the row pointing at the record it already had. The caller
-    removes the superseded one once the row is committed.
+    halfway leaves the row pointing at the record it already had. Returns the
+    directory it wrote, which is the caller's to drop if the commit that
+    follows fails; a failure before that return drops it here.
     """
     n = load_source_network(path)
     dest = _write_record(n, Path(network.record_path).parent, uuid.uuid4())
+    try:
+        info = extract_network_info(n)
+        size = record_size(dest)
+    except Exception:
+        shutil.rmtree(dest, ignore_errors=True)
+        raise
     network.filename = path.name
     network.record_path = str(dest)
-    network.record_size = record_size(dest)
-    _apply_network_info(network, extract_network_info(n))
+    network.record_size = size
+    _apply_network_info(network, info)
+    return dest
 
 
 def _validate_registration_path(path: Path) -> None:

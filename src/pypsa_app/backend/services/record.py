@@ -6,6 +6,10 @@ opening a record for lazy per-attribute reads, materialising a `pypsa.Network`
 back out of it, sizing it on disk — goes through here, so no other module
 imports `datarecord` and the storage format stays swappable from one file.
 
+Failures cross the door as `RecordError`, never as whatever pypsa, duckdb or
+narwhals happened to raise underneath: callers refuse a bad file on one
+exception type instead of guessing at a library's exception tree.
+
 Each call opens its own in-memory DuckDB connection: connections are cheap,
 carry the record root they were opened against, and a shared one would need a
 lock the read path does not otherwise want.
@@ -39,10 +43,34 @@ SUPPORTED_SOURCE_SUFFIXES: frozenset[str] = frozenset({".nc", ".h5", ".xlsx"})
 _source_load_lock = threading.Lock()
 
 
+class RecordError(ValueError):
+    """A network and a record could not be turned into one another.
+
+    A `ValueError`, because that is what the routes and the CLI already treat
+    as "the file you handed us is not usable" rather than as a server fault.
+    """
+
+
+class SourceLoadError(RecordError):
+    """An ingest source file could not be read as a network."""
+
+
+class RecordWriteError(RecordError):
+    """A network could not be converted into a record."""
+
+
+class RecordBuildError(RecordError):
+    """A record could not be materialised back into a network."""
+
+
 def load_source_network(path: Path) -> pypsa.Network:
     """Read an uploaded source file (`SUPPORTED_SOURCE_SUFFIXES`) as a network."""
-    with _source_load_lock:
-        return pypsa.Network(str(path))
+    try:
+        with _source_load_lock:
+            return pypsa.Network(str(path))
+    except Exception as exc:
+        msg = f"could not be read as a network: {exc}"
+        raise SourceLoadError(msg) from exc
 
 
 def write_network_record(n: pypsa.Network, dest: Path) -> None:
@@ -51,8 +79,15 @@ def write_network_record(n: pypsa.Network, dest: Path) -> None:
     Atomicity is datarecord's own: it writes to a sibling `.staging/` directory
     and renames, so a failed write leaves no `dest`. An existing `dest` is a
     `FileExistsError` rather than an overwrite, which fresh UUID paths never hit.
+
+    Networks datarecord cannot represent — one still carrying pypsa's `"now"`
+    placeholder snapshot is the common case — fail here, as a `RecordWriteError`.
     """
-    write_record(None, PyPSA.to_datarecord(n), connect(), uri=str(dest))
+    try:
+        write_record(None, PyPSA.to_datarecord(n), connect(), uri=str(dest))
+    except Exception as exc:
+        msg = f"could not be converted into a record: {exc}"
+        raise RecordWriteError(msg) from exc
 
 
 def open_record(path: Path) -> DirectoryRecord:
@@ -62,7 +97,11 @@ def open_record(path: Path) -> DirectoryRecord:
 
 def build_network(path: Path) -> pypsa.Network:
     """Materialise the whole record at `path` as a `pypsa.Network`."""
-    return cast("pypsa.Network", PyPSA.build(_OrderedRecord(open_record(path))))
+    try:
+        return cast("pypsa.Network", PyPSA.build(_OrderedRecord(open_record(path))))
+    except Exception as exc:
+        msg = f"record at {path.name} could not be read as a network: {exc}"
+        raise RecordBuildError(msg) from exc
 
 
 def record_size(path: Path) -> int:

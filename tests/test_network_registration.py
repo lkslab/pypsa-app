@@ -176,6 +176,88 @@ def test_registering_an_unreadable_file_is_refused(
     assert not db.scalars(select(Network)).all()
 
 
+def write_unconvertible_nc(path: Path) -> Path:
+    """A valid netCDF network datarecord cannot represent.
+
+    Left on pypsa's default ``"now"`` snapshot, which the record writer has no
+    timestamp to cast — the everyday shape of a file that loads but cannot be
+    stored.
+    """
+    n = pypsa.Network()
+    n.add("Bus", "b0")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    n.export_to_netcdf(path)
+    return path
+
+
+def test_a_file_that_cannot_be_converted_is_refused_not_a_server_error(
+    app: FastAPI, tmp_path: Path, db: Session
+) -> None:
+    source = write_unconvertible_nc(tmp_path / "nets" / "toy.nc")
+
+    res = TestClient(app).post("/networks/register", json={"path": str(source)})
+
+    assert res.status_code == 422, res.text
+    assert "not a readable network file" in res.json()["detail"]
+    assert not db.scalars(select(Network)).all()
+    # The user dir may exist, but nothing was written inside it.
+    assert not list(settings.networks_path.glob("*/*"))
+
+
+def test_the_service_refuses_an_unconvertible_file_too(
+    app: FastAPI, tmp_path: Path, db: Session
+) -> None:
+    """The CLI registers through the service, so it must refuse, not traceback."""
+    source = write_unconvertible_nc(tmp_path / "nets" / "toy.nc")
+
+    with pytest.raises(NetworkRegistrationError) as excinfo:
+        register_network_path(db, source, system_user(db))
+
+    assert excinfo.value.status_code == 422
+
+
+def test_a_file_that_stops_converting_is_refused_on_refresh(
+    app: FastAPI, source_nc: Path, db: Session
+) -> None:
+    client = TestClient(app)
+    first = client.post("/networks/register", json={"path": str(source_nc)}).json()
+    record_path = row_of(db, first["id"]).record_path
+    write_unconvertible_nc(source_nc)
+
+    res = client.post("/networks/register", json={"path": str(source_nc)})
+
+    assert res.status_code == 422, res.text
+    db.expire_all()
+    assert row_of(db, first["id"]).record_path == record_path
+    assert Path(record_path).is_dir()
+
+
+def test_a_refresh_that_fails_after_writing_leaves_no_orphan_record(
+    app: FastAPI, source_nc: Path, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The refresh writes before it reads metadata, so it owns that directory."""
+    client = TestClient(app)
+    first = client.post("/networks/register", json={"path": str(source_nc)}).json()
+    record_path = row_of(db, first["id"]).record_path
+
+    def _boom(*_args: object, **_kwargs: object) -> None:
+        msg = "metadata parse failed"
+        raise ValueError(msg)
+
+    monkeypatch.setattr(
+        "pypsa_app.backend.services.network.extract_network_info", _boom
+    )
+
+    with pytest.raises(ValueError, match="metadata parse failed"):
+        register_network_path(db, source_nc, system_user(db))
+
+    db.expire_all()
+    assert row_of(db, first["id"]).record_path == record_path
+    # The row's own record, and nothing the failed refresh left beside it.
+    siblings = [p for p in Path(record_path).parent.iterdir() if p.is_dir()]
+    assert siblings == [Path(record_path)]
+
+
 def test_a_registered_file_that_turns_to_garbage_is_refused_on_refresh(
     app: FastAPI, source_nc: Path, db: Session
 ) -> None:
