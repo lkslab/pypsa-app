@@ -504,12 +504,6 @@ class Settings(BaseSettings):
     )
 
     @model_validator(mode="after")
-    def resolve_database_url(self) -> Self:
-        if self.database_url == _DEFAULT_DATABASE_URL_SENTINEL:
-            self.database_url = f"sqlite:///{self.data_dir_path}/pypsa-app.db"
-        return self
-
-    @model_validator(mode="after")
     def validate_mode_matrix(self) -> Self:
         # Must run before resolve_database_url, whose assignment would mark
         # database_url as user-set for every local-mode Settings() otherwise.
