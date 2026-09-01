@@ -14,7 +14,6 @@ from sqlalchemy import (
     Column,
     Enum,
     ForeignKey,
-    Index,
     Integer,
     String,
     Table,
@@ -205,12 +204,6 @@ class ApiKey(Base):
 class Network(Base, ProjectScoped):
     __tablename__ = "networks"
 
-    # A user re-importing the same content folds into one row. NULL file_hash is
-    # distinct on both SQLite and PostgreSQL, so unhashed rows never collide.
-    __table_args__ = (
-        Index("uq_networks_user_file_hash", "user_id", "file_hash", unique=True),
-    )
-
     # Primary key
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
 
@@ -250,12 +243,12 @@ class Network(Base, ProjectScoped):
         TIMESTAMP, server_default=func.now(), index=True
     )
     update_history: Mapped[list[Any] | None] = mapped_column(JSON, default=list)
-    # File information
+    # Storage: the datarecord directory the network lives in, plus the name of
+    # the source file it was converted from.
     filename: Mapped[str] = mapped_column(String(255))
-    file_path: Mapped[str] = mapped_column(Text, unique=True, index=True)
+    record_path: Mapped[str] = mapped_column(Text, unique=True, index=True)
     source_path: Mapped[str | None] = mapped_column(Text)
-    file_size: Mapped[int | None] = mapped_column(BigInteger)
-    file_hash: Mapped[str | None] = mapped_column(String(64))
+    record_size: Mapped[int | None] = mapped_column(BigInteger)
 
     # Metadata from PyPSA Network
     name: Mapped[str | None] = mapped_column(String(255))
@@ -270,13 +263,13 @@ class Network(Base, ProjectScoped):
         return tags if isinstance(tags, list) else None
 
     @property
-    def file_missing(self) -> bool:
-        """Whether the stored file has gone from disk.
+    def record_missing(self) -> bool:
+        """Whether the stored record directory has gone from disk.
 
         A real stat, because the UI badges networks on it. One per network per
         serialization, against a local path the app itself wrote.
         """
-        return not Path(self.file_path).exists()
+        return not Path(self.record_path).exists()
 
 
 def _utcnow() -> datetime:

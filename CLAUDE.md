@@ -14,7 +14,7 @@ Greenfield policy: while version < 1.0.0 there is no backwards compatibility. No
 ```bash
 uv sync --extra dev --extra server --extra agent --extra runs  # Install all extras (the unit suite needs server+agent installed to pass)
 uv run pypsa-app --reload            # Run dev server in local mode (API at :8000, opens a browser)
-uv run pypsa-app ~/my-study          # Same, registering a directory (project) or .nc file (network) first
+uv run pypsa-app ~/my-study          # Same, registering a directory (project) or network file (.nc/.h5/.xlsx) first
 uv run pypsa-app --no-browser        # Same without the browser; --info prints the installation info
 uv run pytest                        # Run tests
 uv run pytest tests/test_foo.py::test_bar  # Run single test

@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient
 from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Project, Run, User, Visibility
-from pypsa_app.backend.services.network import delete_network_and_file
+from pypsa_app.backend.services.network import delete_network_and_record
 from pypsa_app.backend.services.project import delete_project_cascade
 from pypsa_app.backend.services.project_workdir import (
     WorkdirEntry,
@@ -362,35 +362,69 @@ def promote_env(store_env, nc_file: Path):
 def test_promotion_creates_a_network_under_the_project_tree(promote_env) -> None:
     db, user, project, source = promote_env
 
-    result = promote_network(db, project, "results/net.nc", user)
+    network = promote_network(db, project, "results/net.nc", user)
 
-    network = result.network
-    assert Path(network.file_path).parent == app_dir(project) / "networks"
-    assert Path(network.file_path).exists()
-    assert result.created_path == Path(network.file_path)
+    record = Path(network.record_path)
+    assert record.parent == app_dir(project) / "networks"
+    assert record.is_dir()
+    assert record.name == str(network.id)
     assert network.project_id == project.id
     assert network.source_path == "results/net.nc"
     assert network.filename == "net.nc"
     assert source.exists()
 
 
-def test_promotion_rejects_non_nc_files(promote_env) -> None:
+def test_promotion_of_an_h5_output_works_like_a_netcdf_one(
+    promote_env, sample_network
+) -> None:
+    db, user, project, _source = promote_env
+    sample_network.export_to_hdf5(project_dir(project) / "results" / "net.h5")
+
+    network = promote_network(db, project, "results/net.h5", user)
+
+    assert Path(network.record_path).is_dir()
+    assert network.components_count["Bus"] == 1
+
+
+def test_promotion_of_an_xlsx_output_works_like_a_netcdf_one(
+    promote_env, sample_network
+) -> None:
+    db, user, project, _source = promote_env
+    sample_network.export_to_excel(project_dir(project) / "results" / "net.xlsx")
+
+    network = promote_network(db, project, "results/net.xlsx", user)
+
+    assert Path(network.record_path).is_dir()
+    assert network.components_count["Bus"] == 1
+
+
+def test_promotion_rejects_files_of_other_types(promote_env) -> None:
     db, user, project, _source = promote_env
     put_file(project, "results/notes.txt")
 
-    with pytest.raises(ValueError, match="\\.nc"):
+    with pytest.raises(ValueError, match=r"\.h5, \.nc, \.xlsx"):
         promote_network(db, project, "results/notes.txt", user)
 
 
-def test_repromotion_dedups_on_content(promote_env) -> None:
+def test_promoting_the_same_output_twice_makes_two_networks(promote_env) -> None:
     db, user, project, _source = promote_env
 
     first = promote_network(db, project, "results/net.nc", user)
     second = promote_network(db, project, "results/net.nc", user)
 
-    assert second.network.id == first.network.id
-    assert second.created_path is None
-    assert first.created_path.exists()
+    assert second.id != first.id
+    assert Path(first.record_path).is_dir()
+    assert Path(second.record_path).is_dir()
+
+
+def test_promotion_leaves_no_temp_source_behind(promote_env) -> None:
+    db, user, project, _source = promote_env
+
+    promote_network(db, project, "results/net.nc", user)
+
+    user_dir = settings.networks_path / str(user.id)
+    leftovers = list(user_dir.glob("_upload_*")) if user_dir.is_dir() else []
+    assert leftovers == []
 
 
 def test_promotion_with_a_run_links_source_run_id(promote_env) -> None:
@@ -405,9 +439,9 @@ def test_promotion_with_a_run_links_source_run_id(promote_env) -> None:
     db.add(run)
     db.commit()
 
-    result = promote_network(db, project, "results/net.nc", user, run=run)
+    network = promote_network(db, project, "results/net.nc", user, run=run)
 
-    assert result.network.source_run_id == run.job_id
+    assert network.source_run_id == run.job_id
 
 
 def test_promotion_inside_a_registered_directory(registered_env, nc_file: Path) -> None:
@@ -416,10 +450,10 @@ def test_promotion_inside_a_registered_directory(registered_env, nc_file: Path) 
     source.parent.mkdir(parents=True)
     shutil.copy(nc_file, source)
 
-    result = promote_network(db, project, "results/net.nc", user)
+    network = promote_network(db, project, "results/net.nc", user)
 
     assert (
-        Path(result.network.file_path).parent
+        Path(network.record_path).parent
         == Path(project.path) / ".pypsa-app" / "networks"
     )
 
@@ -469,9 +503,7 @@ def test_cascade_delete_keeps_a_registered_directory(
     source = Path(project.path) / "results" / "net.nc"
     source.parent.mkdir(parents=True)
     shutil.copy(nc_file, source)
-    promoted = Path(
-        promote_network(db, project, "results/net.nc", user).network.file_path
-    )
+    promoted = Path(promote_network(db, project, "results/net.nc", user).record_path)
     db.commit()
     owned = Path(project.path)
 
@@ -484,12 +516,12 @@ def test_cascade_delete_keeps_a_registered_directory(
     assert promoted.exists()
 
 
-def test_deleting_a_promoted_network_unlinks_its_file(promote_env) -> None:
+def test_deleting_a_promoted_network_removes_its_record(promote_env) -> None:
     db, user, project, _source = promote_env
-    result = promote_network(db, project, "results/net.nc", user)
+    network = promote_network(db, project, "results/net.nc", user)
     db.commit()
-    file_path = Path(result.network.file_path)
+    record_path = Path(network.record_path)
 
-    delete_network_and_file(result.network, db)
+    delete_network_and_record(network, db)
 
-    assert not file_path.exists()
+    assert not record_path.exists()

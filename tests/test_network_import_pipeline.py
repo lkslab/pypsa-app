@@ -1,7 +1,8 @@
 """The network import pipeline, unit level.
 
-Covers the size-limited streaming write, the name collision fix that must never
-drop a network, and metadata extraction off a tiny in-memory PyPSA network.
+Covers the size-limited streaming write, the extension gate, the conversion of
+a source file into a record directory, and metadata extraction off a tiny
+in-memory PyPSA network.
 """
 
 import shutil
@@ -13,10 +14,12 @@ import pytest
 import sqlalchemy as sa
 
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import Project, User, Visibility
+from pypsa_app.backend.models import Network, Project, User, Visibility
 from pypsa_app.backend.services.network import (
     NetworkCollectionService,
     NetworkService,
+    check_source_suffix,
+    extract_network_info,
     import_network_file,
     make_temp_path,
     stream_to_file_with_limit,
@@ -42,11 +45,30 @@ def test_stream_raises_when_the_limit_is_exceeded(tmp_path: Path) -> None:
         stream_to_file_with_limit([b"x" * 6, b"y" * 6], dest, max_bytes=10)
 
 
+# --- the extension gate ---------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("filename", "expected"),
+    [("net.nc", ".nc"), ("net.h5", ".h5"), ("net.xlsx", ".xlsx"), ("NET.NC", ".nc")],
+)
+def test_accepted_extensions_are_normalized(filename: str, expected: str) -> None:
+    assert check_source_suffix(filename) == expected
+
+
+@pytest.mark.parametrize("filename", ["net.zip", "net", "net.csv"])
+def test_other_extensions_are_refused_naming_the_accepted_ones(filename: str) -> None:
+    with pytest.raises(ValueError, match=r"\.h5, \.nc, \.xlsx") as excinfo:
+        check_source_suffix(filename)
+
+    assert "Only" in str(excinfo.value)
+
+
 # --- _generate_unique_names_from_paths -----------------------------------
 
 
 def test_colliding_stems_are_disambiguated_by_parent() -> None:
-    paths = [Path("/a/net.nc"), Path("/b/net.nc")]
+    paths = [Path("/a/net"), Path("/b/net")]
 
     names = NetworkCollectionService._generate_unique_names_from_paths(paths)
 
@@ -55,7 +77,7 @@ def test_colliding_stems_are_disambiguated_by_parent() -> None:
 
 def test_no_network_is_dropped_when_parents_collide_too() -> None:
     """Three identical paths still yield three distinct names."""
-    paths = [Path("/x/net.nc"), Path("/x/net.nc"), Path("/x/net.nc")]
+    paths = [Path("/x/net"), Path("/x/net"), Path("/x/net")]
 
     names = NetworkCollectionService._generate_unique_names_from_paths(paths)
 
@@ -69,50 +91,46 @@ def test_no_network_is_dropped_when_parents_collide_too() -> None:
 def test_make_temp_path_is_user_scoped_and_unique(app_factory) -> None:
     app_factory()
 
-    first = make_temp_path("user-1")
-    second = make_temp_path("user-1")
+    first = make_temp_path("user-1", ".nc")
+    second = make_temp_path("user-1", ".nc")
 
     assert first.parent.name == "user-1"
     assert first.parent.is_dir()
     assert first != second
 
 
+def test_make_temp_path_keeps_the_source_suffix(app_factory) -> None:
+    """pypsa picks its reader off the name, so the temp copy has to carry it."""
+    app_factory()
+
+    assert make_temp_path("user-1", ".xlsx").suffix == ".xlsx"
+    assert make_temp_path("user-1", ".H5").suffix == ".h5"
+
+
 # --- metadata / dimensions extraction ------------------------------------
 
 
 @pytest.fixture
-def tiny_network_file(app_factory) -> Path:
-    """A network with named snapshots and one bus, inside the allowed dir.
-
-    NetworkService runs the path through validate_path, which only admits files
-    under settings.data_dir_path, so app_factory points data_dir at tmp_path.
-    """
-    app_factory()
+def tiny_network() -> pypsa.Network:
+    """A network with named snapshots and one bus."""
     n = pypsa.Network()
     n.name = "tiny"
     n.set_snapshots(pd.date_range("2020-01-01", periods=4, freq="h"))
     n.add("Bus", "b0", carrier="AC")
-    out = settings.networks_path / "tiny.nc"
-    out.parent.mkdir(parents=True, exist_ok=True)
-    n.export_to_netcdf(out)
-    return out
+    return n
 
 
-def test_extract_database_info_reports_name_and_components(
-    tiny_network_file: Path,
+def test_extract_network_info_reports_name_and_components(
+    tiny_network: pypsa.Network,
 ) -> None:
-    service = NetworkService(tiny_network_file, use_cache=False)
-
-    info = service.extract_database_info()
+    info = extract_network_info(tiny_network)
 
     assert info["name"] == "tiny"
     assert info["components_count"]["Bus"] == 1
 
 
-def test_extract_dimensions_counts_snapshots(tiny_network_file: Path) -> None:
-    service = NetworkService(tiny_network_file, use_cache=False)
-
-    dims = service.extract_database_info()["dimensions"]
+def test_extract_dimensions_counts_snapshots(tiny_network: pypsa.Network) -> None:
+    dims = extract_network_info(tiny_network)["dimensions"]
 
     assert dims["timesteps"]["count"] == 4
     assert "start" in dims["timesteps"]
@@ -120,13 +138,26 @@ def test_extract_dimensions_counts_snapshots(tiny_network_file: Path) -> None:
     assert dims["periods"]["count"] == 0
 
 
-def test_file_size_reads_from_disk(tiny_network_file: Path) -> None:
-    service = NetworkService(tiny_network_file, use_cache=False)
+def test_the_service_delegates_to_the_same_extraction(import_env) -> None:
+    db, user, _project, make_upload = import_env
+    network = import_network_file(make_upload(), "net.nc", user.id, db)
 
-    assert service.get_file_size() == tiny_network_file.stat().st_size
+    service = NetworkService(network.record_path, use_cache=False)
+
+    assert service.extract_database_info()["components_count"]["Bus"] == 1
 
 
-# --- project propagation --------------------------------------------------
+def test_record_size_is_read_off_the_directory(import_env) -> None:
+    db, user, _project, make_upload = import_env
+    network = import_network_file(make_upload(), "net.nc", user.id, db)
+
+    service = NetworkService(network.record_path, use_cache=False)
+
+    assert service.get_record_size() == network.record_size
+    assert network.record_size > 0
+
+
+# --- conversion into a record --------------------------------------------
 
 
 @pytest.fixture
@@ -141,68 +172,79 @@ def import_env(app_factory, nc_file: Path):
         db.refresh(project)
 
         def make_upload() -> Path:
-            dest = make_temp_path(user.id)
+            dest = make_temp_path(user.id, ".nc")
             shutil.copy(nc_file, dest)
             return dest
 
         yield db, user, project, make_upload
 
 
+def test_import_writes_a_record_directory_under_the_user_dir(import_env) -> None:
+    db, user, _project, make_upload = import_env
+
+    network = import_network_file(make_upload(), "net.nc", user.id, db)
+
+    record = Path(network.record_path)
+    assert record.is_dir()
+    assert record.parent == settings.networks_path / str(user.id)
+    assert record.name == str(network.id)
+    assert network.filename == "net.nc"
+
+
+def test_import_leaves_the_source_file_to_its_caller(import_env) -> None:
+    """The record is a conversion, not a move: the temp source is still there."""
+    db, user, _project, make_upload = import_env
+    source = make_upload()
+
+    import_network_file(source, "net.nc", user.id, db)
+
+    assert source.exists()
+
+
 def test_import_stamps_the_given_project(import_env) -> None:
     db, user, project, make_upload = import_env
 
-    result = import_network_file(
+    network = import_network_file(
         make_upload(), "net.nc", user.id, db, project_id=project.id
     )
 
-    assert result.network.project_id == project.id
+    assert network.project_id == project.id
 
 
 def test_import_without_a_project_leaves_the_network_unassigned(import_env) -> None:
     db, user, _project, make_upload = import_env
 
-    result = import_network_file(make_upload(), "net.nc", user.id, db)
+    network = import_network_file(make_upload(), "net.nc", user.id, db)
 
-    assert result.network.project_id is None
-
-
-def test_fresh_owned_import_reports_the_moved_dest(import_env) -> None:
-    db, user, _project, make_upload = import_env
-
-    result = import_network_file(make_upload(), "net.nc", user.id, db)
-
-    assert result.created_path == Path(result.network.file_path)
-    assert result.created_path.is_relative_to(settings.networks_path / str(user.id))
-    assert result.created_path.exists()
+    assert network.project_id is None
 
 
-def test_dedup_hit_reports_no_created_path_and_keeps_the_first_file(
-    import_env,
-) -> None:
+def test_identical_sources_become_two_separate_networks(import_env) -> None:
     db, user, _project, make_upload = import_env
 
     first = import_network_file(make_upload(), "net.nc", user.id, db)
     second = import_network_file(make_upload(), "net.nc", user.id, db)
 
-    assert second.created_path is None
-    assert second.network.id == first.network.id
-    assert first.created_path.exists()
+    assert first.id != second.id
+    assert first.record_path != second.record_path
+    assert Path(first.record_path).is_dir()
+    assert Path(second.record_path).is_dir()
 
 
-def test_referenced_import_leaves_the_file_in_place(import_env, nc_file: Path) -> None:
+def test_an_unreadable_source_leaves_no_row_and_no_record(import_env) -> None:
     db, user, _project, _make_upload = import_env
-    # A file already under the data dir, referenced in place rather than moved.
-    in_place = settings.networks_path / str(user.id) / "referenced.nc"
-    in_place.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy(nc_file, in_place)
+    garbage = make_temp_path(user.id, ".nc")
+    garbage.write_bytes(b"definitely not netCDF")
 
-    result = import_network_file(in_place, "net.nc", user.id, db, owned=False)
+    with pytest.raises(Exception, match=".*"):
+        import_network_file(garbage, "net.nc", user.id, db)
 
-    assert result.created_path is None
-    assert in_place.exists()
+    user_dir = settings.networks_path / str(user.id)
+    assert [p.name for p in user_dir.iterdir()] == [garbage.name]
+    assert not db.scalars(sa.select(Network)).all()
 
 
-def test_post_move_failure_unlinks_the_moved_dest(
+def test_a_failed_row_build_takes_the_record_back_down(
     import_env, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     db, user, _project, make_upload = import_env
@@ -212,11 +254,12 @@ def test_post_move_failure_unlinks_the_moved_dest(
         raise ValueError(msg)
 
     monkeypatch.setattr(
-        "pypsa_app.backend.services.network._apply_network_metadata", _boom
+        "pypsa_app.backend.services.network.extract_network_info", _boom
     )
 
     with pytest.raises(ValueError, match="metadata parse failed"):
         import_network_file(make_upload(), "net.nc", user.id, db)
 
     user_dir = settings.networks_path / str(user.id)
-    assert not list(user_dir.glob("*.nc"))
+    assert not [p for p in user_dir.iterdir() if p.is_dir()]
+    assert not db.scalars(sa.select(Network)).all()

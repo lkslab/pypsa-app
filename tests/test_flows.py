@@ -32,12 +32,7 @@ class _FakeNetwork:
     def __init__(self) -> None:
         self.id = uuid.uuid4()
         self.filename = "grid.nc"
-        self.file_size = 42
-
-
-class _FakeImportResult:
-    def __init__(self, network: _FakeNetwork) -> None:
-        self.network = network
+        self.record_size = 42
 
 
 class _FakeSession:
@@ -67,13 +62,13 @@ def test_a_successful_flow_wraps_the_service_result_in_a_success_envelope(
     monkeypatch.setattr(flows, "get_statistics_service", lambda **_kw: {"rows": [1, 2]})
 
     result = flows.get_statistics_flow(
-        file_paths=["a.nc"], statistic="capacity", parameters={"groupby": "carrier"}
+        record_paths=["a"], statistic="capacity", parameters={"groupby": "carrier"}
     )
 
     assert result["status"] == "success"
     assert result["data"] == {"rows": [1, 2]}
     assert result["request"] == {
-        "file_paths": ["a.nc"],
+        "record_paths": ["a"],
         "statistic": "capacity",
         "parameters": {"groupby": "carrier"},
     }
@@ -92,7 +87,7 @@ def test_the_task_id_is_the_flow_run_id(monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.setattr(flows, "get_statistics_service", record)
 
     result = flows.get_statistics_flow(
-        file_paths=["a.nc"], statistic="capacity", parameters={}
+        record_paths=["a"], statistic="capacity", parameters={}
     )
 
     assert result["task_id"] == seen["flow_run_id"]
@@ -109,7 +104,7 @@ def test_a_raising_service_becomes_an_error_result(
     monkeypatch.setattr(flows, "get_plot_service", boom)
 
     result = flows.get_plot_flow(
-        file_paths=["a.nc"], statistic="nonsense", plot_type="bar", parameters={}
+        record_paths=["a"], statistic="nonsense", plot_type="bar", parameters={}
     )
 
     assert result["status"] == "error"
@@ -129,7 +124,7 @@ def test_an_internal_failure_is_sanitized_before_it_reaches_the_client(
     monkeypatch.setattr(flows, "get_statistics_service", boom)
 
     result = flows.get_statistics_flow(
-        file_paths=["/srv/secret/path.nc"], statistic="capacity", parameters={}
+        record_paths=["/srv/secret/path"], statistic="capacity", parameters={}
     )
 
     assert result["status"] == "error"
@@ -149,9 +144,9 @@ def test_the_batch_flow_passes_its_specs_through_uncached(
     monkeypatch.setattr(flows, "get_statistics_batch_service", fake_batch)
 
     specs = [{"key": "cap", "statistic": "capacity", "parameters": {}}]
-    result = flows.get_statistics_batch_flow(file_paths=["a.nc"], specs=specs)
+    result = flows.get_statistics_batch_flow(record_paths=["a"], specs=specs)
 
-    assert seen == {"file_paths": ["a.nc"], "specs": specs}
+    assert seen == {"record_paths": ["a"], "specs": specs}
     assert result["status"] == "success"
     assert result["data"] == {"cap": {"rows": []}}
 
@@ -187,11 +182,7 @@ def test_the_file_import_flow_commits_and_removes_the_temp_file(
     session = _FakeSession()
     network = _FakeNetwork()
     monkeypatch.setattr(flows, "new_session", lambda: session)
-    monkeypatch.setattr(
-        flows,
-        "import_network_file",
-        lambda *_args: _FakeImportResult(network),
-    )
+    monkeypatch.setattr(flows, "import_network_file", lambda *_args: network)
     tmp = tmp_path / "upload.tmp"
     tmp.write_bytes(b"netcdf")
     user_id = uuid.uuid4()
@@ -216,7 +207,7 @@ def test_a_failed_file_import_rolls_back_and_still_removes_the_temp_file(
 ) -> None:
     session = _FakeSession()
 
-    def boom(*_args: Any) -> _FakeImportResult:
+    def boom(*_args: Any) -> _FakeNetwork:
         msg = "Not a valid PyPSA network"
         raise ValueError(msg)
 
@@ -236,13 +227,13 @@ def test_a_failed_file_import_rolls_back_and_still_removes_the_temp_file(
     assert not tmp.exists()
 
 
-def test_the_url_import_flow_rejects_a_url_that_is_not_a_netcdf_file() -> None:
+def test_the_url_import_flow_rejects_a_url_of_an_unsupported_type() -> None:
     result = flows.import_network_from_url_flow(
         url="https://example.com/grid.zip", user_id=str(uuid.uuid4())
     )
 
     assert result["status"] == "error"
-    assert result["error"] == "URL must point to a .nc file"
+    assert result["error"] == "Only .h5, .nc, .xlsx files are accepted"
 
 
 def test_the_url_import_flow_downloads_and_imports(

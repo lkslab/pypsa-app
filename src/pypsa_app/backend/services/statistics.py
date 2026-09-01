@@ -16,10 +16,10 @@ logger = logging.getLogger(__name__)
 
 
 def get_statistics(
-    file_paths: list[str], statistic: str, parameters: dict[str, Any]
+    record_paths: list[str], statistic: str, parameters: dict[str, Any]
 ) -> SerializedDataFrame:
-    """Get statistics from network files (handles single or multiple networks)"""
-    service = load_network_service(file_paths, use_cache=True)
+    """Get statistics from network records (handles single or multiple networks)"""
+    service = load_network_service(record_paths, use_cache=True)
     stats_data = getattr(service.n.statistics, statistic)(**parameters)
 
     logger.debug(
@@ -27,7 +27,7 @@ def get_statistics(
         extra={
             "statistic": statistic,
             "parameters": parameters,
-            "num_networks": len(file_paths),
+            "num_networks": len(record_paths),
         },
     )
 
@@ -43,7 +43,7 @@ class BatchSpec(TypedDict):
 
 
 def get_statistics_batch(
-    file_paths: list[str], specs: list[BatchSpec]
+    record_paths: list[str], specs: list[BatchSpec]
 ) -> dict[str, dict[str, Any]]:
     """Run several statistics over one load of the same networks.
 
@@ -53,14 +53,14 @@ def get_statistics_batch(
     """
     cached = cache("statistics", ttl=settings.plot_cache_ttl)(get_statistics)
     # Warm the network cache once, so the per-spec calls all hit the same load.
-    load_network_service(file_paths, use_cache=True)
+    load_network_service(record_paths, use_cache=True)
 
     results: dict[str, dict[str, Any]] = {}
     for spec in specs:
         try:
             results[spec["key"]] = {
                 "ok": cached(
-                    file_paths=file_paths,
+                    record_paths=record_paths,
                     statistic=spec["statistic"],
                     parameters=spec.get("parameters") or {},
                 )
@@ -76,10 +76,10 @@ def get_statistics_batch(
 
 
 def get_plot(
-    file_paths: list[str], statistic: str, plot_type: str, parameters: dict[str, Any]
+    record_paths: list[str], statistic: str, plot_type: str, parameters: dict[str, Any]
 ) -> dict[str, Any]:
-    """Generate plot from network files (handles single or multiple networks)"""
-    service = load_network_service(file_paths, use_cache=True)
+    """Generate plot from network records (handles single or multiple networks)"""
+    service = load_network_service(record_paths, use_cache=True)
     service.sanitize_carriers_inplace()
 
     plot_method = getattr(service.n.statistics, statistic).iplot
@@ -90,7 +90,7 @@ def get_plot(
         extra={
             "statistic": statistic,
             "plot_type": plot_type,
-            "num_networks": len(file_paths),
+            "num_networks": len(record_paths),
             "parameters": parameters,
         },
     )

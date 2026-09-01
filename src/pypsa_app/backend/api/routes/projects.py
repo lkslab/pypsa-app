@@ -66,6 +66,7 @@ from pypsa_app.backend.services.project_workdir import (
     resolve_workdir_file,
     write_workdir_file,
 )
+from pypsa_app.backend.services.record import SUPPORTED_SOURCE_SUFFIXES
 from pypsa_app.backend.services.workdir_git import (
     GitReadError,
     commit_tree_of,
@@ -279,13 +280,13 @@ def browse_directories(
         str | None, Query(description="Absolute directory path, default the home dir")
     ] = None,
     files: Annotated[
-        Literal["nc"] | None, Query(description="'nc' to include .nc files")
+        Literal["nc"] | None, Query(description="'nc' to include network files")
     ] = None,
 ) -> DirectoryListingResponse:
     """List the immediate children of a directory, for picking one in the UI.
 
-    Directories always, plus .nc files when asked for them. Dot-prefixed names
-    stay hidden, the same rule the workdir listing applies.
+    Directories always, plus registerable network files when asked for them.
+    Dot-prefixed names stay hidden, the same rule the workdir listing applies.
     """
     root = Path(path).expanduser() if path else Path.home()
     if not root.is_absolute():
@@ -310,7 +311,11 @@ def browse_directories(
                     is_git_repo=_is_git_repo(child),
                 )
             )
-        elif files == "nc" and child.is_file() and child.suffix == ".nc":
+        elif (
+            files == "nc"
+            and child.is_file()
+            and child.suffix.lower() in SUPPORTED_SOURCE_SUFFIXES
+        ):
             entries.append(
                 DirectoryEntry(name=child.name, path=str(child), kind="file")
             )
@@ -540,16 +545,16 @@ def promote_project_network(
     auth: Annotated[Authorized[Project], Depends(require_project("modify"))],
     db: Annotated[Session, Depends(get_db)],
 ) -> Network:
-    """Promote a produced .nc into a project-owned network, linking its run."""
+    """Promote a produced network file into a project network, linking its run."""
     run = None
     if body.run_id is not None:
         run = load_run(db, body.run_id)
         if run is None or run.project_id != auth.model.id:
             raise HTTPException(422, "run does not belong to this project")
     try:
-        result = promote_network(db, auth.model, body.path, auth.user, run)
+        network = promote_network(db, auth.model, body.path, auth.user, run)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     db.commit()
-    db.refresh(result.network)
-    return result.network
+    db.refresh(network)
+    return network

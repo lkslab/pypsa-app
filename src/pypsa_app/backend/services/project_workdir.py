@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
 from pypsa_app.backend.services.network import (
+    check_source_suffix,
     import_network_file,
     make_temp_path,
     stream_to_file_with_limit,
@@ -30,8 +31,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
-    from pypsa_app.backend.models import Project, Run, User
-    from pypsa_app.backend.services.network import ImportedNetwork
+    from pypsa_app.backend.models import Network, Project, Run, User
 
 
 class WorkdirEntry(NamedTuple):
@@ -156,27 +156,31 @@ def write_workdir_file(
 
 def promote_network(
     db: Session, project: Project, rel_path: str, user: User, run: Run | None = None
-) -> ImportedNetwork:
-    """Promote a workdir .nc into a Network row owned by the project.
+) -> Network:
+    """Promote a workdir network file into a Network row owned by the project.
 
     Copies the source into a temp path and imports that copy, so the source
-    file is never touched. Dedup inside import_network_file keys on the file
-    hash and returns the existing row for a re-promotion of the same bytes.
+    file is never touched. Every promotion is its own network, including a
+    second promotion of the same output.
     """
     source = resolve_workdir_file(project, rel_path)
-    if source.suffix != ".nc":
-        msg = f"Only .nc files can be promoted, got: {rel_path}"
-        raise ValueError(msg)
-    tmp = make_temp_path(user.id)
+    try:
+        suffix = check_source_suffix(source.name)
+    except ValueError as exc:
+        msg = f"{exc}, got: {rel_path}"
+        raise ValueError(msg) from exc
+    tmp = make_temp_path(user.id, suffix)
     shutil.copy(source, tmp)
-    return import_network_file(
-        tmp,
-        original_filename=source.name,
-        user_id=user.id,
-        db=db,
-        source_run_id=run.job_id if run else None,
-        source_path=rel_path,
-        project_id=project.id,
-        owned=True,
-        dest_dir=ensure_app_dir(project) / "networks",
-    )
+    try:
+        return import_network_file(
+            tmp,
+            original_filename=source.name,
+            user_id=user.id,
+            db=db,
+            source_run_id=run.job_id if run else None,
+            source_path=rel_path,
+            project_id=project.id,
+            dest_dir=ensure_app_dir(project) / "networks",
+        )
+    finally:
+        tmp.unlink(missing_ok=True)

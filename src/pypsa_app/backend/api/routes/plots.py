@@ -23,13 +23,13 @@ async def generate_plot(
 ) -> TaskQueuedResponse:
     """Generate plot from PyPSA network or NetworkCollection statistics"""
     networks = load_networks(db, body.network_ids, user)
-    file_paths = [net.file_path for net in networks]
+    record_paths = [net.record_path for net in networks]
 
     return await queue_task(
         get_plot_flow,
         owner=user,
         db=db,
-        file_paths=file_paths,
+        record_paths=record_paths,
         statistic=body.statistic,
         plot_type=body.plot_type,
         parameters=body.parameters,

@@ -1,19 +1,16 @@
 from __future__ import annotations
 
 import contextlib
-import hashlib
 import logging
 import shutil
-import threading
 import uuid
 from datetime import UTC, datetime
-from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, NamedTuple, TypedDict
+from pathlib import Path, PurePosixPath
+from typing import TYPE_CHECKING, Any, Literal, TypedDict
 
 import pandas as pd
 import pypsa
 from sqlalchemy import or_, select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import joinedload
 
 from pypsa_app.backend.api.pagination import (
@@ -41,6 +38,13 @@ from pypsa_app.backend.schemas.network import (
     NetworkListMeta,
     NetworkListResponse,
     NetworkResponse,
+)
+from pypsa_app.backend.services.record import (
+    SUPPORTED_SOURCE_SUFFIXES,
+    build_network,
+    load_source_network,
+    record_size,
+    write_network_record,
 )
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.serializers import is_nonfinite_float, sanitize_metadata
@@ -77,12 +81,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-
-# HDF5 keeps process-global state and is not thread-safe, so two sync routes
-# loading netCDF files on the threadpool at once abort the process. One load at a
-# time. Reading an already-loaded network is pure pandas and stays concurrent.
-# one global lock, per-file locks only if load contention shows up.
-_netcdf_load_lock = threading.Lock()
+# Listed in error messages, so the user is told what the app does accept.
+_ACCEPTED_SUFFIXES = ", ".join(sorted(SUPPORTED_SOURCE_SUFFIXES))
 
 
 _MATPLOTLIB_COLOR_SHORTHANDS = {
@@ -110,11 +110,29 @@ def _sanitize_carriers_inplace(n: pypsa.Network) -> None:
         carriers["color"] = carriers["color"].replace(_MATPLOTLIB_COLOR_SHORTHANDS)
 
 
-def make_temp_path(user_id: uuid.UUID | str) -> Path:
-    """Allocate a user-scoped temp path for an incoming network file."""
+def check_source_suffix(filename: str) -> str:
+    """The ingest suffix of ``filename``, lowercased, or a `ValueError`.
+
+    pypsa picks its reader off the file name, so the suffix has to survive the
+    trip through a temp path — and it matches it case-sensitively, hence the
+    lowercasing here rather than at the comparison.
+    """
+    suffix = PurePosixPath(filename).suffix.lower()
+    if suffix not in SUPPORTED_SOURCE_SUFFIXES:
+        msg = f"Only {_ACCEPTED_SUFFIXES} files are accepted"
+        raise ValueError(msg)
+    return suffix
+
+
+def make_temp_path(user_id: uuid.UUID | str, suffix: str) -> Path:
+    """Allocate a user-scoped temp path for an incoming network file.
+
+    Keeps ``suffix`` so that pypsa, which dispatches on the file name, reads the
+    temp copy with the same reader it would have used on the original.
+    """
     user_dir = settings.networks_path / str(user_id)
     user_dir.mkdir(parents=True, exist_ok=True)
-    return user_dir / f"_upload_{uuid.uuid4().hex}.tmp"
+    return user_dir / f"_upload_{uuid.uuid4().hex}{suffix.lower()}"
 
 
 def stream_to_file_with_limit(
@@ -134,41 +152,116 @@ def stream_to_file_with_limit(
     return bytes_written
 
 
-def load_network(file_path: Path, *, use_cache: bool = True) -> pypsa.Network:
-    """Load a netCDF network, from cache when it is there.
+def load_network(record_path: Path, *, use_cache: bool = True) -> pypsa.Network:
+    """Build the network stored at ``record_path``, from cache when it is there.
 
     Both services load this way, so it lives here rather than being written out
-    twice. The second cache read is not redundant: a request that queued on the
-    lock may find the file loaded by the one that held it, which turns the wait
-    into a hit instead of a duplicate load.
+    twice. Records are parquet, so concurrent builds need no lock; the LRU only
+    saves the repeated work.
     """
-    if use_cache and (cached := get_network_cache().get(file_path)):
+    if use_cache and (cached := get_network_cache().get(record_path)):
         return cached
 
-    with _netcdf_load_lock:
-        if use_cache and (cached := get_network_cache().get(file_path)):
-            return cached
-        network = pypsa.Network(file_path)
-        logger.debug(
-            "Successfully loaded network from file",
-            extra={"file_path": str(file_path), "use_cache": use_cache},
-        )
-        if use_cache:
-            get_network_cache().set(file_path, network)
-        return network
+    network = build_network(record_path)
+    logger.debug(
+        "Successfully built network from record",
+        extra={"record_path": str(record_path), "use_cache": use_cache},
+    )
+    if use_cache:
+        get_network_cache().set(record_path, network)
+    return network
+
+
+def extract_network_info(n: pypsa.Network) -> NetworkDbInfo:
+    """Metadata for the database row, read off an in-memory network.
+
+    Called on the network the import just converted, so ingest never opens the
+    record it has only that second written.
+    """
+    facets: dict[str, Any] = {}
+    if carriers := _extract_carriers(n):
+        facets["carriers"] = carriers
+    if countries := _extract_countries(n):
+        facets["countries"] = countries
+
+    return {
+        "name": n.name,
+        "dimensions": _extract_dimensions(n),
+        "components_count": {
+            c.name: len(c) for c in n.components if not c.name.endswith("Type")
+        },
+        "meta": sanitize_metadata(dict(n.meta)) if n.meta else {},
+        "facets": facets or None,
+    }
+
+
+def _extract_dimension(idx: pd.Index) -> dict[str, Any]:
+    """Extract count, start, end, freq for a single dimension index."""
+    info: dict[str, Any] = {"count": len(idx)}
+    if len(idx) > 0:
+        info["start"] = pd.Timestamp(idx[0]).isoformat()
+        info["end"] = pd.Timestamp(idx[-1]).isoformat()
+    if len(idx) >= 3:  # noqa: PLR2004
+        with contextlib.suppress(ValueError, TypeError):
+            info["freq"] = pd.infer_freq(idx)
+    return info
+
+
+def _extract_dimensions(network: pypsa.Network) -> dict[str, Any]:
+    """Extract dimensions payload for timesteps, periods, scenarios."""
+    snapshots = network.snapshots
+    if isinstance(snapshots, pd.MultiIndex):
+        level = "timestep" if "timestep" in snapshots.names else snapshots.names[-1]
+        timesteps_idx = snapshots.get_level_values(level).unique()
+    else:
+        timesteps_idx = snapshots
+
+    return {
+        "timesteps": _extract_dimension(timesteps_idx),
+        "periods": _extract_dimension(pd.Index(network.investment_periods)),
+        "scenarios": _extract_dimension(pd.Index(network.scenarios)),
+    }
+
+
+def _extract_carriers(network: pypsa.Network) -> dict[str, dict[str, Any]]:
+    """Extract bus carrier information from the network"""
+    buses = network.c.buses.static
+    carriers_df = network.c.carriers.static
+    carriers = {}
+    for carrier_name in buses.carrier.unique():
+        carrier_info = {}
+        if carrier_name in carriers_df.index:
+            carrier_info = {
+                k: v
+                for k, v in carriers_df.loc[carrier_name].to_dict().items()
+                if not is_nonfinite_float(v)
+            }
+        carriers[carrier_name] = carrier_info
+
+    return carriers
+
+
+def _extract_countries(network: pypsa.Network) -> list[str]:
+    """Extract unique countries from the network buses"""
+    buses = network.c.buses.static
+    if not len(buses) or "country" not in buses.columns:
+        return []
+
+    countries = buses["country"].dropna().unique()
+    return sorted(countries)
 
 
 class NetworkService:
     """Service for PyPSA network operations (handles single networks)"""
 
-    def __init__(self, file_path: Path | str, *, use_cache: bool = True) -> None:
-        """Load the network at ``file_path``.
+    def __init__(self, record_path: Path | str, *, use_cache: bool = True) -> None:
+        """Build the network stored in the record directory at ``record_path``.
 
-        A path, never an already-loaded network: file_path is then always set,
-        so get_file_size cannot fail depending on how the service was built.
+        A path, never an already-loaded network: record_path is then always set,
+        so get_record_size cannot fail depending on how the service was built.
         """
-        self.file_path = validate_path(Path(file_path), must_exist=True)
-        self.n = load_network(self.file_path, use_cache=use_cache)
+        self.record_path = validate_path(Path(record_path), must_exist=True)
+        self.n = load_network(self.record_path, use_cache=use_cache)
 
     def sanitize_carriers_inplace(self) -> None:
         """Fill in missing carriers and colors before plotting.
@@ -180,85 +273,8 @@ class NetworkService:
         _sanitize_carriers_inplace(self.n)
 
     def extract_database_info(self) -> NetworkDbInfo:
-        """Extract network metadata for database storage.
-
-        Mirrors Network model field order.
-        """
-        facets: dict[str, Any] = {}
-        if carriers := self._extract_carriers(self.n):
-            facets["carriers"] = carriers
-        if countries := self._extract_countries(self.n):
-            facets["countries"] = countries
-
-        return {
-            "name": self.n.name,
-            "dimensions": self._extract_dimensions(self.n),
-            "components_count": {
-                c.name: len(c) for c in self.n.components if not c.name.endswith("Type")
-            },
-            "meta": sanitize_metadata(dict(self.n.meta)) if self.n.meta else {},
-            "facets": facets or None,
-        }
-
-    @staticmethod
-    def _extract_dimension(idx: pd.Index) -> dict[str, Any]:
-        """Extract count, start, end, freq for a single dimension index."""
-        info: dict[str, Any] = {"count": len(idx)}
-        if len(idx) > 0:
-            info["start"] = pd.Timestamp(idx[0]).isoformat()
-            info["end"] = pd.Timestamp(idx[-1]).isoformat()
-        if len(idx) >= 3:  # noqa: PLR2004
-            with contextlib.suppress(ValueError, TypeError):
-                info["freq"] = pd.infer_freq(idx)
-        return info
-
-    @classmethod
-    def _extract_dimensions(cls, network: pypsa.Network) -> dict[str, Any]:
-        """Extract dimensions payload for timesteps, periods, scenarios."""
-        snapshots = network.snapshots
-        if isinstance(snapshots, pd.MultiIndex):
-            level = "timestep" if "timestep" in snapshots.names else snapshots.names[-1]
-            timesteps_idx = snapshots.get_level_values(level).unique()
-        else:
-            timesteps_idx = snapshots
-
-        return {
-            "timesteps": cls._extract_dimension(timesteps_idx),
-            "periods": cls._extract_dimension(
-                pd.Index(network.investment_periods),
-            ),
-            "scenarios": cls._extract_dimension(
-                pd.Index(network.scenarios),
-            ),
-        }
-
-    @staticmethod
-    def _extract_carriers(network: pypsa.Network) -> dict[str, dict[str, Any]]:
-        """Extract bus carrier information from the network"""
-        buses = network.c.buses.static
-        carriers_df = network.c.carriers.static
-        carriers = {}
-        for carrier_name in buses.carrier.unique():
-            carrier_info = {}
-            if carrier_name in carriers_df.index:
-                carrier_info = {
-                    k: v
-                    for k, v in carriers_df.loc[carrier_name].to_dict().items()
-                    if not is_nonfinite_float(v)
-                }
-            carriers[carrier_name] = carrier_info
-
-        return carriers
-
-    @staticmethod
-    def _extract_countries(network: pypsa.Network) -> list[str]:
-        """Extract unique countries from the network buses"""
-        buses = network.c.buses.static
-        if not len(buses) or "country" not in buses.columns:
-            return []
-
-        countries = buses["country"].dropna().unique()
-        return sorted(countries)
+        """Extract network metadata for database storage."""
+        return extract_network_info(self.n)
 
     def component_page(
         self,
@@ -316,24 +332,24 @@ class NetworkService:
             "limit": limit,
         }
 
-    def get_file_size(self) -> int:
-        """Get file size in bytes"""
-        return self.file_path.stat().st_size
+    def get_record_size(self) -> int:
+        """Bytes the record directory occupies on disk."""
+        return record_size(self.record_path)
 
 
 class NetworkCollectionService:
     """Service for PyPSA network collection operations (handles multiple networks)"""
 
     def __init__(
-        self, file_paths: list[Path] | list[str], *, use_cache: bool = True
+        self, record_paths: list[Path] | list[str], *, use_cache: bool = True
     ) -> None:
         """Initialize service by loading networks and creating a collection"""
-        file_paths = [Path(p) for p in file_paths]
-        names = self._generate_unique_names_from_paths(file_paths)
+        record_paths = [Path(p) for p in record_paths]
+        names = self._generate_unique_names_from_paths(record_paths)
 
         networks = {}
-        for file_path, name in zip(file_paths, names, strict=True):
-            validated = validate_path(file_path, must_exist=True)
+        for record_path, name in zip(record_paths, names, strict=True):
+            validated = validate_path(record_path, must_exist=True)
             networks[name] = load_network(validated, use_cache=use_cache)
 
         self.n = pypsa.NetworkCollection(
@@ -349,10 +365,10 @@ class NetworkCollectionService:
             _sanitize_carriers_inplace(network)
 
     @staticmethod
-    def _generate_unique_names_from_paths(file_paths: list[Path]) -> list[str]:
-        """Generate unique names for networks based on file paths"""
+    def _generate_unique_names_from_paths(record_paths: list[Path]) -> list[str]:
+        """Generate unique names for networks based on their record paths"""
         names: list[str] = []
-        for path in file_paths:
+        for path in record_paths:
             # Use filename without extension as name
             name = path.stem
             # Handle duplicates by prepending parent directory
@@ -368,21 +384,8 @@ class NetworkCollectionService:
         return names
 
 
-def _calculate_file_hash(file_path: Path) -> str:
-    """Calculate SHA256 hash of a file."""
-    sha256_hash = hashlib.sha256()
-    with file_path.open("rb") as f:
-        for byte_block in iter(lambda: f.read(4096), b""):
-            sha256_hash.update(byte_block)
-    return sha256_hash.hexdigest()
-
-
-def _apply_network_metadata(network: Network, file_path: Path, file_hash: str) -> None:
-    """Read the file at file_path and copy its metadata onto network."""
-    service = NetworkService(file_path, use_cache=False)
-    info = service.extract_database_info()
-    network.file_hash = file_hash
-    network.file_size = service.get_file_size()
+def _apply_network_info(network: Network, info: NetworkDbInfo) -> None:
+    """Copy extracted metadata onto a row and stamp the update history."""
     network.name = info["name"]
     network.dimensions = info["dimensions"]
     network.components_count = info["components_count"]
@@ -404,31 +407,6 @@ class NetworkPermissionError(ValueError):
     """
 
 
-def _flush_network(network: Network, db: Session) -> None:
-    """Insert one network, contained in a SAVEPOINT where that is reliable.
-
-    Postgres and its concurrent workers need the savepoint so a lost unique-index
-    race rolls back only this insert, leaving siblings and the batch intact. On
-    SQLite imports run serially in one worker, and pysqlite's savepoints would
-    poison a later batch rollback, so it inserts plainly.
-    """
-    if db.get_bind().dialect.name == "sqlite":
-        db.add(network)
-        db.flush()
-        return
-    with db.begin_nested():
-        db.add(network)
-        db.flush()
-
-
-class ImportedNetwork(NamedTuple):
-    """A network row and the file this call newly moved, if it moved one."""
-
-    network: Network
-    # dest of a fresh owned move, None for dedup hits and owned=False
-    created_path: Path | None
-
-
 def import_network_file(  # noqa: PLR0913
     file_path: Path,
     original_filename: str,
@@ -439,80 +417,55 @@ def import_network_file(  # noqa: PLR0913
     *,
     source_path: str | None = None,
     project_id: uuid.UUID | None = None,
-    owned: bool = True,
     dest_dir: Path | None = None,
-) -> ImportedNetwork:
-    """Import a network file and create a DB record.
+) -> Network:
+    """Convert the source file at ``file_path`` into a record and file a row.
 
-    An owned file is moved into data_dir, into dest_dir when one is given. An
-    unowned file is referenced in place, for a local run whose output already
-    lives under the app data dir.
+    The record directory is `{dest_dir or networks_path/user_id}/{network_id}`,
+    keyed by a fresh id so two imports of identical bytes are two networks. The
+    caller owns the source file either way: it is read, never moved.
 
-    Reports the path it newly moved into networks_path so callers know what they
-    own, and self-cleans that file if the row build after the move raises.
+    The row is flushed last, so a source that fails to convert leaves neither
+    row nor directory; a failed flush takes the directory back down with it.
     """
     user = db.get(User, user_id)
     if not user or not has_permission(user, Permission.NETWORKS_MODIFY):
         msg = "User does not have permission to import networks"
         raise NetworkPermissionError(msg)
 
-    file_hash = _calculate_file_hash(file_path)
-
-    existing = db.scalars(
-        select(Network).where(
-            Network.user_id == user_id, Network.file_hash == file_hash
-        )
-    ).first()
-    if existing:
-        # Only an owned temp file is ours to drop, a referenced file stays put.
-        if owned:
-            file_path.unlink(missing_ok=True)
-        return ImportedNetwork(existing, None)
-
-    if owned:
-        # Store as {target_dir}/{network_id}.nc so files cannot collide.
-        network_id = uuid.uuid4()
-        target_dir = dest_dir or settings.networks_path / str(user_id)
-        target_dir.mkdir(parents=True, exist_ok=True)
-        dest = target_dir / f"{network_id}.nc"
-        shutil.move(str(file_path), str(dest))
-        created_path: Path | None = dest
-    else:
-        dest = file_path
-        created_path = None
+    n = load_source_network(file_path)
+    network_id = uuid.uuid4()
+    target_dir = dest_dir or settings.networks_path / str(user_id)
+    dest = _write_record(n, target_dir, network_id)
 
     try:
         network = Network(
+            id=network_id,
             user_id=user_id,
             source_run_id=source_run_id,
             project_id=project_id,
             visibility=visibility,
             filename=original_filename,
-            file_path=str(dest),
+            record_path=str(dest),
+            record_size=record_size(dest),
             source_path=source_path,
         )
-        _apply_network_metadata(network, dest, file_hash)
-        _flush_network(network, db)
-    except IntegrityError:
-        # Reached only on the Postgres savepoint path when a concurrent worker won
-        # the (user_id, file_hash) race. Fold into its row so the sibling's win
-        # reads as a dedup hit. On SQLite the serial pre-check means this never fires.
-        existing = db.scalars(
-            select(Network).where(
-                Network.user_id == user_id, Network.file_hash == file_hash
-            )
-        ).first()
-        if existing is None:
-            raise
-        if created_path is not None:
-            created_path.unlink(missing_ok=True)
-        return ImportedNetwork(existing, None)
+        _apply_network_info(network, extract_network_info(n))
+        db.add(network)
+        db.flush()
     except Exception:
-        # The move already happened, so the dest is an orphan with no row. Drop it.
-        if created_path is not None:
-            created_path.unlink(missing_ok=True)
+        # No row will reference the record, so it would only be an orphan.
+        shutil.rmtree(dest, ignore_errors=True)
         raise
-    return ImportedNetwork(network, created_path)
+    return network
+
+
+def _write_record(n: pypsa.Network, target_dir: Path, network_id: uuid.UUID) -> Path:
+    """Write ``n`` as the record directory `target_dir/network_id`."""
+    target_dir.mkdir(parents=True, exist_ok=True)
+    dest = target_dir / str(network_id)
+    write_network_record(n, dest)
+    return dest
 
 
 class NetworkRegistrationError(Exception):
@@ -528,96 +481,103 @@ class NetworkRegistrationError(Exception):
         super().__init__(message)
 
 
-def register_network_path(db: Session, path: Path, user: User) -> ImportedNetwork:
-    """Adopt the `.nc` file at ``path`` as a network owned by ``user``.
+def register_network_path(db: Session, path: Path, user: User) -> Network:
+    """Adopt the network file at ``path`` as a network owned by ``user``.
 
-    Never copied, so deleting the network only forgets the row, not the
-    user's file. Registering the same path again refreshes the existing row
-    instead of forking a second one.
+    The file is read, never moved or written to: what the app keeps is the
+    record it converts the file into, so deleting the network leaves the user's
+    own file alone. Registering the same path again re-reads it onto the
+    existing row instead of forking a second one.
     """
     _validate_registration_path(path)
 
-    try:
-        existing = db.scalars(
-            select(Network).where(
-                Network.user_id == user.id, Network.file_path == str(path)
-            )
-        ).first()
-        if existing is not None:
-            file_hash = _calculate_file_hash(path)
-            _guard_content_conflict(db, user, file_hash, existing)
-            _apply_network_metadata(existing, path, file_hash)
-            db.commit()
-            db.refresh(existing)
-            return ImportedNetwork(existing, None)
+    existing = db.scalars(
+        select(Network).where(
+            Network.user_id == user.id,
+            Network.source_path == str(path),
+            Network.project_id.is_(None),
+        )
+    ).first()
 
-        result = import_network_file(
+    written: Path | None = None
+    try:
+        if existing is not None:
+            superseded = Path(existing.record_path)
+            _refresh_registered_network(existing, path)
+            db.commit()
+            shutil.rmtree(superseded, ignore_errors=True)
+            db.refresh(existing)
+            return existing
+
+        network = import_network_file(
             path,
             original_filename=path.name,
             user_id=user.id,
             db=db,
-            owned=False,
+            source_path=str(path),
         )
+        written = Path(network.record_path)
         db.commit()
-    except OSError as exc:
+    except NetworkPermissionError:
+        db.rollback()
+        raise
+    except (OSError, ValueError) as exc:
         # The user picks the file, so a read failure is a refusal, not a crash.
         db.rollback()
-        msg = f"{path.name} is not a readable netCDF network"
+        # A record written for a row the rollback took away is an orphan.
+        if written is not None:
+            shutil.rmtree(written, ignore_errors=True)
+        msg = f"{path.name} is not a readable network file"
         raise NetworkRegistrationError(422, msg) from exc
-    db.refresh(result.network)
-    return result
+    db.refresh(network)
+    return network
 
 
-def _guard_content_conflict(
-    db: Session, user: User, file_hash: str, existing: Network
-) -> None:
-    """Refuse a refresh whose new contents already belong to another row.
+def _refresh_registered_network(network: Network, path: Path) -> None:
+    """Re-read ``path`` onto an existing row, into a new record directory.
 
-    One row per (user, file hash) is a database constraint, so this must be
-    checked before the metadata is applied.
+    A fresh directory rather than an overwrite, so a conversion that fails
+    halfway leaves the row pointing at the record it already had. The caller
+    removes the superseded one once the row is committed.
     """
-    conflict = db.scalars(
-        select(Network).where(
-            Network.user_id == user.id,
-            Network.file_hash == file_hash,
-            Network.id != existing.id,
-        )
-    ).first()
-    if conflict is None:
-        return
-    msg = f"another network already holds these contents: {conflict.filename}"
-    raise NetworkRegistrationError(409, msg)
+    n = load_source_network(path)
+    dest = _write_record(n, Path(network.record_path).parent, uuid.uuid4())
+    network.filename = path.name
+    network.record_path = str(dest)
+    network.record_size = record_size(dest)
+    _apply_network_info(network, extract_network_info(n))
 
 
 def _validate_registration_path(path: Path) -> None:
-    """Refuse anything that is not an existing netCDF file at an absolute path."""
+    """Refuse anything but an existing network file at an absolute path."""
     if not path.is_absolute():
         raise NetworkRegistrationError(422, "path must be absolute")
-    if path.suffix != ".nc":
-        raise NetworkRegistrationError(422, "only .nc (NetCDF) files can be registered")
+    if path.suffix.lower() not in SUPPORTED_SOURCE_SUFFIXES:
+        msg = f"only {_ACCEPTED_SUFFIXES} files can be registered"
+        raise NetworkRegistrationError(422, msg)
     if not path.is_file():
         raise NetworkRegistrationError(404, f"File not found: {path}")
 
 
 def load_network_service(
-    file_paths: list[str] | list[Path], *, use_cache: bool = True
+    record_paths: list[str] | list[Path], *, use_cache: bool = True
 ) -> NetworkService | NetworkCollectionService:
     """One path gets a NetworkService, several get a NetworkCollectionService."""
-    if len(file_paths) == 1:
-        return NetworkService(file_paths[0], use_cache=use_cache)
-    return NetworkCollectionService(file_paths, use_cache=use_cache)
+    if len(record_paths) == 1:
+        return NetworkService(record_paths[0], use_cache=use_cache)
+    return NetworkCollectionService(record_paths, use_cache=use_cache)
 
 
-def delete_network_and_file(network: Network, db: Session) -> str:
-    """Delete a network from the DB and its file. Returns a status message.
+def delete_network_and_record(network: Network, db: Session) -> str:
+    """Delete a network from the DB and its record. Returns a status message.
 
-    Only an owned file is unlinked, one moved under networks_path or into a
-    project workdir at import. A referenced-in-place file in the scratch dir is
-    left alone and the row goes.
+    Only a record the app owns is removed, one written under networks_path or
+    into a provisioned project workdir. A record inside a directory the user
+    registered is left alone and the row goes.
     """
     filename = network.filename
-    file_path = Path(network.file_path)
-    resolved = file_path.resolve()
+    record_path = Path(network.record_path)
+    resolved = record_path.resolve()
     owned = resolved.is_relative_to(
         settings.networks_path.resolve()
     ) or resolved.is_relative_to(settings.projects_path.resolve())
@@ -628,13 +588,13 @@ def delete_network_and_file(network: Network, db: Session) -> str:
     if not owned:
         return f"Network {filename} removed from database"
 
-    if file_path.exists():
+    if record_path.exists():
         try:
-            file_path.unlink()
+            shutil.rmtree(record_path)
         except OSError as e:  # PermissionError is one
-            logger.warning("DB deleted but file remains for %s: %s", filename, e)
+            logger.warning("DB deleted but record remains for %s: %s", filename, e)
         else:
-            logger.info("Deleted network file: %s", file_path)
+            logger.info("Deleted network record: %s", record_path)
             return f"Network {filename} deleted successfully"
 
     return f"Network {filename} removed from database (file cleanup may be needed)"
@@ -688,7 +648,7 @@ def list_networks_page(
         Network,
         filters,
         session=db,
-        allowed_sort_fields={"created_at", "name", "filename", "file_size"},
+        allowed_sort_fields={"created_at", "name", "filename", "record_size"},
     )
     networks = db.scalars(networks_query).all()
 

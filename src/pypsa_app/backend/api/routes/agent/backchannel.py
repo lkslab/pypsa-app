@@ -131,7 +131,7 @@ def promote_agent_network(
     db: Annotated[Session, Depends(get_db)],
     context: Annotated[TurnContext, Depends(get_turn_context)],
 ) -> AgentNetworkPromotedResponse:
-    """Promote a produced .nc in the session's project into a saved network."""
+    """Promote a produced network file in the session's project into a network."""
     session = context.turn.session
     project = (
         db.get(Project, session.project_id) if session.project_id is not None else None
@@ -144,21 +144,19 @@ def promote_agent_network(
         if run is None or run.project_id != project.id:
             raise HTTPException(422, "run does not belong to this project")
     try:
-        result = promote_network(db, project, body.path, context.user, run)
+        network = promote_network(db, project, body.path, context.user, run)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     db.commit()
-    db.refresh(result.network)
+    db.refresh(network)
     logger.info(
         "Agent network promoted",
         extra={
-            "network_id": str(result.network.id),
+            "network_id": str(network.id),
             "created_by": context.user.username,
         },
     )
-    return AgentNetworkPromotedResponse(
-        network_id=result.network.id, name=result.network.name or ""
-    )
+    return AgentNetworkPromotedResponse(network_id=network.id, name=network.name or "")
 
 
 def _session_project(db: Session, context: TurnContext) -> Project:

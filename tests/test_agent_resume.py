@@ -89,7 +89,7 @@ def add_network(db: Session, *, user: User, run: Run, name: str) -> Network:
         source_run_id=run.job_id,
         name=name,
         filename=f"{name}.nc",
-        file_path=f"/tmp/{uuid.uuid4().hex}.nc",
+        record_path=f"/tmp/{uuid.uuid4().hex}",
     )
     db.add(network)
     db.commit()

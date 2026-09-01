@@ -15,6 +15,7 @@ from pypsa_app.backend.cache import cache
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.schemas.task import TaskResult, TaskResultResponse
 from pypsa_app.backend.services.network import (
+    check_source_suffix,
     import_network_file,
     make_temp_path,
     stream_to_file_with_limit,
@@ -82,14 +83,14 @@ def _execute(name: str, func: Callable[..., Any], **kwargs: Any) -> TaskResult:
 
 @flow(persist_result=True)
 def get_statistics_flow(
-    *, file_paths: list[str], statistic: str, parameters: dict[str, Any]
+    *, record_paths: list[str], statistic: str, parameters: dict[str, Any]
 ) -> TaskResult:
     """Background flow for statistics generation"""
     func = cache("statistics", ttl=settings.plot_cache_ttl)(get_statistics_service)
     return _execute(
         "Statistics generation",
         func,
-        file_paths=file_paths,
+        record_paths=record_paths,
         statistic=statistic,
         parameters=parameters,
     )
@@ -97,7 +98,7 @@ def get_statistics_flow(
 
 @flow(persist_result=True)
 def get_statistics_batch_flow(
-    *, file_paths: list[str], specs: list[dict[str, Any]]
+    *, record_paths: list[str], specs: list[dict[str, Any]]
 ) -> TaskResult:
     """Background flow for several statistics over one network load.
 
@@ -107,7 +108,7 @@ def get_statistics_batch_flow(
     return _execute(
         "Statistics batch",
         get_statistics_batch_service,
-        file_paths=file_paths,
+        record_paths=record_paths,
         specs=specs,
     )
 
@@ -115,7 +116,7 @@ def get_statistics_batch_flow(
 @flow(persist_result=True)
 def get_plot_flow(
     *,
-    file_paths: list[str],
+    record_paths: list[str],
     statistic: str,
     plot_type: str,
     parameters: dict[str, Any],
@@ -125,7 +126,7 @@ def get_plot_flow(
     return _execute(
         "Plot generation",
         func,
-        file_paths=file_paths,
+        record_paths=record_paths,
         statistic=statistic,
         plot_type=plot_type,
         parameters=parameters,
@@ -135,19 +136,18 @@ def get_plot_flow(
 def _import_from_file(
     *, tmp_path: str, original_filename: str, user_id: str
 ) -> dict[str, Any]:
-    """Import a temp network file into storage and create the DB record."""
+    """Convert a temp source file into a record and create the DB row."""
     tmp = Path(tmp_path)
     user_uuid = _uuid.UUID(user_id)
     db = new_session()
     try:
-        result = import_network_file(tmp, original_filename, user_uuid, db)
-        network = result.network
+        network = import_network_file(tmp, original_filename, user_uuid, db)
         db.commit()
         db.refresh(network)
         return {
             "network_id": str(network.id),
             "filename": network.filename,
-            "size": network.file_size,
+            "size": network.record_size,
         }
     except Exception:
         db.rollback()
@@ -159,14 +159,12 @@ def _import_from_file(
 
 def _import_from_url(*, url: str, user_id: str) -> dict[str, Any]:
     url_path = PurePosixPath(httpx.URL(url).path)
-    if url_path.suffix.lower() != ".nc":
-        msg = "URL must point to a .nc file"
-        raise ValueError(msg)
+    suffix = check_source_suffix(url_path.name)
 
     validate_external_url(url)
 
     max_bytes = settings.max_upload_size_mb * 1024 * 1024
-    tmp = make_temp_path(user_id)
+    tmp = make_temp_path(user_id, suffix)
     try:
         timeout = httpx.Timeout(connect=10, read=30, write=None, pool=5)
         with httpx.stream("GET", url, follow_redirects=False, timeout=timeout) as resp:
@@ -185,7 +183,7 @@ def _import_from_url(*, url: str, user_id: str) -> dict[str, Any]:
         raise
     return _import_from_file(
         tmp_path=str(tmp),
-        original_filename=url_path.name or "network.nc",
+        original_filename=url_path.name,
         user_id=user_id,
     )
 

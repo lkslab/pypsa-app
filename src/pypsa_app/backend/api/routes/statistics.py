@@ -30,13 +30,13 @@ async def get_statistics(
 ) -> TaskQueuedResponse:
     """Get raw statistics data without plotting"""
     networks = load_networks(db, body.network_ids, user)
-    file_paths = [net.file_path for net in networks]
+    record_paths = [net.record_path for net in networks]
 
     return await queue_task(
         get_statistics_flow,
         owner=user,
         db=db,
-        file_paths=file_paths,
+        record_paths=record_paths,
         statistic=body.statistic,
         parameters=body.parameters,
     )
@@ -54,12 +54,12 @@ async def get_statistics_batch(
     and one network load instead of a dozen of each.
     """
     networks = load_networks(db, body.network_ids, user)
-    file_paths = [net.file_path for net in networks]
+    record_paths = [net.record_path for net in networks]
 
     return await queue_task(
         get_statistics_batch_flow,
         owner=user,
         db=db,
-        file_paths=file_paths,
+        record_paths=record_paths,
         specs=[spec.model_dump() for spec in body.specs],
     )

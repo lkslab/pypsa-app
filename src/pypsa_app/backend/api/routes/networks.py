@@ -1,7 +1,7 @@
 """Network routes.
 
 `local_router` carries the one route that only makes sense on the user's own
-machine, adopting a `.nc` file where it lies instead of uploading a copy.
+machine, adopting a network file by path instead of uploading a copy of it.
 Server mode never mounts it.
 """
 
@@ -36,7 +36,7 @@ from pypsa_app.backend.schemas.network import (
 from pypsa_app.backend.services.network import (
     NetworkRegistrationError,
     NetworkService,
-    delete_network_and_file,
+    delete_network_and_record,
     list_networks_page,
     register_network_path,
 )
@@ -63,19 +63,18 @@ def register_network(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_permission(Permission.NETWORKS_MODIFY))],
 ) -> Network:
-    """Adopt a local `.nc` file as a network, referencing it where it lies.
+    """Adopt a network file on this machine, reading it where it lies.
 
     Registering a path already known re-reads the file onto its existing row, so
     the same call both adds a network and picks up an edit to one.
     """
     try:
-        result = register_network_path(db, Path(body.path), user)
+        return register_network_path(db, Path(body.path), user)
     except NetworkRegistrationError as exc:
         raise HTTPException(exc.status_code, exc.message) from exc
     except InvalidPathError as exc:
         # The file vanished between the check and the read.
         raise HTTPException(exc.status_code, exc.detail) from exc
-    return result.network
 
 
 @router.get("/{network_id}", response_model=NetworkResponse)
@@ -128,7 +127,7 @@ def get_component_data(
     search: Annotated[str | None, Query()] = None,
     name_eq: Annotated[str | None, Query()] = None,
 ) -> ComponentDataResponse:
-    service = NetworkService(auth.model.file_path)
+    service = NetworkService(auth.model.record_path)
     try:
         page = service.component_page(
             component_name,
@@ -151,6 +150,6 @@ def delete_network(
     auth: Annotated[Authorized[Network], Depends(require_network("modify"))],
     db: Annotated[Session, Depends(get_db)],
 ) -> MessageResponse:
-    """Delete a network and its file."""
-    message = delete_network_and_file(auth.model, db)
+    """Delete a network and its record."""
+    message = delete_network_and_record(auth.model, db)
     return MessageResponse(message=message)

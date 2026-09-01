@@ -348,10 +348,9 @@ def upgrade() -> None:
         ),
         sa.Column("update_history", sa.JSON(), nullable=True),
         sa.Column("filename", sa.String(length=255), nullable=False),
-        sa.Column("file_path", sa.Text(), nullable=False),
+        sa.Column("record_path", sa.Text(), nullable=False),
         sa.Column("source_path", sa.Text(), nullable=True),
-        sa.Column("file_size", sa.BigInteger(), nullable=True),
-        sa.Column("file_hash", sa.String(length=64), nullable=True),
+        sa.Column("record_size", sa.BigInteger(), nullable=True),
         sa.Column("name", sa.String(length=255), nullable=True),
         sa.Column("dimensions", sa.JSON(), nullable=True),
         sa.Column("components_count", sa.JSON(), nullable=True),
@@ -368,7 +367,7 @@ def upgrade() -> None:
         op.f("ix_networks_created_at"), "networks", ["created_at"], unique=False
     )
     op.create_index(
-        op.f("ix_networks_file_path"), "networks", ["file_path"], unique=True
+        op.f("ix_networks_record_path"), "networks", ["record_path"], unique=True
     )
     op.create_index(
         op.f("ix_networks_project_id"), "networks", ["project_id"], unique=False
@@ -379,9 +378,6 @@ def upgrade() -> None:
     op.create_index(op.f("ix_networks_user_id"), "networks", ["user_id"], unique=False)
     op.create_index(
         op.f("ix_networks_visibility"), "networks", ["visibility"], unique=False
-    )
-    op.create_index(
-        "uq_networks_user_file_hash", "networks", ["user_id", "file_hash"], unique=True
     )
     op.create_table(
         "report_networks",
