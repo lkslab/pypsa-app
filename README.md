@@ -57,7 +57,7 @@ and `DATA_DIR` (`--data-dir` overrides the latter); everything else is server-mo
 
 ### Frontend
 
-React + Vite SPA in `frontend/app/` (shadcn/ui, MapLibre, ECharts, TanStack Query).
+React + Vite SPA in `frontend/app/` (shadcn/ui, ECharts, TanStack Query).
 
 **Development** (hot reload, proxies `/api` to `localhost:8000`):
 

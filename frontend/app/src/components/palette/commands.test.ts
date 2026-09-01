@@ -59,12 +59,6 @@ describe("groupedCommands", () => {
     expect(all).not.toContain("nav.assistant")
   })
 
-  it("hides the workspace views unless a network tab is focused", () => {
-    const withNetwork = ids(groupedCommands(FULL))
-    const without = ids(groupedCommands({ ...FULL, networkId: undefined }))
-    expect(withNetwork.length).toBeGreaterThan(without.length)
-  })
-
   it("keeps an unconditional command under every context", () => {
     expect(ids(groupedCommands({ navigate }))).toContain("nav.networks")
   })
@@ -83,7 +77,7 @@ describe("groupedCommands", () => {
 
   it("disables editor and view commands outside a project workspace", () => {
     const outside = ids(groupedCommands({ ...FULL, inWorkspace: false }))
-    for (const id of ["editor.close", "editor.splitRight", "view.map", "view.tables", "panel.sidebar", "panel.chat"]) {
+    for (const id of ["editor.close", "editor.splitRight", "panel.sidebar", "panel.chat"]) {
       expect(outside).not.toContain(id)
     }
   })

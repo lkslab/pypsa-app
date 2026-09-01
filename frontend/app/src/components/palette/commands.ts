@@ -8,7 +8,6 @@ import {
   FolderOpen,
   FolderPlus,
   GitCompareArrows,
-  Map as MapIcon,
   Monitor,
   Moon,
   Network,
@@ -19,7 +18,6 @@ import {
   Settings,
   Shield,
   Sun,
-  Table2,
   X,
   type LucideIcon,
 } from "lucide-react"
@@ -33,9 +31,7 @@ import {
   focusedGroupIdOf,
   groupsOf,
   openTab,
-  setFocusedTabState,
   useTabStore,
-  type WorkspaceView,
 } from "@/stores/tabs"
 import { useThemeStore } from "@/stores/theme"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
@@ -54,8 +50,6 @@ export interface CommandCtx {
   /** Route navigation, supplied by the palette (commands have no hook scope). */
   navigate: (to: string) => void
 }
-
-const setView = (view: WorkspaceView) => setFocusedTabState({ view })
 
 /** The focused group and its active tab — what the Editor commands act on. */
 const focusedTab = () => {
@@ -88,7 +82,6 @@ export interface Command {
 }
 
 const inWorkspace = (ctx: CommandCtx) => !!ctx.inWorkspace
-const onNetwork = (ctx: CommandCtx) => !!ctx.inWorkspace && !!ctx.networkId
 
 /** Static commands. Later features append here; the palette component never changes. */
 export const commands: Command[] = [
@@ -180,15 +173,6 @@ export const commands: Command[] = [
     run: () => {
       if (useTabStore.getState().activeProjectId) openTab({ kind: "changes" })
     },
-  },
-  { id: "view.map", label: "Map", group: "View", icon: MapIcon, enabled: onNetwork, run: () => setView("map") },
-  {
-    id: "view.tables",
-    label: "Tables",
-    group: "View",
-    icon: Table2,
-    enabled: onNetwork,
-    run: () => setView("tables"),
   },
   {
     id: "editor.close",

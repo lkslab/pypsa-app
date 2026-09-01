@@ -1,14 +1,13 @@
 /**
  * A network on its own page, outside any project workspace. Editor only. The
  * explorer and the chat belong to a project, which this page has none of. The
- * view, the selected component and the selected row live in the query string
- * instead of the tab store.
+ * selected component and the selected row live in the query string instead of
+ * the tab store.
  */
 import { lazy, Suspense, useMemo } from "react"
 import { Link, useParams } from "react-router"
 import { Unplug } from "lucide-react"
 import { IdentityBar } from "@/components/shell/IdentityBar"
-import { LensToggle } from "@/components/shell/LensToggle"
 import { Button } from "@/components/ui/button"
 import {
   Empty,
@@ -27,10 +26,9 @@ import {
   useProjectLookup,
   reachLabel,
 } from "@/features/projects/AssignProjectMenu"
-import { StandaloneTabProvider, useTabField } from "@/stores/tab-context"
-import { asWorkspaceView, NETWORK_LENSES, type TabDescriptor } from "@/stores/tabs"
+import { StandaloneTabProvider } from "@/stores/tab-context"
+import type { TabDescriptor } from "@/stores/tabs"
 
-const MapView = lazy(() => import("@/features/map/MapView"))
 const TablesView = lazy(() => import("@/features/tables/TablesView"))
 
 function NetworkEditor({ networkId }: { networkId: string }) {
@@ -38,8 +36,6 @@ function NetworkEditor({ networkId }: { networkId: string }) {
   const { deploymentMode } = useAuth()
   const isOwner = useIsOwner()
   const projects = useProjectLookup()
-  const [rawView, setView] = useTabField("view", "map")
-  const view = asWorkspaceView(rawView)
   const project = network?.project_id ? projects.get(network.project_id) : undefined
 
   // The network's name in the header crumb, nothing while it loads.
@@ -81,7 +77,6 @@ function NetworkEditor({ networkId }: { networkId: string }) {
                 showLabel={false}
               />
             )}
-            <LensToggle options={NETWORK_LENSES} value={view} onChange={setView} />
           </>
         }
       >
@@ -97,7 +92,7 @@ function NetworkEditor({ networkId }: { networkId: string }) {
       <div className="flex min-h-0 flex-1">
         <div className="min-w-0 flex-1">
           <Suspense fallback={<Spinner />}>
-            {view === "tables" ? <TablesView networkId={networkId} /> : <MapView networkId={networkId} />}
+            <TablesView networkId={networkId} />
           </Suspense>
         </div>
       </div>

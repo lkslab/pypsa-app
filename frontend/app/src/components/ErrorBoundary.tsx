@@ -2,8 +2,8 @@ import { Component, type ReactNode } from "react"
 import { Button } from "@/components/ui/button"
 
 /**
- * Keeps the shell alive when a view throws — MapLibre, ECharts and Plotly all
- * throw on data they dislike, and an unmounted React tree takes the tabs with it.
+ * Keeps the shell alive when a view throws — ECharts and Plotly both throw on
+ * data they dislike, and an unmounted React tree takes the tabs with it.
  */
 export class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
   state: { error: Error | null } = { error: null }

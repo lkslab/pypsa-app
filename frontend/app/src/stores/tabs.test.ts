@@ -56,23 +56,19 @@ describe("tabPath / resolveTab round trip", () => {
     expect(tabPath("p1", entry({ kind: "changes" }))).toBe("/projects/p1/changes")
   })
 
-  it("network keeps view, component and row", () => {
-    const e = entry({ kind: "network", networkId: "n1" }, { view: "tables", component: "Generator", row: "coal 1" })
-    expect(tabPath("p1", e)).toBe("/projects/p1/networks/n1?view=tables&component=Generator&row=coal+1")
+  it("network keeps component and row", () => {
+    const e = entry({ kind: "network", networkId: "n1" }, { component: "Generator", row: "coal 1" })
+    expect(tabPath("p1", e)).toBe("/projects/p1/networks/n1?component=Generator&row=coal+1")
     const r = roundTrip(e)
     expect(r.projectId).toBe("p1")
     expect(r.desc).toEqual({ kind: "network", networkId: "n1" })
-    expect(r.addressable).toEqual({ view: "tables", component: "Generator", row: "coal 1" })
+    expect(r.addressable).toEqual({ component: "Generator", row: "coal 1" })
   })
 
-  it("network defaults to the map with nothing selected", () => {
+  it("network defaults to nothing selected", () => {
     const r = roundTrip(entry({ kind: "network", networkId: "n1" }))
-    expect(r.addressable).toEqual({ view: "map", component: null, row: null })
-  })
-
-  it("network rejects an unknown view", () => {
-    const r = roundTrip(entry({ kind: "network", networkId: "n1" }, { view: "wat" }))
-    expect(r.addressable.view).toBe("map")
+    expect(r.addressable).toEqual({ component: null, row: null })
+    expect(tabPath("p1", entry({ kind: "network", networkId: "n1" }))).toBe("/projects/p1/networks/n1")
   })
 
   it("carries the project id through", () => {
@@ -94,6 +90,13 @@ describe("resolveTab", () => {
     expect(resolveTab("/reports/r1")).toBeNull()
     expect(resolveTab("/login")).toBeNull()
   })
+
+  it("resolves a stale ?view=map URL to the network tab, ignoring the unknown param", () => {
+    const r = resolveTab("/projects/p1/networks/n1", "?view=map")
+    expect(r).not.toBeNull()
+    expect(r!.desc).toEqual({ kind: "network", networkId: "n1" })
+    expect(r!.addressable).toEqual({ component: null, row: null })
+  })
 })
 
 describe("mergePersistedGroups", () => {
@@ -104,8 +107,8 @@ describe("mergePersistedGroups", () => {
     })
     expect(groups[0].entries).toHaveLength(1)
     expect(groups[0].entries[0].state).toEqual({})
-    // The crash this guards: tabPath reads state.view unguarded.
-    expect(tabPath("p1", groups[0].entries[0])).toBe("/projects/p1/networks/abc?view=map")
+    // The crash this guards: tabPath reads state fields unguarded.
+    expect(tabPath("p1", groups[0].entries[0])).toBe("/projects/p1/networks/abc")
   })
 
   it("drops entries of kinds that left the workspace", () => {

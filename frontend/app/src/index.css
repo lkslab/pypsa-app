@@ -261,46 +261,6 @@
   }
 }
 
-/* maplibre hardcodes a white popup and leaves the text colour to inherit, which
-   in the dark theme is white on white. Same !important reason as above, since its
-   CSS rides in the map's lazy chunk and can land after ours. */
-.maplibregl-popup-content {
-  background: var(--popover) !important;
-  color: var(--popover-foreground) !important;
-  border-radius: var(--radius-md) !important;
-}
-.maplibregl-popup-close-button {
-  color: var(--muted-foreground) !important;
-  padding: 0 0.35rem !important;
-}
-.maplibregl-popup-close-button:hover {
-  background-color: var(--accent) !important;
-  color: var(--foreground) !important;
-}
-/* The tip is a CSS triangle, and each anchor colours the one border that shows. */
-:is(
-    .maplibregl-popup-anchor-top,
-    .maplibregl-popup-anchor-top-left,
-    .maplibregl-popup-anchor-top-right
-  )
-  .maplibregl-popup-tip {
-  border-bottom-color: var(--popover) !important;
-}
-:is(
-    .maplibregl-popup-anchor-bottom,
-    .maplibregl-popup-anchor-bottom-left,
-    .maplibregl-popup-anchor-bottom-right
-  )
-  .maplibregl-popup-tip {
-  border-top-color: var(--popover) !important;
-}
-.maplibregl-popup-anchor-left .maplibregl-popup-tip {
-  border-right-color: var(--popover) !important;
-}
-.maplibregl-popup-anchor-right .maplibregl-popup-tip {
-  border-left-color: var(--popover) !important;
-}
-
 /* Slim code block chrome inside assistant responses, scoped to the ai-response slot.
    The values track streamdown 2.5 internals, so re-check them on every upgrade. */
 [data-slot="ai-response"] [data-streamdown="code-block-header"] {
