@@ -106,6 +106,7 @@ def _build_job_response(record: JobRecord) -> JobResponse:
         status=record.status,
         workflow=record.workflow,
         workdir_key=record.workdir_key,
+        workdir_path=record.workdir_path,
         configfile=record.configfile,
         git_ref=record.git_ref,
         git_sha=record.git_sha,
@@ -149,6 +150,12 @@ async def create_job(
             detail="workdir_key is not supported by this backend",
         )
 
+    if body.workdir_path is not None and not backend.accepts_workdir_key:
+        raise HTTPException(
+            status_code=422,
+            detail="workdir_path is not supported by this backend",
+        )
+
     source = body.workflow
     is_url = source.startswith(("http://", "https://"))
     if not is_url:
@@ -170,6 +177,7 @@ async def create_job(
         workflow=source,
         configfile=body.configfile,
         workdir_key=body.workdir_key,
+        workdir_path=body.workdir_path,
     )
     store.persist(record)
 
@@ -183,6 +191,7 @@ async def create_job(
                 configfile=body.configfile,
                 git_ref=body.git_ref,
                 workdir_key=body.workdir_key,
+                workdir_path=body.workdir_path,
                 snakemake_args=snakemake_args,
                 extra_files=body.extra_files,
                 env_vars=body.env_vars,
@@ -340,15 +349,16 @@ async def cancel_job(
         )
 
     # Schedule keyed cleanup before cancelling the execute task, so the kill
-    # reads the pid file while this job still owns its key lock.
-    if record.work_dir and record.workdir_key is not None:
+    # reads the pid file while this job still owns its workdir lock.
+    lock_key = record.workdir_lock_key
+    if record.work_dir and lock_key is not None:
         _spawn_cleanup(
             background_tasks,
             try_cleanup_keyed_job(
                 backend,
                 job_id,
                 record.work_dir,
-                record.workdir_key,
+                lock_key,
                 workdir_locks,
                 kill=True,
             ),
@@ -357,7 +367,7 @@ async def cancel_job(
     store.cancel_job(job_id)
 
     # Run remote cleanup in background, don't block the response
-    if record.work_dir and record.workdir_key is None:
+    if record.work_dir and lock_key is None:
         _spawn_cleanup(
             background_tasks,
             try_cleanup_job(backend, job_id, record.work_dir),
@@ -380,17 +390,17 @@ async def delete_job(
     record = require_job(store, job_id)
 
     work_dir = record.work_dir
-    workdir_key = record.workdir_key
+    lock_key = record.workdir_lock_key
     active = record.status not in TERMINAL_STATUSES
 
     # Schedule keyed cleanup before cancelling the execute task, so the kill
-    # reads the pid file while this job still owns its key lock. Terminal
+    # reads the pid file while this job still owns its workdir lock. Terminal
     # keyed jobs are long dead, their shared pid must never be signalled.
-    if work_dir and workdir_key is not None:
+    if work_dir and lock_key is not None:
         _spawn_cleanup(
             background_tasks,
             try_cleanup_keyed_job(
-                backend, job_id, work_dir, workdir_key, workdir_locks, kill=active
+                backend, job_id, work_dir, lock_key, workdir_locks, kill=active
             ),
         )
 
@@ -399,7 +409,7 @@ async def delete_job(
     store.delete_job(job_id)
 
     # Run remote cleanup in background, don't block the response
-    if work_dir and workdir_key is None:
+    if work_dir and lock_key is None:
         _spawn_cleanup(
             background_tasks,
             try_cleanup_job(backend, job_id, work_dir),

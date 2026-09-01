@@ -58,11 +58,19 @@ class ComputeBackend(ABC):
     async def prepare_keyed(
         self,
         job_id: str,
-        workdir_key: str,
+        workdir_key: str | None,
         workflow_url: str,
         git_ref: str | None,
+        *,
+        workdir_path: str | None = None,
     ) -> KeyedPrepareResult:
-        """Prepare the persistent workdir for workdir_key and return its state.
+        """Prepare a persistent workdir and return its git state.
+
+        With workdir_key the workdir is backend-owned: cloned under
+        workdir_root on first use and reused afterwards. With workdir_path it
+        is a user-owned checkout run exactly as it stands, never cloned,
+        checked out or otherwise mutated; workflow_url is then informational.
+        Exactly one of the two must be given.
 
         Only backends with accepts_workdir_key implement this.
         """
