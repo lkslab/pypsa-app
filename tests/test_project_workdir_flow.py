@@ -22,7 +22,7 @@ from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.api.routes.runs import router as runs_router
 from pypsa_app.backend.auth.authenticate import _auth_disabled_user_id
 from pypsa_app.backend.main import create_app
-from pypsa_app.backend.models import SnakedispatchBackend
+from pypsa_app.backend.models import Project, SnakedispatchBackend
 from pypsa_app.backend.services import backend_registry as registry_module
 from pypsa_app.backend.services.project_workdir import project_dir
 
@@ -30,6 +30,12 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from sqlalchemy.orm import Session
+
+
+def provisioned_dir(project_id) -> Path:
+    """The workdir of a provisioned project, for a test holding only its id."""
+    return project_dir(Project(id=uuid.UUID(str(project_id)), name="p"))
+
 
 API = "/api/v1"
 JSON = {"Accept": "application/json"}
@@ -269,7 +275,7 @@ def test_run_deletion_leaves_workdir_files_on_disk(local_app: TestClient) -> Non
     _poll(local_app, run_id, "COMPLETED")
 
     # A file the run would have produced in the shared workdir.
-    sentinel = project_dir(uuid.UUID(project_id)) / "results" / "out.csv"
+    sentinel = provisioned_dir(project_id) / "results" / "out.csv"
     sentinel.parent.mkdir(parents=True, exist_ok=True)
     sentinel.write_text("kept")
 
@@ -284,14 +290,14 @@ def test_run_deletion_leaves_workdir_files_on_disk(local_app: TestClient) -> Non
 
 def _write_workdir_file(project_id: str, rel: str, data: bytes) -> None:
     """Drop a file straight into the project workdir on disk."""
-    dest = project_dir(uuid.UUID(project_id)) / rel
+    dest = provisioned_dir(project_id) / rel
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_bytes(data)
 
 
 def _materialize_workspace(project_id: str) -> None:
     """Stand in for the clone: turn the project dir into a git checkout."""
-    root = project_dir(uuid.UUID(project_id))
+    root = provisioned_dir(project_id)
     root.mkdir(parents=True, exist_ok=True)
     subprocess.run(["git", "init", "-q"], cwd=root, check=True, capture_output=True)
 
@@ -326,7 +332,7 @@ def test_upload_lands_at_relative_path(local_app: TestClient) -> None:
     )
     assert res.status_code == 201, res.text
     assert res.json() == {"path": "inputs/data.txt", "size": 7}
-    on_disk = project_dir(uuid.UUID(project_id)) / "inputs" / "data.txt"
+    on_disk = provisioned_dir(project_id) / "inputs" / "data.txt"
     assert on_disk.read_bytes() == b"payload"
 
 
@@ -357,7 +363,7 @@ def test_upload_before_the_workspace_exists_is_409(local_app: TestClient) -> Non
 
     assert res.status_code == 409, res.text
     # An early write would leave the clone a non-empty target it refuses.
-    assert not project_dir(uuid.UUID(project_id)).exists()
+    assert not provisioned_dir(project_id).exists()
 
 
 def test_traversal_rejected_on_read_and_write(local_app: TestClient) -> None:
@@ -398,7 +404,7 @@ def test_promote_creates_network_with_provenance(
     assert net["project_id"] == project_id
 
     # The promoted copy lives under the app-owned dir, out of the checkout.
-    networks_dir = project_dir(uuid.UUID(project_id)) / ".pypsa-app" / "networks"
+    networks_dir = provisioned_dir(project_id) / ".pypsa-app" / "networks"
     assert list(networks_dir.glob("*.nc"))
 
     # The promoted network's component data is queryable through network routes.

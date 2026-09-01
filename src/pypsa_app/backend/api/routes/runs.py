@@ -183,7 +183,7 @@ def create_run(
     result = client.submit_job(payload)
 
     config_snapshot = run_config_snapshot(
-        project.id,
+        project,
         result.get("workflow", workflow),
         result.get("configfile", body.configfile),
         body.git_ref,
@@ -282,9 +282,9 @@ def get_run_config_deviations(
     if run.project is None:
         raise HTTPException(404, "Run is not attached to a project")
     pin = ensure_ground_truth(db, run.project)
-    if pin is None or not has_workflow_clone(run.project.id):
+    if pin is None or not has_workflow_clone(run.project):
         raise HTTPException(404, "Project has no pinned workspace")
-    default_yaml = show_file(run.project.id, pin, settings.workflow_default_config)
+    default_yaml = show_file(run.project, pin, settings.workflow_default_config)
     if default_yaml is None:
         raise HTTPException(404, "Default config is absent at the pinned commit")
     try:
@@ -355,11 +355,11 @@ def list_run_outputs(
 ) -> list[OutputFileResponse]:
     """List output files, the live workdir tree of the run's project."""
     run = auth.model
-    if run.project_id is None:
+    if run.project is None:
         return []
     return [
         OutputFileResponse(path=entry.path, size=entry.size)
-        for entry in list_workdir(run.project_id)
+        for entry in list_workdir(run.project)
     ]
 
 
@@ -374,9 +374,9 @@ def download_run_output(
 ) -> StreamingResponse:
     """Download an output file, or display inline with ?format=text."""
     run = auth.model
-    if run.project_id is None:
+    if run.project is None:
         raise HTTPException(404, "File not found")
-    file_path = resolve_workdir_file(run.project_id, path)
+    file_path = resolve_workdir_file(run.project, path)
     return file_download_response(file_path, path, output_format)
 
 

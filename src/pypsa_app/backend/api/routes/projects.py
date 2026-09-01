@@ -281,18 +281,16 @@ def get_project_diff(
     base_sha always echoes the pin, or the clone HEAD when no pin exists yet.
     """
     project = auth.model
-    if not has_workflow_clone(project.id):
+    if not has_workflow_clone(project):
         raise HTTPException(404, "project has no workspace")
     try:
         pin = ensure_ground_truth(db, project)
-        base_sha = pin if pin is not None else head_sha(project.id)
+        base_sha = pin if pin is not None else head_sha(project)
         if base_sha is None:
             raise HTTPException(404, "project workspace has no commits")
-        from_tree = commit_tree_of(project.id, from_ if from_ is not None else base_sha)
+        from_tree = commit_tree_of(project, from_ if from_ is not None else base_sha)
         to_tree = (
-            commit_tree_of(project.id, to)
-            if to is not None
-            else snapshot_tree(project.id)
+            commit_tree_of(project, to) if to is not None else snapshot_tree(project)
         )
         files = [
             DiffFileEntry(
@@ -302,7 +300,7 @@ def get_project_diff(
                 deletions=change.deletions,
                 old_path=change.old_path,
             )
-            for change in diff_summary(project.id, from_tree, to_tree)
+            for change in diff_summary(project, from_tree, to_tree)
         ]
     except GitReadError as exc:
         raise HTTPException(422, str(exc)) from exc
@@ -324,12 +322,12 @@ def get_project_diff_file(
     A path unchanged between the two trees is a 404.
     """
     project = auth.model
-    if not has_workflow_clone(project.id):
+    if not has_workflow_clone(project):
         raise HTTPException(404, "project has no workspace")
     try:
-        from_tree = commit_tree_of(project.id, from_)
-        to_tree = commit_tree_of(project.id, to)
-        patch = file_patch(project.id, from_tree, to_tree, path)
+        from_tree = commit_tree_of(project, from_)
+        to_tree = commit_tree_of(project, to)
+        patch = file_patch(project, from_tree, to_tree, path)
     except GitReadError as exc:
         raise HTTPException(422, str(exc)) from exc
     if not patch:
@@ -350,13 +348,13 @@ def get_project_config_deviations(
     """
     project = auth.model
     pin = ensure_ground_truth(db, project)
-    if pin is None or not has_workflow_clone(project.id):
+    if pin is None or not has_workflow_clone(project):
         raise HTTPException(404, "project has no workspace")
-    default_yaml = show_file(project.id, pin, settings.workflow_default_config)
+    default_yaml = show_file(project, pin, settings.workflow_default_config)
     if default_yaml is None:
         raise HTTPException(404, "default config is absent at the pinned commit")
     try:
-        user_path = resolve_workdir_file(project.id, configfile)
+        user_path = resolve_workdir_file(project, configfile)
         user_yaml = user_path.read_text()
     except (InvalidPathError, OSError) as exc:
         raise HTTPException(404, "configfile not found in the workspace") from exc
@@ -379,7 +377,7 @@ def list_project_workdir(
     """List every file in the project workdir, the live tree as it stands."""
     files = [
         WorkdirFileResponse(path=entry.path, size=entry.size)
-        for entry in list_workdir(auth.model.id)
+        for entry in list_workdir(auth.model)
     ]
     return WorkdirListingResponse(files=files)
 
@@ -394,7 +392,7 @@ def download_project_workdir_file(
     ] = None,
 ) -> StreamingResponse:
     """Download a workdir file, or display inline with ?format=text."""
-    file_path = resolve_workdir_file(auth.model.id, path)
+    file_path = resolve_workdir_file(auth.model, path)
     return file_download_response(file_path, path, output_format)
 
 
@@ -407,9 +405,7 @@ def upload_project_workdir_file(
     """Upload a file to a workdir-relative path. Needs a materialized workspace."""
     max_bytes = settings.max_upload_size_mb * 1024 * 1024
     try:
-        entry = write_workdir_file(
-            auth.model.id, path, _iter_upload_file(file), max_bytes
-        )
+        entry = write_workdir_file(auth.model, path, _iter_upload_file(file), max_bytes)
     except WorkspaceNotReadyError as exc:
         raise HTTPException(409, str(exc)) from exc
     except ValueError as exc:

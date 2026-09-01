@@ -1120,7 +1120,7 @@ def test_agent_promote_creates_network_with_provenance(
     )
     db.add(run)
     db.commit()
-    dest = project_dir(project.id) / "results" / "net.nc"
+    dest = project_dir(project) / "results" / "net.nc"
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_bytes(nc_file.read_bytes())
 
@@ -1322,7 +1322,7 @@ def test_agent_promote_run_from_another_project_is_422(
     )
     db.add(foreign_run)
     db.commit()
-    dest = project_dir(project.id) / "results" / "net.nc"
+    dest = project_dir(project) / "results" / "net.nc"
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_bytes(nc_file.read_bytes())
 

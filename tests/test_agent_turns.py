@@ -338,7 +338,7 @@ def _cloned_project(db: Session, user: User, tmp_path: Path) -> Project:
     db.add(project)
     db.commit()
     origin = _make_local_repo(tmp_path)
-    wd = project_dir(project.id)
+    wd = project_dir(project)
     wd.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(["git", "clone", origin, str(wd)], check=True, capture_output=True)
     # What prepare_keyed leaves behind, so the app dir never dirties the tree.
@@ -398,7 +398,7 @@ async def test_editing_turn_snapshots_tree_and_emits_change_card(
     db.add(msg)
     db.commit()
 
-    snakefile = project_dir(project.id) / "Snakefile"
+    snakefile = project_dir(project) / "Snakefile"
 
     async def fake_stream(payload):
         snakefile.write_text("rule all:\n    input: []\n    output: []\n")
@@ -455,7 +455,7 @@ async def test_consecutive_edits_chain_from_previous_tree(
     session = AgentSession(user_id=user.id, name="x", project_id=project.id)
     db.add(session)
     db.commit()
-    snakefile = project_dir(project.id) / "Snakefile"
+    snakefile = project_dir(project) / "Snakefile"
 
     def _seed_msg() -> AgentMessage:
         m = AgentMessage(
@@ -526,7 +526,7 @@ async def test_snapshot_failure_never_fails_the_turn(
     # (so has_workflow_clone stays True and we exercise the swallow path).
     import shutil
 
-    git_dir = project_dir(project.id) / ".git"
+    git_dir = project_dir(project) / ".git"
     shutil.rmtree(git_dir)
     git_dir.mkdir()
 
