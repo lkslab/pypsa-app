@@ -8,12 +8,14 @@ snakedispatch with the ComputeBackend stubbed so no real snakemake executes.
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
+import tempfile
 import time
 import uuid
 from pathlib import Path
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import Mock
 
 import pytest
 from fastapi import FastAPI
@@ -894,45 +896,19 @@ def test_workspace_deviations_404_when_configfile_missing(
 
 
 @pytest.fixture
-def stub_backend(tmp_path, monkeypatch: pytest.MonkeyPatch):
-    """Replace LocalBackend with a keyed stub so execute_job runs no snakemake."""
-    from snakedispatch.backends.base import KeyedPrepareResult  # noqa: PLC0415
+def local_app(tmp_path, monkeypatch: pytest.MonkeyPatch):
+    """A local-mode app whose runs execute the real run-workflow-local flow.
 
-    work_dir = str(tmp_path / "work")
-    backend = AsyncMock()
-    backend.accepts_local_path = True
-    backend.accepts_workdir_key = True
-    backend.prepare_keyed = AsyncMock(
-        return_value=KeyedPrepareResult(
-            work_dir=work_dir, git_ref="main", git_sha="abc123", git_dirty=False
-        )
-    )
-    backend.setup = AsyncMock()
-    backend.launch = AsyncMock()
-    backend.list_workflow_files = AsyncMock(
-        return_value=[{"path": "results/output.csv", "size": 1234}]
-    )
-    backend.sync_snkmt_db = AsyncMock()
-    backend.check_job_status = AsyncMock(return_value=None)
-    backend.remove_control_files = AsyncMock()
-    backend.kill_in_place = AsyncMock()
+    A trivial always-succeeds pixi shim goes on PATH, so a submitted run
+    reaches COMPLETED without needing pixi or snakemake installed.
+    """
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    shim = bindir / "pixi"
+    shim.write_text("#!/bin/bash\nexit 0\n")
+    shim.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}{os.environ['PATH']}")
 
-    async def _monitor(job_id, work_dir, log_callback, byte_offset=0):  # noqa: ANN001, ANN202, ARG001
-        log_callback("hello from run")
-        return 0
-
-    backend.monitor = AsyncMock(side_effect=_monitor)
-
-    monkeypatch.setattr(
-        "snakedispatch.backends.local.LocalBackend",
-        lambda config: backend,  # noqa: ARG005
-    )
-    return backend
-
-
-@pytest.fixture
-def local_app(tmp_path, monkeypatch: pytest.MonkeyPatch, stub_backend):
-    """A local-mode app with in-process snakedispatch live for the test."""
     monkeypatch.setattr(settings_module.settings, "mode", "local")
     monkeypatch.setattr(settings_module.settings, "data_dir", str(tmp_path))
     monkeypatch.setattr(
@@ -949,11 +925,32 @@ def _create_project_full(client: TestClient) -> str:
     return res.json()["id"]
 
 
+def _local_git_origin() -> str:
+    """A throwaway git remote with one commit, for a local run to clone."""
+    repo = Path(tempfile.mkdtemp(prefix="pypsa-app-test-origin-"))
+    for args in (
+        ["git", "init", "-b", "main"],
+        ["git", "config", "user.email", "t@example.invalid"],
+        ["git", "config", "user.name", "t"],
+    ):
+        subprocess.run(args, cwd=repo, check=True, capture_output=True)  # noqa: S603
+    (repo / "Snakefile").write_text("rule all:\n    shell: 'true'\n")
+    subprocess.run(["git", "add", "-A"], cwd=repo, check=True, capture_output=True)  # noqa: S603, S607
+    subprocess.run(  # noqa: S603, S607
+        ["git", "commit", "-m", "init"], cwd=repo, check=True, capture_output=True
+    )
+    return str(repo)
+
+
 def _submit(client: TestClient, project_id: str) -> str:
+    """Pin the project to a fresh local git remote on its first run, then submit."""
+    with new_session() as db:
+        project = db.get(Project, uuid.UUID(project_id))
+        if project.workflow_url is None:
+            project.workflow_url = _local_git_origin()
+            db.commit()
     res = client.post(
-        f"{API}/runs/",
-        headers=JSON,
-        json={"project_id": project_id, "workflow": WORKFLOW},
+        f"{API}/runs/", headers=JSON, json={"project_id": project_id}
     )
     assert res.status_code == 201, res.text
     return res.json()["id"]
@@ -976,8 +973,16 @@ def test_first_completed_run_pins_workflow_sha(local_app: TestClient) -> None:
     run_id = _submit(local_app, project_id)
     assert _poll(local_app, run_id, "COMPLETED") == "COMPLETED"
 
+    clone = workdir_git.workflow_dir(uuid.UUID(project_id))
+    head_sha = subprocess.run(  # noqa: S603, S607
+        ["git", "rev-parse", "HEAD"],
+        cwd=clone,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
     project = local_app.get(f"{API}/projects/{project_id}", headers=JSON)
-    assert project.json()["workflow_sha"] == "abc123"
+    assert project.json()["workflow_sha"] == head_sha
 
 
 def test_second_run_never_moves_the_pin(local_app: TestClient) -> None:

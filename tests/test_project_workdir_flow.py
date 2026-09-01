@@ -1,16 +1,21 @@
 """Project-required run creation and keyed dispatch, end to end.
 
-The pinning and payload rules run against a mocked client, and the full
-lifecycle runs through the ASGI-mounted snakedispatch with the ComputeBackend
-stubbed so no real snakemake executes.
+The pinning and payload rules run against a mocked client. The full lifecycle
+runs a real run-workflow-local flow against a throwaway local git remote, with
+only pixi faked (a trivial always-succeeds shim on PATH) so no real snakemake
+executes.
 """
 
 from __future__ import annotations
 
+import os
+import subprocess
+import tempfile
 import time
 import uuid
+from pathlib import Path
 from typing import TYPE_CHECKING
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import Mock
 
 import pytest
 from fastapi import FastAPI
@@ -20,14 +25,14 @@ import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.api.routes.runs import router as runs_router
 from pypsa_app.backend.auth.authenticate import _auth_disabled_user_id
+from pypsa_app.backend.database import new_session
 from pypsa_app.backend.main import create_app
-from pypsa_app.backend.models import SnakedispatchBackend
+from pypsa_app.backend.models import Project, SnakedispatchBackend
 from pypsa_app.backend.services import backend_registry as registry_module
 from pypsa_app.backend.services.project_workdir import project_dir
+from pypsa_app.backend.services.workdir_git import workflow_dir
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from sqlalchemy.orm import Session
 
 API = "/api/v1"
@@ -159,49 +164,23 @@ def test_non_url_workflow_is_422(
     assert res.status_code == 422
 
 
-# --- full lifecycle, against the in-process snakedispatch -----------------
+# --- full lifecycle, against a real run-workflow-local flow ---------------
 
 
 @pytest.fixture
-def stub_backend(tmp_path, monkeypatch: pytest.MonkeyPatch):
-    """Replace LocalBackend with a keyed stub so execute_job runs no snakemake."""
-    from snakedispatch.backends.base import KeyedPrepareResult  # noqa: PLC0415
+def local_app(tmp_path, monkeypatch: pytest.MonkeyPatch):
+    """A local-mode app whose runs execute the real run-workflow-local flow.
 
-    work_dir = str(tmp_path / "work")
-    backend = AsyncMock()
-    backend.accepts_local_path = True
-    backend.accepts_workdir_key = True
-    backend.prepare_keyed = AsyncMock(
-        return_value=KeyedPrepareResult(
-            work_dir=work_dir, git_ref="main", git_sha="abc123", git_dirty=False
-        )
-    )
-    backend.setup = AsyncMock()
-    backend.launch = AsyncMock()
-    backend.list_workflow_files = AsyncMock(
-        return_value=[{"path": "results/output.csv", "size": 1234}]
-    )
-    backend.sync_snkmt_db = AsyncMock()
-    backend.check_job_status = AsyncMock(return_value=None)
-    backend.remove_control_files = AsyncMock()
-    backend.kill_in_place = AsyncMock()
+    A trivial always-succeeds pixi shim goes on PATH, so a submitted run
+    reaches COMPLETED without needing pixi or snakemake installed.
+    """
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    shim = bindir / "pixi"
+    shim.write_text("#!/bin/bash\nexit 0\n")
+    shim.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}{os.environ['PATH']}")
 
-    async def _monitor(job_id, work_dir, log_callback, byte_offset=0):  # noqa: ANN001, ANN202, ARG001
-        log_callback("hello from run")
-        return 0
-
-    backend.monitor = AsyncMock(side_effect=_monitor)
-
-    monkeypatch.setattr(
-        "snakedispatch.backends.local.LocalBackend",
-        lambda config: backend,  # noqa: ARG005
-    )
-    return backend
-
-
-@pytest.fixture
-def local_app(tmp_path, monkeypatch: pytest.MonkeyPatch, stub_backend):
-    """A local-mode app with in-process snakedispatch live for the test."""
     monkeypatch.setattr(settings_module.settings, "mode", "local")
     monkeypatch.setattr(settings_module.settings, "data_dir", str(tmp_path))
     monkeypatch.setattr(
@@ -218,11 +197,32 @@ def _create_project_full(client: TestClient) -> str:
     return res.json()["id"]
 
 
+def _local_git_origin() -> str:
+    """A throwaway git remote with one commit, for a local run to clone."""
+    repo = Path(tempfile.mkdtemp(prefix="pypsa-app-test-origin-"))
+    for args in (
+        ["git", "init", "-b", "main"],
+        ["git", "config", "user.email", "t@example.invalid"],
+        ["git", "config", "user.name", "t"],
+    ):
+        subprocess.run(args, cwd=repo, check=True, capture_output=True)  # noqa: S603
+    (repo / "Snakefile").write_text("rule all:\n    shell: 'true'\n")
+    subprocess.run(["git", "add", "-A"], cwd=repo, check=True, capture_output=True)  # noqa: S603, S607
+    subprocess.run(  # noqa: S603, S607
+        ["git", "commit", "-m", "init"], cwd=repo, check=True, capture_output=True
+    )
+    return str(repo)
+
+
 def _submit(client: TestClient, project_id: str) -> str:
+    """Pin the project to a fresh local git remote on its first run, then submit."""
+    with new_session() as db:
+        project = db.get(Project, uuid.UUID(project_id))
+        if project.workflow_url is None:
+            project.workflow_url = _local_git_origin()
+            db.commit()
     res = client.post(
-        f"{API}/runs/",
-        headers=JSON,
-        json={"project_id": project_id, "workflow": WORKFLOW},
+        f"{API}/runs/", headers=JSON, json={"project_id": project_id}
     )
     assert res.status_code == 201, res.text
     return res.json()["id"]
@@ -246,7 +246,15 @@ def test_run_completes_and_records_git_state(local_app: TestClient) -> None:
 
     assert _poll(local_app, run_id, "COMPLETED") == "COMPLETED"
     detail = local_app.get(f"{API}/runs/{run_id}", headers=JSON).json()
-    assert detail["git_sha"] == "abc123"
+    clone = workflow_dir(uuid.UUID(project_id))
+    head_sha = subprocess.run(  # noqa: S603, S607
+        ["git", "rev-parse", "HEAD"],
+        cwd=clone,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    assert detail["git_sha"] == head_sha
     assert detail["git_dirty"] is False
     assert detail["project_id"] == project_id
 

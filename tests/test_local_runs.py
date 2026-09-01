@@ -1,9 +1,11 @@
 """How a run executes in local mode.
 
-The first half still covers the vendored snakedispatch mounted in-process: a
-full lifecycle through /api/v1/runs/ with the ComputeBackend stubbed, so no
-real snakemake runs. The second half covers what replaces it, the
-``run-workflow-local`` flow, driven directly under the Prefect test harness.
+The first half still covers the vendored snakedispatch mounted in-process
+directly (registry client construction, the streaming bridge): that module is
+not deleted until phase 2.6. It no longer sits behind /api/v1/runs/ though —
+local-mode creation dispatches the ``run-workflow-local`` flow instead
+(``test_run_routes.py`` covers that path). The second half covers the flow
+itself, driven directly under the Prefect test harness.
 """
 
 from __future__ import annotations
@@ -95,38 +97,6 @@ def local_app(tmp_path, monkeypatch: pytest.MonkeyPatch, stub_backend):
         yield client
 
 
-def _create_project(client: TestClient) -> str:
-    res = client.post(f"{API}/projects/", headers=JSON, json={"name": "p"})
-    assert res.status_code == 201, res.text
-    return res.json()["id"]
-
-
-def _submit_run(client: TestClient, project_id: str | None = None) -> str:
-    if project_id is None:
-        project_id = _create_project(client)
-    res = client.post(
-        f"{API}/runs/",
-        headers=JSON,
-        json={
-            "project_id": project_id,
-            "workflow": "https://github.com/PyPSA/pypsa-eur",
-        },
-    )
-    assert res.status_code == 201, res.text
-    return res.json()["id"]
-
-
-def _poll_status(client: TestClient, run_id: str, target: str) -> str:
-    for _ in range(100):
-        res = client.get(f"{API}/runs/{run_id}", headers=JSON)
-        assert res.status_code == 200, res.text
-        status = res.json()["status"]
-        if status == target:
-            return status
-        time.sleep(0.05)
-    return status
-
-
 def test_local_lists_exactly_one_backend_named_local(local_app: TestClient) -> None:
     res = local_app.get(f"{API}/runs/backends", headers=JSON)
 
@@ -134,23 +104,6 @@ def test_local_lists_exactly_one_backend_named_local(local_app: TestClient) -> N
     backends = res.json()
     assert len(backends) == 1
     assert backends[0]["name"] == "local"
-
-
-def test_run_reaches_completed(local_app: TestClient) -> None:
-    run_id = _submit_run(local_app)
-
-    assert _poll_status(local_app, run_id, "COMPLETED") == "COMPLETED"
-
-
-def test_log_streaming_returns_bytes(local_app: TestClient) -> None:
-    run_id = _submit_run(local_app)
-    _poll_status(local_app, run_id, "COMPLETED")
-
-    res = local_app.get(f"{API}/runs/{run_id}/logs", params={"format": "text"})
-
-    assert res.status_code == 200
-    assert isinstance(res.content, bytes)
-    assert b"hello from run" in res.content
 
 
 def test_registry_builds_inprocess_only_for_local_url() -> None:

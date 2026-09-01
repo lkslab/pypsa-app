@@ -42,7 +42,10 @@ from pypsa_app.backend.schemas.run import (
     RunResponse,
     RunUpdate,
 )
-from pypsa_app.backend.services.backend_registry import backend_registry
+from pypsa_app.backend.services.backend_registry import (
+    LOCAL_BACKEND_URL,
+    backend_registry,
+)
 from pypsa_app.backend.services.callback import send_after_response
 from pypsa_app.backend.services.config_deviations import compute_deviations
 from pypsa_app.backend.services.config_snapshot import run_config_snapshot
@@ -51,6 +54,7 @@ from pypsa_app.backend.services.project_workdir import (
     list_workdir,
     resolve_workdir_file,
 )
+from pypsa_app.backend.services.run_dispatch import RunCreateParams, dispatch_run
 from pypsa_app.backend.services.run_status import (
     TERMINAL_STATUSES,
     coarse_from_job_status,
@@ -143,7 +147,7 @@ def _guard_ref(project: Project, git_ref: str | None) -> None:
 
 
 @router.post("/", status_code=201)
-def create_run(
+async def create_run(
     body: RunCreate,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_permission(Permission.RUNS_MODIFY))],
@@ -172,6 +176,30 @@ def create_run(
     _guard_ref(project, body.git_ref)
     workflow = _pin_workflow(project, body.workflow)
     ensure_project_dirs(project.id)
+
+    if backend.url == LOCAL_BACKEND_URL:
+        params = RunCreateParams(
+            workflow=workflow,
+            configfile=body.configfile,
+            git_ref=body.git_ref,
+            snakemake_args=body.snakemake_args,
+            extra_files=body.extra_files,
+            env_vars=body.env_vars,
+            callback_url=str(body.callback_url) if body.callback_url else None,
+            visibility=body.visibility,
+        )
+        run = await dispatch_run(
+            db, user=user, project=project, backend=backend, params=params
+        )
+        logger.info(
+            "Run created",
+            extra={
+                "run_id": str(run.id),
+                "user": user.username,
+                "backend": backend.name,
+            },
+        )
+        return RunResponse.model_validate(run)
 
     payload: dict[str, Any] = {
         "workflow": workflow,

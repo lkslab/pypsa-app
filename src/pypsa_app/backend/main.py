@@ -62,14 +62,12 @@ from pypsa_app.backend.ratelimit import (
 )
 from pypsa_app.backend.services.agent_client import AgentServiceError
 from pypsa_app.backend.services.agent_resume import heal_orphaned_streaming
-from pypsa_app.backend.services.backend_registry import backend_registry
-from pypsa_app.backend.services.snakedispatch import SnakedispatchError
-from pypsa_app.backend.services.snakedispatch_inprocess import (
+from pypsa_app.backend.services.backend_registry import (
     LOCAL_BACKEND_NAME,
     LOCAL_BACKEND_URL,
-    start_local_snakedispatch,
-    stop_local_snakedispatch,
+    backend_registry,
 )
+from pypsa_app.backend.services.snakedispatch import SnakedispatchError
 from pypsa_app.backend.services.sync import run_sync_loop
 from pypsa_app.backend.settings import (
     API_V1_PREFIX,
@@ -274,12 +272,11 @@ def _make_lifespan(
             # container does (python -m pypsa_app.worker).
             start_local_prefect()
             if settings.runs_enabled:
-                start_local_snakedispatch()
                 _sync_local_backend()
-                sync_task = asyncio.create_task(
-                    run_sync_loop(interval=settings.snakedispatch_sync_interval)
-                )
-                logger.info("Local in-process snakedispatch started")
+                # No sync loop: a local run's row is written directly by the
+                # flow that executes it (tasks/run_flows.py), not polled back
+                # from a Snakedispatch backend.
+                logger.info("Local runs enabled, executing as Prefect flows")
             else:
                 logger.info("Local mode without runs dependencies; runs disabled")
         elif settings.resolved_backends:
@@ -302,8 +299,6 @@ def _make_lifespan(
             sync_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await sync_task
-        if settings.is_local:
-            stop_local_snakedispatch()
         get_engine().dispose()
         logger.info("Shutdown complete")
 

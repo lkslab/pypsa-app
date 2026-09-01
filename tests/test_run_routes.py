@@ -4,11 +4,13 @@ Runs are seeded in a terminal status so the detail route does not try to sync
 from a Snakedispatch backend that does not exist in a test.
 """
 
+import time
 import uuid
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from prefect.exceptions import ObjectNotFound
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -26,6 +28,10 @@ from pypsa_app.backend.models import (
     UserRole,
     Visibility,
 )
+from pypsa_app.backend.services import run_dispatch
+from pypsa_app.backend.services.backend_registry import LOCAL_BACKEND_URL
+
+JSON = {"Accept": "application/json"}
 
 
 @pytest.fixture
@@ -387,3 +393,94 @@ def test_invalid_filter_q_is_422(app: FastAPI) -> None:
     res = TestClient(app).get("/runs/", params={"filter_q": "not json"})
 
     assert res.status_code == 422
+
+
+# --- local-backend creation: dispatches the run flow ----------------------
+
+
+def add_local_backend(db: Session) -> SnakedispatchBackend:
+    b = SnakedispatchBackend(name="local", url=LOCAL_BACKEND_URL, is_active=True)
+    db.add(b)
+    db.commit()
+    return b
+
+
+def add_pinned_project(db: Session, owner: User, workflow_url: str) -> Project:
+    project = Project(user_id=owner.id, name="p", workflow_url=workflow_url)
+    db.add(project)
+    db.commit()
+    return project
+
+
+def test_local_run_creation_returns_queued_with_the_flow_run_id(
+    app: FastAPI, db: Session, tmp_path
+) -> None:
+    """The row's id is the Prefect flow-run id, and the eager seam drives it on.
+
+    The workflow points at a path with nothing behind it, so the flow's own
+    ``git clone`` fails fast (no network, no fixture repo needed) and the row
+    lands on FAILED — proof the flow found and updated the very row the route
+    just created, by the id the route handed back.
+    """
+    owner = admin_user(db)
+    project = add_pinned_project(db, owner, str(tmp_path / "no-such-origin"))
+    add_local_backend(db)
+
+    res = TestClient(app).post(
+        "/runs/", headers=JSON, json={"project_id": str(project.id)}
+    )
+
+    assert res.status_code == 201, res.text
+    body = res.json()
+    assert body["status"] == "QUEUED"
+    run_id = uuid.UUID(body["id"])
+
+    row = None
+    for _ in range(100):
+        with new_session() as session:
+            row = session.get(Run, run_id)
+        if row is not None and row.status != RunStatus.QUEUED:
+            break
+        time.sleep(0.05)
+
+    assert row is not None
+    assert row.status == RunStatus.FAILED
+    assert row.snakedispatch_job_id is None
+
+
+def test_local_run_creation_rejects_env_vars(
+    app: FastAPI, db: Session, tmp_path
+) -> None:
+    """Local runs have nowhere to put per-run env vars yet; a silent no-op
+    would be worse than a 422."""
+    owner = admin_user(db)
+    project = add_pinned_project(db, owner, str(tmp_path / "no-such-origin"))
+    add_local_backend(db)
+
+    res = TestClient(app).post(
+        "/runs/",
+        headers=JSON,
+        json={"project_id": str(project.id), "env_vars": {"FOO": "bar"}},
+    )
+
+    assert res.status_code == 422
+
+
+def test_local_run_creation_is_503_when_the_deployment_is_not_registered_yet(
+    app: FastAPI, db: Session, tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner = admin_user(db)
+    project = add_pinned_project(db, owner, str(tmp_path / "no-such-origin"))
+    add_local_backend(db)
+
+    async def _not_found(*args: object, **kwargs: object) -> None:
+        raise ObjectNotFound(Exception("no deployment"))
+
+    monkeypatch.setattr(run_dispatch, "arun_deployment", _not_found)
+
+    res = TestClient(app).post(
+        "/runs/", headers=JSON, json={"project_id": str(project.id)}
+    )
+
+    assert res.status_code == 503
+    assert "starting up" in res.json()["detail"]

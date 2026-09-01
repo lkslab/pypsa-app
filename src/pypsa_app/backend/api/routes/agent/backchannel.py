@@ -36,11 +36,15 @@ from pypsa_app.backend.schemas.agent import (
 )
 from pypsa_app.backend.schemas.project import PromoteRequest, WorkspaceStatusResponse
 from pypsa_app.backend.services.agent_report import markdown_to_report_content
-from pypsa_app.backend.services.backend_registry import backend_registry
+from pypsa_app.backend.services.backend_registry import (
+    LOCAL_BACKEND_URL,
+    backend_registry,
+)
 from pypsa_app.backend.services.project_workdir import (
     ensure_project_dirs,
     promote_network,
 )
+from pypsa_app.backend.services.run_dispatch import RunCreateParams, dispatch_run
 from pypsa_app.backend.services.run_status import coarse_from_job_status
 from pypsa_app.backend.services.workdir_git import GitReadError
 from pypsa_app.backend.services.workspace import ensure_ground_truth, workspace_status
@@ -215,7 +219,7 @@ def get_agent_workspace(
 
 
 @router.post("/runs", status_code=201)
-def create_agent_run(
+async def create_agent_run(
     body: AgentRunCreate,
     db: Annotated[Session, Depends(get_db)],
     context: Annotated[TurnContext, Depends(get_turn_context)],
@@ -255,6 +259,27 @@ def create_agent_run(
     ensure_project_dirs(project.id)
     # Snakedispatch has no targets field, so targets ride the tail of snakemake_args.
     snakemake_args = (body.snakemake_args or []) + (body.targets or []) or None
+
+    if backend.url == LOCAL_BACKEND_URL:
+        params = RunCreateParams(
+            workflow=project.workflow_url,
+            configfile=body.configfile,
+            snakemake_args=snakemake_args,
+            agent_session_id=session.id,
+        )
+        run = await dispatch_run(
+            db, user=user, project=project, backend=backend, params=params
+        )
+        logger.info(
+            "Agent run created",
+            extra={"run_id": str(run.id), "created_by": user.username},
+        )
+        return AgentRunCreatedResponse(
+            run_id=run.id,
+            status=run.status,
+            name=body.configfile,
+        )
+
     payload = {
         "workflow": project.workflow_url,
         "workdir_key": str(project.id),
