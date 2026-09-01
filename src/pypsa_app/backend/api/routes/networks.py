@@ -47,8 +47,10 @@ from pypsa_app.backend.services.network import (
 from pypsa_app.backend.services.record import component_page
 from pypsa_app.backend.utils.validation import InvalidPathError
 
-# Anything that would break out of the quoted filename or a path segment.
-_UNSAFE_FILENAME_CHARS = re.compile(r'[\x00-\x1f\x7f/\\"]')
+# Anything outside printable ASCII (so headers, which starlette encodes as
+# latin-1, never choke on it), plus quotes and slashes that would break out
+# of the quoted filename or a path segment.
+_UNSAFE_FILENAME_CHARS = re.compile(r'[^\x20-\x7e]|["\\/]')
 
 router = APIRouter()
 local_router = APIRouter()
@@ -158,10 +160,11 @@ def get_component_data(
 
 
 def _export_filename(name: str | None) -> str:
-    """A network's name, made safe for a Content-Disposition header, plus ``.nc``.
+    """A network's name, made ASCII- and header-safe, plus ``.nc``.
 
-    Falls back to "network" when the name is absent or nothing survives the
-    strip, so the header is never empty or malformed.
+    Falls back to "network" when the name is absent, entirely non-ASCII, or
+    nothing else survives the strip, so the header is never empty, malformed,
+    or unencodable (starlette writes headers as latin-1).
     """
     cleaned = _UNSAFE_FILENAME_CHARS.sub("", name or "").strip()
     return f"{cleaned or 'network'}.nc"
@@ -183,20 +186,29 @@ def export_network(
 
     n = load_network(Path(network.record_path))
 
-    with tempfile.NamedTemporaryFile(suffix=".nc", delete=False) as tmp:
-        tmp_path = Path(tmp.name)
-    n.export_to_netcdf(tmp_path)
+    tmp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(suffix=".nc", delete=False) as tmp:
+            tmp_path = Path(tmp.name)
+        n.export_to_netcdf(tmp_path)
 
-    filename = _export_filename(network.name)
-    return FileResponse(
-        tmp_path,
-        media_type="application/x-netcdf",
-        background=BackgroundTask(tmp_path.unlink, missing_ok=True),
-        # Built by hand rather than through FileResponse's `filename=`, which
-        # switches to the RFC 5987 `filename*=` form for names with spaces or
-        # other non-ASCII-safe characters instead of the plain quoted form.
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
-    )
+        filename = _export_filename(network.name)
+        return FileResponse(
+            tmp_path,
+            media_type="application/x-netcdf",
+            background=BackgroundTask(tmp_path.unlink, missing_ok=True),
+            # Built by hand rather than through FileResponse's `filename=`,
+            # which switches to the RFC 5987 `filename*=` form for names with
+            # spaces instead of the plain quoted form.
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
+    except Exception:
+        # Once the BackgroundTask above is registered, it owns the cleanup;
+        # anything that raises before that point (export, header encoding)
+        # would otherwise leak the file this function already wrote.
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)
+        raise
 
 
 @router.delete("/{network_id}")
