@@ -40,11 +40,23 @@ def validate_path(
 ) -> Path:
     """Validate file path is within base directory.
 
-    The default admits the whole data dir, not just networks_path, so a local run
-    output referenced in place from the snakedispatch scratch dir still loads.
+    An explicit base_dir is always enforced; that is the traversal guard on a
+    caller-supplied relative path. The default admits the whole data dir, not
+    just networks_path, so a local run output referenced in place from the
+    snakedispatch scratch dir still loads.
+
+    In local mode the default admits any path instead. There is one user, on
+    their own machine, and the files they register live where they put them --
+    containing them to the app's own storage would only refuse to read the file
+    they just pointed at.
     """
-    base_dir = base_dir or settings.data_dir_path
     path = Path(file_path).resolve()
+    if base_dir is None and settings.is_local:
+        if must_exist:
+            _check_exists(path)
+        return path
+
+    base_dir = base_dir or settings.data_dir_path
 
     try:
         path.relative_to(base_dir.resolve())

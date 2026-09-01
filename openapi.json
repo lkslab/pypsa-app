@@ -1749,6 +1749,20 @@
     "title": "NetworkListResponse",
     "type": "object"
    },
+   "NetworkRegisterRequest": {
+    "description": "A `.nc` file on this machine to adopt in place. Local mode only.",
+    "properties": {
+     "path": {
+      "title": "Path",
+      "type": "string"
+     }
+    },
+    "required": [
+     "path"
+    ],
+    "title": "NetworkRegisterRequest",
+    "type": "object"
+   },
    "NetworkResponse": {
     "description": "Network API response",
     "properties": {
@@ -7374,6 +7388,48 @@
      }
     },
     "summary": "Create Network From Url",
+    "tags": [
+     "networks"
+    ]
+   }
+  },
+  "/api/v1/networks/register": {
+   "post": {
+    "description": "Adopt a local `.nc` file as a network, referencing it where it lies.\n\nRegistering a path already known re-reads the file onto its existing row, so\nthe same call both adds a network and picks up an edit to one.",
+    "operationId": "register_network_api_v1_networks_register_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/NetworkRegisterRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/NetworkResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Register Network",
     "tags": [
      "networks"
     ]

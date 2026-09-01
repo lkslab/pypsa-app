@@ -991,6 +991,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/networks/register": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Register Network
+         * @description Adopt a local `.nc` file as a network, referencing it where it lies.
+         *
+         *     Registering a path already known re-reads the file onto its existing row, so
+         *     the same call both adds a network and picks up an edit to one.
+         */
+        post: operations["register_network_api_v1_networks_register_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/networks/{network_id}": {
         parameters: {
             query?: never;
@@ -2467,6 +2490,14 @@ export interface components {
             /** Data */
             data: components["schemas"]["NetworkResponse"][];
             meta: components["schemas"]["NetworkListMeta"];
+        };
+        /**
+         * NetworkRegisterRequest
+         * @description A `.nc` file on this machine to adopt in place. Local mode only.
+         */
+        NetworkRegisterRequest: {
+            /** Path */
+            path: string;
         };
         /**
          * NetworkResponse
@@ -5391,6 +5422,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TaskQueuedResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    register_network_api_v1_networks_register_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NetworkRegisterRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkResponse"];
                 };
             };
             /** @description Validation Error */

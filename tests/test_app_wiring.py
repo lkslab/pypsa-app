@@ -177,11 +177,12 @@ def test_version_agent_flags_flip_after_a_settings_put(
 
 REGISTER_PATH = f"{API_V1_PREFIX}/projects/register"
 BROWSE_PATH = f"{API_V1_PREFIX}/projects/browse"
+NETWORK_REGISTER_PATH = f"{API_V1_PREFIX}/networks/register"
 
 
 def test_local_mode_mounts_the_registration_routes() -> None:
-    """Registration adopts a directory on this machine, so it is local-only."""
-    assert {REGISTER_PATH, BROWSE_PATH} <= paths(build())
+    """Registration adopts what is on this machine, so it is local-only."""
+    assert {REGISTER_PATH, BROWSE_PATH, NETWORK_REGISTER_PATH} <= paths(build())
 
 
 def test_server_mode_omits_the_registration_routes() -> None:
@@ -189,6 +190,7 @@ def test_server_mode_omits_the_registration_routes() -> None:
 
     assert REGISTER_PATH not in server_paths
     assert BROWSE_PATH not in server_paths
+    assert NETWORK_REGISTER_PATH not in server_paths
 
 
 def test_browse_is_mounted_before_the_project_id_route() -> None:

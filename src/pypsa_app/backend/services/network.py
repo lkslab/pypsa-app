@@ -44,7 +44,7 @@ from pypsa_app.backend.schemas.network import (
 )
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.serializers import is_nonfinite_float, sanitize_metadata
-from pypsa_app.backend.utils.validation import validate_path
+from pypsa_app.backend.utils.validation import InvalidPathError, validate_path
 
 
 class NetworkDbInfo(TypedDict):
@@ -513,6 +513,52 @@ def import_network_file(  # noqa: PLR0913
             created_path.unlink(missing_ok=True)
         raise
     return ImportedNetwork(network, created_path)
+
+
+def register_network_path(db: Session, path: Path, user: User) -> ImportedNetwork:
+    """Adopt the `.nc` file at ``path`` as a network owned by ``user``.
+
+    Local mode's way in for a file the user already has: it is referenced where
+    it is, never copied, so `file_path` stays the user's path and deleting the
+    network only forgets the row.
+
+    Registering the same path twice re-reads the file onto the row it already
+    has, which is how an edited network picks up its new metadata instead of
+    forking a second row.
+    """
+    _validate_registration_path(path)
+
+    existing = db.scalars(
+        select(Network).where(
+            Network.user_id == user.id, Network.file_path == str(path)
+        )
+    ).first()
+    if existing is not None:
+        _apply_network_metadata(existing, path, _calculate_file_hash(path))
+        db.commit()
+        db.refresh(existing)
+        return ImportedNetwork(existing, None)
+
+    result = import_network_file(
+        path,
+        original_filename=path.name,
+        user_id=user.id,
+        db=db,
+        owned=False,
+    )
+    db.commit()
+    db.refresh(result.network)
+    return result
+
+
+def _validate_registration_path(path: Path) -> None:
+    """Refuse anything that is not an existing netCDF file at an absolute path."""
+    if not path.is_absolute():
+        raise InvalidPathError(422, "path must be absolute")
+    if path.suffix != ".nc":
+        raise InvalidPathError(422, "only .nc (NetCDF) files can be registered")
+    if not path.is_file():
+        raise InvalidPathError(404, f"File not found: {path}")
 
 
 def load_network_service(

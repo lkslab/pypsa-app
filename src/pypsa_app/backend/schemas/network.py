@@ -100,6 +100,12 @@ class NetworkAdminUpdate(_NetworkUpdateBase):
     user_id: UUID | None = None
 
 
+class NetworkRegisterRequest(BaseModel):
+    """A `.nc` file on this machine to adopt in place. Local mode only."""
+
+    path: str
+
+
 class ComponentDataResponse(BaseModel):
     component: str
     columns: list[str]
