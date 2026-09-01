@@ -25,6 +25,7 @@ from pypsa_app.backend.tasks.flows import (
     get_statistics_flow,
     import_network_from_file_flow,
     import_network_from_url_flow,
+    register_cloned_workflow_flow,
 )
 
 logger = logging.getLogger(__name__)
@@ -40,6 +41,7 @@ SERVED_FLOWS: tuple[Flow[Any, Any], ...] = (
     get_plot_flow,
     get_explore_flow,
     create_workspace_flow,
+    register_cloned_workflow_flow,
     import_network_from_file_flow,
     import_network_from_url_flow,
 )
