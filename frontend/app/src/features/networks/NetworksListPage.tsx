@@ -103,7 +103,7 @@ function componentSummary(network: NetworkResponse): string {
 
 /** The networks manager. The full list, with everything you can do to a network. */
 export default function NetworksListPage() {
-  const { readOnly, runsEnabled } = useAuth()
+  const { runsEnabled } = useAuth()
   const navigate = useNavigate()
   const openNetwork = useOpenStandalone()
   const activeRuns = useActiveRunCount({ enabled: runsEnabled }).active
@@ -129,8 +129,6 @@ export default function NetworksListPage() {
 
   const projectOf = (n: NetworkResponse) => (n.project_id ? projects.get(n.project_id) : undefined)
 
-  // The whole page is a drop target, but only where uploading is allowed, which
-  // is the same gate as the Upload button.
   const [dragging, setDragging] = useState(false)
   // Enter and leave fire per child, so a depth count keeps the overlay steady.
   const dragDepth = useRef(0)
@@ -158,9 +156,7 @@ export default function NetworksListPage() {
     showDialog({ kind: "uploadNetwork", file })
   }
 
-  const dropHandlers = readOnly
-    ? {}
-    : { onDragEnter, onDragLeave, onDragOver: (e: DragEvent) => e.preventDefault(), onDrop }
+  const dropHandlers = { onDragEnter, onDragLeave, onDragOver: (e: DragEvent) => e.preventDefault(), onDrop }
 
   return (
     <div className="relative h-full overflow-y-auto" {...dropHandlers}>
@@ -178,16 +174,12 @@ export default function NetworksListPage() {
             <p className="text-sm text-muted-foreground">Browse, inspect and solve energy system networks.</p>
           </div>
           <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              disabled={readOnly}
-              onClick={() => showDialog({ kind: "uploadNetwork" })}
-            >
+            <Button variant="outline" onClick={() => showDialog({ kind: "uploadNetwork" })}>
               <Upload className="size-4" />
               Upload network
             </Button>
             {runsEnabled && (
-              <Button onClick={() => showDialog({ kind: "newRun" })} disabled={readOnly}>
+              <Button onClick={() => showDialog({ kind: "newRun" })}>
                 <Play className="size-4" />
                 New run
               </Button>
@@ -368,7 +360,7 @@ export default function NetworksListPage() {
                   </EmptyDescription>
                 </EmptyHeader>
                 <EmptyContent>
-                  <Button onClick={() => showDialog({ kind: "uploadNetwork" })} disabled={readOnly}>
+                  <Button onClick={() => showDialog({ kind: "uploadNetwork" })}>
                     <Upload className="size-4" />
                     Upload network
                   </Button>
@@ -381,7 +373,6 @@ export default function NetworksListPage() {
           <div className="flex items-center justify-between text-sm text-muted-foreground">
             <span>
               {total} network{total === 1 ? "" : "s"}
-              {readOnly && " · demo mode: read-only"}
             </span>
             <Pager offset={offset} pageSize={PAGE_SIZE} total={total} onOffset={(o) => setList({ offset: o })} />
           </div>

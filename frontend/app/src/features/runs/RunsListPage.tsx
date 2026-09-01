@@ -71,9 +71,8 @@ const COLUMNS: ListColumn<RunSummary>[] = [
   },
 ]
 
-/** Disabled in the demo, where the launch would only fail on submit. */
-const newRunButton = (readOnly: boolean) => (
-  <Button disabled={readOnly} onClick={() => showDialog({ kind: "newRun" })}>
+const newRunButton = (
+  <Button onClick={() => showDialog({ kind: "newRun" })}>
     <Play className="size-4" />
     New run
   </Button>
@@ -81,7 +80,7 @@ const newRunButton = (readOnly: boolean) => (
 
 /** The runs manager. Every run, with everything you can do to one. */
 export default function RunsListPage() {
-  const { runsEnabled, mode, readOnly, deploymentMode } = useAuth()
+  const { runsEnabled, mode, deploymentMode } = useAuth()
   const navigate = useNavigate()
   const mayWrite = useMayWrite()
   // Filing under a project is the owner's alone, admin or not.
@@ -138,7 +137,7 @@ export default function RunsListPage() {
             <h1 className="text-2xl font-semibold tracking-tight">Runs</h1>
             <p className="text-sm text-muted-foreground">Snakemake workflows launched on a backend.</p>
           </div>
-          {newRunButton(readOnly)}
+          {newRunButton}
         </div>
 
         <div className="flex flex-col gap-3">
@@ -237,7 +236,7 @@ export default function RunsListPage() {
                       <MoreHorizontal className="size-4" />
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end">
-                      {isTerminalRun(r.status) && !readOnly && (
+                      {isTerminalRun(r.status) && (
                         <DropdownMenuItem onClick={() => rerun(r.id)}>
                           <RotateCcw className="size-4" />
                           Run again
@@ -285,7 +284,7 @@ export default function RunsListPage() {
                     Launch a Snakemake workflow to solve networks on a backend.
                   </EmptyDescription>
                 </EmptyHeader>
-                <EmptyContent>{newRunButton(readOnly)}</EmptyContent>
+                <EmptyContent>{newRunButton}</EmptyContent>
               </Empty>
             }
           />

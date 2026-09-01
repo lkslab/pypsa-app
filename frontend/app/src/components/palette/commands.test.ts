@@ -22,7 +22,6 @@ const FULL: CommandCtx = {
   networkId: "n1",
   runsEnabled: true,
   canAdminister: true,
-  readOnly: false,
   inWorkspace: true,
   navigate,
 }
@@ -44,8 +43,7 @@ describe("groupedCommands", () => {
     )
   })
 
-  it("offers no writes on a read-only deployment", () => {
-    expect(ids(groupedCommands({ ...FULL, readOnly: true }))).not.toContain("create.network")
+  it("offers the write commands to a signed-in user", () => {
     expect(ids(groupedCommands(FULL))).toContain("create.network")
   })
 

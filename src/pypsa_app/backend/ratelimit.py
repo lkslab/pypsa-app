@@ -1,6 +1,6 @@
 """Per route rate limiting, dependency-injected on top of the limits library.
 
-Keyed by `user:<id>` for authenticated non demo users, otherwise by client IP.
+Keyed by `user:<id>` for authenticated users, otherwise by client IP.
 Counters live in the storage of `app.state.rate_limiter` (Redis in server mode),
 and an app without that attribute is not rate limited at all. Storage failure is
 a 503 on the request, fail closed rather than open.
@@ -35,7 +35,7 @@ def get_client_ip(request: Request) -> str:
 
 
 def rate_limit_key(request: Request, user: User | None) -> str:
-    if user is not None and user.username != settings.demo_username:
+    if user is not None:
         return f"user:{user.id}"
     return f"ip:{get_client_ip(request)}"
 

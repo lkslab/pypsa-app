@@ -10,25 +10,13 @@ centralized confirm system and the registry-driven consistency (carrier colors, 
 columns) are better than most production apps. The weak spots cluster at the edges:
 the first five minutes of a new user, the failure path of a long run, getting data back
 out, and feedback on writes. Items are ordered by priority. File references were spot
-checked; the two P0 items were verified directly in the code.
+checked; the P0 items were verified directly in the code.
 
 ---
 
 ## P0 — Broken or destructive flows
 
-### 0.1 The password login form never renders; demo deployments are unenterable
-`features/auth/LoginPage.tsx:31` checks `p.type === "password"`, but the backend emits
-`AuthProviderInfo(id="password", name="Password", type="credentials")`
-(`src/pypsa_app/backend/api/routes/auth.py:61`). `passwordProvider` is always false.
-Since password auth is only legal in demo mode, and demo mode excludes OAuth
-(`settings.py` validators), a demo deployment shows "No login providers configured." and
-nobody can sign in.
-**Fix:** match on `p.id === "password"` (or align the backend `type`), add a login-page
-test asserting the form renders for the demo provider shape. Follow-ups: surface the demo
-credentials on the card (or a one-click "Enter the demo" button), and caption OAuth vs
-password blocks so users know which is which.
-
-### 0.2 Report deletion has no confirmation, from two entry points, and no undo
+### 0.1 Report deletion has no confirmation, from two entry points, and no undo
 `features/reports/ReportsListPage.tsx:102` and `features/reports/ReportPage.tsx:135` call
 `remove.mutate(...)` straight from a dropdown item. Networks and runs (cheaper to
 recreate than an authored report) do confirm via the shared `ConfirmDialog`. `ReportPage`
@@ -39,7 +27,7 @@ through `AppDialogs` like every other destructive action. Move `closeDeletedTab`
 `useDeleteReport.onSuccess` (the pattern `useDeleteNetwork` already uses). Add an Undo
 action to the success toast if feasible.
 
-### 0.3 No root error boundary; a throw in shell chrome white-screens the app
+### 0.2 No root error boundary; a throw in shell chrome white-screens the app
 `ErrorBoundary` wraps editor content (`EditorGroup.tsx:117`) and dock content
 (`Dock.tsx:207`) but not `App.tsx`, `TitleBar`, `StatusBar`, `TabStrip`, `AppDialogs` or
 `CommandPalette`. A throw in e.g. `StatusBar` (reads `network.dimensions`) unmounts
@@ -48,7 +36,7 @@ everything to a blank page.
 the raw JS exception message in `ErrorBoundary.tsx:22`; generic message plus collapsible
 details.
 
-### 0.4 Deleting a user silently cascades to all their data while the confirm says "loses access"
+### 0.3 Deleting a user silently cascades to all their data while the confirm says "loses access"
 `features/admin/confirms.tsx:18` says "'X' loses access immediately." Reality: every
 owner FK is `ondelete="CASCADE"` (`backend/models.py`), so all their networks (including
 public ones others rely on), runs, reports and files are destroyed.
@@ -57,7 +45,7 @@ radius ("also permanently deletes 12 networks (4.3 GB), 31 runs, 6 reports, incl
 public networks"). Type-to-confirm for this one. Offer "set to pending" as the
 non-destructive alternative.
 
-### 0.5 Unsaved report work can be lost silently
+### 0.4 Unsaved report work can be lost silently
 Reports autosave on an 800 ms debounce. On failure the only signal is a small muted
 "Not saved" chip (`ReportPage.tsx:162`); there is no `beforeunload` guard anywhere, no
 dirty indicator on the tab, no retry affordance, and the 401 handler
@@ -263,12 +251,6 @@ time-varying attributes.
   distinguish "setting up" from "finished"; CANCELLED looks like PENDING. One
   `RUN_STATUS_LABEL` map (Queued / Preparing / Running / Collecting results / …), distinct
   colors/glyphs, `aria-label` on the dot. (`status.tsx:9-36`)
-- **3.9 Demo/read-only mode: disabled controls with no explanation.** The empty state's
-  primary CTA is a dead disabled button; the only explanation is a footer footnote.
-  Tooltip every `readOnly`-disabled control; also gate "New run" (currently NOT disabled
-  on the Runs page and dock tool, unlike Networks) and the Admin page (not gated at all,
-  and the demo user is seeded as admin). (`NetworksListPage.tsx:256`, `RunsTool.tsx:23`,
-  `AdminPage.tsx`)
 - **3.10 Admin polish:** role change is unconfirmed and silent (demote-to-pending locks a
   user out in one click); Approve is an unlabeled ✓ icon adjacent to Delete with no busy
   state; your own row offers actions the server rejects; no pending-users badge on the

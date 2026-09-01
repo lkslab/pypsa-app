@@ -3434,8 +3434,6 @@ export interface components {
             auth: components["schemas"]["AuthCapabilities"];
             /** Auth Enabled */
             auth_enabled: boolean;
-            /** Demo Mode */
-            demo_mode: boolean;
             /**
              * Mode
              * @enum {string}

@@ -23,8 +23,6 @@ def test_defaults_keep_auth_and_registration_disabled() -> None:
     s = Settings()
     assert s.auth_enabled is False
     assert s.auth_registration_enabled is False
-    assert s.demo_mode is False
-    assert s.demo_username == "demo"
 
 
 def test_auth_enabled_with_full_stack_is_accepted() -> None:
@@ -50,13 +48,3 @@ def test_registration_without_auth_raises() -> None:
 def test_registration_with_auth_is_accepted() -> None:
     s = Settings(**_auth_kwargs(auth_registration_enabled=True))
     assert s.auth_registration_enabled is True
-
-
-def test_demo_mode_without_auth_raises() -> None:
-    with pytest.raises(ValueError, match="DEMO_MODE requires AUTH_ENABLED"):
-        Settings(demo_mode=True, database_url=POSTGRES_URL)
-
-
-def test_demo_mode_with_auth_is_accepted() -> None:
-    s = Settings(**_auth_kwargs(demo_mode=True))
-    assert s.demo_mode is True

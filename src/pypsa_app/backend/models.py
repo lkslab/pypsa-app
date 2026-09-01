@@ -149,7 +149,7 @@ class User(Base):
     email: Mapped[str | None] = mapped_column(String(255), unique=True, index=True)
     avatar_url: Mapped[str | None] = mapped_column(String(512))
 
-    # Argon2id hash for internal accounts. Null for the system/demo users.
+    # Argon2id hash for internal accounts. Null for the system user.
     password_hash: Mapped[str | None] = mapped_column(String(255))
 
     # Timestamps

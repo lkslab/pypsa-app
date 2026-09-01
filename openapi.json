@@ -4359,10 +4359,6 @@
       "title": "Auth Enabled",
       "type": "boolean"
      },
-     "demo_mode": {
-      "title": "Demo Mode",
-      "type": "boolean"
-     },
      "mode": {
       "enum": [
        "local",
@@ -4389,7 +4385,6 @@
      "pypsa_version",
      "mode",
      "auth_enabled",
-     "demo_mode",
      "runs_enabled",
      "agent_enabled",
      "agent_models",

@@ -23,7 +23,6 @@ interface AuthState {
   deploymentMode: "local" | "server"
   user: UserResponse | null
   version: VersionResponse | null
-  demoMode: boolean
   runsEnabled: boolean
   agentEnabled: boolean
   /** Models users may pick for the assistant. The first entry is the default. */
@@ -36,8 +35,6 @@ interface AuthState {
   isAdmin: boolean
   /** The administration surface is meaningful — there are other accounts to manage. */
   canAdminister: boolean
-  /** Every write is refused server-side, so the UI offers none of them. */
-  readOnly: boolean
 }
 
 const AuthContext = createContext<AuthState>({
@@ -45,7 +42,6 @@ const AuthContext = createContext<AuthState>({
   deploymentMode: "server",
   user: null,
   version: null,
-  demoMode: false,
   runsEnabled: false,
   agentEnabled: false,
   agentModels: [],
@@ -53,7 +49,6 @@ const AuthContext = createContext<AuthState>({
   registrationEnabled: false,
   isAdmin: false,
   canAdminister: false,
-  readOnly: false,
 })
 
 /**
@@ -130,14 +125,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     deploymentMode: version?.mode ?? "server",
     user,
     version: version ?? null,
-    demoMode: version?.demo_mode ?? false,
     runsEnabled: version?.runs_enabled ?? false,
     agentEnabled: version?.agent_enabled ?? false,
     agentModels: version?.agent_models ?? [],
     setupRequired,
     registrationEnabled,
     ...capabilities(mode, user),
-    readOnly: version?.demo_mode ?? false,
   }
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
@@ -152,16 +145,15 @@ export const useAuth = () => useContext(AuthContext)
  */
 export function mayWriteOwned(
   owner: string,
-  { readOnly, isAdmin, user }: Pick<AuthState, "readOnly" | "isAdmin" | "user">,
+  { isAdmin, user }: Pick<AuthState, "isAdmin" | "user">,
 ): boolean {
-  if (readOnly) return false
   return isAdmin || !user || owner === user.username
 }
 
 /** Bound to the current auth state, for row menus and action bars. */
 export function useMayWrite(): (owner: string) => boolean {
-  const { readOnly, isAdmin, user } = useAuth()
-  return (owner) => mayWriteOwned(owner, { readOnly, isAdmin, user })
+  const { isAdmin, user } = useAuth()
+  return (owner) => mayWriteOwned(owner, { isAdmin, user })
 }
 
 /**
@@ -170,8 +162,8 @@ export function useMayWrite(): (owner: string) => boolean {
  * under a project is one, and an admin's click there only ever comes back 404.
  */
 export function useIsOwner(): (owner: string) => boolean {
-  const { readOnly, user } = useAuth()
-  return (owner) => !readOnly && (!user || owner === user.username)
+  const { user } = useAuth()
+  return (owner) => !user || owner === user.username
 }
 
 /** POST the logout (204 either way), then land on the login screen. */

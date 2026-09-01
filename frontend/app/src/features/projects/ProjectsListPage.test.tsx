@@ -55,7 +55,6 @@ const setup = ({ projects = [project], agentEnabled = false } = {}) => {
     version: "1.0.0",
     mode: "server",
     auth_enabled: true,
-    demo_mode: false,
     runs_enabled: false,
     agent_enabled: agentEnabled,
   })

@@ -87,7 +87,6 @@ const COLUMNS: ListColumn<ProjectResponse>[] = [
  */
 function NewChatLauncher() {
   const navigate = useNavigate()
-  const { readOnly } = useAuth()
   const createProject = useCreateProject()
   const setActiveSession = useWorkspaceLayout((s) => s.setActiveSession)
   const [starting, setStarting] = useState(false)
@@ -114,7 +113,7 @@ function NewChatLauncher() {
   }
 
   return (
-    <Button disabled={readOnly || starting} onClick={() => void start()}>
+    <Button disabled={starting} onClick={() => void start()}>
       {starting ? <Loader2 className="size-4 animate-spin" /> : <Sparkles className="size-4" />}
       New chat
     </Button>
@@ -123,7 +122,7 @@ function NewChatLauncher() {
 
 /** The projects manager. A project is the container everything else lives in. */
 export default function ProjectsListPage() {
-  const { readOnly, isAdmin, user, agentEnabled } = useAuth()
+  const { isAdmin, user, agentEnabled } = useAuth()
   const navigate = useNavigate()
 
   const { list, setList, params, visibleColumns, toggleSort, filtered, clearFilters } = useListState(
@@ -137,7 +136,7 @@ export default function ProjectsListPage() {
   const total = data?.meta.total ?? 0
   useOffsetGuard(offset, total, isLoading, setList)
 
-  const mayWrite = (p: ProjectResponse) => !readOnly && (isAdmin || !user || user.id === p.user_id)
+  const mayWrite = (p: ProjectResponse) => isAdmin || !user || user.id === p.user_id
 
   return (
     <div className="h-full overflow-y-auto">
@@ -149,11 +148,7 @@ export default function ProjectsListPage() {
               Group networks, runs, reports and chats, and share them as one.
             </p>
           </div>
-          <Button
-            variant="outline"
-            disabled={readOnly}
-            onClick={() => showDialog({ kind: "new-project" })}
-          >
+          <Button variant="outline" onClick={() => showDialog({ kind: "new-project" })}>
             <FolderPlus className="size-4" />
             New project
           </Button>
@@ -277,7 +272,7 @@ export default function ProjectsListPage() {
                   </EmptyDescription>
                 </EmptyHeader>
                 <EmptyContent>
-                  <Button disabled={readOnly} onClick={() => showDialog({ kind: "new-project" })}>
+                  <Button onClick={() => showDialog({ kind: "new-project" })}>
                     <FolderPlus className="size-4" />
                     New project
                   </Button>
@@ -290,7 +285,6 @@ export default function ProjectsListPage() {
           <div className="flex items-center justify-between text-sm text-muted-foreground">
             <span>
               {total} project{total === 1 ? "" : "s"}
-              {readOnly && " · demo mode: read-only"}
             </span>
             <Pager offset={offset} pageSize={PAGE_SIZE} total={total} onOffset={(o) => setList({ offset: o })} />
           </div>

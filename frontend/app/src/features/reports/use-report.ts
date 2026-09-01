@@ -11,8 +11,8 @@
  * Saves are serialized and read the draft at send time, so a burst of edits
  * cannot 409 against the app's own previous save.
  *
- * A report that cannot be saved at all (the read-only demo) still edits, in
- * memory, and says so. There is no browser-local copy: a stale layout resurfacing
+ * A report whose save is refused still edits, in memory, and says so. There
+ * is no browser-local copy, a stale layout resurfacing
  * in one browser and nowhere else was worse than not saving. Edits whose save
  * failed are the one exception, held in memory by draft-stash.ts so switching
  * tabs away and back does not discard them.
@@ -37,7 +37,7 @@ export interface ReportDraft {
   rename: (name: string) => void
   /** Attach or detach networks, in the order given. Schedules the save. */
   setNetworks: (ids: string[]) => void
-  /** The server is not holding these edits (demo deployment, or a failed save). */
+  /** The server is not holding these edits (a failed save). */
   unsaved: boolean
   saving: boolean
   /** Why the last save failed, for the chip to show. null when nothing failed. */

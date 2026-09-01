@@ -8,7 +8,6 @@ POSTGRES_URL = "postgresql+psycopg2://u:p@localhost:5432/db"
 REDIS_URL = "redis://localhost:6379/0"
 
 EXPECTED_SERVER_ONLY = {
-    "demo_mode",
     "auth_registration_enabled",
     "session_ttl",
     "snakedispatch_backends",
