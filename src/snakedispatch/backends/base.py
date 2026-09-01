@@ -66,11 +66,9 @@ class ComputeBackend(ABC):
     ) -> KeyedPrepareResult:
         """Prepare a persistent workdir and return its git state.
 
-        With workdir_key the workdir is backend-owned: cloned under
-        workdir_root on first use and reused afterwards. With workdir_path it
-        is a user-owned checkout run exactly as it stands, never cloned,
-        checked out or otherwise mutated; workflow_url is then informational.
-        Exactly one of the two must be given.
+        Exactly one of workdir_key (backend-owned, cloned into workdir_root
+        and reused) or workdir_path (user-owned checkout run as-is, never
+        cloned, checked out, or mutated) must be given.
 
         Only backends with accepts_workdir_key implement this.
         """

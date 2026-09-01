@@ -18,11 +18,11 @@ class ProjectResponse(BaseModel):
     user_id: UUID
     name: str
     description: str | None = None
-    # Set for a registered project: the user's own directory, which is its
-    # workdir. Null for a provisioned one, whose workdir the app owns.
+    # Set for a registered project, the user's own directory and its workdir.
+    # Null for a provisioned one, whose workdir the app owns.
     path: str | None = None
-    # Whether that directory is currently gone, e.g. renamed or on an unmounted
-    # volume. Derived rather than stored, so it answers for the tree as it is now.
+    # Whether that directory is currently gone. Derived rather than stored, so
+    # it answers for the tree as it is now.
     path_missing: bool = False
     workflow_url: str | None = None
     workflow_sha: str | None = None

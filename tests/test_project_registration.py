@@ -1,9 +1,7 @@
 """Registering a user-owned checkout as a project, and browsing for one.
 
-Registration is the local-mode entry point: the user points the app at a
-directory that already is a workflow checkout and the app adopts it without
-copying, cloning or checking anything out. These drive it through the local
-router the way the desktop UI does, against real git repos built by subprocess.
+The local-mode entry point, the app adopts an existing workflow checkout
+without copying, cloning, or checking anything out.
 """
 
 from __future__ import annotations
@@ -35,8 +33,8 @@ from pypsa_app.backend.services.project_registry import (
 
 @pytest.fixture
 def app(app_factory) -> FastAPI:
-    # Local first, exactly as main._include_routers mounts it: /browse would
-    # otherwise be swallowed by GET /{project_id}.
+    # Local router first, matching main._include_routers, so /browse isn't
+    # swallowed by GET /{project_id}.
     return app_factory((local_router, "/projects"), (projects_router, "/projects"))
 
 

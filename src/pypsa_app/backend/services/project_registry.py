@@ -1,13 +1,11 @@
 """Adopting a directory on this machine as a project.
 
-Local mode's way in: the user points the app at a workflow checkout they already
-have and the app takes it as-is. Nothing is copied, nothing is cloned, and no
-git state is ever moved -- the only marks left inside are the app's own
-`.pypsa-app/` and one line in `.git/info/exclude` that keeps it out of the tree.
+The checkout is taken as-is, never copied or cloned, and no git state is ever
+moved. The app writes only `.pypsa-app/` inside it, plus one exclude line in
+`.git/info/exclude`.
 
-The directory carries its own identity in `.pypsa-app/project.json`, so a
-checkout that was registered before and has since moved reattaches to the same
-project instead of forking a second one.
+Identity lives in `.pypsa-app/project.json`, so a moved checkout reattaches
+to its existing project instead of forking a second one.
 """
 
 from __future__ import annotations
@@ -37,9 +35,8 @@ _EXCLUDE_LINE = f"{APP_DIR_NAME}/"
 class RegistrationError(Exception):
     """A directory was refused. Carries the status the API should answer with.
 
-    Not an HTTPException: the same service runs from the CLI and from a
-    background flow, where an HTTPException would degrade into an opaque
-    "unexpected error" instead of saying what was wrong.
+    Not an HTTPException, since this also runs from the CLI and from a
+    background flow, where that would surface as an opaque unexpected error.
     """
 
     def __init__(self, status_code: int, message: str) -> None:
@@ -139,9 +136,9 @@ def _validate_clone_target(target: Path) -> None:
 def _reattach(db: Session, path: Path) -> Project | None:
     """The project this directory already belongs to, repointed at ``path``.
 
-    None when the directory carries no identity, an unreadable one, or one
-    naming a project that no longer exists -- all of which mean "register it
-    fresh" rather than "fail".
+    Returns None when the directory carries no identity, an unreadable one,
+    or one naming a project that no longer exists, all of which fall back to
+    registering fresh rather than failing.
     """
     project_id = _stored_project_id(path)
     if project_id is None:

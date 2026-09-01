@@ -1,10 +1,4 @@
-/**
- * The picker is the only place the app shows the user's own filesystem, and the
- * path it reports is what gets registered. What is pinned here is that it walks
- * the tree the backend describes, that in "dir" mode the folder on screen is the
- * one reported (so a register can never adopt a folder the user is not looking
- * at), and that in "nc" mode a folder is a step and a file is the choice.
- */
+/** The path DirectoryPicker reports is what gets registered, so it must match what is on screen. */
 import { useState } from "react"
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
@@ -40,8 +34,7 @@ let http: FetchStub
 
 beforeEach(() => {
   http = stubFetch()
-  // The backend defaults an absent path to the home directory, so an unasked-for
-  // path answers with the home listing.
+  // An absent path answers with the home listing, matching the backend's default.
   http.route("/api/v1/projects/browse", (request) => {
     const asked = new URL(request.url).searchParams.get("path")
     return LISTINGS[asked ?? HOME] ?? { path: asked, parent: null, entries: [] }
@@ -95,11 +88,8 @@ describe("DirectoryPicker in dir mode", () => {
     await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(HOME))
   })
 
-  /**
-   * The report is once per directory, not once per render. A caller that passes
-   * an inline arrow — the normal way — and keeps its own state from it would
-   * otherwise have that state overwritten on every render it causes.
-   */
+  // Reports once per directory, not once per render, so a caller whose onChange sets
+  // state does not get it overwritten by the re-render it causes.
   it("reports a directory once, however often it is re-rendered", async () => {
     const seen: string[] = []
     const Wrapper = wrapper(testQueryClient())
@@ -153,7 +143,7 @@ describe("DirectoryPicker in nc mode", () => {
   it("picks a file and leaves folders as the way to it", async () => {
     const { onChange } = setup("nc")
     await userEvent.click(await screen.findByRole("button", { name: /studies/ }))
-    // Stepping into a folder is not a pick here: only a file can be a network.
+    // Stepping into a folder is not a pick here, only a file can be a network.
     expect(onChange).not.toHaveBeenCalled()
 
     await userEvent.click(await screen.findByRole("button", { name: /nordics\.nc/ }))

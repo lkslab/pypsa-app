@@ -49,7 +49,7 @@ export interface CommandCtx {
   canAdminister?: boolean
   /** Whether the workspace route is on screen — gates the Editor and View commands. */
   inWorkspace?: boolean
-  /** Local mode: the app runs on the user's machine, so its filesystem is theirs. */
+  /** True in local mode, gates commands that need a real filesystem (e.g. Open folder). */
   isLocal?: boolean
   /** Route navigation, supplied by the palette (commands have no hook scope). */
   navigate: (to: string) => void
@@ -121,8 +121,7 @@ export const commands: Command[] = [
     label: "Open folder",
     group: "Create",
     icon: FolderOpen,
-    // The register endpoint exists only in local mode, and so does a filesystem
-    // the user can recognize.
+    // The register endpoint only exists in local mode.
     enabled: (c) => !!c.isLocal,
     run: () => showDialog({ kind: "open-folder" }),
   },

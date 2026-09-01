@@ -6,10 +6,9 @@ tree to build the diff story: what a run changed, how the effective config
 deviates from the pinned commit, per-turn snapshots.
 
 Read-only means it never mutates the working tree, the real index, or HEAD of a
-repo it was handed. The only writes it makes there are object-db writes (a tree
-built through a throwaway index) and refs under refs/pypsa-app/ that keep those
-trees gc-alive. `clone_repo` is the one exception, and it only ever creates a
-fresh checkout of its own.
+repo it was handed. The only writes are object-db writes (a throwaway-index
+tree) and gc-keeping refs under refs/pypsa-app/. `clone_repo` is the one
+exception, writing only to a fresh checkout of its own.
 """
 
 from __future__ import annotations
@@ -143,8 +142,7 @@ def head_sha_at(path: Path) -> str | None:
     """HEAD commit SHA of a repo at a path, or None when it is not readable.
 
     Path-based because registration inspects a directory before any Project row
-    exists to resolve it from. A path that is not a readable directory answers
-    None rather than raising, so callers need not pre-check.
+    exists to resolve it from.
     """
     result = _git_at(path, "rev-parse", "HEAD", check=False)
     if result.returncode != 0:
@@ -163,9 +161,8 @@ def origin_url(path: Path) -> str | None:
 def clone_repo(url: str, dest: Path, ref: str | None = None) -> None:
     """Clone url into dest, at ref when given, creating the parent directory.
 
-    The one write this module makes outside a repo, here because nothing else in
-    pypsa-app may shell out to git. Terminal prompts are disabled, so a private
-    url fails instead of hanging a background flow on a credential prompt.
+    Terminal prompts are disabled, so a private url fails instead of hanging a
+    background flow on a credential prompt.
     """
     dest.parent.mkdir(parents=True, exist_ok=True)
     branch = ("--branch", ref) if ref else ()

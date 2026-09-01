@@ -2,7 +2,7 @@
 
 The workdir is the workflow git checkout itself, with repo content at the root
 and app-owned state under a git-excluded `.pypsa-app/` inside it. A provisioned
-project's workdir sits under `projects_path/{id}`; a registered one *is* the
+project's workdir sits under `projects_path/{id}`. A registered one *is* the
 directory the user handed us, carried on `Project.path`. Callers hand in a
 project plus a workdir-relative key and get resolution, listing, writes, and
 promotion of run outputs into Network rows. Nothing else in pypsa-app may touch

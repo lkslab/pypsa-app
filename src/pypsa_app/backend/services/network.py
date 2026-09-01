@@ -518,10 +518,8 @@ def import_network_file(  # noqa: PLR0913
 class NetworkRegistrationError(Exception):
     """A file was refused. Carries the status the API should answer with.
 
-    Not an HTTPException: the same service runs from the CLI, where an
-    HTTPException would degrade into an opaque "unexpected error" instead of
-    saying what was wrong. Mirrors project_registry.RegistrationError, so a
-    caller can handle both refusals the same way.
+    Not an HTTPException, since this also runs from the CLI where that would
+    surface as an opaque unexpected error.
     """
 
     def __init__(self, status_code: int, message: str) -> None:
@@ -533,13 +531,9 @@ class NetworkRegistrationError(Exception):
 def register_network_path(db: Session, path: Path, user: User) -> ImportedNetwork:
     """Adopt the `.nc` file at ``path`` as a network owned by ``user``.
 
-    Local mode's way in for a file the user already has: it is referenced where
-    it is, never copied, so `file_path` stays the user's path and deleting the
-    network only forgets the row.
-
-    Registering the same path twice re-reads the file onto the row it already
-    has, which is how an edited network picks up its new metadata instead of
-    forking a second row.
+    Never copied, so deleting the network only forgets the row, not the
+    user's file. Registering the same path again refreshes the existing row
+    instead of forking a second one.
     """
     _validate_registration_path(path)
 
@@ -566,8 +560,7 @@ def register_network_path(db: Session, path: Path, user: User) -> ImportedNetwor
         )
         db.commit()
     except OSError as exc:
-        # What the netCDF reader raises for a corrupt, truncated or unreadable
-        # file. The user picks the file, so this is a refusal, not a crash.
+        # The user picks the file, so a read failure is a refusal, not a crash.
         db.rollback()
         msg = f"{path.name} is not a readable netCDF network"
         raise NetworkRegistrationError(422, msg) from exc
@@ -580,11 +573,8 @@ def _guard_content_conflict(
 ) -> None:
     """Refuse a refresh whose new contents already belong to another row.
 
-    One row per (user, file hash) is a database constraint, so re-registering a
-    path whose file was overwritten with another network's bytes has to be
-    refused before the metadata is applied. Folding the two rows together is not
-    an option here: the row being refreshed would be left claiming contents it
-    no longer holds.
+    One row per (user, file hash) is a database constraint, so this must be
+    checked before the metadata is applied.
     """
     conflict = db.scalars(
         select(Network).where(

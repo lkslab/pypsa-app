@@ -44,9 +44,9 @@ JSON = {"Accept": "application/json"}
 def stub_backend(tmp_path, monkeypatch: pytest.MonkeyPatch):
     """Replace LocalBackend with a stub so execute_job runs no snakemake.
 
-    Preparation of an in-place workdir is delegated to the real LocalBackend, so
-    a registered project's HEAD and dirtiness come from real git rather than a
-    canned value; every other backend call stays stubbed.
+    prepare_keyed delegates to the real LocalBackend when given a workdir_path, so a
+    registered project's HEAD and dirtiness come from real git. Every other call stays
+    stubbed.
     """
     from snakedispatch.backends.base import KeyedPrepareResult  # noqa: PLC0415
     from snakedispatch.backends.local import LocalBackend  # noqa: PLC0415
@@ -201,7 +201,7 @@ def _register(client: TestClient, repo: Path) -> str:
 
 
 def _submit_registered(client: TestClient, project_id: str) -> str:
-    """Submit with no workflow and no ref: the tree is the whole request."""
+    """Submits with no workflow and no ref. The tree is the whole request."""
     res = client.post(f"{API}/runs/", headers=JSON, json={"project_id": project_id})
     assert res.status_code == 201, res.text
     return res.json()["id"]
@@ -212,7 +212,7 @@ def test_registered_project_run_executes_the_working_tree(
 ) -> None:
     repo = make_repo(tmp_path / "study")
     project_id = _register(local_app, repo)
-    # Edits the user never committed. The tree as it stands is what runs.
+    # Uncommitted, since the working tree runs, not HEAD.
     (repo / "Snakefile").write_text("rule all:\n    shell: 'echo edited'\n")
     (repo / "results").mkdir()
     (repo / "results" / "output.txt").write_text("from the edited tree")
@@ -221,16 +221,15 @@ def test_registered_project_run_executes_the_working_tree(
     assert _poll_status(local_app, run_id, "COMPLETED") == "COMPLETED"
 
     detail = local_app.get(f"{API}/runs/{run_id}", headers=JSON).json()
-    # The run records the tree it ran and the provenance of that tree.
     assert detail["workflow"] == str(repo)
     assert detail["git_sha"] == _git("rev-parse", "HEAD", cwd=repo)
     assert detail["git_dirty"] is True
 
-    # Prepared in place, in the user's own directory, with no key to clone into.
+    # In place, no key to clone into.
     kwargs = stub_backend.prepare_keyed.await_args.kwargs
     assert kwargs["workdir_path"] == str(repo)
 
-    # Nothing was checked out, reset or cleaned: the edits survived the run.
+    # In-place execution never checks out or resets, so edits survive.
     assert "edited" in (repo / "Snakefile").read_text()
     outputs = local_app.get(f"{API}/runs/{run_id}/outputs", headers=JSON).json()
     assert "results/output.txt" in [f["path"] for f in outputs]
@@ -239,7 +238,7 @@ def test_registered_project_run_executes_the_working_tree(
 def test_registered_project_run_leaves_the_registration_pin(
     local_app: TestClient, tmp_path: Path
 ) -> None:
-    """HEAD moves with the user's own commits; the ground-truth pin does not."""
+    """HEAD moves with the user's commits, but the registration pin does not."""
     repo = make_repo(tmp_path / "study")
     project_id = _register(local_app, repo)
     pinned = local_app.get(f"{API}/projects/{project_id}", headers=JSON).json()[

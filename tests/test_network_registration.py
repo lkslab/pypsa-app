@@ -1,9 +1,7 @@
 """Registering a `.nc` file that lives on the user's own disk.
 
-The local-mode counterpart to uploading: the file is referenced where it is,
-never copied into the app's data dir, and deleting the network only forgets the
-row. These drive the local router the way the desktop UI does, against real
-netCDF files written outside `data_dir`.
+The local-mode counterpart to uploading, the file stays where it is, never
+copied into data_dir, and deleting only forgets the row.
 """
 
 from __future__ import annotations
@@ -31,10 +29,8 @@ from pypsa_app.backend.settings import settings
 
 @pytest.fixture
 def app(app_factory, tmp_path: Path) -> FastAPI:
-    """The networks routes with data_dir a subdirectory of tmp_path.
-
-    So a file written elsewhere under tmp_path is genuinely outside the app's
-    storage, which is the situation registration exists for.
+    """The networks routes with data_dir a subdirectory of tmp_path, so a file
+    written elsewhere under tmp_path is genuinely outside the app's storage.
     """
     return app_factory(
         (local_router, "/networks"),
@@ -109,7 +105,7 @@ def test_reregistering_a_changed_file_refreshes_the_same_row(
     assert body["id"] == first["id"]
     assert body["components_count"]["Bus"] == 3
     assert body["file_hash"] != first["file_hash"]
-    # One row, and the refresh is recorded rather than replacing the history.
+    # Refresh appends to history rather than replacing the row.
     assert len(db.scalars(select(Network)).all()) == 1
     assert len(body["update_history"]) == len(first["update_history"]) + 1
 

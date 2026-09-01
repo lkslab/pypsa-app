@@ -449,7 +449,7 @@ class TestPrepareWorkdirPath:
         assert result.git_sha == head_before
         assert result.git_ref is None
         assert result.git_dirty is True
-        # The working tree is the payload: nothing may be reset or cleaned.
+        # The working tree is the payload, so nothing resets or cleans it.
         assert (checkout / "Snakefile").read_text() == "rule all: shell('edited')\n"
         assert (checkout / "untracked.txt").read_text() == "scratch\n"
         assert _git("rev-parse", "HEAD", cwd=checkout) == head_before

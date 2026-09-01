@@ -219,10 +219,8 @@ def create_agent_run(
 ) -> AgentRunCreatedResponse:
     """Dispatch a run in the session's project workdir.
 
-    A provisioned project reuses its pinned workflow, keyed on the project id so
-    snakedispatch serializes concurrent runs on the same workdir instead of the
-    app rejecting them. A registered project runs the user's own checkout in
-    place, exactly as the runs route does.
+    A provisioned project runs a keyed clone of its pinned workflow. A
+    registered project runs the user's checkout in place, like the runs route.
     """
     user = context.user
     session = context.turn.session

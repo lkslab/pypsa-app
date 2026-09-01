@@ -73,8 +73,7 @@ class JobRecord:
     def workdir_lock_key(self) -> str | None:
         """Serialization key of the persistent workdir, None for ephemeral jobs.
 
-        Non-None also means the work dir outlives the job and must never be
-        deleted: it is either a keyed clone or a user-owned checkout.
+        Non-None means the work dir outlives the job and must never be deleted.
         """
         return self.workdir_key or self.workdir_path
 

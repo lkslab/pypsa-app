@@ -382,11 +382,7 @@ def mock_client(monkeypatch: pytest.MonkeyPatch) -> Mock:
 
 
 def registered_project(db: Session, owner: User, path: Path) -> Project:
-    """A project whose workdir is the user's own checkout at ``path``.
-
-    Only the `.git` directory matters to the route, which asks whether the
-    checkout is still there; the client is mocked, so no real git is needed.
-    """
+    """A project whose workdir is the user's own checkout at ``path``."""
     (path / ".git").mkdir(parents=True, exist_ok=True)
     project = Project(user_id=owner.id, name=path.name, path=str(path))
     db.add(project)
@@ -503,7 +499,7 @@ def test_registered_project_with_a_vanished_directory_is_409(
     mock = mock_client(monkeypatch)
     repo = tmp_path / "study"
     project = registered_project(db, admin_user(db), repo)
-    # Renamed, deleted, or on an unmounted volume: the same 409 either way.
+    # Any reason the directory is gone yields the same 409.
     shutil.rmtree(repo)
 
     res = TestClient(app).post("/runs/", json={"project_id": str(project.id)})
@@ -516,11 +512,7 @@ def test_registered_project_with_a_vanished_directory_is_409(
 def test_a_run_on_a_registered_project_never_moves_the_pin(
     app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A registered project's pin is set at registration and stays put.
-
-    Its HEAD moves with the user's own commits, so the "earliest git_sha pins
-    the project" rule that provisioned projects rely on must not apply here.
-    """
+    """A registered project's pin never moves, even as its own HEAD does."""
     backend(db)
     mock = mock_client(monkeypatch)
     project = registered_project(db, admin_user(db), tmp_path / "study")

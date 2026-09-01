@@ -229,14 +229,12 @@ export default function ProjectsListPage() {
                 )}
                 <div className="min-w-0">
                   <div className="truncate font-medium">{p.name}</div>
-                  {/* A registered project is a directory, and which one it is is the
-                      thing that distinguishes two checkouts of the same workflow. */}
+                  {/* Shows the path, the only thing telling apart two checkouts of the same workflow. */}
                   {p.path && (
                     <div className="truncate font-mono text-xs text-muted-foreground">{p.path}</div>
                   )}
                 </div>
-                {/* A registered directory can be moved or removed behind our back,
-                    the same way an imported network's file can. */}
+                {/* Registered directories can be moved or removed outside the app. */}
                 {p.path_missing && <Badge variant="destructive">directory missing</Badge>}
               </div>
             )}

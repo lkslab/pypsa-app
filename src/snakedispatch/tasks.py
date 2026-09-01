@@ -347,10 +347,9 @@ async def gc_loop(
                     if record.work_dir:
                         lock_key = record.workdir_lock_key
                         if lock_key is not None:
-                            # Persistent workdirs (keyed clones, user-owned
-                            # checkouts) outlive their jobs, so only control
-                            # files go. The aged-out job is long dead, never
-                            # signal the shared pid.
+                            # Persistent workdirs outlive their job. Only drop
+                            # control files, never signal the long-dead job's
+                            # shared pid.
                             await try_cleanup_keyed_job(
                                 backend,
                                 job_id,

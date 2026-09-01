@@ -1,13 +1,7 @@
 /**
- * A browser for the filesystem the app runs on, used to pick a directory to
- * register as a project or a `.nc` file to adopt as a network. Local mode only:
- * in server mode these paths belong to a container nobody is sitting in front of.
- *
- * In "dir" mode the directory on screen *is* the selection, so stepping into one
- * picks it — that is what makes a single control both the browser and the chooser,
- * and it is why the home directory the first listing lands on is reported too.
- * In "nc" mode directories are only the way to the files, and a file is picked by
- * clicking it.
+ * Filesystem browser to pick a directory (project) or `.nc` file (network) to
+ * register. Local mode only. In "dir" mode, entering a directory selects it.
+ * In "nc" mode, only clicking a file selects it.
  */
 import { useEffect, useRef, useState } from "react"
 import { ChevronUp, FileText, Folder, GitBranch, Loader2 } from "lucide-react"
@@ -20,12 +14,11 @@ export function DirectoryPicker({
   onChange,
 }: {
   mode: "dir" | "nc"
-  /** The picked path, for the highlight. The picker does not need it to work. */
+  /** The picked path, only for highlighting the active row. */
   value?: string
   onChange: (path: string) => void
 }) {
-  // Left undefined until the first listing answers: the home directory is the
-  // backend's default and the frontend has no way to name it.
+  // Starts undefined, the backend picks the home directory as the default on first listing.
   const [cwd, setCwd] = useState<string | undefined>(undefined)
   const { data, isLoading, error, refetch } = useBrowseDirectory(
     cwd,
@@ -35,10 +28,8 @@ export function DirectoryPicker({
   const parent = data?.parent
 
   /**
-   * The contract is one report per directory shown, so it is guarded by the last
-   * path reported rather than by the effect's deps. An unstable `onChange` — an
-   * inline arrow, which is the normal way to pass one — would otherwise re-fire
-   * this on every render and overwrite whatever the caller did with the value.
+   * Guarded by the last path reported, not the effect's deps, since callers
+   * typically pass an inline (unstable) onChange that would otherwise refire every render.
    */
   const reported = useRef<string | undefined>(undefined)
   useEffect(() => {

@@ -1,10 +1,8 @@
 """Tests for the flat `pypsa-app [TARGET]` CLI.
 
-The command is a thin shell: it decides a host, optionally registers a target,
-opens a browser and hands over to uvicorn. So every test here patches those
-edges and asserts what the shell decided, never that a server came up. The one
-exception is the occupied-port test, which runs the real thing in a subprocess,
-because "uvicorn's bind failure is the guard" is only true if it really exits.
+All tests patch uvicorn and the registration services and check what was decided, not
+that a server ran. The occupied-port test instead spawns a real subprocess, to confirm
+uvicorn's bind failure actually exits the process.
 """
 
 import os
@@ -41,12 +39,10 @@ def _isolate_env():
 def cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """Invoke the CLI with its outside edges patched.
 
-    Yields a callable `invoke(*args, exit_code=0)` that returns a namespace of
-    the mocks plus the click result. The backend edges are patched at their
-    source modules, because the command imports them inside the body so that
-    `--version` and `--info` never pay for a backend import. `data_dir` is
-    redirected the way the rest of the suite does it: the settings singleton is
-    long since built here, so the `--data-dir` flag cannot reach it in-process.
+    Patches at source modules since the command imports them lazily inside its body,
+    and monkeypatches `settings.data_dir` directly since the settings singleton predates
+    `--data-dir`. Yields `invoke(*args, exit_code=0)`, a namespace of the mocks plus the
+    click result.
     """
     monkeypatch.setattr(settings, "data_dir", str(tmp_path / "cli-data"))
     with (
@@ -218,8 +214,8 @@ def test_nonexistent_target_exits_nonzero_without_serving(cli, tmp_path: Path):
 def test_nonexistent_nc_target_reports_the_services_refusal(cli, tmp_path: Path):
     """A missing `.nc` is the service's refusal to relay, not a usage error.
 
-    Runs the real `register_network_path`, whose path validation fires before it
-    ever looks at the session, so the stubbed session is never touched.
+    Uses the real `register_network_path`, whose path validation fires before it
+    touches the session, so the stubbed session stays untouched.
     """
     with patch(
         "pypsa_app.backend.services.network.register_network_path",
@@ -259,7 +255,7 @@ def test_project_registration_error_reports_and_does_not_serve(cli, tmp_path: Pa
 
 
 def test_occupied_port_exits_nonzero(tmp_path: Path):
-    """No guard of our own: uvicorn's bind failure must end the process."""
+    """No guard of our own, uvicorn's bind failure must end the process."""
     with socket.socket() as occupied:
         occupied.bind(("127.0.0.1", 0))
         occupied.listen(1)

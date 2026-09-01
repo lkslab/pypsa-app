@@ -377,7 +377,7 @@ def _include_routers(app: FastAPI, settings: Settings) -> None:
         prefix=f"{API_V1_PREFIX}/networks",
         tags=["networks"],
     )
-    # Before the main projects router: its /{project_id} would otherwise claim
+    # Before the main projects router, whose /{project_id} would otherwise claim
     # /browse and answer a bad-UUID error.
     if settings.is_local:
         api.include_router(

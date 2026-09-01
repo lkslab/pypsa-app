@@ -4,8 +4,8 @@
  * A delete with no name to type is an ungated delete, and a form seeded from a
  * missing project would freeze empty values over the real ones.
  *
- * The local-mode dialogs are here too: their subject is a directory of the user's,
- * so the path they send and the words the delete uses about it are what matter.
+ * The local-mode dialogs are here too. Their subject is a directory of the user's,
+ * so the path they send and the delete's wording about it matter.
  */
 import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
@@ -18,8 +18,7 @@ vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
 }))
 
-// Pass the queue call straight through, as the networks dialog test does: the
-// POST stays observable without a poll loop that has no backend to poll.
+// Runs the queue call straight through, so the POST stays observable without a poll loop.
 vi.mock("@/lib/api/tasks", () => ({
   runTask: vi.fn(async (_label: string, queue: () => Promise<unknown>) => queue()),
 }))
@@ -214,10 +213,7 @@ describe("NewProjectDialog", () => {
   })
 })
 
-/**
- * A registered project's directory belongs to the user, so the confirm has to
- * promise what the backend actually does — forget the project, touch nothing.
- */
+/** A registered project's directory belongs to the user, so the confirm must promise it forgets the project and leaves the directory untouched. */
 describe("DeleteProjectDialog on a registered project", () => {
   const renderDelete = async (path: string | null) => {
     const http = stubFetch()

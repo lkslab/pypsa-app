@@ -1,12 +1,6 @@
 /**
- * The project dialogs. A project owns its contents, so both the edit and the
- * delete read the contents endpoint first. Publishing a project publishes what is
- * inside it, and deleting one destroys it — unless the project is a registered
- * directory, which is the user's and only gets forgotten.
- *
- * In local mode a project is a directory on this machine, so creating one means
- * cloning a workflow into a path and "Open folder" adopts a checkout that exists
- * already. Both go through the register endpoint, which only local mode mounts.
+ * Project dialogs for create, edit, and delete. Deleting a registered project
+ * (local mode) only unregisters it, since the directory belongs to the user.
  */
 import { useState, type FormEvent, type ReactNode } from "react"
 import { Loader2 } from "lucide-react"
@@ -45,12 +39,7 @@ interface DialogProps {
   onOpenChange: (open: boolean) => void
 }
 
-/**
- * Creating a project means two different things in the two modes. On a server the
- * app owns the workdir and provisions it, so a name is all there is to say. Locally
- * the project is a directory of the user's, so the create is a clone into a path
- * they choose — which is why this is a fork rather than an extra field.
- */
+/** Server mode only needs a name, local mode clones into a user-chosen path, so this forks into two dialogs. */
 export function NewProjectDialog({ open, onOpenChange }: DialogProps) {
   const { deploymentMode } = useAuth()
   return deploymentMode === "local" ? (
@@ -116,22 +105,17 @@ function ServerNewProjectDialog({ open, onOpenChange }: DialogProps) {
   )
 }
 
-/** The directory a clone of this URL would land in: the repo's own name. */
+/** The repo's own name from the URL, used as the clone's target directory. */
 const repoName = (url: string) =>
   url.trim().replace(/\/+$/, "").split("/").pop()?.replace(/\.git$/, "") ?? ""
 
 const joinPath = (dir: string, name: string) =>
   name ? `${dir.replace(/\/+$/, "")}/${name}` : dir
 
-/**
- * Clone a workflow into a directory and register it, the local-mode create. The
- * target is suggested from the browsed folder and the repo's name and stays
- * editable, so the common case is two clicks and the unusual one is still typable.
- */
+/** Clones a workflow into a directory and registers it. The suggested target (folder + repo name) stays editable. */
 function CloneProjectDialog({ open, onOpenChange }: DialogProps) {
   const [dir, setDir] = useState<string>()
-  // null until the user types: the suggestion keeps following the picker and the
-  // URL until they take the path over.
+  // Null until edited directly, so the suggestion keeps tracking the picked folder and URL.
   const [edited, setEdited] = useState<string | null>(null)
   const [workflow, setWorkflow] = useState("")
   const [ref, setRef] = useState("")
@@ -148,8 +132,7 @@ function CloneProjectDialog({ open, onOpenChange }: DialogProps) {
   const submit = (e: FormEvent) => {
     e.preventDefault()
     if (!target || !workflow.trim()) return
-    // A clone runs for as long as the repo takes, so the dialog gets out of the
-    // way and the tasks tool carries it, the same as a network import.
+    // Clone runs long, so the dialog closes immediately and the tasks tool tracks progress.
     register.mutate({ path: target, workflow: workflow.trim(), ref: ref.trim() || null })
     onOpenChange(false)
   }
@@ -417,8 +400,7 @@ export function DeleteProjectDialog({
     { label: "chats", items: (contents?.sessions ?? []).map((s) => s.name) },
   ].filter((g) => g.items.length > 0)
 
-  // A registered project's directory is the user's. Deleting one gives it up
-  // rather than destroying it, so it says so instead of threatening the files.
+  // A registered project's directory is the user's, so deleting it only unregisters rather than destroys.
   const registered = !!project?.path
 
   const description: ReactNode = (
@@ -433,8 +415,7 @@ export function DeleteProjectDialog({
           <>“{project?.name ?? "This project"}” and everything in it will be permanently deleted.</>
         )}
       </span>
-      {/* The rows below go either way, so an unregister says where they went and
-          the list underneath is not read as a threat to the files. */}
+      {/* Clarifies where these rows went, so the list isn't read as a threat to the files. */}
       {registered && groups.length > 0 && (
         <span className="mt-1 block">
           These are removed from the app; whatever they point at in the folder stays.

@@ -59,10 +59,7 @@ export function UploadNetworkDialog({
     if (url.trim()) start({ url: url.trim() })
   }
 
-  /**
-   * Registration reads a file that is already here, so it is over in a moment and
-   * this one waits for its answer instead of handing the dialog to the tasks tool.
-   */
+  /** Registration reads a file already on disk, so this waits for the response instead of using the tasks tool. */
   const submitLocal = (e: FormEvent) => {
     e.preventDefault()
     if (localPath) registerNetwork.mutate(localPath, { onSuccess: () => onOpenChange(false) })
@@ -89,8 +86,7 @@ export function UploadNetworkDialog({
               <LinkIcon className="size-4" />
               From URL
             </TabsTrigger>
-            {/* Only local mode runs on the user's own machine, so only there is
-                there a filesystem worth pointing at. */}
+            {/* Local mode only, other modes have no local filesystem to point at. */}
             {isLocal && (
               <TabsTrigger value="local">
                 <FolderOpen className="size-4" />

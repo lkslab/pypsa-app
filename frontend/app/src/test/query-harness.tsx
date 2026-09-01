@@ -23,8 +23,8 @@ export interface FetchStub {
   reply: (body: unknown, status?: number) => void
   /**
    * Standing response for a path, for the queries a component makes on mount.
-   * A function body is called with the request, which is how an endpoint that
-   * answers differently per query param — the filesystem browser — is stubbed.
+   * A function body receives the request, for endpoints that answer differently
+   * per query param (e.g. the filesystem browser).
    */
   route: {
     (path: string, body: (request: RecordedRequest) => unknown, status?: number): void

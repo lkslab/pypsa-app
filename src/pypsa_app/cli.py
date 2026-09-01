@@ -1,10 +1,7 @@
 """Command-line interface for PyPSA App.
 
-One command, `pypsa-app [TARGET]`, because starting the app is the only thing
-anyone ever wants from it. An optional TARGET -- a workflow checkout to adopt as
-a project, or a `.nc` file to register as a network -- is registered before the
-server comes up, so `pypsa-app ~/my-study` both opens the app and lands the user
-inside the thing they pointed at.
+One command, `pypsa-app [TARGET]`. TARGET, if given, is registered as a
+project (a directory) or a network (a `.nc` file) before the server starts.
 """
 
 import os
@@ -86,9 +83,8 @@ def main(
 ) -> None:
     """Start the PyPSA app, registering TARGET first if one is given.
 
-    TARGET is a workflow checkout to adopt as a project or a `.nc` file to
-    register as a network. Local mode only: a server deployment registers
-    through its API instead.
+    TARGET is a workflow checkout to adopt as a project, or a `.nc` file to
+    register as a network. Local mode only, a server registers through its API.
     """
     if data_dir:
         os.environ["DATA_DIR"] = str(data_dir)
@@ -110,9 +106,8 @@ def main(
     click.echo(f"\n   Database: {os.getenv('DATABASE_URL', 'Not configured')}")
 
     if not server_mode and not no_browser:
-        # Scheduled off the main thread, which uvicorn.run is about to take over
-        # for good. Daemon, so a start that dies (an occupied port, say) exits
-        # right away instead of waiting on the timer.
+        # Daemon, so a start that dies (an occupied port, say) exits right away
+        # instead of waiting on the timer.
         opener = threading.Timer(BROWSER_DELAY_SECONDS, webbrowser.open, [url])
         opener.daemon = True
         opener.start()
@@ -128,9 +123,7 @@ def main(
 def _register(target: Path) -> None:
     """Adopt ``target`` before the server starts, or exit saying why not.
 
-    The backend imports sit in here rather than at module level so `--version`,
-    `--info` and a plain start never pay for them. The bootstrap mirrors the
-    app's own startup: make the data dir, migrate, resolve the implicit user.
+    Imports are local so `--version` and `--info` never pay for them.
     """
     if not target.is_dir() and target.suffix != ".nc":
         msg = f"TARGET must be a directory or a .nc file: {target}"

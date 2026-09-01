@@ -102,10 +102,7 @@ describe("UploadNetworkDialog", () => {
   })
 })
 
-/**
- * In local mode a `.nc` file on this machine is a third source, and the one that
- * copies nothing: the network points at the file where it lies.
- */
+/** In local mode a `.nc` file is a third source that copies nothing, the network points at the file in place. */
 describe("UploadNetworkDialog in local mode", () => {
   const HOME = "/home/ada"
 
@@ -149,7 +146,7 @@ describe("UploadNetworkDialog in local mode", () => {
       expect(post?.body).toEqual({ path: `${HOME}/base.nc` })
     })
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
-    // Registration is not an upload: nothing is sent to the import endpoints.
+    // Registration is not an upload, nothing is sent to the import endpoints.
     expect(http.requests.some((r) => r.method === "POST" && r.path === "/api/v1/networks/")).toBe(
       false,
     )

@@ -28,7 +28,7 @@ const project = {
   visibility: "private",
   created_at: "2026-01-01T00:00:00Z",
   updated_at: "2026-01-01T00:00:00Z",
-  // A provisioned project: the app owns its workdir and has no path to show.
+  // A provisioned project has no path to show, the app owns its workdir.
   path: null as string | null,
   path_missing: false,
 }
@@ -152,11 +152,7 @@ describe("ProjectsListPage", () => {
   })
 })
 
-/**
- * A registered project is a directory of the user's, and the app is a guest in it.
- * The list is where that shows: the directory it runs in, and a warning when that
- * directory is no longer there.
- */
+/** A registered project is the user's own directory, so the list shows its path and warns if it disappears. */
 describe("ProjectsListPage in local mode", () => {
   const registered = { ...project, name: "wf", path: "/home/ada/wf", path_missing: false }
 

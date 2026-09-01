@@ -271,8 +271,8 @@ def sync_run_from_job(run: Run, job: dict[str, Any], db: Session) -> bool:
 
     # The earliest run to report a git_sha sets the project's ground truth.
     # Once pinned it never moves, so guard on the pin being unset. A registered
-    # project was pinned when it was registered and its HEAD moves with the
-    # user's own commits, so a run there never writes the pin.
+    # project's HEAD already tracks the user's own commits, so it never writes
+    # the pin.
     git_sha = job.get("git_sha")
     if (
         git_sha

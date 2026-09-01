@@ -1,7 +1,7 @@
 """Network routes.
 
 `local_router` carries the one route that only makes sense on the user's own
-machine: adopting a `.nc` file where it lies instead of uploading a copy of it.
+machine, adopting a `.nc` file where it lies instead of uploading a copy.
 Server mode never mounts it.
 """
 

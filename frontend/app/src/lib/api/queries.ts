@@ -242,11 +242,7 @@ export function useImportNetwork() {
   })
 }
 
-/**
- * Adopt a `.nc` file where it lies, local mode only. Nothing is copied and no
- * task is queued — the backend reads the file and writes one row — so unlike an
- * import this resolves with the network itself.
- */
+/** Adopts a `.nc` file where it lies, local mode only. No copy, no task, resolves with the network itself. */
 export function useRegisterNetwork() {
   const qc = useQueryClient()
   return useMutation({
@@ -474,31 +470,27 @@ export function useCreateProject() {
 }
 
 /**
- * One directory's children, for the picker, local mode only. Nothing is cached
- * past the moment it is shown: the filesystem is the user's and changes under us.
- * An undefined path asks the backend for the home directory.
+ * Lists one directory's children for the picker, local mode only. Not cached,
+ * since the filesystem changes under us. Undefined path means the home directory.
  */
 export function useBrowseDirectory(path: string | undefined, files?: "nc") {
   return useQuery({
     queryKey: ["fs-browse", path, files],
     queryFn: async () =>
       unwrap(await api.GET("/api/v1/projects/browse", { params: { query: { path, files } } })),
-    // The previous listing stays on screen while the next one loads, so stepping
-    // into a directory does not blank the picker.
+    // Keeps the previous listing on screen while the next loads, so navigating doesn't blank the picker.
     placeholderData: keepPreviousData,
     staleTime: 0,
   })
 }
 
-/** What a finished clone-and-register task reports back: the new project's id. */
+/** The new project's id, returned by a finished clone-and-register task. */
 type RegisterCloneResult = { data?: string } | null
 
 /**
- * Adopt a local directory as a project, local mode only. Without a workflow the
- * directory already is a checkout, so the backend answers with the project; with
- * one it clones first, which runs for minutes and therefore goes through the task
- * machinery. Both branches resolve with the project id, so the caller does not
- * have to know which one it took.
+ * Registers a local directory as a project, local mode only. No workflow means an
+ * existing checkout and resolves immediately, a workflow means a clone first,
+ * through the task machinery. Either way resolves with the project id.
  */
 export function useRegisterProject() {
   const qc = useQueryClient()
@@ -507,20 +499,19 @@ export function useRegisterProject() {
     mutationFn: async (body: ProjectRegisterRequest): Promise<string | undefined> => {
       if (!body.workflow) {
         const project = unwrap(await api.POST("/api/v1/projects/register", { body }))
-        // The schema's union covers both statuses; this branch is the 201 one.
+        // The schema's union covers both statuses, this is the 201 branch.
         return "id" in project ? project.id : undefined
       }
       revealTasks()
       const result = await runTask<RegisterCloneResult>(`Clone into ${body.path}`, async () =>
-        // ...and this branch is the 202 one.
+        // The 202 branch.
         unwrap(await api.POST("/api/v1/projects/register", { body })) as TaskQueuedResponse,
       )
       return result?.data
     },
     onSuccess: (id) => {
       invalidateProjectLists(qc)
-      // Offered, not forced: a clone lands long after the dialog closed, the same
-      // reasoning as useImportNetwork.
+      // Offered, not forced, a clone can land long after the dialog closed.
       toast.success(
         "Project registered",
         id
@@ -565,8 +556,7 @@ export function useDeleteProject() {
     mutationFn: async (id: string) =>
       unwrap(await api.DELETE("/api/v1/projects/{project_id}", { params: { path: { project_id: id } } })),
     onSuccess: (data, id) => {
-      // A registered project is only forgotten, and the server is the one that
-      // knows which of the two happened.
+      // The server knows whether this was a delete or an unregister, so the message comes from it.
       toast.success(data.message)
       const contents = qc.getQueryData<ProjectContentsResponse>(["project", id, "contents"])
       for (const n of contents?.networks ?? []) closeDeletedTab({ kind: "network", networkId: n.id })

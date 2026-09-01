@@ -1,7 +1,7 @@
 """Project routes. A project owns its contents, so deleting one takes them with it.
 
 `local_router` carries the two routes that only make sense on the user's own
-machine: adopting a directory as a project, and browsing the filesystem to find
+machine, adopting a directory as a project and browsing the filesystem to find
 one. Server mode never mounts it.
 """
 
@@ -209,8 +209,8 @@ def delete_project(
 ) -> MessageResponse:
     """Delete a project and everything in it.
 
-    A registered project's directory is the user's, so deleting one only forgets
-    it: the rows go, nothing inside the directory is touched.
+    A registered project's directory is the user's, so deleting one only
+    forgets it, the rows go and nothing inside the directory is touched.
     """
     project = auth.model
     project_id = project.id
@@ -241,9 +241,9 @@ async def register_project(
 ) -> Project | JSONResponse:
     """Adopt a local directory as a project, cloning a workflow into it first.
 
-    Without a workflow this is synchronous and offline: the directory already is
-    a checkout, so there is nothing to fetch. With one, the clone is a background
-    task and the response is the usual queued envelope.
+    Without a workflow this is synchronous, the directory is already a
+    checkout. With one, the clone runs as a background task and the response
+    is the usual queued envelope.
     """
     if body.workflow is not None:
         queued = await queue_task(

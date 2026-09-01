@@ -164,9 +164,8 @@ class LocalBackend(ComputeBackend):
     ) -> KeyedPrepareResult:
         """Run in a user-owned checkout, recording its HEAD without touching it.
 
-        The working tree is the payload: no clone, no fetch, no checkout, no
-        origin check. The only writes are the removal of stale control files
-        and the git-exclude entry for the control dir.
+        The only writes are removing stale control files and the
+        git-exclude entry for the control dir.
         """
         work_dir = Path(workdir_path)
         if not await asyncio.to_thread((work_dir / ".git").is_dir):

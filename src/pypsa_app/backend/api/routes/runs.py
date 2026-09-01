@@ -146,10 +146,8 @@ _AS_IS = "registered projects run the working tree as-is"
 def in_place_workdir(project: Project, backend: SnakedispatchBackend) -> dict[str, Any]:
     """The submit-payload workdir for a registered project, or refuse the run.
 
-    A registered project's workdir is a directory the user owns, which the run
-    executes exactly as it stands. An absolute path on this machine means
-    nothing to a remote executor, and a directory that moved out from under us
-    cannot be run at all. Shared with the agent backchannel's run endpoint.
+    An absolute local path means nothing to a remote executor, so only the
+    local backend can run one.
     """
     if backend.name != LOCAL_BACKEND_NAME:
         raise HTTPException(
@@ -184,7 +182,7 @@ def create_run(
 ) -> RunResponse:
     """Submit a new run inside its project's workdir.
 
-    A provisioned project runs a keyed clone of its pinned workflow; a
+    A provisioned project runs a keyed clone of its pinned workflow. A
     registered one runs the user's own checkout in place.
     """
     available = _get_user_backends(user, db)
@@ -209,8 +207,7 @@ def create_run(
 
     if project.path is not None:
         _guard_tree_edits(body)
-        # The tree is the payload: snakedispatch runs this path in place, and
-        # `workflow` rides along as the provenance the run records.
+        # `workflow` here is the path, not a git URL, recorded only as provenance.
         workflow = project.path
         workdir: dict[str, Any] = in_place_workdir(project, backend)
     else:
