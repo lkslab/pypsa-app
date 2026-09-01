@@ -26,6 +26,10 @@ dependencies = [
     "pydantic-settings>=2.14.2,<3",
     "sqlalchemy>=2.0.51,<3",
     "pypsa>=1.2.3,<2",
+    "datarecord[pypsa] @ git+https://github.com/energy-models/datarecord@3b1dd503ace7c9ae12a9adf38f8222e876f09311",
+    # datarecord collects non-DuckDB frames through narwhals' pyarrow backend
+    # but does not declare pyarrow; only pypsa happens to pull it in today.
+    "pyarrow>=21,<26",
     "pandas>=3.0,<4",
     "click>=8.4.1,<9",
     "authlib>=1.7.2,<2",
