@@ -8,6 +8,7 @@ from typing import Annotated, Any, Literal, cast
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from fastapi import Path as PathParam
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import PlainTextResponse, StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -146,6 +147,66 @@ def _guard_ref(project: Project, git_ref: str | None) -> None:
     )
 
 
+def _create_hpc_run(
+    db: Session,
+    user: User,
+    project: Project,
+    backend: SnakedispatchBackend,
+    workflow: str,
+    body: RunCreate,
+) -> Run:
+    """Submit through Snakedispatch's HTTP client and insert the row it returns.
+
+    Synchronous end to end (the client's blocking submit call, the config
+    snapshot's blocking fetch, the DB writes), so the route runs it in a
+    thread rather than awaiting it piece by piece on the event loop.
+    """
+    payload: dict[str, Any] = {
+        "workflow": workflow,
+        "workdir_key": str(project.id),
+        "configfile": body.configfile,
+        "snakemake_args": body.snakemake_args,
+        "extra_files": body.extra_files,
+        "env_vars": body.env_vars,
+    }
+    payload = {k: v for k, v in payload.items() if v is not None}
+
+    client = backend_registry.require_client(backend.id)
+    result = client.submit_job(payload)
+
+    config_snapshot = run_config_snapshot(
+        project.id,
+        result.get("workflow", workflow),
+        result.get("configfile", body.configfile),
+        body.git_ref,
+    )
+
+    # Snakedispatch sends the id as a JSON string; the column is a real UUID,
+    # which SQLite's type processor rejects (postgres coerces it silently).
+    # This phase, the run's own id and its Snakedispatch job id are the same
+    # value; they diverge once local runs execute through a Prefect flow.
+    snakedispatch_job_id = uuid.UUID(result["job_id"])
+    run = Run(
+        id=snakedispatch_job_id,
+        snakedispatch_job_id=snakedispatch_job_id,
+        user_id=user.id,
+        backend_id=backend.id,
+        project_id=project.id,
+        workflow=result.get("workflow", workflow),
+        configfile=result.get("configfile", body.configfile),
+        snakemake_args=body.snakemake_args,
+        extra_files=body.extra_files,
+        callback_url=str(body.callback_url) if body.callback_url else None,
+        visibility=body.visibility,
+        config_snapshot=config_snapshot,
+        status=coarse_from_job_status(result.get("status", "PENDING")),
+    )
+    db.add(run)
+    db.commit()
+    db.refresh(run, ["owner", "backend", "networks"])
+    return run
+
+
 @router.post("/", status_code=201)
 async def create_run(
     body: RunCreate,
@@ -201,54 +262,14 @@ async def create_run(
         )
         return RunResponse.model_validate(run)
 
-    payload: dict[str, Any] = {
-        "workflow": workflow,
-        "workdir_key": str(project.id),
-        "configfile": body.configfile,
-        "snakemake_args": body.snakemake_args,
-        "extra_files": body.extra_files,
-        "env_vars": body.env_vars,
-    }
-    payload = {k: v for k, v in payload.items() if v is not None}
-
-    client = backend_registry.require_client(backend.id)
-    result = client.submit_job(payload)
-
-    config_snapshot = run_config_snapshot(
-        project.id,
-        result.get("workflow", workflow),
-        result.get("configfile", body.configfile),
-        body.git_ref,
+    run = await run_in_threadpool(
+        _create_hpc_run, db, user, project, backend, workflow, body
     )
-
-    # Snakedispatch sends the id as a JSON string; the column is a real UUID,
-    # which SQLite's type processor rejects (postgres coerces it silently).
-    # This phase, the run's own id and its Snakedispatch job id are the same
-    # value; they diverge once local runs execute through a Prefect flow.
-    snakedispatch_job_id = uuid.UUID(result["job_id"])
-    run = Run(
-        id=snakedispatch_job_id,
-        snakedispatch_job_id=snakedispatch_job_id,
-        user_id=user.id,
-        backend_id=backend.id,
-        project_id=project.id,
-        workflow=result.get("workflow", workflow),
-        configfile=result.get("configfile", body.configfile),
-        snakemake_args=body.snakemake_args,
-        extra_files=body.extra_files,
-        callback_url=str(body.callback_url) if body.callback_url else None,
-        visibility=body.visibility,
-        config_snapshot=config_snapshot,
-        status=coarse_from_job_status(result.get("status", "PENDING")),
-    )
-    db.add(run)
-    db.commit()
-    db.refresh(run, ["owner", "backend", "networks"])
 
     logger.info(
         "Run created",
         extra={
-            "run_id": result["job_id"],
+            "run_id": str(run.id),
             "user": user.username,
             "backend": backend.name,
         },

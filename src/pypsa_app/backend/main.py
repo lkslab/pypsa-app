@@ -179,7 +179,11 @@ def _sync_backends(settings: Settings) -> None:
 
 
 def _sync_local_backend() -> None:
-    """Upsert the single local backend row and register its in-process client."""
+    """Upsert the single local backend row and register its client-less sentinel.
+
+    Local runs execute as a Prefect flow, not through a SnakedispatchClient, so
+    the registry entry this seeds carries no client (see backend_registry.py).
+    """
     backend_registry.clear()
     db = new_session()
     try:

@@ -67,6 +67,14 @@ async def dispatch_run(
             422, "env_vars are not supported on the local run backend yet"
         )
 
+    # Captured before submission: the flow's own _load_spec retries for the
+    # committed row for only ~5s, and the snapshot fetch can itself take up to
+    # 5s, so fetching it after the flow is already running risks losing that
+    # race and stranding the row QUEUED forever.
+    config_snapshot = run_config_snapshot(
+        project.id, params.workflow, params.configfile, params.git_ref
+    )
+
     try:
         flow_run = await arun_deployment(
             f"run-workflow-local/{RUN_DEPLOYMENT_NAME}", timeout=0
@@ -76,10 +84,6 @@ async def dispatch_run(
         # request landing in that window finds no deployment yet. A retryable
         # 503 instead of the opaque 500 the lookup error would become.
         raise HTTPException(503, "Run backend is starting up") from e
-
-    config_snapshot = run_config_snapshot(
-        project.id, params.workflow, params.configfile, params.git_ref
-    )
 
     run = Run(
         id=flow_run.id,

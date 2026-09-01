@@ -1,5 +1,7 @@
 """Agent route authorization and back-channel behavior."""
 
+import subprocess
+import tempfile
 import time
 import uuid
 from pathlib import Path
@@ -942,6 +944,58 @@ def test_agent_run_happy_path(
     assert run.workflow == _WORKFLOW
 
 
+def _local_git_origin() -> str:
+    """A throwaway git remote with one commit, for a local run to clone."""
+    repo = Path(tempfile.mkdtemp(prefix="pypsa-app-test-origin-"))
+    for args in (
+        ["git", "init", "-b", "main"],
+        ["git", "config", "user.email", "t@example.invalid"],
+        ["git", "config", "user.name", "t"],
+    ):
+        subprocess.run(args, cwd=repo, check=True, capture_output=True)  # noqa: S603
+    (repo / "Snakefile").write_text("rule all:\n    shell: 'true'\n")
+    subprocess.run(["git", "add", "-A"], cwd=repo, check=True, capture_output=True)  # noqa: S603, S607
+    subprocess.run(  # noqa: S603, S607
+        ["git", "commit", "-m", "init"], cwd=repo, check=True, capture_output=True
+    )
+    return str(repo)
+
+
+def test_agent_run_local_backend_dispatches_the_flow(
+    agent_client: TestClient, db: Session
+) -> None:
+    """The local branch maps targets and links the session same as the HPC
+    branch, but dispatches through run_dispatch onto the run-workflow-local
+    flow instead of a SnakedispatchClient."""
+    user = add_user(db, UserRole.ADMIN)
+    origin = _local_git_origin()
+    token, session, project = _mint_turn_with_project(db, user, workflow_url=origin)
+    db.add(SnakedispatchBackend(name="local", url=registry_module.LOCAL_BACKEND_URL))
+    db.commit()
+
+    r = _submit_run(
+        agent_client,
+        token,
+        configfile="config/test.yaml",
+        targets=["results/net.nc"],
+        snakemake_args=["--cores", "4"],
+    )
+
+    assert r.status_code == 201, r.text
+    body = r.json()
+    assert body["status"] == "QUEUED"
+    assert body["name"] == "config/test.yaml"
+    run_id = uuid.UUID(body["run_id"])
+
+    run = db.get(Run, run_id)
+    assert run.snakedispatch_job_id is None
+    assert run.agent_session_id == session.id
+    assert run.project_id == project.id
+    assert run.workflow == origin
+    # Targets fold into the tail of snakemake_args, same mapping as the HPC path.
+    assert run.snakemake_args == ["--cores", "4", "results/net.nc"]
+
+
 def test_agent_run_without_project_is_409(
     agent_client: TestClient, db: Session
 ) -> None:
@@ -1185,8 +1239,16 @@ def local_agent_client(
                 ).stdout.strip()
 
             g("init", "-b", "main")
-            g("-c", "user.email=t@t", "-c", "user.name=t", "commit",
-              "--allow-empty", "-m", "i")
+            g(
+                "-c",
+                "user.email=t@t",
+                "-c",
+                "user.name=t",
+                "commit",
+                "--allow-empty",
+                "-m",
+                "i",
+            )
             sha = g("rev-parse", "HEAD")
             return KeyedPrepareResult(
                 work_dir=str(clone), git_ref=git_ref, git_sha=sha, git_dirty=False

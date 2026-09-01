@@ -10,6 +10,7 @@ import uuid
 from typing import Annotated, NamedTuple
 
 from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -22,6 +23,7 @@ from pypsa_app.backend.models import (
     Project,
     Report,
     Run,
+    SnakedispatchBackend,
     User,
 )
 from pypsa_app.backend.schemas.agent import (
@@ -218,6 +220,51 @@ def get_agent_workspace(
     )
 
 
+def _create_hpc_agent_run(
+    db: Session,
+    user: User,
+    project: Project,
+    backend: SnakedispatchBackend,
+    session_id: uuid.UUID,
+    body: AgentRunCreate,
+    snakemake_args: list[str] | None,
+) -> Run:
+    """Submit through Snakedispatch's HTTP client and insert the row it returns.
+
+    Synchronous end to end (the client's blocking submit call, the DB writes),
+    so the route runs it in a thread rather than awaiting it on the event loop.
+    """
+    payload = {
+        "workflow": project.workflow_url,
+        "workdir_key": str(project.id),
+        "configfile": body.configfile,
+        "snakemake_args": snakemake_args,
+    }
+    payload = {k: v for k, v in payload.items() if v is not None}
+    client = backend_registry.require_client(backend.id)
+    result = client.submit_job(payload)
+
+    # This phase, the run's own id and its Snakedispatch job id are the same
+    # value; they diverge once local runs execute through a Prefect flow.
+    snakedispatch_job_id = uuid.UUID(result["job_id"])
+    run = Run(
+        id=snakedispatch_job_id,
+        snakedispatch_job_id=snakedispatch_job_id,
+        user_id=user.id,
+        backend_id=backend.id,
+        agent_session_id=session_id,
+        project_id=project.id,
+        workflow=project.workflow_url,
+        configfile=body.configfile,
+        snakemake_args=snakemake_args,
+        status=coarse_from_job_status(result.get("status", "PENDING")),
+    )
+    db.add(run)
+    db.commit()
+    db.refresh(run, ["owner", "backend", "networks", "agent_session"])
+    return run
+
+
 @router.post("/runs", status_code=201)
 async def create_agent_run(
     body: AgentRunCreate,
@@ -280,34 +327,16 @@ async def create_agent_run(
             name=body.configfile,
         )
 
-    payload = {
-        "workflow": project.workflow_url,
-        "workdir_key": str(project.id),
-        "configfile": body.configfile,
-        "snakemake_args": snakemake_args,
-    }
-    payload = {k: v for k, v in payload.items() if v is not None}
-    client = backend_registry.require_client(backend.id)
-    result = client.submit_job(payload)
-
-    # This phase, the run's own id and its Snakedispatch job id are the same
-    # value; they diverge once local runs execute through a Prefect flow.
-    snakedispatch_job_id = uuid.UUID(result["job_id"])
-    run = Run(
-        id=snakedispatch_job_id,
-        snakedispatch_job_id=snakedispatch_job_id,
-        user_id=user.id,
-        backend_id=backend.id,
-        agent_session_id=session.id,
-        project_id=project.id,
-        workflow=project.workflow_url,
-        configfile=body.configfile,
-        snakemake_args=snakemake_args,
-        status=coarse_from_job_status(result.get("status", "PENDING")),
+    run = await run_in_threadpool(
+        _create_hpc_agent_run,
+        db,
+        user,
+        project,
+        backend,
+        session.id,
+        body,
+        snakemake_args,
     )
-    db.add(run)
-    db.commit()
-    db.refresh(run, ["owner", "backend", "networks", "agent_session"])
     logger.info(
         "Agent run created",
         extra={"run_id": str(run.id), "created_by": user.username},
