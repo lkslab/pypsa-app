@@ -4,6 +4,8 @@ Runs are seeded in a terminal status so the detail route does not try to sync
 from a Snakedispatch backend that does not exist in a test.
 """
 
+import json
+import sqlite3
 import time
 import uuid
 
@@ -30,6 +32,8 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.services import run_dispatch
 from pypsa_app.backend.services.backend_registry import LOCAL_BACKEND_URL
+from pypsa_app.backend.services.project_workdir import snkmt_db_path
+from pypsa_app.backend.tasks.run_flows import run_workflow_local_flow
 
 JSON = {"Accept": "application/json"}
 
@@ -484,3 +488,285 @@ def test_local_run_creation_is_503_when_the_deployment_is_not_registered_yet(
 
     assert res.status_code == 503
     assert "starting up" in res.json()["detail"]
+
+
+# --- local-backend live surfaces: logs, cancel, delete, workflow tab ------
+
+
+def _run_log_emitting_flow() -> uuid.UUID:
+    """Drive a tiny flow that logs two known lines to completion, return its id.
+
+    run_live.prefect_log_sse/prefect_log_text only key off the flow run's id,
+    not what flow produced it, so a small ad-hoc flow (the same pattern
+    test_agent_resume.py uses for its own local-run log-tail test) is exactly
+    as valid a fixture as driving the real run-workflow-local flow through a
+    git clone and a pixi shim, without that flow's own startup cost.
+    """
+    from prefect import flow, get_run_logger
+    from prefect.client.orchestration import get_client
+    from prefect.flow_engine import run_flow
+
+    @flow(name="test-run-routes-log-flow")
+    def _log_flow() -> None:
+        logger = get_run_logger()
+        logger.info("line one")
+        logger.info("line two")
+
+    with get_client(sync_client=True) as client:
+        flow_run = client.create_flow_run(_log_flow)
+    run_flow(_log_flow, flow_run=flow_run)
+    return flow_run.id
+
+
+def _add_local_run_for_flow(db: Session, owner: User, flow_run_id: uuid.UUID) -> Run:
+    run = Run(
+        id=flow_run_id,
+        snakedispatch_job_id=None,
+        user_id=owner.id,
+        workflow="local-log-test",
+        status=RunStatus.COMPLETED,
+        visibility=Visibility.PRIVATE,
+    )
+    db.add(run)
+    db.commit()
+    return run
+
+
+def test_local_run_logs_sse_stream_yields_lines_and_terminates(
+    app: FastAPI, db: Session
+) -> None:
+    run = _add_local_run_for_flow(db, admin_user(db), _run_log_emitting_flow())
+
+    res = TestClient(app).get(f"/runs/{run.id}/logs")
+
+    assert res.status_code == 200
+    assert res.headers["content-type"].startswith("text/event-stream")
+    body = res.text
+    assert "data: line one\n\n" in body
+    assert "data: line two\n\n" in body
+    assert body.endswith("event: done\ndata: \n\n")
+
+
+def test_local_run_logs_text_format_returns_plain_text(
+    app: FastAPI, db: Session
+) -> None:
+    run = _add_local_run_for_flow(db, admin_user(db), _run_log_emitting_flow())
+
+    res = TestClient(app).get(f"/runs/{run.id}/logs", params={"format": "text"})
+
+    assert res.status_code == 200
+    assert res.headers["content-type"].startswith("text/plain")
+    assert "line one" in res.text
+    assert "line two" in res.text
+    assert "data:" not in res.text
+    assert "event:" not in res.text
+
+
+def _new_local_flow_run_id() -> uuid.UUID:
+    """A fresh Prefect flow run, left unexecuted so its state stays non-terminal."""
+    from prefect.client.orchestration import get_client
+
+    with get_client(sync_client=True) as client:
+        flow_run = client.create_flow_run(run_workflow_local_flow)
+    return flow_run.id
+
+
+def add_non_terminal_local_run(db: Session, owner: User, project: Project) -> Run:
+    """A RUNNING run backed by a real, never-executed flow run."""
+    run = Run(
+        id=_new_local_flow_run_id(),
+        snakedispatch_job_id=None,
+        user_id=owner.id,
+        backend_id=add_local_backend(db).id,
+        project_id=project.id,
+        workflow="https://example.invalid/wf",
+        status=RunStatus.RUNNING,
+        visibility=Visibility.PRIVATE,
+    )
+    db.add(run)
+    db.commit()
+    return run
+
+
+def test_local_run_cancel_marks_row_cancelled(app: FastAPI, db: Session) -> None:
+    owner = admin_user(db)
+    project = add_project(db, owner, Visibility.PRIVATE)
+    run = add_non_terminal_local_run(db, owner, project)
+
+    res = TestClient(app).post(f"/runs/{run.id}/cancel")
+
+    assert res.status_code == 200
+    db.refresh(run)
+    assert run.status == RunStatus.CANCELLED
+
+
+def test_local_run_delete_of_a_non_terminal_run_cancels_the_flow(
+    app: FastAPI, db: Session
+) -> None:
+    from prefect.client.orchestration import get_client
+
+    owner = admin_user(db)
+    project = add_project(db, owner, Visibility.PRIVATE)
+    run = add_non_terminal_local_run(db, owner, project)
+    run_id = run.id
+
+    res = TestClient(app).delete(f"/runs/{run_id}")
+
+    assert res.status_code == 200
+    with new_session() as session:
+        assert session.get(Run, run_id) is None
+    with get_client(sync_client=True) as client:
+        flow_run = client.read_flow_run(run_id)
+    assert flow_run.state is not None
+    assert flow_run.state.type.value == "CANCELLING"
+
+
+_SNKMT_SCHEMA = """
+CREATE TABLE workflows (
+    id TEXT PRIMARY KEY, snakefile TEXT, started_at TEXT, end_time TEXT,
+    status TEXT, command_line TEXT, dryrun INTEGER, rulegraph_data TEXT,
+    total_job_count INTEGER, jobs_finished INTEGER
+);
+CREATE TABLE rules (
+    id INTEGER PRIMARY KEY, name TEXT, workflow_id TEXT,
+    total_job_count INTEGER, jobs_finished INTEGER
+);
+CREATE TABLE jobs (
+    id INTEGER PRIMARY KEY, snakemake_id INTEGER, workflow_id TEXT,
+    rule_id INTEGER, wildcards TEXT, resources TEXT, shellcmd TEXT,
+    threads INTEGER, priority REAL, status TEXT, started_at TEXT,
+    end_time TEXT, group_id TEXT
+);
+CREATE TABLE files (
+    id INTEGER PRIMARY KEY, path TEXT, file_type TEXT, job_id INTEGER
+);
+CREATE TABLE errors (
+    id INTEGER PRIMARY KEY, timestamp TEXT, exception TEXT, location TEXT,
+    traceback TEXT, file TEXT, line INTEGER, rule_id INTEGER, workflow_id TEXT
+);
+"""
+_SNKMT_WORKFLOW_ID = "wf-test"
+
+
+def _write_snkmt_fixture_db(
+    project_id: uuid.UUID, total: int = 1, finished: int = 1
+) -> None:
+    """Drop a small snkmt.db, matching the schema snakemake-logger-plugin-snkmt
+    writes, with one rule, one job, one file, and one error."""
+    db_path = snkmt_db_path(project_id)
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(db_path))
+    conn.executescript(_SNKMT_SCHEMA)
+    rulegraph = json.dumps({"nodes": ["rule_a"], "edges": []})
+    conn.execute(
+        "INSERT INTO workflows VALUES (?,?,?,?,?,?,?,?,?,?)",
+        (
+            _SNKMT_WORKFLOW_ID,
+            "Snakefile",
+            "2025-06-01T10:00:00",
+            None,
+            "running",
+            "snakemake",
+            0,
+            rulegraph,
+            total,
+            finished,
+        ),
+    )
+    conn.execute(
+        "INSERT INTO rules VALUES (?,?,?,?,?)",
+        (1, "rule_a", _SNKMT_WORKFLOW_ID, 1, 1),
+    )
+    conn.execute(
+        "INSERT INTO jobs VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (
+            1,
+            0,
+            _SNKMT_WORKFLOW_ID,
+            1,
+            None,
+            None,
+            "echo hello",
+            1,
+            0.0,
+            "finished",
+            "2025-06-01T10:00:05",
+            "2025-06-01T10:05:00",
+            None,
+        ),
+    )
+    conn.execute(
+        "INSERT INTO files VALUES (?,?,?,?)",
+        (1, "results/out.txt", "OUTPUT", 1),
+    )
+    conn.execute(
+        "INSERT INTO errors VALUES (?,?,?,?,?,?,?,?,?)",
+        (
+            1,
+            "2025-06-01T10:04:00",
+            "boom",
+            None,
+            "Traceback ...",
+            "Snakefile",
+            10,
+            1,
+            _SNKMT_WORKFLOW_ID,
+        ),
+    )
+    conn.commit()
+    conn.close()
+
+
+def test_local_run_workflow_tab_returns_dag_and_rules_from_fixture_db(
+    app: FastAPI, db: Session
+) -> None:
+    owner = admin_user(db)
+    project = add_project(db, owner, Visibility.PRIVATE)
+    run = add_run(db, owner, workflow="local-run")
+    run.project_id = project.id
+    db.commit()
+    _write_snkmt_fixture_db(project.id)
+
+    res = TestClient(app).get(f"/runs/{run.id}/workflow")
+
+    assert res.status_code == 200
+    body = res.json()
+    assert body["workflow_id"] == _SNKMT_WORKFLOW_ID
+    assert [r["name"] for r in body["rules"]] == ["rule_a"]
+    assert body["rules"][0]["jobs"][0]["shellcmd"] == "echo hello"
+    assert body["rules"][0]["jobs"][0]["files"] == [
+        {"path": "results/out.txt", "file_type": "OUTPUT"}
+    ]
+    assert body["rulegraph"]["nodes"] == ["rule_a"]
+    assert body["errors"][0]["exception"] == "boom"
+
+
+def test_local_run_workflow_tab_404_without_a_db(app: FastAPI, db: Session) -> None:
+    owner = admin_user(db)
+    project = add_project(db, owner, Visibility.PRIVATE)
+    run = add_run(db, owner)
+    run.project_id = project.id
+    db.commit()
+
+    res = TestClient(app).get(f"/runs/{run.id}/workflow")
+
+    assert res.status_code == 404
+
+
+def test_get_run_refreshes_job_counts_for_a_running_local_run(
+    app: FastAPI, db: Session
+) -> None:
+    owner = admin_user(db)
+    project = add_project(db, owner, Visibility.PRIVATE)
+    run = add_run(db, owner, workflow="local-run")
+    run.project_id = project.id
+    run.status = RunStatus.RUNNING
+    db.commit()
+    _write_snkmt_fixture_db(project.id, total=5, finished=2)
+
+    res = TestClient(app).get(f"/runs/{run.id}")
+
+    assert res.status_code == 200
+    body = res.json()
+    assert body["total_job_count"] == 5
+    assert body["jobs_finished"] == 2

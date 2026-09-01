@@ -300,6 +300,54 @@ def test_resume_failed_run_log_fetch_failure_degrades(
     assert "logs unavailable" in text
 
 
+def test_resume_failed_local_run_reads_the_log_tail_from_prefect(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A local run has no Snakedispatch client; its log lives in Prefect."""
+    from prefect import flow, get_run_logger
+    from prefect.client.orchestration import get_client
+    from prefect.flow_engine import run_flow
+
+    @flow(name="test-agent-resume-log-flow")
+    def _failing_flow() -> None:
+        get_run_logger().info("boom: it failed")
+        msg = "boom"
+        raise RuntimeError(msg)
+
+    with get_client(sync_client=True) as client:
+        flow_run = client.create_flow_run(_failing_flow)
+    try:
+        run_flow(_failing_flow, flow_run=flow_run)
+    except RuntimeError:
+        pass
+
+    calls = _capture_start_turn(monkeypatch)
+    user = add_user(db)
+    session = add_session(db, user)
+    run_id = flow_run.id
+    run = Run(
+        id=run_id,
+        snakedispatch_job_id=None,
+        user_id=user.id,
+        backend_id=None,
+        workflow="pypsa-eur",
+        status=RunStatus.FAILED,
+        exit_code=1,
+        agent_session_id=session.id,
+    )
+    db.add(run)
+    db.commit()
+
+    asyncio.run(resume_module.start_resume_turn(run.id))
+
+    session = db.get(AgentSession, session.id)
+    db.refresh(session)
+    text = session.messages[0].parts["parts"][0]["text"]
+    assert "Recent logs:" in text
+    assert "boom: it failed" in text
+    assert len(calls) == 1
+
+
 def test_resume_deleted_session_is_skipped(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:

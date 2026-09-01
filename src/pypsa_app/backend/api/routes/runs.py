@@ -1,5 +1,6 @@
 """Workflow run routes."""
 
+import asyncio
 import logging
 import urllib.parse
 import uuid
@@ -56,6 +57,14 @@ from pypsa_app.backend.services.project_workdir import (
     resolve_workdir_file,
 )
 from pypsa_app.backend.services.run_dispatch import RunCreateParams, dispatch_run
+from pypsa_app.backend.services.run_live import (
+    NoWorkflowDataError,
+    cancel_prefect_run,
+    local_run_workflow,
+    prefect_log_sse,
+    prefect_log_text,
+    refresh_local_run,
+)
 from pypsa_app.backend.services.run_status import (
     TERMINAL_STATUSES,
     coarse_from_job_status,
@@ -296,18 +305,22 @@ def get_run(
 ) -> RunResponse:
     """Get run detail."""
     run = auth.model
-    # Sync from Snakedispatch if not in terminal state
     if run.status not in TERMINAL_STATUSES:
-        client = backend_registry.get_client(run.backend_id)
-        if client:
-            try:
-                job = client.get_job(str(run.snakedispatch_job_id))
-                callback_due = sync_run_from_job(run, job, db)
-                db.commit()
-                if callback_due:
-                    send_after_response(background_tasks, run)
-            except SnakedispatchError:
-                logger.warning("Run sync failed for %s", run.id, exc_info=True)
+        if run.snakedispatch_job_id is None:
+            # Local runs are never polled: the flow itself pushes status at
+            # start and completion. A live read only refreshes job counts.
+            refresh_local_run(run, db)
+        else:
+            client = backend_registry.get_client(run.backend_id)
+            if client:
+                try:
+                    job = client.get_job(str(run.snakedispatch_job_id))
+                    callback_due = sync_run_from_job(run, job, db)
+                    db.commit()
+                    if callback_due:
+                        send_after_response(background_tasks, run)
+                except SnakedispatchError:
+                    logger.warning("Run sync failed for %s", run.id, exc_info=True)
 
     return RunResponse.model_validate(run)
 
@@ -396,17 +409,30 @@ def _demo_run_logs(
 
 
 @router.get("/{run_id}/logs")
-def stream_run_logs(
+async def stream_run_logs(
     auth: Annotated[Authorized[Run], Depends(require_run("read"))],
     output_format: Annotated[
         Literal["text"] | None,
         Query(alias="format", description="'text' for plain text logs"),
     ] = None,
 ) -> StreamingResponse:
-    """Stream live logs via SSE, or plain text with ?format=text."""
+    """Stream live logs via SSE, or plain text with ?format=text.
+
+    Local runs have no Snakedispatch client to ask; their logs live in
+    Prefect, keyed by the run's own id (the flow run it executes as).
+    """
     run = auth.model
     if settings.demo_mode:
         return _demo_run_logs(run, output_format)
+
+    if run.snakedispatch_job_id is None:
+        if output_format == "text":
+            text = await prefect_log_text(run.id)
+            return StreamingResponse(iter([text]), media_type="text/plain")
+        return StreamingResponse(
+            prefect_log_sse(run.id), media_type="text/event-stream"
+        )
+
     sd_client = backend_registry.require_client(run.backend_id)
     if output_format == "text":
         return StreamingResponse(
@@ -437,6 +463,15 @@ def get_run_workflow(
     run = auth.model
     if settings.demo_mode:
         return _demo_run_workflow(run)
+
+    if run.snakedispatch_job_id is None:
+        if run.project_id is not None:
+            try:
+                return local_run_workflow(run.project_id)
+            except NoWorkflowDataError:
+                pass
+        raise HTTPException(404, "Workflow data not available for this run")
+
     client = backend_registry.require_client(run.backend_id)
     return client.get_job_workflow(str(run.snakedispatch_job_id))
 
@@ -481,21 +516,32 @@ def cancel_run(
     """Cancel a running run. Keeps the record visible."""
     run = auth.model
 
-    sd_client = backend_registry.require_client(run.backend_id)
-    try:
-        result = sd_client.cancel_job(str(run.snakedispatch_job_id))
-        callback_due = sync_run_from_job(run, result, db)
-        db.commit()
-        if callback_due:
+    if run.snakedispatch_job_id is None:
+        # Best-effort: Prefect orchestrates the actual transition, and the
+        # flow's own teardown (tasks/run_flows.py) does the process killing.
+        # The row settles here regardless, so a UI waiting on this response
+        # sees CANCELLED even if the flow takes a moment to catch up.
+        asyncio.run(cancel_prefect_run(run.id))
+        if run.status not in TERMINAL_STATUSES:
+            run.status = RunStatus.CANCELLED
+            db.commit()
             send_after_response(background_tasks, run)
-    except SnakedispatchError as e:
-        if e.status_code in (404, 409):
-            if run.status not in TERMINAL_STATUSES:
-                run.status = RunStatus.CANCELLED
-                db.commit()
+    else:
+        sd_client = backend_registry.require_client(run.backend_id)
+        try:
+            result = sd_client.cancel_job(str(run.snakedispatch_job_id))
+            callback_due = sync_run_from_job(run, result, db)
+            db.commit()
+            if callback_due:
                 send_after_response(background_tasks, run)
-        else:
-            raise
+        except SnakedispatchError as e:
+            if e.status_code in (404, 409):
+                if run.status not in TERMINAL_STATUSES:
+                    run.status = RunStatus.CANCELLED
+                    db.commit()
+                    send_after_response(background_tasks, run)
+            else:
+                raise
 
     logger.info(
         "Run cancelled",

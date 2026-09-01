@@ -52,6 +52,7 @@ from pypsa_app.backend.services.callback import (
     pending_callback,
     send_async,
 )
+from pypsa_app.backend.services.run_live import cancel_prefect_run
 from pypsa_app.backend.services.run_status import (
     TERMINAL_STATUSES,
     coarse_from_job_status,
@@ -99,13 +100,29 @@ def delete_run_and_remote(run: Run, db: Session) -> str:
     """Delete a run from the DB, cleaning up remotely first. Returns a message.
 
     Remote cleanup failures are logged, not raised, so the row always goes away.
+
+    A local run has no remote job to delete, but a non-terminal one is still
+    executing as a Prefect flow: deleting the row without cancelling it would
+    orphan that execution, so this best-effort cancels it first. Never touches
+    the workdir either way — the row is bookkeeping, the files are not.
     """
-    client = backend_registry.get_client(run.backend_id)
-    if client:
-        try:
-            client.delete_job(str(run.snakedispatch_job_id))
-        except Exception:  # noqa: BLE001 remote cleanup is best-effort, row still goes
-            logger.warning("Remote cleanup failed for run %s", run.id, exc_info=True)
+    if run.snakedispatch_job_id is None:
+        if run.status not in TERMINAL_STATUSES:
+            try:
+                asyncio.run(cancel_prefect_run(run.id))
+            except Exception:  # noqa: BLE001 remote cleanup is best-effort, row still goes
+                logger.warning(
+                    "Local run cancel failed for run %s", run.id, exc_info=True
+                )
+    else:
+        client = backend_registry.get_client(run.backend_id)
+        if client:
+            try:
+                client.delete_job(str(run.snakedispatch_job_id))
+            except Exception:  # noqa: BLE001 remote cleanup is best-effort, row still goes
+                logger.warning(
+                    "Remote cleanup failed for run %s", run.id, exc_info=True
+                )
 
     db.delete(run)
     db.commit()

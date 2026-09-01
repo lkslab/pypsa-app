@@ -29,6 +29,7 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.services.agent_turns import start_turn
 from pypsa_app.backend.services.backend_registry import backend_registry
+from pypsa_app.backend.services.run_live import prefect_log_text
 
 logger = logging.getLogger(__name__)
 
@@ -97,8 +98,30 @@ def find_pending_resumes() -> list[uuid.UUID]:
     return run_ids
 
 
+def _truncate_tail(text: str) -> str:
+    """The last lines of ``text``, bounded to a byte budget past that."""
+    tail = "\n".join(text.splitlines()[-_LOG_TAIL_LINES:])
+    if len(tail) > _LOG_TAIL_MAX_BYTES:
+        tail = tail[-_LOG_TAIL_MAX_BYTES:]
+    return tail
+
+
 def _log_tail(run: Run) -> str:
-    """The last log lines of a failed run, degrading to a note on any failure."""
+    """The last log lines of a failed run, degrading to a note on any failure.
+
+    A local run has no Snakedispatch client to read from; its log lives in
+    Prefect under the run's own id (the flow run it executes as). This runs
+    on a plain thread (``_prepare_resume`` under ``asyncio.to_thread``), so
+    bridging into the async Prefect client with ``asyncio.run`` is safe here.
+    """
+    if run.snakedispatch_job_id is None:
+        try:
+            text = asyncio.run(prefect_log_text(run.id))
+        except Exception:  # noqa: BLE001 log tail is best-effort, never blocks resume
+            logger.warning("Log fetch failed for run %s", run.id, exc_info=True)
+            return _LOGS_UNAVAILABLE
+        return _truncate_tail(text) or _LOGS_UNAVAILABLE
+
     client = backend_registry.get_client(run.backend_id)
     if client is None:
         return _LOGS_UNAVAILABLE
@@ -116,10 +139,7 @@ def _log_tail(run: Run) -> str:
     except Exception:  # noqa: BLE001 log tail is best-effort, never blocks resume
         logger.warning("Log fetch failed for run %s", run.id, exc_info=True)
         return _LOGS_UNAVAILABLE
-    tail = "\n".join(text.splitlines()[-_LOG_TAIL_LINES:])
-    if len(tail) > _LOG_TAIL_MAX_BYTES:
-        tail = tail[-_LOG_TAIL_MAX_BYTES:]
-    return tail or _LOGS_UNAVAILABLE
+    return _truncate_tail(text) or _LOGS_UNAVAILABLE
 
 
 def _build_message_text(run: Run) -> str:
