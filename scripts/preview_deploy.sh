@@ -66,6 +66,10 @@ if [[ "$NAME" == pr-* ]]; then
 fi
 # The gitserver bind-mounts data/fixture-repo; build it before up.
 ./scripts/build_fixture_repo.sh >/dev/null
+# build_fixture_repo rm -rf's the dir, so its inode changes every run. compose
+# won't recreate the unchanged gitserver, leaving it bound to the old (now empty)
+# inode under colima -> 404 healthcheck. Recreate it so it re-binds the new one.
+"${COMPOSE[@]}" up -d --force-recreate --no-deps gitserver
 "${COMPOSE[@]}" up -d --build --wait
 
 # Idempotent first-admin bootstrap: 201 first run, 409 afterwards.
