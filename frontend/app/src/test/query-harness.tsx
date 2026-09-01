@@ -21,8 +21,15 @@ export interface FetchStub {
   requests: RecordedRequest[]
   /** Queue one response for the next request. Falls back to a route, then `{}` with 200. */
   reply: (body: unknown, status?: number) => void
-  /** Standing response for a path, for the queries a component makes on mount. */
-  route: (path: string, body: unknown, status?: number) => void
+  /**
+   * Standing response for a path, for the queries a component makes on mount.
+   * A function body is called with the request, which is how an endpoint that
+   * answers differently per query param — the filesystem browser — is stubbed.
+   */
+  route: {
+    (path: string, body: (request: RecordedRequest) => unknown, status?: number): void
+    (path: string, body: unknown, status?: number): void
+  }
   last: () => RecordedRequest | undefined
 }
 
@@ -43,10 +50,15 @@ export function stubFetch(): FetchStub {
         body = null // FormData and other non-JSON bodies
       }
       const path = new URL(request.url).pathname
-      requests.push({ method: request.method, path, url: request.url, body })
+      const recorded = { method: request.method, path, url: request.url, body }
+      requests.push(recorded)
 
       const next = queued.shift() ?? routes.get(path) ?? { body: {}, status: 200 }
-      return new Response(next.status === 204 ? null : JSON.stringify(next.body), {
+      const resolved =
+        typeof next.body === "function"
+          ? (next.body as (request: RecordedRequest) => unknown)(recorded)
+          : next.body
+      return new Response(next.status === 204 ? null : JSON.stringify(resolved), {
         status: next.status,
         headers: { "content-type": "application/json" },
       })

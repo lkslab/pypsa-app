@@ -7,6 +7,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { toast } from "sonner"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { AuthProvider } from "@/stores/auth"
 import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import { UploadNetworkDialog } from "./dialogs"
 
@@ -85,6 +86,11 @@ describe("UploadNetworkDialog", () => {
     expect(onOpenChange).not.toHaveBeenCalled()
   })
 
+  it("offers no local file tab on a server, where the filesystem is a container's", () => {
+    setup()
+    expect(screen.queryByRole("tab", { name: /local file/i })).not.toBeInTheDocument()
+  })
+
   it("keeps Import disabled until a source is chosen", async () => {
     setup()
     expect(importButton()).toBeDisabled()
@@ -93,5 +99,65 @@ describe("UploadNetworkDialog", () => {
     expect(importButton()).toBeDisabled()
     await userEvent.type(screen.getByLabelText(/url to \.nc file/i), "https://example.org/grid.nc")
     expect(importButton()).toBeEnabled()
+  })
+})
+
+/**
+ * In local mode a `.nc` file on this machine is a third source, and the one that
+ * copies nothing: the network points at the file where it lies.
+ */
+describe("UploadNetworkDialog in local mode", () => {
+  const HOME = "/home/ada"
+
+  const setupLocal = () => {
+    http.route("/api/v1/version/", {
+      version: "1.0.0",
+      mode: "local",
+      auth_enabled: false,
+      runs_enabled: true,
+    })
+    http.route("/api/v1/projects/browse", (request) => {
+      const asked = new URL(request.url).searchParams.get("path") ?? HOME
+      return {
+        path: asked,
+        parent: null,
+        entries: [{ name: "base.nc", path: `${HOME}/base.nc`, kind: "file", is_git_repo: false }],
+      }
+    })
+    const onOpenChange = vi.fn()
+    const Wrapper = wrapper(testQueryClient())
+    render(
+      <Wrapper>
+        <AuthProvider>
+          <UploadNetworkDialog open onOpenChange={onOpenChange} />
+        </AuthProvider>
+      </Wrapper>,
+    )
+    return { onOpenChange }
+  }
+
+  it("registers the picked file in place and closes on the answer", async () => {
+    const { onOpenChange } = setupLocal()
+    await userEvent.click(await screen.findByRole("tab", { name: /local file/i }))
+    await userEvent.click(await screen.findByRole("button", { name: /base\.nc/ }))
+    await userEvent.click(screen.getByRole("button", { name: /add network/i }))
+
+    await waitFor(() => {
+      const post = http.requests.find(
+        (r) => r.method === "POST" && r.path === "/api/v1/networks/register",
+      )
+      expect(post?.body).toEqual({ path: `${HOME}/base.nc` })
+    })
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+    // Registration is not an upload: nothing is sent to the import endpoints.
+    expect(http.requests.some((r) => r.method === "POST" && r.path === "/api/v1/networks/")).toBe(
+      false,
+    )
+  })
+
+  it("keeps the add disabled until a file is picked", async () => {
+    setupLocal()
+    await userEvent.click(await screen.findByRole("tab", { name: /local file/i }))
+    expect(screen.getByRole("button", { name: /add network/i })).toBeDisabled()
   })
 })

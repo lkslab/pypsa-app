@@ -5,6 +5,7 @@ import {
   Columns2,
   FileText,
   Folder,
+  FolderOpen,
   FolderPlus,
   GitCompareArrows,
   Map as MapIcon,
@@ -48,6 +49,8 @@ export interface CommandCtx {
   canAdminister?: boolean
   /** Whether the workspace route is on screen — gates the Editor and View commands. */
   inWorkspace?: boolean
+  /** Local mode: the app runs on the user's machine, so its filesystem is theirs. */
+  isLocal?: boolean
   /** Route navigation, supplied by the palette (commands have no hook scope). */
   navigate: (to: string) => void
 }
@@ -111,6 +114,17 @@ export const commands: Command[] = [
     group: "Create",
     icon: FolderPlus,
     run: () => showDialog({ kind: "new-project" }),
+  },
+
+  {
+    id: "create.openFolder",
+    label: "Open folder",
+    group: "Create",
+    icon: FolderOpen,
+    // The register endpoint exists only in local mode, and so does a filesystem
+    // the user can recognize.
+    enabled: (c) => !!c.isLocal,
+    run: () => showDialog({ kind: "open-folder" }),
   },
 
   {

@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react"
-import { FileUp, Link as LinkIcon, Loader2 } from "lucide-react"
+import { FileUp, FolderOpen, Link as LinkIcon, Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -13,8 +13,10 @@ import { Dropzone } from "@/components/ui/dropzone"
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { DirectoryPicker } from "@/features/projects/DirectoryPicker"
 import type { NetworkResponse } from "@/lib/api/client"
-import { useImportNetwork, useUpdateNetwork } from "@/lib/api/queries"
+import { useImportNetwork, useRegisterNetwork, useUpdateNetwork } from "@/lib/api/queries"
+import { useAuth } from "@/stores/auth"
 import { revealTasks } from "@/stores/shell"
 
 interface DialogProps {
@@ -28,9 +30,13 @@ export function UploadNetworkDialog({
   onOpenChange,
   initialFile,
 }: DialogProps & { initialFile?: File }) {
+  const { deploymentMode } = useAuth()
+  const isLocal = deploymentMode === "local"
   const [url, setUrl] = useState("")
   const [file, setFile] = useState<File | null>(initialFile ?? null)
+  const [localPath, setLocalPath] = useState<string>()
   const importNetwork = useImportNetwork()
+  const registerNetwork = useRegisterNetwork()
 
   /**
    * An import runs for minutes, so the dialog gets out of the way at once and
@@ -53,15 +59,28 @@ export function UploadNetworkDialog({
     if (url.trim()) start({ url: url.trim() })
   }
 
+  /**
+   * Registration reads a file that is already here, so it is over in a moment and
+   * this one waits for its answer instead of handing the dialog to the tasks tool.
+   */
+  const submitLocal = (e: FormEvent) => {
+    e.preventDefault()
+    if (localPath) registerNetwork.mutate(localPath, { onSuccess: () => onOpenChange(false) })
+  }
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Add network</DialogTitle>
-          <DialogDescription>Import a PyPSA network from a NetCDF file or a URL.</DialogDescription>
+          <DialogDescription>
+            {isLocal
+              ? "Import a PyPSA network from a NetCDF file or a URL, or use one where it lies."
+              : "Import a PyPSA network from a NetCDF file or a URL."}
+          </DialogDescription>
         </DialogHeader>
         <Tabs defaultValue="file">
-          <TabsList className="grid w-full grid-cols-2">
+          <TabsList className={isLocal ? "grid w-full grid-cols-3" : "grid w-full grid-cols-2"}>
             <TabsTrigger value="file">
               <FileUp className="size-4" />
               Upload file
@@ -70,6 +89,14 @@ export function UploadNetworkDialog({
               <LinkIcon className="size-4" />
               From URL
             </TabsTrigger>
+            {/* Only local mode runs on the user's own machine, so only there is
+                there a filesystem worth pointing at. */}
+            {isLocal && (
+              <TabsTrigger value="local">
+                <FolderOpen className="size-4" />
+                Local file
+              </TabsTrigger>
+            )}
           </TabsList>
           <TabsContent value="file" className="mt-4">
             <form onSubmit={submitFile} className="flex flex-col gap-3">
@@ -108,6 +135,26 @@ export function UploadNetworkDialog({
               </DialogFooter>
             </form>
           </TabsContent>
+          {isLocal && (
+            <TabsContent value="local" className="mt-4">
+              <form onSubmit={submitLocal} className="flex flex-col gap-3">
+                <Field>
+                  <FieldLabel>NetCDF file on this machine</FieldLabel>
+                  <DirectoryPicker mode="nc" value={localPath} onChange={setLocalPath} />
+                  <FieldDescription>
+                    The file is read where it lies, never copied. Removing the network later
+                    leaves it on disk.
+                  </FieldDescription>
+                </Field>
+                <DialogFooter>
+                  <Button type="submit" disabled={!localPath || registerNetwork.isPending}>
+                    {registerNetwork.isPending && <Loader2 className="size-4 animate-spin" />}
+                    Add network
+                  </Button>
+                </DialogFooter>
+              </form>
+            </TabsContent>
+          )}
         </Tabs>
       </DialogContent>
     </Dialog>

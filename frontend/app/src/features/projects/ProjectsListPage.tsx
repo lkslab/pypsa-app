@@ -1,6 +1,7 @@
 import { useState } from "react"
 import {
   Eye,
+  FolderOpen,
   FolderPlus,
   Globe,
   Loader2,
@@ -12,6 +13,7 @@ import {
   User,
   X,
 } from "lucide-react"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -122,7 +124,7 @@ function NewChatLauncher() {
 
 /** The projects manager. A project is the container everything else lives in. */
 export default function ProjectsListPage() {
-  const { isAdmin, user, agentEnabled } = useAuth()
+  const { isAdmin, user, agentEnabled, deploymentMode } = useAuth()
   const navigate = useNavigate()
 
   const { list, setList, params, visibleColumns, toggleSort, filtered, clearFilters } = useListState(
@@ -148,6 +150,13 @@ export default function ProjectsListPage() {
               Group networks, runs, reports and chats, and share them as one.
             </p>
           </div>
+          {/* Only local mode has a filesystem of the user's to adopt from. */}
+          {deploymentMode === "local" && (
+            <Button variant="outline" onClick={() => showDialog({ kind: "open-folder" })}>
+              <FolderOpen className="size-4" />
+              Open folder
+            </Button>
+          )}
           <Button variant="outline" onClick={() => showDialog({ kind: "new-project" })}>
             <FolderPlus className="size-4" />
             New project
@@ -218,7 +227,17 @@ export default function ProjectsListPage() {
                 ) : (
                   <Lock className="size-3.5 shrink-0 text-muted-foreground" />
                 )}
-                <span className="truncate font-medium">{p.name}</span>
+                <div className="min-w-0">
+                  <div className="truncate font-medium">{p.name}</div>
+                  {/* A registered project is a directory, and which one it is is the
+                      thing that distinguishes two checkouts of the same workflow. */}
+                  {p.path && (
+                    <div className="truncate font-mono text-xs text-muted-foreground">{p.path}</div>
+                  )}
+                </div>
+                {/* A registered directory can be moved or removed behind our back,
+                    the same way an imported network's file can. */}
+                {p.path_missing && <Badge variant="destructive">directory missing</Badge>}
               </div>
             )}
             rowMenu={(p) =>

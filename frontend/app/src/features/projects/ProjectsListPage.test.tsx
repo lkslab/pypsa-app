@@ -28,6 +28,9 @@ const project = {
   visibility: "private",
   created_at: "2026-01-01T00:00:00Z",
   updated_at: "2026-01-01T00:00:00Z",
+  // A provisioned project: the app owns its workdir and has no path to show.
+  path: null as string | null,
+  path_missing: false,
 }
 
 const contents = {
@@ -50,10 +53,10 @@ function LocationProbe() {
   return <div data-testid="location">{pathname}</div>
 }
 
-const setup = ({ projects = [project], agentEnabled = false } = {}) => {
+const setup = ({ projects = [project], agentEnabled = false, mode = "server" } = {}) => {
   http.route("/api/v1/version/", {
     version: "1.0.0",
-    mode: "server",
+    mode,
     auth_enabled: true,
     runs_enabled: false,
     agent_enabled: agentEnabled,
@@ -146,6 +149,37 @@ describe("ProjectsListPage", () => {
         http.requests.filter((r) => r.method === "GET" && r.path === "/api/v1/projects/").length,
       ).toBeGreaterThan(1),
     )
+  })
+})
+
+/**
+ * A registered project is a directory of the user's, and the app is a guest in it.
+ * The list is where that shows: the directory it runs in, and a warning when that
+ * directory is no longer there.
+ */
+describe("ProjectsListPage in local mode", () => {
+  const registered = { ...project, name: "wf", path: "/home/ada/wf", path_missing: false }
+
+  it("offers Open folder, which server mode has no filesystem for", async () => {
+    setup({ mode: "local" })
+    expect(await screen.findByRole("button", { name: /open folder/i })).toBeInTheDocument()
+  })
+
+  it("keeps Open folder off a server", async () => {
+    setup()
+    await screen.findByText("Nordics 2040")
+    expect(screen.queryByRole("button", { name: /open folder/i })).not.toBeInTheDocument()
+  })
+
+  it("names the directory a registered project runs in", async () => {
+    setup({ mode: "local", projects: [registered] })
+    expect(await screen.findByText("/home/ada/wf")).toBeInTheDocument()
+    expect(screen.queryByText(/directory missing/i)).not.toBeInTheDocument()
+  })
+
+  it("flags a directory that has gone away", async () => {
+    setup({ mode: "local", projects: [{ ...registered, path_missing: true }] })
+    expect(await screen.findByText(/directory missing/i)).toBeInTheDocument()
   })
 })
 

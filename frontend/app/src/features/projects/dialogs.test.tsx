@@ -3,16 +3,25 @@
  * arrives. What is pinned here is that neither offers anything in that window.
  * A delete with no name to type is an ungated delete, and a form seeded from a
  * missing project would freeze empty values over the real ones.
+ *
+ * The local-mode dialogs are here too: their subject is a directory of the user's,
+ * so the path they send and the words the delete uses about it are what matter.
  */
-import { render, screen } from "@testing-library/react"
+import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { AuthProvider } from "@/stores/auth"
-import { stubFetch, testQueryClient, wrapper } from "@/test/query-harness"
-import { DeleteProjectDialog, EditProjectDialog } from "./dialogs"
+import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import { DeleteProjectDialog, EditProjectDialog, NewProjectDialog, OpenFolderDialog } from "./dialogs"
 
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
+}))
+
+// Pass the queue call straight through, as the networks dialog test does: the
+// POST stays observable without a poll loop that has no backend to poll.
+vi.mock("@/lib/api/tasks", () => ({
+  runTask: vi.fn(async (_label: string, queue: () => Promise<unknown>) => queue()),
 }))
 
 const PROJECT_ID = "22222222-2222-2222-2222-222222222222"
@@ -74,5 +83,151 @@ describe("the publish warning", () => {
     await userEvent.click(await screen.findByRole("switch", { name: "Public project" }))
 
     expect(await screen.findByText(/2 reports and 1 chat/i)).toBeInTheDocument()
+  })
+})
+
+const HOME = "/home/ada"
+
+const PROJECT = {
+  id: PROJECT_ID,
+  user_id: "u1",
+  name: "wf",
+  description: null,
+  visibility: "private",
+  created_at: "2026-01-01T00:00:00Z",
+  updated_at: "2026-01-01T00:00:00Z",
+}
+
+/** A local-mode app with a browsable home directory holding one checkout. */
+const localSetup = (): FetchStub => {
+  const http = stubFetch()
+  http.route("/api/v1/version/", {
+    version: "1.0.0",
+    mode: "local",
+    auth_enabled: false,
+    runs_enabled: true,
+  })
+  http.route("/api/v1/projects/browse", (request) => {
+    const asked = new URL(request.url).searchParams.get("path") ?? HOME
+    return {
+      path: asked,
+      parent: asked === HOME ? "/home" : HOME,
+      entries:
+        asked === HOME
+          ? [{ name: "wf", path: `${HOME}/wf`, kind: "dir", is_git_repo: true }]
+          : [],
+    }
+  })
+  return http
+}
+
+const registerPost = (http: FetchStub) =>
+  http.requests.find((r) => r.method === "POST" && r.path === "/api/v1/projects/register")
+
+describe("OpenFolderDialog", () => {
+  it("registers the folder that is open, not the one it started in", async () => {
+    const http = localSetup()
+    const onOpenChange = vi.fn()
+    http.route(`/api/v1/projects/register`, PROJECT, 201)
+    renderDialog(<OpenFolderDialog open onOpenChange={onOpenChange} />)
+
+    await userEvent.click(await screen.findByRole("button", { name: /wf/ }))
+    await screen.findByText(`${HOME}/wf`)
+    await userEvent.click(screen.getByRole("button", { name: /register folder/i }))
+
+    await waitFor(() => expect(registerPost(http)?.body).toEqual({ path: `${HOME}/wf` }))
+    // Synchronous registration, so unlike an import this one waits for its answer.
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+  })
+})
+
+describe("NewProjectDialog", () => {
+  it("clones a workflow into a path in local mode", async () => {
+    const http = localSetup()
+    const onOpenChange = vi.fn()
+    http.route("/api/v1/projects/register", { task_id: "t1", status_url: "/x" }, 202)
+    renderDialog(<NewProjectDialog open onOpenChange={onOpenChange} />)
+
+    await userEvent.type(
+      await screen.findByLabelText(/workflow repository/i),
+      "https://github.com/PyPSA/pypsa-eur.git",
+    )
+    // The target is suggested from the browsed folder and the repo's own name.
+    await waitFor(() =>
+      expect(screen.getByLabelText(/target folder/i)).toHaveValue(`${HOME}/pypsa-eur`),
+    )
+    await userEvent.click(screen.getByRole("button", { name: /clone and register/i }))
+
+    await waitFor(() =>
+      expect(registerPost(http)?.body).toEqual({
+        path: `${HOME}/pypsa-eur`,
+        workflow: "https://github.com/PyPSA/pypsa-eur.git",
+        ref: null,
+      }),
+    )
+    // A clone runs for minutes, so the dialog is gone before it finishes.
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+  })
+
+  it("asks for a name and nothing else on a server", async () => {
+    const http = stubFetch()
+    http.route("/api/v1/version/", {
+      version: "1.0.0",
+      mode: "server",
+      auth_enabled: true,
+      runs_enabled: false,
+    })
+    http.route("/api/v1/auth/me", { id: "u1", username: "ada", role: "user", permissions: [] })
+    renderDialog(<NewProjectDialog open onOpenChange={vi.fn()} />)
+
+    await userEvent.type(await screen.findByLabelText("Name"), "Baltics")
+    expect(screen.queryByLabelText(/target folder/i)).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole("button", { name: /create project/i }))
+
+    await waitFor(() =>
+      expect(
+        http.requests.find((r) => r.method === "POST" && r.path === "/api/v1/projects/")?.body,
+      ).toMatchObject({ name: "Baltics" }),
+    )
+    expect(registerPost(http)).toBeUndefined()
+  })
+})
+
+/**
+ * A registered project's directory belongs to the user, so the confirm has to
+ * promise what the backend actually does — forget the project, touch nothing.
+ */
+describe("DeleteProjectDialog on a registered project", () => {
+  const renderDelete = async (path: string | null) => {
+    const http = stubFetch()
+    http.route("/api/v1/version/", {
+      version: "1.0.0",
+      mode: "local",
+      auth_enabled: false,
+      runs_enabled: true,
+    })
+    http.route(`/api/v1/projects/${PROJECT_ID}`, { ...PROJECT, path, path_missing: false })
+    http.route(`/api/v1/projects/${PROJECT_ID}/contents`, {
+      networks: [],
+      runs: [],
+      reports: [],
+      sessions: [],
+    })
+    renderDialog(<DeleteProjectDialog projectId={PROJECT_ID} onOpenChange={vi.fn()} />)
+    return within(await screen.findByRole("alertdialog"))
+  }
+
+  it("unregisters rather than deletes, and says the directory stays", async () => {
+    const dialog = await renderDelete(`${HOME}/wf`)
+    expect(await dialog.findByText(/unregister project\?/i)).toBeInTheDocument()
+    expect(dialog.getByRole("button", { name: /unregister project/i })).toBeInTheDocument()
+    expect(dialog.getByText(new RegExp(`${HOME}/wf`))).toBeInTheDocument()
+    expect(dialog.queryByText(/permanently deleted/i)).not.toBeInTheDocument()
+  })
+
+  it("still threatens a provisioned project, which the app does own", async () => {
+    const dialog = await renderDelete(null)
+    expect(await dialog.findByText(/delete project\?/i)).toBeInTheDocument()
+    expect(dialog.getByText(/permanently deleted/i)).toBeInTheDocument()
   })
 })
