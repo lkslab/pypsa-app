@@ -34,6 +34,7 @@ from pypsa_app.backend.schemas.network import (
     NetworkUpdate,
 )
 from pypsa_app.backend.services.network import (
+    NetworkRegistrationError,
     NetworkService,
     delete_network_and_file,
     list_networks_page,
@@ -69,7 +70,10 @@ def register_network(
     """
     try:
         result = register_network_path(db, Path(body.path), user)
+    except NetworkRegistrationError as exc:
+        raise HTTPException(exc.status_code, exc.message) from exc
     except InvalidPathError as exc:
+        # The file vanished between the check and the read.
         raise HTTPException(exc.status_code, exc.detail) from exc
     return result.network
 

@@ -44,7 +44,7 @@ from pypsa_app.backend.schemas.network import (
 )
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.serializers import is_nonfinite_float, sanitize_metadata
-from pypsa_app.backend.utils.validation import InvalidPathError, validate_path
+from pypsa_app.backend.utils.validation import validate_path
 
 
 class NetworkDbInfo(TypedDict):
@@ -515,6 +515,21 @@ def import_network_file(  # noqa: PLR0913
     return ImportedNetwork(network, created_path)
 
 
+class NetworkRegistrationError(Exception):
+    """A file was refused. Carries the status the API should answer with.
+
+    Not an HTTPException: the same service runs from the CLI, where an
+    HTTPException would degrade into an opaque "unexpected error" instead of
+    saying what was wrong. Mirrors project_registry.RegistrationError, so a
+    caller can handle both refusals the same way.
+    """
+
+    def __init__(self, status_code: int, message: str) -> None:
+        self.status_code = status_code
+        self.message = message
+        super().__init__(message)
+
+
 def register_network_path(db: Session, path: Path, user: User) -> ImportedNetwork:
     """Adopt the `.nc` file at ``path`` as a network owned by ``user``.
 
@@ -528,37 +543,70 @@ def register_network_path(db: Session, path: Path, user: User) -> ImportedNetwor
     """
     _validate_registration_path(path)
 
-    existing = db.scalars(
-        select(Network).where(
-            Network.user_id == user.id, Network.file_path == str(path)
-        )
-    ).first()
-    if existing is not None:
-        _apply_network_metadata(existing, path, _calculate_file_hash(path))
-        db.commit()
-        db.refresh(existing)
-        return ImportedNetwork(existing, None)
+    try:
+        existing = db.scalars(
+            select(Network).where(
+                Network.user_id == user.id, Network.file_path == str(path)
+            )
+        ).first()
+        if existing is not None:
+            file_hash = _calculate_file_hash(path)
+            _guard_content_conflict(db, user, file_hash, existing)
+            _apply_network_metadata(existing, path, file_hash)
+            db.commit()
+            db.refresh(existing)
+            return ImportedNetwork(existing, None)
 
-    result = import_network_file(
-        path,
-        original_filename=path.name,
-        user_id=user.id,
-        db=db,
-        owned=False,
-    )
-    db.commit()
+        result = import_network_file(
+            path,
+            original_filename=path.name,
+            user_id=user.id,
+            db=db,
+            owned=False,
+        )
+        db.commit()
+    except OSError as exc:
+        # What the netCDF reader raises for a corrupt, truncated or unreadable
+        # file. The user picks the file, so this is a refusal, not a crash.
+        db.rollback()
+        msg = f"{path.name} is not a readable netCDF network"
+        raise NetworkRegistrationError(422, msg) from exc
     db.refresh(result.network)
     return result
+
+
+def _guard_content_conflict(
+    db: Session, user: User, file_hash: str, existing: Network
+) -> None:
+    """Refuse a refresh whose new contents already belong to another row.
+
+    One row per (user, file hash) is a database constraint, so re-registering a
+    path whose file was overwritten with another network's bytes has to be
+    refused before the metadata is applied. Folding the two rows together is not
+    an option here: the row being refreshed would be left claiming contents it
+    no longer holds.
+    """
+    conflict = db.scalars(
+        select(Network).where(
+            Network.user_id == user.id,
+            Network.file_hash == file_hash,
+            Network.id != existing.id,
+        )
+    ).first()
+    if conflict is None:
+        return
+    msg = f"another network already holds these contents: {conflict.filename}"
+    raise NetworkRegistrationError(409, msg)
 
 
 def _validate_registration_path(path: Path) -> None:
     """Refuse anything that is not an existing netCDF file at an absolute path."""
     if not path.is_absolute():
-        raise InvalidPathError(422, "path must be absolute")
+        raise NetworkRegistrationError(422, "path must be absolute")
     if path.suffix != ".nc":
-        raise InvalidPathError(422, "only .nc (NetCDF) files can be registered")
+        raise NetworkRegistrationError(422, "only .nc (NetCDF) files can be registered")
     if not path.is_file():
-        raise InvalidPathError(404, f"File not found: {path}")
+        raise NetworkRegistrationError(404, f"File not found: {path}")
 
 
 def load_network_service(

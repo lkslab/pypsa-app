@@ -8,6 +8,7 @@ netCDF files written outside `data_dir`.
 
 from __future__ import annotations
 
+import shutil
 import uuid
 from pathlib import Path
 
@@ -21,9 +22,11 @@ from sqlalchemy.orm import Session
 from pypsa_app.backend.api.routes.networks import local_router
 from pypsa_app.backend.api.routes.networks import router as networks_router
 from pypsa_app.backend.models import Network, User
-from pypsa_app.backend.services.network import register_network_path
+from pypsa_app.backend.services.network import (
+    NetworkRegistrationError,
+    register_network_path,
+)
 from pypsa_app.backend.settings import settings
-from pypsa_app.backend.utils.validation import InvalidPathError
 
 
 @pytest.fixture
@@ -121,6 +124,55 @@ def test_reregistering_an_unchanged_file_returns_the_same_row(
 
     assert res.json()["id"] == first["id"]
     assert len(db.scalars(select(Network)).all()) == 1
+
+
+def test_reregistering_contents_another_row_already_holds_is_a_409(
+    app: FastAPI, tmp_path: Path, db: Session
+) -> None:
+    """One row per (user, contents) is a constraint, so the clash is reported."""
+    first_nc = write_nc(tmp_path / "nets" / "first.nc", buses=1)
+    second_nc = write_nc(tmp_path / "nets" / "second.nc", buses=2)
+    client = TestClient(app)
+    client.post("/networks/register", json={"path": str(first_nc)})
+    second = client.post("/networks/register", json={"path": str(second_nc)}).json()
+    shutil.copy(first_nc, second_nc)
+
+    res = client.post("/networks/register", json={"path": str(second_nc)})
+
+    assert res.status_code == 409, res.text
+    assert "first.nc" in res.json()["detail"]
+    # Both rows survive untouched, so nothing was half-refreshed.
+    assert len(db.scalars(select(Network)).all()) == 2
+    assert row_of(db, second["id"]).file_hash == second["file_hash"]
+
+
+def test_registering_an_unreadable_file_is_refused(
+    app: FastAPI, tmp_path: Path, db: Session
+) -> None:
+    """A picker can hand us any .nc-named file, including one that is not one."""
+    garbage = tmp_path / "nets" / "garbage.nc"
+    garbage.parent.mkdir(parents=True, exist_ok=True)
+    garbage.write_bytes(b"definitely not netCDF")
+
+    res = TestClient(app).post("/networks/register", json={"path": str(garbage)})
+
+    assert res.status_code == 422, res.text
+    assert "not a readable netCDF network" in res.json()["detail"]
+    assert not db.scalars(select(Network)).all()
+
+
+def test_a_registered_file_that_turns_to_garbage_is_refused_on_refresh(
+    app: FastAPI, source_nc: Path, db: Session
+) -> None:
+    client = TestClient(app)
+    first = client.post("/networks/register", json={"path": str(source_nc)}).json()
+    source_nc.write_bytes(b"truncated mid-write")
+
+    res = client.post("/networks/register", json={"path": str(source_nc)})
+
+    assert res.status_code == 422, res.text
+    # The row keeps the metadata it had rather than half of the new file's.
+    assert row_of(db, first["id"]).file_hash == first["file_hash"]
 
 
 def test_deleting_a_registered_network_leaves_the_file_alone(
@@ -223,7 +275,7 @@ def test_register_network_path_reports_no_created_path(
 def test_register_network_path_refuses_a_relative_path(
     app: FastAPI, db: Session
 ) -> None:
-    with pytest.raises(InvalidPathError) as excinfo:
+    with pytest.raises(NetworkRegistrationError) as excinfo:
         register_network_path(db, Path("study.nc"), system_user(db))
 
     assert excinfo.value.status_code == 422

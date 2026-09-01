@@ -155,7 +155,11 @@ def _register(target: Path) -> None:
             else:
                 imported = network.register_network_path(db, target, user)
                 click.echo(f"   Network: {imported.network.name} ({target})")
-        except (project_registry.RegistrationError, InvalidPathError) as exc:
+        except (
+            project_registry.RegistrationError,
+            network.NetworkRegistrationError,
+            InvalidPathError,
+        ) as exc:
             raise click.ClickException(str(exc)) from exc
 
 
