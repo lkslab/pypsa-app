@@ -173,7 +173,7 @@ curl -X POST http://localhost:8000/api/v1/runs/ \
 
 ## Remote Dev Instance (app-dev.pypsa.org)
 
-A staging instance runs on `pypsa-app` (SSH alias). Pushes to `main` trigger the GitHub Actions workflow `.github/workflows/push-image.yaml` which builds the Docker image and deploys via SSH.
+A staging instance runs on `pypsa-app` (SSH alias). The image is built and pushed by manually dispatching the `Release` workflow (`.github/workflows/release-docker.yaml`); the stack on the VPS pulls `ghcr.io/pypsa/pypsa-app:main`.
 
 ### Server layout
 

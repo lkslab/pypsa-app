@@ -1,10 +1,9 @@
-name: Tests
+name: Checks
 
 on:
   push:
     branches: [main]
   pull_request:
-    branches: ["*"]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -15,7 +14,7 @@ permissions:
 
 jobs:
   build:
-    name: Build and verify package
+    name: Package
     # build-and-inspect-python-package needs setup-python, which has no builds for Debian.
     runs-on: ubuntu-latest
     steps:
@@ -27,7 +26,7 @@ jobs:
     - uses: ./.github/actions/build-package
 
   frontend:
-    name: Frontend (lint, tsc, vitest)
+    name: Frontend
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     defaults:
       run:
@@ -82,8 +81,8 @@ jobs:
         files: frontend/app/coverage/lcov.info
         flags: frontend
 
-  typecheck:
-    name: Type-check (mypy)
+  lint:
+    name: Lint + Mypy
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     steps:
     - name: Checkout repository
@@ -100,11 +99,17 @@ jobs:
     - name: Install dependencies
       run: uv sync --extra dev --extra server --extra runs --extra agent
 
+    # src/ only, matching the Makefile: tests/ still carries pre-existing violations.
+    - name: Lint (ruff)
+      run: |
+        uv run --no-sync ruff check src/
+        uv run --no-sync ruff format --check src/
+
     - name: Type-check (mypy strict)
       run: uv run --no-sync mypy
 
   pytest:
-    name: pytest (${{ matrix.backend }})
+    name: Pytest (${{ matrix.backend }})
     needs: [build]
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
 
@@ -191,7 +196,7 @@ jobs:
       if: always() && matrix.backend == 'postgres'
       run: docker rm -f ci-postgres 2>/dev/null || true
   integration:
-    name: Integration (compose stack)
+    name: Integration
     # Pinned to ubuntu-latest instead of ${{ vars.CI_RUNNER }}, because this job
     # boots the compose stack and the self-hosted runner is not guaranteed to have
     # a Docker daemon. The other jobs only need Python/Node, so they can keep floating.
@@ -239,7 +244,7 @@ jobs:
         docker ps -a
 
   e2e:
-    name: E2E (Playwright)
+    name: E2E
     # Pinned for the same reason as the integration job, it needs a Docker daemon.
     runs-on: ubuntu-latest
     # As above, plus the Chromium download and one Playwright retry.
