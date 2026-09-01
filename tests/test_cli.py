@@ -1,19 +1,34 @@
-"""Tests for the pypsa-app CLI."""
+"""Tests for the flat `pypsa-app [TARGET]` CLI.
+
+The command is a thin shell: it decides a host, optionally registers a target,
+opens a browser and hands over to uvicorn. So every test here patches those
+edges and asserts what the shell decided, never that a server came up. The one
+exception is the occupied-port test, which runs the real thing in a subprocess,
+because "uvicorn's bind failure is the guard" is only true if it really exits.
+"""
 
 import os
+import socket
+import subprocess
+import sys
 from pathlib import Path
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 
 import pytest
 from click.testing import CliRunner
 
-from pypsa_app.backend.settings import SERVER_ONLY_FIELDS, Settings
+from pypsa_app.backend.services.network import (
+    register_network_path as real_register_network_path,
+)
+from pypsa_app.backend.services.project_registry import RegistrationError
+from pypsa_app.backend.settings import SERVER_ONLY_FIELDS, Settings, settings
 from pypsa_app.cli import main
 
 
 @pytest.fixture(autouse=True)
 def _isolate_env():
-    """Fully restore os.environ, since serve writes to it directly."""
+    """Fully restore os.environ, since the command writes to it directly."""
     saved = dict(os.environ)
     for key in ("MODE", "DATA_DIR", *(f.upper() for f in SERVER_ONLY_FIELDS)):
         os.environ.pop(key, None)
@@ -22,38 +37,111 @@ def _isolate_env():
     os.environ.update(saved)
 
 
-def _run(args):
-    with patch("pypsa_app.cli.uvicorn.run") as run:
-        result = CliRunner().invoke(main, ["serve", *args])
-    assert result.exit_code == 0, result.output
-    return run
+@pytest.fixture
+def cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Invoke the CLI with its outside edges patched.
+
+    Yields a callable `invoke(*args, exit_code=0)` that returns a namespace of
+    the mocks plus the click result. The backend edges are patched at their
+    source modules, because the command imports them inside the body so that
+    `--version` and `--info` never pay for a backend import. `data_dir` is
+    redirected the way the rest of the suite does it: the settings singleton is
+    long since built here, so the `--data-dir` flag cannot reach it in-process.
+    """
+    monkeypatch.setattr(settings, "data_dir", str(tmp_path / "cli-data"))
+    with (
+        patch("pypsa_app.cli.uvicorn.run") as uvicorn_run,
+        patch("pypsa_app.cli.threading.Timer") as timer,
+        patch("pypsa_app.backend.alembic.run_migrations") as run_migrations,
+        patch("pypsa_app.backend.database.new_session", MagicMock()),
+        patch("pypsa_app.backend.auth.authenticate.ensure_system_user"),
+        patch(
+            "pypsa_app.backend.services.project_registry.register_project_dir"
+        ) as register_dir,
+        patch(
+            "pypsa_app.backend.services.network.register_network_path"
+        ) as register_nc,
+    ):
+        register_dir.return_value = SimpleNamespace(name="proj")
+        register_nc.return_value = SimpleNamespace(network=SimpleNamespace(name="net"))
+        calls = SimpleNamespace(
+            uvicorn=uvicorn_run,
+            timer=timer,
+            migrations=run_migrations,
+            project=register_dir,
+            network=register_nc,
+            result=None,
+        )
+
+        def invoke(*args, exit_code=0):
+            result = CliRunner().invoke(main, [str(a) for a in args])
+            assert result.exit_code == exit_code, result.output or result.exception
+            calls.result = result
+            return calls
+
+        yield invoke
 
 
-def test_serve_no_flags_binds_loopback():
-    run = _run([])
-    assert run.call_args.kwargs["host"] == "127.0.0.1"
+def browser_url(calls):
+    """The URL the command scheduled a browser for, or None if it scheduled none."""
+    if not calls.timer.call_args_list:
+        return None
+    delay, func, func_args = calls.timer.call_args.args
+    assert delay > 0
+    assert func.__module__ == "webbrowser"
+    assert calls.timer.return_value.start.called
+    return func_args[0]
 
 
-def test_serve_server_mode_binds_all_interfaces():
+# --- serving ---------------------------------------------------------------
+
+
+def test_bare_invocation_serves_and_opens_browser_in_local(cli):
+    calls = cli()
+    assert calls.uvicorn.call_args.args[0] == "pypsa_app.backend.main:app"
+    assert calls.uvicorn.call_args.kwargs["host"] == "127.0.0.1"
+    assert calls.uvicorn.call_args.kwargs["port"] == 8000
+    assert browser_url(calls) == "http://127.0.0.1:8000/"
+
+
+def test_server_mode_binds_all_interfaces_and_opens_no_browser(cli):
     os.environ["MODE"] = "server"
-    run = _run([])
-    assert run.call_args.kwargs["host"] == "0.0.0.0"
+    calls = cli()
+    assert calls.uvicorn.call_args.kwargs["host"] == "0.0.0.0"
+    assert browser_url(calls) is None
 
 
-def test_serve_explicit_host_wins_over_server_mode():
+def test_no_browser_flag_suppresses_the_browser(cli):
+    calls = cli("--no-browser")
+    assert calls.uvicorn.called
+    assert browser_url(calls) is None
+
+
+def test_explicit_host_wins_over_server_mode(cli):
     os.environ["MODE"] = "server"
-    run = _run(["--host", "192.0.2.10"])
-    assert run.call_args.kwargs["host"] == "192.0.2.10"
+    calls = cli("--host", "192.0.2.10")
+    assert calls.uvicorn.call_args.kwargs["host"] == "192.0.2.10"
 
 
-def test_serve_explicit_host_wins_in_local():
-    run = _run(["--host", "192.0.2.10"])
-    assert run.call_args.kwargs["host"] == "192.0.2.10"
+def test_explicit_host_wins_in_local(cli):
+    calls = cli("--host", "192.0.2.10", "--no-browser")
+    assert calls.uvicorn.call_args.kwargs["host"] == "192.0.2.10"
 
 
-def test_serve_sets_no_server_only_env_vars_in_local(tmp_path: Path):
-    """serve must not export a var that MODE=local's Settings() would reject."""
-    _run(["--port", "9000", "--data-dir", str(tmp_path)])
+def test_port_and_reload_reach_uvicorn(cli):
+    calls = cli("--port", 9100, "--reload", "--no-browser")
+    assert calls.uvicorn.call_args.kwargs["port"] == 9100
+    assert calls.uvicorn.call_args.kwargs["reload"] is True
+
+
+def test_data_dir_flag_sets_data_dir_env(cli, tmp_path: Path):
+    cli("--data-dir", tmp_path, "--no-browser")
+    assert os.environ["DATA_DIR"] == str(tmp_path)
+
+
+def test_sets_no_server_only_env_vars_in_local(cli, tmp_path: Path):
+    """The command must not export a var that MODE=local's Settings() rejects."""
+    cli("--port", 9000, "--data-dir", tmp_path, "--no-browser")
     leaked = SERVER_ONLY_FIELDS & {k.lower() for k in os.environ}
     assert not leaked
 
@@ -61,6 +149,139 @@ def test_serve_sets_no_server_only_env_vars_in_local(tmp_path: Path):
     Settings()
 
 
-def test_serve_data_dir_flag_sets_data_dir_env(tmp_path: Path):
-    _run(["--data-dir", str(tmp_path)])
-    assert os.environ["DATA_DIR"] == str(tmp_path)
+# --- --info / --version ----------------------------------------------------
+
+
+def test_info_prints_version_and_exits_without_serving(cli):
+    calls = cli("--info")
+    assert "Version:" in calls.result.output
+    assert "DATA_DIR" in calls.result.output
+    assert "DATABASE_URL" in calls.result.output
+    assert "REDIS_URL" in calls.result.output
+    assert not calls.uvicorn.called
+
+
+def test_version_exits_without_serving(cli):
+    calls = cli("--version")
+    assert not calls.uvicorn.called
+
+
+# --- TARGET registration ---------------------------------------------------
+
+
+def test_directory_target_registers_a_project_then_serves(cli, tmp_path: Path):
+    workdir = tmp_path / "study"
+    (workdir / ".git").mkdir(parents=True)
+    calls = cli(workdir, "--no-browser")
+
+    assert calls.migrations.called
+    assert calls.project.call_args.args[1] == workdir
+    assert not calls.network.called
+    assert calls.uvicorn.called
+
+
+def test_relative_directory_target_is_registered_absolute(cli, tmp_path: Path):
+    workdir = tmp_path / "study"
+    (workdir / ".git").mkdir(parents=True)
+    with CliRunner().isolated_filesystem(temp_dir=tmp_path) as cwd:
+        calls = cli(Path(os.path.relpath(workdir, cwd)), "--no-browser")
+    registered = calls.project.call_args.args[1]
+    assert registered.is_absolute()
+    assert registered == workdir.resolve()
+
+
+def test_nc_target_registers_a_network_then_serves(cli, tmp_path: Path):
+    netcdf = tmp_path / "study.nc"
+    netcdf.write_bytes(b"the service that reads this is stubbed out")
+    calls = cli(netcdf, "--no-browser")
+
+    assert calls.migrations.called
+    assert calls.network.call_args.args[1] == netcdf
+    assert not calls.project.called
+    assert calls.uvicorn.called
+
+
+def test_target_of_unusable_kind_is_a_usage_error(cli, tmp_path: Path):
+    stray = tmp_path / "notes.txt"
+    stray.write_text("hello")
+    calls = cli(stray, exit_code=2)
+    assert not calls.network.called
+    assert not calls.project.called
+    assert not calls.uvicorn.called
+
+
+def test_nonexistent_target_exits_nonzero_without_serving(cli, tmp_path: Path):
+    calls = cli(tmp_path / "nope", exit_code=2)
+    assert not calls.uvicorn.called
+
+
+def test_nonexistent_nc_target_reports_the_services_refusal(cli, tmp_path: Path):
+    """A missing `.nc` is the service's refusal to relay, not a usage error.
+
+    Runs the real `register_network_path`, whose path validation fires before it
+    ever looks at the session, so the stubbed session is never touched.
+    """
+    with patch(
+        "pypsa_app.backend.services.network.register_network_path",
+        real_register_network_path,
+    ):
+        calls = cli(tmp_path / "gone.nc", exit_code=1)
+    assert "not found" in calls.result.output.lower()
+    assert not calls.uvicorn.called
+
+
+def test_target_in_server_mode_is_a_usage_error(cli, tmp_path: Path):
+    os.environ["MODE"] = "server"
+    workdir = tmp_path / "study"
+    (workdir / ".git").mkdir(parents=True)
+    calls = cli(workdir, exit_code=2)
+    assert not calls.project.called
+    assert not calls.migrations.called
+    assert not calls.uvicorn.called
+
+
+def test_project_registration_error_reports_and_does_not_serve(cli, tmp_path: Path):
+    workdir = tmp_path / "study"
+    workdir.mkdir()
+
+    def boom(*_args, **_kwargs):
+        raise RegistrationError(422, f"not a git repository: {workdir}")
+
+    with patch(
+        "pypsa_app.backend.services.project_registry.register_project_dir", boom
+    ):
+        calls = cli(workdir, exit_code=1)
+    assert "not a git repository" in calls.result.output
+    assert not calls.uvicorn.called
+
+
+# --- fail-fast on an occupied port ----------------------------------------
+
+
+def test_occupied_port_exits_nonzero(tmp_path: Path):
+    """No guard of our own: uvicorn's bind failure must end the process."""
+    with socket.socket() as occupied:
+        occupied.bind(("127.0.0.1", 0))
+        occupied.listen(1)
+        port = occupied.getsockname()[1]
+
+        proc = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "pypsa_app.cli",
+                "--no-browser",
+                "--host",
+                "127.0.0.1",
+                "--port",
+                str(port),
+            ],
+            env={**os.environ, "MODE": "local", "DATA_DIR": str(tmp_path / "data")},
+            capture_output=True,
+            text=True,
+            timeout=300,
+            check=False,
+        )
+
+    assert proc.returncode != 0, proc.stdout + proc.stderr
+    assert "address already in use" in (proc.stdout + proc.stderr).lower()

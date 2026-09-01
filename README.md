@@ -40,6 +40,21 @@ make test-stack-down   # tear it down (-v, so the next boot starts empty)
 The stack ships a local [Snakedispatch](https://github.com/PyPSA/snakedispatch) backend, so the
 runs feature is enabled by default (`SNAKEDISPATCH_BACKENDS` in `compose/compose.yaml`).
 
+### Local mode
+
+Single-user, no Docker: one process on SQLite with auth off. Starting it is the whole CLI.
+
+```bash
+uv run pypsa-app                 # serve at http://127.0.0.1:8000 and open a browser
+uv run pypsa-app ~/my-study      # register a workflow checkout as a project, then serve
+uv run pypsa-app ~/base.nc       # register a network file where it lies, then serve
+uv run pypsa-app --no-browser --port 8080
+uv run pypsa-app --info          # version, interpreter, and the data/database env vars
+```
+
+A registered directory or file is used in place, never copied. Its only settings are `MODE`
+and `DATA_DIR` (`--data-dir` overrides the latter); everything else is server-mode only.
+
 ### Frontend
 
 React + Vite SPA in `frontend/app/` (shadcn/ui, MapLibre, ECharts, TanStack Query).
