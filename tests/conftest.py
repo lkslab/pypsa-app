@@ -271,6 +271,9 @@ def _eager_flow_runs(request: pytest.FixtureRequest, fresh_engine, monkeypatch):
 
     flows_by_path = {
         f"{fl.name}/{serving.DEPLOYMENT_NAME}": fl for fl in serving.SERVED_FLOWS
+    } | {
+        f"{fl.name}/{serving.RUN_DEPLOYMENT_NAME}": fl
+        for fl in serving.RUN_SERVED_FLOWS
     }
     pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="test-flow")
 

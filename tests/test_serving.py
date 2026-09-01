@@ -30,3 +30,35 @@ def test_all_deployments_covers_every_flow() -> None:
 def test_all_deployments_share_one_deployment_name() -> None:
     assert serving.DEPLOYMENT_NAME == "pypsa-app"
     assert {d.name for d in serving.all_deployments()} == {serving.DEPLOYMENT_NAME}
+
+
+def test_run_deployments_are_served_under_their_own_name() -> None:
+    deployments = serving.run_deployments()
+
+    assert serving.RUN_DEPLOYMENT_NAME == "pypsa-app-runs"
+    assert [d.flow_name for d in deployments] == ["run-workflow-local"]
+    assert {d.name for d in deployments} == {serving.RUN_DEPLOYMENT_NAME}
+
+
+def test_run_deployments_are_disjoint_from_the_task_deployments() -> None:
+    task_flows = {d.flow_name for d in serving.all_deployments()}
+
+    assert not task_flows & {d.flow_name for d in serving.run_deployments()}
+
+
+def test_run_concurrency_defaults_to_one(monkeypatch) -> None:
+    monkeypatch.delenv("PYPSA_RUN_CONCURRENCY", raising=False)
+
+    assert serving.run_concurrency_limit() == 1
+
+
+def test_run_concurrency_reads_its_env_var(monkeypatch) -> None:
+    monkeypatch.setenv("PYPSA_RUN_CONCURRENCY", "4")
+
+    assert serving.run_concurrency_limit() == 4
+
+
+def test_run_concurrency_ignores_a_non_integer(monkeypatch) -> None:
+    monkeypatch.setenv("PYPSA_RUN_CONCURRENCY", "many")
+
+    assert serving.run_concurrency_limit() == 1

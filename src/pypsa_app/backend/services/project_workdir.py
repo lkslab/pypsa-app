@@ -42,6 +42,20 @@ def project_dir(project_id: uuid.UUID) -> Path:
     return settings.projects_path / str(project_id)
 
 
+def app_private_dir(project_id: uuid.UUID) -> Path:
+    """Where the app keeps its own per-project files, hidden from the listing.
+
+    Dot-prefixed, so ``list_workdir`` and the workflow clone's git both ignore
+    it and a user never sees run bookkeeping as workdir content.
+    """
+    return project_dir(project_id) / ".pypsa-app"
+
+
+def snkmt_db_path(project_id: uuid.UUID) -> Path:
+    """The snkmt database the project's latest local run logs into."""
+    return app_private_dir(project_id) / "snkmt.db"
+
+
 def ensure_project_dirs(project_id: uuid.UUID) -> Path:
     """Create the workdir with its data/ and networks/ subdirs."""
     root = project_dir(project_id)
