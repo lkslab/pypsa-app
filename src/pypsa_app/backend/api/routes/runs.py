@@ -4,7 +4,7 @@ import logging
 import urllib.parse
 import uuid
 from collections.abc import Sequence
-from typing import Annotated, Any, Literal, cast
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from fastapi import Path as PathParam
@@ -317,27 +317,6 @@ def update_run(
     return RunResponse.model_validate(run)
 
 
-def _demo_run_logs(
-    run: Run, output_format: Literal["text"] | None
-) -> StreamingResponse:
-    """Serve fixture logs in demo mode, matching the live text/SSE responses."""
-    if run.status in {RunStatus.PENDING, RunStatus.SETUP}:
-        body = "Waiting for logs...\n"
-    else:
-        log_path = settings.data_dir_path / "pypsa_demo_run_logs.txt"
-        body = log_path.read_text() if log_path.exists() else "(no demo logs file)\n"
-    if output_format == "text":
-        return StreamingResponse(iter([body]), media_type="text/plain")
-    sse_payload = (
-        "".join(f"data: {line}\n\n" for line in body.splitlines())
-        + "event: done\ndata: \n\n"
-    )
-    return StreamingResponse(
-        iter([sse_payload]),
-        media_type="text/event-stream",
-    )
-
-
 @router.get("/{run_id}/logs")
 def stream_run_logs(
     auth: Annotated[Authorized[Run], Depends(require_run("read"))],
@@ -348,8 +327,6 @@ def stream_run_logs(
 ) -> StreamingResponse:
     """Stream live logs via SSE, or plain text with ?format=text."""
     run = auth.model
-    if settings.demo_mode:
-        return _demo_run_logs(run, output_format)
     sd_client = backend_registry.require_client(run.backend_id)
     if output_format == "text":
         return StreamingResponse(
@@ -362,24 +339,12 @@ def stream_run_logs(
     )
 
 
-def _demo_run_workflow(run: Run) -> dict[str, Any]:
-    """Serve a workflow fixture in demo mode, or an empty workflow if absent."""
-    import json  # noqa: PLC0415  local: only the demo branch parses json
-
-    fixture = settings.data_dir_path / "demo_workflows" / f"{run.job_id}.json"
-    if fixture.exists():
-        return cast("dict[str, Any]", json.loads(fixture.read_text()))
-    return {"rules": [], "rulegraph": {"nodes": []}, "errors": []}
-
-
 @router.get("/{run_id}/workflow")
 def get_run_workflow(
     auth: Annotated[Authorized[Run], Depends(require_run("read"))],
 ) -> dict[str, Any]:
     """Get workflow metadata (DAG, rules, jobs, errors) for a run."""
     run = auth.model
-    if settings.demo_mode:
-        return _demo_run_workflow(run)
     client = backend_registry.require_client(run.backend_id)
     return client.get_job_workflow(str(run.job_id))
 

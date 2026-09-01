@@ -9,7 +9,6 @@ from fastapi import HTTPException, Request
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.auth.password import hash_password, verify_password
 from pypsa_app.backend.auth.service_accounts import hash_api_key
 from pypsa_app.backend.auth.session import STORE_TRANSIENT_ERRORS, get_session_store
 from pypsa_app.backend.database import new_session
@@ -81,35 +80,6 @@ def ensure_system_user(db: Session) -> User:
         db.commit()
         db.refresh(system_user)
     return system_user
-
-
-def ensure_demo_user(db: Session) -> User:
-    """Return the shared demo user, creating it if missing.
-
-    A plain role-`user` account with the configured demo password. Idempotent,
-    re-hashes when the configured password changed.
-    """
-    demo_user = db.scalars(
-        select(User).where(User.username == settings.demo_username)
-    ).first()
-    if not demo_user:
-        demo_user = User(
-            username=settings.demo_username,
-            role=UserRole.USER,
-            password_hash=hash_password(settings.demo_password),
-        )
-        db.add(demo_user)
-        db.commit()
-        db.refresh(demo_user)
-        return demo_user
-
-    if demo_user.password_hash is None or not verify_password(
-        settings.demo_password, demo_user.password_hash
-    ):
-        demo_user.password_hash = hash_password(settings.demo_password)
-        db.commit()
-        db.refresh(demo_user)
-    return demo_user
 
 
 def _as_utc(dt: datetime) -> datetime:

@@ -54,7 +54,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   http = stubFetch()
   localStorage.clear()
-  http.route("/api/v1/version/", { version: "1.0.0", mode: "server", auth_enabled: true, demo_mode: false, runs_enabled: false })
+  http.route("/api/v1/version/", { version: "1.0.0", mode: "server", auth_enabled: true, runs_enabled: false })
   http.route("/api/v1/auth/me", { id: ME, username: "alice", role: "user", permissions: [] })
   http.route("/api/v1/projects/", PROJECTS)
 })

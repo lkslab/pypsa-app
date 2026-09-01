@@ -21,7 +21,6 @@ const setup = (mode: "local" | "server") => {
     version: "1.0.0",
     mode,
     auth_enabled: authEnabled,
-    demo_mode: false,
     runs_enabled: false,
   })
   if (authEnabled) {
@@ -74,7 +73,6 @@ describe("RunsListPage dirty marker", () => {
       version: "1.0.0",
       mode: "local",
       auth_enabled: false,
-      demo_mode: false,
       runs_enabled: true,
     })
     http.route("/api/v1/projects/", { data: [], meta: {} })

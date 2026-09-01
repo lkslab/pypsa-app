@@ -37,24 +37,18 @@ describe("capabilities", () => {
 
 describe("mayWriteOwned", () => {
   it("allows the owner", () => {
-    expect(mayWriteOwned("ada", { readOnly: false, isAdmin: false, user: asUser("ada") })).toBe(true)
+    expect(mayWriteOwned("ada", { isAdmin: false, user: asUser("ada") })).toBe(true)
   })
 
   it("refuses someone else's resource", () => {
-    expect(mayWriteOwned("grace", { readOnly: false, isAdmin: false, user: asUser("ada") })).toBe(false)
+    expect(mayWriteOwned("grace", { isAdmin: false, user: asUser("ada") })).toBe(false)
   })
 
   it("allows an admin on someone else's resource", () => {
-    expect(mayWriteOwned("grace", { readOnly: false, isAdmin: true, user: asUser("ada") })).toBe(true)
+    expect(mayWriteOwned("grace", { isAdmin: true, user: asUser("ada") })).toBe(true)
   })
 
   it("allows single-user mode, where there is no user to compare against", () => {
-    expect(mayWriteOwned("system", { readOnly: false, isAdmin: true, user: null })).toBe(true)
-  })
-
-  it("refuses everything in read-only mode, owner and admin alike", () => {
-    expect(mayWriteOwned("ada", { readOnly: true, isAdmin: false, user: asUser("ada") })).toBe(false)
-    expect(mayWriteOwned("grace", { readOnly: true, isAdmin: true, user: asUser("ada") })).toBe(false)
-    expect(mayWriteOwned("system", { readOnly: true, isAdmin: true, user: null })).toBe(false)
+    expect(mayWriteOwned("system", { isAdmin: true, user: null })).toBe(true)
   })
 })

@@ -46,8 +46,6 @@ export interface CommandCtx {
   runsEnabled?: boolean
   /** The administration surface is meaningful — there are other accounts to manage. */
   canAdminister?: boolean
-  /** Demo deployments refuse every write, so the commands that write are disabled. */
-  readOnly?: boolean
   /** Whether the workspace route is on screen — gates the Editor and View commands. */
   inWorkspace?: boolean
   /** Route navigation, supplied by the palette (commands have no hook scope). */
@@ -96,7 +94,6 @@ export const commands: Command[] = [
     label: "Upload network",
     group: "Create",
     icon: Upload,
-    enabled: (c) => !c.readOnly,
     run: () => showDialog({ kind: "uploadNetwork" }),
   },
   {
@@ -104,7 +101,7 @@ export const commands: Command[] = [
     label: "New run",
     group: "Create",
     icon: Play,
-    enabled: (c) => !!c.runsEnabled && !c.readOnly,
+    enabled: (c) => !!c.runsEnabled,
     run: () => showDialog({ kind: "newRun" }),
   },
 
@@ -113,7 +110,6 @@ export const commands: Command[] = [
     label: "New project",
     group: "Create",
     icon: FolderPlus,
-    enabled: (c) => !c.readOnly,
     run: () => showDialog({ kind: "new-project" }),
   },
 
@@ -124,7 +120,7 @@ export const commands: Command[] = [
     icon: FileText,
     // A report lives inside a project, so outside a workspace there is nothing
     // to create it into.
-    enabled: (c) => !c.readOnly && inWorkspace(c),
+    enabled: (c) => inWorkspace(c),
     run: (c) => {
       const projectId = useTabStore.getState().activeProjectId
       if (!projectId) return

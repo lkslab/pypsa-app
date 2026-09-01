@@ -33,7 +33,6 @@ const renderAuth = () => {
 const versionWith = (auth: Record<string, boolean> | null) => ({
   version: "test",
   pypsa_version: "0",
-  demo_mode: false,
   runs_enabled: false,
   agent_enabled: false,
   agent_models: [],

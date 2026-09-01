@@ -10,7 +10,7 @@ import asyncio
 import contextlib
 import logging
 import secrets
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -32,7 +32,6 @@ from pypsa_app.backend.api.routes import (
     networks,
     plots,
     projects,
-    public,
     reports,
     runs,
     statistics,
@@ -41,10 +40,7 @@ from pypsa_app.backend.api.routes import (
 )
 from pypsa_app.backend.api.routes import settings as settings_routes
 from pypsa_app.backend.auth import session
-from pypsa_app.backend.auth.authenticate import (
-    ensure_demo_user,
-    ensure_system_user,
-)
+from pypsa_app.backend.auth.authenticate import ensure_system_user
 from pypsa_app.backend.cache import get_cache_service
 from pypsa_app.backend.database import get_engine, new_session
 from pypsa_app.backend.models import SnakedispatchBackend
@@ -201,9 +197,7 @@ def _prepare_database(settings: Settings) -> None:
     try:
         db.execute(text("SELECT 1"))
         logger.info("Database ready")
-        if settings.demo_mode:
-            ensure_demo_user(db)
-        elif not settings.auth_enabled:
+        if not settings.auth_enabled:
             ensure_system_user(db)
     finally:
         db.close()
@@ -308,9 +302,6 @@ def _make_lifespan(
 
 def _add_middleware(app: FastAPI, settings: Settings) -> None:
     """Middleware, outermost first. Order is behaviour, so it lives in one place."""
-    if settings.demo_mode:
-        _add_demo_readonly_middleware(app)
-
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[o.strip() for o in settings.cors_origins.split(",")],
@@ -318,38 +309,6 @@ def _add_middleware(app: FastAPI, settings: Settings) -> None:
         allow_methods=["*"],
         allow_headers=["*"],
     )
-
-
-# Writes the demo deployment refuses. Kept as paths rather than a permission,
-# because it is a property of the deployment and not of the caller.
-_DEMO_POST_ALLOWLIST = frozenset(
-    {
-        f"{API_V1_PREFIX}/auth/login",
-        f"{API_V1_PREFIX}/auth/logout",
-        f"{API_V1_PREFIX}/plots/generate",
-        f"{API_V1_PREFIX}/plots/explore",
-        f"{API_V1_PREFIX}/statistics/",
-        f"{API_V1_PREFIX}/statistics",
-        f"{API_V1_PREFIX}/statistics/batch",
-    }
-)
-
-
-def _add_demo_readonly_middleware(app: FastAPI) -> None:
-    @app.middleware("http")
-    async def _demo_readonly(
-        request: Request,
-        call_next: Callable[[Request], Awaitable[Response]],
-    ) -> Response:
-        if (
-            request.method not in ("GET", "HEAD", "OPTIONS")
-            and request.url.path not in _DEMO_POST_ALLOWLIST
-        ):
-            return JSONResponse(
-                status_code=403,
-                content={"detail": "Demo deployment is read-only"},
-            )
-        return await call_next(request)
 
 
 def _add_exception_handlers(app: FastAPI) -> None:
@@ -404,18 +363,15 @@ def _include_routers(app: FastAPI, settings: Settings) -> None:
     api = APIRouter(dependencies=[Depends(rate_limit_default)])
     if settings.auth_enabled:
         api.include_router(auth.router, prefix=f"{API_V1_PREFIX}/auth", tags=["auth"])
-    # Public share links must not depend on auth being enabled.
-    api.include_router(public.router, prefix=f"{API_V1_PREFIX}/public", tags=["public"])
     api.include_router(admin.router, prefix=f"{API_V1_PREFIX}/admin", tags=["admin"])
     api.include_router(
         networks.router, prefix=f"{API_V1_PREFIX}/networks", tags=["networks"]
     )
-    if not settings.demo_mode:
-        api.include_router(
-            network_ingest.router,
-            prefix=f"{API_V1_PREFIX}/networks",
-            tags=["networks"],
-        )
+    api.include_router(
+        network_ingest.router,
+        prefix=f"{API_V1_PREFIX}/networks",
+        tags=["networks"],
+    )
     api.include_router(
         projects.router, prefix=f"{API_V1_PREFIX}/projects", tags=["projects"]
     )

@@ -49,7 +49,7 @@ describe("project dialogs while the project is still loading", () => {
 describe("the publish warning", () => {
   it("counts the reports and chats a publish would expose, not just the networks", async () => {
     const http = stubFetch()
-    http.route("/api/v1/version/", { version: "1.0.0", mode: "server", auth_enabled: true, demo_mode: false, runs_enabled: false })
+    http.route("/api/v1/version/", { version: "1.0.0", mode: "server", auth_enabled: true, runs_enabled: false })
     http.route(`/api/v1/projects/${PROJECT_ID}`, {
       id: PROJECT_ID,
       user_id: "u1",

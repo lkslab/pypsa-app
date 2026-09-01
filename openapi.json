@@ -2460,134 +2460,6 @@
     "title": "PromoteRequest",
     "type": "object"
    },
-   "PublicRunResponse": {
-    "properties": {
-     "backend": {
-      "$ref": "#/components/schemas/BackendPublicResponse"
-     },
-     "completed_at": {
-      "anyOf": [
-       {
-        "format": "date-time",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Completed At"
-     },
-     "configfile": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Configfile"
-     },
-     "created_at": {
-      "format": "date-time",
-      "title": "Created At",
-      "type": "string"
-     },
-     "git_ref": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Git Ref"
-     },
-     "git_sha": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Git Sha"
-     },
-     "id": {
-      "format": "uuid",
-      "title": "Id",
-      "type": "string"
-     },
-     "jobs_finished": {
-      "anyOf": [
-       {
-        "type": "integer"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Jobs Finished"
-     },
-     "networks": {
-      "items": {
-       "$ref": "#/components/schemas/RunNetworkSummary"
-      },
-      "title": "Networks",
-      "type": "array"
-     },
-     "owner": {
-      "$ref": "#/components/schemas/UserPublicResponse"
-     },
-     "started_at": {
-      "anyOf": [
-       {
-        "format": "date-time",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Started At"
-     },
-     "status": {
-      "$ref": "#/components/schemas/RunStatus"
-     },
-     "total_job_count": {
-      "anyOf": [
-       {
-        "type": "integer"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Total Job Count"
-     },
-     "visibility": {
-      "$ref": "#/components/schemas/Visibility"
-     },
-     "workflow": {
-      "title": "Workflow",
-      "type": "string"
-     }
-    },
-    "required": [
-     "id",
-     "status",
-     "workflow",
-     "created_at",
-     "visibility",
-     "owner",
-     "backend",
-     "networks"
-    ],
-    "title": "PublicRunResponse",
-    "type": "object"
-   },
    "RedisStatsResponse": {
     "properties": {
      "available": {
@@ -4487,10 +4359,6 @@
       "title": "Auth Enabled",
       "type": "boolean"
      },
-     "demo_mode": {
-      "title": "Demo Mode",
-      "type": "boolean"
-     },
      "mode": {
       "enum": [
        "local",
@@ -4517,7 +4385,6 @@
      "pypsa_version",
      "mode",
      "auth_enabled",
-     "demo_mode",
      "runs_enabled",
      "agent_enabled",
      "agent_models",
@@ -8644,51 +8511,6 @@
     "summary": "Create Project Workspace",
     "tags": [
      "projects"
-    ]
-   }
-  },
-  "/api/v1/public/runs/{run_id}": {
-   "get": {
-    "operationId": "get_public_run_api_v1_public_runs__run_id__get",
-    "parameters": [
-     {
-      "description": "Run UUID",
-      "in": "path",
-      "name": "run_id",
-      "required": true,
-      "schema": {
-       "description": "Run UUID",
-       "format": "uuid",
-       "title": "Run Id",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/PublicRunResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Get Public Run",
-    "tags": [
-     "public"
     ]
    }
   },

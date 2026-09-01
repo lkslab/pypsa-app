@@ -140,8 +140,6 @@ export default function SettingsPage() {
           <dd>{version?.pypsa_version ?? "–"}</dd>
           <dt className="text-muted-foreground">Mode</dt>
           <dd>{version?.mode ?? "–"}</dd>
-          <dt className="text-muted-foreground">Demo mode</dt>
-          <dd>{version?.demo_mode ? "yes" : "no"}</dd>
           <dt className="text-muted-foreground">Runs enabled</dt>
           <dd>{version?.runs_enabled ? "yes" : "no"}</dd>
           <dt className="text-muted-foreground">Session</dt>

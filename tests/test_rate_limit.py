@@ -32,7 +32,6 @@ _SERVER_ENV = {
     "REDIS_URL": "redis://localhost:6379/0",
     "DATABASE_URL": "postgresql://x/y",
     "AUTH_ENABLED": "true",
-    "DEMO_MODE": "true",
 }
 
 
@@ -90,18 +89,15 @@ def test_get_client_ip(
 
 
 _ALICE = SimpleNamespace(id="user-uuid", username="alice")
-_DEMO = SimpleNamespace(id="demo-uuid", username="demo")
 
 
 @pytest.mark.parametrize(
     ("user", "cf_ip", "client_host", "trust_cf", "expected"),
     [
         (_ALICE, None, "10.0.0.1", False, "user:user-uuid"),
-        # Shared `demo` account must not get a per-user bucket — bucket by IP.
-        (_DEMO, "1.1.1.1", None, True, "ip:1.1.1.1"),
         (None, None, "10.0.0.9", False, "ip:10.0.0.9"),
     ],
-    ids=["user", "demo", "anon"],
+    ids=["user", "anon"],
 )
 def test_rate_limit_key(
     monkeypatch: pytest.MonkeyPatch,

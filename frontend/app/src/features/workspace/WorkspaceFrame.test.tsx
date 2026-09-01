@@ -26,7 +26,6 @@ beforeEach(() => {
     version: "1.0.0",
     mode: "server",
     auth_enabled: true,
-    demo_mode: false,
     runs_enabled: false,
     agent_enabled: true,
   })
@@ -46,7 +45,6 @@ const renderFrame = ({ chat = true, agentEnabled = true } = {}) => {
     version: "1.0.0",
     mode: "server",
     auth_enabled: true,
-    demo_mode: false,
     runs_enabled: false,
     agent_enabled: agentEnabled,
   })

@@ -1,8 +1,8 @@
 """What create_app actually assembles, for each shape of deployment.
 
 Until create_app existed no test could import the app at all, so the router
-set, the middleware order and the demo write block were only ever exercised in
-production. These build the real thing.
+set and the middleware order were only ever exercised in production. These
+build the real thing.
 """
 
 from pathlib import Path
@@ -38,11 +38,6 @@ def build_authenticated(**overrides: object) -> FastAPI:
     )
 
 
-def build_demo(**overrides: object) -> FastAPI:
-    # Demo mode now runs on the full auth stack (shared demo account).
-    return build_authenticated(demo_mode=True, **overrides)
-
-
 def paths(app: FastAPI) -> set[str]:
     return set(app.openapi()["paths"])
 
@@ -59,11 +54,6 @@ def test_anonymous_deployment_omits_the_auth_only_routers() -> None:
     app = build()
 
     assert not any(p.startswith(f"{API_V1_PREFIX}/auth") for p in paths(app))
-
-
-def test_public_share_links_do_not_depend_on_auth() -> None:
-    """Public run links must resolve even when auth is off (single-user mode)."""
-    assert any(p.startswith(f"{API_V1_PREFIX}/public") for p in paths(build()))
 
 
 def test_app_boots_without_oauth_settings() -> None:
@@ -100,16 +90,8 @@ def test_runs_appear_once_a_backend_is_configured() -> None:
     assert any(p.startswith(f"{API_V1_PREFIX}/runs") for p in paths(app))
 
 
-def test_demo_mode_drops_the_upload_routes_and_keeps_runs() -> None:
-    app = build_demo()
-
-    # network_ingest is where upload and from-url live.
-    assert f"{API_V1_PREFIX}/networks/from-url" not in paths(app)
-    assert any(p.startswith(f"{API_V1_PREFIX}/runs") for p in paths(app))
-
-
 def test_every_deployment_serves_health_and_the_api_root() -> None:
-    shapes = (build(), build_demo())
+    shapes = (build(), build_authenticated())
     for app in shapes:
         assert "/health" in paths(app)
         assert "/" in paths(app)

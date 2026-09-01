@@ -116,7 +116,7 @@ const setup = ({
   path = `/runs/${RUN_ID}`,
   workflow = { rules: [] } as Record<string, unknown>,
 } = {}) => {
-  http.route("/api/v1/version/", { version: "1.0.0", mode: "server", auth_enabled: true, demo_mode: false, runs_enabled: runsEnabled })
+  http.route("/api/v1/version/", { version: "1.0.0", mode: "server", auth_enabled: true, runs_enabled: runsEnabled })
   http.route("/api/v1/auth/me", { username, role: "user", permissions })
   if (runMissing) {
     http.route(`/api/v1/runs/${RUN_ID}`, { detail: "Run not found" }, 404)

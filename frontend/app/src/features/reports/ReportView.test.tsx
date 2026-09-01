@@ -77,7 +77,6 @@ const setup = ({
     version: "1.0.0",
     mode: "server",
     auth_enabled: true,
-    demo_mode: false,
     runs_enabled: false,
   })
   http.route("/api/v1/auth/me", { username: me, role: "user", permissions: [] })
