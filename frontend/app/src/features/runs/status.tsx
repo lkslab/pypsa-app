@@ -1,4 +1,4 @@
-import { Ban, Check, CircleAlert, Clock, Loader2, TriangleAlert, Wrench } from "lucide-react"
+import { Ban, Check, CircleAlert, Clock, Loader2, TriangleAlert } from "lucide-react"
 import type { LucideIcon } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Progress } from "@/components/ui/progress"
@@ -12,25 +12,23 @@ import { cn } from "@/lib/utils"
  * translated once here rather than title-cased at each call site.
  */
 export const RUN_STATUS_LABEL: Record<RunStatus, string> = {
-  PENDING: "Queued",
-  SETUP: "Preparing",
+  QUEUED: "Queued",
   RUNNING: "Running",
   COMPLETED: "Completed",
   FAILED: "Failed",
-  ERROR: "Error",
   CANCELLED: "Cancelled",
+  CRASHED: "Error",
 }
 
 const STATUS_STYLES: Record<RunStatus, string> = {
-  PENDING: "bg-secondary text-secondary-foreground",
-  SETUP: "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200",
+  QUEUED: "bg-secondary text-secondary-foreground",
   RUNNING: "bg-sky-100 text-sky-900 dark:bg-sky-950 dark:text-sky-200",
   COMPLETED: "bg-primary text-primary-foreground",
   // The dark-mode destructive token is a light red, so white text on it fails
   // contrast; pin the pairing per scheme instead of inheriting it.
   FAILED: "bg-destructive text-white dark:bg-red-950 dark:text-red-100",
-  ERROR: "bg-destructive text-white dark:bg-red-950 dark:text-red-100",
   CANCELLED: "bg-secondary text-muted-foreground",
+  CRASHED: "bg-destructive text-white dark:bg-red-950 dark:text-red-100",
 }
 
 /**
@@ -39,15 +37,14 @@ const STATUS_STYLES: Record<RunStatus, string> = {
  * "collecting" and "completed" as the same green dot.
  */
 const STATUS_GLYPH: Record<RunStatus, { icon: LucideIcon; className: string }> = {
-  PENDING: { icon: Clock, className: "text-muted-foreground" },
-  SETUP: { icon: Wrench, className: "text-amber-600 dark:text-amber-400" },
+  QUEUED: { icon: Clock, className: "text-muted-foreground" },
   RUNNING: { icon: Loader2, className: "animate-spin text-sky-600 dark:text-sky-400" },
   COMPLETED: { icon: Check, className: "text-primary" },
-  // FAILED = the run itself failed; ERROR = the run could not be created/dispatched.
+  // FAILED = the run itself failed; CRASHED = the run could not be created/dispatched.
   // Same red, distinct glyph shape so the two are told apart at a glance.
   FAILED: { icon: CircleAlert, className: "text-destructive" },
-  ERROR: { icon: TriangleAlert, className: "text-destructive" },
   CANCELLED: { icon: Ban, className: "text-muted-foreground" },
+  CRASHED: { icon: TriangleAlert, className: "text-destructive" },
 }
 
 export function RunStatusBadge({ status }: { status: RunStatus }) {

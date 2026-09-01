@@ -203,7 +203,7 @@ describe("useSetRunVisibility", () => {
 
 describe("useCreateRun", () => {
   it("navigates to the new run's page so the launch is visible", async () => {
-    http.reply({ id: "r9", status: "PENDING" })
+    http.reply({ id: "r9", status: "QUEUED" })
     const { result, invalidated } = setupWithLocation(() => useCreateRun())
     result.current.hook.mutate({
       project_id: "p1",

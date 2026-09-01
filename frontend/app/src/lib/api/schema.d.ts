@@ -1535,6 +1535,9 @@ export interface paths {
         /**
          * Stream Run Logs
          * @description Stream live logs via SSE, or plain text with ?format=text.
+         *
+         *     Local runs have no Snakedispatch client to ask; their logs live in
+         *     Prefect, keyed by the run's own id (the flow run it executes as).
          */
         get: operations["stream_run_logs_api_v1_runs__run_id__logs_get"];
         put?: never;
@@ -2660,10 +2663,10 @@ export interface components {
             /** Configfile */
             configfile?: string | null;
             /**
-             * Job Id
+             * Id
              * Format: uuid
              */
-            job_id: string;
+            id: string;
             status: components["schemas"]["RunStatus"];
             /** Workflow */
             workflow: string;
@@ -3044,10 +3047,14 @@ export interface components {
         };
         /**
          * RunStatus
-         * @description Run status, mirrors Snakedispatch's JobStatus.
+         * @description Coarse run status, shared by every execution backend.
+         *
+         *     Snakedispatch's JobStatus and Prefect's StateType each collapse onto these
+         *     six members through the mapping tables in ``services/run_status.py``,
+         *     rather than the app tracking either vocabulary's finer-grained states.
          * @enum {string}
          */
-        RunStatus: "PENDING" | "SETUP" | "RUNNING" | "COMPLETED" | "FAILED" | "ERROR" | "CANCELLED";
+        RunStatus: "QUEUED" | "RUNNING" | "COMPLETED" | "FAILED" | "CANCELLED" | "CRASHED";
         /**
          * RunSummary
          * @description Lightweight run representation for list endpoints.

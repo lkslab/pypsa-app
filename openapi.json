@@ -2353,9 +2353,9 @@
       ],
       "title": "Configfile"
      },
-     "job_id": {
+     "id": {
       "format": "uuid",
-      "title": "Job Id",
+      "title": "Id",
       "type": "string"
      },
      "status": {
@@ -2367,7 +2367,7 @@
      }
     },
     "required": [
-     "job_id",
+     "id",
      "workflow",
      "status"
     ],
@@ -3427,15 +3427,14 @@
     "type": "object"
    },
    "RunStatus": {
-    "description": "Run status, mirrors Snakedispatch's JobStatus.",
+    "description": "Coarse run status, shared by every execution backend.\n\nSnakedispatch's JobStatus and Prefect's StateType each collapse onto these\nsix members through the mapping tables in ``services/run_status.py``,\nrather than the app tracking either vocabulary's finer-grained states.",
     "enum": [
-     "PENDING",
-     "SETUP",
+     "QUEUED",
      "RUNNING",
      "COMPLETED",
      "FAILED",
-     "ERROR",
-     "CANCELLED"
+     "CANCELLED",
+     "CRASHED"
     ],
     "title": "RunStatus",
     "type": "string"
@@ -9408,7 +9407,7 @@
   },
   "/api/v1/runs/{run_id}/logs": {
    "get": {
-    "description": "Stream live logs via SSE, or plain text with ?format=text.",
+    "description": "Stream live logs via SSE, or plain text with ?format=text.\n\nLocal runs have no Snakedispatch client to ask; their logs live in\nPrefect, keyed by the run's own id (the flow run it executes as).",
     "operationId": "stream_run_logs_api_v1_runs__run_id__logs_get",
     "parameters": [
      {

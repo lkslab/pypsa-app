@@ -60,7 +60,7 @@ export function useRunCompletionNotices(enabled = true) {
 
       const open = () => navigate(`/runs/${run.id}`)
       const label = RUN_STATUS_LABEL[run.status]
-      const failed = run.status === "FAILED" || run.status === "ERROR"
+      const failed = run.status === "FAILED" || run.status === "CRASHED"
       const line = `${run.workflow} — ${label.toLowerCase()}`
 
       if (failed) {

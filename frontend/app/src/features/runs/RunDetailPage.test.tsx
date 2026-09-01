@@ -74,7 +74,7 @@ const noDeviations = () =>
 const RUN_ID = "11111111-1111-1111-1111-111111111111"
 
 const run = (overrides: Record<string, unknown> = {}) => ({
-  job_id: RUN_ID,
+  id: RUN_ID,
   workflow: "pypsa-eur",
   status: "RUNNING",
   visibility: "private",

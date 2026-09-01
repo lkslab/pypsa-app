@@ -194,7 +194,7 @@ describe("CreateRunDialog", () => {
   })
 
   it("closes and navigates to the new run once the launch succeeds", async () => {
-    http.route("/api/v1/runs/", { id: "r7", status: "PENDING" })
+    http.route("/api/v1/runs/", { id: "r7", status: "QUEUED" })
     const { onOpenChange } = setup()
     await userEvent.type(
       screen.getByPlaceholderText("https://github.com/org/workflow.git"),

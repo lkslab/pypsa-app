@@ -535,7 +535,7 @@ function OverviewTab({
   onOpenSection: (id: string) => void
 }) {
   const { data: outputs } = useRunOutputs(runId)
-  const failed = run.status === "FAILED" || run.status === "ERROR"
+  const failed = run.status === "FAILED" || run.status === "CRASHED"
   const topOutputs = outputs?.slice(0, 5) ?? []
 
   return (
@@ -717,7 +717,7 @@ export default function RunDetailPage() {
 
   const project = run.project_id ? projects.get(run.project_id) : undefined
   const terminal = isTerminalRun(run.status)
-  const failed = run.status === "FAILED" || run.status === "ERROR"
+  const failed = run.status === "FAILED" || run.status === "CRASHED"
   const label = run.workflow
   const writable = mayWrite(run.owner.username)
 

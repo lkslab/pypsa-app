@@ -669,7 +669,7 @@ export interface RunListParams {
   filter_q?: string
 }
 
-const NON_TERMINAL = new Set(["PENDING", "SETUP", "RUNNING"])
+const NON_TERMINAL = new Set(["QUEUED", "RUNNING"])
 
 export function useRuns(params: RunListParams, enabled = true) {
   return useQuery<RunListResponse>({
@@ -846,7 +846,7 @@ export function useActiveRunCount({ enabled = true } = {}) {
   const runs = useActiveRunSummaries(enabled) ?? []
   return {
     active: runs.filter((r) => NON_TERMINAL.has(r.status)).length,
-    failed: ["FAILED", "ERROR"].includes(runs[0]?.status ?? ""),
+    failed: ["FAILED", "CRASHED"].includes(runs[0]?.status ?? ""),
   }
 }
 
