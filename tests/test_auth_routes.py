@@ -617,13 +617,6 @@ def _paths(app: FastAPI) -> set[str]:
     return set(app.openapi()["paths"])
 
 
-def test_public_router_mounts_even_with_auth_disabled() -> None:
-    """The single-user share-link 404: public runs must not depend on auth."""
-    app = create_app(Settings())  # auth disabled by default
-
-    assert any(p.startswith(f"{API_V1_PREFIX}/public") for p in _paths(app))
-
-
 def test_auth_router_is_absent_when_auth_disabled() -> None:
     app = create_app(Settings())
 

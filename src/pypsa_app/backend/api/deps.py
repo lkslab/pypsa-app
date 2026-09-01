@@ -28,9 +28,7 @@ from pypsa_app.backend.permissions import (
     RESOURCE_PERMS,
     can_access,
     can_modify,
-    effective_visibility_clause,
     has_permission,
-    join_project,
 )
 
 logger = logging.getLogger(__name__)
@@ -357,29 +355,6 @@ def require_report(
     return _dep
 
 
-def require_public_run(
-    run_id: UUID = Path(..., description="Run UUID"),
-    db: Session = Depends(get_db),
-) -> Run:
-    """Fetch a public run by UUID. No auth required.
-
-    Returns 404 for missing or private runs.
-    """
-    query = join_project(
-        select(Run).options(
-            joinedload(Run.owner),
-            joinedload(Run.backend),
-            joinedload(Run.networks),
-            joinedload(Run.project),
-        ),
-        Run,
-    ).where(Run.job_id == run_id, effective_visibility_clause(Run))
-    run = db.scalars(query).unique().first()
-    if not run:
-        raise HTTPException(404, "Run not found")
-    return run
-
-
 def load_networks(
     db: Session,
     network_ids: list[str],
@@ -473,7 +448,6 @@ __all__ = [
     "require_network",
     "require_permission",
     "require_project",
-    "require_public_run",
     "require_report",
     "require_run",
     "resolve_project_assignment",

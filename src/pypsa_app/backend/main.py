@@ -32,7 +32,6 @@ from pypsa_app.backend.api.routes import (
     networks,
     plots,
     projects,
-    public,
     reports,
     runs,
     statistics,
@@ -404,8 +403,6 @@ def _include_routers(app: FastAPI, settings: Settings) -> None:
     api = APIRouter(dependencies=[Depends(rate_limit_default)])
     if settings.auth_enabled:
         api.include_router(auth.router, prefix=f"{API_V1_PREFIX}/auth", tags=["auth"])
-    # Public share links must not depend on auth being enabled.
-    api.include_router(public.router, prefix=f"{API_V1_PREFIX}/public", tags=["public"])
     api.include_router(admin.router, prefix=f"{API_V1_PREFIX}/admin", tags=["admin"])
     api.include_router(
         networks.router, prefix=f"{API_V1_PREFIX}/networks", tags=["networks"]
