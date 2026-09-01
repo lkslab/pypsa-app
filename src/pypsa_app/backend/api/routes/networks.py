@@ -35,11 +35,11 @@ from pypsa_app.backend.schemas.network import (
 )
 from pypsa_app.backend.services.network import (
     NetworkRegistrationError,
-    NetworkService,
     delete_network_and_record,
     list_networks_page,
     register_network_path,
 )
+from pypsa_app.backend.services.record import component_page
 from pypsa_app.backend.utils.validation import InvalidPathError
 
 router = APIRouter()
@@ -127,9 +127,13 @@ def get_component_data(
     search: Annotated[str | None, Query()] = None,
     name_eq: Annotated[str | None, Query()] = None,
 ) -> ComponentDataResponse:
-    service = NetworkService(auth.model.record_path)
+    """One page of a component's static table, read straight from the record.
+
+    No network is built for this: the record answers the page out of parquet.
+    """
     try:
-        page = service.component_page(
+        page = component_page(
+            Path(auth.model.record_path),
             component_name,
             offset=pagination.offset,
             limit=pagination.limit,

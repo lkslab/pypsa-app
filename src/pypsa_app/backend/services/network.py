@@ -6,7 +6,7 @@ import shutil
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
-from typing import TYPE_CHECKING, Any, Literal, TypedDict
+from typing import TYPE_CHECKING, Any, TypedDict
 
 import pandas as pd
 import pypsa
@@ -60,19 +60,6 @@ class NetworkDbInfo(TypedDict):
     components_count: dict[str, int]
     meta: dict[str, Any]
     facets: dict[str, Any] | None
-
-
-class ComponentPage(TypedDict):
-    """One page of a component's static table, as ComponentDataResponse expects."""
-
-    component: str
-    columns: list[str]
-    dtypes: dict[str, str]
-    index: list[str]
-    data: list[list[Any]]
-    total: int
-    offset: int
-    limit: int
 
 
 if TYPE_CHECKING:
@@ -276,62 +263,6 @@ class NetworkService:
     def extract_database_info(self) -> NetworkDbInfo:
         """Extract network metadata for database storage."""
         return extract_network_info(self.n)
-
-    def component_page(
-        self,
-        component_name: str,
-        *,
-        offset: int,
-        limit: int,
-        sort_by: str | None = None,
-        sort_dir: Literal["asc", "desc"] = "asc",
-        search: str | None = None,
-        name_eq: str | None = None,
-    ) -> ComponentPage:
-        """One page of a component's static table, filtered and sorted.
-
-        Raises KeyError for unknown components, the route maps that to 404.
-        """
-        df = self.n.components[component_name].static
-
-        # Exact index lookup, for callers that know the element name (the inspector).
-        if name_eq is not None:
-            df = df[df.index.astype(str) == name_eq]
-
-        if search:
-            # Might wanna add optional regex search at some point
-            mask = (
-                df.astype(str)
-                .apply(
-                    lambda col: col.str.contains(
-                        search, case=False, regex=False, na=False
-                    )
-                )
-                .any(axis=1)
-            )
-            df = df[mask]
-
-        total = len(df)
-
-        if sort_by and sort_by in df.columns:
-            df = df.sort_values(sort_by, ascending=(sort_dir == "asc"))
-
-        page = df.iloc[offset : offset + limit]
-
-        data = []
-        for _, row in page.iterrows():
-            data.append([None if is_nonfinite_float(v) else v for v in row.tolist()])
-
-        return {
-            "component": component_name,
-            "columns": list(page.columns),
-            "dtypes": {col: str(dtype) for col, dtype in page.dtypes.items()},
-            "index": [str(i) for i in page.index],
-            "data": data,
-            "total": total,
-            "offset": offset,
-            "limit": limit,
-        }
 
     def get_record_size(self) -> int:
         """Bytes the record directory occupies on disk."""
