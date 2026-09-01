@@ -6,11 +6,15 @@ Server mode never mounts it.
 """
 
 import logging
+import re
+import tempfile
 from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
+from starlette.background import BackgroundTask
 
 from pypsa_app.backend.api.deps import (
     UNSET,
@@ -37,10 +41,14 @@ from pypsa_app.backend.services.network import (
     NetworkRegistrationError,
     delete_network_and_record,
     list_networks_page,
+    load_network,
     register_network_path,
 )
 from pypsa_app.backend.services.record import component_page
 from pypsa_app.backend.utils.validation import InvalidPathError
+
+# Anything that would break out of the quoted filename or a path segment.
+_UNSAFE_FILENAME_CHARS = re.compile(r'[\x00-\x1f\x7f/\\"]')
 
 router = APIRouter()
 local_router = APIRouter()
@@ -147,6 +155,48 @@ def get_component_data(
         raise HTTPException(404, f"Component '{component_name}' not found") from exc
 
     return ComponentDataResponse(**page)
+
+
+def _export_filename(name: str | None) -> str:
+    """A network's name, made safe for a Content-Disposition header, plus ``.nc``.
+
+    Falls back to "network" when the name is absent or nothing survives the
+    strip, so the header is never empty or malformed.
+    """
+    cleaned = _UNSAFE_FILENAME_CHARS.sub("", name or "").strip()
+    return f"{cleaned or 'network'}.nc"
+
+
+@router.get("/{network_id}/export")
+def export_network(
+    auth: Annotated[Authorized[Network], Depends(require_network("read"))],
+) -> FileResponse:
+    """Build the network on demand and hand it back as netCDF.
+
+    Generated fresh into a temp file per request and unlinked once the
+    response has streamed: the LRU behind `load_network` caches the built
+    `pypsa.Network`, never these bytes, so nothing netcdf is stored.
+    """
+    network = auth.model
+    if network.record_missing:
+        raise HTTPException(404, "Network record not found")
+
+    n = load_network(Path(network.record_path))
+
+    with tempfile.NamedTemporaryFile(suffix=".nc", delete=False) as tmp:
+        tmp_path = Path(tmp.name)
+    n.export_to_netcdf(tmp_path)
+
+    filename = _export_filename(network.name)
+    return FileResponse(
+        tmp_path,
+        media_type="application/x-netcdf",
+        background=BackgroundTask(tmp_path.unlink, missing_ok=True),
+        # Built by hand rather than through FileResponse's `filename=`, which
+        # switches to the RFC 5987 `filename*=` form for names with spaces or
+        # other non-ASCII-safe characters instead of the plain quoted form.
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 @router.delete("/{network_id}")
