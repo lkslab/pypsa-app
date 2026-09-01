@@ -7,7 +7,7 @@ without a session cookie or API key.
 import contextlib
 import logging
 import uuid
-from typing import Annotated, NamedTuple
+from typing import Annotated, Any, NamedTuple
 
 from fastapi import APIRouter, Depends, Header, HTTPException
 from sqlalchemy import select
@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.deps import get_db, load_run
 from pypsa_app.backend.api.routes.projects import resolve_workspace_workflow
-from pypsa_app.backend.api.routes.runs import _get_user_backends
+from pypsa_app.backend.api.routes.runs import _get_user_backends, in_place_workdir
 from pypsa_app.backend.models import (
     AgentMessage,
     Network,
@@ -217,11 +217,12 @@ def create_agent_run(
     db: Annotated[Session, Depends(get_db)],
     context: Annotated[TurnContext, Depends(get_turn_context)],
 ) -> AgentRunCreatedResponse:
-    """Dispatch a keyed run in the session's project workdir.
+    """Dispatch a run in the session's project workdir.
 
-    The run reuses the project's pinned workflow and is keyed on the project id,
-    so snakedispatch serializes concurrent runs on the same workdir instead of
-    the app rejecting them.
+    A provisioned project reuses its pinned workflow, keyed on the project id so
+    snakedispatch serializes concurrent runs on the same workdir instead of the
+    app rejecting them. A registered project runs the user's own checkout in
+    place, exactly as the runs route does.
     """
     user = context.user
     session = context.turn.session
@@ -230,10 +231,6 @@ def create_agent_run(
     )
     if project is None:
         raise HTTPException(409, "Session has no project to run against")
-    if not project.workflow_url:
-        raise HTTPException(
-            409, "Project has no workflow pinned; call create_workspace first"
-        )
 
     available = _get_user_backends(user, db)
     if not available:
@@ -251,9 +248,19 @@ def create_agent_run(
 
     # Snakedispatch has no targets field, so targets ride the tail of snakemake_args.
     snakemake_args = (body.snakemake_args or []) + (body.targets or []) or None
+    if project.path is not None:
+        workflow = project.path
+        workdir: dict[str, Any] = in_place_workdir(project, backend)
+    elif project.workflow_url:
+        workflow = project.workflow_url
+        workdir = {"workdir_key": str(project.id)}
+    else:
+        raise HTTPException(
+            409, "Project has no workflow pinned; call create_workspace first"
+        )
     payload = {
-        "workflow": project.workflow_url,
-        "workdir_key": str(project.id),
+        "workflow": workflow,
+        **workdir,
         "configfile": body.configfile,
         "snakemake_args": snakemake_args,
     }
@@ -267,7 +274,7 @@ def create_agent_run(
         backend_id=backend.id,
         agent_session_id=session.id,
         project_id=project.id,
-        workflow=project.workflow_url,
+        workflow=workflow,
         configfile=body.configfile,
         snakemake_args=snakemake_args,
         status=RunStatus(result.get("status", "PENDING")),

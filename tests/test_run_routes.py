@@ -4,7 +4,10 @@ Runs are seeded in a terminal status so the detail route does not try to sync
 from a Snakedispatch backend that does not exist in a test.
 """
 
+import shutil
 import uuid
+from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 from fastapi import FastAPI
@@ -25,6 +28,7 @@ from pypsa_app.backend.models import (
     UserRole,
     Visibility,
 )
+from pypsa_app.backend.services import backend_registry as registry_module
 
 
 @pytest.fixture
@@ -355,3 +359,185 @@ def test_invalid_filter_q_is_422(app: FastAPI) -> None:
     res = TestClient(app).get("/runs/", params={"filter_q": "not json"})
 
     assert res.status_code == 422
+
+
+# --- registered projects run the working tree as-is ----------------------
+
+
+def mock_client(monkeypatch: pytest.MonkeyPatch) -> Mock:
+    """Stand in for the snakedispatch client on both registry lookups."""
+    client = Mock()
+    client.submit_job.side_effect = lambda payload: {
+        "job_id": str(uuid.uuid4()),
+        "status": "PENDING",
+        "workflow": payload["workflow"],
+    }
+    monkeypatch.setattr(
+        registry_module.backend_registry, "require_client", lambda _bid: client
+    )
+    monkeypatch.setattr(
+        registry_module.backend_registry, "get_client", lambda _bid: client
+    )
+    return client
+
+
+def registered_project(db: Session, owner: User, path: Path) -> Project:
+    """A project whose workdir is the user's own checkout at ``path``.
+
+    Only the `.git` directory matters to the route, which asks whether the
+    checkout is still there; the client is mocked, so no real git is needed.
+    """
+    (path / ".git").mkdir(parents=True, exist_ok=True)
+    project = Project(user_id=owner.id, name=path.name, path=str(path))
+    db.add(project)
+    db.commit()
+    return project
+
+
+def remote_backend(db: Session) -> SnakedispatchBackend:
+    b = SnakedispatchBackend(name="cluster", url="http://cluster.invalid")
+    db.add(b)
+    db.commit()
+    return b
+
+
+def test_registered_project_dispatches_its_directory_in_place(
+    app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    backend(db)
+    mock = mock_client(monkeypatch)
+    repo = tmp_path / "study"
+    project = registered_project(db, admin_user(db), repo)
+
+    res = TestClient(app).post("/runs/", json={"project_id": str(project.id)})
+
+    assert res.status_code == 201, res.text
+    payload = mock.submit_job.call_args[0][0]
+    assert payload["workdir_path"] == str(repo)
+    # A keyed workdir would clone into projects_path instead of the user's tree.
+    assert "workdir_key" not in payload
+    assert "git_ref" not in payload
+    assert payload["workflow"] == str(repo)
+    # The run records the tree it ran, not a git URL it never had.
+    assert res.json()["workflow"] == str(repo)
+
+
+def test_registered_project_rejects_a_workflow(
+    app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    backend(db)
+    mock = mock_client(monkeypatch)
+    project = registered_project(db, admin_user(db), tmp_path / "study")
+
+    res = TestClient(app).post(
+        "/runs/",
+        json={
+            "project_id": str(project.id),
+            "workflow": "https://github.com/PyPSA/pypsa-eur",
+        },
+    )
+
+    assert res.status_code == 422
+    assert "working tree as-is" in res.json()["detail"]
+    mock.submit_job.assert_not_called()
+    db.refresh(project)
+    assert project.workflow_url is None
+
+
+def test_registered_project_rejects_a_git_ref(
+    app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    backend(db)
+    mock = mock_client(monkeypatch)
+    project = registered_project(db, admin_user(db), tmp_path / "study")
+
+    res = TestClient(app).post(
+        "/runs/", json={"project_id": str(project.id), "git_ref": "main"}
+    )
+
+    assert res.status_code == 422
+    assert "working tree as-is" in res.json()["detail"]
+    mock.submit_job.assert_not_called()
+
+
+def test_registered_project_rejects_extra_files(
+    app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Injected files would land as writes inside the user's own checkout."""
+    backend(db)
+    mock = mock_client(monkeypatch)
+    project = registered_project(db, admin_user(db), tmp_path / "study")
+
+    res = TestClient(app).post(
+        "/runs/",
+        json={
+            "project_id": str(project.id),
+            "extra_files": {"config/extra.yaml": "solver: glpk\n"},
+        },
+    )
+
+    assert res.status_code == 422
+    assert "working tree as-is" in res.json()["detail"]
+    mock.submit_job.assert_not_called()
+
+
+def test_registered_project_rejects_a_non_local_backend(
+    app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A path on this machine means nothing to a remote executor."""
+    remote_backend(db)
+    mock = mock_client(monkeypatch)
+    project = registered_project(db, admin_user(db), tmp_path / "study")
+
+    res = TestClient(app).post("/runs/", json={"project_id": str(project.id)})
+
+    assert res.status_code == 422
+    assert "local backend" in res.json()["detail"]
+    mock.submit_job.assert_not_called()
+
+
+def test_registered_project_with_a_vanished_directory_is_409(
+    app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    backend(db)
+    mock = mock_client(monkeypatch)
+    repo = tmp_path / "study"
+    project = registered_project(db, admin_user(db), repo)
+    # Renamed, deleted, or on an unmounted volume: the same 409 either way.
+    shutil.rmtree(repo)
+
+    res = TestClient(app).post("/runs/", json={"project_id": str(project.id)})
+
+    assert res.status_code == 409
+    assert "unavailable" in res.json()["detail"]
+    mock.submit_job.assert_not_called()
+
+
+def test_a_run_on_a_registered_project_never_moves_the_pin(
+    app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A registered project's pin is set at registration and stays put.
+
+    Its HEAD moves with the user's own commits, so the "earliest git_sha pins
+    the project" rule that provisioned projects rely on must not apply here.
+    """
+    backend(db)
+    mock = mock_client(monkeypatch)
+    project = registered_project(db, admin_user(db), tmp_path / "study")
+    project.workflow_sha = None
+    db.commit()
+    client = TestClient(app)
+    run_id = client.post("/runs/", json={"project_id": str(project.id)}).json()["id"]
+    mock.get_job.return_value = {
+        "job_id": run_id,
+        "status": "RUNNING",
+        "git_sha": "0123456789abcdef0123456789abcdef01234567",
+        "git_dirty": True,
+    }
+
+    detail = client.get(f"/runs/{run_id}")
+
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["git_sha"] == "0123456789abcdef0123456789abcdef01234567"
+    db.expire_all()
+    assert db.get(Project, project.id).workflow_sha is None

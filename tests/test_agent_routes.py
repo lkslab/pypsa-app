@@ -967,6 +967,28 @@ def test_agent_run_without_pinned_workflow_is_409(
     assert r.status_code == 409
 
 
+def test_agent_run_on_a_registered_project_runs_the_directory_in_place(
+    agent_client: TestClient, db: Session, tmp_path: Path, monkeypatch
+) -> None:
+    """A registered project has no clone to key on, and needs no pinned workflow."""
+    user = add_user(db, UserRole.ADMIN)
+    token, _, project = _mint_turn_with_project(db, user, workflow_url=None)
+    repo = tmp_path / "study"
+    (repo / ".git").mkdir(parents=True)
+    project.path = str(repo)
+    db.commit()
+    _add_backend(db)
+    client = _mock_client(monkeypatch, job_id=uuid.uuid4())
+
+    r = _submit_run(agent_client, token, configfile="config/test.yaml")
+
+    assert r.status_code == 201, r.text
+    payload = client.submit_job.call_args.args[0]
+    assert payload["workflow"] == str(repo)
+    assert payload["workdir_path"] == str(repo)
+    assert "workdir_key" not in payload
+
+
 def test_second_run_queues_instead_of_409(
     agent_client: TestClient, db: Session, monkeypatch
 ) -> None:

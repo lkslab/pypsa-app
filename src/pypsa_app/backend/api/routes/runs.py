@@ -52,6 +52,7 @@ from pypsa_app.backend.services.project_workdir import (
     resolve_workdir_file,
 )
 from pypsa_app.backend.services.snakedispatch import SnakedispatchError
+from pypsa_app.backend.services.snakedispatch_inprocess import LOCAL_BACKEND_NAME
 from pypsa_app.backend.services.sync import (
     TERMINAL_STATUSES,
     delete_run_and_remote,
@@ -139,13 +140,53 @@ def _guard_ref(project: Project, git_ref: str | None) -> None:
     )
 
 
+_AS_IS = "registered projects run the working tree as-is"
+
+
+def in_place_workdir(project: Project, backend: SnakedispatchBackend) -> dict[str, Any]:
+    """The submit-payload workdir for a registered project, or refuse the run.
+
+    A registered project's workdir is a directory the user owns, which the run
+    executes exactly as it stands. An absolute path on this machine means
+    nothing to a remote executor, and a directory that moved out from under us
+    cannot be run at all. Shared with the agent backchannel's run endpoint.
+    """
+    if backend.name != LOCAL_BACKEND_NAME:
+        raise HTTPException(
+            422, "registered projects can only run on the local backend"
+        )
+    if not has_workflow_clone(project):
+        raise HTTPException(409, f"project directory unavailable: {project.path}")
+    return {"workdir_path": project.path}
+
+
+def _guard_tree_edits(body: RunCreate) -> None:
+    """Refuse request fields that would move or write into the user's checkout.
+
+    Pinning a workflow, checking out a ref and injecting files all mean touching
+    a tree that is the user's to change, not ours.
+    """
+    if body.workflow is not None:
+        raise HTTPException(422, f"{_AS_IS}; drop workflow")
+    if body.git_ref is not None:
+        raise HTTPException(422, f"{_AS_IS}; drop git_ref")
+    if body.extra_files is not None:
+        raise HTTPException(
+            422, f"{_AS_IS}; drop extra_files and write them into the directory"
+        )
+
+
 @router.post("/", status_code=201)
 def create_run(
     body: RunCreate,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_permission(Permission.RUNS_MODIFY))],
 ) -> RunResponse:
-    """Submit a new run inside its project's keyed workdir."""
+    """Submit a new run inside its project's workdir.
+
+    A provisioned project runs a keyed clone of its pinned workflow; a
+    registered one runs the user's own checkout in place.
+    """
     available = _get_user_backends(user, db)
     if not available:
         raise HTTPException(503, "No execution backends available")
@@ -166,12 +207,20 @@ def create_run(
     if project is None or not can_modify(user, project):
         raise HTTPException(404, "Project not found")
 
-    _guard_ref(project, body.git_ref)
-    workflow = _pin_workflow(project, body.workflow)
+    if project.path is not None:
+        _guard_tree_edits(body)
+        # The tree is the payload: snakedispatch runs this path in place, and
+        # `workflow` rides along as the provenance the run records.
+        workflow = project.path
+        workdir: dict[str, Any] = in_place_workdir(project, backend)
+    else:
+        _guard_ref(project, body.git_ref)
+        workflow = _pin_workflow(project, body.workflow)
+        workdir = {"workdir_key": str(project.id)}
 
     payload: dict[str, Any] = {
         "workflow": workflow,
-        "workdir_key": str(project.id),
+        **workdir,
         "configfile": body.configfile,
         "snakemake_args": body.snakemake_args,
         "extra_files": body.extra_files,

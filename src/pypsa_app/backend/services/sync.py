@@ -270,9 +270,16 @@ def sync_run_from_job(run: Run, job: dict[str, Any], db: Session) -> bool:
     changed = _apply_status_transition(run, job.get("status")) or changed
 
     # The earliest run to report a git_sha sets the project's ground truth.
-    # Once pinned it never moves, so guard on the pin being unset.
+    # Once pinned it never moves, so guard on the pin being unset. A registered
+    # project was pinned when it was registered and its HEAD moves with the
+    # user's own commits, so a run there never writes the pin.
     git_sha = job.get("git_sha")
-    if git_sha and run.project is not None and run.project.workflow_sha is None:
+    if (
+        git_sha
+        and run.project is not None
+        and run.project.path is None
+        and run.project.workflow_sha is None
+    ):
         run.project.workflow_sha = git_sha
         changed = True
 

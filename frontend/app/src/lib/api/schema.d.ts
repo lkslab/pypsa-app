@@ -658,11 +658,12 @@ export interface paths {
         put?: never;
         /**
          * Create Agent Run
-         * @description Dispatch a keyed run in the session's project workdir.
+         * @description Dispatch a run in the session's project workdir.
          *
-         *     The run reuses the project's pinned workflow and is keyed on the project id,
-         *     so snakedispatch serializes concurrent runs on the same workdir instead of
-         *     the app rejecting them.
+         *     A provisioned project reuses its pinned workflow, keyed on the project id so
+         *     snakedispatch serializes concurrent runs on the same workdir instead of the
+         *     app rejecting them. A registered project runs the user's own checkout in
+         *     place, exactly as the runs route does.
          */
         post: operations["create_agent_run_api_v1_agent_runs_post"];
         delete?: never;
@@ -1099,6 +1100,53 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/browse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Browse Directories
+         * @description List the immediate children of a directory, for picking one in the UI.
+         *
+         *     Directories always, plus .nc files when asked for them. Dot-prefixed names
+         *     stay hidden, the same rule the workdir listing applies.
+         */
+        get: operations["browse_directories_api_v1_projects_browse_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/register": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Register Project
+         * @description Adopt a local directory as a project, cloning a workflow into it first.
+         *
+         *     Without a workflow this is synchronous and offline: the directory already is
+         *     a checkout, so there is nothing to fetch. With one, the clone is a background
+         *     task and the response is the usual queued envelope.
+         */
+        post: operations["register_project_api_v1_projects_register_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}": {
         parameters: {
             query?: never;
@@ -1116,6 +1164,9 @@ export interface paths {
         /**
          * Delete Project
          * @description Delete a project and everything in it.
+         *
+         *     A registered project's directory is the user's, so deleting one only forgets
+         *     it: the rows go, nothing inside the directory is touched.
          */
         delete: operations["delete_project_api_v1_projects__project_id__delete"];
         options?: never;
@@ -1388,7 +1439,10 @@ export interface paths {
         put?: never;
         /**
          * Create Run
-         * @description Submit a new run inside its project's keyed workdir.
+         * @description Submit a new run inside its project's workdir.
+         *
+         *     A provisioned project runs a keyed clone of its pinned workflow; a
+         *     registered one runs the user's own checkout in place.
          */
         post: operations["create_run_api_v1_runs__post"];
         delete?: never;
@@ -2234,6 +2288,38 @@ export interface components {
             timesteps: components["schemas"]["DimensionInfo"];
         };
         /**
+         * DirectoryEntry
+         * @description One child of a browsed directory, as the directory picker shows it.
+         */
+        DirectoryEntry: {
+            /**
+             * Is Git Repo
+             * @default false
+             */
+            is_git_repo: boolean;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "dir" | "file";
+            /** Name */
+            name: string;
+            /** Path */
+            path: string;
+        };
+        /**
+         * DirectoryListingResponse
+         * @description The immediate children of one directory, plus the way back up.
+         */
+        DirectoryListingResponse: {
+            /** Entries */
+            entries: components["schemas"]["DirectoryEntry"][];
+            /** Parent */
+            parent?: string | null;
+            /** Path */
+            path: string;
+        };
+        /**
          * ExploreRequest
          * @description Request schema for interactive map via n.plot.explore()
          */
@@ -2590,6 +2676,22 @@ export interface components {
             /** Name */
             name?: string | null;
         };
+        /**
+         * ProjectRegisterRequest
+         * @description Register the checkout at ``path``, cloning ``workflow`` into it first.
+         *
+         *     Without ``workflow`` the directory must already be a checkout and is adopted
+         *     synchronously. With one, ``path`` must be empty or absent and the clone runs
+         *     as a background task.
+         */
+        ProjectRegisterRequest: {
+            /** Path */
+            path: string;
+            /** Ref */
+            ref?: string | null;
+            /** Workflow */
+            workflow?: string | null;
+        };
         /** ProjectReportRef */
         ProjectReportRef: {
             /**
@@ -2619,6 +2721,13 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+            /** Path */
+            path?: string | null;
+            /**
+             * Path Missing
+             * @default false
+             */
+            path_missing: boolean;
             /**
              * Updated At
              * Format: date-time
@@ -5556,6 +5665,82 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    browse_directories_api_v1_projects_browse_get: {
+        parameters: {
+            query?: {
+                /** @description Absolute directory path, default the home dir */
+                path?: string | null;
+                /** @description 'nc' to include .nc files */
+                files?: "nc" | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DirectoryListingResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    register_project_api_v1_projects_register_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectRegisterRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectResponse"];
+                };
+            };
+            /** @description Clone queued */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskQueuedResponse"];
                 };
             };
             /** @description Validation Error */

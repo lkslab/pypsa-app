@@ -6412,7 +6412,7 @@
   },
   "/api/v1/agent/runs": {
    "post": {
-    "description": "Dispatch a keyed run in the session's project workdir.\n\nThe run reuses the project's pinned workflow and is keyed on the project id,\nso snakedispatch serializes concurrent runs on the same workdir instead of\nthe app rejecting them.",
+    "description": "Dispatch a run in the session's project workdir.\n\nA provisioned project reuses its pinned workflow, keyed on the project id so\nsnakedispatch serializes concurrent runs on the same workdir instead of the\napp rejecting them. A registered project runs the user's own checkout in\nplace, exactly as the runs route does.",
     "operationId": "create_agent_run_api_v1_agent_runs_post",
     "parameters": [
      {
@@ -9122,7 +9122,7 @@
     ]
    },
    "post": {
-    "description": "Submit a new run inside its project's keyed workdir.",
+    "description": "Submit a new run inside its project's workdir.\n\nA provisioned project runs a keyed clone of its pinned workflow; a\nregistered one runs the user's own checkout in place.",
     "operationId": "create_run_api_v1_runs__post",
     "requestBody": {
      "content": {
