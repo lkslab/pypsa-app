@@ -89,9 +89,11 @@ def test_the_task_id_is_the_flow_run_id(monkeypatch: pytest.MonkeyPatch) -> None
         seen["flow_run_id"] = str(context.flow_run.id)
         return {}
 
-    monkeypatch.setattr(flows, "get_explore_service", record)
+    monkeypatch.setattr(flows, "get_statistics_service", record)
 
-    result = flows.get_explore_flow(file_path="a.nc", parameters={})
+    result = flows.get_statistics_flow(
+        file_paths=["a.nc"], statistic="capacity", parameters={}
+    )
 
     assert result["task_id"] == seen["flow_run_id"]
     assert uuid.UUID(result["task_id"])
@@ -301,7 +303,6 @@ def test_every_flow_is_a_prefect_flow_that_persists_its_result() -> None:
         flows.get_statistics_flow,
         flows.get_statistics_batch_flow,
         flows.get_plot_flow,
-        flows.get_explore_flow,
         flows.create_workspace_flow,
         flows.import_network_from_file_flow,
         flows.import_network_from_url_flow,

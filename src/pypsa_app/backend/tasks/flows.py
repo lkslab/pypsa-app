@@ -14,7 +14,6 @@ from prefect.context import FlowRunContext, get_run_context
 from pypsa_app.backend.cache import cache
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.schemas.task import TaskResult, TaskResultResponse
-from pypsa_app.backend.services.explore import get_explore as get_explore_service
 from pypsa_app.backend.services.network import (
     import_network_file,
     make_temp_path,
@@ -129,18 +128,6 @@ def get_plot_flow(
         file_paths=file_paths,
         statistic=statistic,
         plot_type=plot_type,
-        parameters=parameters,
-    )
-
-
-@flow(persist_result=True)
-def get_explore_flow(*, file_path: str, parameters: dict[str, Any]) -> TaskResult:
-    """Background flow for explore map generation"""
-    func = cache("explore", ttl=settings.plot_cache_ttl)(get_explore_service)
-    return _execute(
-        "Explore map generation",
-        func,
-        file_path=file_path,
         parameters=parameters,
     )
 

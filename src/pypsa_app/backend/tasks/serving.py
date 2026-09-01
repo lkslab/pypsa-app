@@ -19,7 +19,6 @@ from prefect.flows import Flow
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.tasks.flows import (
     create_workspace_flow,
-    get_explore_flow,
     get_plot_flow,
     get_statistics_batch_flow,
     get_statistics_flow,
@@ -39,7 +38,6 @@ SERVED_FLOWS: tuple[Flow[Any, Any], ...] = (
     get_statistics_flow,
     get_statistics_batch_flow,
     get_plot_flow,
-    get_explore_flow,
     create_workspace_flow,
     register_cloned_workflow_flow,
     import_network_from_file_flow,
