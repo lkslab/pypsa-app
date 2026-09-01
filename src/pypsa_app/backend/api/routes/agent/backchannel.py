@@ -22,7 +22,6 @@ from pypsa_app.backend.models import (
     Project,
     Report,
     Run,
-    RunStatus,
     User,
 )
 from pypsa_app.backend.schemas.agent import (
@@ -42,6 +41,7 @@ from pypsa_app.backend.services.project_workdir import (
     ensure_project_dirs,
     promote_network,
 )
+from pypsa_app.backend.services.run_status import coarse_from_job_status
 from pypsa_app.backend.services.workdir_git import GitReadError
 from pypsa_app.backend.services.workspace import ensure_ground_truth, workspace_status
 from pypsa_app.backend.tasks import create_workspace_flow, queue_task
@@ -265,8 +265,12 @@ def create_agent_run(
     client = backend_registry.require_client(backend.id)
     result = client.submit_job(payload)
 
+    # This phase, the run's own id and its Snakedispatch job id are the same
+    # value; they diverge once local runs execute through a Prefect flow.
+    snakedispatch_job_id = uuid.UUID(result["job_id"])
     run = Run(
-        job_id=uuid.UUID(result["job_id"]),
+        id=snakedispatch_job_id,
+        snakedispatch_job_id=snakedispatch_job_id,
         user_id=user.id,
         backend_id=backend.id,
         agent_session_id=session.id,
@@ -274,17 +278,17 @@ def create_agent_run(
         workflow=project.workflow_url,
         configfile=body.configfile,
         snakemake_args=snakemake_args,
-        status=RunStatus(result.get("status", "PENDING")),
+        status=coarse_from_job_status(result.get("status", "PENDING")),
     )
     db.add(run)
     db.commit()
     db.refresh(run, ["owner", "backend", "networks", "agent_session"])
     logger.info(
         "Agent run created",
-        extra={"run_id": str(run.job_id), "created_by": user.username},
+        extra={"run_id": str(run.id), "created_by": user.username},
     )
     return AgentRunCreatedResponse(
-        run_id=run.job_id,
+        run_id=run.id,
         status=run.status,
         name=body.configfile,
     )
@@ -305,7 +309,7 @@ def get_agent_run(
     if run is None or run.agent_session_id != context.turn.session.id:
         raise HTTPException(404, "Run not found")
     return AgentRunStatusResponse(
-        run_id=run.job_id,
+        run_id=run.id,
         status=run.status,
         exit_code=run.exit_code,
         jobs_finished=run.jobs_finished,

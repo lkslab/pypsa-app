@@ -262,7 +262,7 @@ def _link_run(
 ) -> Run:
     session = db.get(AgentSession, uuid.UUID(session_id))
     run = Run(
-        job_id=uuid.uuid4(),
+        id=uuid.uuid4(),
         user_id=session.user_id,
         backend_id=_add_backend(db).id,
         workflow="pypsa-eur",
@@ -290,7 +290,7 @@ def test_pending_run_reported_for_in_flight_run(agent_client, db: Session) -> No
     run = _link_run(db, session_id, status=RunStatus.RUNNING)
 
     pending = _session_row(agent_client, session_id)["pending_run"]
-    assert pending["run_id"] == str(run.job_id)
+    assert pending["run_id"] == str(run.id)
     assert pending["status"] == "RUNNING"
 
 
@@ -916,7 +916,7 @@ def test_agent_run_happy_path(
     body = r.json()
     assert body == {
         "run_id": str(job_id),
-        "status": "PENDING",
+        "status": "QUEUED",
         "name": "config/test.yaml",
     }
 
@@ -1036,7 +1036,7 @@ def test_agent_run_status_reads_the_row(agent_client: TestClient, db: Session) -
     token, session, _ = _mint_turn_with_project(db, user)
     backend = _add_backend(db)
     run = Run(
-        job_id=uuid.uuid4(),
+        id=uuid.uuid4(),
         user_id=user.id,
         backend_id=backend.id,
         agent_session_id=session.id,
@@ -1049,13 +1049,13 @@ def test_agent_run_status_reads_the_row(agent_client: TestClient, db: Session) -
     db.commit()
 
     r = agent_client.get(
-        f"{AGENT_PREFIX}/runs/{run.job_id}",
+        f"{AGENT_PREFIX}/runs/{run.id}",
         headers={"Authorization": f"Bearer {token}"},
     )
 
     assert r.status_code == 200
     assert r.json() == {
-        "run_id": str(run.job_id),
+        "run_id": str(run.id),
         "status": "RUNNING",
         "exit_code": None,
         "jobs_finished": 3,
@@ -1072,7 +1072,7 @@ def test_agent_run_status_of_another_session_is_404(
     _other_token, other_session, _ = _mint_turn_with_project(db, user)
     backend = _add_backend(db)
     run = Run(
-        job_id=uuid.uuid4(),
+        id=uuid.uuid4(),
         user_id=user.id,
         backend_id=backend.id,
         agent_session_id=other_session.id,
@@ -1083,7 +1083,7 @@ def test_agent_run_status_of_another_session_is_404(
     db.commit()
 
     r = agent_client.get(
-        f"{AGENT_PREFIX}/runs/{run.job_id}",
+        f"{AGENT_PREFIX}/runs/{run.id}",
         headers={"Authorization": f"Bearer {token}"},
     )
 
@@ -1110,7 +1110,7 @@ def test_agent_promote_creates_network_with_provenance(
     token, session, project = _mint_turn_with_project(db, user)
     backend = _add_backend(db)
     run = Run(
-        job_id=uuid.uuid4(),
+        id=uuid.uuid4(),
         user_id=user.id,
         backend_id=backend.id,
         agent_session_id=session.id,
@@ -1126,7 +1126,7 @@ def test_agent_promote_creates_network_with_provenance(
 
     r = agent_client.post(
         f"{AGENT_PREFIX}/networks/promote",
-        json={"path": "results/net.nc", "run_id": str(run.job_id)},
+        json={"path": "results/net.nc", "run_id": str(run.id)},
         headers={"Authorization": f"Bearer {token}"},
     )
 
@@ -1135,7 +1135,7 @@ def test_agent_promote_creates_network_with_provenance(
     network = db.get(Network, uuid.UUID(body["network_id"]))
     assert network is not None
     assert network.project_id == project.id
-    assert network.source_run_id == run.job_id
+    assert network.source_run_id == run.id
 
 
 def test_agent_promote_without_project_is_409(
@@ -1312,7 +1312,7 @@ def test_agent_promote_run_from_another_project_is_422(
     _, _, other_project = _mint_turn_with_project(db, user)
     backend = _add_backend(db)
     foreign_run = Run(
-        job_id=uuid.uuid4(),
+        id=uuid.uuid4(),
         user_id=user.id,
         backend_id=backend.id,
         project_id=other_project.id,
@@ -1327,7 +1327,7 @@ def test_agent_promote_run_from_another_project_is_422(
 
     r = agent_client.post(
         f"{AGENT_PREFIX}/networks/promote",
-        json={"path": "results/net.nc", "run_id": str(foreign_run.job_id)},
+        json={"path": "results/net.nc", "run_id": str(foreign_run.id)},
         headers={"Authorization": f"Bearer {token}"},
     )
 

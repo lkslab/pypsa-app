@@ -51,9 +51,12 @@ from pypsa_app.backend.services.project_workdir import (
     list_workdir,
     resolve_workdir_file,
 )
+from pypsa_app.backend.services.run_status import (
+    TERMINAL_STATUSES,
+    coarse_from_job_status,
+)
 from pypsa_app.backend.services.snakedispatch import SnakedispatchError
 from pypsa_app.backend.services.sync import (
-    TERMINAL_STATUSES,
     delete_run_and_remote,
     list_runs_page,
     sync_run_from_job,
@@ -190,10 +193,14 @@ def create_run(
         body.git_ref,
     )
 
+    # Snakedispatch sends the id as a JSON string; the column is a real UUID,
+    # which SQLite's type processor rejects (postgres coerces it silently).
+    # This phase, the run's own id and its Snakedispatch job id are the same
+    # value; they diverge once local runs execute through a Prefect flow.
+    snakedispatch_job_id = uuid.UUID(result["job_id"])
     run = Run(
-        # Snakedispatch sends the id as a JSON string; the column is a real UUID,
-        # which SQLite's type processor rejects (postgres coerces it silently).
-        job_id=uuid.UUID(result["job_id"]),
+        id=snakedispatch_job_id,
+        snakedispatch_job_id=snakedispatch_job_id,
         user_id=user.id,
         backend_id=backend.id,
         project_id=project.id,
@@ -204,7 +211,7 @@ def create_run(
         callback_url=str(body.callback_url) if body.callback_url else None,
         visibility=body.visibility,
         config_snapshot=config_snapshot,
-        status=RunStatus(result.get("status", "PENDING")),
+        status=coarse_from_job_status(result.get("status", "PENDING")),
     )
     db.add(run)
     db.commit()
@@ -245,13 +252,13 @@ def get_run(
         client = backend_registry.get_client(run.backend_id)
         if client:
             try:
-                job = client.get_job(str(run.job_id))
+                job = client.get_job(str(run.snakedispatch_job_id))
                 callback_due = sync_run_from_job(run, job, db)
                 db.commit()
                 if callback_due:
                     send_after_response(background_tasks, run)
             except SnakedispatchError:
-                logger.warning("Run sync failed for %s", run.job_id, exc_info=True)
+                logger.warning("Run sync failed for %s", run.id, exc_info=True)
 
     return RunResponse.model_validate(run)
 
@@ -322,7 +329,7 @@ def _demo_run_logs(
     run: Run, output_format: Literal["text"] | None
 ) -> StreamingResponse:
     """Serve fixture logs in demo mode, matching the live text/SSE responses."""
-    if run.status in {RunStatus.PENDING, RunStatus.SETUP}:
+    if run.status == RunStatus.QUEUED:
         body = "Waiting for logs...\n"
     else:
         log_path = settings.data_dir_path / "pypsa_demo_run_logs.txt"
@@ -354,11 +361,11 @@ def stream_run_logs(
     sd_client = backend_registry.require_client(run.backend_id)
     if output_format == "text":
         return StreamingResponse(
-            sd_client.get_job_logs_text(str(run.job_id)),
+            sd_client.get_job_logs_text(str(run.snakedispatch_job_id)),
             media_type="text/plain",
         )
     return StreamingResponse(
-        sd_client.subscribe_job_logs(str(run.job_id)),
+        sd_client.subscribe_job_logs(str(run.snakedispatch_job_id)),
         media_type="text/event-stream",
     )
 
@@ -367,7 +374,7 @@ def _demo_run_workflow(run: Run) -> dict[str, Any]:
     """Serve a workflow fixture in demo mode, or an empty workflow if absent."""
     import json  # noqa: PLC0415  local: only the demo branch parses json
 
-    fixture = settings.data_dir_path / "demo_workflows" / f"{run.job_id}.json"
+    fixture = settings.data_dir_path / "demo_workflows" / f"{run.id}.json"
     if fixture.exists():
         return cast("dict[str, Any]", json.loads(fixture.read_text()))
     return {"rules": [], "rulegraph": {"nodes": []}, "errors": []}
@@ -382,7 +389,7 @@ def get_run_workflow(
     if settings.demo_mode:
         return _demo_run_workflow(run)
     client = backend_registry.require_client(run.backend_id)
-    return client.get_job_workflow(str(run.job_id))
+    return client.get_job_workflow(str(run.snakedispatch_job_id))
 
 
 @router.get("/{run_id}/outputs")
@@ -427,7 +434,7 @@ def cancel_run(
 
     sd_client = backend_registry.require_client(run.backend_id)
     try:
-        result = sd_client.cancel_job(str(run.job_id))
+        result = sd_client.cancel_job(str(run.snakedispatch_job_id))
         callback_due = sync_run_from_job(run, result, db)
         db.commit()
         if callback_due:
@@ -444,7 +451,7 @@ def cancel_run(
     logger.info(
         "Run cancelled",
         extra={
-            "run_id": str(run.job_id),
+            "run_id": str(run.id),
             "user": auth.user.username,
         },
     )
@@ -459,7 +466,7 @@ def delete_run(
 ) -> MessageResponse:
     """Delete a run, cancel if still active, and delete the DB row."""
     run = auth.model
-    run_id = str(run.job_id)
+    run_id = str(run.id)
     message = delete_run_and_remote(run, db)
 
     logger.info(

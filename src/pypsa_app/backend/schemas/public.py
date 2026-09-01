@@ -3,7 +3,7 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict
 
 from pypsa_app.backend.models import RunStatus, Visibility
 from pypsa_app.backend.schemas.auth import UserPublicResponse
@@ -12,9 +12,9 @@ from pypsa_app.backend.schemas.run import RunNetworkSummary
 
 
 class PublicRunResponse(BaseModel):
-    model_config = ConfigDict(from_attributes=True, populate_by_name=True)
+    model_config = ConfigDict(from_attributes=True)
 
-    id: uuid.UUID = Field(validation_alias="job_id")
+    id: uuid.UUID
     status: RunStatus
     workflow: str
     configfile: str | None = None

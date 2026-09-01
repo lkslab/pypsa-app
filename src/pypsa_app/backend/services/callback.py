@@ -35,7 +35,7 @@ class PendingCallback(NamedTuple):
 
 def _build_payload(run: Run) -> dict[str, Any]:
     """The body every run callback sends."""
-    return {"run_id": str(run.job_id), "status": run.status.value}
+    return {"run_id": str(run.id), "status": run.status.value}
 
 
 def _log_failure(url: str, payload: dict[str, Any], exc: Exception) -> None:

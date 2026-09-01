@@ -56,7 +56,7 @@ def update_run_admin(
         db.refresh(run)
         logger.info(
             "Run updated by admin: %s - %s by %s",
-            run.job_id,
+            run.id,
             ", ".join(changes),
             admin.username,
         )

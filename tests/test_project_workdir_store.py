@@ -254,7 +254,7 @@ def test_repromotion_dedups_on_content(promote_env) -> None:
 def test_promotion_with_a_run_links_source_run_id(promote_env) -> None:
     db, user, project, _source = promote_env
     run = Run(
-        job_id=uuid.uuid4(),
+        id=uuid.uuid4(),
         user_id=user.id,
         project_id=project.id,
         workflow="https://example.com/wf",
@@ -265,7 +265,7 @@ def test_promotion_with_a_run_links_source_run_id(promote_env) -> None:
 
     result = promote_network(db, project, "results/net.nc", user, run=run)
 
-    assert result.network.source_run_id == run.job_id
+    assert result.network.source_run_id == run.id
 
 
 # --- wiring ---------------------------------------------------------------

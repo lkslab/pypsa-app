@@ -99,7 +99,7 @@ def add_run(
     db: Session, owner: User, project: Project | None = None, workflow: str = "wf"
 ) -> Run:
     run = Run(
-        job_id=uuid.uuid4(),
+        id=uuid.uuid4(),
         user_id=owner.id,
         project_id=project.id if project else None,
         workflow=workflow,
@@ -316,7 +316,7 @@ def test_contents_lists_all_four_kinds(app: FastAPI, db: Session) -> None:
     body = res.json()
     assert body["networks"] == [{"id": str(network.id), "name": "in-net"}]
     assert body["runs"] == [
-        {"job_id": str(run.job_id), "workflow": "in-wf", "configfile": None, "status": "PENDING"}
+        {"id": str(run.id), "workflow": "in-wf", "configfile": None, "status": "QUEUED"}
     ]
     assert body["reports"] == [{"id": str(report.id), "name": "in-rep"}]
     assert body["sessions"] == [{"id": str(session.id), "name": "in-sess"}]
@@ -332,7 +332,7 @@ def test_delete_takes_the_whole_project_with_it(app: FastAPI, db: Session) -> No
     network_file = Path(network.file_path)
     project_workdir = project_dir(project.id)
     project_workdir.mkdir(parents=True, exist_ok=True)
-    network_id, run_id, report_id = network.id, run.job_id, report.id
+    network_id, run_id, report_id = network.id, run.id, report.id
     session_id, project_id = session.id, project.id
 
     res = TestClient(app).delete(f"/projects/{project_id}")
@@ -367,7 +367,7 @@ def test_delete_leaves_everything_outside_the_project_alone(
     with new_session() as fresh:
         assert fresh.get(Network, loose.id) is not None
         assert fresh.get(Network, elsewhere.id) is not None
-        assert fresh.get(Run, loose_run.job_id) is not None
+        assert fresh.get(Run, loose_run.id) is not None
         assert fresh.get(Report, loose_report.id) is not None
         assert fresh.get(AgentSession, loose_session.id) is not None
         assert fresh.get(Project, other.id) is not None

@@ -729,7 +729,7 @@ def _add_run(
     run_id = uuid.uuid4()
     with new_session() as db:
         run = Run(
-            job_id=run_id,
+            id=run_id,
             user_id=_only_user(db),
             project_id=project_id,
             workflow=WORKFLOW,

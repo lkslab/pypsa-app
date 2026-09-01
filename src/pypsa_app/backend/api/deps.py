@@ -119,7 +119,7 @@ def load_run(db: Session, run_id: UUID) -> Run | None:
                 joinedload(Run.networks),
                 joinedload(Run.project),
             )
-            .where(Run.job_id == run_id)
+            .where(Run.id == run_id)
         )
         .unique()
         .first()
@@ -373,7 +373,7 @@ def require_public_run(
             joinedload(Run.project),
         ),
         Run,
-    ).where(Run.job_id == run_id, effective_visibility_clause(Run))
+    ).where(Run.id == run_id, effective_visibility_clause(Run))
     run = db.scalars(query).unique().first()
     if not run:
         raise HTTPException(404, "Run not found")

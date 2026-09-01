@@ -135,7 +135,7 @@ def promote_network(
         original_filename=source.name,
         user_id=user.id,
         db=db,
-        source_run_id=run.job_id if run else None,
+        source_run_id=run.id if run else None,
         source_path=rel_path,
         project_id=project.id,
         owned=True,

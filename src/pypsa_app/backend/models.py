@@ -231,7 +231,7 @@ class Network(Base, ProjectScoped):
     # Provenance
     # link to the run that produced this network (if any)
     source_run_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("runs.job_id", ondelete="SET NULL"),
+        ForeignKey("runs.id", ondelete="SET NULL"),
         index=True,
     )
     source_run: Mapped["Run | None"] = relationship(foreign_keys=[source_run_id])
@@ -474,15 +474,19 @@ class AgentMessage(Base):
 
 
 class RunStatus(enum.StrEnum):
-    """Run status, mirrors Snakedispatch's JobStatus."""
+    """Coarse run status, shared by every execution backend.
 
-    PENDING = "PENDING"
-    SETUP = "SETUP"
+    Snakedispatch's JobStatus and Prefect's StateType each collapse onto these
+    six members through the mapping tables in ``services/run_status.py``,
+    rather than the app tracking either vocabulary's finer-grained states.
+    """
+
+    QUEUED = "QUEUED"
     RUNNING = "RUNNING"
     COMPLETED = "COMPLETED"
     FAILED = "FAILED"
-    ERROR = "ERROR"
     CANCELLED = "CANCELLED"
+    CRASHED = "CRASHED"
 
 
 class Run(Base, ProjectScoped):
@@ -494,7 +498,13 @@ class Run(Base, ProjectScoped):
 
     __tablename__ = "runs"
 
-    job_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    # The app's own identity for the run, used in URLs and callback payloads.
+    # Will become the Prefect flow-run id once local runs go through Prefect;
+    # server-mode create_run sets it equal to snakedispatch_job_id for now.
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    # The Snakedispatch job id this run executes as, distinct from `id`.
+    # Nullable: a local run with no Snakedispatch backend has none.
+    snakedispatch_job_id: Mapped[uuid.UUID | None] = mapped_column(index=True)
     user_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"),
         index=True,
@@ -553,7 +563,7 @@ class Run(Base, ProjectScoped):
     git_dirty: Mapped[bool | None] = mapped_column(Boolean)
     status: Mapped[RunStatus] = mapped_column(
         str_enum(RunStatus, "run_status"),
-        default=RunStatus.PENDING,
+        default=RunStatus.QUEUED,
         nullable=False,
     )
     exit_code: Mapped[int | None] = mapped_column(Integer)

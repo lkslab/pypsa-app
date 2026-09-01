@@ -59,7 +59,7 @@ def add_run(
     workflow: str = "pypsa-eur",
 ) -> Run:
     run = Run(
-        job_id=uuid.uuid4(),
+        id=uuid.uuid4(),
         user_id=owner.id,
         backend_id=backend(db).id,
         workflow=workflow,
@@ -99,7 +99,7 @@ def test_list_runs_shape(app: FastAPI, db: Session) -> None:
 
     assert res.status_code == 200
     body = res.json()
-    assert [r["id"] for r in body["data"]] == [str(run.job_id)]
+    assert [r["id"] for r in body["data"]] == [str(run.id)]
     assert body["meta"]["total"] == 1
     assert body["meta"]["statuses"] == ["COMPLETED"]
     assert body["meta"]["workflows"] == ["pypsa-eur"]
@@ -152,7 +152,7 @@ def test_public_endpoint_serves_a_public_flagged_run(app: FastAPI, db: Session) 
     run = add_run(db, add_user(db), Visibility.PUBLIC)
     anonymous(app)
 
-    assert TestClient(app).get(f"/public/runs/{run.job_id}").status_code == 200
+    assert TestClient(app).get(f"/public/runs/{run.id}").status_code == 200
 
 
 def test_public_endpoint_hides_a_public_flagged_run_in_a_private_project(
@@ -164,7 +164,7 @@ def test_public_endpoint_hides_a_public_flagged_run_in_a_private_project(
     put_in_project(db, run, add_project(db, owner, Visibility.PRIVATE))
     anonymous(app)
 
-    assert TestClient(app).get(f"/public/runs/{run.job_id}").status_code == 404
+    assert TestClient(app).get(f"/public/runs/{run.id}").status_code == 404
 
 
 def test_public_endpoint_serves_a_private_flagged_run_in_a_public_project(
@@ -175,7 +175,7 @@ def test_public_endpoint_serves_a_private_flagged_run_in_a_public_project(
     put_in_project(db, run, add_project(db, owner, Visibility.PUBLIC))
     anonymous(app)
 
-    assert TestClient(app).get(f"/public/runs/{run.job_id}").status_code == 200
+    assert TestClient(app).get(f"/public/runs/{run.id}").status_code == 200
 
 
 def test_list_hides_other_users_private_runs(app: FastAPI, db: Session) -> None:
@@ -198,11 +198,11 @@ def test_list_hides_other_users_private_runs(app: FastAPI, db: Session) -> None:
 def test_get_own_run(app: FastAPI, db: Session) -> None:
     run = add_run(db, admin_user(db))
 
-    res = TestClient(app).get(f"/runs/{run.job_id}")
+    res = TestClient(app).get(f"/runs/{run.id}")
 
     assert res.status_code == 200
     body = res.json()
-    assert body["id"] == str(run.job_id)
+    assert body["id"] == str(run.id)
     assert body["status"] == "COMPLETED"
     assert body["owner"]["username"] == "system"
     assert body["backend"]["name"] == "local"
@@ -220,13 +220,13 @@ def test_run_responses_carry_agent_session_id(app: FastAPI, db: Session) -> None
     manual_run = add_run(db, owner)
 
     client = TestClient(app)
-    detail = client.get(f"/runs/{agent_run.job_id}").json()
+    detail = client.get(f"/runs/{agent_run.id}").json()
     assert detail["agent_session_id"] == str(session.id)
 
     data = client.get("/runs/").json()["data"]
     listed = {r["id"]: r["agent_session_id"] for r in data}
-    assert listed[str(agent_run.job_id)] == str(session.id)
-    assert listed[str(manual_run.job_id)] is None
+    assert listed[str(agent_run.id)] == str(session.id)
+    assert listed[str(manual_run.id)] is None
 
 
 def test_unknown_run_is_404(app: FastAPI) -> None:
@@ -239,7 +239,7 @@ def test_other_users_private_run_is_404_not_403(app: FastAPI, db: Session) -> No
     run = add_run(db, add_user(db), Visibility.PRIVATE)
     authenticate_as(app, add_user(db))
 
-    res = TestClient(app).get(f"/runs/{run.job_id}")
+    res = TestClient(app).get(f"/runs/{run.id}")
 
     assert res.status_code == 404
 
@@ -248,7 +248,7 @@ def test_other_users_public_run_is_readable(app: FastAPI, db: Session) -> None:
     run = add_run(db, add_user(db), Visibility.PUBLIC)
     authenticate_as(app, add_user(db))
 
-    res = TestClient(app).get(f"/runs/{run.job_id}")
+    res = TestClient(app).get(f"/runs/{run.id}")
 
     assert res.status_code == 200
 
@@ -258,7 +258,7 @@ def test_owner_updates_visibility(app: FastAPI, db: Session) -> None:
     run = add_run(db, owner)
     authenticate_as(app, owner)
 
-    res = TestClient(app).patch(f"/runs/{run.job_id}", json={"visibility": "public"})
+    res = TestClient(app).patch(f"/runs/{run.id}", json={"visibility": "public"})
 
     assert res.status_code == 200
     db.refresh(run)
@@ -273,14 +273,14 @@ def test_owner_attaches_detaches_and_moves_a_run(app: FastAPI, db: Session) -> N
     authenticate_as(app, owner)
     client = TestClient(app)
 
-    attached = client.patch(f"/runs/{run.job_id}", json={"project_id": str(first.id)})
+    attached = client.patch(f"/runs/{run.id}", json={"project_id": str(first.id)})
     assert attached.status_code == 200
     assert attached.json()["project_id"] == str(first.id)
 
-    moved = client.patch(f"/runs/{run.job_id}", json={"project_id": str(second.id)})
+    moved = client.patch(f"/runs/{run.id}", json={"project_id": str(second.id)})
     assert moved.json()["project_id"] == str(second.id)
 
-    detached = client.patch(f"/runs/{run.job_id}", json={"project_id": None})
+    detached = client.patch(f"/runs/{run.id}", json={"project_id": None})
     assert detached.json()["project_id"] is None
     db.refresh(run)
     assert run.project_id is None
@@ -297,7 +297,7 @@ def test_attaching_a_run_to_someone_elses_project_is_404(
     authenticate_as(app, owner)
 
     res = TestClient(app).patch(
-        f"/runs/{run.job_id}", json={"project_id": str(stranger_project.id)}
+        f"/runs/{run.id}", json={"project_id": str(stranger_project.id)}
     )
 
     assert res.status_code == 404
@@ -314,7 +314,7 @@ def test_run_patch_without_project_id_leaves_the_attachment(
     put_in_project(db, run, project)
     authenticate_as(app, owner)
 
-    res = TestClient(app).patch(f"/runs/{run.job_id}", json={"visibility": "public"})
+    res = TestClient(app).patch(f"/runs/{run.id}", json={"visibility": "public"})
 
     assert res.status_code == 200
     db.refresh(run)
@@ -350,7 +350,7 @@ def test_public_run_is_not_writable_by_a_stranger(app: FastAPI, db: Session) -> 
     run = add_run(db, add_user(db), Visibility.PUBLIC)
     authenticate_as(app, add_user(db))
 
-    res = TestClient(app).patch(f"/runs/{run.job_id}", json={"visibility": "private"})
+    res = TestClient(app).patch(f"/runs/{run.id}", json={"visibility": "private"})
 
     assert res.status_code == 404
     db.refresh(run)
@@ -372,7 +372,7 @@ def test_anonymous_gets_401(app: FastAPI, db: Session) -> None:
     client = TestClient(app)
 
     assert client.get("/runs/").status_code == 401
-    assert client.get(f"/runs/{run.job_id}").status_code == 401
+    assert client.get(f"/runs/{run.id}").status_code == 401
 
 
 def test_pending_user_gets_403(app: FastAPI, db: Session) -> None:

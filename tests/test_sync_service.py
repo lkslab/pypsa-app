@@ -56,8 +56,10 @@ def add_run(
     owner = add_user(db)
     if backend_id is None:
         backend_id = add_backend(db).id
+    run_id = uuid.uuid4()
     run = Run(
-        job_id=uuid.uuid4(),
+        id=run_id,
+        snakedispatch_job_id=run_id,
         user_id=owner.id,
         backend_id=backend_id,
         workflow="pypsa-eur",
@@ -158,7 +160,7 @@ def test_sync_no_callback_on_terminal_status_change(app: FastAPI, db: Session) -
     callback_due = sync_module.sync_run_from_job(run, {"status": "ERROR"}, db)
 
     assert callback_due is False
-    assert run.status == RunStatus.ERROR
+    assert run.status == RunStatus.CRASHED
 
 
 # --- sync_non_terminal_runs -----------------------------------------------
@@ -184,13 +186,13 @@ def test_poll_advances_run_and_produces_callback(
 
     callbacks = sync_module.sync_non_terminal_runs()
 
-    client.get_job.assert_called_once_with(str(run.job_id))
+    client.get_job.assert_called_once_with(str(run.snakedispatch_job_id))
     assert len(callbacks) == 1
     assert isinstance(callbacks[0], PendingCallback)
     assert callbacks[0].url == "http://listener.invalid/hook"
     assert callbacks[0].payload["status"] == "COMPLETED"
     with new_session() as fresh:
-        assert fresh.get(Run, run.job_id).status == RunStatus.COMPLETED
+        assert fresh.get(Run, run.id).status == RunStatus.COMPLETED
 
 
 def test_poll_completed_run_fires_callback_once(
@@ -213,7 +215,7 @@ def test_poll_completed_run_fires_callback_once(
 
     assert len(first) == 1
     assert second == []
-    client.get_job.assert_called_once_with(str(run.job_id))
+    client.get_job.assert_called_once_with(str(run.snakedispatch_job_id))
 
 
 def test_poll_404_marks_run_error(
@@ -232,9 +234,9 @@ def test_poll_404_marks_run_error(
 
     callbacks = sync_module.sync_non_terminal_runs()
 
-    assert [cb.payload["status"] for cb in callbacks] == ["ERROR"]
+    assert [cb.payload["status"] for cb in callbacks] == ["CRASHED"]
     with new_session() as fresh:
-        assert fresh.get(Run, run.job_id).status == RunStatus.ERROR
+        assert fresh.get(Run, run.id).status == RunStatus.CRASHED
 
 
 def test_poll_transient_error_leaves_run_unchanged(
@@ -250,7 +252,7 @@ def test_poll_transient_error_leaves_run_unchanged(
 
     assert callbacks == []
     with new_session() as fresh:
-        assert fresh.get(Run, run.job_id).status == RunStatus.RUNNING
+        assert fresh.get(Run, run.id).status == RunStatus.RUNNING
 
 
 def test_poll_commit_failure_suppresses_callbacks(

@@ -120,9 +120,9 @@ class RunCreate(BaseModel):
 class RunSummary(BaseModel):
     """Lightweight run representation for list endpoints."""
 
-    model_config = ConfigDict(from_attributes=True, populate_by_name=True)
+    model_config = ConfigDict(from_attributes=True)
 
-    id: uuid.UUID = Field(validation_alias="job_id")
+    id: uuid.UUID
     status: RunStatus
     owner: UserPublicResponse
     visibility: Visibility = Visibility.PRIVATE

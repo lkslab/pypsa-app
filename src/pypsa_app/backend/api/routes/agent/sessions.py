@@ -40,7 +40,7 @@ from pypsa_app.backend.schemas.agent import (
 from pypsa_app.backend.services.agent_capability import agent_capability
 from pypsa_app.backend.services.agent_session import delete_agent_session
 from pypsa_app.backend.services.agent_turns import cancel_turn, get_buffer, start_turn
-from pypsa_app.backend.services.sync import TERMINAL_STATUSES
+from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
 
 router = APIRouter()
 
@@ -89,7 +89,7 @@ def _pending_runs(
     if not session_ids:
         return {}
     rows = db.execute(
-        select(Run.agent_session_id, Run.job_id, Run.status)
+        select(Run.agent_session_id, Run.id, Run.status)
         .where(
             Run.agent_session_id.in_(session_ids),
             Run.status.notin_(TERMINAL_STATUSES),
@@ -101,8 +101,8 @@ def _pending_runs(
         .order_by(Run.created_at.desc())
     ).all()
     pending: dict[uuid.UUID, PendingRun] = {}
-    for sid, job_id, status in rows:
-        pending.setdefault(sid, PendingRun(run_id=job_id, status=status.value))
+    for sid, run_id, status in rows:
+        pending.setdefault(sid, PendingRun(run_id=run_id, status=status.value))
     return pending
 
 

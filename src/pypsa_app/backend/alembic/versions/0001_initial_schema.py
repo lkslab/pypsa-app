@@ -2,7 +2,7 @@
 
 Revision ID: 0001
 Revises:
-Create Date: 2026-08-27 14:56:54.951380
+Create Date: 2026-09-01 17:45:23.477466
 
 """
 
@@ -263,13 +263,14 @@ def upgrade() -> None:
     )
     op.create_table(
         "runs",
-        sa.Column("job_id", sa.Uuid(), nullable=False),
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column("snakedispatch_job_id", sa.Uuid(), nullable=True),
         sa.Column("user_id", sa.Uuid(), nullable=False),
         sa.Column("backend_id", sa.Uuid(), nullable=True),
         sa.Column("project_id", sa.Uuid(), nullable=True),
         sa.Column("agent_session_id", sa.Uuid(), nullable=True),
         sa.Column(
-            "agent_resumed", sa.Boolean(), server_default=sa.false(), nullable=False
+            "agent_resumed", sa.Boolean(), server_default=sa.text("0"), nullable=False
         ),
         sa.Column(
             "created_at",
@@ -294,13 +295,12 @@ def upgrade() -> None:
         sa.Column(
             "status",
             sa.Enum(
-                "PENDING",
-                "SETUP",
+                "QUEUED",
                 "RUNNING",
                 "COMPLETED",
                 "FAILED",
-                "ERROR",
                 "CANCELLED",
+                "CRASHED",
                 name="run_status",
             ),
             nullable=False,
@@ -318,13 +318,19 @@ def upgrade() -> None:
         ),
         sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="SET NULL"),
         sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
-        sa.PrimaryKeyConstraint("job_id"),
+        sa.PrimaryKeyConstraint("id"),
     )
     op.create_index(
         op.f("ix_runs_agent_session_id"), "runs", ["agent_session_id"], unique=False
     )
     op.create_index(op.f("ix_runs_backend_id"), "runs", ["backend_id"], unique=False)
     op.create_index(op.f("ix_runs_project_id"), "runs", ["project_id"], unique=False)
+    op.create_index(
+        op.f("ix_runs_snakedispatch_job_id"),
+        "runs",
+        ["snakedispatch_job_id"],
+        unique=False,
+    )
     op.create_index(op.f("ix_runs_user_id"), "runs", ["user_id"], unique=False)
     op.create_index(op.f("ix_runs_visibility"), "runs", ["visibility"], unique=False)
     op.create_table(
@@ -356,9 +362,7 @@ def upgrade() -> None:
         sa.Column("meta", sa.JSON(), nullable=True),
         sa.Column("facets", sa.JSON(), nullable=True),
         sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="SET NULL"),
-        sa.ForeignKeyConstraint(
-            ["source_run_id"], ["runs.job_id"], ondelete="SET NULL"
-        ),
+        sa.ForeignKeyConstraint(["source_run_id"], ["runs.id"], ondelete="SET NULL"),
         sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
     )

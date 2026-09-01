@@ -8,7 +8,7 @@ from starlette.responses import JSONResponse
 from pypsa_app.backend.api.deps import require_public_run
 from pypsa_app.backend.models import Run
 from pypsa_app.backend.schemas.public import PublicRunResponse
-from pypsa_app.backend.services.sync import TERMINAL_STATUSES
+from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
 
 router = APIRouter()
 

@@ -77,8 +77,10 @@ def add_run(
     status: RunStatus = RunStatus.COMPLETED,
     visibility: Visibility = Visibility.PRIVATE,
 ) -> Run:
+    run_id = uuid.uuid4()
     run = Run(
-        job_id=uuid.uuid4(),
+        id=run_id,
+        snakedispatch_job_id=run_id,
         user_id=owner.id,
         backend_id=add_backend(db, f"b-{uuid.uuid4().hex[:6]}").id,
         workflow="pypsa-eur",
@@ -166,7 +168,7 @@ def test_create_submits_through_the_mocked_client(
     assert res.status_code == 201
     body = res.json()
     assert body["id"] == str(job_id)
-    assert body["status"] == "PENDING"
+    assert body["status"] == "QUEUED"
     client.submit_job.assert_called_once()
     with new_session() as fresh:
         assert fresh.get(Run, job_id) is not None
@@ -186,11 +188,11 @@ def test_cancel_marks_cancelled_when_backend_reports_conflict(
         registry_module.backend_registry, "require_client", lambda _bid: client
     )
 
-    res = TestClient(app).post(f"/runs/{run.job_id}/cancel")
+    res = TestClient(app).post(f"/runs/{run.id}/cancel")
 
     assert res.status_code == 200
     with new_session() as fresh:
-        assert fresh.get(Run, run.job_id).status == RunStatus.CANCELLED
+        assert fresh.get(Run, run.id).status == RunStatus.CANCELLED
 
 
 def test_cancel_unknown_run_is_404(app: FastAPI, db: Session) -> None:
@@ -213,19 +215,19 @@ def test_get_completing_run_syncs_straight_to_completed(
         registry_module.backend_registry, "get_client", lambda _bid: client
     )
 
-    res = TestClient(app).get(f"/runs/{run.job_id}")
+    res = TestClient(app).get(f"/runs/{run.id}")
 
     assert res.status_code == 200
     assert res.json()["status"] == "COMPLETED"
     with new_session() as fresh:
-        assert fresh.get(Run, run.job_id).status == RunStatus.COMPLETED
+        assert fresh.get(Run, run.id).status == RunStatus.COMPLETED
 
 
 def test_cancel_other_users_private_run_is_404(app: FastAPI, db: Session) -> None:
     run = add_run(db, add_user(db), status=RunStatus.RUNNING)
     authenticate_as(app, add_user(db))
 
-    res = TestClient(app).post(f"/runs/{run.job_id}/cancel")
+    res = TestClient(app).post(f"/runs/{run.id}/cancel")
 
     assert res.status_code == 404
 
@@ -236,13 +238,13 @@ def test_cancel_other_users_private_run_is_404(app: FastAPI, db: Session) -> Non
 def test_delete_removes_the_row(app: FastAPI, db: Session) -> None:
     """With no client registered, remote cleanup is skipped and the row goes."""
     run = add_run(db, admin_user(db))
-    job_id = run.job_id
+    run_id = run.id
 
-    res = TestClient(app).delete(f"/runs/{job_id}")
+    res = TestClient(app).delete(f"/runs/{run_id}")
 
     assert res.status_code == 200
     with new_session() as fresh:
-        assert fresh.get(Run, job_id) is None
+        assert fresh.get(Run, run_id) is None
 
 
 def test_delete_unknown_run_is_404(app: FastAPI, db: Session) -> None:
@@ -255,7 +257,7 @@ def test_delete_other_users_private_run_is_404(app: FastAPI, db: Session) -> Non
     run = add_run(db, add_user(db))
     authenticate_as(app, add_user(db))
 
-    res = TestClient(app).delete(f"/runs/{run.job_id}")
+    res = TestClient(app).delete(f"/runs/{run.id}")
 
     assert res.status_code == 404
 
@@ -269,9 +271,9 @@ def test_demo_logs_serve_the_fixture_file(
     (tmp_path / "pypsa_demo_run_logs.txt").write_text("demo log line\n")
     with new_session() as session:
         run = add_run(session, admin_user(session))
-        job_id = run.job_id
+        run_id = run.id
 
-    res = TestClient(demo_app).get(f"/runs/{job_id}/logs", params={"format": "text"})
+    res = TestClient(demo_app).get(f"/runs/{run_id}/logs", params={"format": "text"})
 
     assert res.status_code == 200
     assert "demo log line" in res.text
@@ -279,10 +281,10 @@ def test_demo_logs_serve_the_fixture_file(
 
 def test_demo_logs_wait_message_before_the_run_starts(demo_app: FastAPI) -> None:
     with new_session() as session:
-        run = add_run(session, admin_user(session), status=RunStatus.PENDING)
-        job_id = run.job_id
+        run = add_run(session, admin_user(session), status=RunStatus.QUEUED)
+        run_id = run.id
 
-    res = TestClient(demo_app).get(f"/runs/{job_id}/logs", params={"format": "text"})
+    res = TestClient(demo_app).get(f"/runs/{run_id}/logs", params={"format": "text"})
 
     assert res.status_code == 200
     assert "Waiting for logs" in res.text

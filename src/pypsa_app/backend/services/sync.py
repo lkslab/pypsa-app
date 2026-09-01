@@ -52,6 +52,10 @@ from pypsa_app.backend.services.callback import (
     pending_callback,
     send_async,
 )
+from pypsa_app.backend.services.run_status import (
+    TERMINAL_STATUSES,
+    coarse_from_job_status,
+)
 from pypsa_app.backend.services.snakedispatch import SnakedispatchError
 
 logger = logging.getLogger(__name__)
@@ -59,14 +63,6 @@ logger = logging.getLogger(__name__)
 
 # Hold references to fire-and-forget callback tasks to prevent garbage collection.
 _background_tasks: set[asyncio.Task[Any]] = set()
-
-# Statuses where the run is finished, so polling and callbacks stop.
-TERMINAL_STATUSES = {
-    RunStatus.COMPLETED,
-    RunStatus.FAILED,
-    RunStatus.ERROR,
-    RunStatus.CANCELLED,
-}
 
 _SYNC_FIELDS = [
     "workflow",
@@ -107,11 +103,9 @@ def delete_run_and_remote(run: Run, db: Session) -> str:
     client = backend_registry.get_client(run.backend_id)
     if client:
         try:
-            client.delete_job(str(run.job_id))
+            client.delete_job(str(run.snakedispatch_job_id))
         except Exception:  # noqa: BLE001 remote cleanup is best-effort, row still goes
-            logger.warning(
-                "Remote cleanup failed for run %s", run.job_id, exc_info=True
-            )
+            logger.warning("Remote cleanup failed for run %s", run.id, exc_info=True)
 
     db.delete(run)
     db.commit()
@@ -239,12 +233,12 @@ def _apply_status_transition(run: Run, raw_status: Any) -> bool:
     if not raw_status:
         return False
     try:
-        new_status = RunStatus(raw_status)
+        new_status = coarse_from_job_status(raw_status)
     except ValueError:
         logger.warning(
             "Unknown status %r from Snakedispatch for run %s, ignoring",
             raw_status,
-            run.job_id,
+            run.id,
         )
         return False
     if run.status != new_status:
@@ -293,29 +287,29 @@ def _poll_backend_runs(
     callback_runs: list[Run] = []
     for run in backend_runs:
         try:
-            job = client.get_job(str(run.job_id))
+            job = client.get_job(str(run.snakedispatch_job_id))
             if sync_run_from_job(run, job, db):
                 callback_runs.append(run)
         except SnakedispatchError as exc:
             if exc.status_code == 404:  # noqa: PLR2004
                 logger.warning(
-                    "Run %s not found on backend %s, marking as ERROR",
-                    run.job_id,
+                    "Run %s not found on backend %s, marking as CRASHED",
+                    run.id,
                     backend_id,
                 )
-                run.status = RunStatus.ERROR
+                run.status = RunStatus.CRASHED
                 callback_runs.append(run)
             else:
                 logger.warning(
                     "Transient error syncing run %s on backend %s: %s",
-                    run.job_id,
+                    run.id,
                     backend_id,
                     exc.detail,
                 )
         except Exception:  # noqa: BLE001 one run's failure must not stop the batch
             logger.warning(
                 "Unexpected error syncing run %s on backend %s",
-                run.job_id,
+                run.id,
                 backend_id,
                 exc_info=True,
             )
@@ -380,7 +374,7 @@ async def run_sync_loop(interval: float = 10.0) -> None:
             for cb in callbacks:
                 _track(asyncio.create_task(send_async(cb)))
             resume_ids = await asyncio.to_thread(find_pending_resumes)
-            for job_id in resume_ids:
-                _track(asyncio.create_task(start_resume_turn(job_id)))
+            for run_id in resume_ids:
+                _track(asyncio.create_task(start_resume_turn(run_id)))
         except Exception:  # noqa: BLE001 loop must survive any one iteration's failure
             logger.warning("Background run sync failed", exc_info=True)

@@ -53,7 +53,7 @@ class ProjectNetworkRef(BaseModel):
 
 
 class ProjectRunRef(BaseModel):
-    job_id: UUID
+    id: UUID
     workflow: str
     configfile: str | None = None
     status: RunStatus
