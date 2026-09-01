@@ -493,8 +493,8 @@ def test_local_run_creation_is_503_when_the_deployment_is_not_registered_yet(
 # --- local-backend live surfaces: logs, cancel, delete, workflow tab ------
 
 
-def _run_log_emitting_flow() -> uuid.UUID:
-    """Drive a tiny flow that logs two known lines to completion, return its id.
+def _run_log_emitting_flow(messages: list[str] | None = None) -> uuid.UUID:
+    """Drive a tiny flow that logs the given messages to completion, return its id.
 
     run_live.prefect_log_sse/prefect_log_text only key off the flow run's id,
     not what flow produced it, so a small ad-hoc flow (the same pattern
@@ -506,11 +506,13 @@ def _run_log_emitting_flow() -> uuid.UUID:
     from prefect.client.orchestration import get_client
     from prefect.flow_engine import run_flow
 
+    lines = messages if messages is not None else ["line one", "line two"]
+
     @flow(name="test-run-routes-log-flow")
     def _log_flow() -> None:
         logger = get_run_logger()
-        logger.info("line one")
-        logger.info("line two")
+        for line in lines:
+            logger.info(line)
 
     with get_client(sync_client=True) as client:
         flow_run = client.create_flow_run(_log_flow)
@@ -560,6 +562,74 @@ def test_local_run_logs_text_format_returns_plain_text(
     assert "line two" in res.text
     assert "data:" not in res.text
     assert "event:" not in res.text
+
+
+def test_local_run_logs_paginate_past_the_servers_page_cap(
+    app: FastAPI, db: Session
+) -> None:
+    """More lines than the server's single-page read_logs limit must not be
+    silently truncated at that cap."""
+    lines = [f"pageline-{i}" for i in range(250)]
+    run = _add_local_run_for_flow(db, admin_user(db), _run_log_emitting_flow(lines))
+
+    res = TestClient(app).get(f"/runs/{run.id}/logs", params={"format": "text"})
+
+    assert res.status_code == 200
+    # Prefect's own flow-lifecycle lines ("Beginning flow run...", "Finished
+    # in state...") share the stream; filter down to this test's own content.
+    body_lines = [
+        line for line in res.text.splitlines() if line.startswith("pageline-")
+    ]
+    assert body_lines == lines
+
+
+def test_local_run_logs_settle_quickly_once_drained(app: FastAPI, db: Session) -> None:
+    """A finished flow with nothing left to drain must not burn the full
+    absolute drain ceiling on every read."""
+    run = _add_local_run_for_flow(db, admin_user(db), _run_log_emitting_flow())
+
+    start = time.monotonic()
+    res = TestClient(app).get(f"/runs/{run.id}/logs", params={"format": "text"})
+    elapsed = time.monotonic() - start
+
+    assert res.status_code == 200
+    assert elapsed < 5.0
+
+
+async def test_local_run_logs_text_stream_yields_incrementally() -> None:
+    """The text branch reads as a real stream of chunks, not one joined string
+    computed to completion before the first byte goes out."""
+    from pypsa_app.backend.services import run_live
+
+    flow_run_id = _run_log_emitting_flow(["chunk-one", "chunk-two", "chunk-three"])
+
+    chunks = [chunk async for chunk in run_live.prefect_log_text_stream(flow_run_id)]
+    # Prefect's own flow-lifecycle lines share the stream; filter down to
+    # this test's own content, which must still arrive as separate chunks.
+    own_chunks = [c for c in chunks if c.startswith(b"chunk-")]
+
+    assert own_chunks == [b"chunk-one\n", b"chunk-two\n", b"chunk-three\n"]
+
+
+def test_local_run_logs_sse_splits_multiline_messages(
+    app: FastAPI, db: Session
+) -> None:
+    """A message with embedded newlines (a traceback) must not read as bare
+    SSE control lines, and must not truncate at the first embedded newline."""
+    message = "boom\nevent: pwned\nsecond line survives"
+    run = _add_local_run_for_flow(db, admin_user(db), _run_log_emitting_flow([message]))
+
+    res = TestClient(app).get(f"/runs/{run.id}/logs")
+
+    assert res.status_code == 200
+    body = res.text
+    # Every physical line of the message is its own prefixed `data:` line.
+    assert "data: boom\n" in body
+    assert "data: event: pwned\n" in body
+    assert "data: second line survives\n" in body
+    # Never a bare, unprefixed "event:" line — that would read as real SSE
+    # control syntax and could terminate or corrupt the stream.
+    assert "\nevent: pwned\n" not in body
 
 
 def _new_local_flow_run_id() -> uuid.UUID:
@@ -770,3 +840,28 @@ def test_get_run_refreshes_job_counts_for_a_running_local_run(
     body = res.json()
     assert body["total_job_count"] == 5
     assert body["jobs_finished"] == 2
+
+
+def test_get_run_does_not_paint_a_queued_row_with_a_previous_runs_counts(
+    app: FastAPI, db: Session
+) -> None:
+    """A project's snkmt db belongs to whichever run wrote it last.
+
+    A freshly QUEUED run (no started_at yet) hasn't reset that db, so a
+    concurrent read must not attribute its predecessor's counts to it.
+    """
+    owner = admin_user(db)
+    project = add_project(db, owner, Visibility.PRIVATE)
+    run = add_run(db, owner, workflow="local-run")
+    run.project_id = project.id
+    run.status = RunStatus.QUEUED
+    db.commit()
+    # Left behind by a previous run on the same project.
+    _write_snkmt_fixture_db(project.id, total=5, finished=2)
+
+    res = TestClient(app).get(f"/runs/{run.id}")
+
+    assert res.status_code == 200
+    body = res.json()
+    assert body["total_job_count"] is None
+    assert body["jobs_finished"] is None

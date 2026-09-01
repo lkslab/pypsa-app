@@ -24,6 +24,7 @@ from prefect.client.schemas.sorting import LogSort
 from prefect.exceptions import ObjectNotFound
 from prefect.states import Cancelling
 
+from pypsa_app.backend.models import RunStatus
 from pypsa_app.backend.services.project_workdir import (
     snkmt_db_path as _project_snkmt_db_path,
 )
@@ -34,6 +35,7 @@ if TYPE_CHECKING:
     from collections.abc import AsyncIterator
     from pathlib import Path
 
+    from prefect.client.orchestration import PrefectClient
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.models import Run
@@ -43,11 +45,16 @@ logger = logging.getLogger(__name__)
 # How often the log pollers re-check Prefect while a flow run is still going,
 # and while draining once it has settled.
 _LOG_POLL_INTERVAL = 0.5
-# Ceiling on how long the drain phase waits for a flow's final log batch to
-# land after its flow run reads terminal, before giving up on it. Generous
-# past the API log handler's default batch interval (2s): local runs share
-# this process with everything else the app is doing, so the handler's send
-# can be delayed by unrelated load, not just its own batching.
+# The server caps a single read_logs page (its own default limit); paginate
+# past it explicitly rather than trusting a single unbounded read.
+_LOG_PAGE_SIZE = 200
+# Once terminal, the drain phase waits at least this long (roughly the API
+# log handler's own batch interval) before it will accept a quiet poll as
+# proof there is nothing left; it keeps going past that as long as polls
+# keep turning up new lines.
+_DRAIN_MIN_WAIT = 2.0
+# Absolute ceiling on the drain phase, regardless of activity, so a backend
+# that never goes quiet can't hang a caller forever.
 _DRAIN_TIMEOUT = 10.0
 
 
@@ -69,8 +76,16 @@ def refresh_local_run(run: Run, db: Session) -> None:
     same as ``_read_counts`` there. Silently a no-op before the database
     exists or while it is unreadable — a run with no counts yet is still a
     perfectly good QUEUED or RUNNING row.
+
+    A run that has not started yet has nothing to read: the project's snkmt
+    database still belongs to whatever ran there last, and the flow does not
+    reset it until it marks the row RUNNING (``_mark_running``, then
+    ``_reset_snkmt_db``). Reading it any earlier would paint a QUEUED row
+    with its predecessor's counts.
     """
     if run.project_id is None:
+        return
+    if run.status is not RunStatus.RUNNING and run.started_at is None:
         return
     db_path = snkmt_db_path(run.project_id)
     if not db_path.is_file():
@@ -88,6 +103,30 @@ def refresh_local_run(run: Run, db: Session) -> None:
         db.commit()
 
 
+async def _read_new_logs(
+    client: PrefectClient, log_filter: LogFilter, offset: int
+) -> list[str]:
+    """Every log message from ``offset`` onward, paginating past the server's
+    per-request page cap rather than trusting one unbounded read.
+
+    ``read_logs`` without an explicit limit is capped at the server's own
+    default (its ``LimitBody`` dependency), so a flow run with more lines
+    than that would otherwise go silently missing past the cap on every
+    poll, not just the first.
+    """
+    messages: list[str] = []
+    while True:
+        page = await client.read_logs(
+            log_filter=log_filter,
+            sort=LogSort.TIMESTAMP_ASC,
+            offset=offset + len(messages),
+            limit=_LOG_PAGE_SIZE,
+        )
+        messages.extend(log.message for log in page)
+        if len(page) < _LOG_PAGE_SIZE:
+            return messages
+
+
 async def _collect_logs(flow_run_id: uuid.UUID) -> AsyncIterator[str]:
     """Poll Prefect for this flow run's log lines as they land.
 
@@ -99,19 +138,19 @@ async def _collect_logs(flow_run_id: uuid.UUID) -> AsyncIterator[str]:
     (``tasks/serving.py``), sharing its Prefect API log handler. That handler
     batches lines before sending them, so a line written right as the flow
     settles can still be unsent by the time the flow run's state reads
-    terminal — the drain phase keeps polling for it rather than trusting that
-    one read after terminal is already the whole log.
+    terminal. The drain phase waits out roughly one batch interval before it
+    will accept a quiet poll as proof there is nothing left, and keeps going
+    past that as long as polls keep turning up more — bounded by an absolute
+    ceiling so a backend that never quiets down can't hang a caller forever.
     """
     log_filter = LogFilter(flow_run_id=LogFilterFlowRunId(any_=[flow_run_id]))
     async with get_client() as client:
         sent = 0
         while True:
-            logs = await client.read_logs(
-                log_filter=log_filter, sort=LogSort.TIMESTAMP_ASC
-            )
-            for log in logs[sent:]:
-                yield log.message
-            sent = len(logs)
+            new = await _read_new_logs(client, log_filter, sent)
+            for message in new:
+                yield message
+            sent += len(new)
 
             try:
                 flow_run = await client.read_flow_run(flow_run_id)
@@ -121,36 +160,64 @@ async def _collect_logs(flow_run_id: uuid.UUID) -> AsyncIterator[str]:
                 break
             await asyncio.sleep(_LOG_POLL_INTERVAL)
 
-        deadline = time.monotonic() + _DRAIN_TIMEOUT
+        drain_start = time.monotonic()
         while True:
             await asyncio.sleep(_LOG_POLL_INTERVAL)
-            logs = await client.read_logs(
-                log_filter=log_filter, sort=LogSort.TIMESTAMP_ASC
-            )
-            new = logs[sent:]
-            for log in new:
-                yield log.message
-            sent = len(logs)
-            # A batch just landed, or there was never going to be one for a
-            # run with no log lines at all; either way, nothing pending.
-            if new or time.monotonic() >= deadline:
+            new = await _read_new_logs(client, log_filter, sent)
+            for message in new:
+                yield message
+            sent += len(new)
+
+            elapsed = time.monotonic() - drain_start
+            if elapsed >= _DRAIN_TIMEOUT:
                 return
+            if not new and elapsed >= _DRAIN_MIN_WAIT:
+                return
+
+
+def _sse_frame(message: str) -> bytes:
+    """Frame one log message as a single SSE event.
+
+    A message with embedded newlines (a traceback) needs one ``data:`` line
+    per physical line, mirroring sse-starlette's own framing: a bare line
+    that happened to start with ``event:`` would otherwise read as SSE
+    control syntax instead of log content, and everything past the first
+    embedded blank line would silently vanish rather than continuing the
+    same event.
+    """
+    body = "".join(f"data: {part}\n" for part in message.split("\n"))
+    return (body + "\n").encode()
 
 
 async def prefect_log_sse(flow_run_id: uuid.UUID) -> AsyncIterator[bytes]:
     """SSE-framed log stream for a local run's flow run.
 
     Framed the same way the demo fixture and Snakedispatch's own stream are:
-    one ``data:`` line per log line, a trailing ``event: done`` once the flow
-    run has settled and every line up to that point has been sent.
+    one SSE event per log line, a trailing ``event: done`` once the flow run
+    has settled and every line up to that point has been sent.
     """
-    async for line in _collect_logs(flow_run_id):
-        yield f"data: {line}\n\n".encode()
+    async for message in _collect_logs(flow_run_id):
+        yield _sse_frame(message)
     yield b"event: done\ndata: \n\n"
 
 
+async def prefect_log_text_stream(flow_run_id: uuid.UUID) -> AsyncIterator[bytes]:
+    """Plain-text log stream for a local run's flow run, sent as it lands.
+
+    The HPC branch (``SnakedispatchClient.get_job_logs_text``) streams
+    progressively rather than waiting for the job to finish; this mirrors
+    that rather than buffering a live run's whole log before responding.
+    """
+    async for message in _collect_logs(flow_run_id):
+        yield (message + "\n").encode()
+
+
 async def prefect_log_text(flow_run_id: uuid.UUID) -> str:
-    """The flow run's full log so far, newline-joined, drained once."""
+    """The flow run's full log so far, newline-joined, drained once.
+
+    For callers that want the whole thing back as one string (the
+    agent-resume log tail) rather than streamed.
+    """
     lines = [line async for line in _collect_logs(flow_run_id)]
     return "\n".join(lines) + ("\n" if lines else "")
 
@@ -239,6 +306,7 @@ __all__ = [
     "local_run_workflow",
     "prefect_log_sse",
     "prefect_log_text",
+    "prefect_log_text_stream",
     "refresh_local_run",
     "snkmt_db_path",
 ]

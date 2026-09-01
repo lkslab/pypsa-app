@@ -519,6 +519,33 @@ def test_completed_run_records_exit_code_counts_and_pin(
     assert argv[argv.index("--configfile") + 1] == "config/test.yaml"
 
 
+def test_a_run_that_fails_before_execution_does_not_inherit_the_previous_runs_counts(
+    db: Session, origin_repo: Path, pixi: _Pixi, tmp_path: Path, monkeypatch
+) -> None:
+    """_finalize must not read db_path for a run that never reached
+    _reset_snkmt_db: that file still belongs to whichever run wrote it last."""
+    monkeypatch.setenv(
+        "SHIM_SNKMT_SRC", str(_canned_snkmt_db(tmp_path / "canned.db", 7, 7))
+    )
+    project = _project(db)
+    first = _queued_run(db, project, str(origin_repo))
+    _execute(first)
+    db.expire_all()
+    assert db.get(Run, first.id).total_job_count == 7  # sanity: real counts landed
+
+    # A second run whose workflow doesn't match the already-cloned origin:
+    # _prepare_workdir raises before _reset_snkmt_db ever touches db_path.
+    second = _queued_run(db, project, str(tmp_path / "elsewhere"))
+    with pytest.raises(run_flows.PreparationError):
+        _execute(second)
+
+    db.expire_all()
+    row = db.get(Run, second.id)
+    assert row.status is RunStatus.FAILED
+    assert row.total_job_count is None
+    assert row.jobs_finished is None
+
+
 def test_nonzero_exit_fails_the_row_and_the_flow_run(
     db: Session, origin_repo: Path, pixi: _Pixi, monkeypatch
 ) -> None:

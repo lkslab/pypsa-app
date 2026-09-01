@@ -271,10 +271,21 @@ def _read_counts(db_path: Path) -> tuple[int, int] | None:
 
 
 def _finalize(
-    spec: RunSpec, status: RunStatus, exit_code: int | None, db_path: Path
+    spec: RunSpec,
+    status: RunStatus,
+    exit_code: int | None,
+    db_path: Path,
+    *,
+    counts_valid: bool,
 ) -> None:
-    """Write the terminal snapshot, and pin the project's ground truth once."""
-    counts = _read_counts(db_path)
+    """Write the terminal snapshot, and pin the project's ground truth once.
+
+    ``counts_valid`` is False for a run that failed before ``_reset_snkmt_db``
+    ever ran (e.g. workdir preparation failed): the database at ``db_path``
+    would still be whatever the project's previous run left behind, and
+    reading it would paint that predecessor's counts onto this run's row.
+    """
+    counts = _read_counts(db_path) if counts_valid else None
     with new_session() as db:
         run = db.get(Run, spec.run_id)
         if run is None:
@@ -387,18 +398,22 @@ def run_workflow_local_flow() -> None:
     # it never reaches an `except Exception`, so CANCELLED is the default and
     # the paths that know better overwrite it.
     status = RunStatus.CANCELLED
+    # True once _reset_snkmt_db has run: only from that point on does
+    # db_path hold this run's own data rather than its predecessor's.
+    counts_valid = False
     try:
         workdir = _prepare_workdir(spec.project_id, spec.workflow_url, spec.git_ref)
         _write_extra_files(workdir.path, spec.extra_files)
         _mark_running(spec, workdir)
         _reset_snkmt_db(db_path)
+        counts_valid = True
         exit_code = _execute(spec, workdir.path, db_path)
         status = RunStatus.COMPLETED if exit_code == 0 else RunStatus.FAILED
     except Exception:
         status = RunStatus.FAILED
         raise
     finally:
-        _finalize(spec, status, exit_code, db_path)
+        _finalize(spec, status, exit_code, db_path, counts_valid=counts_valid)
 
     if exit_code != 0:
         msg = f"snakemake exited with code {exit_code}"

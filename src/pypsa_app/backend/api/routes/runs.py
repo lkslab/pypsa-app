@@ -62,7 +62,7 @@ from pypsa_app.backend.services.run_live import (
     cancel_prefect_run,
     local_run_workflow,
     prefect_log_sse,
-    prefect_log_text,
+    prefect_log_text_stream,
     refresh_local_run,
 )
 from pypsa_app.backend.services.run_status import (
@@ -427,8 +427,9 @@ async def stream_run_logs(
 
     if run.snakedispatch_job_id is None:
         if output_format == "text":
-            text = await prefect_log_text(run.id)
-            return StreamingResponse(iter([text]), media_type="text/plain")
+            return StreamingResponse(
+                prefect_log_text_stream(run.id), media_type="text/plain"
+            )
         return StreamingResponse(
             prefect_log_sse(run.id), media_type="text/event-stream"
         )
