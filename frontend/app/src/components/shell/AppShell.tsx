@@ -14,8 +14,12 @@ import {
   BreadcrumbPage,
   BreadcrumbSeparator,
 } from "@/components/ui/breadcrumb"
+import { Kbd } from "@/components/ui/kbd"
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { IconButton } from "@/components/icon-button"
 import { PageSkeleton } from "@/components/skeletons"
+import { KEYS } from "@/lib/keys"
 import { useRunCompletionNotices } from "@/features/runs/use-run-notices"
 import { ChatToggle } from "@/features/workspace/WorkspaceFrame"
 import { useAuth } from "@/stores/auth"
@@ -51,13 +55,15 @@ function DevBanner() {
         </a>
         .
       </span>
-      <button
+      {/* The ghost hover greys disappear on the primary fill, so this one brings its own. */}
+      <IconButton
+        label="Dismiss"
         onClick={dismiss}
-        aria-label="Dismiss"
-        className="absolute right-2 rounded-sm p-0.5 hover:bg-primary-foreground/20"
+        size="icon-xs"
+        className="absolute right-2 hover:bg-primary-foreground/20 hover:text-primary-foreground dark:hover:bg-primary-foreground/20"
       >
         <X className="size-4" />
-      </button>
+      </IconButton>
     </div>
   )
 }
@@ -129,7 +135,12 @@ export function AppShell() {
           <Sidebar />
           <SidebarInset className="min-w-0 bg-editor">
             <div className="flex h-11 shrink-0 items-center gap-2 border-b border-chrome-border px-2">
-              <SidebarTrigger />
+              <Tooltip>
+                <TooltipTrigger render={<SidebarTrigger />} />
+                <TooltipContent side="bottom">
+                  Toggle sidebar <Kbd>{KEYS.sidebar}</Kbd>
+                </TooltipContent>
+              </Tooltip>
               <div className="h-4 w-px bg-border" />
               <ShellBreadcrumbs />
               {inWorkspace && (

@@ -11,6 +11,7 @@ import { useMemo, useState } from "react"
 import { Folder, FolderOpen } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ConfirmDialog"
+import { IconButton } from "@/components/icon-button"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -103,6 +104,7 @@ export function AssignProjectMenu({
   const [pending, setPending] = useState<ProjectResponse | null>(null)
 
   const current = projectId ? lookup.get(projectId) : undefined
+  const label = current ? `Project: ${current.name}` : "Move to project"
   // The hook reports its own failures, so the rejection is swallowed here and
   // callers get a promise they can wait on.
   const move = (target: string | null) =>
@@ -126,12 +128,11 @@ export function AssignProjectMenu({
       <DropdownMenu>
         <DropdownMenuTrigger
           render={
-            <Button
-              variant="ghost"
-              size="sm"
-              className={cn("gap-1.5", className)}
-              aria-label={current ? `Project: ${current.name}` : "Move to project"}
-            />
+            showLabel ? (
+              <Button variant="ghost" size="sm" className={cn("gap-1.5", className)} aria-label={label} />
+            ) : (
+              <IconButton label={label} className={className} />
+            )
           }
         >
           <Folder className="size-3.5" />

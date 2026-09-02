@@ -14,8 +14,8 @@ import {
   type Layout,
 } from "@/components/ui/resizable"
 import { Spinner } from "@/components/ui/spinner"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { isMac } from "@/lib/keys"
+import { IconButton } from "@/components/icon-button"
+import { isMac, KEYS } from "@/lib/keys"
 import { cn } from "@/lib/utils"
 import { useAuth } from "@/stores/auth"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
@@ -31,24 +31,16 @@ export function ChatToggle() {
   if (!agentEnabled) return null
   const label = open ? "Hide chat" : "Show chat"
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <button
-            aria-label={label}
-            aria-pressed={open}
-            onClick={() => toggle("chat")}
-            className={cn(
-              "flex size-7 items-center justify-center self-center rounded-sm hover:bg-list-item-hover",
-              open ? "text-foreground" : "text-muted-foreground",
-            )}
-          />
-        }
-      >
-        <PanelRight className="size-4" />
-      </TooltipTrigger>
-      <TooltipContent side="bottom">{label}</TooltipContent>
-    </Tooltip>
+    <IconButton
+      label={label}
+      shortcut={KEYS.chat}
+      side="bottom"
+      aria-pressed={open}
+      onClick={() => toggle("chat")}
+      className={cn("self-center", open ? "text-foreground" : "text-muted-foreground")}
+    >
+      <PanelRight className="size-4" />
+    </IconButton>
   )
 }
 

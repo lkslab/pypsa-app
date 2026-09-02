@@ -36,6 +36,7 @@ import {
   SearchInput,
   type ListColumn,
 } from "@/components/list-controls"
+import { IconButton } from "@/components/icon-button"
 import { TableSkeleton } from "@/components/skeletons"
 import type { ProjectResponse } from "@/lib/api/client"
 import { createAgentSession, showApiError, useCreateProject, useProjects } from "@/lib/api/queries"
@@ -250,9 +251,7 @@ export default function ProjectsListPage() {
               mayWrite(p) && (
                 <DropdownMenu>
                   <DropdownMenuTrigger
-                    render={
-                      <Button variant="ghost" size="icon" className="size-7" aria-label="Project actions" />
-                    }
+                    render={<IconButton label="Project actions" size="icon" className="size-7" />}
                   >
                     <MoreHorizontal className="size-4" />
                   </DropdownMenuTrigger>

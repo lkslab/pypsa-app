@@ -9,6 +9,7 @@
  */
 import { lazy, Suspense, useRef, useState, type ReactNode } from "react"
 import { Check, CloudOff, Loader2, MoreHorizontal, Pencil, Plus, Printer, Trash2, X } from "lucide-react"
+import { IconButton } from "@/components/icon-button"
 import { IdentityBar } from "@/components/shell/IdentityBar"
 import { LensToggle, type LensOption } from "@/components/shell/LensToggle"
 import { Button } from "@/components/ui/button"
@@ -119,9 +120,7 @@ export default function ReportView({
         actions={
           <>
             <DropdownMenu>
-              <DropdownMenuTrigger
-                render={<Button variant="ghost" size="icon-xs" aria-label="Report actions" />}
-              >
+              <DropdownMenuTrigger render={<IconButton label="Report actions" size="icon-xs" />}>
                 <MoreHorizontal />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start">
@@ -256,13 +255,14 @@ function NetworkChip({ networkId, onDetach }: { networkId: string; onDetach?: ()
     <span className="flex h-6 shrink-0 items-center gap-1 rounded-md bg-surface-low pl-2 pr-0.5 text-xs">
       <span className="max-w-40 truncate">{network ? network.name || network.filename : "…"}</span>
       {onDetach && (
-        <button
-          aria-label="Detach network"
+        <IconButton
+          label="Detach network"
+          size="icon-xs"
+          className="size-5 opacity-60 hover:opacity-100"
           onClick={onDetach}
-          className="rounded-sm p-0.5 opacity-60 hover:opacity-100"
         >
           <X className="size-3" />
-        </button>
+        </IconButton>
       )}
     </span>
   )

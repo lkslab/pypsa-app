@@ -21,6 +21,7 @@ import {
   SearchInput,
   type ListColumn,
 } from "@/components/list-controls"
+import { IconButton } from "@/components/icon-button"
 import { TableSkeleton } from "@/components/skeletons"
 import { useAuth, useIsOwner, useMayWrite } from "@/stores/auth"
 import type { RunStatus, RunSummary } from "@/lib/api/client"
@@ -232,7 +233,9 @@ export default function RunsListPage() {
                     />
                   )}
                   <DropdownMenu>
-                    <DropdownMenuTrigger render={<Button variant="ghost" size="icon" className="size-7" />}>
+                    <DropdownMenuTrigger
+                      render={<IconButton label="Run actions" size="icon" className="size-7" />}
+                    >
                       <MoreHorizontal className="size-4" />
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end">

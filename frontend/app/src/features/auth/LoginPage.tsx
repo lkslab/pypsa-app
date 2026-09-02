@@ -5,6 +5,7 @@ import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Field, FieldError, FieldGroup, FieldLabel, FieldSeparator } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { IconButton } from "@/components/icon-button"
 import pypsaLogo from "@/assets/pypsa-logo.svg"
 import { api, ApiError, errorMessage, unwrap } from "@/lib/api/client"
 import { useAuth } from "@/stores/auth"
@@ -94,14 +95,15 @@ export default function LoginPage() {
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                     />
-                    <button
+                    <IconButton
+                      label={showPassword ? "Hide password" : "Show password"}
                       type="button"
+                      size="icon-xs"
                       onClick={() => setShowPassword((v) => !v)}
-                      aria-label={showPassword ? "Hide password" : "Show password"}
-                      className="absolute inset-y-0 right-0 flex items-center pr-3 text-muted-foreground hover:text-foreground"
+                      className="absolute inset-y-0 right-1.5 my-auto text-muted-foreground"
                     >
                       {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-                    </button>
+                    </IconButton>
                   </div>
                 </Field>
                 {error && <FieldError>{error}</FieldError>}

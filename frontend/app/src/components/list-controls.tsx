@@ -17,6 +17,7 @@ import { Input } from "@/components/ui/input"
 import { Pagination, PaginationContent, PaginationItem } from "@/components/ui/pagination"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { IconButton } from "@/components/icon-button"
 import { errorMessage } from "@/lib/api/client"
 import { cn } from "@/lib/utils"
 
@@ -375,29 +376,29 @@ export function Pager({
     <Pagination className={cn("mx-0 w-auto justify-start", className)}>
       <PaginationContent className="gap-2">
         <PaginationItem>
-          <Button
+          <IconButton
+            label="Previous page"
             variant="outline"
             size="icon-xs"
-            aria-label="Previous page"
             disabled={offset === 0}
             onClick={() => onOffset(Math.max(0, offset - pageSize))}
           >
             <ChevronLeft />
-          </Button>
+          </IconButton>
         </PaginationItem>
         <PaginationItem className="px-1 text-xs tabular-nums text-muted-foreground">
           {page} / {pages}
         </PaginationItem>
         <PaginationItem>
-          <Button
+          <IconButton
+            label="Next page"
             variant="outline"
             size="icon-xs"
-            aria-label="Next page"
             disabled={offset + pageSize >= total}
             onClick={() => onOffset(offset + pageSize)}
           >
             <ChevronRight />
-          </Button>
+          </IconButton>
         </PaginationItem>
       </PaginationContent>
     </Pagination>

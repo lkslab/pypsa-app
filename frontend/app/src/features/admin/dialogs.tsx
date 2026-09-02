@@ -19,6 +19,7 @@ import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { IconButton } from "@/components/icon-button"
 import type { ServiceAccountCreatedResponse, UserRole } from "@/lib/api/client"
 import { copyToClipboard } from "@/lib/clipboard"
 import {
@@ -298,9 +299,9 @@ function TokenReveal({ token, onDone }: { token: string; onDone: () => void }) {
       </p>
       <div className="flex items-center gap-2">
         <Input readOnly value={token} className="font-mono" />
-        <Button type="button" variant="outline" size="icon-sm" aria-label="Copy token" onClick={copy}>
+        <IconButton label="Copy token" type="button" variant="outline" onClick={copy}>
           {copied ? <Check className="size-4" /> : <Copy className="size-4" />}
-        </Button>
+        </IconButton>
       </div>
       <DialogFooter>
         <Button type="button" onClick={onDone}>

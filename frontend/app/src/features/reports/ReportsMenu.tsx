@@ -1,5 +1,4 @@
 import { FileText, Plus } from "lucide-react"
-import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -7,6 +6,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { IconButton } from "@/components/icon-button"
 import { useOpenInProject } from "@/features/workspace/open"
 import { useNetwork, useNetworkReports } from "@/lib/api/queries"
 import { openTab, useTabStore } from "@/stores/tabs"
@@ -36,14 +36,7 @@ export function ReportsMenu({ networkId }: { networkId: string }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        render={
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="my-1 mr-1"
-            aria-label="Reports about this network"
-          />
-        }
+        render={<IconButton label="Reports about this network" className="my-1 mr-1" />}
       >
         <FileText className="size-3.5" />
       </DropdownMenuTrigger>

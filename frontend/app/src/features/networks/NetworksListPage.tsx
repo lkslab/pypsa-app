@@ -38,6 +38,7 @@ import {
   SearchInput,
   type ListColumn,
 } from "@/components/list-controls"
+import { IconButton } from "@/components/icon-button"
 import { TableSkeleton } from "@/components/skeletons"
 import { useAuth, useIsOwner, useMayWrite } from "@/stores/auth"
 import type { NetworkResponse } from "@/lib/api/client"
@@ -322,9 +323,7 @@ export default function NetworksListPage() {
                   )}
                   <DropdownMenu>
                     <DropdownMenuTrigger
-                      render={
-                        <Button variant="ghost" size="icon" className="size-7" aria-label="Network actions" />
-                      }
+                      render={<IconButton label="Network actions" size="icon" className="size-7" />}
                     >
                       <MoreHorizontal className="size-4" />
                     </DropdownMenuTrigger>

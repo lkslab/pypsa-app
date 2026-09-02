@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/empty"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { AppTable } from "@/components/data-table/app-table"
+import { IconButton } from "@/components/icon-button"
 import type { DataTableColumnDef } from "@/components/niko-table/types"
 import { Spinner } from "@/components/ui/spinner"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -430,17 +431,16 @@ function NetworksTab() {
           </button>
         )}
         rowMenu={(n) => (
-          <Button
-            variant="ghost"
+          <IconButton
+            label="Delete network"
             size="icon"
             className="size-7"
-            aria-label="Delete network"
             onClick={() =>
               showDialog({ kind: "deleteNetwork", id: n.id, label: n.name || n.filename, admin: true })
             }
           >
             <Trash2 className="size-4" />
-          </Button>
+          </IconButton>
         )}
         empty={
           <Empty className="border-0 py-0">
@@ -525,15 +525,14 @@ function RunsTab() {
           </button>
         )}
         rowMenu={(r) => (
-          <Button
-            variant="ghost"
+          <IconButton
+            label="Delete run"
             size="icon"
             className="size-7"
-            aria-label="Delete run"
             onClick={() => showDialog({ kind: "deleteRun", id: r.id, label: r.workflow, admin: true })}
           >
             <Trash2 className="size-4" />
-          </Button>
+          </IconButton>
         )}
         empty={
           <Empty className="border-0 py-0">
