@@ -24,7 +24,7 @@ export function Section({ networkIds, section, index }: Props) {
       <header className="mb-5 flex items-baseline gap-2 border-b border-border pb-2">
         <span
           aria-hidden
-          className="font-mono text-[0.6875rem] leading-6 text-muted-foreground tabular-nums"
+          className="font-mono text-2xs leading-6 text-muted-foreground tabular-nums"
         >
           {String(index + 1).padStart(2, "0")}
         </span>

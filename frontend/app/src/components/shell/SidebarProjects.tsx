@@ -46,7 +46,7 @@ function Category({ title, count, children }: { title: string; count: number; ch
         type="button"
         aria-expanded={!folded}
         onClick={() => toggle(title)}
-        className="flex h-[22px] shrink-0 items-center gap-1 px-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground hover:text-foreground"
+        className="flex h-6 shrink-0 items-center gap-1 px-2 text-xs font-medium text-muted-foreground hover:text-foreground"
       >
         {folded ? <ChevronRight className="size-3" /> : <ChevronDown className="size-3" />}
         <span>{title}</span>
@@ -97,7 +97,7 @@ function ProjectTree({ projectId }: { projectId: string }) {
   return (
     <div className="pl-2">
       {isEmpty && (
-        <div className="px-2 py-1 text-[13px] italic text-muted-foreground">No items yet</div>
+        <div className="px-2 py-1 text-panel italic text-muted-foreground">No items yet</div>
       )}
       {networks.length > 0 && (
         <Category title="Networks" count={networks.length}>
@@ -188,7 +188,7 @@ export function SidebarProjects({ expanded }: { expanded: boolean }) {
                 aria-label={p.name}
                 aria-current={p.id === urlProjectId ? "page" : undefined}
                 className={cn(
-                  "flex size-8 items-center justify-center rounded-full text-[10px] font-medium",
+                  "flex size-8 items-center justify-center rounded-full text-2xs font-medium",
                   p.id === urlProjectId
                     ? "bg-accent text-accent-foreground"
                     : "bg-muted text-muted-foreground hover:bg-list-item-hover hover:text-foreground",

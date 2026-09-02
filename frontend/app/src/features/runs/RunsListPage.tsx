@@ -114,7 +114,7 @@ export default function RunsListPage() {
           <EmptyTitle>Runs not installed</EmptyTitle>
           <EmptyDescription>
             Install the runs extra to launch workflows locally:{" "}
-            <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">
+            <code className="rounded-sm bg-muted px-1.5 py-0.5 font-mono text-xs">
               pip install &quot;pypsa-app[runs]&quot;
             </code>
           </EmptyDescription>

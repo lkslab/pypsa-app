@@ -90,7 +90,7 @@ function NetworkEditor({ networkId }: { networkId: string }) {
           </>
         }
       >
-        <span className="truncate text-[13px] font-medium">{network ? network.name || network.filename : "…"}</span>
+        <span className="truncate text-panel font-medium">{network ? network.name || network.filename : "…"}</span>
         {/* Attached, the project decides the reach, so it is what the header
             states. Local mode has no reach to speak of. */}
         {network && project && deploymentMode !== "local" && (

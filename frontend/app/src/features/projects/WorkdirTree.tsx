@@ -54,7 +54,7 @@ function FileRow({
       title={file.path}
       trailing={
         <div className="flex items-center gap-1">
-          <span className="shrink-0 text-[11px] text-muted-foreground">{formatBytes(file.size ?? 0)}</span>
+          <span className="shrink-0 text-2xs text-muted-foreground">{formatBytes(file.size ?? 0)}</span>
           {isNetwork && (
             <Button
               variant="outline"
@@ -110,7 +110,7 @@ function DirBranch({
   const toggleDir = useWorkspaceLayout((s) => s.toggleDir)
   return (
     <Collapsible open={open} onOpenChange={() => toggleDir(projectId, dir.path)}>
-      <CollapsibleTrigger className="flex h-[22px] w-full items-center gap-1.5 px-5 text-[13px] hover:bg-list-item-hover">
+      <CollapsibleTrigger className="flex h-6 w-full items-center gap-1.5 px-5 text-panel hover:bg-list-item-hover">
         <ChevronRight className={cn("size-3 shrink-0 text-muted-foreground transition-transform", open && "rotate-90")} />
         <Folder className="size-3.5 shrink-0 text-muted-foreground" />
         <span className="truncate">{dir.name}</span>
@@ -142,7 +142,7 @@ function DirNode({
   if (error) return <ErrorState error={error} onRetry={() => refetch()} />
   if (!data || data.entries.length === 0)
     return (
-      <div className="px-5 py-2 text-[13px] text-muted-foreground">{path === "" ? "No files yet." : "Empty"}</div>
+      <div className="px-5 py-2 text-panel text-muted-foreground">{path === "" ? "No files yet." : "Empty"}</div>
     )
 
   return (
@@ -173,7 +173,7 @@ export function WorkdirTree({
   const promote = usePromoteNetwork(projectId ?? "")
   const actions = useMemo<TreeActions>(() => ({ promote, openDiff }), [promote, openDiff])
 
-  if (!projectId) return <div className="px-5 py-2 text-[13px] text-muted-foreground">No files yet.</div>
+  if (!projectId) return <div className="px-5 py-2 text-panel text-muted-foreground">No files yet.</div>
 
   return (
     <div className="flex flex-col">

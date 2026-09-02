@@ -29,7 +29,7 @@ export function TocList({
       aria-label="Report contents"
       className="@4xl:block sticky top-0 hidden w-44 shrink-0 self-start py-8 print:hidden"
     >
-      <p className="mb-2 font-mono text-[0.6875rem] tracking-wide text-muted-foreground uppercase">
+      <p className="mb-2 font-mono text-2xs text-muted-foreground">
         Contents
       </p>
       <ol className="flex flex-col">
@@ -39,7 +39,7 @@ export function TocList({
               onClick={() => onJump(index)}
               className="flex w-full items-baseline gap-2 border-l border-border py-1 pl-2 text-left text-xs text-muted-foreground transition-colors hover:text-foreground"
             >
-              <span className="font-mono text-[0.6875rem] tabular-nums">
+              <span className="font-mono text-2xs tabular-nums">
                 {String(index + 1).padStart(2, "0")}
               </span>
               <span className="truncate">{section.title || "Untitled"}</span>
@@ -90,7 +90,7 @@ export function Toc({
       aria-label="Report contents"
       className="@4xl:block sticky top-0 hidden w-44 shrink-0 self-start pt-1 print:hidden"
     >
-      <p className="mb-2 font-mono text-[0.6875rem] tracking-wide text-muted-foreground uppercase">
+      <p className="mb-2 font-mono text-2xs text-muted-foreground">
         Contents
       </p>
       <ol className="flex flex-col">
@@ -111,7 +111,7 @@ export function Toc({
                     : "border-border text-muted-foreground hover:text-foreground",
                 )}
               >
-                <span className="font-mono text-[0.6875rem] tabular-nums">
+                <span className="font-mono text-2xs tabular-nums">
                   {String(index + 1).padStart(2, "0")}
                 </span>
                 <span className="truncate">{section.title || "Untitled"}</span>
