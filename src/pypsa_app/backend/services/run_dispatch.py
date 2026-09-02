@@ -15,6 +15,7 @@ import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+import httpx
 from fastapi import HTTPException
 from prefect.deployments.flow_runs import arun_deployment
 from prefect.exceptions import ObjectNotFound
@@ -79,10 +80,11 @@ async def dispatch_run(
         flow_run = await arun_deployment(
             f"run-workflow-local/{RUN_DEPLOYMENT_NAME}", timeout=0
         )
-    except ObjectNotFound as e:
-        # The serve loop registers deployments asynchronously at startup, so a
-        # request landing in that window finds no deployment yet. A retryable
-        # 503 instead of the opaque 500 the lookup error would become.
+    except (ObjectNotFound, httpx.ConnectError) as e:
+        # Two startup windows, both retryable rather than a 500: the serve loop
+        # registers its deployments asynchronously (no deployment yet), and in
+        # local mode the ephemeral Prefect API comes up behind the HTTP server
+        # (nothing listening yet).
         raise HTTPException(503, "Run backend is starting up") from e
 
     run = Run(

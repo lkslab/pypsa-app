@@ -62,3 +62,15 @@ def test_run_concurrency_ignores_a_non_integer(monkeypatch) -> None:
     monkeypatch.setenv("PYPSA_RUN_CONCURRENCY", "many")
 
     assert serving.run_concurrency_limit() == 1
+
+
+async def test_deployments_are_built_even_on_the_event_loop_thread() -> None:
+    """`to_deployment` is async-dispatched: in async context it hands back a
+    coroutine, and prefect's `serve()` chokes on those. The local lifespan runs
+    on the loop thread, so the builders must force the sync path."""
+    from prefect.deployments.runner import RunnerDeployment
+
+    built = [*serving.all_deployments(), *serving.run_deployments()]
+
+    assert built
+    assert all(isinstance(d, RunnerDeployment) for d in built)

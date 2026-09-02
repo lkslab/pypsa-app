@@ -13,7 +13,8 @@ tasks the UI waits on.
 import logging
 import os
 import threading
-from typing import Any, cast
+from collections.abc import Callable
+from typing import Any
 
 from prefect import serve
 from prefect.context import refresh_global_settings_context
@@ -62,8 +63,11 @@ _run_serve_thread: threading.Thread | None = None
 def _deployments(
     flows: tuple[Flow[Any, Any], ...], name: str
 ) -> list[RunnerDeployment]:
-    # to_deployment is sync-compatible, awaitable only when called from async code.
-    return [cast("RunnerDeployment", flow.to_deployment(name=name)) for flow in flows]
+    # Not Flow.to_deployment: that is async-dispatched, so with an event loop
+    # running (the FastAPI lifespan starts the local loops) it hands back a
+    # coroutine, which serve() cannot use. from_flow is what it delegates to
+    # for a non-storage flow, and it is plainly synchronous in every context.
+    return [RunnerDeployment.from_flow(flow=flow, name=name) for flow in flows]
 
 
 def all_deployments() -> list[RunnerDeployment]:
@@ -118,13 +122,17 @@ def _configure_ephemeral_prefect() -> None:
 
 
 def _start_serve_thread(
-    deployments: list[RunnerDeployment], limit: int, name: str
+    build: Callable[[], list[RunnerDeployment]], limit: int, name: str
 ) -> threading.Thread:
-    """Run one serve loop on a daemon thread and hand the thread back."""
+    """Run one serve loop on a daemon thread and hand the thread back.
+
+    The deployments are built inside the thread, which owns no event loop, so
+    nothing about this depends on where the caller was running.
+    """
 
     def _serve() -> None:
         # serve() owns the thread forever. It only returns on interpreter exit.
-        serve(*deployments, limit=limit, print_starting_message=False)
+        serve(*build(), limit=limit, print_starting_message=False)
 
     thread = threading.Thread(target=_serve, name=name, daemon=True)
     thread.start()
@@ -148,9 +156,9 @@ def start_local_prefect() -> None:
     limit = concurrency_limit()
     run_limit = run_concurrency_limit()
 
-    _serve_thread = _start_serve_thread(all_deployments(), limit, "prefect-serve")
+    _serve_thread = _start_serve_thread(all_deployments, limit, "prefect-serve")
     _run_serve_thread = _start_serve_thread(
-        run_deployments(), run_limit, "prefect-serve-runs"
+        run_deployments, run_limit, "prefect-serve-runs"
     )
     logger.info(
         "Local Prefect serve loops started, concurrency %d (tasks) / %d (runs)",

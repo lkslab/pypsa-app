@@ -12,6 +12,7 @@ import uuid
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+import httpx
 from prefect.exceptions import ObjectNotFound
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -481,6 +482,28 @@ def test_local_run_creation_is_503_when_the_deployment_is_not_registered_yet(
         raise ObjectNotFound(Exception("no deployment"))
 
     monkeypatch.setattr(run_dispatch, "arun_deployment", _not_found)
+
+    res = TestClient(app).post(
+        "/runs/", headers=JSON, json={"project_id": str(project.id)}
+    )
+
+    assert res.status_code == 503
+    assert "starting up" in res.json()["detail"]
+
+
+def test_local_run_creation_is_503_when_the_prefect_api_is_not_listening_yet(
+    app: FastAPI, db: Session, tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Local mode boots its ephemeral API behind the HTTP server, so a request
+    landing in that window cannot connect at all."""
+    owner = admin_user(db)
+    project = add_pinned_project(db, owner, str(tmp_path / "no-such-origin"))
+    add_local_backend(db)
+
+    async def _unreachable(*args: object, **kwargs: object) -> None:
+        raise httpx.ConnectError("All connection attempts failed")
+
+    monkeypatch.setattr(run_dispatch, "arun_deployment", _unreachable)
 
     res = TestClient(app).post(
         "/runs/", headers=JSON, json={"project_id": str(project.id)}
