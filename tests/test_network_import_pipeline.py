@@ -19,6 +19,7 @@ from pypsa_app.backend.services.network import (
     NetworkCollectionService,
     NetworkService,
     check_source_suffix,
+    commit_imported_network,
     extract_network_info,
     import_network_file,
     make_temp_path,
@@ -189,6 +190,25 @@ def test_import_writes_a_record_directory_under_the_user_dir(import_env) -> None
     assert record.parent == settings.networks_path / str(user.id)
     assert record.name == str(network.id)
     assert network.filename == "net.nc"
+
+
+def test_a_failed_commit_takes_the_record_back_down(
+    import_env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The record only exists for the row, so a commit that fails removes it."""
+    db, user, _project, make_upload = import_env
+    network = import_network_file(make_upload(), "net.nc", user.id, db)
+    record = Path(network.record_path)
+
+    def boom() -> None:
+        msg = "connection lost"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(db, "commit", boom)
+    with pytest.raises(RuntimeError, match="connection lost"):
+        commit_imported_network(db, network)
+
+    assert not record.exists()
 
 
 def test_a_network_on_pypsas_default_snapshot_imports(import_env) -> None:

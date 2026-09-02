@@ -16,6 +16,7 @@ from pypsa_app.backend.database import new_session
 from pypsa_app.backend.schemas.task import TaskResult, TaskResultResponse
 from pypsa_app.backend.services.network import (
     check_source_suffix,
+    commit_imported_network,
     import_network_file,
     make_temp_path,
     stream_to_file_with_limit,
@@ -142,7 +143,7 @@ def _import_from_file(
     db = new_session()
     try:
         network = import_network_file(tmp, original_filename, user_uuid, db)
-        db.commit()
+        commit_imported_network(db, network)
         db.refresh(network)
         return {
             "network_id": str(network.id),

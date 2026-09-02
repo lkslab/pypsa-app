@@ -32,6 +32,7 @@ class _FakeNetwork:
     def __init__(self) -> None:
         self.id = uuid.uuid4()
         self.filename = "grid.nc"
+        self.record_path = f"/records/{self.id}"
         self.record_size = 42
 
 

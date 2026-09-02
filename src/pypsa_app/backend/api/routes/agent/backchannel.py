@@ -38,6 +38,7 @@ from pypsa_app.backend.schemas.agent import (
 from pypsa_app.backend.schemas.project import PromoteRequest, WorkspaceStatusResponse
 from pypsa_app.backend.services.agent_report import markdown_to_report_content
 from pypsa_app.backend.services.backend_registry import backend_registry
+from pypsa_app.backend.services.network import commit_imported_network
 from pypsa_app.backend.services.project_workdir import promote_network
 from pypsa_app.backend.services.workdir_git import GitReadError
 from pypsa_app.backend.services.workspace import ensure_ground_truth, workspace_status
@@ -147,7 +148,7 @@ def promote_agent_network(
         network = promote_network(db, project, body.path, context.user, run)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
-    db.commit()
+    commit_imported_network(db, network)
     db.refresh(network)
     logger.info(
         "Agent network promoted",

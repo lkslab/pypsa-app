@@ -49,6 +49,7 @@ from pypsa_app.backend.schemas.project import (
 from pypsa_app.backend.schemas.run import ConfigDeviationsResponse
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
 from pypsa_app.backend.services.config_deviations import compute_deviations
+from pypsa_app.backend.services.network import commit_imported_network
 from pypsa_app.backend.services.project import (
     delete_project_cascade,
     list_projects_page,
@@ -555,6 +556,6 @@ def promote_project_network(
         network = promote_network(db, auth.model, body.path, auth.user, run)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
-    db.commit()
+    commit_imported_network(db, network)
     db.refresh(network)
     return network

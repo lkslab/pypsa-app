@@ -365,7 +365,7 @@ def import_network_file(  # noqa: PLR0913
         msg = "User does not have permission to import networks"
         raise NetworkPermissionError(msg)
 
-    n = load_source_network(file_path)
+    n = load_source_network(file_path, display_name=original_filename)
     network_id = uuid.uuid4()
     target_dir = dest_dir or settings.networks_path / str(user_id)
     dest = _write_record(n, target_dir, network_id)
@@ -390,6 +390,21 @@ def import_network_file(  # noqa: PLR0913
         shutil.rmtree(dest, ignore_errors=True)
         raise
     return network
+
+
+def commit_imported_network(db: Session, network: Network) -> None:
+    """Commit the row `import_network_file` flushed, or take its record down.
+
+    Until the commit lands, the record directory exists for that row alone; a
+    commit that fails would otherwise leave it orphaned on disk.
+    """
+    record = Path(network.record_path)
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        shutil.rmtree(record, ignore_errors=True)
+        raise
 
 
 def _write_record(n: pypsa.Network, target_dir: Path, network_id: uuid.UUID) -> Path:

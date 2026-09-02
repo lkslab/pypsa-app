@@ -29,6 +29,7 @@ from pypsa_app.backend.api.pagination import (
     PaginationParams,
 )
 from pypsa_app.backend.models import Network, Permission, User
+from pypsa_app.backend.ratelimit import rate_limit_expensive
 from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.schemas.network import (
     ComponentDataResponse,
@@ -141,6 +142,8 @@ def get_component_data(
 
     No network is built for this. The record answers the page out of parquet.
     """
+    if auth.model.record_missing:
+        raise HTTPException(404, "Network record not found")
     try:
         page = component_page(
             Path(auth.model.record_path),
@@ -170,7 +173,7 @@ def _export_filename(name: str | None) -> str:
     return f"{cleaned or 'network'}.nc"
 
 
-@router.get("/{network_id}/export")
+@router.get("/{network_id}/export", dependencies=[Depends(rate_limit_expensive)])
 def export_network(
     auth: Annotated[Authorized[Network], Depends(require_network("read"))],
 ) -> FileResponse:

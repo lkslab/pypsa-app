@@ -180,6 +180,8 @@ def test_a_corrupt_source_fails_the_task_and_files_no_network(
     result = await_task(client, upload(client, corrupt))
 
     assert result["status"] == "error", result
+    # The message names the file the user knows, not the internal temp name.
+    assert "broken.nc" in result["error"]
     with new_session() as db:
         assert not db.scalars(select(Network)).all()
     # No orphan record directory either: the user dir holds no subdirectory.

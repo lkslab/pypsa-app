@@ -22,8 +22,11 @@ lock the read path does not otherwise want.
 from __future__ import annotations
 
 import operator
+import tempfile
 import threading
+from contextlib import contextmanager
 from functools import reduce
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, TypedDict, cast
 
 import narwhals as nw
@@ -34,7 +37,7 @@ from datarecord.tools.pypsa import PyPSA
 from pypsa_app.backend.utils.serializers import is_nonfinite_float
 
 if TYPE_CHECKING:
-    from pathlib import Path
+    from collections.abc import Iterator
 
     from duckdb import DuckDBPyRelation
 
@@ -69,14 +72,39 @@ class RecordBuildError(RecordError):
     """A record could not be materialised back into a network."""
 
 
-def load_source_network(path: Path) -> pypsa.Network:
-    """Read an uploaded source file (`SUPPORTED_SOURCE_SUFFIXES`) as a network."""
+def load_source_network(
+    path: Path, *, display_name: str | None = None
+) -> pypsa.Network:
+    """Read an uploaded source file (`SUPPORTED_SOURCE_SUFFIXES`) as a network.
+
+    `display_name` is the name the user knows the file by, for the failure
+    message when `path` is an internal temp name.
+    """
     try:
-        with _source_load_lock:
-            return pypsa.Network(str(path))
+        with _source_load_lock, _dispatchable(path) as source:
+            return pypsa.Network(str(source))
     except Exception as exc:
-        msg = f"{path.name} could not be read as a network"
+        msg = f"{display_name or path.name} could not be read as a network"
         raise SourceLoadError(msg) from exc
+
+
+@contextmanager
+def _dispatchable(path: Path) -> Iterator[Path]:
+    """`path`, behind a lowercased suffix when its real one is uppercased.
+
+    pypsa picks its reader by literal suffix, so `STUDY.NC` dispatches to
+    nothing. Registered files are read in place and must not be renamed, so a
+    symlink in a scratch directory lowers the suffix without touching the
+    user's file.
+    """
+    suffix = path.suffix.lower()
+    if path.suffix == suffix:
+        yield path
+        return
+    with tempfile.TemporaryDirectory() as scratch:
+        link = Path(scratch) / f"source{suffix}"
+        link.symlink_to(path.resolve())
+        yield link
 
 
 def write_network_record(n: pypsa.Network, dest: Path) -> None:

@@ -191,6 +191,18 @@ def write_unconvertible_nc(path: Path) -> Path:
     return path
 
 
+def test_an_uppercase_suffix_registers_fine(
+    app: FastAPI, tmp_path: Path, db: Session
+) -> None:
+    """pypsa picks its reader by literal suffix; the app lowers it on the way in."""
+    source = write_nc(tmp_path / "nets" / "STUDY.NC")
+
+    res = TestClient(app).post("/networks/register", json={"path": str(source)})
+
+    assert res.status_code == 201, res.text
+    assert res.json()["filename"] == "STUDY.NC"
+
+
 def test_a_file_that_cannot_be_converted_is_refused_not_a_server_error(
     app: FastAPI, tmp_path: Path, db: Session
 ) -> None:

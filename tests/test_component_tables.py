@@ -8,6 +8,7 @@ between the assertion and what it is about.
 
 from __future__ import annotations
 
+import shutil
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -115,6 +116,19 @@ def test_the_name_and_the_records_bookkeeping_are_not_columns(tables: Tables) ->
 
     # The name is the index, and the rest is how the record files itself.
     assert not {"name", "scenario", "order_key"} & set(body["columns"])
+
+
+def test_a_missing_record_reads_as_gone_not_as_an_unknown_component(
+    tables: Tables,
+) -> None:
+    with new_session() as db:
+        row = db.get(Network, tables.network_id)
+        shutil.rmtree(row.record_path)
+
+    res = tables.get("Bus")
+
+    assert res.status_code == 404, res.text
+    assert res.json()["detail"] == "Network record not found"
 
 
 def test_a_second_component_type_reads_from_the_same_record(tables: Tables) -> None:
