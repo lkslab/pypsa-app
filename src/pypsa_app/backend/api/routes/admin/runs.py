@@ -17,7 +17,7 @@ from pypsa_app.backend.schemas.run import (
     RunListResponse,
     RunResponse,
 )
-from pypsa_app.backend.services.sync import delete_run_and_remote, list_runs_page
+from pypsa_app.backend.services.run_queries import delete_run_and_remote, list_runs_page
 
 router = APIRouter()
 logger = logging.getLogger(__name__)

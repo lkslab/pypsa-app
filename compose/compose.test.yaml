@@ -12,7 +12,7 @@ services:
       # services reach the backend through the database row it upserts.
       SNAKEDISPATCH_BACKENDS: local=http://snakedispatch:8000
       # Runs have to reach a terminal state fast enough for a test to poll them.
-      SNAKEDISPATCH_SYNC_INTERVAL: "1.0"
+      RUN_SYNC_INTERVAL: "1.0"
       # The suites log in far more often than a human does, and the dev limit
       # of 5/minute would fail unrelated tests.
       RATELIMIT_LOGIN: 100/minute

@@ -311,12 +311,16 @@ def test_completion_fires_the_run_callback_once(
     run = _queued_run(
         db, project, str(origin_repo), callback_url="http://listener.invalid/hook"
     )
-    calls: list[tuple[uuid.UUID, RunStatus]] = []
-    monkeypatch.setattr(run_flows, "send_now", lambda r: calls.append((r.id, r.status)))
+    calls: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        run_flows,
+        "send_pending",
+        lambda p: calls.append((p.payload["run_id"], p.payload["status"])),
+    )
 
     _execute(run)
 
-    assert calls == [(run.id, RunStatus.COMPLETED)]
+    assert calls == [(str(run.id), RunStatus.COMPLETED.value)]
 
 
 def test_a_run_that_fails_before_execution_does_not_inherit_the_previous_runs_counts(

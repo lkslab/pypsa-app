@@ -438,12 +438,16 @@ def test_fresh_terminal_fires_the_run_callback_once(
     job_id = uuid.uuid4()
     client = _StubClient(job_id, ["PENDING", "COMPLETED"])
     _stub(monkeypatch, client)
-    calls: list[tuple[uuid.UUID, RunStatus]] = []
-    monkeypatch.setattr(run_flows, "send_now", lambda r: calls.append((r.id, r.status)))
+    calls: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        run_flows,
+        "send_pending",
+        lambda p: calls.append((p.payload["run_id"], p.payload["status"])),
+    )
 
     _execute(run)
 
-    assert calls == [(run.id, RunStatus.COMPLETED)]
+    assert calls == [(str(run.id), RunStatus.COMPLETED.value)]
 
 
 def test_cancelled_via_route_does_not_double_fire_from_the_flow(
@@ -461,8 +465,10 @@ def test_cancelled_via_route_does_not_double_fire_from_the_flow(
     db.commit()
     client = _SubmitFailingClient(SnakedispatchError(503, "backend unreachable"))
     _stub(monkeypatch, client)
-    calls: list[uuid.UUID] = []
-    monkeypatch.setattr(run_flows, "send_now", lambda r: calls.append(r.id))
+    calls: list[str] = []
+    monkeypatch.setattr(
+        run_flows, "send_pending", lambda p: calls.append(p.payload["run_id"])
+    )
 
     with pytest.raises(SnakedispatchError):
         _execute(run)

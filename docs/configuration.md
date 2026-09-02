@@ -44,7 +44,7 @@ Environment variables for PyPSA App.
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `SNAKEDISPATCH_SYNC_INTERVAL` | Interval in seconds between background Snakedispatch sync cycles | `10.0` |
+| `RUN_SYNC_INTERVAL` | Interval in seconds between background run-reconciliation cycles (the crash net that catches a run whose flow never got to report its own terminal status) | `10.0` |
 | `PIXI_PATH` | Pixi executable a local-mode run uses to execute snakemake. A bare name is resolved via PATH; a full path bypasses PATH lookup. | `pixi` |
 | `CALLBACK_URL_ALLOWED_DOMAINS` | Comma-separated list of allowed domains for run callback URLs (e.g. hooks.myorg.dev,example.com). Callbacks are rejected unless the host matches. Empty disables callbacks entirely. | `` |
 | `SNAKEDISPATCH_BACKENDS` | Comma-separated list of Snakedispatch backends in name=url format (e.g. cluster-a=http://sd-a:8000,cluster-b=http://sd-b:8000) | - |

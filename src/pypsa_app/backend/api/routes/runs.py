@@ -59,13 +59,9 @@ from pypsa_app.backend.services.run_live import (
     prefect_log_text_stream,
     refresh_local_run,
 )
-from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
+from pypsa_app.backend.services.run_queries import delete_run_and_remote, list_runs_page
+from pypsa_app.backend.services.run_status import TERMINAL_STATUSES, apply_job_progress
 from pypsa_app.backend.services.snakedispatch import SnakedispatchError
-from pypsa_app.backend.services.sync import (
-    delete_run_and_remote,
-    list_runs_page,
-    sync_run_from_job,
-)
 from pypsa_app.backend.services.workdir_git import has_workflow_clone, show_file
 from pypsa_app.backend.services.workspace import ensure_ground_truth
 from pypsa_app.backend.settings import settings
@@ -222,7 +218,6 @@ def list_runs(
 
 @router.get("/{run_id}")
 def get_run(
-    background_tasks: BackgroundTasks,
     auth: Annotated[Authorized[Run], Depends(require_run("read"))],
     db: Annotated[Session, Depends(get_db)],
 ) -> RunResponse:
@@ -238,10 +233,12 @@ def get_run(
             if client:
                 try:
                     job = client.get_job(str(run.snakedispatch_job_id))
-                    callback_due = sync_run_from_job(run, job, db)
+                    # Status is the wrapper flow's job to write and the
+                    # reconcile poller's to catch if it doesn't — a live read
+                    # here only refreshes the counters the UI polls while it
+                    # waits, never the status itself.
+                    apply_job_progress(run, job)
                     db.commit()
-                    if callback_due:
-                        send_after_response(background_tasks, run)
                 except SnakedispatchError:
                     logger.warning("Run sync failed for %s", run.id, exc_info=True)
 
@@ -437,35 +434,34 @@ def cancel_run(
     auth: Annotated[Authorized[Run], Depends(require_run("modify"))],
     db: Annotated[Session, Depends(get_db)],
 ) -> MessageResponse:
-    """Cancel a running run. Keeps the record visible."""
+    """Cancel a running run. Keeps the record visible.
+
+    Every run, local or HPC, executes as a Prefect flow now, so stopping that
+    flow is what actually tears down execution either way — the flow's own
+    teardown does the process killing (local) or the remote cancel (HPC's
+    ``finally``). The Snakedispatch cancel below is a courtesy on top of that
+    for an HPC run, best-effort: the flow's own poll loop would eventually
+    give up on a 404'd job regardless.
+    """
     run = auth.model
 
-    if run.snakedispatch_job_id is None:
-        # Best-effort: Prefect orchestrates the actual transition, and the
-        # flow's own teardown (tasks/run_flows.py) does the process killing.
-        # The row settles here regardless, so a UI waiting on this response
-        # sees CANCELLED even if the flow takes a moment to catch up.
-        asyncio.run(cancel_prefect_run(run.id))
-        if run.status not in TERMINAL_STATUSES:
-            run.status = RunStatus.CANCELLED
-            db.commit()
-            send_after_response(background_tasks, run)
-    else:
+    if run.snakedispatch_job_id is not None:
         sd_client = backend_registry.require_client(run.backend_id)
         try:
-            result = sd_client.cancel_job(str(run.snakedispatch_job_id))
-            callback_due = sync_run_from_job(run, result, db)
-            db.commit()
-            if callback_due:
-                send_after_response(background_tasks, run)
-        except SnakedispatchError as e:
-            if e.status_code in (404, 409):
-                if run.status not in TERMINAL_STATUSES:
-                    run.status = RunStatus.CANCELLED
-                    db.commit()
-                    send_after_response(background_tasks, run)
-            else:
-                raise
+            sd_client.cancel_job(str(run.snakedispatch_job_id))
+        except SnakedispatchError:
+            logger.warning(
+                "Snakedispatch cancel failed for run %s", run.id, exc_info=True
+            )
+
+    # Best-effort: Prefect orchestrates the actual transition. The row
+    # settles here regardless, so a UI waiting on this response sees
+    # CANCELLED even if the flow takes a moment to catch up.
+    asyncio.run(cancel_prefect_run(run.id))
+    if run.status not in TERMINAL_STATUSES:
+        run.status = RunStatus.CANCELLED
+        db.commit()
+        send_after_response(background_tasks, run)
 
     logger.info(
         "Run cancelled",

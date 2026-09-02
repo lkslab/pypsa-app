@@ -216,13 +216,17 @@ def test_cancel_unknown_run_is_404(app: FastAPI, db: Session) -> None:
 # --- get sync -------------------------------------------------------------
 
 
-def test_get_completing_run_syncs_straight_to_completed(
+def test_get_run_refreshes_progress_but_never_status_for_an_hpc_run(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """GET on a run the backend reports COMPLETED settles it in one sync."""
+    """Status is the wrapper flow's/poller's job now; GET only refreshes progress."""
     run = add_run(db, admin_user(db), status=RunStatus.RUNNING)
     client = Mock()
-    client.get_job.return_value = {"status": "COMPLETED"}
+    client.get_job.return_value = {
+        "status": "COMPLETED",
+        "total_job_count": 9,
+        "jobs_finished": 4,
+    }
     monkeypatch.setattr(
         registry_module.backend_registry, "get_client", lambda _bid: client
     )
@@ -230,9 +234,12 @@ def test_get_completing_run_syncs_straight_to_completed(
     res = TestClient(app).get(f"/runs/{run.id}")
 
     assert res.status_code == 200
-    assert res.json()["status"] == "COMPLETED"
+    body = res.json()
+    assert body["status"] == "RUNNING"
+    assert body["total_job_count"] == 9
+    assert body["jobs_finished"] == 4
     with new_session() as fresh:
-        assert fresh.get(Run, run.id).status == RunStatus.COMPLETED
+        assert fresh.get(Run, run.id).status == RunStatus.RUNNING
 
 
 def test_cancel_other_users_private_run_is_404(app: FastAPI, db: Session) -> None:

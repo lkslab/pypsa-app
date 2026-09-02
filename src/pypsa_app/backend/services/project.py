@@ -39,7 +39,7 @@ from pypsa_app.backend.schemas.project import (
 from pypsa_app.backend.services.agent_session import delete_agent_session
 from pypsa_app.backend.services.network import delete_network_and_file
 from pypsa_app.backend.services.project_workdir import delete_project_dir
-from pypsa_app.backend.services.sync import delete_run_and_remote
+from pypsa_app.backend.services.run_queries import delete_run_and_remote
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session

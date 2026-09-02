@@ -29,7 +29,11 @@ from prefect.context import FlowRunContext, get_run_context
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Project, Run, RunStatus, SnakedispatchBackend
 from pypsa_app.backend.services.backend_registry import client_for_backend
-from pypsa_app.backend.services.callback import send_now
+from pypsa_app.backend.services.callback import (
+    PendingCallback,
+    pending_callback,
+    send_pending,
+)
 from pypsa_app.backend.services.project_workdir import snkmt_db_path
 from pypsa_app.backend.services.run_status import TERMINAL_STATUSES, apply_job_snapshot
 from pypsa_app.backend.services.snakedispatch import SnakedispatchError
@@ -290,27 +294,33 @@ def _finalize(
     reading it would paint that predecessor's counts onto this run's row.
 
     ``status`` is always terminal, so a fresh transition is exactly a row that
-    was not already terminal — the same test the sync loop and cancel_run use.
-    Guarding on it here (rather than firing unconditionally) is what keeps a
-    route-cancelled run from getting a second callback once this finally runs.
+    was not already terminal — the same test the reconcile poller and
+    cancel_run use. Guarding the write on it (rather than applying it
+    unconditionally) is what keeps a route-cancelled row from getting
+    clobbered back to whatever this flow finished with, and the callback from
+    firing a second time once this finally runs.
     """
     counts = _read_counts(db_path) if counts_valid else None
+    pending: PendingCallback | None = None
     with new_session() as db:
         run = db.get(Run, spec.run_id)
         if run is None:
             return
         fresh_terminal = run.status not in TERMINAL_STATUSES
-        run.status = status
-        run.exit_code = exit_code
-        run.completed_at = _now()
-        if counts is not None:
-            run.total_job_count, run.jobs_finished = counts
+        if fresh_terminal:
+            run.status = status
+            run.exit_code = exit_code
+            run.completed_at = _now()
+            if counts is not None:
+                run.total_job_count, run.jobs_finished = counts
         project = db.get(Project, spec.project_id)
         if project is not None and project.workflow_sha is None and run.git_sha:
             project.workflow_sha = run.git_sha
         db.commit()
         if fresh_terminal:
-            send_now(run)
+            pending = pending_callback(run)
+    if pending:
+        send_pending(pending)
 
 
 def _snkmt_logger_args(workdir: Path, env: dict[str, str], db_path: Path) -> list[str]:
@@ -546,6 +556,7 @@ def _mark_submitted(
     ``test_completed_at_submit_skips_the_poll_loop``), so this is a real fresh-
     terminal site, not just the poll loop.
     """
+    pending: PendingCallback | None = None
     with new_session() as db:
         run = db.get(Run, spec.run_id)
         if run is None:
@@ -555,8 +566,11 @@ def _mark_submitted(
         fresh_terminal = apply_job_snapshot(run, result)
         db.commit()
         if fresh_terminal:
-            send_now(run)
-        return run.status
+            pending = pending_callback(run)
+        status = run.status
+    if pending:
+        send_pending(pending)
+    return status
 
 
 def _mark_crashed(spec: HpcRunSpec, reason: str) -> RunStatus:
@@ -569,6 +583,7 @@ def _mark_crashed(spec: HpcRunSpec, reason: str) -> RunStatus:
     itself on top of being given up on locally.
     """
     logger.warning("Run %s: %s; marking CRASHED", spec.run_id, reason)
+    pending: PendingCallback | None = None
     with new_session() as db:
         run = db.get(Run, spec.run_id)
         if run is None:
@@ -577,8 +592,11 @@ def _mark_crashed(spec: HpcRunSpec, reason: str) -> RunStatus:
             run.status = RunStatus.CRASHED
             run.completed_at = _now()
             db.commit()
-            send_now(run)
-        return run.status
+            pending = pending_callback(run)
+        status = run.status
+    if pending:
+        send_pending(pending)
+    return status
 
 
 def _poll_job(
@@ -589,12 +607,11 @@ def _poll_job(
     The job is fetched before the session opens, so a slow or unreachable
     Snakedispatch never pins a pooled DB connection across the network call.
 
-    Mirrors the sync loop's per-run error handling
-    (``services/sync.py::_poll_backend_runs``): a mid-poll network blip (a
-    Snakedispatch restart, a timeout) must never read as "the job is gone" and
-    cancel a perfectly healthy, hours-long HPC job. Only a 404 — Snakedispatch
-    itself reporting the job unknown — is treated as the job genuinely lost,
-    and that reads as CRASHED, not CANCELLED: nobody cancelled it.
+    A mid-poll network blip (a Snakedispatch restart, a timeout) must never
+    read as "the job is gone" and cancel a perfectly healthy, hours-long HPC
+    job. Only a 404 — Snakedispatch itself reporting the job unknown — is
+    treated as the job genuinely lost, and that reads as CRASHED, not
+    CANCELLED: nobody cancelled it.
     """
     try:
         job = client.get_job(str(job_id))
@@ -608,6 +625,7 @@ def _poll_job(
         )
         return None
 
+    pending: PendingCallback | None = None
     with new_session() as db:
         run = db.get(Run, spec.run_id)
         if run is None:
@@ -616,8 +634,11 @@ def _poll_job(
         fresh_terminal = apply_job_snapshot(run, job)
         db.commit()
         if fresh_terminal:
-            send_now(run)
-        return run.status
+            pending = pending_callback(run)
+        status = run.status
+    if pending:
+        send_pending(pending)
+    return status
 
 
 def _finalize_non_terminal_row(
@@ -646,13 +667,16 @@ def _finalize_non_terminal_row(
     if client is not None and job_id is not None:
         with contextlib.suppress(SnakedispatchError):
             client.cancel_job(str(job_id))
+    pending: PendingCallback | None = None
     with new_session() as db:
         run = db.get(Run, spec.run_id)
         if run is not None and run.status not in TERMINAL_STATUSES:
             run.status = final_status
             run.completed_at = _now()
             db.commit()
-            send_now(run)
+            pending = pending_callback(run)
+    if pending:
+        send_pending(pending)
 
 
 @flow(name="run-workflow-snakedispatch")

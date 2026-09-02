@@ -223,9 +223,13 @@ class Settings(BaseSettings):
     )
 
     # Runs
-    snakedispatch_sync_interval: float = Field(
+    run_sync_interval: float = Field(
         default=10.0,
-        description="Interval in seconds between background Snakedispatch sync cycles",
+        description=(
+            "Interval in seconds between background run-reconciliation cycles "
+            "(the crash net that catches a run whose flow never got to report "
+            "its own terminal status)"
+        ),
         json_schema_extra={"category": "Runs"},
     )
     pixi_path: str = Field(

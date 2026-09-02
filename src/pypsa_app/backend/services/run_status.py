@@ -3,11 +3,11 @@
 Two systems report status in their own terms, both collapsed onto the six
 RunStatus members here rather than in the callers that read them:
 
-- Snakedispatch's JobStatus, for the server-mode sync poll
-  (``services/sync.py``) and the status a run starts in on submission.
-- Prefect's StateType, for the run poller once local runs execute through
-  Prefect flows. Forward-only: a terminal row is never re-derived from a
-  state read after the fact.
+- Snakedispatch's JobStatus, for the HPC wrapper flow's own submit/poll loop
+  (``tasks/run_flows.py``) and the status a run starts in on submission.
+- Prefect's StateType, for ``services/run_reconcile.py``'s crash-net poller,
+  which reads every run — local and HPC — as a Prefect flow run. Forward-only:
+  a terminal row is never re-derived from a state read after the fact.
 
 Both tables are exhaustive over their source enum. An unmapped Snakedispatch
 status is a caller bug (job dicts only ever carry known values) and raises;
@@ -15,9 +15,9 @@ an unmapped Prefect state cannot happen since ``StateType`` is a closed enum,
 covered member for member below.
 
 ``apply_job_snapshot`` lives here too: it is the one place that turns a raw
-Snakedispatch job dict into row mutations, shared by the server-mode sync
-poll (``services/sync.py``) and the HPC wrapper flow
-(``tasks/run_flows.py::run_workflow_snakedispatch_flow``).
+Snakedispatch job dict into row mutations, used by the HPC wrapper flow
+(``tasks/run_flows.py::run_workflow_snakedispatch_flow``) at submit and on
+each poll.
 """
 
 import logging
@@ -154,15 +154,11 @@ def _apply_status_transition(run: Run, raw_status: Any) -> None:
 def apply_job_snapshot(run: Run, job: dict[str, Any]) -> bool:
     """Apply a Snakedispatch job dict onto a Run row. True on fresh terminal.
 
-    Trimmed from what used to be ``services/sync.py::sync_run_from_job``: same
-    field sync, same status coercion, same one-time workflow_sha pin, minus a
-    ``db`` argument — this only mutates the row and leaves flushing or
-    committing to the caller, since the HPC wrapper flow and the sync poll
-    manage their transactions differently.
+    Only mutates the row and leaves flushing or committing to the caller
+    (``tasks/run_flows.py``'s HPC wrapper flow, at submit and on each poll).
 
     Returns True exactly when the run freshly entered a terminal status on
-    this call, so a caller fires a callback (sync.py) or raises to fail the
-    flow (run_flows.py) only once.
+    this call, so the caller fires a callback exactly once.
     """
     old_status = run.status
     for field in _SYNC_FIELDS:
@@ -181,8 +177,28 @@ def apply_job_snapshot(run: Run, job: dict[str, Any]) -> bool:
     return run.status in TERMINAL_STATUSES and old_status not in TERMINAL_STATUSES
 
 
+# The subset of _SYNC_FIELDS a live GET may refresh without touching status:
+# what the UI shows while it waits, never what decides whether it is done.
+_PROGRESS_FIELDS = ["started_at", "completed_at", "total_job_count", "jobs_finished"]
+
+
+def apply_job_progress(run: Run, job: dict[str, Any]) -> None:
+    """Sync only progress fields (counts and timestamps) from a job dict.
+
+    Used by ``get_run``'s HPC in-flight branch: status is the wrapper flow's
+    job to write and the reconcile poller's to catch if it doesn't
+    (``services/run_reconcile.py``), so a live read here only refreshes the
+    counters the UI polls while it waits, never the status itself.
+    """
+    for field in _PROGRESS_FIELDS:
+        new_val = _coerce(field, job.get(field))
+        if new_val is not None and getattr(run, field) != new_val:
+            setattr(run, field, new_val)
+
+
 __all__ = [
     "TERMINAL_STATUSES",
+    "apply_job_progress",
     "apply_job_snapshot",
     "coarse_from_job_status",
     "coarse_from_prefect_state",

@@ -5,8 +5,10 @@ Three entry points, one per context the app sends from:
 - ``send_after_response`` for a request handler, so the POST goes out once the
   response has been sent;
 - ``send_now`` for a background worker, which has no response to wait for;
-- ``pending_callback`` plus ``send_async`` for the background sync loop, which
-  captures the callback while its DB session is open and sends after closing it.
+- ``pending_callback`` plus ``send_async`` (async) or ``send_pending`` (blocking)
+  for a caller that wants to send after its DB session has closed: the callback
+  is captured from the run while the session is still open, and sent once it
+  is not, so a slow or unreachable listener never pins a pooled connection.
 
 All three swallow delivery failures and log them. A callback is a courtesy to a
 third party: the run's status is already recorded, and an unreachable listener
@@ -65,6 +67,18 @@ def pending_callback(run: Run) -> PendingCallback | None:
 def send_now(run: Run) -> None:
     """Send the run's callback, blocking until it completes."""
     if pending := pending_callback(run):
+        _post(pending.url, pending.payload)
+
+
+def send_pending(pending: PendingCallback | None) -> None:
+    """Send an already-captured callback, blocking until it completes.
+
+    The blocking counterpart to ``send_async``, for sync callers (Prefect flow
+    code) that captured the callback while their DB session was still open and
+    want to send it only after that session has closed. A no-op for None, so a
+    caller can pass the result of a conditional capture straight through.
+    """
+    if pending is not None:
         _post(pending.url, pending.payload)
 
 

@@ -1,0 +1,267 @@
+"""Unit tests for the Prefect-state reconciliation poller.
+
+reconcile_runs reads a batch of real Prefect flow runs (seeded through the
+session's Prefect test harness, forced into whatever state a test needs) and
+reconciles the matching Run rows against them. run_reconcile_loop wraps that
+plus the agent-resume sweep it carries over from the sync loop it replaces;
+that loop is driven directly rather than through the real `while True` by
+making its `asyncio.sleep` raise after one iteration.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import uuid
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from fastapi import FastAPI
+from prefect import flow
+from prefect.client.orchestration import get_client
+from prefect.client.schemas.objects import StateType
+from prefect.states import State
+from sqlalchemy.orm import Session
+
+from pypsa_app.backend.database import new_session
+from pypsa_app.backend.models import AgentSession, Run, RunStatus, User, UserRole
+from pypsa_app.backend.services import agent_resume as resume_module
+from pypsa_app.backend.services import run_reconcile
+from pypsa_app.backend.services.callback import PendingCallback
+
+
+@pytest.fixture
+def app(app_factory) -> FastAPI:
+    return app_factory()
+
+
+@flow(name="test-reconcile-noop")
+def _noop_flow() -> None:
+    """Never actually run; only its flow-run id and state matter here."""
+
+
+def _new_flow_run() -> uuid.UUID:
+    """Register a fresh flow run, so its id can be a Run's id."""
+    with get_client(sync_client=True) as client:
+        flow_run = client.create_flow_run(_noop_flow)
+    return flow_run.id
+
+
+async def _set_state(flow_run_id: uuid.UUID, state_type: StateType) -> None:
+    """Force a flow run straight to ``state_type``, bypassing orchestration."""
+    async with get_client() as client:
+        await client.set_flow_run_state(flow_run_id, State(type=state_type), force=True)
+
+
+def add_user(db: Session) -> User:
+    user = User(username=f"u-{uuid.uuid4().hex[:8]}", role=UserRole.USER)
+    db.add(user)
+    db.commit()
+    return user
+
+
+def add_run(
+    db: Session,
+    *,
+    run_id: uuid.UUID | None = None,
+    status: RunStatus = RunStatus.RUNNING,
+    callback_url: str | None = None,
+    agent_session_id: uuid.UUID | None = None,
+) -> Run:
+    owner = add_user(db)
+    run = Run(
+        id=run_id or uuid.uuid4(),
+        user_id=owner.id,
+        workflow="pypsa-eur",
+        status=status,
+        callback_url=callback_url,
+        agent_session_id=agent_session_id,
+    )
+    db.add(run)
+    db.commit()
+    return run
+
+
+# --- forward-only per-state transitions -------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("current", "state_type", "expected"),
+    [
+        # Advances: a later coarse stage always wins.
+        (RunStatus.QUEUED, StateType.RUNNING, RunStatus.RUNNING),
+        (RunStatus.QUEUED, StateType.CANCELLING, RunStatus.RUNNING),
+        (RunStatus.QUEUED, StateType.COMPLETED, RunStatus.COMPLETED),
+        (RunStatus.RUNNING, StateType.FAILED, RunStatus.FAILED),
+        # Regression blocked: a RUNNING row never falls back to QUEUED.
+        (RunStatus.RUNNING, StateType.SCHEDULED, RunStatus.RUNNING),
+        (RunStatus.RUNNING, StateType.PENDING, RunStatus.RUNNING),
+        # No-op: same coarse stage as already on the row.
+        (RunStatus.RUNNING, StateType.RUNNING, RunStatus.RUNNING),
+        (RunStatus.QUEUED, StateType.PAUSED, RunStatus.QUEUED),
+    ],
+)
+async def test_reconcile_forward_only_transitions(
+    db: Session,
+    current: RunStatus,
+    state_type: StateType,
+    expected: RunStatus,
+) -> None:
+    flow_run_id = _new_flow_run()
+    await _set_state(flow_run_id, state_type)
+    run = add_run(db, run_id=flow_run_id, status=current)
+
+    await run_reconcile.reconcile_runs()
+
+    with new_session() as fresh:
+        assert fresh.get(Run, run.id).status == expected
+
+
+# --- missing flow runs -------------------------------------------------------
+
+
+async def test_reconcile_missing_flow_run_marks_crashed_after_grace_period(
+    db: Session,
+) -> None:
+    run = add_run(db, callback_url="http://listener.invalid/hook")
+    run.created_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(seconds=120)
+    db.commit()
+
+    callbacks = await run_reconcile.reconcile_runs()
+
+    assert len(callbacks) == 1
+    assert callbacks[0].payload == {"run_id": str(run.id), "status": "CRASHED"}
+    with new_session() as fresh:
+        row = fresh.get(Run, run.id)
+        assert row.status == RunStatus.CRASHED
+        assert row.completed_at is not None
+
+
+async def test_reconcile_missing_flow_run_within_grace_period_is_skipped(
+    db: Session,
+) -> None:
+    """A row this young might just be waiting out Prefect's own read lag."""
+    run = add_run(db)  # created_at defaults to "now"
+
+    callbacks = await run_reconcile.reconcile_runs()
+
+    assert callbacks == []
+    with new_session() as fresh:
+        assert fresh.get(Run, run.id).status == RunStatus.RUNNING
+
+
+async def test_reconcile_flow_run_reporting_crashed_ignores_the_grace_period(
+    db: Session,
+) -> None:
+    """Prefect itself reporting CRASHED is real data, unlike a merely-missing
+    flow run — it needs no age check to be trusted."""
+    flow_run_id = _new_flow_run()
+    await _set_state(flow_run_id, StateType.CRASHED)
+    run = add_run(
+        db, run_id=flow_run_id, callback_url="http://listener.invalid/hook"
+    )  # freshly created, well within the grace window
+
+    callbacks = await run_reconcile.reconcile_runs()
+
+    assert len(callbacks) == 1
+    assert callbacks[0].payload["status"] == "CRASHED"
+    with new_session() as fresh:
+        assert fresh.get(Run, run.id).status == RunStatus.CRASHED
+
+
+# --- callbacks ----------------------------------------------------------
+
+
+async def test_reconcile_fires_callback_once_on_fresh_terminal(db: Session) -> None:
+    flow_run_id = _new_flow_run()
+    await _set_state(flow_run_id, StateType.COMPLETED)
+    run = add_run(
+        db, run_id=flow_run_id, callback_url="http://listener.invalid/hook"
+    )
+
+    first = await run_reconcile.reconcile_runs()
+    second = await run_reconcile.reconcile_runs()
+
+    assert len(first) == 1
+    assert isinstance(first[0], PendingCallback)
+    assert first[0].url == "http://listener.invalid/hook"
+    assert first[0].payload == {"run_id": str(run.id), "status": "COMPLETED"}
+    assert second == []  # the row is terminal now, excluded from the next pass
+    with new_session() as fresh:
+        assert fresh.get(Run, run.id).status == RunStatus.COMPLETED
+
+
+async def test_reconcile_no_callback_without_a_callback_url(db: Session) -> None:
+    flow_run_id = _new_flow_run()
+    await _set_state(flow_run_id, StateType.COMPLETED)
+    run = add_run(db, run_id=flow_run_id, callback_url=None)
+
+    callbacks = await run_reconcile.reconcile_runs()
+
+    assert callbacks == []
+    with new_session() as fresh:
+        assert fresh.get(Run, run.id).status == RunStatus.COMPLETED
+
+
+async def test_reconcile_no_non_terminal_runs_returns_empty(db: Session) -> None:
+    add_run(db, status=RunStatus.COMPLETED)
+
+    callbacks = await run_reconcile.reconcile_runs()
+
+    assert callbacks == []
+
+
+# --- run_reconcile_loop: reconcile + agent-resume sweep ---------------------
+
+
+async def test_run_reconcile_loop_resumes_a_settled_agent_run(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The loop keeps the sync loop's agent-resume block: once reconcile_runs
+    settles a linked run, the same iteration claims and resumes it."""
+    user = add_user(db)
+    session = AgentSession(user_id=user.id)
+    db.add(session)
+    db.commit()
+
+    flow_run_id = _new_flow_run()
+    await _set_state(flow_run_id, StateType.COMPLETED)
+    run = Run(
+        id=flow_run_id,
+        user_id=user.id,
+        workflow="pypsa-eur",
+        status=RunStatus.RUNNING,
+        agent_session_id=session.id,
+    )
+    db.add(run)
+    db.commit()
+
+    turn_calls: list[dict[str, object]] = []
+    monkeypatch.setattr(
+        resume_module, "start_turn", lambda **kwargs: turn_calls.append(kwargs)
+    )
+
+    real_sleep = asyncio.sleep
+    sleep_calls = 0
+
+    async def fake_sleep(_interval: float) -> None:
+        nonlocal sleep_calls
+        sleep_calls += 1
+        if sleep_calls > 1:
+            raise asyncio.CancelledError
+        await real_sleep(0)
+
+    monkeypatch.setattr(run_reconcile.asyncio, "sleep", fake_sleep)
+
+    with pytest.raises(asyncio.CancelledError):
+        await run_reconcile.run_reconcile_loop(interval=0)
+
+    # The resume runs as a fire-and-forget task created just before the
+    # loop's cancelling sleep; give it a chance to actually finish.
+    await asyncio.gather(*run_reconcile._background_tasks, return_exceptions=True)
+
+    assert len(turn_calls) == 1
+    assert turn_calls[0]["session_id"] == session.id
+    with new_session() as fresh:
+        row = fresh.get(Run, run.id)
+        assert row.status == RunStatus.COMPLETED
+        assert row.agent_resumed is True
