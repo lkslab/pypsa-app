@@ -1,16 +1,16 @@
 """Retrieval tools over the assistant's knowledge base.
 
-The resolver in `agent.knowledge` hands back whole cards; these tools decide
-what of a card the model is allowed to see. Two rules shape every return value.
-One card per call, never a top-k dump, so the model reads what it retrieved
-instead of skimming ten near-matches. And the honest part of a card comes first:
-a topic leads with `coverage` and `gap_assessment`, a v1 topic says outright
-that it cannot scope a study, a draft method says it is not a promise. A model
+The resolver in `agent.knowledge` hands back whole cards. These tools decide
+what of a card the model is allowed to see, under two rules. One card per
+call, never a top-k dump, so the model reads what it retrieved instead of
+skimming ten near-matches. And the honest part of a card comes first, a topic
+leads with `coverage` and `gap_assessment`, a v1 topic says outright that it
+cannot scope a study, and a draft method says it is not a promise. A model
 that never sees the caveats writes confident nonsense about them.
 
-Recipes and methods are written for several models at once; a tool returns only
-the section for the model in front of the user, so an earth-only carrier list
-can never be read as advice about a eur network.
+Recipes and methods are written for several models at once. A tool returns
+only the section for the model in front of the user, so an earth-only carrier
+list can never be read as advice about a eur network.
 
 The whole toolset is hidden when the turn carries no knowledge config, and each
 call first makes sure the checkout is on disk. That check shells out to git, so
@@ -44,9 +44,9 @@ _ready: set[str] = set()
 # One fetch at a time. pydantic-ai runs a turn's tool calls concurrently and the
 # instructions steer the model to open with two of these, which on a cold
 # process would otherwise put two git checkouts on the same working tree. A
-# single lock is enough: there is one root per process. It is created per event
-# loop because an asyncio.Lock binds to the loop that first contends for it, and
-# the test suite runs a loop per test.
+# single lock is enough, since there is one root per process. It is created
+# per event loop because an asyncio.Lock binds to the loop that first contends
+# for it, and the test suite runs a loop per test.
 _locks: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = (
     weakref.WeakKeyDictionary()
 )
@@ -65,8 +65,9 @@ async def _knowledge_enabled(
 def _model_facing() -> Iterator[None]:
     """Turn a resolver failure into a retry the model can act on.
 
-    `KnowledgeError` messages are written for the model — they name the call to
-    make next and carry no path or token — so they are passed through verbatim.
+    `KnowledgeError` messages are written for the model, naming the call to
+    make next and carrying no path or token, so they are passed through
+    verbatim.
     """
     try:
         yield
@@ -133,8 +134,8 @@ async def get_topic_card_impl(
     root = await _root(deps)
     with _model_facing():
         doc = knowledge.load_topic(root, model, topic_id)
-    # coverage and gap_assessment are built first on purpose: the model reads
-    # the mapping in order, and what is missing has to land before the wiring.
+    # coverage and gap_assessment come first on purpose, since the model reads
+    # the mapping in order and what is missing has to land before the wiring.
     card: dict[str, Any] = {
         "coverage": doc.get("coverage", "unknown"),
         "gap_assessment": doc.get("gap_assessment", ""),
@@ -189,8 +190,8 @@ async def get_method_impl(
         "status": status,
         "section": _section(doc, model),
     }
-    # Anything that is not explicitly verified is treated as a draft: an
-    # unrecognised status is a reason to hedge, not a reason to stay silent.
+    # Anything not explicitly verified is treated as a draft, since an
+    # unrecognised status is a reason to hedge, not to stay silent.
     if status != "verified":
         spec["note"] = DRAFT_METHOD_NOTE
     return spec
@@ -227,7 +228,7 @@ async def list_topics(ctx: RunContext[TurnDeps], model: Model) -> list[dict[str,
 async def get_topic_card(
     ctx: RunContext[TurnDeps], model: Model, topic_id: str
 ) -> dict[str, Any]:
-    """Open one topic card: its coverage and gaps, then its recipes and methods.
+    """Open one topic card, its coverage and gaps, then its recipes and methods.
 
     Read `coverage` and `gap_assessment` before anything else and tell the user
     what is not covered. A card with `usable: false` cannot scope a study.
@@ -254,7 +255,7 @@ async def get_method(
     """Fetch one analysis method's spec, as it applies to this model.
 
     `section` holds the statistic and grouping to compute. A method whose
-    status is not `verified` carries a note; repeat that caveat to the user.
+    status is not `verified` carries a note, repeat that caveat to the user.
     """
     return await get_method_impl(ctx.deps, model, method_id)
 

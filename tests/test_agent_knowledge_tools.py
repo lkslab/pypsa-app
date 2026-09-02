@@ -1,11 +1,11 @@
 """Knowledge retrieval tools and the honesty gates they enforce.
 
 The tools are thin over the resolver, so these tests run against the same
-fixture cookbook tree and never clone: `knowledge_tools._ready` is primed with
-the fixture root so `ensure_knowledge` is skipped. What is worth pinning here is
-the shape the model sees — coverage before recipes, one model section instead of
-a whole card, and the notes that stop the assistant from promising a v1 topic or
-a draft method.
+fixture cookbook tree and never clone. `knowledge_tools._ready` is primed with
+the fixture root so `ensure_knowledge` is skipped. What is worth pinning here
+is the shape the model sees, coverage before recipes, one model section
+instead of a whole card, and the notes that stop the assistant from promising
+a v1 topic or a draft method.
 """
 
 import asyncio
@@ -248,7 +248,7 @@ async def test_fetch_runs_once_per_root(
 async def test_concurrent_first_calls_fetch_once(
     deps: TurnDeps, ready: set[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The model opens a turn with parallel tool calls; only one may run git."""
+    """The model opens a turn with parallel tool calls, only one may run git."""
     ready.clear()
     calls: list[Path] = []
 

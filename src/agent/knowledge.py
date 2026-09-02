@@ -1,22 +1,22 @@
 """Resolver for the assistant's knowledge base.
 
-The knowledge base is a pinned checkout of the zygon-knowledge repo: a tree of
-YAML cookbook cards under `cookbooks/`. This module owns two things and nothing
-else — getting that checkout onto disk at `KNOWLEDGE_REV`, and turning a
-(model, book, slug) triple into one parsed card.
+The knowledge base is a pinned checkout of the zygon-knowledge repo, a tree of
+YAML cookbook cards under `cookbooks/`. This module fetches that checkout to
+disk at `KNOWLEDGE_REV` and turns a (model, book, slug) triple into one parsed
+card.
 
 Everything below the fetch is a pure function of a root directory, so the
 retrieval tools built on top can be tested against a handful of fixture files
-instead of a clone. Cards are read with `yaml.safe_load` on every call: they are
-a few kilobytes each and a turn reads a handful, so caching would buy nothing.
+instead of a clone. Cards are parsed with `yaml.safe_load` on every call rather
+than cached, since each is a few kilobytes and a turn reads only a handful.
 
 Resolution follows zygon's own fallback order. A v2 card sits at the natural
-path; the older prose cards live on a `v1/` shelf beside it and are still worth
-returning for topics (they carry a coverage assessment) but never for methods,
-where "v1" means "no executable spec".
+path, and the older prose cards on a `v1/` shelf beside it are still returned
+for topics, since they carry a coverage assessment, but never for methods,
+where v1 means no executable spec.
 
-`KnowledgeError` messages are model-facing: they are handed to the assistant
-verbatim, so they say what to call next and never carry a path or a token.
+`KnowledgeError` messages are model-facing, handed to the assistant verbatim,
+so they say what to call next and never carry a path or a token.
 """
 
 import base64
@@ -54,7 +54,7 @@ _FETCH_FAILED = (
 class KnowledgeError(Exception):
     """A card could not be resolved or the knowledge base could not be fetched.
 
-    The message is model-facing and safe to show: no filesystem paths, no token.
+    The message is model-facing and safe to show, no filesystem paths, no token.
     """
 
 
@@ -62,22 +62,21 @@ def ensure_knowledge(root: Path, token: str | None) -> Path:
     """Make `root` a checkout of the knowledge repo at KNOWLEDGE_REV.
 
     A no-op when root is already at that commit. Otherwise the repo is fetched
-    into `root` itself — init, fetch, detached checkout, clean — never staged
-    elsewhere and renamed in: in server mode root is a bind mount, and renaming
-    onto a mountpoint fails with EBUSY. Every step is idempotent, so a failed
-    attempt leaves a directory the next call can pick up and finish. Submodules
-    are deliberately left uninitialised.
+    into `root` itself (init, fetch, detached checkout, clean), never staged
+    elsewhere and renamed in, because in server mode root is a bind mount and
+    renaming onto a mountpoint fails with EBUSY. Every step is idempotent, so a
+    failed attempt leaves a directory the next call can pick up and finish.
+    Submodules are deliberately left uninitialised.
 
-    Blocking: this shells out to git. Callers on the event loop run it in a
-    thread.
+    This shells out to git, so callers on the event loop run it in a thread.
     """
     if _head_sha(root) == KNOWLEDGE_REV:
         return root
 
     root.mkdir(parents=True, exist_ok=True)
     _git(root, "init", "-q", token=token)
-    # Branch heads rather than the bare sha: fetching a commit by name needs
-    # uploadpack.allowReachableSHA1InWant on the server side.
+    # Branch heads rather than the bare sha, since fetching a commit by name
+    # needs uploadpack.allowReachableSHA1InWant on the server side.
     _git(
         root,
         "fetch",
@@ -163,11 +162,11 @@ def load_recipe(
 def load_method(root: Path, model: Model, slug: str) -> dict[str, Any]:  # noqa: ARG001
     """One method spec, as a flat file or a directory's spec.yaml.
 
-    Methods live outside the per-model tree, so `model` does not pick the file;
-    it stays in the signature to match the other loaders and because a caller
-    holding a method almost always follows up with `model_section`. The v1 shelf
-    is never resolved — a method without a v2 spec is not executable, and saying
-    so is more useful than handing back prose.
+    Methods live outside the per-model tree, so `model` does not pick the file.
+    It stays in the signature to match the other loaders, and because a caller
+    holding a method almost always follows up with `model_section`. The v1
+    shelf is never resolved. A method without a v2 spec is not executable, and
+    saying so is more useful than handing back prose.
     """
     methods = _cookbooks(root) / "methods"
     doc = _first(methods, methods / f"{slug}.yaml", methods / slug / "spec.yaml")
@@ -191,8 +190,8 @@ def load_country(root: Path, model: Model, iso2: str) -> dict[str, Any]:
 def model_section(doc: dict[str, Any], model: Model) -> dict[str, Any]:
     """The `models[]` entry for a model in a recipe or method card.
 
-    Cards are written once for every model they apply to; a caller wants the one
-    section that matches the network in front of it.
+    Cards are written once for every model they apply to. A caller wants the
+    one section that matches the network in front of it.
     """
     for entry in doc.get("models") or []:
         if isinstance(entry, dict) and entry.get("model") == model:
@@ -224,10 +223,10 @@ def _first(base: Path, *paths: Path) -> dict[str, Any] | None:
 def _within(base: Path, path: Path) -> bool:
     """True when path really sits inside base.
 
-    Covers all three escapes a slug can attempt: `..` segments, an absolute
-    slug (which makes pathlib's `/` discard the base outright), and a symlink
-    pointing out of the tree. Resolving both sides settles the last two; `..`
-    is rejected outright rather than resolved, since a card path that walks up
+    A slug can attempt three escapes, `..` segments, an absolute slug (which
+    makes pathlib's `/` discard the base outright), or a symlink pointing out
+    of the tree. Resolving both sides settles the last two. The `..` case is
+    rejected outright rather than resolved, since a card path that walks up
     and back down is a malformed slug either way.
     """
     if ".." in path.parts:
@@ -255,11 +254,11 @@ def _read(path: Path) -> dict[str, Any] | None:
 def _auth_env(token: str | None) -> dict[str, str]:
     """Git config that authenticates one invocation, as actions/checkout does.
 
-    The token travels as an environment-scoped `http.<host>.extraheader`, so it
-    never enters a URL: not in git's argv, where `ps` would show it, and not in
-    `.git/config`, which on a shared volume is readable by the sandbox the model
-    writes code for. Only https github URLs get a header — a file:// URL (tests,
-    a local mirror) needs none.
+    The token travels as an environment-scoped `http.<host>.extraheader` so it
+    never enters a URL. It is not in git's argv, where `ps` would show it, and
+    not in `.git/config`, which on a shared volume is readable by the sandbox
+    the model writes code for. Only https github URLs get a header, a file://
+    URL such as in tests or a local mirror needs none.
     """
     if not token or not KNOWLEDGE_REPO_URL.startswith("https://"):
         return {}
@@ -290,9 +289,9 @@ def _git(
 ) -> str:
     """Run git, returning stdout and raising the fetch error on any failure.
 
-    git's own diagnostics are logged rather than raised — the assistant gets the
-    fixed _FETCH_FAILED text — and are redacted on the way to the log, in case a
-    remote it echoes back ever carries credentials.
+    git's own diagnostics are logged rather than raised, since the assistant
+    gets the fixed _FETCH_FAILED text, and are redacted on the way to the log
+    in case a remote it echoes back ever carries credentials.
     """
     try:
         result = subprocess.run(  # noqa: S603

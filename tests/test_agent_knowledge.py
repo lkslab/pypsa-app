@@ -1,6 +1,6 @@
 """Knowledge resolver, contracted against a mini cookbook tree and real git.
 
-The resolver is a pure seam: a root directory in, parsed dicts out. The
+The resolver is a pure seam, a root directory in and parsed dicts out. The
 fixture tree under tests/fixtures/knowledge mirrors the shapes zygon's
 cookbooks use (v2 cards next to a v1/ shelf, flat and directory methods),
 small enough to read in one screen. The fetch tests pull from a throwaway repo
@@ -218,7 +218,8 @@ def test_ensure_knowledge_fetches_into_root(tmp_path, monkeypatch, origin):
 def test_ensure_knowledge_works_in_place_on_a_non_empty_root(
     tmp_path, monkeypatch, origin
 ):
-    """Root can be a bind mount: it must be filled, never renamed or replaced."""
+    """Root can be a bind mount, so it must be filled in place, never renamed
+    or replaced."""
     head = _git("rev-parse", "HEAD", cwd=origin)
     monkeypatch.setattr(knowledge, "KNOWLEDGE_REPO_URL", f"file://{origin}")
     monkeypatch.setattr(knowledge, "KNOWLEDGE_REV", head)
