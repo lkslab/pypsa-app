@@ -220,6 +220,17 @@ def test_get_own_run(app: FastAPI, db: Session) -> None:
     assert body["networks"] == []
 
 
+def test_get_own_run_carries_exit_code(app: FastAPI, db: Session) -> None:
+    run = add_run(db, admin_user(db))
+    run.exit_code = 0
+    db.commit()
+
+    res = TestClient(app).get(f"/runs/{run.id}")
+
+    assert res.status_code == 200
+    assert res.json()["exit_code"] == 0
+
+
 def test_run_responses_carry_agent_session_id(app: FastAPI, db: Session) -> None:
     owner = admin_user(db)
     session = AgentSession(user_id=owner.id)

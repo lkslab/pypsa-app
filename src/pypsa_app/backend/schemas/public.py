@@ -25,6 +25,7 @@ class PublicRunResponse(BaseModel):
     completed_at: datetime | None = None
     total_job_count: int | None = None
     jobs_finished: int | None = None
+    exit_code: int | None = None
     visibility: Visibility
     owner: UserPublicResponse
     backend: BackendPublicResponse

@@ -2717,6 +2717,8 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /** Exit Code */
+            exit_code?: number | null;
             /** Git Ref */
             git_ref?: string | null;
             /** Git Sha */
@@ -3003,6 +3005,8 @@ export interface components {
             created_at: string;
             /** @default private */
             effective_visibility: components["schemas"]["Visibility"];
+            /** Exit Code */
+            exit_code?: number | null;
             /** Extra Files */
             extra_files?: {
                 [key: string]: string;
@@ -3074,6 +3078,8 @@ export interface components {
             created_at: string;
             /** @default private */
             effective_visibility: components["schemas"]["Visibility"];
+            /** Exit Code */
+            exit_code?: number | null;
             /** Git Dirty */
             git_dirty?: boolean | null;
             /** Git Ref */

@@ -143,6 +143,7 @@ class RunSummary(BaseModel):
     git_dirty: bool | None = None
     total_job_count: int | None = None
     jobs_finished: int | None = None
+    exit_code: int | None = None
     # Whether a config snapshot was captured. The content is served separately.
     has_config_snapshot: bool = False
 

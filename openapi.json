@@ -2493,6 +2493,17 @@
       "title": "Created At",
       "type": "string"
      },
+     "exit_code": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Exit Code"
+     },
      "git_ref": {
       "anyOf": [
        {
@@ -3275,6 +3286,17 @@
       "$ref": "#/components/schemas/Visibility",
       "default": "private"
      },
+     "exit_code": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Exit Code"
+     },
      "extra_files": {
       "anyOf": [
        {
@@ -3488,6 +3510,17 @@
      "effective_visibility": {
       "$ref": "#/components/schemas/Visibility",
       "default": "private"
+     },
+     "exit_code": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Exit Code"
      },
      "git_dirty": {
       "anyOf": [
