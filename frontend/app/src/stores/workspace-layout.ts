@@ -20,7 +20,10 @@ export interface WorkspaceLayoutState {
   recentProjects: string[]
   /** Tree category names folded shut, global across projects. Empty means all open. */
   foldedCategories: string[]
-  /** The project whose tree the sidebar shows. Survives leaving for a run page. */
+  /**
+   * The last visited project, the freshest recents entry. The sidebar shows a
+   * project's tree only on its URL, so this drives recency ordering, nothing more.
+   */
   currentProjectId: string
   /** Per project id, the chat session last on screen there. */
   activeSessions: Record<string, string>

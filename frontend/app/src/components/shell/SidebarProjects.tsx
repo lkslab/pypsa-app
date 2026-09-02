@@ -1,9 +1,10 @@
 /**
- * The sidebar's projects body. One current project shows its tree of networks,
- * reports and runs inline. Recently visited projects sit below under a Recent
- * label as plain rows that navigate on click. The tree's categories fold shut
- * globally via the layout store, and an escape hatch links to all projects.
- * Collapsed, the whole thing shrinks to one avatar tile per project, current
+ * The sidebar's projects body. The project in the URL, and only there, shows its
+ * tree of files, networks, reports and runs inline. Recently visited projects
+ * sit below under a Recent label as plain rows that navigate on click; off a
+ * project route that is all there is. The tree's categories fold shut globally
+ * via the layout store, and an escape hatch links to all projects. Collapsed,
+ * the whole thing shrinks to one avatar tile per project, the URL project
  * first. Recency is driven by navigation, so there is nothing to open or close.
  */
 import { useMemo } from "react"
@@ -14,7 +15,7 @@ import { PypsaIcon } from "@/components/PypsaIcon"
 import { SidebarGroup, SidebarGroupLabel } from "@/components/ui/sidebar"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { RunStatusDot } from "@/features/runs/status"
-import { PROJECT_NAME_LOOKUP, useProjectContents, useProjects, useProjectWorkdir } from "@/lib/api/queries"
+import { PROJECT_NAME_LOOKUP, useProjectContents, useProjects, useWorkdirDir } from "@/lib/api/queries"
 import { WorkdirTree } from "@/features/projects/WorkdirTree"
 import { useOpenInProject } from "@/features/workspace/open"
 import { groupsOf, tabKey, useTabStore, type TabDescriptor } from "@/stores/tabs"
@@ -72,13 +73,10 @@ function useVisibleKeys(): Set<string> {
  */
 function ProjectTree({ projectId }: { projectId: string }) {
   const { data } = useProjectContents(projectId)
-  const { data: workdir } = useProjectWorkdir(projectId)
+  const { data: workdir } = useWorkdirDir(projectId, "")
   const open = useOpenInProject(projectId)
   const visible = useVisibleKeys()
   const navigate = useNavigate()
-  const { pathname } = useLocation()
-
-  const runPath = matchPath("/runs/:jobId", pathname)?.params.jobId ?? ""
 
   if (!data?.networks) return null
 
@@ -142,7 +140,6 @@ function ProjectTree({ projectId }: { projectId: string }) {
             return (
               <Row
                 key={run.job_id}
-                active={run.job_id === runPath}
                 onClick={() => navigate(`/runs/${run.job_id}`)}
                 icon={<RunStatusDot status={run.status} />}
                 label={label}
@@ -152,8 +149,8 @@ function ProjectTree({ projectId }: { projectId: string }) {
           })}
         </Category>
       )}
-      {workdir?.files?.length ? (
-        <Category title="Files" count={workdir.files.length}>
+      {workdir?.entries?.length ? (
+        <Category title="Files" count={workdir.entries.length}>
           <WorkdirTree projectId={projectId} openDiff={() => open({ kind: "changes" })} />
         </Category>
       ) : null}
@@ -171,13 +168,15 @@ export function SidebarProjects({ expanded }: { expanded: boolean }) {
   const names = new Map((data?.data ?? []).map((p) => [p.id, p.name] as const))
   // Ids the query no longer returns are deleted projects, so they are dropped.
   const resolve = (ids: string[]) => ids.flatMap((id) => (names.has(id) ? [{ id, name: names.get(id)! }] : []))
-  const [current] = resolve([currentProjectId])
-  const recent = resolve(recentProjects)
+  // The shown project is the one in the URL; off a project route there is none.
+  const [current] = resolve(urlProjectId ? [urlProjectId] : [])
+  // The persisted current project is just the freshest recents entry.
+  const recent = resolve([...new Set([currentProjectId, ...recentProjects])].filter((id) => id && id !== urlProjectId))
 
   if (!current && recent.length === 0) return null
 
   if (!expanded) {
-    // Current first, then recents, one avatar tile each.
+    // The URL project first, then recents, one avatar tile each.
     const tiles = current ? [current, ...recent] : recent
     return (
       <div className="flex flex-col items-center gap-1 py-1">
@@ -190,7 +189,7 @@ export function SidebarProjects({ expanded }: { expanded: boolean }) {
                 aria-current={p.id === urlProjectId ? "page" : undefined}
                 className={cn(
                   "flex size-8 items-center justify-center rounded-full text-[10px] font-medium",
-                  p.id === currentProjectId
+                  p.id === urlProjectId
                     ? "bg-accent text-accent-foreground"
                     : "bg-muted text-muted-foreground hover:bg-list-item-hover hover:text-foreground",
                 )}
@@ -210,11 +209,10 @@ export function SidebarProjects({ expanded }: { expanded: boolean }) {
       <SidebarGroupLabel>Projects</SidebarGroupLabel>
       {current && (
         <div>
-          {/* Always highlighted, so the current project stays marked even off its URL (a run page). */}
           <div className="flex h-8 items-center gap-2 rounded-sm bg-accent pl-2 pr-2 text-sm text-accent-foreground">
             <Link
               to={`/projects/${current.id}`}
-              aria-current={current.id === urlProjectId ? "page" : undefined}
+              aria-current="page"
               className="flex min-w-0 flex-1 items-center gap-2"
             >
               <FolderOpen className="size-4 shrink-0" />
