@@ -1,7 +1,20 @@
 # syntax=docker/dockerfile:1
 
-# Stage 1: Builder stage
-FROM python:3.14-slim@sha256:d7a925f9eb9639a93e455b9f12c167569358818c0f62b51b88edbc8fcf34c421 AS builder
+# Stage 1: Frontend stage (builds the SPA the image serves)
+FROM node:22-slim@sha256:83f487e0a63425e5b4d146fb5e5be574bcbe1b7b843d3ebafdd95eaf7767a7e5 AS frontend
+
+WORKDIR /app/frontend/app
+
+# Two COPYs so npm ci caches on the lockfile, not on every source edit.
+COPY frontend/app/package.json frontend/app/package-lock.json ./
+RUN npm ci
+COPY frontend/app/ ./
+# vite.config.ts writes to ../../src/pypsa_app/backend/static/app, so from this
+# WORKDIR the build lands at /app/src/pypsa_app/backend/static/app.
+RUN npx vite build
+
+# Stage 2: Builder stage
+FROM python:3.13-slim@sha256:9d2e5553305c7c7b0097999bb17187c69b921ccd6bc9d40e4bb5ebe652c00285 AS builder
 
 WORKDIR /app
 
@@ -19,8 +32,7 @@ RUN sh /uv-installer.sh && rm /uv-installer.sh
 
 ENV PATH="/root/.local/bin:$PATH"
 
-COPY pyproject.toml uv.lock MANIFEST.in ./
-COPY src/ src/
+COPY pyproject.toml uv.lock README.md ./
 
 # The host computes the version from git and injects it, so the build never needs
 # .git (which is a pointer file in worktrees anyway). setuptools_scm reads this env
@@ -29,10 +41,16 @@ COPY src/ src/
 ARG SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP
 RUN : "${SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP:?required build arg, compute it on the host}" \
     && export SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP \
+    && uv sync --frozen --extra server --extra agent --extra runs --no-dev --no-install-project
+
+COPY src/ src/
+COPY MANIFEST.in ./
+
+RUN export SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP \
     && uv sync --frozen --extra server --extra agent --extra runs --no-dev
 
-# Stage 2: Runtime stage (pypsa-app backend)
-FROM python:3.14-slim@sha256:d7a925f9eb9639a93e455b9f12c167569358818c0f62b51b88edbc8fcf34c421 AS backend
+# Stage 3: Runtime stage (pypsa-app backend)
+FROM python:3.13-slim@sha256:9d2e5553305c7c7b0097999bb17187c69b921ccd6bc9d40e4bb5ebe652c00285 AS backend
 
 WORKDIR /app
 
@@ -53,17 +71,20 @@ RUN groupadd -r appuser -g 1000 && \
     chown -R appuser:appuser /data
 
 # Copy from builder stage with correct ownership
-COPY --from=builder --chown=appuser:appuser /root/.local/bin/uv /usr/local/bin/uv
 COPY --from=builder --chown=appuser:appuser /app/.venv /app/.venv
 COPY --from=builder --chown=appuser:appuser /app/src /app/src
+COPY --from=frontend --chown=appuser:appuser /app/src/pypsa_app/backend/static/app /app/src/pypsa_app/backend/static/app
 
 # Pixi resolves the conda env of dispatched Snakemake workflows (pypsa-eur et al).
 ADD https://pixi.sh/install.sh /pixi-installer.sh
 RUN PIXI_NO_PATH_UPDATE=1 PIXI_HOME=/usr/local sh /pixi-installer.sh && rm /pixi-installer.sh
 
-COPY --chown=appuser:appuser pyproject.toml uv.lock MANIFEST.in alembic.ini ./
+COPY --chown=appuser:appuser alembic.ini ./
 COPY entrypoint.sh /app/entrypoint.sh
 RUN chmod +x /app/entrypoint.sh
+
+# The image must never ship without the SPA; fail the build if the bundle is missing.
+RUN test -f /app/src/pypsa_app/backend/static/app/index.html
 
 ENV PATH="/app/.venv/bin:$PATH"
 
