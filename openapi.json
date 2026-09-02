@@ -144,6 +144,28 @@
    },
    "AgentMessageResponse": {
     "properties": {
+     "cache_read_tokens": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cache Read Tokens"
+     },
+     "cache_write_tokens": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cache Write Tokens"
+     },
      "created_at": {
       "format": "date-time",
       "title": "Created At",
@@ -414,6 +436,18 @@
    },
    "AgentSessionCreate": {
     "properties": {
+     "instructions": {
+      "anyOf": [
+       {
+        "maxLength": 64000,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Instructions"
+     },
      "model": {
       "anyOf": [
        {
@@ -460,6 +494,17 @@
       "format": "uuid",
       "title": "Id",
       "type": "string"
+     },
+     "instructions": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Instructions"
      },
      "model": {
       "anyOf": [
@@ -515,8 +560,20 @@
     "type": "object"
    },
    "AgentSessionUpdate": {
-    "description": "Null model resets the session to the instance default.\n\nAn omitted ``project_id`` leaves the attachment alone, null detaches.\nA null ``name`` is a no-op; only a real value renames.",
+    "description": "Null model resets the session to the instance default.\n\nAn omitted ``project_id`` leaves the attachment alone, null detaches.\nAn omitted ``instructions`` leaves it alone, null clears it, the same\nomitted-vs-null contract as ``project_id``.\nA null ``name`` is a no-op; only a real value renames.",
     "properties": {
+     "instructions": {
+      "anyOf": [
+       {
+        "maxLength": 64000,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Instructions"
+     },
      "model": {
       "anyOf": [
        {

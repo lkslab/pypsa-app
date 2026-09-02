@@ -211,6 +211,7 @@ def _prepare_resume(run_id: uuid.UUID) -> dict[str, Any] | None:
             "project_id": session.project_id,
             "workflow_url": project.workflow_url if project else None,
             "model": session.model,
+            "instructions": session.instructions,
         }
 
 

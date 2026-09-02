@@ -141,6 +141,7 @@ def create_session(
         name=body.name,
         model=_validated_model(db, body.model, user.id),
         project_id=None if project is UNSET else project,
+        instructions=body.instructions or None,
     )
     db.add(session)
     db.commit()
@@ -166,6 +167,10 @@ def update_session(
     project = resolve_project_assignment(db, user, session.user_id, body)
     if project is not UNSET:
         session.project_id = project
+    # Presence, not the value, mirroring project_id: omitted leaves it alone,
+    # null or blank clears it.
+    if "instructions" in body.model_fields_set:
+        session.instructions = body.instructions or None
     db.commit()
     db.refresh(session)
     return session
@@ -246,6 +251,7 @@ async def post_message(
         project_id=session.project_id,
         workflow_url=session.project.workflow_url if session.project else None,
         model=session.model,
+        instructions=session.instructions,
     )
     return TurnStartedResponse(message_id=assistant_message.id)
 

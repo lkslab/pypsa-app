@@ -1855,6 +1855,10 @@ export interface components {
         };
         /** AgentMessageResponse */
         AgentMessageResponse: {
+            /** Cache Read Tokens */
+            cache_read_tokens?: number | null;
+            /** Cache Write Tokens */
+            cache_write_tokens?: number | null;
             /**
              * Created At
              * Format: date-time
@@ -1951,6 +1955,8 @@ export interface components {
         };
         /** AgentSessionCreate */
         AgentSessionCreate: {
+            /** Instructions */
+            instructions?: string | null;
             /** Model */
             model?: string | null;
             /**
@@ -1973,6 +1979,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Instructions */
+            instructions?: string | null;
             /** Model */
             model: string | null;
             /** Name */
@@ -1991,9 +1999,13 @@ export interface components {
          * @description Null model resets the session to the instance default.
          *
          *     An omitted ``project_id`` leaves the attachment alone, null detaches.
+         *     An omitted ``instructions`` leaves it alone, null clears it, the same
+         *     omitted-vs-null contract as ``project_id``.
          *     A null ``name`` is a no-op; only a real value renames.
          */
         AgentSessionUpdate: {
+            /** Instructions */
+            instructions?: string | null;
             /** Model */
             model?: string | null;
             /** Name */

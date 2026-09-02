@@ -47,6 +47,7 @@ class TurnRequest(BaseModel):
     session_id: str
     prompt: str = Field(min_length=1)
     history: list[HistoryEntry] = Field(default_factory=list)
+    instructions: str | None = None
     model: ModelConfig
     app: AppConfig
     exec: ExecConfig | None = None

@@ -431,6 +431,68 @@ def test_session_attach_detach_and_move(agent_client, db: Session) -> None:
     assert detached.json()["project_id"] is None
 
 
+def test_session_created_with_instructions_returns_them(agent_client) -> None:
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/",
+        json={"name": "chat", "instructions": "Answer in French."},
+    )
+    assert r.status_code == 201
+    assert r.json()["instructions"] == "Answer in French."
+
+
+def test_session_created_with_blank_instructions_stores_null(agent_client) -> None:
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/", json={"name": "chat", "instructions": ""}
+    )
+    assert r.status_code == 201
+    assert r.json()["instructions"] is None
+
+
+def test_session_patch_null_clears_instructions(agent_client) -> None:
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/",
+        json={"name": "chat", "instructions": "Answer in French."},
+    )
+    session_id = r.json()["id"]
+
+    cleared = agent_client.patch(
+        f"{AGENT_PREFIX}/sessions/{session_id}", json={"instructions": None}
+    )
+
+    assert cleared.status_code == 200
+    assert cleared.json()["instructions"] is None
+
+
+def test_session_patch_without_instructions_keeps_them(agent_client) -> None:
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/",
+        json={"name": "chat", "instructions": "Answer in French."},
+    )
+    session_id = r.json()["id"]
+
+    r = agent_client.patch(
+        f"{AGENT_PREFIX}/sessions/{session_id}", json={"name": "renamed"}
+    )
+
+    assert r.status_code == 200
+    assert r.json()["instructions"] == "Answer in French."
+
+
+def test_session_patch_blank_instructions_stores_null(agent_client) -> None:
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/",
+        json={"name": "chat", "instructions": "Answer in French."},
+    )
+    session_id = r.json()["id"]
+
+    r = agent_client.patch(
+        f"{AGENT_PREFIX}/sessions/{session_id}", json={"instructions": ""}
+    )
+
+    assert r.status_code == 200
+    assert r.json()["instructions"] is None
+
+
 def test_patching_only_the_project_leaves_the_model_alone(
     agent_client, db: Session, monkeypatch
 ) -> None:
@@ -693,6 +755,25 @@ def test_custom_session_name_survives_first_message(agent_client, stub_turn) -> 
     session_id = _create_session(agent_client)
     _post(agent_client, session_id, "hello")
     assert _name(agent_client, session_id) == "chat"
+
+
+def test_post_message_passes_session_instructions_to_start_turn(
+    agent_client, monkeypatch
+) -> None:
+    calls: list[dict] = []
+    monkeypatch.setattr(
+        "pypsa_app.backend.api.routes.agent.sessions.start_turn",
+        lambda **kw: calls.append(kw),
+    )
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/",
+        json={"name": "chat", "instructions": "Answer in French."},
+    )
+    session_id = r.json()["id"]
+
+    _post(agent_client, session_id, "hello")
+
+    assert calls[0]["instructions"] == "Answer in French."
 
 
 def test_messages_expose_usage(agent_client, stub_turn, db: Session) -> None:

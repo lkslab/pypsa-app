@@ -20,11 +20,16 @@ from agent.schemas import (
 from agent.tools import agent
 
 
-def _request(prompt: str = "list my networks", history: list | None = None) -> TurnRequest:
+def _request(
+    prompt: str = "list my networks",
+    history: list | None = None,
+    instructions: str | None = None,
+) -> TurnRequest:
     return TurnRequest(
         session_id="s1",
         prompt=prompt,
         history=history or [],
+        instructions=instructions,
         model=ModelConfig(
             model="claude-sonnet-4-5",
             api_key="k",
@@ -210,6 +215,37 @@ async def test_invalid_recorded_history_yields_error_and_single_done() -> None:
     assert names.count("done") == 1
     assert "error" in names
     assert names[-1] == "done"
+
+
+@respx.mock
+async def test_session_instructions_reach_the_model_request() -> None:
+    received: list[list] = []
+
+    async def stream_model(messages, info: AgentInfo):
+        received.append(list(messages))
+        yield "ok"
+
+    request = _request(instructions="Answer in French.")
+    with agent.override(model=FunctionModel(stream_function=stream_model)):
+        [e async for e in turn_events(request)]
+
+    assert received
+    assert "Answer in French." in received[0][-1].instructions
+
+
+@respx.mock
+async def test_missing_session_instructions_do_not_break_the_request() -> None:
+    received: list[list] = []
+
+    async def stream_model(messages, info: AgentInfo):
+        received.append(list(messages))
+        yield "ok"
+
+    with agent.override(model=FunctionModel(stream_function=stream_model)):
+        [e async for e in turn_events(_request())]
+
+    assert received
+    assert received[0][-1].instructions is not None
 
 
 @respx.mock

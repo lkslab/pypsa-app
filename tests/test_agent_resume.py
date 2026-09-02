@@ -225,6 +225,21 @@ def test_resume_completed_run_injects_user_and_assistant(
     assert calls[0]["message_id"] == assistant_msg.id
 
 
+def test_resume_passes_session_instructions_to_start_turn(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _capture_start_turn(monkeypatch)
+    user = add_user(db)
+    session = add_session(db, user)
+    session.instructions = "Answer in French."
+    db.commit()
+    run = add_run(db, user=user, status=RunStatus.COMPLETED, session_id=session.id)
+
+    asyncio.run(resume_module.start_resume_turn(run.id))
+
+    assert calls[0]["instructions"] == "Answer in French."
+
+
 def test_event_message_reaches_model_as_a_user_turn(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:

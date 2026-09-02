@@ -51,6 +51,7 @@ class TurnDeps:
     http: httpx.AsyncClient
     exec_config: ExecConfig | None = None
     project: ProjectDirInfo | None = None
+    instructions: str | None = None
     executor: Executor = field(default_factory=LocalExecutor)
 
 
@@ -101,6 +102,12 @@ def project_instructions(ctx: RunContext[TurnDeps]) -> str:
         "promote a solved network with promote_network. Check `git status` and "
         "`git diff` first; the tree may carry edits from earlier turns."
     )
+
+
+@agent.instructions
+def session_instructions(ctx: RunContext[TurnDeps]) -> str:
+    """Extra instructions the user set for this session."""
+    return ctx.deps.instructions or ""
 
 
 def _project_dir_path(exec_config: ExecConfig, project: ProjectDirInfo) -> Path:

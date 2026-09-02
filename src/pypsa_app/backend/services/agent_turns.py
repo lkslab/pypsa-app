@@ -92,6 +92,7 @@ def start_turn(  # noqa: PLR0913 keyword-only turn context threaded to the paylo
     project_id: uuid.UUID | None = None,
     workflow_url: str | None = None,
     model: str | None = None,
+    instructions: str | None = None,
 ) -> None:
     """Spawn the background task streaming one turn from the agent service."""
     buffer = TurnBuffer()
@@ -106,6 +107,7 @@ def start_turn(  # noqa: PLR0913 keyword-only turn context threaded to the paylo
             project_id=project_id,
             workflow_url=workflow_url,
             model=model,
+            instructions=instructions,
             buffer=buffer,
         )
     )
@@ -139,6 +141,7 @@ def _build_payload(  # noqa: PLR0913 aggregates the full turn context into one p
     db: Session | None = None,
     *,
     prompt: str = "",
+    instructions: str | None = None,
 ) -> dict[str, Any]:
     exec_config = None
     if settings.agent_exec_active:
@@ -159,6 +162,7 @@ def _build_payload(  # noqa: PLR0913 aggregates the full turn context into one p
         "session_id": str(session_id),
         "prompt": prompt,
         "history": history,
+        "instructions": instructions,
         "model": _model_block(model, db, user_id),
         "app": {
             "base_url": settings.agent_app_url or settings.base_url,
@@ -238,6 +242,7 @@ async def _run_turn(  # noqa: PLR0913 keyword-only turn context threaded to the 
     project_id: uuid.UUID | None,
     workflow_url: str | None,
     model: str | None,
+    instructions: str | None,
     buffer: TurnBuffer,
 ) -> None:
     acc = _PartsAccumulator()
@@ -253,6 +258,7 @@ async def _run_turn(  # noqa: PLR0913 keyword-only turn context threaded to the 
             model,
             db,
             prompt=prompt,
+            instructions=instructions,
         )
     saw_done = False
     cancelled = False

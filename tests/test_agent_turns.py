@@ -143,6 +143,24 @@ def test_build_payload_model_resolution(monkeypatch: pytest.MonkeyPatch) -> None
     assert stale["model"]["model"] == "default-model"
 
 
+def test_build_payload_instructions_none_by_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
+    payload = turns._build_payload(uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), [])
+    assert payload["instructions"] is None
+
+
+def test_build_payload_instructions_forwarded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
+    payload = turns._build_payload(
+        uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), [], instructions="Answer in French."
+    )
+    assert payload["instructions"] == "Answer in French."
+
+
 def test_accumulator_folds_run_created_into_run_ref() -> None:
     acc = turns._PartsAccumulator()
     acc.take(TurnEvent("run-created", {"run_id": "r1", "name": "run-x"}))
@@ -210,6 +228,38 @@ async def test_start_turn_passes_session_project_into_payload(
         "project_id": str(project.id),
         "workflow_url": "https://github.com/PyPSA/pypsa-eur",
     }
+
+
+async def test_start_turn_passes_session_instructions_into_payload(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    test_user, session, msg = seed_streaming_message(db)
+    session.instructions = "Answer in French."
+    db.commit()
+    db.refresh(session)
+
+    captured: dict = {}
+
+    async def fake_stream(payload):
+        captured.update(payload)
+        yield TurnEvent("done", {})
+
+    monkeypatch.setattr(turns, "stream_turn", fake_stream)
+    monkeypatch.setattr(
+        "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
+    )
+
+    turns.start_turn(
+        session_id=session.id,
+        message_id=msg.id,
+        user_id=test_user.id,
+        history=[],
+        prompt="hi",
+        instructions=session.instructions,
+    )
+    await asyncio.wait_for(turns._tasks[msg.id], 5)
+
+    assert captured["instructions"] == "Answer in French."
 
 
 async def test_run_turn_persists_message(

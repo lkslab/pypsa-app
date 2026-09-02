@@ -65,6 +65,7 @@ async def turn_events(request: TurnRequest) -> AsyncIterator[str]:
             http=http,
             exec_config=request.exec,
             project=request.project,
+            instructions=request.instructions,
         )
         try:
             model = build_model(request.model)
