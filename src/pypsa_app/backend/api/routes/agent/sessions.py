@@ -6,7 +6,7 @@ from collections.abc import AsyncIterator
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -38,6 +38,7 @@ from pypsa_app.backend.schemas.agent import (
     TurnStartedResponse,
 )
 from pypsa_app.backend.services.agent_capability import agent_capability
+from pypsa_app.backend.services.agent_figures import FIGURE_MEDIA, figure_path
 from pypsa_app.backend.services.agent_history import build_history
 from pypsa_app.backend.services.agent_session import delete_agent_session
 from pypsa_app.backend.services.agent_turns import cancel_turn, get_buffer, start_turn
@@ -194,6 +195,35 @@ def list_messages(
     user: Annotated[User, Depends(get_active_user)],
 ) -> list[AgentMessage]:
     return list(_readable_session(db, user, session_id).messages)
+
+
+@router.get("/sessions/{session_id}/figures/{figure_id}")
+def get_agent_figure(
+    session_id: uuid.UUID,
+    figure_id: str,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_active_user)],
+) -> FileResponse:
+    """Serve a figure a turn stored under this session, readable like its messages.
+
+    The CSP sandbox keeps agent-authored HTML on an opaque origin so it cannot
+    read the app's cookies or DOM.
+    """
+    session = _readable_session(db, user, session_id)
+    project = session.project
+    if project is None:
+        raise HTTPException(404, "Figure not found")
+    try:
+        path = figure_path(project, session.id, figure_id)
+    except ValueError as exc:
+        raise HTTPException(404, "Figure not found") from exc
+    if not path.is_file():
+        raise HTTPException(404, "Figure not found")
+    media_type = FIGURE_MEDIA[path.suffix]
+    headers = {"Content-Disposition": "inline"}
+    if media_type == "text/html":
+        headers["Content-Security-Policy"] = "sandbox allow-scripts"
+    return FileResponse(path, media_type=media_type, headers=headers)
 
 
 TITLE_MAX_LENGTH = 80

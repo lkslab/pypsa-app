@@ -581,6 +581,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agent/figures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Agent Figure
+         * @description Store a figure a turn produced, under the session's app-owned dir.
+         */
+        post: operations["create_agent_figure_api_v1_agent_figures_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agent/networks": {
         parameters: {
             query?: never;
@@ -771,6 +791,29 @@ export interface paths {
          *     reader who reached the session through a public project cannot write to it.
          */
         get: operations["stream_events_api_v1_agent_sessions__session_id__events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/sessions/{session_id}/figures/{figure_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Agent Figure
+         * @description Serve a figure a turn stored under this session, readable like its messages.
+         *
+         *     The CSP sandbox keeps agent-authored HTML on an opaque origin so it cannot
+         *     read the app's cookies or DOM.
+         */
+        get: operations["get_agent_figure_api_v1_agent_sessions__session_id__figures__figure_id__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1814,6 +1857,17 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AgentFigureCreatedResponse */
+        AgentFigureCreatedResponse: {
+            /** Caption */
+            caption: string;
+            /** Figure Id */
+            figure_id: string;
+            /** Media Type */
+            media_type: string;
+            /** Name */
+            name: string;
+        };
         /** AgentLLMSettingsResponse */
         AgentLLMSettingsResponse: {
             /** Api Key */
@@ -1845,7 +1899,7 @@ export interface components {
          */
         AgentMessageParts: {
             /** Parts */
-            parts?: (components["schemas"]["TextPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["ChangeCardPart"])[];
+            parts?: (components["schemas"]["TextPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["FigurePart"])[];
             /**
              * Version
              * @default 1
@@ -2132,6 +2186,18 @@ export interface components {
             /** Specs */
             specs: components["schemas"]["StatisticSpec"][];
         };
+        /** Body_create_agent_figure_api_v1_agent_figures_post */
+        Body_create_agent_figure_api_v1_agent_figures_post: {
+            /**
+             * Caption
+             * @default
+             */
+            caption: string;
+            /** File */
+            file: string;
+            /** Name */
+            name: string;
+        };
         /** Body_create_network_from_url_api_v1_networks_from_url_post */
         Body_create_network_from_url_api_v1_networks_from_url_post: {
             /**
@@ -2365,6 +2431,28 @@ export interface components {
             parent?: string | null;
             /** Path */
             path: string;
+        };
+        /**
+         * FigurePart
+         * @description A figure a turn stored under the session, rendered inline in chat.
+         */
+        FigurePart: {
+            /**
+             * Caption
+             * @default
+             */
+            caption: string;
+            /** Figure Id */
+            figure_id: string;
+            /** Media Type */
+            media_type: string;
+            /** Name */
+            name: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "figure";
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -4675,6 +4763,41 @@ export interface operations {
             };
         };
     };
+    create_agent_figure_api_v1_agent_figures_post: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_create_agent_figure_api_v1_agent_figures_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentFigureCreatedResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_agent_networks_api_v1_agent_networks_get: {
         parameters: {
             query?: never;
@@ -5016,6 +5139,38 @@ export interface operations {
             header?: never;
             path: {
                 session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_agent_figure_api_v1_agent_sessions__session_id__figures__figure_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+                figure_id: string;
             };
             cookie?: never;
         };

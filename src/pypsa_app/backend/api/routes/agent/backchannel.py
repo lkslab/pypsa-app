@@ -7,9 +7,11 @@ without a session cookie or API key.
 import contextlib
 import logging
 import uuid
+from collections.abc import Iterator
+from pathlib import Path
 from typing import Annotated, NamedTuple
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Form, Header, HTTPException, UploadFile
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -25,6 +27,7 @@ from pypsa_app.backend.models import (
     User,
 )
 from pypsa_app.backend.schemas.agent import (
+    AgentFigureCreatedResponse,
     AgentNetworkPromotedResponse,
     AgentReportCreate,
     AgentReportCreatedResponse,
@@ -35,12 +38,17 @@ from pypsa_app.backend.schemas.agent import (
     AgentWorkspaceCreatedResponse,
 )
 from pypsa_app.backend.schemas.project import PromoteRequest, WorkspaceStatusResponse
+from pypsa_app.backend.services.agent_figures import FIGURE_MEDIA, store_figure
 from pypsa_app.backend.services.agent_report import markdown_to_report_content
 from pypsa_app.backend.services.network import commit_imported_network
-from pypsa_app.backend.services.project_workdir import promote_network
+from pypsa_app.backend.services.project_workdir import (
+    WorkspaceNotReadyError,
+    promote_network,
+)
 from pypsa_app.backend.services.run_dispatch import RunCreateParams, dispatch_run
 from pypsa_app.backend.services.workdir_git import GitReadError
 from pypsa_app.backend.services.workspace import ensure_ground_truth, workspace_status
+from pypsa_app.backend.settings import settings
 from pypsa_app.backend.tasks import create_workspace_flow, queue_task
 from pypsa_app.backend.utils.agent_token import verify_turn_token
 
@@ -103,6 +111,47 @@ def create_agent_report(
         extra={"report_id": str(report.id), "created_by": user.username},
     )
     return AgentReportCreatedResponse(report_id=report.id, name=report.name)
+
+
+def _iter_upload_file(file: UploadFile, chunk_size: int = 8192) -> Iterator[bytes]:
+    """Yield an incoming upload in chunks."""
+    while chunk := file.file.read(chunk_size):
+        yield chunk
+
+
+@router.post("/figures", status_code=201)
+def create_agent_figure(
+    db: Annotated[Session, Depends(get_db)],
+    context: Annotated[TurnContext, Depends(get_turn_context)],
+    file: UploadFile,
+    name: Annotated[str, Form(min_length=1, max_length=255)],
+    caption: Annotated[str, Form(max_length=2000)] = "",
+) -> AgentFigureCreatedResponse:
+    """Store a figure a turn produced, under the session's app-owned dir."""
+    session = context.turn.session
+    project = (
+        db.get(Project, session.project_id) if session.project_id is not None else None
+    )
+    if project is None:
+        raise HTTPException(409, "Figures need a project")
+    max_bytes = settings.max_upload_size_mb * 1024 * 1024
+    try:
+        figure_id = store_figure(
+            project,
+            session.id,
+            file.filename or "",
+            _iter_upload_file(file),
+            max_bytes,
+        )
+    except WorkspaceNotReadyError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except ValueError as exc:
+        status = 413 if "too large" in str(exc) else 422
+        raise HTTPException(status, str(exc)) from exc
+    media_type = FIGURE_MEDIA[Path(figure_id).suffix]
+    return AgentFigureCreatedResponse(
+        figure_id=figure_id, name=name, caption=caption, media_type=media_type
+    )
 
 
 @router.get("/networks")

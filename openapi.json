@@ -1,6 +1,34 @@
 {
  "components": {
   "schemas": {
+   "AgentFigureCreatedResponse": {
+    "properties": {
+     "caption": {
+      "title": "Caption",
+      "type": "string"
+     },
+     "figure_id": {
+      "title": "Figure Id",
+      "type": "string"
+     },
+     "media_type": {
+      "title": "Media Type",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "figure_id",
+     "name",
+     "caption",
+     "media_type"
+    ],
+    "title": "AgentFigureCreatedResponse",
+    "type": "object"
+   },
    "AgentLLMSettingsResponse": {
     "properties": {
      "api_key": {
@@ -104,6 +132,7 @@
        "discriminator": {
         "mapping": {
          "change-card": "#/components/schemas/ChangeCardPart",
+         "figure": "#/components/schemas/FigurePart",
          "report-ref": "#/components/schemas/ReportRefPart",
          "run-ref": "#/components/schemas/RunRefPart",
          "text": "#/components/schemas/TextPart",
@@ -126,6 +155,9 @@
         },
         {
          "$ref": "#/components/schemas/ChangeCardPart"
+        },
+        {
+         "$ref": "#/components/schemas/FigurePart"
         }
        ]
       },
@@ -873,6 +905,33 @@
     "title": "BatchStatisticsParams",
     "type": "object"
    },
+   "Body_create_agent_figure_api_v1_agent_figures_post": {
+    "properties": {
+     "caption": {
+      "default": "",
+      "maxLength": 2000,
+      "title": "Caption",
+      "type": "string"
+     },
+     "file": {
+      "contentMediaType": "application/octet-stream",
+      "title": "File",
+      "type": "string"
+     },
+     "name": {
+      "maxLength": 255,
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "file",
+     "name"
+    ],
+    "title": "Body_create_agent_figure_api_v1_agent_figures_post",
+    "type": "object"
+   },
    "Body_create_network_from_url_api_v1_networks_from_url_post": {
     "properties": {
      "url": {
@@ -1462,6 +1521,41 @@
      "entries"
     ],
     "title": "DirectoryListingResponse",
+    "type": "object"
+   },
+   "FigurePart": {
+    "description": "A figure a turn stored under the session, rendered inline in chat.",
+    "properties": {
+     "caption": {
+      "default": "",
+      "title": "Caption",
+      "type": "string"
+     },
+     "figure_id": {
+      "title": "Figure Id",
+      "type": "string"
+     },
+     "media_type": {
+      "title": "Media Type",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "type": {
+      "const": "figure",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "type",
+     "figure_id",
+     "name",
+     "media_type"
+    ],
+    "title": "FigurePart",
     "type": "object"
    },
    "HTTPValidationError": {
@@ -6305,6 +6399,59 @@
     ]
    }
   },
+  "/api/v1/agent/figures": {
+   "post": {
+    "description": "Store a figure a turn produced, under the session's app-owned dir.",
+    "operationId": "create_agent_figure_api_v1_agent_figures_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "multipart/form-data": {
+       "schema": {
+        "$ref": "#/components/schemas/Body_create_agent_figure_api_v1_agent_figures_post"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentFigureCreatedResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Create Agent Figure",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
   "/api/v1/agent/networks": {
    "get": {
     "description": "Minimal network listing for the agent, scoped to the session's project.\n\nA project and its contents share one owner, so the project filter alone is\nalready owner scoped. Sessions outside a project see everything they own.",
@@ -6843,6 +6990,57 @@
      }
     },
     "summary": "Stream Events",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
+  "/api/v1/agent/sessions/{session_id}/figures/{figure_id}": {
+   "get": {
+    "description": "Serve a figure a turn stored under this session, readable like its messages.\n\nThe CSP sandbox keeps agent-authored HTML on an opaque origin so it cannot\nread the app's cookies or DOM.",
+    "operationId": "get_agent_figure_api_v1_agent_sessions__session_id__figures__figure_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "figure_id",
+      "required": true,
+      "schema": {
+       "title": "Figure Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Agent Figure",
     "tags": [
      "agent"
     ]

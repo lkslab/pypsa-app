@@ -52,8 +52,18 @@ class ChangeCardPart(BaseModel):
     to_tree: str
 
 
+class FigurePart(BaseModel):
+    """A figure a turn stored under the session, rendered inline in chat."""
+
+    type: Literal["figure"]
+    figure_id: str
+    name: str
+    caption: str = ""
+    media_type: str
+
+
 MessagePart = Annotated[
-    TextPart | ToolCallPart | ReportRefPart | RunRefPart | ChangeCardPart,
+    TextPart | ToolCallPart | ReportRefPart | RunRefPart | ChangeCardPart | FigurePart,
     Field(discriminator="type"),
 ]
 
@@ -190,3 +200,10 @@ class AgentWorkspaceCreate(BaseModel):
 class AgentWorkspaceCreatedResponse(BaseModel):
     status: Literal["pending"] = "pending"
     task_id: str
+
+
+class AgentFigureCreatedResponse(BaseModel):
+    figure_id: str
+    name: str
+    caption: str
+    media_type: str
