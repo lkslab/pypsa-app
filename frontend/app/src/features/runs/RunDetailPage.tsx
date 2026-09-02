@@ -47,6 +47,7 @@ import { useIsDark } from "@/stores/theme"
 import { useEventSource } from "@/lib/api/sse"
 import { ApiError } from "@/lib/api/client"
 import { copyToClipboard } from "@/lib/clipboard"
+import { useDocumentTitle } from "@/lib/document-title"
 import {
   isTerminalRun,
   useRun,
@@ -639,8 +640,10 @@ export default function RunDetailPage() {
     initialSection.current = isTerminalRun(run.status) ? "overview" : "logs"
   const [section, setSection] = useUrlField("section", initialSection.current ?? "logs")
 
-  // The workflow names the run in the header crumb, nothing while it loads.
+  // The workflow names the run in the header crumb and the tab title, nothing
+  // while it loads.
   useBreadcrumb(run ? [{ label: run.workflow }] : [])
+  useDocumentTitle(run?.workflow)
 
   // The last live poll of the workflow tab can predate the final rules, so the
   // flip to a terminal status refreshes it once.

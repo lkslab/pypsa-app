@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input"
 import { IconButton } from "@/components/icon-button"
 import pypsaLogo from "@/assets/pypsa-logo.svg"
 import { api, ApiError, errorMessage, unwrap } from "@/lib/api/client"
+import { useDocumentTitle } from "@/lib/document-title"
 import { useAuth } from "@/stores/auth"
 import { safeNext } from "./next"
 
@@ -21,6 +22,8 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  useDocumentTitle("Sign in")
 
   if (setupRequired) return <Navigate to="/setup" replace />
   if (mode === "authenticated" || mode === "single-user") return <Navigate to={next} replace />

@@ -9,6 +9,7 @@ import { EditorArea } from "@/components/shell/EditorArea"
 import { UrlSync } from "@/components/shell/UrlSync"
 import { useProjectMembership } from "@/features/workspace/open"
 import { WorkspaceFrame } from "@/features/workspace/WorkspaceFrame"
+import { WorkspaceTitle } from "@/features/workspace/WorkspaceTitle"
 import { useProject } from "@/lib/api/queries"
 import { useAuth } from "@/stores/auth"
 import { useBreadcrumb } from "@/stores/breadcrumb"
@@ -37,6 +38,7 @@ export default function WorkspaceShell() {
   return (
     <div className="flex h-full flex-col">
       <ProjectUrlSync />
+      <WorkspaceTitle />
       {projectId && (
         <WorkspaceFrame chat={agentEnabled ? <ProjectAssistantPanel projectId={projectId} /> : undefined}>
           <EditorArea />

@@ -23,6 +23,7 @@ import {
   SearchInput,
   type ListColumn,
 } from "@/components/list-controls"
+import { useDocumentTitle } from "@/lib/document-title"
 import { useAuth } from "@/stores/auth"
 import type {
   BackendResponse,
@@ -56,6 +57,9 @@ type Resource = (typeof RESOURCES)[number]
 
 /** Tab labels, where the slug does not read as a title on its own. */
 const RESOURCE_LABELS: Partial<Record<Resource, string>> = { "service-accounts": "Service accounts" }
+
+/** The same label capitalized in text rather than in CSS, for the tab title. */
+const resourceLabel = (r: Resource): string => RESOURCE_LABELS[r] ?? r[0].toUpperCase() + r.slice(1)
 
 const PAGE_SIZE = 25
 
@@ -636,6 +640,9 @@ export default function AdminPage() {
   const { resource = "users" } = useParams()
   const navigate = useNavigate()
   const { canAdminister, mode } = useAuth()
+  const active = (RESOURCES as readonly string[]).includes(resource) ? (resource as Resource) : "users"
+
+  useDocumentTitle(`Admin · ${resourceLabel(active)}`)
 
   if (mode === "loading") return null
   if (!canAdminister)
@@ -650,7 +657,6 @@ export default function AdminPage() {
         </EmptyHeader>
       </Empty>
     )
-  const active = (RESOURCES as readonly string[]).includes(resource) ? (resource as Resource) : "users"
 
   return (
     <div className="h-full overflow-y-auto">

@@ -1,0 +1,30 @@
+/**
+ * The workspace's tab title, mounted beside UrlSync. UrlSync owns the URL, this
+ * owns document.title: the focused group's active tab over the project name.
+ */
+import { useParams } from "react-router"
+import { useDocumentTitle } from "@/lib/document-title"
+import { useNetwork, useProject, useReport } from "@/lib/api/queries"
+import { activeEntry, focusedGroup, useTabStore } from "@/stores/tabs"
+
+export function WorkspaceTitle(): null {
+  const { projectId } = useParams()
+  const { data: project } = useProject(projectId)
+  const desc = useTabStore((s) => activeEntry(focusedGroup(s))?.desc)
+  const { data: network } = useNetwork(desc?.kind === "network" ? desc.networkId : undefined)
+  const { data: report } = useReport(desc?.kind === "report" ? desc.reportId : undefined)
+
+  // The tab strip's own names, minus its "…": an unnamed tab leaves the title to
+  // the project rather than announcing that something is loading.
+  const tabName =
+    desc?.kind === "network"
+      ? network && (network.name || network.filename)
+      : desc?.kind === "report"
+        ? report?.name
+        : desc?.kind === "changes"
+          ? "Changes"
+          : undefined
+
+  useDocumentTitle(tabName ? [tabName, project?.name].filter(Boolean).join(" · ") : project?.name)
+  return null
+}

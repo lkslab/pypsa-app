@@ -6,6 +6,7 @@ import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field
 import { Input } from "@/components/ui/input"
 import { PypsaIcon } from "@/components/PypsaIcon"
 import { api, errorMessage, unwrap } from "@/lib/api/client"
+import { useDocumentTitle } from "@/lib/document-title"
 import { useAuth } from "@/stores/auth"
 
 export default function RegisterPage() {
@@ -17,6 +18,8 @@ export default function RegisterPage() {
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState(false)
+
+  useDocumentTitle("Register")
 
   if (setupRequired) return <Navigate to="/setup" replace />
   if (mode === "authenticated" || mode === "single-user") return <Navigate to="/" replace />

@@ -11,6 +11,7 @@ import { IdentityBar } from "@/components/shell/IdentityBar"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { ErrorState } from "@/components/list-rows"
+import { useDocumentTitle } from "@/lib/document-title"
 import { useNetwork } from "@/lib/api/queries"
 import { useAuth, useIsOwner } from "@/stores/auth"
 import { useBreadcrumb } from "@/stores/breadcrumb"
@@ -31,8 +32,10 @@ function NetworkEditor({ networkId }: { networkId: string }) {
   const projects = useProjectLookup()
   const project = network?.project_id ? projects.get(network.project_id) : undefined
 
-  // The network's name in the header crumb, nothing while it loads.
-  useBreadcrumb(network ? [{ label: network.name || network.filename }] : [])
+  // The network's name in the header crumb and the tab title, nothing while it loads.
+  const name = network ? network.name || network.filename : undefined
+  useBreadcrumb(name ? [{ label: name }] : [])
+  useDocumentTitle(name)
 
   if (error) {
     return (

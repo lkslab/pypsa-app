@@ -9,6 +9,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty"
+import { useDocumentTitle } from "@/lib/document-title"
 import { cn } from "@/lib/utils"
 
 /**
@@ -24,6 +25,7 @@ export function NotFound({
   className?: string
 }) {
   const { pathname } = useLocation()
+  useDocumentTitle("Not found")
   return (
     <Empty className={cn("h-full border-0", className)}>
       <EmptyHeader>
