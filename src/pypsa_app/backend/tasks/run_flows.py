@@ -29,6 +29,7 @@ from prefect.context import FlowRunContext, get_run_context
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Project, Run, RunStatus, SnakedispatchBackend
 from pypsa_app.backend.services.backend_registry import client_for_backend
+from pypsa_app.backend.services.callback import send_now
 from pypsa_app.backend.services.project_workdir import snkmt_db_path
 from pypsa_app.backend.services.run_status import TERMINAL_STATUSES, apply_job_snapshot
 from pypsa_app.backend.services.snakedispatch import SnakedispatchError
@@ -287,12 +288,18 @@ def _finalize(
     ever ran (e.g. workdir preparation failed): the database at ``db_path``
     would still be whatever the project's previous run left behind, and
     reading it would paint that predecessor's counts onto this run's row.
+
+    ``status`` is always terminal, so a fresh transition is exactly a row that
+    was not already terminal — the same test the sync loop and cancel_run use.
+    Guarding on it here (rather than firing unconditionally) is what keeps a
+    route-cancelled run from getting a second callback once this finally runs.
     """
     counts = _read_counts(db_path) if counts_valid else None
     with new_session() as db:
         run = db.get(Run, spec.run_id)
         if run is None:
             return
+        fresh_terminal = run.status not in TERMINAL_STATUSES
         run.status = status
         run.exit_code = exit_code
         run.completed_at = _now()
@@ -302,6 +309,8 @@ def _finalize(
         if project is not None and project.workflow_sha is None and run.git_sha:
             project.workflow_sha = run.git_sha
         db.commit()
+        if fresh_terminal:
+            send_now(run)
 
 
 def _snkmt_logger_args(workdir: Path, env: dict[str, str], db_path: Path) -> list[str]:
@@ -531,15 +540,22 @@ def _submit_payload(spec: HpcRunSpec) -> dict[str, Any]:
 def _mark_submitted(
     spec: HpcRunSpec, job_id: uuid.UUID, result: dict[str, Any]
 ) -> RunStatus:
-    """Record the freshly submitted job id and its first snapshot."""
+    """Record the freshly submitted job id and its first snapshot.
+
+    Snakedispatch can report a job already terminal on submission (see
+    ``test_completed_at_submit_skips_the_poll_loop``), so this is a real fresh-
+    terminal site, not just the poll loop.
+    """
     with new_session() as db:
         run = db.get(Run, spec.run_id)
         if run is None:
             msg = f"run {spec.run_id} vanished before it could record its job id"
             raise RunNotFoundError(msg)
         run.snakedispatch_job_id = job_id
-        apply_job_snapshot(run, result)
+        fresh_terminal = apply_job_snapshot(run, result)
         db.commit()
+        if fresh_terminal:
+            send_now(run)
         return run.status
 
 
@@ -561,6 +577,7 @@ def _mark_crashed(spec: HpcRunSpec, reason: str) -> RunStatus:
             run.status = RunStatus.CRASHED
             run.completed_at = _now()
             db.commit()
+            send_now(run)
         return run.status
 
 
@@ -596,8 +613,10 @@ def _poll_job(
         if run is None:
             msg = f"run {spec.run_id} vanished mid-poll"
             raise RunNotFoundError(msg)
-        apply_job_snapshot(run, job)
+        fresh_terminal = apply_job_snapshot(run, job)
         db.commit()
+        if fresh_terminal:
+            send_now(run)
         return run.status
 
 
@@ -617,6 +636,11 @@ def _finalize_non_terminal_row(
     ``submit_job`` ever ran, in which case there is no remote job to cancel.
     A Snakedispatch error cancelling here must never mask whatever exception
     is already propagating out of the flow.
+
+    The ``run.status not in TERMINAL_STATUSES`` check gates the callback too:
+    if cancel_run already settled and notified for this row (the common case
+    for a route-initiated cancellation racing this same ``finally``), the
+    fresh read here sees it already terminal and this fires nothing.
     """
     final_status = status if status in TERMINAL_STATUSES else RunStatus.CANCELLED
     if client is not None and job_id is not None:
@@ -628,6 +652,7 @@ def _finalize_non_terminal_row(
             run.status = final_status
             run.completed_at = _now()
             db.commit()
+            send_now(run)
 
 
 @flow(name="run-workflow-snakedispatch")

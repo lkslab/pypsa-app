@@ -301,6 +301,24 @@ def test_completed_run_records_exit_code_counts_and_pin(
     assert argv[argv.index("--configfile") + 1] == "config/test.yaml"
 
 
+def test_completion_fires_the_run_callback_once(
+    db: Session, origin_repo: Path, pixi: _Pixi, monkeypatch
+) -> None:
+    """Before 3.2's callback fix, callback_url was inert for a local run:
+    _finalize is the flow's only terminal-status writer, and it never told
+    anyone."""
+    project = _project(db)
+    run = _queued_run(
+        db, project, str(origin_repo), callback_url="http://listener.invalid/hook"
+    )
+    calls: list[tuple[uuid.UUID, RunStatus]] = []
+    monkeypatch.setattr(run_flows, "send_now", lambda r: calls.append((r.id, r.status)))
+
+    _execute(run)
+
+    assert calls == [(run.id, RunStatus.COMPLETED)]
+
+
 def test_a_run_that_fails_before_execution_does_not_inherit_the_previous_runs_counts(
     db: Session, origin_repo: Path, pixi: _Pixi, tmp_path: Path, monkeypatch
 ) -> None:

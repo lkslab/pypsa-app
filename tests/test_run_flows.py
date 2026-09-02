@@ -422,3 +422,52 @@ def test_consecutive_transient_errors_past_the_threshold_mark_row_crashed(
     db.expire_all()
     row = db.get(Run, run.id)
     assert row.status is RunStatus.CRASHED
+
+
+# --- run callbacks ----------------------------------------------------------
+
+
+def test_fresh_terminal_fires_the_run_callback_once(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The flow, not the sync loop, is what settles a flow-wrapped HPC run, so
+    it must be the one to fire the callback on a fresh terminal transition."""
+    project = _project(db)
+    backend = _backend(db)
+    run = _queued_run(db, project, backend, callback_url="http://listener.invalid/hook")
+    job_id = uuid.uuid4()
+    client = _StubClient(job_id, ["PENDING", "COMPLETED"])
+    _stub(monkeypatch, client)
+    calls: list[tuple[uuid.UUID, RunStatus]] = []
+    monkeypatch.setattr(run_flows, "send_now", lambda r: calls.append((r.id, r.status)))
+
+    _execute(run)
+
+    assert calls == [(run.id, RunStatus.COMPLETED)]
+
+
+def test_cancelled_via_route_does_not_double_fire_from_the_flow(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Simulates cancel_run's route having already settled and notified for
+    this row — the common race between a route-initiated cancellation and
+    this flow's own ``finally``. The fresh read there must see the row already
+    terminal and fire nothing more.
+    """
+    project = _project(db)
+    backend = _backend(db)
+    run = _queued_run(db, project, backend, callback_url="http://listener.invalid/hook")
+    run.status = RunStatus.CANCELLED
+    db.commit()
+    client = _SubmitFailingClient(SnakedispatchError(503, "backend unreachable"))
+    _stub(monkeypatch, client)
+    calls: list[uuid.UUID] = []
+    monkeypatch.setattr(run_flows, "send_now", lambda r: calls.append(r.id))
+
+    with pytest.raises(SnakedispatchError):
+        _execute(run)
+
+    assert calls == []
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.CANCELLED
