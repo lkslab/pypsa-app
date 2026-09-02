@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import urllib.parse
+import uuid
 from collections.abc import Sequence
 from typing import Annotated, Any, Literal, cast
 
@@ -23,6 +24,7 @@ from pypsa_app.backend.api.deps import (
 )
 from pypsa_app.backend.api.pagination import FilteredListParams
 from pypsa_app.backend.api.routes.projects import file_download_response
+from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
     Permission,
     Project,
@@ -30,6 +32,7 @@ from pypsa_app.backend.models import (
     RunStatus,
     SnakedispatchBackend,
     User,
+    _utcnow,
 )
 from pypsa_app.backend.permissions import can_modify, has_permission
 from pypsa_app.backend.schemas.backend import BackendPublicResponse
@@ -42,7 +45,10 @@ from pypsa_app.backend.schemas.run import (
     RunResponse,
     RunUpdate,
 )
-from pypsa_app.backend.services.backend_registry import backend_registry
+from pypsa_app.backend.services.backend_registry import (
+    LOCAL_BACKEND_URL,
+    backend_registry,
+)
 from pypsa_app.backend.services.callback import send_after_response
 from pypsa_app.backend.services.config_deviations import compute_deviations
 from pypsa_app.backend.services.project_workdir import (
@@ -328,6 +334,47 @@ def _demo_run_logs(
     )
 
 
+def _is_local_backend(run: Run) -> bool:
+    """True when ``run`` executes on the local Prefect sentinel backend.
+
+    Distinct from ``run.snakedispatch_job_id is None``: an HPC run has no job
+    id yet either, for the brief window between dispatch and its wrapper
+    flow's submit call actually landing (``tasks/run_flows.py``'s
+    ``_mark_submitted``). A row whose backend was since deleted (SET NULL) has
+    no way left to tell, so it falls through to whichever the job-id check
+    already tells the caller — never local.
+    """
+    return run.backend is not None and run.backend.url == LOCAL_BACKEND_URL
+
+
+# How often to poll the row while an HPC run has not yet reported a
+# Snakedispatch job id. That window is normally a single network round trip
+# (the wrapper flow's own submit call), not the remote job's runtime, so a
+# short interval and no absolute timeout: a terminal row (a submit failure)
+# always ends the wait regardless.
+_HPC_SUBMIT_POLL_INTERVAL = 1.0
+
+
+async def _await_hpc_job_id(run_id: uuid.UUID) -> uuid.UUID | None:
+    """Poll until the row gets a Snakedispatch job id, or settles terminal.
+
+    None means the row went terminal without ever getting one — a submit
+    failure — so the caller falls back to the wrapper flow's own Prefect
+    logs, which carry that failure's context. Each tick opens its own short
+    session rather than holding one across the sleep.
+    """
+    while True:
+        with new_session() as db:
+            row = db.get(Run, run_id)
+            if row is None:
+                return None
+            if row.snakedispatch_job_id is not None:
+                return row.snakedispatch_job_id
+            if row.status in TERMINAL_STATUSES:
+                return None
+        await asyncio.sleep(_HPC_SUBMIT_POLL_INTERVAL)
+
+
 @router.get("/{run_id}/logs")
 async def stream_run_logs(
     auth: Annotated[Authorized[Run], Depends(require_run("read"))],
@@ -338,14 +385,22 @@ async def stream_run_logs(
 ) -> StreamingResponse:
     """Stream live logs via SSE, or plain text with ?format=text.
 
-    Local runs have no Snakedispatch client to ask; their logs live in
-    Prefect, keyed by the run's own id (the flow run it executes as).
+    A local run has no Snakedispatch client to ask; its logs live in Prefect,
+    keyed by the run's own id (the flow run it executes as). An HPC run with
+    no job id yet is mid-dispatch, not local: this waits it out rather than
+    falling into the Prefect branch and staying there for the run's whole
+    life, since a caller (the frontend's log view) opens this stream once on
+    mount and never re-branches later.
     """
     run = auth.model
     if settings.demo_mode:
         return _demo_run_logs(run, output_format)
 
-    if run.snakedispatch_job_id is None:
+    job_id = run.snakedispatch_job_id
+    if not _is_local_backend(run) and job_id is None:
+        job_id = await _await_hpc_job_id(run.id)
+
+    if job_id is None:
         if output_format == "text":
             return StreamingResponse(
                 prefect_log_text_stream(run.id), media_type="text/plain"
@@ -357,11 +412,11 @@ async def stream_run_logs(
     sd_client = backend_registry.require_client(run.backend_id)
     if output_format == "text":
         return StreamingResponse(
-            sd_client.get_job_logs_text(str(run.snakedispatch_job_id)),
+            sd_client.get_job_logs_text(str(job_id)),
             media_type="text/plain",
         )
     return StreamingResponse(
-        sd_client.subscribe_job_logs(str(run.snakedispatch_job_id)),
+        sd_client.subscribe_job_logs(str(job_id)),
         media_type="text/event-stream",
     )
 
@@ -380,12 +435,19 @@ def _demo_run_workflow(run: Run) -> dict[str, Any]:
 def get_run_workflow(
     auth: Annotated[Authorized[Run], Depends(require_run("read"))],
 ) -> dict[str, Any]:
-    """Get workflow metadata (DAG, rules, jobs, errors) for a run."""
+    """Get workflow metadata (DAG, rules, jobs, errors) for a run.
+
+    Branches on the run's backend, not job-id presence: an HPC run with no
+    job id yet is mid-dispatch, not local, and must not read whatever the
+    project's local snkmt database happens to hold from an unrelated local
+    run. A single GET, polled by the frontend, so a pre-submit HPC run simply
+    404s until the wrapper flow's submit call lands rather than waiting here.
+    """
     run = auth.model
     if settings.demo_mode:
         return _demo_run_workflow(run)
 
-    if run.snakedispatch_job_id is None:
+    if _is_local_backend(run):
         if run.project_id is not None:
             try:
                 return local_run_workflow(run.project_id)
@@ -393,6 +455,8 @@ def get_run_workflow(
                 pass
         raise HTTPException(404, "Workflow data not available for this run")
 
+    if run.snakedispatch_job_id is None:
+        raise HTTPException(404, "Workflow data not available for this run")
     client = backend_registry.require_client(run.backend_id)
     return client.get_job_workflow(str(run.snakedispatch_job_id))
 
@@ -466,6 +530,8 @@ def cancel_run(
         logger.warning("Prefect cancel failed for run %s", run.id, exc_info=True)
     if run.status not in TERMINAL_STATUSES:
         run.status = RunStatus.CANCELLED
+        if run.completed_at is None:
+            run.completed_at = _utcnow()
         db.commit()
         send_after_response(background_tasks, run)
 

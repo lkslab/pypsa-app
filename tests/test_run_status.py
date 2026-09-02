@@ -123,6 +123,31 @@ def test_apply_job_snapshot_terminal_to_terminal_refinement_is_allowed() -> None
     assert fresh_terminal is False
 
 
+def test_apply_job_snapshot_running_never_regresses_to_queued() -> None:
+    """The reconcile poller can already have advanced the row to RUNNING off
+    the wrapper flow's own Prefect state while the remote job itself is still
+    PENDING; a job snapshot reporting PENDING must not walk that back to
+    QUEUED — a queued-on-HPC job shows RUNNING once its wrapper flow is
+    executing."""
+    run = _run(RunStatus.RUNNING)
+
+    fresh_terminal = apply_job_snapshot(run, {"status": "PENDING"})
+
+    assert run.status is RunStatus.RUNNING
+    assert fresh_terminal is False
+
+
+def test_apply_job_snapshot_queued_still_advances_to_running() -> None:
+    """The forward-only guard between the two non-terminal stages must not
+    block a real forward move."""
+    run = _run(RunStatus.QUEUED)
+
+    fresh_terminal = apply_job_snapshot(run, {"status": "RUNNING"})
+
+    assert run.status is RunStatus.RUNNING
+    assert fresh_terminal is False
+
+
 def test_apply_job_snapshot_non_terminal_to_terminal_reports_fresh_terminal() -> None:
     run = _run(RunStatus.RUNNING)
 

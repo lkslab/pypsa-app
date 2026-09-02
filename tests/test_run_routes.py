@@ -758,6 +758,133 @@ def test_local_run_logs_sse_splits_multiline_messages(
     assert "\nevent: pwned\n" not in body
 
 
+async def test_local_run_logs_stop_when_the_app_row_is_terminal_even_if_the_flow_run_never_settles(
+    db: Session,
+) -> None:
+    """The zombie scenario the heartbeat work catches: a SIGKILLed worker
+    leaves its flow run RUNNING in Prefect forever, but the reconcile poller
+    still marks the app row terminal off the stale heartbeat. The log
+    collector must stop on that alone — agent_resume's log tail blocks a
+    resume thread on exactly this call, so a stuck poll here is a
+    permanently lost resume."""
+    from prefect import flow
+    from prefect.client.orchestration import get_client
+    from prefect.client.schemas.objects import StateType
+    from prefect.states import State
+
+    from pypsa_app.backend.services import run_live
+
+    @flow(name="test-zombie-flow")
+    def _zombie_flow() -> None:
+        pass
+
+    with get_client(sync_client=True) as client:
+        flow_run = client.create_flow_run(_zombie_flow)
+    async with get_client() as client:
+        await client.set_flow_run_state(
+            flow_run.id, State(type=StateType.RUNNING), force=True
+        )
+
+    run = _add_local_run_for_flow(db, admin_user(db), flow_run.id)
+    run.status = RunStatus.CRASHED
+    db.commit()
+
+    start = time.monotonic()
+    text = await run_live.prefect_log_text(flow_run.id)
+    elapsed = time.monotonic() - start
+
+    assert elapsed < 5.0
+    assert text == ""
+
+
+def _add_hpc_backend(db: Session) -> SnakedispatchBackend:
+    b = SnakedispatchBackend(
+        name=f"hpc-{uuid.uuid4().hex[:6]}", url="http://hpc.invalid", is_active=True
+    )
+    db.add(b)
+    db.commit()
+    return b
+
+
+def test_hpc_pre_submit_logs_wait_for_the_job_id_then_proxy_snakedispatch(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An HPC run with no job id yet is mid-dispatch, not local: the route
+    must not fall into the Prefect-log branch and stay there for the run's
+    whole life (the frontend opens this stream once on mount). It waits for
+    the wrapper flow's submit call to land, then proxies the real
+    Snakedispatch job logs."""
+    from pypsa_app.backend.api.routes import runs as runs_module
+
+    monkeypatch.setattr(runs_module, "_HPC_SUBMIT_POLL_INTERVAL", 0.02)
+
+    owner = admin_user(db)
+    hpc_backend = _add_hpc_backend(db)
+    run = Run(
+        id=uuid.uuid4(),
+        user_id=owner.id,
+        backend_id=hpc_backend.id,
+        workflow="pypsa-eur",
+        status=RunStatus.QUEUED,
+    )
+    db.add(run)
+    db.commit()
+    run_id = run.id
+    job_id = uuid.uuid4()
+
+    class _StubClient:
+        def get_job_logs_text(self, jid: str):
+            assert jid == str(job_id)
+            yield "hpc log line\n"
+
+    monkeypatch.setattr(
+        runs_module.backend_registry, "require_client", lambda _bid: _StubClient()
+    )
+
+    def _set_job_id_soon() -> None:
+        time.sleep(0.1)
+        with new_session() as s:
+            row = s.get(Run, run_id)
+            row.snakedispatch_job_id = job_id
+            s.commit()
+
+    threading.Thread(target=_set_job_id_soon, daemon=True).start()
+
+    res = TestClient(app).get(f"/runs/{run_id}/logs", params={"format": "text"})
+
+    assert res.status_code == 200
+    assert "hpc log line" in res.text
+
+
+def test_hpc_submit_failure_falls_back_to_the_wrapper_flows_own_logs(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A submit-time failure settles the row terminal without ever getting a
+    job id. The route must serve the wrapper flow's own Prefect logs (which
+    carry the failure) rather than waiting on a job id that will never come."""
+    from pypsa_app.backend.api.routes import runs as runs_module
+
+    monkeypatch.setattr(runs_module, "_HPC_SUBMIT_POLL_INTERVAL", 0.02)
+    owner = admin_user(db)
+    hpc_backend = _add_hpc_backend(db)
+    flow_run_id = _run_log_emitting_flow(["submit failed: backend unreachable"])
+    run = Run(
+        id=flow_run_id,
+        user_id=owner.id,
+        backend_id=hpc_backend.id,
+        workflow="pypsa-eur",
+        status=RunStatus.FAILED,
+        snakedispatch_job_id=None,
+    )
+    db.add(run)
+    db.commit()
+
+    res = TestClient(app).get(f"/runs/{run.id}/logs", params={"format": "text"})
+
+    assert res.status_code == 200
+    assert "submit failed: backend unreachable" in res.text
+
+
 def _new_local_flow_run_id() -> uuid.UUID:
     """A fresh Prefect flow run, left unexecuted so its state stays non-terminal."""
     from prefect.client.orchestration import get_client
@@ -794,6 +921,10 @@ def test_local_run_cancel_marks_row_cancelled(app: FastAPI, db: Session) -> None
     assert res.status_code == 200
     db.refresh(run)
     assert run.status == RunStatus.CANCELLED
+    # A cancelled QUEUED run never went through a flow's own terminal write
+    # (nothing was ever RUNNING to settle), so the route itself is the only
+    # thing that can stamp completed_at.
+    assert run.completed_at is not None
 
 
 def test_local_run_delete_of_a_non_terminal_run_cancels_the_flow(
@@ -918,8 +1049,15 @@ def test_local_run_workflow_tab_returns_dag_and_rules_from_fixture_db(
 ) -> None:
     owner = admin_user(db)
     project = add_project(db, owner, Visibility.PRIVATE)
-    run = add_run(db, owner, workflow="local-run")
-    run.project_id = project.id
+    run = Run(
+        id=uuid.uuid4(),
+        user_id=owner.id,
+        backend_id=add_local_backend(db).id,
+        project_id=project.id,
+        workflow="local-run",
+        status=RunStatus.COMPLETED,
+    )
+    db.add(run)
     db.commit()
     _write_snkmt_fixture_db(project.id)
 

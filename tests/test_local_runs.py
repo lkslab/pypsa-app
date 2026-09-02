@@ -368,6 +368,27 @@ def test_nonzero_exit_fails_the_row_and_the_flow_run(
     assert row.completed_at is not None
 
 
+def test_pre_terminal_row_aborts_before_launching_snakemake(
+    db: Session, origin_repo: Path, pixi: _Pixi
+) -> None:
+    """A row already CANCELLED (by the cancel route) or CRASHED (by the
+    reconcile poller) before this flow reaches ``_mark_running`` must not be
+    resurrected into RUNNING with snakemake then actually launched on top of
+    whatever it already settled as."""
+    project = _project(db)
+    run = _queued_run(db, project, str(origin_repo))
+    run.status = RunStatus.CANCELLED
+    db.commit()
+
+    _execute(run)
+
+    assert not pixi.argv_log.exists(), "snakemake must never have been launched"
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.CANCELLED
+    assert row.started_at is None
+
+
 def _wait_dead(pid: int, timeout: float = 10.0) -> bool:
     deadline = time.time() + timeout
     while time.time() < deadline:

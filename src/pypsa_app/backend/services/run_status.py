@@ -127,6 +127,11 @@ def _coerce(field: str, value: object) -> object:
     return value
 
 
+# Rank of the two non-terminal coarse statuses, mirroring run_reconcile's own
+# _RANK: forward-only applies between them too, not just terminal-vs-not.
+_NON_TERMINAL_RANK = {RunStatus.QUEUED: 0, RunStatus.RUNNING: 1}
+
+
 def _apply_status_transition(run: Run, raw_status: Any) -> None:
     """Move ``run.status`` towards what Snakedispatch reports, forward-only.
 
@@ -134,6 +139,13 @@ def _apply_status_transition(run: Run, raw_status: Any) -> None:
     out-of-order report arriving after the row already settled must not
     resurrect it. Terminal-to-terminal refinement (e.g. a 404 having marked
     the row CRASHED before a late FAILED report arrives) is still allowed.
+
+    Between the two non-terminal stages, RUNNING never regresses to QUEUED
+    either: the reconcile poller can already have advanced the row to
+    RUNNING off the wrapper flow's own Prefect state before Snakedispatch's
+    job itself has left PENDING — a queued-on-HPC job shows RUNNING once its
+    wrapper flow is executing, even while every poll until the job actually
+    starts keeps reporting PENDING.
     """
     if not raw_status:
         return
@@ -147,6 +159,12 @@ def _apply_status_transition(run: Run, raw_status: Any) -> None:
         )
         return
     if run.status in TERMINAL_STATUSES and new_status not in TERMINAL_STATUSES:
+        return
+    if (
+        run.status not in TERMINAL_STATUSES
+        and new_status not in TERMINAL_STATUSES
+        and _NON_TERMINAL_RANK[new_status] < _NON_TERMINAL_RANK[run.status]
+    ):
         return
     run.status = new_status
 

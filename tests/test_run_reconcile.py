@@ -210,6 +210,30 @@ async def test_reconcile_fresh_heartbeat_on_running_row_is_untouched(
         assert fresh.get(Run, run.id).status == RunStatus.RUNNING
 
 
+async def test_reconcile_fresh_heartbeat_overrides_stale_started_and_created_at(
+    db: Session,
+) -> None:
+    """The fallback (heartbeat_at, then started_at, then created_at) only ever
+    reaches started_at/created_at when heartbeat_at itself is None. A fresh
+    heartbeat must win even when both of those are old — e.g. a clone that
+    has been running for minutes, well past _HEARTBEAT_STALE, but is still
+    bumping the row just fine."""
+    flow_run_id = _new_flow_run()
+    await _set_state(flow_run_id, StateType.RUNNING)
+    run = add_run(db, run_id=flow_run_id)
+    old = datetime.now(UTC).replace(tzinfo=None) - timedelta(seconds=600)
+    run.created_at = old
+    run.started_at = old
+    run.heartbeat_at = datetime.now(UTC).replace(tzinfo=None)
+    db.commit()
+
+    callbacks = await run_reconcile.reconcile_runs()
+
+    assert callbacks == []
+    with new_session() as fresh:
+        assert fresh.get(Run, run.id).status == RunStatus.RUNNING
+
+
 async def test_reconcile_queued_row_with_stale_everything_is_untouched(
     db: Session,
 ) -> None:

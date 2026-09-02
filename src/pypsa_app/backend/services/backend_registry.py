@@ -78,8 +78,8 @@ class BackendRegistry:
         """Every registered backend that actually has a client.
 
         Excludes the local Prefect sentinel, which registers with no client:
-        the sync poll has nothing to ask it, and skips it by never seeing it
-        here.
+        main.py's startup health check has nothing to ask a sentinel with no
+        real endpoint, and skips it by never seeing it here.
         """
         return {
             bid: e.client for bid, e in self._backends.items() if e.client is not None

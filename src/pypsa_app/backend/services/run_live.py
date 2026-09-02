@@ -24,10 +24,12 @@ from prefect.client.schemas.sorting import LogSort
 from prefect.exceptions import ObjectNotFound
 from prefect.states import Cancelling
 
-from pypsa_app.backend.models import RunStatus
+from pypsa_app.backend.database import new_session
+from pypsa_app.backend.models import Run, RunStatus
 from pypsa_app.backend.services.project_workdir import (
     snkmt_db_path as _project_snkmt_db_path,
 )
+from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
 from snakedispatch import snkmt
 
 if TYPE_CHECKING:
@@ -37,8 +39,6 @@ if TYPE_CHECKING:
 
     from prefect.client.orchestration import PrefectClient
     from sqlalchemy.orm import Session
-
-    from pypsa_app.backend.models import Run
 
 logger = logging.getLogger(__name__)
 
@@ -127,12 +127,28 @@ async def _read_new_logs(
             return messages
 
 
+def _row_terminal(run_id: uuid.UUID) -> bool:
+    """True when the app Run row itself has already settled terminal.
+
+    Independent of the flow run's own Prefect state: a worker that got
+    SIGKILLed leaves its flow run RUNNING in Prefect forever, but the
+    reconcile poller still marks the row terminal off its stale heartbeat.
+    Without this, a caller reading that run's logs — including
+    ``agent_resume``'s log tail, which blocks a resume thread on exactly this
+    call — would poll a Prefect state that is never coming and hang forever.
+    """
+    with new_session() as db:
+        run = db.get(Run, run_id)
+        return run is None or run.status in TERMINAL_STATUSES
+
+
 async def _collect_logs(flow_run_id: uuid.UUID) -> AsyncIterator[str]:
     """Poll Prefect for this flow run's log lines as they land.
 
     Runs to completion exactly once: stops after the flow run reaches a
-    terminal state and a drain phase turns up nothing further, which is what
-    lets both the SSE stream and the one-shot text read share this loop.
+    terminal state (or the app row does — see ``_row_terminal``) and a drain
+    phase turns up nothing further, which is what lets both the SSE stream
+    and the one-shot text read share this loop.
 
     A local run's flow executes on a daemon thread in this same process
     (``tasks/serving.py``), sharing its Prefect API log handler. That handler
@@ -156,7 +172,11 @@ async def _collect_logs(flow_run_id: uuid.UUID) -> AsyncIterator[str]:
                 flow_run = await client.read_flow_run(flow_run_id)
             except ObjectNotFound:
                 return
-            if flow_run.state is not None and flow_run.state.is_final():
+            flow_final = flow_run.state is not None and flow_run.state.is_final()
+            # The flow run id and the app row's id are the same value for
+            # every run (``tasks/run_flows.py``'s whole premise), so this
+            # reads the row this call is already about.
+            if flow_final or await asyncio.to_thread(_row_terminal, flow_run_id):
                 break
             await asyncio.sleep(_LOG_POLL_INTERVAL)
 

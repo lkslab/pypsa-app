@@ -499,8 +499,9 @@ class Run(Base, ProjectScoped):
     __tablename__ = "runs"
 
     # The app's own identity for the run, used in URLs and callback payloads.
-    # Will become the Prefect flow-run id once local runs go through Prefect;
-    # server-mode create_run sets it equal to snakedispatch_job_id for now.
+    # Also the id of the Prefect flow run executing it (tasks/run_flows.py):
+    # one flow run is one run, local or HPC, so the row and its flow run
+    # always share an id rather than the row tracking one separately.
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
     # The Snakedispatch job id this run executes as, distinct from `id`.
     # Nullable: a local run with no Snakedispatch backend has none.
@@ -530,7 +531,7 @@ class Run(Base, ProjectScoped):
     agent_session: Mapped["AgentSession | None"] = relationship(
         foreign_keys=[agent_session_id]
     )
-    # Cross-process marker so the sync loop fires the resume turn only once.
+    # Cross-process marker so the reconcile loop fires the resume turn only once.
     agent_resumed: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=false(), nullable=False
     )
