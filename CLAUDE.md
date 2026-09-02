@@ -129,7 +129,9 @@ lint changed files instead.
 
 ### Execution flow
 
-Client → FastAPI (serves SPA + API) → Prefect flows → Snakedispatch (Snakemake workflows) → File storage
+Client → FastAPI (serves SPA + API) → Prefect flows → File storage. Local-mode runs execute
+directly as a Prefect flow (`tasks/run_flows.py`, snakemake under pixi); HPC/server runs still
+dispatch through Snakedispatch.
 
 ## Config
 

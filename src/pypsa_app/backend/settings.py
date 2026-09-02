@@ -228,6 +228,14 @@ class Settings(BaseSettings):
         description="Interval in seconds between background Snakedispatch sync cycles",
         json_schema_extra={"category": "Runs"},
     )
+    pixi_path: str = Field(
+        default="pixi",
+        description=(
+            "Pixi executable a local-mode run uses to execute snakemake. "
+            "A bare name is resolved via PATH; a full path bypasses PATH lookup."
+        ),
+        json_schema_extra={"category": "Runs"},
+    )
     callback_url_allowed_domains: str = Field(
         default="",
         description=(

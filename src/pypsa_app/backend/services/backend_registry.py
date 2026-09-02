@@ -9,12 +9,6 @@ from pypsa_app.backend.services.snakedispatch import (
     SnakedispatchClient,
     SnakedispatchError,
 )
-from pypsa_app.backend.services.snakedispatch_inprocess import (
-    LOCAL_BACKEND_URL as _LEGACY_INPROCESS_URL,
-)
-from pypsa_app.backend.services.snakedispatch_inprocess import (
-    InProcessSnakedispatchClient,
-)
 
 logger = logging.getLogger(__name__)
 
@@ -26,16 +20,9 @@ LOCAL_BACKEND_URL = "prefect-local://runs"
 
 
 def _make_client(url: str) -> SnakedispatchClient | None:
-    """A client for ``url``, or None for the local Prefect sentinel.
-
-    The legacy in-process ASGI URL is still mapped here until
-    ``snakedispatch_inprocess`` itself is deleted (phase 2.6); nothing issues
-    it anymore, but existing rows and direct-registry tests still exercise it.
-    """
+    """A client for ``url``, or None for the local Prefect sentinel."""
     if url == LOCAL_BACKEND_URL:
         return None
-    if url == _LEGACY_INPROCESS_URL:
-        return InProcessSnakedispatchClient(url)
     return SnakedispatchClient(url)
 
 

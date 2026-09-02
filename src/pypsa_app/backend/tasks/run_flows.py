@@ -29,6 +29,7 @@ from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Project, Run, RunStatus
 from pypsa_app.backend.services.project_workdir import snkmt_db_path
 from pypsa_app.backend.services.workdir_git import CONTROL_FILES, workflow_dir
+from pypsa_app.backend.settings import settings
 
 # snkmt is a pure-stdlib query layer, so importing it costs nothing and needs
 # none of the runs extra's dependencies.
@@ -50,9 +51,6 @@ _EXCLUDED = ".pypsa-app/"
 # flow, which can still be in flight when a serve loop picks the flow up.
 _LOAD_ATTEMPTS = 10
 _LOAD_INTERVAL = 0.5
-
-# Executable that provides the workflow's environment. Resolved through PATH.
-PIXI = "pixi"
 
 # How long a terminated process group gets before it is killed outright.
 TERMINATE_GRACE = 10.0
@@ -304,7 +302,13 @@ def _finalize(
 def _snkmt_logger_args(workdir: Path, env: dict[str, str], db_path: Path) -> list[str]:
     """Snakemake's snkmt logger flags, when the workflow env provides it."""
     probe = subprocess.run(  # noqa: S603
-        [PIXI, "run", "python", "-c", "import snakemake_logger_plugin_snkmt"],
+        [
+            settings.pixi_path,
+            "run",
+            "python",
+            "-c",
+            "import snakemake_logger_plugin_snkmt",
+        ],
         cwd=workdir,
         env=env,
         capture_output=True,
@@ -356,7 +360,7 @@ def _execute(spec: RunSpec, workdir: Path, db_path: Path) -> int:
     # carries any; today a local run inherits the server's environment.
     env = {**os.environ}
     args = [
-        PIXI,
+        settings.pixi_path,
         "run",
         "snakemake",
         *_snkmt_logger_args(workdir, env, db_path),
