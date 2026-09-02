@@ -11,8 +11,10 @@
 #   username dev / password dev-preview-pw / email dev@lkstrp.de
 # (the server enforces only a minimum length of 8).
 #
-# PR stacks are ephemeral (down -v before every deploy). main keeps its DB
-# volume and ~/dev/previews/main/data (rsync excludes /data).
+# Every preview stack is ephemeral: down -v before each deploy. Greenfield
+# policy squashes migrations (reusing revision ids), so a persistent DB stamped
+# at a superseded baseline never converges -- a fresh DB each deploy is the only
+# robust reconciliation, and previews are re-seeded anyway.
 set -euo pipefail
 export PATH="/opt/homebrew/bin:$HOME/.local/bin:$PATH"
 # Serial builds. All four backend services share one image, and parallel
@@ -57,14 +59,14 @@ cd "$DEST"
 # npm ci when the lockfile changed since the last install (npm stamps a copy).
 ( cd frontend/app && { cmp -s package-lock.json node_modules/.package-lock.json || npm ci; } && npx vite build )
 
-if [[ "$NAME" == pr-* ]]; then
-  # A failed down must fail the deploy, or the old volume survives and the
-  # fresh-DB guarantee silently breaks (setup's 409 would mask it).
-  "${COMPOSE[@]}" down -v --remove-orphans
-  # The bind-mounted data/ tree is not a named volume; clear it too.
-  rm -rf "$DEST/data"
-fi
-# The gitserver bind-mounts data/fixture-repo; build it before up.
+# A failed down must fail the deploy, or the old volume survives and the
+# fresh-DB guarantee silently breaks (setup's 409 would mask it).
+"${COMPOSE[@]}" down -v --remove-orphans
+# The bind-mounted data/ tree is not a named volume; clear it too.
+rm -rf "$DEST/data"
+# The gitserver bind-mounts data/fixture-repo; build it before up. down -v above
+# removed the container, so up recreates it against the fresh inode -- no stale
+# colima mount serving an empty root.
 ./scripts/build_fixture_repo.sh >/dev/null
 "${COMPOSE[@]}" up -d --build --wait
 

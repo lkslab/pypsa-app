@@ -120,10 +120,9 @@ jobs:
 
 
     env:
-      # Only the postgres job points at the service. Unset, the db_engine fixture
-      # skips its postgres parametrization, so the sqlite job also proves the
-      # suite passes with no database server available.
-      TEST_POSTGRES_URL: ${{ matrix.backend == 'postgres' && 'postgresql+psycopg2://test:test@localhost:5432/test' || '' }}
+      # TEST_POSTGRES_URL is set by "Start postgres" for the postgres job only.
+      # Unset, the db_engine fixture skips its postgres parametrization, so the
+      # sqlite job also proves the suite passes with no database server.
       # Unset on the private repo, where tokenless Codecov uploads are refused.
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
@@ -166,12 +165,18 @@ jobs:
     # runners and the self-hosted one is a Mac.
     - name: Start postgres
       if: matrix.backend == 'postgres'
+      # Unique name + ephemeral host port: implement workers, preview stacks and
+      # other CI jobs run concurrently on the shared self-hosted runner, so a fixed
+      # name or port collides. Docker picks a free host port; read it back for the URL.
       run: |
-        docker rm -f ci-postgres 2>/dev/null || true
-        docker run -d --name ci-postgres -p 5432:5432 \
+        CID="ci-postgres-${{ github.run_id }}-${{ github.run_attempt }}"
+        echo "CI_PG_NAME=$CID" >> "$GITHUB_ENV"
+        docker run -d --name "$CID" -p 5432 \
           -e POSTGRES_USER=test -e POSTGRES_PASSWORD=test -e POSTGRES_DB=test postgres:18-alpine
-        for i in $(seq 1 30); do docker exec ci-postgres pg_isready -U test -d test && exit 0; sleep 2; done
-        docker logs ci-postgres; exit 1
+        PORT=$(docker port "$CID" 5432/tcp | head -1 | sed 's/.*://')
+        echo "TEST_POSTGRES_URL=postgresql+psycopg2://test:test@localhost:$PORT/test" >> "$GITHUB_ENV"
+        for i in $(seq 1 30); do docker exec "$CID" pg_isready -U test -d test && exit 0; sleep 2; done
+        docker logs "$CID"; exit 1
     - name: Run pytest
       run: >
         uv run --no-sync pytest -v
@@ -194,7 +199,7 @@ jobs:
 
     - name: Stop postgres
       if: always() && matrix.backend == 'postgres'
-      run: docker rm -f ci-postgres 2>/dev/null || true
+      run: docker rm -f "$CI_PG_NAME" 2>/dev/null || true
   integration:
     name: Integration
     # Pinned to ubuntu-latest instead of ${{ vars.CI_RUNNER }}, because this job

@@ -7,6 +7,8 @@ project (a directory) or a network (a network file) before the server starts.
 import os
 import sys
 import threading
+import urllib.error
+import urllib.request
 import webbrowser
 from importlib.metadata import version
 from pathlib import Path
@@ -16,8 +18,11 @@ import uvicorn
 
 VERSION = version("pypsa-app")
 
-# Long enough for uvicorn to be listening, short enough to feel immediate.
-BROWSER_DELAY_SECONDS = 1.0
+# Poll the server this often, and give up waiting after this long, before
+# opening the browser. uvicorn only answers once lifespan startup (migrations,
+# Prefect, snakedispatch) is done, so a reply means the app is actually ready.
+BROWSER_POLL_SECONDS = 0.25
+BROWSER_READY_TIMEOUT = 30.0
 
 _INFO_ENV_KEYS = ("DATA_DIR", "DATABASE_URL", "REDIS_URL")
 
@@ -108,9 +113,8 @@ def main(
 
     if not server_mode and not no_browser:
         # Daemon, so a start that dies (an occupied port, say) exits right away
-        # instead of waiting on the timer.
-        opener = threading.Timer(BROWSER_DELAY_SECONDS, webbrowser.open, [url])
-        opener.daemon = True
+        # instead of leaving the waiter hanging.
+        opener = threading.Thread(target=_open_when_ready, args=[url], daemon=True)
         opener.start()
 
     uvicorn.run(
@@ -119,6 +123,20 @@ def main(
         port=port,
         reload=reload,
     )
+
+
+def _open_when_ready(url: str) -> None:
+    """Open the browser once the server answers, or after a timeout."""
+    import time  # noqa: PLC0415
+
+    deadline = time.monotonic() + BROWSER_READY_TIMEOUT
+    while time.monotonic() < deadline:
+        try:
+            urllib.request.urlopen(url, timeout=1).close()  # noqa: S310 fixed localhost url
+            break
+        except (urllib.error.URLError, OSError):
+            time.sleep(BROWSER_POLL_SECONDS)
+    webbrowser.open(url)
 
 
 def _register(target: Path) -> None:

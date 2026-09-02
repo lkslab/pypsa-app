@@ -6,7 +6,7 @@ import { useState, type FormEvent, type ReactNode } from "react"
 import { Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ConfirmDialog"
-import { DirectoryPicker } from "@/features/projects/DirectoryPicker"
+import { FileChooser, type ChooserPick } from "@/features/projects/FileChooser"
 import {
   Dialog,
   DialogContent,
@@ -28,6 +28,7 @@ import {
   useNetworks,
   useProject,
   useProjectContents,
+  useRegisterNetwork,
   useRegisterProject,
   useRuns,
   useUpdateProject,
@@ -123,8 +124,8 @@ function CloneProjectDialog({ open, onOpenChange }: DialogProps) {
 
   const target = edited ?? (dir ? joinPath(dir, repoName(workflow)) : "")
 
-  const pick = (path: string) => {
-    setDir(path)
+  const pick = (folder: ChooserPick) => {
+    setDir(folder.path)
     // Browsing elsewhere is a re-pick, so it takes the suggestion back over.
     setEdited(null)
   }
@@ -139,14 +140,14 @@ function CloneProjectDialog({ open, onOpenChange }: DialogProps) {
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent className="sm:max-w-2xl h-[70vh] flex flex-col">
         <DialogHeader>
           <DialogTitle>New project</DialogTitle>
           <DialogDescription>
             Clone a workflow into a folder on this machine. The folder becomes the project.
           </DialogDescription>
         </DialogHeader>
-        <form onSubmit={submit} className="flex flex-col gap-4">
+        <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col gap-4">
           <Field>
             <FieldLabel htmlFor="clone-workflow">Workflow repository</FieldLabel>
             <Input
@@ -157,9 +158,11 @@ function CloneProjectDialog({ open, onOpenChange }: DialogProps) {
               placeholder="https://github.com/PyPSA/pypsa-eur"
             />
           </Field>
-          <Field>
+          <Field className="min-h-0 flex-1">
             <FieldLabel>Where to put it</FieldLabel>
-            <DirectoryPicker mode="dir" value={dir} onChange={pick} />
+            <div className="min-h-0 flex-1 rounded-md border">
+              <FileChooser select="dir" confirmLabel="Use this folder" onConfirm={pick} />
+            </div>
           </Field>
           <Field>
             <FieldLabel htmlFor="clone-target">Target folder</FieldLabel>
@@ -192,42 +195,33 @@ function CloneProjectDialog({ open, onOpenChange }: DialogProps) {
 }
 
 /**
- * Adopt a checkout that already exists. Registration is synchronous and offline,
- * so unlike the clone this one waits for its answer and reports it in place.
+ * Adopt a checkout or a `.nc` file that already exists. Registration is synchronous
+ * and offline, so unlike a clone this waits for its answer before closing.
  */
-export function OpenFolderDialog({ open, onOpenChange }: DialogProps) {
-  const [path, setPath] = useState<string>()
-  const register = useRegisterProject()
+export function OpenLocalDialog({ open, onOpenChange }: DialogProps) {
+  const registerProject = useRegisterProject()
+  const registerNetwork = useRegisterNetwork()
+  const busy = registerProject.isPending || registerNetwork.isPending
 
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
-    if (!path) return
-    register.mutate({ path }, { onSuccess: () => onOpenChange(false) })
+  const confirm = (pick: ChooserPick) => {
+    const close = () => onOpenChange(false)
+    if (pick.kind === "dir") registerProject.mutate({ path: pick.path }, { onSuccess: close })
+    else registerNetwork.mutate(pick.path, { onSuccess: close })
   }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent className="sm:max-w-2xl h-[70vh] flex flex-col">
         <DialogHeader>
-          <DialogTitle>Open folder</DialogTitle>
+          <DialogTitle>Open</DialogTitle>
           <DialogDescription>
-            Register a workflow checkout on this machine as a project. Nothing is copied and
-            nothing in it is changed.
+            Open a workflow checkout as a project, or a NetCDF file as a network. Nothing is
+            copied or changed.
           </DialogDescription>
         </DialogHeader>
-        <form onSubmit={submit} className="flex flex-col gap-4">
-          <Field>
-            <FieldLabel>Folder</FieldLabel>
-            <DirectoryPicker mode="dir" value={path} onChange={setPath} />
-            <FieldDescription>Open the folder you want; it has to be a git checkout.</FieldDescription>
-          </Field>
-          <DialogFooter>
-            <Button type="submit" disabled={!path || register.isPending}>
-              {register.isPending && <Loader2 className="size-4 animate-spin" />}
-              Register folder
-            </Button>
-          </DialogFooter>
-        </form>
+        <div className="min-h-0 flex-1 rounded-md border">
+          <FileChooser select="any" confirmLabel="Open" busy={busy} onConfirm={confirm} />
+        </div>
       </DialogContent>
     </Dialog>
   )

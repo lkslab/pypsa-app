@@ -11,8 +11,9 @@ import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { AuthProvider } from "@/stores/auth"
+import { useFileChooserStore } from "@/stores/file-chooser"
 import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
-import { DeleteProjectDialog, EditProjectDialog, NewProjectDialog, OpenFolderDialog } from "./dialogs"
+import { DeleteProjectDialog, EditProjectDialog, NewProjectDialog, OpenLocalDialog } from "./dialogs"
 
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
@@ -30,6 +31,7 @@ const stallFetch = () => vi.stubGlobal("fetch", vi.fn(() => new Promise<Response
 
 beforeEach(() => {
   stallFetch()
+  useFileChooserStore.setState({ lastDir: undefined })
 })
 
 const renderDialog = (ui: React.ReactNode) => {
@@ -134,7 +136,10 @@ const localSetup = (): FetchStub => {
       parent: asked === HOME ? "/home" : HOME,
       entries:
         asked === HOME
-          ? [{ name: "wf", path: `${HOME}/wf`, kind: "dir", is_git_repo: true }]
+          ? [
+              { name: "wf", path: `${HOME}/wf`, kind: "dir", is_git_repo: true },
+              { name: "base.nc", path: `${HOME}/base.nc`, kind: "file", is_git_repo: false },
+            ]
           : [],
     }
   })
@@ -144,24 +149,59 @@ const localSetup = (): FetchStub => {
 const registerPost = (http: FetchStub) =>
   http.requests.find((r) => r.method === "POST" && r.path === "/api/v1/projects/register")
 
-describe("OpenFolderDialog", () => {
-  it("registers the folder that is open, not the one it started in", async () => {
+const registerNetworkPost = (http: FetchStub) =>
+  http.requests.find((r) => r.method === "POST" && r.path === "/api/v1/networks/register")
+
+describe("OpenLocalDialog", () => {
+  it("registers a picked folder as a project and closes", async () => {
     const http = localSetup()
     const onOpenChange = vi.fn()
     http.route(`/api/v1/projects/register`, PROJECT, 201)
-    renderDialog(<OpenFolderDialog open onOpenChange={onOpenChange} />)
+    renderDialog(<OpenLocalDialog open onOpenChange={onOpenChange} />)
 
-    await userEvent.click(await screen.findByRole("button", { name: /wf/ }))
-    await screen.findByText(`${HOME}/wf`)
-    await userEvent.click(screen.getByRole("button", { name: /register folder/i }))
+    await userEvent.click(await screen.findByRole("option", { name: /wf/ }))
+    await userEvent.click(screen.getByRole("button", { name: /^open$/i }))
 
     await waitFor(() => expect(registerPost(http)?.body).toEqual({ path: `${HOME}/wf` }))
-    // Synchronous registration, so unlike an import this one waits for its answer.
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+  })
+
+  it("registers a picked .nc file as a network and closes", async () => {
+    const http = localSetup()
+    const onOpenChange = vi.fn()
+    http.route(`/api/v1/networks/register`, { id: "n1" }, 201)
+    renderDialog(<OpenLocalDialog open onOpenChange={onOpenChange} />)
+
+    await userEvent.click(await screen.findByRole("option", { name: /base\.nc/ }))
+    await userEvent.click(screen.getByRole("button", { name: /^open$/i }))
+
+    await waitFor(() => expect(registerNetworkPost(http)?.body).toEqual({ path: `${HOME}/base.nc` }))
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+    expect(registerPost(http)).toBeUndefined()
   })
 })
 
 describe("NewProjectDialog", () => {
+  it("confirming a folder fills the target with <folder>/<repo-name> and does not submit", async () => {
+    const http = localSetup()
+    const onOpenChange = vi.fn()
+    http.route("/api/v1/projects/register", { task_id: "t1", status_url: "/x" }, 202)
+    renderDialog(<NewProjectDialog open onOpenChange={onOpenChange} />)
+
+    await userEvent.type(
+      await screen.findByLabelText(/workflow repository/i),
+      "https://github.com/PyPSA/pypsa-eur.git",
+    )
+    await userEvent.click(await screen.findByRole("option", { name: /wf/ }))
+    await userEvent.click(screen.getByRole("button", { name: /use this folder/i }))
+
+    await waitFor(() =>
+      expect(screen.getByLabelText(/target folder/i)).toHaveValue(`${HOME}/wf/pypsa-eur`),
+    )
+    expect(registerPost(http)).toBeUndefined()
+    expect(onOpenChange).not.toHaveBeenCalled()
+  })
+
   it("clones a workflow into a path in local mode", async () => {
     const http = localSetup()
     const onOpenChange = vi.fn()
@@ -172,15 +212,16 @@ describe("NewProjectDialog", () => {
       await screen.findByLabelText(/workflow repository/i),
       "https://github.com/PyPSA/pypsa-eur.git",
     )
-    // The target is suggested from the browsed folder and the repo's own name.
+    await userEvent.click(await screen.findByRole("option", { name: /wf/ }))
+    await userEvent.click(screen.getByRole("button", { name: /use this folder/i }))
     await waitFor(() =>
-      expect(screen.getByLabelText(/target folder/i)).toHaveValue(`${HOME}/pypsa-eur`),
+      expect(screen.getByLabelText(/target folder/i)).toHaveValue(`${HOME}/wf/pypsa-eur`),
     )
     await userEvent.click(screen.getByRole("button", { name: /clone and register/i }))
 
     await waitFor(() =>
       expect(registerPost(http)?.body).toEqual({
-        path: `${HOME}/pypsa-eur`,
+        path: `${HOME}/wf/pypsa-eur`,
         workflow: "https://github.com/PyPSA/pypsa-eur.git",
         ref: null,
       }),
@@ -198,8 +239,10 @@ describe("NewProjectDialog", () => {
       await screen.findByLabelText(/workflow repository/i),
       "https://github.com/PyPSA/pypsa-eur",
     )
+    await userEvent.click(await screen.findByRole("option", { name: /wf/ }))
+    await userEvent.click(screen.getByRole("button", { name: /use this folder/i }))
     const target = screen.getByLabelText(/target folder/i)
-    await waitFor(() => expect(target).toHaveValue(`${HOME}/pypsa-eur`))
+    await waitFor(() => expect(target).toHaveValue(`${HOME}/wf/pypsa-eur`))
 
     // The edit has to survive the picker, which reports the folder it is showing.
     await userEvent.clear(target)

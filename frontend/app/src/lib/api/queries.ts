@@ -345,21 +345,22 @@ export function useProjectContents(id: string | undefined) {
 }
 
 /**
- * The live project workdir tree, the flat listing the browser nests client-side.
- * A run page mounts it with `live` so an in-flight run's outputs appear as they
- * land, at the same cadence the run itself polls.
+ * One directory of the project workdir, `""` for the root. The tree mounts one
+ * query per expanded directory, so a run page mounting with `live` polls exactly
+ * the directories on screen, at the same cadence the run itself polls.
  */
-export function useProjectWorkdir(projectId: string | undefined, live = false) {
+export function useWorkdirDir(projectId: string | undefined, path: string, live = false) {
   return useQuery({
-    queryKey: ["project", projectId, "workdir"],
+    queryKey: ["project", projectId, "workdir", path],
     queryFn: async () =>
       unwrap(
         await api.GET("/api/v1/projects/{project_id}/workdir", {
-          params: { path: { project_id: projectId! } },
+          params: { path: { project_id: projectId! }, query: { path } },
         }),
       ),
     enabled: !!projectId,
     refetchInterval: live ? 5000 : false,
+    staleTime: 30_000,
   })
 }
 
@@ -471,13 +472,13 @@ export function useCreateProject() {
 
 /**
  * Lists one directory's children for the picker, local mode only. Not cached,
- * since the filesystem changes under us. Undefined path means the home directory.
+ * since the filesystem changes under us. Undefined path means the working directory.
  */
-export function useBrowseDirectory(path: string | undefined, files?: "nc") {
+export function useBrowseDirectory(path: string | undefined) {
   return useQuery({
-    queryKey: ["fs-browse", path, files],
+    queryKey: ["fs-browse", path],
     queryFn: async () =>
-      unwrap(await api.GET("/api/v1/projects/browse", { params: { query: { path, files } } })),
+      unwrap(await api.GET("/api/v1/projects/browse", { params: { query: { path } } })),
     // Keeps the previous listing on screen while the next loads, so navigating doesn't blank the picker.
     placeholderData: keepPreviousData,
     staleTime: 0,
@@ -816,16 +817,6 @@ export function useRunWorkflow(id: string | undefined, live = false) {
     queryKey: ["run-workflow", id],
     queryFn: async () =>
       unwrap(await api.GET("/api/v1/runs/{run_id}/workflow", { params: { path: { run_id: id! } } })),
-    enabled: !!id,
-    refetchInterval: live ? 5000 : false,
-  })
-}
-
-export function useRunOutputs(id: string | undefined, live = false) {
-  return useQuery({
-    queryKey: ["run-outputs", id],
-    queryFn: async () =>
-      unwrap(await api.GET("/api/v1/runs/{run_id}/outputs", { params: { path: { run_id: id! } } })),
     enabled: !!id,
     refetchInterval: live ? 5000 : false,
   })

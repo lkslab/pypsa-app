@@ -241,31 +241,71 @@ def test_resolve_missing_file_raises(store_env) -> None:
 # --- listing --------------------------------------------------------------
 
 
-def test_list_returns_sorted_relative_paths_with_sizes(store_env) -> None:
+def test_list_root_puts_dirs_first_then_files_case_insensitive(store_env) -> None:
     _db, _user, project = store_env
     put_file(project, "config.yaml", b"cfg")
-    put_file(project, "data/deep/b.csv", b"abcd")
+    put_file(project, "Zeta.txt", b"ab")
+    put_file(project, "Results/deep/b.csv", b"abcd")
     put_file(project, "data/a.csv", b"ab")
 
     entries = list_workdir(project)
 
     assert entries == [
-        WorkdirEntry("config.yaml", 3),
-        WorkdirEntry("data/a.csv", 2),
-        WorkdirEntry("data/deep/b.csv", 4),
+        WorkdirEntry("data", "data", "dir", None),
+        WorkdirEntry("Results", "Results", "dir", None),
+        WorkdirEntry("config.yaml", "config.yaml", "file", 3),
+        WorkdirEntry("Zeta.txt", "Zeta.txt", "file", 2),
     ]
 
 
-def test_list_skips_dot_prefixed_segments(store_env) -> None:
+def test_list_subdirectory_returns_direct_children_with_full_paths(store_env) -> None:
+    _db, _user, project = store_env
+    put_file(project, "data/a.csv", b"ab")
+    put_file(project, "data/deep/b.csv", b"abcd")
+
+    entries = list_workdir(project, "data")
+
+    assert entries == [
+        WorkdirEntry("deep", "data/deep", "dir", None),
+        WorkdirEntry("a.csv", "data/a.csv", "file", 2),
+    ]
+
+
+def test_list_skips_dot_prefixed_names(store_env) -> None:
     _db, _user, project = store_env
     put_file(project, ".git/config")
     put_file(project, ".snakemake/log.txt")
     put_file(project, "data/.hidden")
     put_file(project, "data/kept.csv")
 
-    entries = list_workdir(project)
+    assert [e.path for e in list_workdir(project)] == ["data"]
+    assert [e.path for e in list_workdir(project, "data")] == ["data/kept.csv"]
 
-    assert [e.path for e in entries] == ["data/kept.csv"]
+
+def test_list_rejects_dot_segments_and_traversal(store_env) -> None:
+    _db, _user, project = store_env
+    ensure_app_dir(project)
+    put_file(project, "data/kept.csv")
+
+    with pytest.raises(InvalidPathError):
+        list_workdir(project, "data/../.git")
+    with pytest.raises(InvalidPathError):
+        list_workdir(project, ".pypsa-app")
+
+
+def test_list_of_a_file_raises(store_env) -> None:
+    _db, _user, project = store_env
+    put_file(project, "config.yaml")
+
+    with pytest.raises(InvalidPathError):
+        list_workdir(project, "config.yaml")
+
+
+def test_list_of_a_missing_subdirectory_raises(store_env) -> None:
+    _db, _user, project = store_env
+
+    with pytest.raises(InvalidPathError):
+        list_workdir(project, "nope")
 
 
 def test_list_of_a_registered_directory_hides_dotfiles(registered_env) -> None:
@@ -292,7 +332,7 @@ def test_write_creates_parents_and_reports_the_entry(store_env) -> None:
         project, "data/sub/new.txt", [b"ab", b"cd"], max_bytes=100
     )
 
-    assert entry == WorkdirEntry("data/sub/new.txt", 4)
+    assert entry == WorkdirEntry("new.txt", "data/sub/new.txt", "file", 4)
     written = project_dir(project) / "data" / "sub" / "new.txt"
     assert written.read_bytes() == b"abcd"
 
@@ -302,7 +342,7 @@ def test_write_accepts_a_networks_key_as_repo_content(store_env) -> None:
 
     entry = write_workdir_file(project, "networks/n.nc", [b"x"], max_bytes=100)
 
-    assert entry == WorkdirEntry("networks/n.nc", 1)
+    assert entry == WorkdirEntry("n.nc", "networks/n.nc", "file", 1)
 
 
 def test_write_lands_in_a_registered_directory(registered_env) -> None:
@@ -310,7 +350,7 @@ def test_write_lands_in_a_registered_directory(registered_env) -> None:
 
     entry = write_workdir_file(project, "data/new.txt", [b"abcd"], max_bytes=100)
 
-    assert entry == WorkdirEntry("data/new.txt", 4)
+    assert entry == WorkdirEntry("new.txt", "data/new.txt", "file", 4)
     assert (Path(project.path) / "data" / "new.txt").read_bytes() == b"abcd"
 
 

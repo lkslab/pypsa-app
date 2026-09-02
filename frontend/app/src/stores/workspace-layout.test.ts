@@ -102,6 +102,28 @@ describe("visiting projects, recents and folded categories", () => {
   })
 })
 
+describe("expanded workdir directories per project", () => {
+  const store = () => useWorkspaceLayout.getState()
+
+  beforeEach(() => {
+    useWorkspaceLayout.setState({ openDirs: {} })
+  })
+
+  it("starts with nothing expanded", () => {
+    expect(useWorkspaceLayout.getInitialState().openDirs).toEqual({})
+  })
+
+  it("toggles a directory per project independently", () => {
+    store().toggleDir("p1", "results")
+    store().toggleDir("p1", "data")
+    store().toggleDir("p2", "results")
+    expect(store().openDirs).toEqual({ p1: ["results", "data"], p2: ["results"] })
+
+    store().toggleDir("p1", "results")
+    expect(store().openDirs).toEqual({ p1: ["data"], p2: ["results"] })
+  })
+})
+
 describe("active chat session per project", () => {
   const store = () => useWorkspaceLayout.getState()
 
@@ -185,6 +207,12 @@ describe("persistence", () => {
       foldedCategories: [],
       currentProjectId: "",
     })
+  })
+
+  it("keeps openDirs out of the persisted payload", () => {
+    store().toggleDir("p1", "results")
+    expect(store().openDirs).toEqual({ p1: ["results"] })
+    expect(stored().state).not.toHaveProperty("openDirs")
   })
 
   it("comes back with the booleans, sizes, sessions and current project intact", async () => {

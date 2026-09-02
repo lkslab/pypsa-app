@@ -20,18 +20,25 @@ export interface WorkspaceLayoutState {
   recentProjects: string[]
   /** Tree category names folded shut, global across projects. Empty means all open. */
   foldedCategories: string[]
-  /** The project whose tree the sidebar shows. Survives leaving for a run page. */
+  /**
+   * The last visited project, the freshest recents entry. The sidebar shows a
+   * project's tree only on its URL, so this drives recency ordering, nothing more.
+   */
   currentProjectId: string
   /** Per project id, the chat session last on screen there. */
   activeSessions: Record<string, string>
   /** Per resizable surface id, its react-resizable-panels layout. Opaque to this store. */
   sizes: Record<string, unknown>
+  /** Per project id, the expanded workdir directory paths. Session only, never persisted. */
+  openDirs: Record<string, string[]>
   toggle: (panel: LayoutPanel) => void
   show: (panel: LayoutPanel) => void
   /** Make a project current, demoting the previous current to the front of recents. */
   visitProject: (projectId: string) => void
   /** Fold or unfold a tree category (Networks/Reports/Runs) for every project. */
   toggleCategory: (category: string) => void
+  /** Expand or collapse one workdir directory of a project's tree. */
+  toggleDir: (projectId: string, path: string) => void
   /** null forgets the project's session. */
   setActiveSession: (projectId: string, sessionId: string | null) => void
   setSizes: (surface: string, layout: unknown) => void
@@ -87,6 +94,7 @@ export const useWorkspaceLayout = create<WorkspaceLayoutState>()(
   persist(
     (set) => ({
       ...DEFAULTS,
+      openDirs: {},
 
       toggle: (panel) => set((s) => ({ [panel]: !s[panel] })),
       show: (panel) => set({ [panel]: true }),
@@ -110,6 +118,17 @@ export const useWorkspaceLayout = create<WorkspaceLayoutState>()(
             ? s.foldedCategories.filter((c) => c !== category)
             : [...s.foldedCategories, category],
         })),
+
+      toggleDir: (projectId, path) =>
+        set((s) => {
+          const open = s.openDirs[projectId] ?? []
+          return {
+            openDirs: {
+              ...s.openDirs,
+              [projectId]: open.includes(path) ? open.filter((p) => p !== path) : [...open, path],
+            },
+          }
+        }),
 
       setActiveSession: (projectId, sessionId) =>
         set((s) => {

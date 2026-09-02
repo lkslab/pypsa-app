@@ -31,6 +31,7 @@ npm run dev          # Dev server at :5173 (proxies /api to :8000)
 npm run build        # Checked build: tsc + vitest + vite (output to src/pypsa_app/backend/static/app)
 npm run test         # vitest only
 npm run lint         # oxlint
+npx tsc -b           # typecheck (bare `tsc --noEmit` fails on a pre-existing TS5101 config error)
 ```
 
 Regenerate API types after backend route/schema changes:

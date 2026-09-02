@@ -1051,7 +1051,7 @@ export interface paths {
          * Get Component Data
          * @description One page of a component's static table, read straight from the record.
          *
-         *     No network is built for this: the record answers the page out of parquet.
+         *     No network is built for this. The record answers the page out of parquet.
          */
         get: operations["get_component_data_api_v1_networks__network_id__components__component_name__get"];
         put?: never;
@@ -1074,7 +1074,7 @@ export interface paths {
          * @description Build the network on demand and hand it back as netCDF.
          *
          *     Generated fresh into a temp file per request and unlinked once the
-         *     response has streamed: the LRU behind `load_network` caches the built
+         *     response has streamed. The LRU behind `load_network` caches the built
          *     `pypsa.Network`, never these bytes, so nothing netcdf is stored.
          */
         get: operations["export_network_api_v1_networks__network_id__export_get"];
@@ -1141,7 +1141,7 @@ export interface paths {
          * Browse Directories
          * @description List the immediate children of a directory, for picking one in the UI.
          *
-         *     Directories always, plus registerable network files when asked for them.
+         *     Directories and registerable network files (`.nc`, `.h5`, `.xlsx`).
          *     Dot-prefixed names stay hidden, the same rule the workdir listing applies.
          */
         get: operations["browse_directories_api_v1_projects_browse_get"];
@@ -1327,7 +1327,7 @@ export interface paths {
         };
         /**
          * List Project Workdir
-         * @description List every file in the project workdir, the live tree as it stands.
+         * @description List the immediate children of one workdir directory.
          */
         get: operations["list_project_workdir_api_v1_projects__project_id__workdir_get"];
         put?: never;
@@ -1604,26 +1604,6 @@ export interface paths {
          * @description Stream live logs via SSE, or plain text with ?format=text.
          */
         get: operations["stream_run_logs_api_v1_runs__run_id__logs_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/runs/{run_id}/outputs": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Run Outputs
-         * @description List output files, the live workdir tree of the run's project.
-         */
-        get: operations["list_run_outputs_api_v1_runs__run_id__outputs_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2553,16 +2533,6 @@ export interface components {
             /** Project Id */
             project_id?: string | null;
             visibility?: components["schemas"]["Visibility"] | null;
-        };
-        /**
-         * OutputFileResponse
-         * @description Single output file entry.
-         */
-        OutputFileResponse: {
-            /** Path */
-            path: string;
-            /** Size */
-            size: number;
         };
         /**
          * PasswordChangeRequest
@@ -3576,22 +3546,31 @@ export interface components {
          */
         Visibility: "public" | "private";
         /**
-         * WorkdirFileResponse
-         * @description One file in a project workdir, keyed by its workdir-relative path.
+         * WorkdirEntryResponse
+         * @description One child of a listed workdir directory, keyed by its relative path.
          */
-        WorkdirFileResponse: {
+        WorkdirEntryResponse: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "dir" | "file";
+            /** Name */
+            name: string;
             /** Path */
             path: string;
             /** Size */
-            size: number;
+            size?: number | null;
         };
         /**
          * WorkdirListingResponse
-         * @description Every file currently in a project workdir.
+         * @description The immediate children of one workdir directory.
          */
         WorkdirListingResponse: {
-            /** Files */
-            files: components["schemas"]["WorkdirFileResponse"][];
+            /** Entries */
+            entries: components["schemas"]["WorkdirEntryResponse"][];
+            /** Path */
+            path: string;
         };
         /**
          * WorkspaceCreateRequest
@@ -5727,10 +5706,8 @@ export interface operations {
     browse_directories_api_v1_projects_browse_get: {
         parameters: {
             query?: {
-                /** @description Absolute directory path, default the home dir */
+                /** @description Absolute directory path, default the working directory */
                 path?: string | null;
-                /** @description 'nc' to include network files */
-                files?: "nc" | null;
             };
             header?: never;
             path?: never;
@@ -6077,7 +6054,10 @@ export interface operations {
     };
     list_project_workdir_api_v1_projects__project_id__workdir_get: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Workdir-relative directory, default the root */
+                path?: string;
+            };
             header?: never;
             path: {
                 /** @description Project UUID */
@@ -6129,7 +6109,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["WorkdirFileResponse"];
+                    "application/json": components["schemas"]["WorkdirEntryResponse"];
                 };
             };
             /** @description Validation Error */
@@ -6721,38 +6701,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_run_outputs_api_v1_runs__run_id__outputs_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Run UUID */
-                run_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OutputFileResponse"][];
                 };
             };
             /** @description Validation Error */

@@ -1,13 +1,16 @@
 /**
- * The workdir browser turns a flat listing of paths into a tree, and turns a
- * produced `.nc` file into a network on demand. What is pinned here is the
- * nesting, that only network files offer Promote, that firing it sends the path
- * and the run it came from, that a live mount keeps polling, and the empty state.
+ * The workdir browser loads one directory per query and mounts a directory's
+ * query only while it is expanded. What is pinned here is that laziness, no
+ * child request until a directory opens and no polling of a closed one, plus
+ * the per-directory error state, that only network files offer Promote, that
+ * firing it sends the path and the run it came from, session-remembered
+ * expansion, and the empty states.
  */
 import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import { stubFetch, testQueryClient, wrapper, type FetchStub, type RecordedRequest } from "@/test/query-harness"
+import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { WorkdirTree } from "./WorkdirTree"
 
 vi.mock("sonner", () => ({
@@ -21,20 +24,32 @@ const PROMOTE = `/api/v1/projects/${PROJECT_ID}/promote`
 
 let http: FetchStub
 
+type Entry = { name: string; path: string; kind: "dir" | "file"; size?: number | null }
+
+/** Stub the workdir route per directory. The harness matches on pathname only. */
+const routeDirs = (byPath: Record<string, Entry[]>) =>
+  http.route(WORKDIR, (request: RecordedRequest) => {
+    const path = new URL(request.url).searchParams.get("path") ?? ""
+    return { path, entries: byPath[path] ?? [] }
+  })
+
+const dirRequests = (path: string) =>
+  http.requests.filter((r) => r.path === WORKDIR && (new URL(r.url).searchParams.get("path") ?? "") === path)
+
 const mount = (props: { live?: boolean; runId?: string; openDiff?: (path: string) => void } = {}) => {
   const client = testQueryClient()
   const Wrapper = wrapper(client)
-  render(
+  return render(
     <Wrapper>
       <WorkdirTree projectId={PROJECT_ID} {...props} />
     </Wrapper>,
   )
-  return client
 }
 
 beforeEach(() => {
   vi.clearAllMocks()
   http = stubFetch()
+  useWorkspaceLayout.setState({ openDirs: {} })
 })
 
 afterEach(() => {
@@ -42,29 +57,77 @@ afterEach(() => {
 })
 
 describe("WorkdirTree", () => {
-  it("nests a flat listing into directories and files", async () => {
-    http.route(WORKDIR, {
-      files: [
-        { path: "config/config.yaml", size: 100 },
-        { path: "results/networks/base.nc", size: 2048 },
+  it("renders the root with directories collapsed and no child requests", async () => {
+    routeDirs({
+      "": [
+        { name: "results", path: "results", kind: "dir", size: null },
+        { name: "config.yaml", path: "config.yaml", kind: "file", size: 100 },
       ],
+      results: [{ name: "base.nc", path: "results/base.nc", kind: "file", size: 2048 }],
     })
     mount()
-    // Directory segments and the leaf basenames all render.
-    expect(await screen.findByText("config")).toBeInTheDocument()
-    expect(screen.getByText("results")).toBeInTheDocument()
-    expect(screen.getByText("networks")).toBeInTheDocument()
+
+    expect(await screen.findByText("results")).toBeInTheDocument()
     expect(screen.getByText("config.yaml")).toBeInTheDocument()
-    expect(screen.getByText("base.nc")).toBeInTheDocument()
+    expect(screen.queryByText("base.nc")).not.toBeInTheDocument()
+    expect(dirRequests("results")).toHaveLength(0)
+  })
+
+  it("opening a directory fetches it once and renders its children", async () => {
+    routeDirs({
+      "": [{ name: "results", path: "results", kind: "dir", size: null }],
+      results: [{ name: "base.nc", path: "results/base.nc", kind: "file", size: 2048 }],
+    })
+    mount()
+
+    await userEvent.click(await screen.findByText("results"))
+
+    expect(await screen.findByText("base.nc")).toBeInTheDocument()
+    expect(dirRequests("results")).toHaveLength(1)
+  })
+
+  it("closing a directory unmounts its rows and stops its polling, root keeps polling", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    routeDirs({
+      "": [{ name: "results", path: "results", kind: "dir", size: null }],
+      results: [{ name: "base.nc", path: "results/base.nc", kind: "file", size: 2048 }],
+    })
+    mount({ live: true })
+
+    await userEvent.click(await screen.findByText("results"))
+    await screen.findByText("base.nc")
+    await userEvent.click(screen.getByText("results"))
+    expect(screen.queryByText("base.nc")).not.toBeInTheDocument()
+
+    const rootBefore = dirRequests("").length
+    const resultsBefore = dirRequests("results").length
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(dirRequests("").length).toBeGreaterThan(rootBefore)
+    expect(dirRequests("results")).toHaveLength(resultsBefore)
+  })
+
+  it("remembers expansion across unmount and remount within the session", async () => {
+    routeDirs({
+      "": [{ name: "results", path: "results", kind: "dir", size: null }],
+      results: [{ name: "base.nc", path: "results/base.nc", kind: "file", size: 2048 }],
+    })
+    const first = mount()
+    await userEvent.click(await screen.findByText("results"))
+    await screen.findByText("base.nc")
+    first.unmount()
+
+    mount()
+
+    expect(await screen.findByText("base.nc")).toBeInTheDocument()
   })
 
   it("offers Promote only on network files and passes the path and run id", async () => {
-    http.route(WORKDIR, {
-      files: [
-        { path: "results/base.nc", size: 2048 },
-        { path: "results/base.h5", size: 2048 },
-        { path: "results/base.xlsx", size: 2048 },
-        { path: "config.yaml", size: 100 },
+    routeDirs({
+      "": [
+        { name: "base.nc", path: "base.nc", kind: "file", size: 2048 },
+        { name: "base.h5", path: "base.h5", kind: "file", size: 2048 },
+        { name: "base.xlsx", path: "base.xlsx", kind: "file", size: 2048 },
+        { name: "config.yaml", path: "config.yaml", kind: "file", size: 100 },
       ],
     })
     http.route(PROMOTE, { id: "net-1" })
@@ -74,17 +137,16 @@ describe("WorkdirTree", () => {
     const promotes = await screen.findAllByRole("button", { name: "Promote" })
     expect(promotes).toHaveLength(3)
 
-    // Rows sort by basename, so base.nc's Promote sits between the others.
-    const row = screen.getByTitle("results/base.nc")
+    const row = screen.getByTitle("base.nc")
     await userEvent.click(within(row).getByRole("button", { name: "Promote" }))
     await waitFor(() => {
       const post = http.requests.find((r) => r.method === "POST" && r.path === PROMOTE)
-      expect(post?.body).toMatchObject({ path: "results/base.nc", run_id: RUN_ID })
+      expect(post?.body).toMatchObject({ path: "base.nc", run_id: RUN_ID })
     })
   })
 
   it("omits the run id when mounted without one", async () => {
-    http.route(WORKDIR, { files: [{ path: "base.nc", size: 10 }] })
+    routeDirs({ "": [{ name: "base.nc", path: "base.nc", kind: "file", size: 10 }] })
     http.route(PROMOTE, { id: "net-1" })
     mount()
 
@@ -95,45 +157,47 @@ describe("WorkdirTree", () => {
     })
   })
 
-  it("keeps polling the listing in live mode", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true })
-    http.route(WORKDIR, { files: [{ path: "base.nc", size: 10 }] })
-    mount({ live: true })
+  it("shows a retry inside a failed directory without touching the root", async () => {
+    routeDirs({ "": [{ name: "broken", path: "broken", kind: "dir", size: null }] })
+    mount()
+    await screen.findByText("broken")
 
-    await vi.waitFor(() => expect(http.requests.some((r) => r.path === WORKDIR)).toBe(true))
-    const before = http.requests.filter((r) => r.path === WORKDIR).length
-    await vi.advanceTimersByTimeAsync(5000)
-    expect(http.requests.filter((r) => r.path === WORKDIR).length).toBeGreaterThan(before)
+    // The next request is the opened directory's, and it fails.
+    http.reply({ detail: "boom" }, 500)
+    await userEvent.click(screen.getByText("broken"))
+
+    // The child errored, the root row is still on screen.
+    expect(await screen.findByRole("button", { name: /try again/i })).toBeInTheDocument()
+    expect(screen.getByText("broken")).toBeInTheDocument()
   })
 
   it("offers the diff action on listed files and fires openDiff with the path", async () => {
-    http.route(WORKDIR, {
-      files: [
-        { path: "config/config.yaml", size: 100 },
-        { path: "results/base.nc", size: 2048 },
+    routeDirs({
+      "": [
+        { name: "config.yaml", path: "config.yaml", kind: "file", size: 100 },
+        { name: "base.nc", path: "base.nc", kind: "file", size: 2048 },
       ],
     })
     const openDiff = vi.fn()
     mount({ openDiff })
 
-    // The workdir is the checkout, so every listed file carries a diff button.
     const diffs = await screen.findAllByRole("button", { name: /^Diff / })
     expect(diffs).toHaveLength(2)
 
     await userEvent.click(diffs[0])
-    expect(openDiff).toHaveBeenCalledWith("config/config.yaml")
-  })
-
-  it("omits the diff action when no openDiff is wired", async () => {
-    http.route(WORKDIR, { files: [{ path: "config.yaml", size: 10 }] })
-    mount()
-    await screen.findByText("config.yaml")
-    expect(screen.queryByRole("button", { name: /^Diff / })).not.toBeInTheDocument()
+    expect(openDiff).toHaveBeenCalledWith("config.yaml")
   })
 
   it("shows an empty state for a project with no files", async () => {
-    http.route(WORKDIR, { files: [] })
+    routeDirs({ "": [] })
     mount()
     expect(await screen.findByText(/no files yet/i)).toBeInTheDocument()
+  })
+
+  it("shows an empty label inside an empty directory", async () => {
+    routeDirs({ "": [{ name: "results", path: "results", kind: "dir", size: null }] })
+    mount()
+    await userEvent.click(await screen.findByText("results"))
+    expect(await screen.findByText("Empty")).toBeInTheDocument()
   })
 })
