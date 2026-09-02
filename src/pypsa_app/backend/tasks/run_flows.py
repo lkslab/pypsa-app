@@ -17,6 +17,7 @@ import os
 import signal
 import sqlite3
 import subprocess
+import threading
 import time
 import uuid
 from dataclasses import dataclass
@@ -193,6 +194,23 @@ def _now() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None)
 
 
+def _bump_heartbeat(run_id: uuid.UUID) -> None:
+    """Mark the run as still alive, for the reconcile poller's dead-worker check.
+
+    Best-effort and exception-proof: a bump is a liveness signal, not part of
+    the run's own result, so a failure here (a DB blip, a row that vanished)
+    must never take the run down with it.
+    """
+    try:
+        with new_session() as db:
+            run = db.get(Run, run_id)
+            if run is not None:
+                run.heartbeat_at = _now()
+                db.commit()
+    except Exception:  # noqa: BLE001 a bump failure must never affect the run
+        logger.warning("Failed to bump heartbeat for run %s", run_id, exc_info=True)
+
+
 def _flow_run_id() -> uuid.UUID:
     """This flow run's id, which is also the id of the run it executes."""
     context = get_run_context()
@@ -255,6 +273,26 @@ def _mark_running(spec: RunSpec, workdir: Workdir) -> None:
         run.git_sha = workdir.sha
         run.git_dirty = workdir.dirty
         db.commit()
+
+
+# How often the local flow's heartbeat thread bumps the row while snakemake
+# runs. The main thread is blocked streaming the subprocess's stdout for the
+# run's whole duration, so nothing else in this flow can bump it.
+_LOCAL_HEARTBEAT_INTERVAL = 15.0
+
+
+def _heartbeat_loop(run_id: uuid.UUID, stop: threading.Event) -> None:
+    """Bump the run's heartbeat until told to stop.
+
+    Bumps once unconditionally before ever checking ``stop``, so a run whose
+    execution finishes (and whose caller calls ``stop.set()``) before the OS
+    ever schedules this thread still gets at least one heartbeat, rather than
+    the thread finding ``stop`` already set and exiting having done nothing.
+    """
+    while True:
+        _bump_heartbeat(run_id)
+        if stop.wait(_LOCAL_HEARTBEAT_INTERVAL):
+            return
 
 
 def _reset_snkmt_db(db_path: Path) -> None:
@@ -429,10 +467,21 @@ def run_workflow_local_flow() -> None:
     # True once _reset_snkmt_db has run: only from that point on does
     # db_path hold this run's own data rather than its predecessor's.
     counts_valid = False
+    # Only running once execution actually starts: _mark_running is the point
+    # from which the row is legitimately RUNNING and needs a heartbeat.
+    heartbeat_stop: threading.Event | None = None
+    heartbeat_thread: threading.Thread | None = None
     try:
         workdir = _prepare_workdir(spec.project_id, spec.workflow_url, spec.git_ref)
         _write_extra_files(workdir.path, spec.extra_files)
         _mark_running(spec, workdir)
+        heartbeat_stop = threading.Event()
+        heartbeat_thread = threading.Thread(
+            target=_heartbeat_loop,
+            args=(spec.run_id, heartbeat_stop),
+            daemon=True,
+        )
+        heartbeat_thread.start()
         _reset_snkmt_db(db_path)
         counts_valid = True
         exit_code = _execute(spec, workdir.path, db_path)
@@ -441,6 +490,10 @@ def run_workflow_local_flow() -> None:
         status = RunStatus.FAILED
         raise
     finally:
+        if heartbeat_stop is not None:
+            heartbeat_stop.set()
+        if heartbeat_thread is not None:
+            heartbeat_thread.join(timeout=5.0)
         _finalize(spec, status, exit_code, db_path, counts_valid=counts_valid)
 
     if exit_code != 0:
@@ -612,6 +665,11 @@ def _poll_job(
     job. Only a 404 — Snakedispatch itself reporting the job unknown — is
     treated as the job genuinely lost, and that reads as CRASHED, not
     CANCELLED: nobody cancelled it.
+
+    Every tick that reaches this point bumps the row's heartbeat, folded into
+    whatever commit the tick already makes: the snapshot's own commit below on
+    a successful poll, or a dedicated one here when the poll itself failed
+    transiently and nothing else changed.
     """
     try:
         job = client.get_job(str(job_id))
@@ -623,6 +681,7 @@ def _poll_job(
             spec.run_id,
             exc.detail,
         )
+        _bump_heartbeat(spec.run_id)
         return None
 
     pending: PendingCallback | None = None
@@ -631,6 +690,7 @@ def _poll_job(
         if run is None:
             msg = f"run {spec.run_id} vanished mid-poll"
             raise RunNotFoundError(msg)
+        run.heartbeat_at = _now()
         fresh_terminal = apply_job_snapshot(run, job)
         db.commit()
         if fresh_terminal:

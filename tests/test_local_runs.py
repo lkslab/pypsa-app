@@ -18,6 +18,7 @@ import asyncio
 import os
 import signal as signal_module
 import subprocess
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -406,6 +407,59 @@ def test_cancellation_kills_the_process_group_and_cancels_the_row(
     row = db.get(Run, run.id)
     assert row.status is RunStatus.CANCELLED
     assert row.completed_at is not None
+
+
+# --- heartbeat ----------------------------------------------------------
+#
+# The main thread is blocked streaming the subprocess's stdout for the run's
+# whole duration, so a small helper thread is what bumps the row's heartbeat
+# instead — the reconcile poller's only way to tell a live local worker from
+# one that got SIGKILLed.
+
+
+def test_completed_run_gets_at_least_one_heartbeat_bump(
+    db: Session, origin_repo: Path, pixi: _Pixi
+) -> None:
+    project = _project(db)
+    run = _queued_run(db, project, str(origin_repo))
+
+    _execute(run)
+
+    db.expire_all()
+    assert db.get(Run, run.id).heartbeat_at is not None
+
+
+def test_heartbeat_loop_bumps_the_row_until_stopped(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(run_flows, "_LOCAL_HEARTBEAT_INTERVAL", 0.05)
+    project = _project(db)
+    user = db.scalar(select(User).where(User.username == "system"))
+    run = Run(
+        id=uuid.uuid4(),
+        user_id=user.id,
+        project_id=project.id,
+        workflow="irrelevant",
+        status=RunStatus.RUNNING,
+    )
+    db.add(run)
+    db.commit()
+
+    stop = threading.Event()
+    thread = threading.Thread(target=run_flows._heartbeat_loop, args=(run.id, stop))
+    thread.start()
+    time.sleep(0.2)
+    stop.set()
+    thread.join(timeout=2.0)
+    assert not thread.is_alive()
+
+    db.expire_all()
+    settled = db.get(Run, run.id).heartbeat_at
+    assert settled is not None
+
+    time.sleep(0.2)
+    db.expire_all()
+    assert db.get(Run, run.id).heartbeat_at == settled
 
 
 # --- the path a user takes: through the API ---------------------------------

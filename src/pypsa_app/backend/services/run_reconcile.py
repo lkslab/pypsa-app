@@ -71,6 +71,14 @@ _FLOW_RUN_QUERY_BATCH = 200
 # transition "forward" versus a regression.
 _RANK = {RunStatus.QUEUED: 0, RunStatus.RUNNING: 1}
 
+# How long a RUNNING row can go without a heartbeat before its worker is
+# presumed dead. Prefect itself has no idea: a SIGKILLed worker leaves its
+# flow run RUNNING forever (Prefect 3 runners heartbeat nothing back by
+# default), so this app-level signal is the only thing that ever catches it.
+# Comfortably above both wrapper flows' bump intervals (~5s HPC poll tick,
+# ~15s local helper thread) so a couple of missed ticks are not a false alarm.
+_HEARTBEAT_STALE = timedelta(seconds=120)
+
 
 def _advances(old: RunStatus, new: RunStatus) -> bool:
     """True when moving ``old`` to ``new`` is forward, never a regression."""
@@ -96,10 +104,33 @@ def _coarse_status(run: Run, flow_run: FlowRun | None) -> RunStatus | None:
     return coarse_from_prefect_state(flow_run.state_type)
 
 
+def _heartbeat_stale(run: Run) -> bool:
+    """True when a RUNNING row's worker has gone silent past the stale threshold.
+
+    Falls back through ``started_at`` to ``created_at`` for a row whose flow
+    only just reached RUNNING and has not had a chance to bump the heartbeat
+    yet, same as ``_coarse_status``'s own fallback for a missing flow run.
+    """
+    last_seen = run.heartbeat_at or run.started_at or run.created_at or _utcnow()
+    return _utcnow() - last_seen > _HEARTBEAT_STALE
+
+
 def _reconcile_row(run: Run, flow_run: FlowRun | None) -> bool:
-    """Apply one row's forward-only transition. True when it needs a callback."""
+    """Apply one row's forward-only transition. True when it needs a callback.
+
+    A row Prefect still reports RUNNING is re-read as CRASHED when its
+    heartbeat has gone stale, *before* the forward-only check: a row already
+    RUNNING targeting RUNNING again is not itself a forward move and would
+    otherwise never reach this rewrite. QUEUED targets skip the check
+    entirely — a flow run legitimately waiting for a worker has no heartbeat
+    to give yet, and that is not a dead worker.
+    """
     new_status = _coarse_status(run, flow_run)
-    if new_status is None or not _advances(run.status, new_status):
+    if new_status is None:
+        return False
+    if new_status is RunStatus.RUNNING and _heartbeat_stale(run):
+        new_status = RunStatus.CRASHED
+    if not _advances(run.status, new_status):
         return False
     run.status = new_status
     fresh_terminal = new_status in TERMINAL_STATUSES

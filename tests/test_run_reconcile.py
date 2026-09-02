@@ -168,15 +168,73 @@ async def test_reconcile_flow_run_reporting_crashed_ignores_the_grace_period(
         assert fresh.get(Run, run.id).status == RunStatus.CRASHED
 
 
+# --- stale heartbeat: the dead-worker case ----------------------------------
+#
+# Prefect 3 runners heartbeat nothing back by default, so a SIGKILLed worker
+# leaves its flow run RUNNING forever and coarse_from_prefect_state alone
+# never catches it. The app-level heartbeat on the row is what does.
+
+
+async def test_reconcile_stale_heartbeat_on_running_row_marks_crashed(
+    db: Session,
+) -> None:
+    flow_run_id = _new_flow_run()
+    await _set_state(flow_run_id, StateType.RUNNING)
+    run = add_run(db, run_id=flow_run_id, callback_url="http://listener.invalid/hook")
+    run.heartbeat_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(seconds=200)
+    db.commit()
+
+    callbacks = await run_reconcile.reconcile_runs()
+
+    assert len(callbacks) == 1
+    assert callbacks[0].payload == {"run_id": str(run.id), "status": "CRASHED"}
+    with new_session() as fresh:
+        row = fresh.get(Run, run.id)
+        assert row.status == RunStatus.CRASHED
+        assert row.completed_at is not None
+
+
+async def test_reconcile_fresh_heartbeat_on_running_row_is_untouched(
+    db: Session,
+) -> None:
+    flow_run_id = _new_flow_run()
+    await _set_state(flow_run_id, StateType.RUNNING)
+    run = add_run(db, run_id=flow_run_id)
+    run.heartbeat_at = datetime.now(UTC).replace(tzinfo=None)
+    db.commit()
+
+    callbacks = await run_reconcile.reconcile_runs()
+
+    assert callbacks == []
+    with new_session() as fresh:
+        assert fresh.get(Run, run.id).status == RunStatus.RUNNING
+
+
+async def test_reconcile_queued_row_with_stale_everything_is_untouched(
+    db: Session,
+) -> None:
+    """A queued flow run legitimately waits for a worker to return; a row that
+    never started has no heartbeat to give yet, which is not a dead worker."""
+    flow_run_id = _new_flow_run()
+    await _set_state(flow_run_id, StateType.SCHEDULED)
+    run = add_run(db, run_id=flow_run_id, status=RunStatus.QUEUED)
+    run.created_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(seconds=200)
+    db.commit()
+
+    callbacks = await run_reconcile.reconcile_runs()
+
+    assert callbacks == []
+    with new_session() as fresh:
+        assert fresh.get(Run, run.id).status == RunStatus.QUEUED
+
+
 # --- callbacks ----------------------------------------------------------
 
 
 async def test_reconcile_fires_callback_once_on_fresh_terminal(db: Session) -> None:
     flow_run_id = _new_flow_run()
     await _set_state(flow_run_id, StateType.COMPLETED)
-    run = add_run(
-        db, run_id=flow_run_id, callback_url="http://listener.invalid/hook"
-    )
+    run = add_run(db, run_id=flow_run_id, callback_url="http://listener.invalid/hook")
 
     first = await run_reconcile.reconcile_runs()
     second = await run_reconcile.reconcile_runs()

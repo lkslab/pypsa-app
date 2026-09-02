@@ -477,3 +477,69 @@ def test_cancelled_via_route_does_not_double_fire_from_the_flow(
     db.expire_all()
     row = db.get(Run, run.id)
     assert row.status is RunStatus.CANCELLED
+
+
+# --- heartbeat ----------------------------------------------------------
+#
+# Prefect 3 runners heartbeat nothing back by default, so a SIGKILLed worker
+# leaves its flow run RUNNING forever as far as Prefect is concerned. The
+# reconcile poller's only way to catch that is this app-level heartbeat,
+# which the poll loop must bump on every tick it reaches.
+
+
+def test_poll_job_bumps_heartbeat_across_successive_polls(db: Session) -> None:
+    project = _project(db)
+    backend = _backend(db)
+    run = _queued_run(db, project, backend)
+    run.status = RunStatus.RUNNING
+    db.commit()
+    spec = run_flows._hpc_spec_from(run)
+    job_id = uuid.uuid4()
+    client = _StubClient(job_id, ["RUNNING", "RUNNING", "RUNNING"])
+
+    run_flows._poll_job(spec, client, job_id)
+    db.expire_all()
+    first = db.get(Run, run.id).heartbeat_at
+    assert first is not None
+
+    run_flows._poll_job(spec, client, job_id)
+    db.expire_all()
+    second = db.get(Run, run.id).heartbeat_at
+
+    assert second > first
+
+
+def test_poll_job_bumps_heartbeat_even_on_a_transient_error(db: Session) -> None:
+    """A tick that changes nothing else on the row (a polling blip) still
+    commits the heartbeat: the worker itself is still alive and ticking."""
+    project = _project(db)
+    backend = _backend(db)
+    run = _queued_run(db, project, backend)
+    run.status = RunStatus.RUNNING
+    db.commit()
+    spec = run_flows._hpc_spec_from(run)
+    job_id = uuid.uuid4()
+    client = _StubClient(job_id, ["PENDING", SnakedispatchError(503, "down")])
+
+    polled = run_flows._poll_job(spec, client, job_id)
+
+    assert polled is None
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.heartbeat_at is not None
+    assert row.status is RunStatus.RUNNING
+
+
+def test_bump_heartbeat_never_raises_on_a_db_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A bump is a liveness signal, not part of the run's own result: a
+    failure bumping it must never take the run down with it."""
+
+    def _boom() -> None:
+        msg = "db unreachable"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(run_flows, "new_session", _boom)
+
+    run_flows._bump_heartbeat(uuid.uuid4())  # must not raise

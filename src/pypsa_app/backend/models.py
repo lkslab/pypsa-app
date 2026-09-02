@@ -569,6 +569,10 @@ class Run(Base, ProjectScoped):
     exit_code: Mapped[int | None] = mapped_column(Integer)
     started_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
     completed_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
+    # Bumped by the executing flow while it is alive (both wrapper flows); the
+    # reconcile poller's own signal that a RUNNING row's worker is still there,
+    # distinct from Prefect's own state which a SIGKILLed worker never updates.
+    heartbeat_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
     total_job_count: Mapped[int | None] = mapped_column(Integer)
     jobs_finished: Mapped[int | None] = mapped_column(Integer)
 
