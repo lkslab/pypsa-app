@@ -1,0 +1,191 @@
+# frontend/DESIGN.md
+
+Rules for anyone touching `frontend/`. Paths are relative to `frontend/app/`. Each rule cites the file that
+defines or exemplifies it. A rule the code does not yet meet is still the rule.
+
+## 1. Tokens
+
+- Fonts: `--font-sans` system stack, `--font-mono` JetBrains Mono Variable (`src/index.css` `@theme inline`,
+  import on line 1). No other font, no Inter (`@fontsource-variable/inter` leaves `package.json`).
+- Type scale, app chrome: 11 (`text-2xs`, panel caption), 12 (`text-xs`, caption), 13 (`text-panel`, panel body),
+  14 (`text-sm`, body), 24 (`text-2xl`, page title). 11 and 13 are named `--text-*` tokens in `src/index.css`,
+  never `text-[13px]` (`src/components/list-rows.tsx`). No `text-base`, `text-lg`, `text-xl` in chrome.
+- Type scale, report document only: `text-xl` title, `text-base` section, `text-sm` body
+  (`features/reports/ReportDocument.tsx`, `features/reports/Section.tsx`).
+- Weights: `font-semibold` page titles, `font-medium` emphasis and headers, regular body. Hierarchy descends
+  in weight and tone, never in size alone. `font-mono text-xs` for paths, ids, logs (`features/runs/RunDetailPage.tsx`).
+- Spacing: Tailwind 4px grid only. No arbitrary `[Npx]` sizes; `h-[22px]` is `h-6`, `[35px]` is `h-9`.
+  Page container `px-6 py-10 gap-8` (`features/projects/ProjectsListPage.tsx`), sections `gap-8`, inside a
+  block `gap-2` to `gap-4`, toolbars `px-3 py-1.5` (`components/shell/IdentityBar.tsx`).
+- Radius tokens: sm 6, md 8, lg 10, xl 14, 2xl 24 (`--radius`, `--radius-*` in `src/index.css`).
+  Nesting rule: outer = inner + padding. Sanctioned pairs: `p-1` + `rounded-sm` in `rounded-lg`,
+  `p-2` + `rounded-sm` in `rounded-xl`, `p-4` + `rounded-md` in `rounded-2xl` (cards). Stock `ui/` internals
+  are accepted as shipped.
+- Shadows: `--shadow-xs` to `--shadow-2xl` in `src/index.css`, no `2xs`. Only floating layers (popover,
+  dropdown, dialog) cast shadows. Cards use `ring-1 ring-foreground/10` (`ui/card.tsx`).
+- Palette, semantic tokens only, no primitive layer (`src/index.css` `:root` and `.dark`):
+  `background`, `canvas`, `surface-low`, `card`, `popover`, `muted`, `accent`, `secondary`, `border`,
+  `input`, `ring`; `primary` (brand green, the one saturated UI color); status `success`, `info`, `warning`,
+  `destructive`; `chart-1..5`; chrome `sidebar-*`, `chrome`, `chrome-border`, `editor`, `tab-active`,
+  `list-item-hover`.
+- Run status maps onto tokens: PENDING and CANCELLED `secondary`, SETUP `warning`, RUNNING `info`,
+  COMPLETED `success`, FAILED and ERROR `destructive` (`features/runs/status.tsx`). No raw palette classes
+  (`amber-*`, `sky-*`, `red-*`, `white`) anywhere, light or `dark:`.
+- Dark mode: `.dark` class (`@custom-variant dark`, `src/stores/theme.ts`). Every surface is a lighter
+  tone of the dark ground, never a light card. Saturated hues only through the lower-chroma dark tokens.
+- Icons: lucide only (`components.json`), colored by `currentColor` or `text-muted-foreground`. Colored
+  icons only for status through the status tokens. `size-4` in buttons, `size-3.5` in cells, `size-3` in
+  xs controls.
+
+## 2. Layout and hierarchy
+
+- Shell: `DevBanner` > `SidebarProvider` > `Sidebar` + `SidebarInset bg-editor` with an `h-11 border-b
+  border-chrome-border` breadcrumb bar (`components/shell/AppShell.tsx`). Pages render in `Outlet` and own
+  their scroll (`h-full overflow-y-auto`). `body` never scrolls.
+- List page: `div.h-full.overflow-y-auto` > `div.mx-auto.flex.max-w-5xl.flex-col.gap-8.px-6.py-10`.
+  Header row `flex flex-wrap items-end gap-4`: `h1.text-2xl.font-semibold.tracking-tight` + one-line
+  `p.text-sm.text-muted-foreground` left, actions right (`ProjectsListPage.tsx`). Admin `max-w-6xl`.
+- Detail page: `flex h-full flex-col` > `IdentityBar` (`h-9 border-b bg-background px-3`, actions pinned
+  right) > `SectionTabs` (`TabsList variant="line" m-2`) > body (`shell/IdentityBar.tsx`,
+  `shell/SectionTabs.tsx`, `features/runs/RunDetailPage.tsx`). Tabs switch sections, never hold actions.
+- Form page: `mx-auto max-w-2xl p-6 gap-6`, `h1.text-2xl.font-semibold.tracking-tight`, sections are
+  `h2.text-sm.font-medium` + content separated by `gap-8`, no `Card` (`features/settings/SettingsPage.tsx`).
+- Containers: white space groups, surfaces emphasize. One `Card` per view at most, and only around a table
+  or a floating panel. No card inside a card, no bordered section wrappers.
+- Metadata: one `·`-separated `text-xs text-muted-foreground` line (`RunDetailPage.tsx` log toolbar,
+  `features/networks/NetworksListPage.tsx`).
+- Metric blocks (reports, run overview): label `text-xs text-muted-foreground`, hero number
+  `text-2xl font-semibold tabular-nums`, one context or delta line, one metadata line, left-aligned. No
+  sparkline without an axis.
+- Key/value: `dl.grid.grid-cols-[auto_1fr].gap-x-6.gap-y-1.5.text-sm`, `dt.text-muted-foreground`
+  (`SettingsPage.tsx`).
+- Actions per view: one `default` Button, `outline` secondaries, `ghost` tertiaries, at most three visible
+  in a header, the rest in a `DropdownMenu` overflow (`ProjectsListPage.tsx`).
+- Progressive disclosure over density: advanced options behind `Collapsible`
+  (`features/runs/CreateRunDialog.tsx`), details behind the row menu, never all at once.
+- Text alignment: left. Centered only for single-line titles in `Empty` and auth cards.
+- Responsive: only `md` and `lg` breakpoints (`hidden md:table-cell`, `hidden lg:table-cell` in
+  `ProjectsListPage.tsx`). Every page is usable at 768px.
+
+## 3. Components
+
+- shadcn only, style `base-nova` on Base UI, neutral, lucide (`components.json`), from `src/components/ui/`.
+  In use: alert, alert-dialog, avatar, badge, breadcrumb, button, card, checkbox, collapsible, combobox,
+  command, context-menu, dialog, dropdown-menu, dropzone, empty, field, file-upload, input, input-group,
+  item, kbd, label, pagination, popover, progress, resizable, scroll-area, select, separator, sheet,
+  sidebar, skeleton, sonner, spinner, switch, table, tabs, textarea, toggle, toggle-group, tooltip.
+- Shared widgets: `components/list-controls.tsx` (SearchInput, FacetFilter, ColumnsMenu, SortButton,
+  ListTable, Pager), `list-rows.tsx` (Row, Empty, ErrorState, InfoRow, TitleAction), `skeletons.tsx`,
+  `date-time.tsx`, `ConfirmDialog.tsx`, `shell/IdentityBar.tsx`, `shell/SectionTabs.tsx`,
+  `shell/LensToggle.tsx`, `data-table/app-table.tsx`.
+- No new primitives in `ui/`, no hand-written ones. Add via the shadcn registry. Never edit `ui/` files;
+  override with `className` or `[data-slot]` rules in `src/index.css` (input-fill block at its end).
+- Button states: default, hover, `active:translate-y-px`, loading (`Spinner` or `Loader2 animate-spin`
+  inside, button disabled), disabled, focus ring in `primary` (`ui/button.tsx`). Dialog footer buttons
+  `min-w-24`.
+- Tooltips on every icon-only button. A button bound in `src/lib/keys.ts` shows its shortcut with `Kbd`
+  in the tooltip (`components/palette/CommandPalette.tsx`).
+- Loading: `PageSkeleton`, `TableSkeleton`, `DetailSkeleton` match the shape they replace
+  (`components/skeletons.tsx`). `Spinner` renders after a 150 ms delay (`ui/spinner.tsx` `delay` prop).
+- Empty: `Empty` + `EmptyHeader` + `EmptyTitle` + one-sentence `EmptyDescription` + one CTA in
+  `EmptyContent`; `border-0 py-0` inside a table (`ProjectsListPage.tsx`, `shell/NotFound.tsx`).
+- Error: failed reads render `ErrorState` with retry, never an empty state (`list-rows.tsx`). Render
+  crashes hit `ErrorBoundary.tsx`, which shows a generic sentence plus collapsible details, never the
+  raw exception as the headline.
+- Dialogs: requested via `showDialog({ kind })` (`src/stores/dialogs.ts`), hosted once in
+  `shell/AppDialogs.tsx`. Confirms go through `ConfirmDialog.tsx`.
+
+## 4. Tables
+
+- List pages: shadcn `Table` inside one `Card gap-0 py-0` via `ListTable` (`list-controls.tsx`). Cells
+  `px-4 py-3`. Primary column sticky left. Header labels short, abstract ones get a `Tooltip`.
+- Rows: click target via `role="button"`, `tabIndex`, Enter/Space handler (`list-controls.tsx`). Last
+  column is one `size-7` ghost icon `DropdownMenu` with `aria-label`; never multiple inline action buttons.
+- Toolbar right-aligned: `SearchInput w-56 h-8`, `FacetFilter`, ghost sm `Reset` when filtered,
+  `ColumnsMenu`. Footer: `text-sm text-muted-foreground` count + `Pager` (`ProjectsListPage.tsx`).
+- States: `TableSkeleton` while loading, `ErrorState` on failure, `empty` and `filteredEmpty` with a
+  clear-filters button (`ProjectsListPage.tsx`).
+- Data grids (`data-table/app-table.tsx`, `features/tables/`): dense `p-2` cells, `tabular-nums`, key
+  columns from the registry visible by default, sticky first column, column tooltips.
+- Checkboxes only when bulk actions exist.
+
+## 5. Forms and feedback
+
+- Every input has a `FieldLabel`. Placeholder is an example value, never an instruction and never
+  "e.g." (`placeholder="Search projects…"`, `placeholder="sk-…"`).
+- Input by intent: up to four options `ToggleGroup` (`SettingsPage.tsx` theme), more `Select`, long or
+  searchable lists `Combobox` (`RunDetailPage.tsx`). Booleans `Switch`.
+- Over five fields: rest under a `Collapsible` "Advanced" (`CreateRunDialog.tsx`). Password inputs get a
+  show/hide toggle in an `InputGroup` and live requirement feedback.
+- Dialog forms are a `<form onSubmit>` so Enter submits, autofocus the first field, carry a Cancel
+  button, disable submit until valid, show `Loader2` in the submit while pending (`SettingsPage.tsx`).
+- Validation: field-scoped errors inline via `FieldError` + `aria-invalid`, expanding the section that
+  holds the field. Everything else through `showApiError` (`src/lib/api/queries.ts`).
+- Success: creates and deletes `toast.success` from the mutation hook in `queries.ts`. In-place edits and
+  toggles do not toast. No toast for anything visible where the user is looking.
+- Confirms: consequence in one sentence, confirm button verb + noun ("Delete project"), cancel names the
+  safe path ("Keep project"), dialog stays open in a loading state until the mutation settles
+  (`ConfirmDialog.tsx`). Cascading deletes state the blast radius and require type-to-confirm.
+- Long operations register a task before the request starts and report progress
+  (`components/shell/TasksPopover.tsx`).
+
+## 6. Copy
+
+- Sentence case everywhere. No ALL CAPS, no `uppercase tracking-wide` section labels; use
+  `text-xs font-medium text-muted-foreground` (`shell/SidebarProjects.tsx`, `shell/TasksPopover.tsx`).
+- CTAs are verb + noun with one concrete verb per action app-wide: Create (project, user, report),
+  Import (network), Open (folder), Start (chat), Launch (run), Delete, Save, Rename, Cancel run.
+  Never "New X", never "Add", never bare "OK".
+- Enums and API values pass through `humanize()` (`src/lib/format.ts`) or the label maps in
+  `features/runs/status.tsx`. Never render a raw enum.
+- Plain language at primary surfaces. One clause, no tool names (Snakemake, snakedispatch, env vars) in
+  page subtitles or empty states.
+- Numbers carry units (kV, MW, EUR) and `tabular-nums`. Dates through `components/date-time.tsx`.
+
+## 7. Motion
+
+- No entrance or stagger animation on page content, tables, or panels.
+- Overlays keep the shadcn `tw-animate-css` defaults (`src/index.css` line 3).
+- Transitions only on color, opacity, transform, 120 to 200 ms (`transition-colors`,
+  `transition-opacity` in `RunDetailPage.tsx`). `animate-spin` for spinners, `animate-pulse` for skeletons.
+
+## 8. Accessibility and responsive
+
+- Every icon-only button has `aria-label` (`ProjectsListPage.tsx` row menu).
+- Every clickable row is keyboard-activatable (`list-controls.tsx`, `list-rows.tsx`).
+- Status is never color alone: distinct glyph + label, `aria-label` on dots (`features/runs/status.tsx`).
+- Focus ring is `primary` at 3:1 against its surface (`--ring`, `src/index.css`).
+- Every text/background pair is a token pair that passes AA in both schemes (`src/index.css` header
+  comment).
+- Below `md`, secondary columns hide (`hidden md:table-cell`) and side panels close.
+- `document.title` reflects the focused tab or page.
+
+## 9. Forbidden
+
+- Gradients (except the `text-shimmer` keyframe in `src/index.css`), hero sections, heading-over-three-
+  cards, marketing layouts.
+- Decorative icons, decorative badges, sparkline squiggles, emoji.
+- Raw palette colors, hex or oklch in `className`, `dark:` raw colors, `text-white`.
+- Arbitrary pixel sizes, radii outside the token set, mixed radii on one surface, nesting that breaks
+  outer = inner + padding.
+- New fonts, `font-bold` outside `features/auth/*Page.tsx`, `text-3xl` and up, ALL CAPS.
+- `shadow-md` and up on cards or page content.
+- Cards inside cards, bordered section wrappers, more than one primary button per view.
+- Untouched shadcn defaults the app overrides: `Card` around a `Table` without `gap-0 py-0`; `Empty` in a
+  table without `border-0 py-0`; section `TabsList` without `variant="line"`; `bg-transparent` on inputs
+  (`src/index.css` fills them); row icon buttons not `size-7`.
+- Hand-rolled tables, menus, dialogs, toasts, tooltips, empty states, spinners.
+- Multiple inline row actions, checkboxes without bulk actions, dropdowns for four or fewer options.
+- Centered multi-line text, toasts for in-place edits, raw exception text as an error headline, raw enums.
+- Entrance animations on content.
+
+## 10. Reference screens
+
+New screens must match one of these (`src/App.tsx` route table):
+
+- `/projects` list page: `features/projects/ProjectsListPage.tsx`
+- `/runs/:runId` detail page: `features/runs/RunDetailPage.tsx`
+- `/settings` form page: `features/settings/SettingsPage.tsx`
+
+Screenshots (`frontend/screenshots/<route>-{light,dark}.png`, 1440px wide) are captured once the code
+conforms to this document, not before. Until then the source files are the reference.
