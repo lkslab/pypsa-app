@@ -9,6 +9,7 @@ import { ConfirmDialog } from "@/components/ConfirmDialog"
 import { FileChooser, type ChooserPick } from "@/features/projects/FileChooser"
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -95,7 +96,10 @@ function ServerNewProjectDialog({ open, onOpenChange }: DialogProps) {
             />
           </Field>
           <DialogFooter>
-            <Button type="submit" disabled={!name.trim() || create.isPending}>
+            <DialogClose render={<Button variant="outline" className="min-w-24" />}>
+              Cancel
+            </DialogClose>
+            <Button type="submit" className="min-w-24" disabled={!name.trim() || create.isPending}>
               {create.isPending && <Loader2 className="size-4 animate-spin" />}
               Create project
             </Button>
@@ -184,7 +188,10 @@ function CloneProjectDialog({ open, onOpenChange }: DialogProps) {
             />
           </Field>
           <DialogFooter>
-            <Button type="submit" disabled={!target || !workflow.trim()}>
+            <DialogClose render={<Button variant="outline" className="min-w-24" />}>
+              Cancel
+            </DialogClose>
+            <Button type="submit" className="min-w-24" disabled={!target || !workflow.trim()}>
               Clone and register
             </Button>
           </DialogFooter>
@@ -220,7 +227,17 @@ export function OpenLocalDialog({ open, onOpenChange }: DialogProps) {
           </DialogDescription>
         </DialogHeader>
         <div className="min-h-0 flex-1 rounded-md border">
-          <FileChooser select="any" confirmLabel="Open" busy={busy} onConfirm={confirm} />
+          <FileChooser
+            select="any"
+            confirmLabel="Open"
+            busy={busy}
+            onConfirm={confirm}
+            footerStart={
+              <DialogClose render={<Button variant="outline" className="min-w-24" />}>
+                Cancel
+              </DialogClose>
+            }
+          />
         </div>
       </DialogContent>
     </Dialog>
@@ -347,7 +364,10 @@ function EditProjectForm({
         </div>
       )}
       <DialogFooter>
-        <Button type="submit" disabled={!form.name.trim() || update.isPending}>
+        <DialogClose render={<Button variant="outline" className="min-w-24" />}>
+          Cancel
+        </DialogClose>
+        <Button type="submit" className="min-w-24" disabled={!form.name.trim() || update.isPending}>
           {update.isPending && <Loader2 className="size-4 animate-spin" />}
           Save
         </Button>

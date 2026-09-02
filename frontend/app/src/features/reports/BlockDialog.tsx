@@ -122,6 +122,7 @@ export function BlockDialog({ open, onOpenChange, block, onSubmit }: Props) {
   }, [open, block])
 
   const isKpi = base.type === "kpi"
+  const valid = !!form.statistic
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -133,6 +134,7 @@ export function BlockDialog({ open, onOpenChange, block, onSubmit }: Props) {
         <form
           onSubmit={(e) => {
             e.preventDefault()
+            if (!valid) return
             onSubmit(fromForm(form, base))
             onOpenChange(false)
           }}
@@ -146,7 +148,7 @@ export function BlockDialog({ open, onOpenChange, block, onSubmit }: Props) {
               // Without items the trigger shows the raw value instead of the label.
               items={STATISTICS.map((s) => ({ value: s, label: statisticLabel(s) }))}
             >
-              <SelectTrigger>
+              <SelectTrigger autoFocus>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent className="max-h-72">
@@ -277,10 +279,12 @@ export function BlockDialog({ open, onOpenChange, block, onSubmit }: Props) {
           </div>
 
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+            <Button type="button" variant="outline" className="min-w-24" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
-            <Button type="submit">Save</Button>
+            <Button type="submit" className="min-w-24" disabled={!valid}>
+              Save
+            </Button>
           </DialogFooter>
         </form>
       </DialogContent>

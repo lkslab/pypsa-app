@@ -1,5 +1,5 @@
 /** JupyterLab-style filesystem browser to pick a directory (project) or `.nc` file (network) to register. Local mode only. */
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import { FileText, Folder, GitBranch, Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { ErrorState, Row } from "@/components/list-rows"
@@ -17,6 +17,7 @@ export function FileChooser({
   confirmLabel,
   onConfirm,
   busy,
+  footerStart,
 }: {
   /** "dir": only folders selectable, .nc rows greyed. "any": folders and .nc files. */
   select: "dir" | "any"
@@ -25,6 +26,8 @@ export function FileChooser({
   onConfirm: (pick: ChooserPick) => void
   /** Set while the caller's mutation runs, disables confirm and shows a spinner. */
   busy?: boolean
+  /** Rendered before the confirm button, e.g. a dialog's Cancel action. */
+  footerStart?: ReactNode
 }) {
   const [cwd, setCwd] = useState<string | undefined>(() => useFileChooserStore.getState().lastDir)
   const { data, isFetching, error, refetch } = useBrowseDirectory(cwd)
@@ -167,7 +170,8 @@ export function FileChooser({
         <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground" title={footerPath}>
           {footerPath}
         </span>
-        <Button size="sm" disabled={busy || (!highlight && !shown)} onClick={confirm}>
+        {footerStart}
+        <Button size="sm" className="min-w-24" disabled={busy || (!highlight && !shown)} onClick={confirm}>
           {busy && <Loader2 className="size-4 animate-spin" />}
           {confirmLabel}
         </Button>

@@ -15,6 +15,7 @@ import { LensToggle, type LensOption } from "@/components/shell/LensToggle"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogFooter,
   DialogHeader,
@@ -298,7 +299,10 @@ function RenameDialog({
         >
           <Input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Report name" />
           <DialogFooter className="mt-4">
-            <Button type="submit" disabled={!name.trim()}>
+            <DialogClose render={<Button variant="outline" className="min-w-24" />}>
+              Cancel
+            </DialogClose>
+            <Button type="submit" className="min-w-24" disabled={!name.trim()}>
               Rename
             </Button>
           </DialogFooter>

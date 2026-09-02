@@ -3,6 +3,7 @@ import { FileUp, Link as LinkIcon, Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -63,6 +64,7 @@ export function UploadNetworkDialog({
         <Input
           id="nc-url"
           type="url"
+          autoFocus
           placeholder="https://example.org/network.nc"
           value={url}
           onChange={(e) => setUrl(e.target.value)}
@@ -71,7 +73,10 @@ export function UploadNetworkDialog({
         {!isLocal && <FieldDescription>Uploads are private until you share them.</FieldDescription>}
       </Field>
       <DialogFooter>
-        <Button type="submit" disabled={!url.trim()}>
+        <DialogClose render={<Button variant="outline" className="min-w-24" />}>
+          Cancel
+        </DialogClose>
+        <Button type="submit" className="min-w-24" disabled={!url.trim()}>
           Import
         </Button>
       </DialogFooter>
@@ -112,9 +117,12 @@ export function UploadNetworkDialog({
                   <FieldDescription>Uploads are private until you share them.</FieldDescription>
                 </Field>
                 <DialogFooter>
+                  <DialogClose render={<Button variant="outline" className="min-w-24" />}>
+                    Cancel
+                  </DialogClose>
                   {/* Enabled with nothing chosen, the click used to be a silent
                       no-op, which reads as a broken button. */}
-                  <Button type="submit" disabled={!file}>
+                  <Button type="submit" className="min-w-24" disabled={!file}>
                     Import
                   </Button>
                 </DialogFooter>
@@ -167,7 +175,10 @@ export function RenameNetworkDialog({
             <FieldDescription>Leave blank to show the filename, {network.filename}.</FieldDescription>
           </Field>
           <DialogFooter>
-            <Button type="submit" disabled={update.isPending}>
+            <DialogClose render={<Button variant="outline" className="min-w-24" />}>
+              Cancel
+            </DialogClose>
+            <Button type="submit" className="min-w-24" disabled={update.isPending}>
               {update.isPending && <Loader2 className="size-4 animate-spin" />}
               Save
             </Button>

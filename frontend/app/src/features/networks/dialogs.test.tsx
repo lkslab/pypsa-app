@@ -132,6 +132,14 @@ describe("UploadNetworkDialog", () => {
     await userEvent.type(screen.getByLabelText(/url to network file/i), "https://example.org/grid.nc")
     expect(importButton()).toBeEnabled()
   })
+
+  it("closes via Cancel without importing anything", async () => {
+    const { onOpenChange } = setup()
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }))
+
+    expect(onOpenChange).toHaveBeenCalledWith(false, expect.anything())
+    expect(http.requests.some((r) => r.method === "POST")).toBe(false)
+  })
 })
 
 /** Local mode has no upload or local tab now, Open… covers linking a file in place. */

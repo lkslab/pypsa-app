@@ -9,6 +9,7 @@ import { Check, Copy, Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -114,7 +115,10 @@ export function CreateUserDialog({ open, onOpenChange }: DialogProps) {
             </Select>
           </Field>
           <DialogFooter>
-            <Button type="submit" disabled={!valid || create.isPending}>
+            <DialogClose render={<Button variant="outline" className="min-w-24" />}>
+              Cancel
+            </DialogClose>
+            <Button type="submit" className="min-w-24" disabled={!valid || create.isPending}>
               {create.isPending && <Loader2 className="size-4 animate-spin" />}
               Create user
             </Button>
@@ -169,7 +173,10 @@ export function ResetPasswordDialog({
             <FieldDescription>At least {MIN_PASSWORD} characters.</FieldDescription>
           </Field>
           <DialogFooter>
-            <Button type="submit" disabled={!valid || reset.isPending}>
+            <DialogClose render={<Button variant="outline" className="min-w-24" />}>
+              Cancel
+            </DialogClose>
+            <Button type="submit" className="min-w-24" disabled={!valid || reset.isPending}>
               {reset.isPending && <Loader2 className="size-4 animate-spin" />}
               Reset password
             </Button>
@@ -184,9 +191,12 @@ export function ResetPasswordDialog({
 function BackendPicker({
   selected,
   onChange,
+  autoFocusFirst,
 }: {
   selected: string[]
   onChange: (ids: string[]) => void
+  /** Only the edit dialog wants this: it has no other field to land focus on. */
+  autoFocusFirst?: boolean
 }) {
   const { data: backends, isLoading } = useAdminBackends()
 
@@ -202,8 +212,13 @@ function BackendPicker({
       onValueChange={onChange}
       className="w-full"
     >
-      {backends.map((b) => (
-        <ToggleGroupItem key={b.id} value={b.id} className="justify-start">
+      {backends.map((b, i) => (
+        <ToggleGroupItem
+          key={b.id}
+          value={b.id}
+          autoFocus={autoFocusFirst && i === 0}
+          className="justify-start"
+        >
           {b.name}
         </ToggleGroupItem>
       ))}
@@ -269,7 +284,10 @@ export function CreateServiceAccountDialog({ open, onOpenChange }: DialogProps) 
               <BackendPicker selected={backendIds} onChange={setBackendIds} />
             </Field>
             <DialogFooter>
-              <Button type="submit" disabled={!name.trim() || create.isPending}>
+              <DialogClose render={<Button variant="outline" className="min-w-24" />}>
+                Cancel
+              </DialogClose>
+              <Button type="submit" className="min-w-24" disabled={!name.trim() || create.isPending}>
                 {create.isPending && <Loader2 className="size-4 animate-spin" />}
                 Create
               </Button>
@@ -314,6 +332,10 @@ function TokenReveal({ token, onDone }: { token: string; onDone: () => void }) {
 
 type EditBackendsRequest = Extract<DialogRequest, { kind: "editServiceAccountBackends" }>
 
+/** Order-independent: what matters is which backends are picked, not the click order. */
+const sameSelection = (a: string[], b: string[]) =>
+  a.length === b.length && a.every((id) => b.includes(id))
+
 export function EditServiceAccountBackendsDialog({
   request,
   open,
@@ -321,9 +343,11 @@ export function EditServiceAccountBackendsDialog({
 }: DialogProps & { request: EditBackendsRequest }) {
   const [backendIds, setBackendIds] = useState<string[]>(request.backendIds)
   const save = useSetServiceAccountBackends()
+  const unchanged = sameSelection(backendIds, request.backendIds)
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
+    if (unchanged) return
     save.mutate(
       { id: request.id, backendIds },
       { onSuccess: () => onOpenChange(false) },
@@ -338,9 +362,12 @@ export function EditServiceAccountBackendsDialog({
           <DialogDescription>Which backends “{request.label}” may reach.</DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="flex flex-col gap-4">
-          <BackendPicker selected={backendIds} onChange={setBackendIds} />
+          <BackendPicker selected={backendIds} onChange={setBackendIds} autoFocusFirst />
           <DialogFooter>
-            <Button type="submit" disabled={save.isPending}>
+            <DialogClose render={<Button variant="outline" className="min-w-24" />}>
+              Cancel
+            </DialogClose>
+            <Button type="submit" className="min-w-24" disabled={unchanged || save.isPending}>
               {save.isPending && <Loader2 className="size-4 animate-spin" />}
               Save
             </Button>

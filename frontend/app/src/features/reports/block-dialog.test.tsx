@@ -30,6 +30,23 @@ const open = (onSubmit = vi.fn()) => {
 const save = (user: ReturnType<typeof userEvent.setup>) =>
   user.click(screen.getByRole("button", { name: "Save" }))
 
+describe("block dialog", () => {
+  it("closes via Cancel without submitting", async () => {
+    const user = userEvent.setup()
+    const { onSubmit } = open()
+
+    await user.click(screen.getByRole("button", { name: "Cancel" }))
+    expect(onSubmit).not.toHaveBeenCalled()
+  })
+
+  it("disables Save until a statistic is chosen", () => {
+    const noStatistic: ChartBlock = { ...chart, statistic: "" as ChartBlock["statistic"] }
+    render(<BlockDialog open onOpenChange={vi.fn()} block={noStatistic} onSubmit={vi.fn()} />)
+
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled()
+  })
+})
+
 describe("block dialog width", () => {
   it("takes a fraction typed a character at a time", async () => {
     const user = userEvent.setup()

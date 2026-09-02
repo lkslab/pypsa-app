@@ -179,6 +179,18 @@ describe("OpenLocalDialog", () => {
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
     expect(registerPost(http)).toBeUndefined()
   })
+
+  it("closes via Cancel without registering anything", async () => {
+    const http = localSetup()
+    const onOpenChange = vi.fn()
+    renderDialog(<OpenLocalDialog open onOpenChange={onOpenChange} />)
+
+    await userEvent.click(await screen.findByRole("button", { name: "Cancel" }))
+
+    expect(onOpenChange).toHaveBeenCalledWith(false, expect.anything())
+    expect(registerPost(http)).toBeUndefined()
+    expect(registerNetworkPost(http)).toBeUndefined()
+  })
 })
 
 describe("NewProjectDialog", () => {

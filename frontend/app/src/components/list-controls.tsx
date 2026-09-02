@@ -66,12 +66,14 @@ export function SearchInput({
   placeholder,
   className,
   inputClassName,
+  autoFocus,
 }: {
   value: string
   onChange: (value: string) => void
   placeholder?: string
   className?: string
   inputClassName?: string
+  autoFocus?: boolean
 }) {
   return (
     <div className={cn("relative", className)}>
@@ -81,6 +83,7 @@ export function SearchInput({
         placeholder={placeholder}
         value={value}
         onChange={(e) => onChange(e.target.value)}
+        autoFocus={autoFocus}
       />
     </div>
   )
