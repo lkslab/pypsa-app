@@ -43,8 +43,8 @@ const DiscardEditsConfirm = lazy(() =>
 const NewProjectDialog = lazy(() =>
   import("@/features/projects/dialogs").then((m) => ({ default: m.NewProjectDialog })),
 )
-const OpenFolderDialog = lazy(() =>
-  import("@/features/projects/dialogs").then((m) => ({ default: m.OpenFolderDialog })),
+const OpenLocalDialog = lazy(() =>
+  import("@/features/projects/dialogs").then((m) => ({ default: m.OpenLocalDialog })),
 )
 const EditProjectDialog = lazy(() =>
   import("@/features/projects/dialogs").then((m) => ({ default: m.EditProjectDialog })),
@@ -118,7 +118,7 @@ export function AppDialogs() {
         <DeleteServiceAccountConfirm request={open} onOpenChange={onOpenChange} />
       )}
       {open?.kind === "new-project" && <NewProjectDialog open onOpenChange={onOpenChange} />}
-      {open?.kind === "open-folder" && <OpenFolderDialog open onOpenChange={onOpenChange} />}
+      {open?.kind === "open-local" && <OpenLocalDialog open onOpenChange={onOpenChange} />}
       {open?.kind === "edit-project" && (
         <EditProjectDialog projectId={open.projectId} open onOpenChange={onOpenChange} />
       )}

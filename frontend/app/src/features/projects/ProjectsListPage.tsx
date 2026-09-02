@@ -157,9 +157,9 @@ export default function ProjectsListPage() {
           </div>
           {/* Only local mode has a filesystem of the user's to adopt from. */}
           {deploymentMode === "local" && (
-            <Button variant="outline" onClick={() => showDialog({ kind: "open-folder" })}>
+            <Button variant="outline" onClick={() => showDialog({ kind: "open-local" })}>
               <FolderOpen className="size-4" />
-              Open folder
+              Open…
             </Button>
           )}
           <Button variant="outline" onClick={() => showDialog({ kind: "new-project" })}>

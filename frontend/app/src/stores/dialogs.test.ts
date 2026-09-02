@@ -45,4 +45,9 @@ describe("dialog store", () => {
     useDialogStore.getState().close()
     expect(useDialogStore.getState().open).toBeNull()
   })
+
+  it("accepts the open-local request kind", () => {
+    showDialog({ kind: "open-local" })
+    expect(useDialogStore.getState().open).toEqual({ kind: "open-local" })
+  })
 })

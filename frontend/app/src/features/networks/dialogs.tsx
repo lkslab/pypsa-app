@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react"
-import { FileUp, FolderOpen, Link as LinkIcon, Loader2 } from "lucide-react"
+import { FileUp, Link as LinkIcon, Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -13,9 +13,8 @@ import { Dropzone } from "@/components/ui/dropzone"
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { DirectoryPicker } from "@/features/projects/DirectoryPicker"
 import type { NetworkResponse } from "@/lib/api/client"
-import { useImportNetwork, useRegisterNetwork, useUpdateNetwork } from "@/lib/api/queries"
+import { useImportNetwork, useUpdateNetwork } from "@/lib/api/queries"
 import { useAuth } from "@/stores/auth"
 import { revealTasks } from "@/stores/shell"
 
@@ -34,9 +33,7 @@ export function UploadNetworkDialog({
   const isLocal = deploymentMode === "local"
   const [url, setUrl] = useState("")
   const [file, setFile] = useState<File | null>(initialFile ?? null)
-  const [localPath, setLocalPath] = useState<string>()
   const importNetwork = useImportNetwork()
-  const registerNetwork = useRegisterNetwork()
 
   /**
    * An import runs for minutes, so the dialog gets out of the way at once and
@@ -59,11 +56,27 @@ export function UploadNetworkDialog({
     if (url.trim()) start({ url: url.trim() })
   }
 
-  /** Registration reads a file already on disk, so this waits for the response instead of using the tasks tool. */
-  const submitLocal = (e: FormEvent) => {
-    e.preventDefault()
-    if (localPath) registerNetwork.mutate(localPath, { onSuccess: () => onOpenChange(false) })
-  }
+  const urlForm = (
+    <form onSubmit={submitUrl} className="flex flex-col gap-3">
+      <Field>
+        <FieldLabel htmlFor="nc-url">URL to .nc file</FieldLabel>
+        <Input
+          id="nc-url"
+          type="url"
+          placeholder="https://example.org/network.nc"
+          value={url}
+          onChange={(e) => setUrl(e.target.value)}
+        />
+        {/* Local mode has no sharing to speak of. */}
+        {!isLocal && <FieldDescription>Uploads are private until you share them.</FieldDescription>}
+      </Field>
+      <DialogFooter>
+        <Button type="submit" disabled={!url.trim()}>
+          Import
+        </Button>
+      </DialogFooter>
+    </form>
+  )
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -72,31 +85,24 @@ export function UploadNetworkDialog({
           <DialogTitle>Add network</DialogTitle>
           <DialogDescription>
             {isLocal
-              ? "Use a NetCDF file where it lies on this machine, or import one from a URL."
+              ? "Import a network from a URL. For a file on this machine use Open…"
               : "Import a PyPSA network from a NetCDF file or a URL."}
           </DialogDescription>
         </DialogHeader>
-        <Tabs defaultValue={isLocal ? "local" : "file"}>
-          <TabsList className="grid w-full grid-cols-2">
-            {/* Local mode links the file in place instead of uploading a copy of
-                what is already on disk; other modes have no filesystem to point at. */}
-            {isLocal ? (
-              <TabsTrigger value="local">
-                <FolderOpen className="size-4" />
-                Local file
-              </TabsTrigger>
-            ) : (
+        {isLocal ? (
+          urlForm
+        ) : (
+          <Tabs defaultValue="file">
+            <TabsList className="grid w-full grid-cols-2">
               <TabsTrigger value="file">
                 <FileUp className="size-4" />
                 Upload file
               </TabsTrigger>
-            )}
-            <TabsTrigger value="url">
-              <LinkIcon className="size-4" />
-              From URL
-            </TabsTrigger>
-          </TabsList>
-          {!isLocal && (
+              <TabsTrigger value="url">
+                <LinkIcon className="size-4" />
+                From URL
+              </TabsTrigger>
+            </TabsList>
             <TabsContent value="file" className="mt-4">
               <form onSubmit={submitFile} className="flex flex-col gap-3">
                 <Field>
@@ -114,51 +120,11 @@ export function UploadNetworkDialog({
                 </DialogFooter>
               </form>
             </TabsContent>
-          )}
-          <TabsContent value="url" className="mt-4">
-            <form onSubmit={submitUrl} className="flex flex-col gap-3">
-              <Field>
-                <FieldLabel htmlFor="nc-url">URL to .nc file</FieldLabel>
-                <Input
-                  id="nc-url"
-                  type="url"
-                  placeholder="https://example.org/network.nc"
-                  value={url}
-                  onChange={(e) => setUrl(e.target.value)}
-                />
-                {/* Local mode has no sharing to speak of. */}
-                {!isLocal && (
-                  <FieldDescription>Uploads are private until you share them.</FieldDescription>
-                )}
-              </Field>
-              <DialogFooter>
-                <Button type="submit" disabled={!url.trim()}>
-                  Import
-                </Button>
-              </DialogFooter>
-            </form>
-          </TabsContent>
-          {isLocal && (
-            <TabsContent value="local" className="mt-4">
-              <form onSubmit={submitLocal} className="flex flex-col gap-3">
-                <Field>
-                  <FieldLabel>NetCDF file on this machine</FieldLabel>
-                  <DirectoryPicker mode="nc" value={localPath} onChange={setLocalPath} />
-                  <FieldDescription>
-                    The file is read where it lies, never copied. Removing the network later
-                    leaves it on disk.
-                  </FieldDescription>
-                </Field>
-                <DialogFooter>
-                  <Button type="submit" disabled={!localPath || registerNetwork.isPending}>
-                    {registerNetwork.isPending && <Loader2 className="size-4 animate-spin" />}
-                    Add network
-                  </Button>
-                </DialogFooter>
-              </form>
+            <TabsContent value="url" className="mt-4">
+              {urlForm}
             </TabsContent>
-          )}
-        </Tabs>
+          </Tabs>
+        )}
       </DialogContent>
     </Dialog>
   )

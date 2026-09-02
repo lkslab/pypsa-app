@@ -117,13 +117,13 @@ export const commands: Command[] = [
   },
 
   {
-    id: "create.openFolder",
-    label: "Open folder",
+    id: "create.open",
+    label: "Open…",
     group: "Create",
     icon: FolderOpen,
     // The register endpoint only exists in local mode.
     enabled: (c) => !!c.isLocal,
-    run: () => showDialog({ kind: "open-folder" }),
+    run: () => showDialog({ kind: "open-local" }),
   },
 
   {

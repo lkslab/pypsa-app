@@ -107,6 +107,12 @@ describe("FileChooser", () => {
     await waitFor(() => expect(askedPaths()).toContain(BETA))
   })
 
+  it("keeps option rows out of the tab order, since focus belongs to the listbox", async () => {
+    setup("any")
+    expect(await screen.findByRole("option", { name: /alpha/ })).toHaveAttribute("tabIndex", "-1")
+    expect(screen.getByRole("option", { name: /base\.nc/ })).toHaveAttribute("tabIndex", "-1")
+  })
+
   it("greys .nc rows in dir mode and clicking them does not highlight", async () => {
     setup("dir")
     const ncRow = await screen.findByRole("option", { name: /base\.nc/ })

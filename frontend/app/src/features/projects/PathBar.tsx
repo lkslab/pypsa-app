@@ -38,6 +38,8 @@ export function PathBar({ path, onNavigate }: { path: string; onNavigate: (path:
             setEditing(false)
             onNavigate(value)
           } else if (e.key === "Escape") {
+            // Otherwise Escape also closes the dialog this bar sits in.
+            e.stopPropagation()
             setEditing(false)
           }
         }}

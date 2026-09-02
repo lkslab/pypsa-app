@@ -43,7 +43,8 @@ export function Row({
     <Item
       size="xs"
       role={role}
-      tabIndex={disabled ? -1 : 0}
+      // An "option" row's focus belongs to its listbox container, not the row itself.
+      tabIndex={role === "option" || disabled ? -1 : 0}
       onClick={disabled ? undefined : onClick}
       onDoubleClick={disabled ? undefined : onDoubleClick}
       onKeyDown={(e) => {
