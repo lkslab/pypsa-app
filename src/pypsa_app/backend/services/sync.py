@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -55,7 +54,7 @@ from pypsa_app.backend.services.callback import (
 from pypsa_app.backend.services.run_live import cancel_prefect_run
 from pypsa_app.backend.services.run_status import (
     TERMINAL_STATUSES,
-    coarse_from_job_status,
+    apply_job_snapshot,
 )
 from pypsa_app.backend.services.snakedispatch import SnakedispatchError
 
@@ -64,37 +63,6 @@ logger = logging.getLogger(__name__)
 
 # Hold references to fire-and-forget callback tasks to prevent garbage collection.
 _background_tasks: set[asyncio.Task[Any]] = set()
-
-_SYNC_FIELDS = [
-    "workflow",
-    "configfile",
-    "git_ref",
-    "git_sha",
-    "git_dirty",
-    "exit_code",
-    "started_at",
-    "completed_at",
-    "total_job_count",
-    "jobs_finished",
-]
-
-_DATETIME_FIELDS = {"started_at", "completed_at"}
-
-
-def _coerce(field: str, value: object) -> object:
-    """Snakedispatch sends timestamps as ISO strings; the columns are TIMESTAMP.
-
-    SQLite's DateTime type rejects strings outright (postgres coerces them), so
-    parse here rather than relying on the dialect.
-    """
-    if field in _DATETIME_FIELDS and isinstance(value, str):
-        try:
-            return datetime.fromisoformat(value)
-        except ValueError:
-            logger.warning("Unparsable %s from Snakedispatch: %r", field, value)
-            return None
-    return value
-
 
 def delete_run_and_remote(run: Run, db: Session) -> str:
     """Delete a run from the DB, cleaning up remotely first. Returns a message.
@@ -245,52 +213,20 @@ def list_runs_page(
     )
 
 
-def _apply_status_transition(run: Run, raw_status: Any) -> bool:
-    """Reconcile run.status from the backend's reported status."""
-    if not raw_status:
-        return False
-    try:
-        new_status = coarse_from_job_status(raw_status)
-    except ValueError:
-        logger.warning(
-            "Unknown status %r from Snakedispatch for run %s, ignoring",
-            raw_status,
-            run.id,
-        )
-        return False
-    if run.status != new_status:
-        run.status = new_status
-        return True
-    return False
-
-
 def sync_run_from_job(run: Run, job: dict[str, Any], db: Session) -> bool:
     """Update a Run record from a Snakedispatch response dict.
+
+    Thin wrapper around ``run_status.apply_job_snapshot``: this caller polls
+    a whole backend's runs in one transaction and commits once at the end
+    (``_poll_backend_runs``), so it flushes here to keep the batch's later
+    reads consistent ahead of that commit.
 
     Returns True when the run freshly entered a terminal status, so the caller
     fires its callback once after committing.
     """
-    old_status = run.status
-    changed = False
-    for field in _SYNC_FIELDS:
-        new_val = _coerce(field, job.get(field))
-        if new_val is not None and getattr(run, field) != new_val:
-            setattr(run, field, new_val)
-            changed = True
-
-    changed = _apply_status_transition(run, job.get("status")) or changed
-
-    # The earliest run to report a git_sha sets the project's ground truth.
-    # Once pinned it never moves, so guard on the pin being unset.
-    git_sha = job.get("git_sha")
-    if git_sha and run.project is not None and run.project.workflow_sha is None:
-        run.project.workflow_sha = git_sha
-        changed = True
-
-    if changed:
-        db.flush()
-
-    return run.status in TERMINAL_STATUSES and old_status not in TERMINAL_STATUSES
+    fresh_terminal = apply_job_snapshot(run, job)
+    db.flush()
+    return fresh_terminal
 
 
 def _poll_backend_runs(

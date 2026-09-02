@@ -18,16 +18,20 @@ import signal
 import sqlite3
 import subprocess
 import time
+import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from prefect import flow, get_run_logger
 from prefect.context import FlowRunContext, get_run_context
 
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import Project, Run, RunStatus
+from pypsa_app.backend.models import Project, Run, RunStatus, SnakedispatchBackend
+from pypsa_app.backend.services.backend_registry import client_for_backend
 from pypsa_app.backend.services.project_workdir import snkmt_db_path
+from pypsa_app.backend.services.run_status import TERMINAL_STATUSES, apply_job_snapshot
+from pypsa_app.backend.services.snakedispatch import SnakedispatchError
 from pypsa_app.backend.services.workdir_git import CONTROL_FILES, workflow_dir
 from pypsa_app.backend.settings import settings
 
@@ -36,10 +40,11 @@ from pypsa_app.backend.settings import settings
 from snakedispatch.snkmt import fetch_workflow_counts
 
 if TYPE_CHECKING:
-    import uuid
     from pathlib import Path
 
     from sqlalchemy.orm import Session
+
+    from pypsa_app.backend.services.snakedispatch import SnakedispatchClient
 
 logger = logging.getLogger(__name__)
 
@@ -424,4 +429,180 @@ def run_workflow_local_flow() -> None:
         raise WorkflowFailedError(msg)
 
 
-__all__ = ["run_workflow_local_flow"]
+# --- run-workflow-snakedispatch: the HPC wrapper flow -----------------------
+#
+# Same one-flow-run-is-one-run shape as the local flow above, but execution
+# itself happens remotely: this flow only submits to Snakedispatch and polls
+# it, so it is cheap enough that many can run at once
+# (PYPSA_RUN_CONCURRENCY bounds the worker's slots for them).
+
+# How long the poll loop sleeps between two checks of the remote job. A
+# module constant rather than a settings field: nothing outside tests needs
+# to change it, and a test shrinks it with a plain monkeypatch.
+_HPC_POLL_INTERVAL = 5.0
+
+
+@dataclass(frozen=True)
+class HpcRunSpec:
+    """Everything the wrapper flow needs off the run row to submit and poll it."""
+
+    run_id: uuid.UUID
+    backend_id: uuid.UUID
+    project_id: uuid.UUID
+    workflow: str
+    configfile: str | None
+    # None (rather than an empty container), same as the Run columns
+    # themselves: _submit_payload drops absent keys exactly as
+    # _create_hpc_run's request-body-driven payload does, and coercing an
+    # unset field to `[]`/`{}` here would defeat that.
+    snakemake_args: list[str] | None
+    extra_files: dict[str, str] | None
+
+
+def _hpc_spec_from(run: Run) -> HpcRunSpec:
+    """Flatten a run row into what the flow needs, or refuse to run it."""
+    if run.backend_id is None or run.project_id is None:
+        msg = f"run {run.id} has no backend or project to submit to"
+        raise RunNotFoundError(msg)
+    return HpcRunSpec(
+        run_id=run.id,
+        backend_id=run.backend_id,
+        project_id=run.project_id,
+        workflow=run.workflow,
+        configfile=run.configfile,
+        snakemake_args=run.snakemake_args,
+        extra_files=run.extra_files,
+    )
+
+
+def _load_hpc_spec(run_id: uuid.UUID) -> HpcRunSpec:
+    """Read the run row, waiting out the submitting request's commit."""
+    for attempt in range(_LOAD_ATTEMPTS):
+        with new_session() as db:
+            run = db.get(Run, run_id)
+            if run is not None:
+                return _hpc_spec_from(run)
+        if attempt < _LOAD_ATTEMPTS - 1:
+            time.sleep(_LOAD_INTERVAL)
+    msg = f"no run row for flow run {run_id}"
+    raise RunNotFoundError(msg)
+
+
+def _resolve_client(backend_id: uuid.UUID) -> SnakedispatchClient:
+    """The Snakedispatch client for a run's backend, built straight from its row.
+
+    A task worker has no populated ``backend_registry`` (that is filled by the
+    API's lifespan), so this loads the row itself and goes through
+    ``client_for_backend`` rather than the registry.
+    """
+    with new_session() as db:
+        backend = db.get(SnakedispatchBackend, backend_id)
+    if backend is None:
+        msg = f"backend {backend_id} no longer exists"
+        raise RunNotFoundError(msg)
+    client = client_for_backend(backend)
+    if client is None:
+        msg = f"backend {backend_id} has no Snakedispatch client"
+        raise RunNotFoundError(msg)
+    return client
+
+
+def _submit_payload(spec: HpcRunSpec) -> dict[str, Any]:
+    """The submit payload, built from the row exactly as ``_create_hpc_run`` does.
+
+    ``env_vars`` is part of that route's payload too, but has no column on
+    ``Run`` to read it back from, so a run submitted through this flow never
+    carries any.
+    """
+    payload: dict[str, Any] = {
+        "workflow": spec.workflow,
+        "workdir_key": str(spec.project_id),
+        "configfile": spec.configfile,
+        "snakemake_args": spec.snakemake_args,
+        "extra_files": spec.extra_files,
+    }
+    return {k: v for k, v in payload.items() if v is not None}
+
+
+def _mark_submitted(
+    spec: HpcRunSpec, job_id: uuid.UUID, result: dict[str, Any]
+) -> RunStatus:
+    """Record the freshly submitted job id and its first snapshot."""
+    with new_session() as db:
+        run = db.get(Run, spec.run_id)
+        if run is None:
+            msg = f"run {spec.run_id} vanished before it could record its job id"
+            raise RunNotFoundError(msg)
+        run.snakedispatch_job_id = job_id
+        apply_job_snapshot(run, result)
+        db.commit()
+        return run.status
+
+
+def _poll_job(
+    spec: HpcRunSpec, client: SnakedispatchClient, job_id: uuid.UUID
+) -> RunStatus:
+    """One poll: fetch the job, apply its snapshot, and report the row's status."""
+    with new_session() as db:
+        run = db.get(Run, spec.run_id)
+        if run is None:
+            msg = f"run {spec.run_id} vanished mid-poll"
+            raise RunNotFoundError(msg)
+        job = client.get_job(str(job_id))
+        apply_job_snapshot(run, job)
+        db.commit()
+        return run.status
+
+
+def _cancel_job_and_mark_row(
+    spec: HpcRunSpec, client: SnakedispatchClient, job_id: uuid.UUID
+) -> None:
+    """Best-effort remote cancel, then force the row terminal.
+
+    Called from a ``finally`` that also covers the ``TerminationSignal``
+    Prefect raises inside the flow on cancellation, so a Snakedispatch error
+    here must never mask that signal by raising over it.
+    """
+    with contextlib.suppress(SnakedispatchError):
+        client.cancel_job(str(job_id))
+    with new_session() as db:
+        run = db.get(Run, spec.run_id)
+        if run is not None and run.status not in TERMINAL_STATUSES:
+            run.status = RunStatus.CANCELLED
+            run.completed_at = _now()
+            db.commit()
+
+
+@flow(name="run-workflow-snakedispatch")
+def run_workflow_snakedispatch_flow() -> None:
+    """Submit the run whose id is this flow run's id, then poll it to completion.
+
+    Raises when the remote job ends FAILED or ERROR, so the flow run's state
+    and the row's status tell the same story. Cancellation arrives as a
+    BaseException Prefect raises inside the flow; the ``finally`` covers it by
+    cancelling the remote job and forcing the row CANCELLED whenever it fires
+    before the job reached a terminal status on its own.
+    """
+    spec = _load_hpc_spec(_flow_run_id())
+    client = _resolve_client(spec.backend_id)
+
+    result = client.submit_job(_submit_payload(spec))
+    job_id = uuid.UUID(result["job_id"])
+    status = _mark_submitted(spec, job_id, result)
+    terminal = status in TERMINAL_STATUSES
+
+    try:
+        while not terminal:
+            time.sleep(_HPC_POLL_INTERVAL)
+            status = _poll_job(spec, client, job_id)
+            terminal = status in TERMINAL_STATUSES
+    finally:
+        if not terminal:
+            _cancel_job_and_mark_row(spec, client, job_id)
+
+    if status in (RunStatus.FAILED, RunStatus.CRASHED):
+        msg = f"Snakedispatch job {job_id} ended with status {status}"
+        raise WorkflowFailedError(msg)
+
+
+__all__ = ["run_workflow_local_flow", "run_workflow_snakedispatch_flow"]

@@ -31,7 +31,10 @@ from pypsa_app.backend.tasks.flows import (
     import_network_from_file_flow,
     import_network_from_url_flow,
 )
-from pypsa_app.backend.tasks.run_flows import run_workflow_local_flow
+from pypsa_app.backend.tasks.run_flows import (
+    run_workflow_local_flow,
+    run_workflow_snakedispatch_flow,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -54,7 +57,10 @@ SERVED_FLOWS: tuple[Flow[Any, Any], ...] = (
     import_network_from_url_flow,
 )
 
-RUN_SERVED_FLOWS: tuple[Flow[Any, Any], ...] = (run_workflow_local_flow,)
+RUN_SERVED_FLOWS: tuple[Flow[Any, Any], ...] = (
+    run_workflow_local_flow,
+    run_workflow_snakedispatch_flow,
+)
 
 _serve_thread: threading.Thread | None = None
 _run_serve_thread: threading.Thread | None = None
