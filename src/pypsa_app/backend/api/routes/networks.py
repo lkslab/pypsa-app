@@ -139,7 +139,7 @@ def get_component_data(
 ) -> ComponentDataResponse:
     """One page of a component's static table, read straight from the record.
 
-    No network is built for this: the record answers the page out of parquet.
+    No network is built for this. The record answers the page out of parquet.
     """
     try:
         page = component_page(
@@ -162,7 +162,7 @@ def get_component_data(
 def _export_filename(name: str | None) -> str:
     """A network's name, made ASCII- and header-safe, plus ``.nc``.
 
-    Falls back to "network" when the name is absent, entirely non-ASCII, or
+    Falls back to ``network`` when the name is absent, entirely non-ASCII, or
     nothing else survives the strip, so the header is never empty, malformed,
     or unencodable (starlette writes headers as latin-1).
     """
@@ -177,7 +177,7 @@ def export_network(
     """Build the network on demand and hand it back as netCDF.
 
     Generated fresh into a temp file per request and unlinked once the
-    response has streamed: the LRU behind `load_network` caches the built
+    response has streamed. The LRU behind `load_network` caches the built
     `pypsa.Network`, never these bytes, so nothing netcdf is stored.
     """
     network = auth.model
@@ -203,8 +203,8 @@ def export_network(
             headers={"Content-Disposition": f'attachment; filename="{filename}"'},
         )
     except Exception:
-        # Once the BackgroundTask above is registered, it owns the cleanup;
-        # anything that raises before that point (export, header encoding)
+        # Once the BackgroundTask above is registered, it owns the cleanup.
+        # Anything that raises before that point (export, header encoding)
         # would otherwise leak the file this function already wrote.
         if tmp_path is not None:
             tmp_path.unlink(missing_ok=True)

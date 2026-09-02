@@ -102,7 +102,7 @@ def check_source_suffix(filename: str) -> str:
     """The ingest suffix of ``filename``, lowercased, or a `ValueError`.
 
     pypsa picks its reader off the file name, so the suffix has to survive the
-    trip through a temp path — and it matches it case-sensitively, hence the
+    trip through a temp path, and it matches it case-sensitively, hence the
     lowercasing here rather than at the comparison.
     """
     suffix = PurePosixPath(filename).suffix.lower()
@@ -144,7 +144,7 @@ def load_network(record_path: Path, *, use_cache: bool = True) -> pypsa.Network:
     """Build the network stored at ``record_path``, from cache when it is there.
 
     Both services load this way, so it lives here rather than being written out
-    twice. Records are parquet, so concurrent builds need no lock; the LRU only
+    twice. Records are parquet, so concurrent builds need no lock. The LRU only
     saves the repeated work.
     """
     if use_cache and (cached := get_network_cache().get(record_path)):
@@ -245,8 +245,8 @@ class NetworkService:
     def __init__(self, record_path: Path | str, *, use_cache: bool = True) -> None:
         """Build the network stored in the record directory at ``record_path``.
 
-        A path, never an already-loaded network: record_path is then always set,
-        so get_record_size cannot fail depending on how the service was built.
+        A path, never an already-loaded network, so record_path is always set
+        and get_record_size cannot fail depending on how the service was built.
         """
         self.record_path = validate_path(Path(record_path), must_exist=True)
         self.n = load_network(self.record_path, use_cache=use_cache)
@@ -355,10 +355,10 @@ def import_network_file(  # noqa: PLR0913
 
     The record directory is `{dest_dir or networks_path/user_id}/{network_id}`,
     keyed by a fresh id so two imports of identical bytes are two networks. The
-    caller owns the source file either way: it is read, never moved.
+    caller owns the source file either way, it is read, never moved.
 
     The row is flushed last, so a source that fails to convert leaves neither
-    row nor directory; a failed flush takes the directory back down with it.
+    row nor directory. A failed flush takes the directory back down with it.
     """
     user = db.get(User, user_id)
     if not user or not has_permission(user, Permission.NETWORKS_MODIFY):
@@ -416,7 +416,7 @@ class NetworkRegistrationError(Exception):
 def register_network_path(db: Session, path: Path, user: User) -> Network:
     """Adopt the network file at ``path`` as a network owned by ``user``.
 
-    The file is read, never moved or written to: what the app keeps is the
+    The file is read, never moved or written to. What the app keeps is the
     record it converts the file into, so deleting the network leaves the user's
     own file alone. Registering the same path again re-reads it onto the
     existing row instead of forking a second one.
@@ -446,7 +446,7 @@ def _register_or_refresh(
 ) -> Network:
     """File a new row for ``path`` or re-read it onto the row it already has.
 
-    Owns the cleanup of what it writes: whatever raises once the new record is
+    Owns the cleanup of what it writes. Whatever raises once the new record is
     on disk takes that directory with it, so the row either keeps the record it
     already had or never came into being. Only a committed row keeps a record,
     and only a committed refresh drops the one it superseded.
@@ -485,7 +485,7 @@ def _refresh_registered_network(network: Network, path: Path) -> Path:
     A fresh directory rather than an overwrite, so a conversion that fails
     halfway leaves the row pointing at the record it already had. Returns the
     directory it wrote, which is the caller's to drop if the commit that
-    follows fails; a failure before that return drops it here.
+    follows fails. A failure before that return drops it here.
     """
     n = load_source_network(path)
     dest = _write_record(n, Path(network.record_path).parent, uuid.uuid4())

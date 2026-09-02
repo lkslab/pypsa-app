@@ -1,20 +1,20 @@
 """The app's only door to `datarecord`.
 
-Networks are stored as datarecord parquet directories. Everything the rest of
-the app does with one — converting an uploaded source file into a record,
-opening a record for lazy per-attribute reads, reading one page of a component
-table out of it, materialising a `pypsa.Network` back out of it, sizing it on
-disk — goes through here, so no other module imports `datarecord` and the
-storage format stays swappable from one file.
+Networks are stored as datarecord parquet directories. Converting an uploaded
+source file into a record, opening a record for lazy per-attribute reads,
+reading one page of a component table out of it, materialising a
+`pypsa.Network` back out of it, sizing it on disk, all of it goes through
+here, so no other module imports `datarecord` and the storage format stays
+swappable from one file.
 
 Failures cross the door as `RecordError`, never as whatever pypsa, duckdb or
-narwhals happened to raise underneath: callers refuse a bad file on one
+narwhals happened to raise underneath. Callers refuse a bad file on one
 exception type instead of guessing at a library's exception tree. Their
 messages are written for the user and name no path the app chose, since a
-`ValueError` reaches the client verbatim (`utils.errors.sanitize_task_error`);
-the underlying error stays chained, for the logs.
+`ValueError` reaches the client verbatim (`utils.errors.sanitize_task_error`).
+The underlying error stays chained, for the logs.
 
-Each call opens its own in-memory DuckDB connection: connections are cheap,
+Each call opens its own in-memory DuckDB connection. Connections are cheap,
 carry the record root they were opened against, and a shared one would need a
 lock the read path does not otherwise want.
 """
@@ -45,8 +45,8 @@ if TYPE_CHECKING:
 SUPPORTED_SOURCE_SUFFIXES: frozenset[str] = frozenset({".nc", ".h5", ".xlsx"})
 
 # `.nc` and `.h5` sources are HDF5-backed and the local-mode task queue runs
-# imports on a thread pool; HDF5 is not thread-safe. Held only around the
-# `pypsa.Network(source)` call below — reads of an already-written record are
+# imports on a thread pool, and HDF5 is not thread-safe. Held only around the
+# `pypsa.Network(source)` call below, reads of an already-written record are
 # pure parquet and take no lock.
 _source_load_lock = threading.Lock()
 
@@ -55,7 +55,7 @@ class RecordError(ValueError):
     """A network and a record could not be turned into one another.
 
     A `ValueError`, because that is what the routes and the CLI already treat
-    as "the file you handed us is not usable" rather than as a server fault.
+    as an unusable file handed in by the user rather than as a server fault.
     """
 
 
@@ -84,12 +84,12 @@ def load_source_network(path: Path) -> pypsa.Network:
 def write_network_record(n: pypsa.Network, dest: Path) -> None:
     """Persist `n` as a standalone record directory at `dest`.
 
-    Atomicity is datarecord's own: it writes to a sibling `.staging/` directory
+    Atomicity is datarecord's own. It writes to a sibling `.staging/` directory
     and renames, so a failed write leaves no `dest`. An existing `dest` is a
     `FileExistsError` rather than an overwrite, which fresh UUID paths never hit.
 
-    Networks datarecord cannot represent — one still carrying pypsa's `"now"`
-    placeholder snapshot is the common case — fail here, as a `RecordWriteError`.
+    Networks datarecord cannot represent, most commonly one still carrying
+    pypsa's `"now"` placeholder snapshot, fail here as a `RecordWriteError`.
     """
     try:
         write_record(None, PyPSA.to_datarecord(n), connect(), uri=str(dest))
@@ -99,7 +99,7 @@ def write_network_record(n: pypsa.Network, dest: Path) -> None:
 
 
 def open_record(path: Path) -> DirectoryRecord:
-    """The record at `path`; no file is scanned until a frame is looked up."""
+    """The record at `path`. No file is scanned until a frame is looked up."""
     return DirectoryRecord(str(path), connect())
 
 
@@ -133,7 +133,7 @@ class ComponentPage(TypedDict):
 # The member name is the table's index rather than a column of it.
 _NAME_COLUMN = "name"
 
-# How a record files a row, not attributes of the component: the type the file
+# How a record files a row, not attributes of the component, the type the file
 # is already named after, the tombstone flag, the scenario axis.
 _BOOKKEEPING_COLUMNS = frozenset({"component_type", "deleted", "scenario"})
 
@@ -165,12 +165,12 @@ def component_page(  # noqa: PLR0913
 
     Filtering, sorting and the slice are all pushed into the frame, so the only
     rows that leave the parquet files are the page itself plus the count behind
-    `total` — a component table never loads the network.
+    `total`. A component table never loads the network.
 
-    Static means non-varying: an attribute that varies over a snapshot lives in
+    Static means non-varying, an attribute that varies over a snapshot lives in
     the record's long frames and is no column here.
 
-    Raises `KeyError` for a component type the record does not hold; the route
+    Raises `KeyError` for a component type the record does not hold. The route
     maps that to a 404.
     """
     frame = _component_frame(open_record(record_path), component)
@@ -212,7 +212,7 @@ def _component_frame(record: DirectoryRecord, component: str) -> nw.LazyFrame[An
     """The wide frame `component`'s members are in, node types before branch ones.
 
     datarecord keeps the two apart, and which one a pypsa type lands in is its
-    business, not the caller's — asking for `Line` should not depend on knowing
+    business, not the caller's, asking for `Line` should not depend on knowing
     it is a connection.
     """
     frames = record.components if component in record.components else record.connections
@@ -265,14 +265,14 @@ def _dtype_name(dtype: object) -> str:
 class _OrderedRecord:
     """A `DirectoryRecord` whose member frames carry an `order_key` column.
 
-    Works around a gap in datarecord at the pinned commit: the PyPSA tool
+    Works around a gap in datarecord at the pinned commit. The PyPSA tool
     restores member order with `ORDER BY order_key`, but only the layered read
-    path emits that column — a standalone directory's order is its file order,
+    path emits that column. A standalone directory's order is its file order,
     so `PyPSA.build(DirectoryRecord(...))` fails to bind the column. Numbering
     the rows as they come out of the parquet file reproduces exactly the order
     the tool is asking for. Drop this once datarecord builds from a directory.
 
-    Only `build_network` needs it; `open_record` hands out the plain record so
+    Only `build_network` needs it. `open_record` hands out the plain record so
     reads see the columns the files actually hold.
     """
 

@@ -44,8 +44,8 @@ export default function TablesView({ networkId }: { networkId: string }) {
   const { data, isLoading, isFetching, isPlaceholderData, error } = useComponentData(networkId, component, {
     offset,
     limit: PAGE_SIZE,
-    // The name column's SortButton uses "index" as its field key (it renders the
-    // record's index, labeled "name"), but the backend's real column is "name".
+    // The name column's SortButton uses `index` as its field key since it renders
+    // the record's index labeled `name`, but the backend's real column is `name`.
     sort_by: sortBy === "index" ? "name" : sortBy || undefined,
     sort_dir: sortDir,
     search: debouncedSearch || undefined,

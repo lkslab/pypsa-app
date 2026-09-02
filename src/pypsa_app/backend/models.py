@@ -243,8 +243,8 @@ class Network(Base, ProjectScoped):
         TIMESTAMP, server_default=func.now(), index=True
     )
     update_history: Mapped[list[Any] | None] = mapped_column(JSON, default=list)
-    # Storage: the datarecord directory the network lives in, plus the name of
-    # the source file it was converted from.
+    # The datarecord directory the network lives in, plus the name of the
+    # source file it was converted from.
     filename: Mapped[str] = mapped_column(String(255))
     record_path: Mapped[str] = mapped_column(Text, unique=True, index=True)
     source_path: Mapped[str | None] = mapped_column(Text)
