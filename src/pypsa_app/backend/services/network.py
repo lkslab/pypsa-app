@@ -395,8 +395,8 @@ def import_network_file(  # noqa: PLR0913
 def commit_imported_network(db: Session, network: Network) -> None:
     """Commit the row `import_network_file` flushed, or take its record down.
 
-    Until the commit lands, the record directory exists for that row alone; a
-    commit that fails would otherwise leave it orphaned on disk.
+    The record directory exists for that row alone, so a failed commit would
+    orphan it on disk.
     """
     record = Path(network.record_path)
     try:

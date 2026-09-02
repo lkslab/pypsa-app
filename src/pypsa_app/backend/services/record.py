@@ -159,8 +159,7 @@ class ComponentPage(TypedDict):
 # The member name is the table's index rather than a column of it.
 _NAME_COLUMN = "name"
 
-# How a record files a row, not attributes of the component: the scenario axis
-# and the member-order key the record regenerates on every read.
+# How a record files a row, not attributes of the component.
 _BOOKKEEPING_COLUMNS = frozenset({"scenario", "order_key"})
 
 # The table client switches on `bool` and on an `int`/`float` prefix, so the

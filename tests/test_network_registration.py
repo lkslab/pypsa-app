@@ -179,9 +179,8 @@ def test_registering_an_unreadable_file_is_refused(
 def write_unconvertible_nc(path: Path) -> Path:
     """A valid netCDF network datarecord cannot represent.
 
-    A name claimed by two component types — the record format keys members by
-    name across types, so the writer refuses it: a file that loads but cannot
-    be stored.
+    The record format keys members by name across component types, so a name
+    claimed twice loads fine but cannot be stored.
     """
     n = pypsa.Network()
     n.add("Carrier", "same")
