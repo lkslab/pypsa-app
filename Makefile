@@ -37,11 +37,14 @@ dev:
 # One `uv sync` up front, then `--no-sync`, so all three Python steps share one
 # environment. ruff runs on src/ only: tests/ still carries pre-existing violations.
 # pytest keeps the stack-dependent suites out via the marker in pyproject.toml.
+# design-lint.sh runs before the frontend lint step since it is the fastest
+# frontend check (grep, no toolchain).
 check:
 	uv sync --extra dev --extra server --extra runs --extra agent
 	uv run --no-sync ruff check src/
 	uv run --no-sync mypy
 	uv run --no-sync pytest
+	bash scripts/design-lint.sh
 	cd frontend/app && npm run lint
 	cd frontend/app && npm run build
 

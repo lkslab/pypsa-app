@@ -25,7 +25,7 @@ export function formatBytes(bytes: number | null | undefined): string {
   do {
     v /= 1024
     i++
-    // Step up on anything that would render as "1024.0" once rounded to one decimal.
+    // Step up on anything that would render as "1024.0" once we round to one decimal.
   } while (v >= 1023.95 && i < units.length - 1)
   return `${v.toFixed(1)} ${units[i]}`
 }
