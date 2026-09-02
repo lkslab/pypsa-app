@@ -272,7 +272,7 @@ describe("SidebarProjects tree rows", () => {
       contents({
         runs: [
           {
-            job_id: "j1",
+            id: "j1",
             workflow: "https://github.com/PyPSA/pypsa-eur",
             configfile: "config/test/config.validator.yaml",
             status: "RUNNING",
@@ -291,7 +291,7 @@ describe("SidebarProjects tree rows", () => {
     fetchStub.route(
       "/api/v1/projects/A/contents",
       contents({
-        runs: [{ job_id: "j1", workflow: "https://github.com/PyPSA/pypsa-eur", configfile: null, status: "COMPLETED" }],
+        runs: [{ id: "j1", workflow: "https://github.com/PyPSA/pypsa-eur", configfile: null, status: "COMPLETED" }],
       }),
     )
     useWorkspaceLayout.setState({ currentProjectId: "A" })

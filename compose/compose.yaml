@@ -33,6 +33,7 @@ services:
       AGENT_APP_URL: http://api:8000
       # Absolute in-container mount path, shared with snakedispatch and the agent.
       PROJECTS_ROOT: /data/projects
+      # Container-perspective overrides of the host-relative .env.local values.
       # The storage path must be the same string in the api and worker
       # containers: persisted results record it absolutely.
       PREFECT_API_URL: http://prefect-server:4200/api
@@ -80,10 +81,17 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
       REDIS_URL: redis://redis:6379/0
       DATA_DIR: /data
-      SNAKEDISPATCH_BACKENDS: local=http://snakedispatch:8000
       PROJECTS_ROOT: /data/projects
       PREFECT_API_URL: http://prefect-server:4200/api
       PREFECT_LOCAL_STORAGE_PATH: /data/prefect-results
+      # Run flows resolve a run's Snakedispatch backend straight from its DB
+      # row (see backend/tasks/run_flows.py::_resolve_client), not from this
+      # setting. Only the API's startup seeding needs it.
+      SNAKEDISPATCH_BACKENDS: ""
+      # How many workflow runs (local + HPC wrapper flows) this worker
+      # executes at once. Runs are heavy, but the HPC wrapper flow only
+      # submits and polls, so it can afford far more than the default of 1.
+      PYPSA_RUN_CONCURRENCY: "10"
     # watchfiles (already in the image via uvicorn[standard]) restarts the worker
     # on src changes, matching the API's --reload.
     command: ["watchfiles", "--filter", "python", "python -m pypsa_app.worker", "/app/src"]

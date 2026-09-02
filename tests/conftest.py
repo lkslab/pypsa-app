@@ -289,6 +289,7 @@ def _eager_flow_runs(request: pytest.FixtureRequest, fresh_engine, monkeypatch):
     from prefect.flow_engine import run_flow
 
     import pypsa_app.backend.main as main_module
+    from pypsa_app.backend.services import run_dispatch
     from pypsa_app.backend.tasks import dispatch, serving
 
     # A lifespan run in an unrelated test must not start the real serve loop.
@@ -298,6 +299,9 @@ def _eager_flow_runs(request: pytest.FixtureRequest, fresh_engine, monkeypatch):
 
     flows_by_path = {
         f"{fl.name}/{serving.DEPLOYMENT_NAME}": fl for fl in serving.SERVED_FLOWS
+    } | {
+        f"{fl.name}/{serving.RUN_DEPLOYMENT_NAME}": fl
+        for fl in serving.RUN_SERVED_FLOWS
     }
     pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="test-flow")
 
@@ -312,6 +316,9 @@ def _eager_flow_runs(request: pytest.FixtureRequest, fresh_engine, monkeypatch):
         return flow_run
 
     monkeypatch.setattr(dispatch, "arun_deployment", _submit_in_thread)
+    # run_dispatch.dispatch_run submits runs the same way, through its own
+    # module-level import of the same Prefect function.
+    monkeypatch.setattr(run_dispatch, "arun_deployment", _submit_in_thread)
     yield
     pool.shutdown(wait=True)
 
@@ -324,9 +331,11 @@ def app_factory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         *routers: tuple[APIRouter, str],
         **settings_overrides: object,
     ) -> FastAPI:
-        url = f"sqlite:///{tmp_path}/test.db"
-        monkeypatch.setattr(settings_module.settings, "database_url", url)
+        # Mirror local mode's derived layout ({data_dir}/pypsa-app.db) so a
+        # flow subprocess handed only DATA_DIR resolves the same database.
         monkeypatch.setattr(settings_module.settings, "data_dir", str(tmp_path))
+        url = f"sqlite:///{tmp_path}/pypsa-app.db"
+        monkeypatch.setattr(settings_module.settings, "database_url", url)
         for name, value in settings_overrides.items():
             monkeypatch.setattr(settings_module.settings, name, value)
         run_migrations()

@@ -1,424 +1,695 @@
-"""Local mode runs the vendored snakedispatch in-process.
+"""How a run executes in local mode.
 
-A full run lifecycle goes through /api/v1/runs/ against the ASGI-mounted
-snakedispatch app, with the ComputeBackend stubbed so no real snakemake runs.
+Two layers, both real. The lower layer drives the Prefect flow directly
+(``run_flows.py``) under the session's Prefect harness, against a real
+(local-path) git remote and a fake ``pixi`` on PATH: workdir preparation,
+subprocess handling, and row bookkeeping are all genuine, with only snakemake
+itself faked. The upper layer is the path a user actually takes, through
+``/runs``: the eager seam runs the same flow for real but in-thread, which
+covers create, live logs, and the terminal snapshot fast; cancelling a live
+subprocess needs the one thing the eager seam cannot give it (a real
+subprocess Prefect can signal), so that lands in the single test marked
+``prefect_serve``, which drives the real local run deployment end to end.
 """
 
 from __future__ import annotations
 
 import asyncio
+import os
+import signal as signal_module
 import subprocess
 import threading
 import time
 import uuid
-from contextlib import contextmanager
-from typing import TYPE_CHECKING
-from unittest.mock import AsyncMock
+from pathlib import Path
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from prefect.exceptions import TerminationSignal
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
-if TYPE_CHECKING:
-    from collections.abc import Iterator
-    from pathlib import Path
-
-import pypsa_app.backend.services.snakedispatch_inprocess as sip
-import pypsa_app.backend.settings as settings_module
-from pypsa_app.backend.auth.authenticate import _auth_disabled_user_id
-from pypsa_app.backend.main import create_app
-from pypsa_app.backend.services import backend_registry as registry_module
-from pypsa_app.backend.services.snakedispatch import (
-    SnakedispatchClient,
-    SnakedispatchError,
+from pypsa_app.backend.api.routes.runs import router as runs_router
+from pypsa_app.backend.database import new_session
+from pypsa_app.backend.models import (
+    Project,
+    Run,
+    RunStatus,
+    SnakedispatchBackend,
+    User,
 )
-from pypsa_app.backend.services.snakedispatch_inprocess import (
-    LOCAL_BACKEND_URL,
-    InProcessSnakedispatchClient,
-)
+from pypsa_app.backend.services.backend_registry import LOCAL_BACKEND_URL
+from pypsa_app.backend.services.project_workdir import project_dir, snkmt_db_path
+from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
+from pypsa_app.backend.settings import settings
+from pypsa_app.backend.tasks import run_flows
 
-API = "/api/v1"
+API = "/runs"
 JSON = {"Accept": "application/json"}
 
 
 @pytest.fixture
-def stub_backend(tmp_path, monkeypatch: pytest.MonkeyPatch):
-    """Replace LocalBackend with a stub so execute_job runs no snakemake.
+def app(app_factory) -> FastAPI:
+    """A migrated database plus the admin user, with data_dir under tmp_path.
 
-    prepare_keyed delegates to the real LocalBackend when given a workdir_path, so a
-    registered project's HEAD and dirtiness come from real git. Every other call stays
-    stubbed.
+    Only the runs router: local runs never talk to an ASGI-mounted
+    snakedispatch, so nothing here mounts one.
     """
-    from snakedispatch.backends.base import KeyedPrepareResult  # noqa: PLC0415
-    from snakedispatch.backends.local import LocalBackend  # noqa: PLC0415
-    from snakedispatch.config import LocalConfig  # noqa: PLC0415
+    return app_factory((runs_router, "/runs"))
 
-    work_dir = str(tmp_path / "work")
-    real = LocalBackend(LocalConfig(scratch_dir=str(tmp_path / "scratch")))
-    keyed = KeyedPrepareResult(
-        work_dir=work_dir, git_ref="main", git_sha="abc123", git_dirty=False
+
+def _git(cwd: Path, *args: str) -> str:
+    result = subprocess.run(
+        ["git", *args], cwd=cwd, check=True, capture_output=True, text=True
     )
-
-    async def _prepare_keyed(job_id, key, workflow, git_ref, *, workdir_path=None):  # noqa: ANN001, ANN202
-        if workdir_path is None:
-            return keyed
-        return await real.prepare_keyed(
-            job_id, key, workflow, git_ref, workdir_path=workdir_path
-        )
-
-    backend = AsyncMock()
-    backend.accepts_local_path = True
-    backend.accepts_workdir_key = True
-    backend.prepare = AsyncMock(return_value=(work_dir, "main", "abc123"))
-    backend.prepare_in_place = AsyncMock(return_value=(work_dir, "main", "abc123"))
-    backend.prepare_keyed = AsyncMock(side_effect=_prepare_keyed)
-    backend.setup = AsyncMock()
-    backend.launch = AsyncMock()
-    backend.restore_cache = AsyncMock(return_value=False)
-    backend.save_cache = AsyncMock()
-    backend.list_workflow_files = AsyncMock(
-        return_value=[{"path": "results/output.csv", "size": 1234}]
-    )
-    backend.sync_snkmt_db = AsyncMock()
-    backend.check_job_status = AsyncMock(return_value=None)
-    backend.cleanup = AsyncMock()
-    backend.cleanup_in_place = AsyncMock()
-
-    async def _monitor(job_id, work_dir, log_callback, byte_offset=0):  # noqa: ANN001, ANN202, ARG001
-        log_callback("hello from run")
-        return 0
-
-    backend.monitor = AsyncMock(side_effect=_monitor)
-
-    monkeypatch.setattr(
-        "snakedispatch.backends.local.LocalBackend",
-        lambda config: backend,  # noqa: ARG005
-    )
-    return backend
+    return result.stdout
 
 
 @pytest.fixture
-def local_app(tmp_path, monkeypatch: pytest.MonkeyPatch, stub_backend):
-    """A local-mode app with in-process snakedispatch live for the test."""
-    monkeypatch.setattr(settings_module.settings, "mode", "local")
-    monkeypatch.setattr(settings_module.settings, "data_dir", str(tmp_path))
-    monkeypatch.setattr(
-        settings_module.settings, "database_url", f"sqlite:///{tmp_path}/test.db"
+def origin_repo(tmp_path: Path) -> Path:
+    """A git remote with one commit, clonable by local path."""
+    repo = tmp_path / "origin"
+    repo.mkdir()
+    _git(repo, "init", "-b", "main")
+    _git(repo, "config", "user.email", "t@example.invalid")
+    _git(repo, "config", "user.name", "t")
+    (repo / "Snakefile").write_text("rule all:\n    shell: 'true'\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-m", "init")
+    return repo
+
+
+def _head_sha(repo: Path) -> str:
+    return _git(repo, "rev-parse", "HEAD").strip()
+
+
+def _project(db: Session, **kwargs) -> Project:
+    user = db.scalar(select(User).where(User.username == "system"))
+    project = Project(name=f"p-{uuid.uuid4().hex[:8]}", user_id=user.id, **kwargs)
+    db.add(project)
+    db.commit()
+    return project
+
+
+def _spec(
+    project: Project, workflow_url: str, git_ref: str | None = None
+) -> run_flows.RunSpec:
+    """A RunSpec for ``project``, the way ``_spec_from`` would build it."""
+    return run_flows.RunSpec(
+        run_id=uuid.uuid4(),
+        project_id=project.id,
+        workdir=project_dir(project),
+        in_place=project.path is not None,
+        snkmt_db=snkmt_db_path(project),
+        workflow_url=workflow_url,
+        git_ref=git_ref,
+        configfile=None,
+        snakemake_args=[],
+        extra_files={},
     )
-    # The auth-disabled user is process-cached. Drop a prior test's stale row.
-    _auth_disabled_user_id.cache_clear()
-    with TestClient(create_app()) as client:
-        yield client
 
 
-def _create_project(client: TestClient) -> str:
-    res = client.post(f"{API}/projects/", headers=JSON, json={"name": "p"})
-    assert res.status_code == 201, res.text
-    return res.json()["id"]
-
-
-def _submit_run(client: TestClient, project_id: str | None = None) -> str:
-    if project_id is None:
-        project_id = _create_project(client)
-    res = client.post(
-        f"{API}/runs/",
-        headers=JSON,
-        json={
-            "project_id": project_id,
-            "workflow": "https://github.com/PyPSA/pypsa-eur",
-        },
+def add_local_backend(db: Session) -> SnakedispatchBackend:
+    existing = db.scalar(
+        select(SnakedispatchBackend).where(
+            SnakedispatchBackend.url == LOCAL_BACKEND_URL
+        )
     )
-    assert res.status_code == 201, res.text
-    return res.json()["id"]
+    if existing:
+        return existing
+    backend = SnakedispatchBackend(name="local", url=LOCAL_BACKEND_URL, is_active=True)
+    db.add(backend)
+    db.commit()
+    return backend
 
 
-def _poll_status(client: TestClient, run_id: str, target: str) -> str:
-    for _ in range(100):
-        res = client.get(f"{API}/runs/{run_id}", headers=JSON)
-        assert res.status_code == 200, res.text
-        status = res.json()["status"]
-        if status == target:
-            return status
-        time.sleep(0.05)
-    return status
+# --- workdir preparation ---------------------------------------------------
 
 
-def test_local_lists_exactly_one_backend_named_local(local_app: TestClient) -> None:
-    res = local_app.get(f"{API}/runs/backends", headers=JSON)
+def test_prepare_workdir_clones_the_workflow(db: Session, origin_repo: Path) -> None:
+    project = _project(db)
 
-    assert res.status_code == 200, res.text
-    backends = res.json()
-    assert len(backends) == 1
-    assert backends[0]["name"] == "local"
+    info = run_flows._prepare_workdir(_spec(project, str(origin_repo), None))
 
-
-def test_run_reaches_completed(local_app: TestClient) -> None:
-    run_id = _submit_run(local_app)
-
-    assert _poll_status(local_app, run_id, "COMPLETED") == "COMPLETED"
+    assert info.path == project_dir(project)
+    assert (info.path / "Snakefile").is_file()
+    assert info.sha == _head_sha(origin_repo)
+    assert info.dirty is False
 
 
-def test_log_streaming_returns_bytes(local_app: TestClient) -> None:
-    run_id = _submit_run(local_app)
-    _poll_status(local_app, run_id, "COMPLETED")
+def test_prepare_workdir_reuses_an_existing_clone(
+    db: Session, origin_repo: Path
+) -> None:
+    project = _project(db)
+    first = run_flows._prepare_workdir(_spec(project, str(origin_repo), None))
+    (first.path / "results").mkdir()
+    (first.path / "results" / "out.csv").write_text("kept\n")
 
-    res = local_app.get(f"{API}/runs/{run_id}/logs", params={"format": "text"})
+    second = run_flows._prepare_workdir(_spec(project, str(origin_repo), None))
 
-    assert res.status_code == 200
-    assert isinstance(res.content, bytes)
-    assert b"hello from run" in res.content
-
-
-# --- a registered project runs the user's own checkout -------------------
-
-
-def _git(*args: str, cwd: Path) -> str:
-    result = subprocess.run(
-        ["git", "-c", "user.email=test@test", "-c", "user.name=test", *args],
-        cwd=cwd,
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    return result.stdout.strip()
+    assert second.path == first.path
+    assert (second.path / "results" / "out.csv").read_text() == "kept\n"
 
 
-def make_repo(path: Path) -> Path:
-    """A checkout with one commit, the way a user's own workflow dir looks."""
-    path.mkdir(parents=True, exist_ok=True)
-    _git("init", "-q", "-b", "main", cwd=path)
-    (path / "Snakefile").write_text("rule all:\n    shell: 'echo committed'\n")
-    _git("add", ".", cwd=path)
-    _git("commit", "-q", "-m", "init", cwd=path)
+def test_prepare_workdir_refuses_a_clone_bound_to_another_origin(
+    db: Session, origin_repo: Path, tmp_path: Path
+) -> None:
+    project = _project(db)
+    run_flows._prepare_workdir(_spec(project, str(origin_repo), None))
+
+    with pytest.raises(run_flows.PreparationError, match="bound to origin"):
+        run_flows._prepare_workdir(_spec(project, str(tmp_path / "elsewhere"), None))
+
+
+def test_prepare_workdir_rejects_a_dirty_tree_on_ref_switch(
+    db: Session, origin_repo: Path
+) -> None:
+    project = _project(db)
+    clone = run_flows._prepare_workdir(_spec(project, str(origin_repo), None)).path
+    (clone / "Snakefile").write_text("rule all:\n    shell: 'false'\n")
+
+    with pytest.raises(run_flows.PreparationError, match="local changes"):
+        run_flows._prepare_workdir(_spec(project, str(origin_repo), "main"))
+
+
+def test_prepare_workdir_checks_out_the_requested_ref(
+    db: Session, origin_repo: Path
+) -> None:
+    project = _project(db)
+    run_flows._prepare_workdir(_spec(project, str(origin_repo), None))
+    (origin_repo / "Snakefile").write_text("rule all:\n    shell: 'echo two'\n")
+    _git(origin_repo, "commit", "-am", "second")
+
+    info = run_flows._prepare_workdir(_spec(project, str(origin_repo), "main"))
+
+    assert info.sha == _head_sha(origin_repo)
+    assert "echo two" in (info.path / "Snakefile").read_text()
+
+
+def test_prepare_workdir_runs_a_registered_directory_in_place(
+    db: Session, origin_repo: Path
+) -> None:
+    """No clone, no checkout: HEAD is recorded and the tree is left alone."""
+    project = _project(db, path=str(origin_repo))
+    (origin_repo / "Snakefile").write_text("rule all:\n    shell: 'edited'\n")
+
+    info = run_flows._prepare_workdir(_spec(project, str(origin_repo), "main"))
+
+    assert info.path == origin_repo
+    assert info.sha == _head_sha(origin_repo)
+    assert info.dirty is True
+    assert info.ref is None
+    assert "edited" in (origin_repo / "Snakefile").read_text()
+    exclude = origin_repo / ".git" / "info" / "exclude"
+    assert ".pypsa-app/" in exclude.read_text().splitlines()
+
+
+def test_prepare_workdir_refuses_a_registered_directory_without_git(
+    db: Session, tmp_path: Path
+) -> None:
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    project = _project(db, path=str(plain))
+
+    with pytest.raises(run_flows.PreparationError, match="not a git repository"):
+        run_flows._prepare_workdir(_spec(project, str(plain)))
+
+
+# --- a fake pixi on PATH, driving the flow for real -------------------------
+#
+# A stand-in for pixi: answers the snkmt-logger probe, emits log lines, drops a
+# canned snkmt database where the flow told it to, and exits with the code the
+# test asked for.
+_PIXI_SHIM = """#!/bin/bash
+if [ "$2" = "python" ]; then
+  exit "${SHIM_PROBE_EXIT:-0}"
+fi
+printf '%s\\n' "$@" > "$SHIM_ARGV_LOG"
+echo "snakemake starting"
+db=""
+prev=""
+for a in "$@"; do
+  if [ "$prev" = "--logger-snkmt-db" ]; then db="$a"; fi
+  prev="$a"
+done
+if [ -n "$SHIM_SNKMT_SRC" ] && [ -n "$db" ]; then
+  mkdir -p "$(dirname "$db")"
+  cp "$SHIM_SNKMT_SRC" "$db"
+fi
+if [ -n "$SHIM_SLEEP_PIDFILE" ]; then
+  sleep 300 &
+  echo $! > "$SHIM_SLEEP_PIDFILE"
+  # Tell the flow's process (our parent) that the workflow is now running, so
+  # a cancellation test can signal at a deterministic moment.
+  if [ -n "$SHIM_SIGNAL_PARENT" ]; then kill -"$SHIM_SIGNAL_PARENT" $PPID; fi
+  wait
+fi
+echo "snakemake done"
+exit "${SHIM_EXIT:-0}"
+"""
+
+
+class _Pixi:
+    """The fake pixi on PATH, plus what the last invocation was given."""
+
+    def __init__(self, argv_log: Path) -> None:
+        self.argv_log = argv_log
+
+    def argv(self) -> list[str]:
+        return self.argv_log.read_text().splitlines()
+
+
+@pytest.fixture
+def pixi(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _Pixi:
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    shim = bindir / "pixi"
+    shim.write_text(_PIXI_SHIM)
+    shim.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}{os.environ['PATH']}")
+    argv_log = tmp_path / "pixi-argv.log"
+    monkeypatch.setenv("SHIM_ARGV_LOG", str(argv_log))
+    return _Pixi(argv_log)
+
+
+def _canned_snkmt_db(path: Path, total: int, finished: int) -> Path:
+    """A snkmt database with one workflow row, as the logger plugin writes it."""
+    import sqlite3
+
+    conn = sqlite3.connect(path)
+    with conn:
+        conn.execute(
+            "CREATE TABLE workflows "
+            "(id TEXT PRIMARY KEY, total_job_count INTEGER, jobs_finished INTEGER)"
+        )
+        conn.execute("INSERT INTO workflows VALUES ('wf-1', ?, ?)", (total, finished))
+    conn.close()
     return path
 
 
-def _register(client: TestClient, repo: Path) -> str:
-    res = client.post(
-        f"{API}/projects/register", headers=JSON, json={"path": str(repo)}
+def _new_flow_run():
+    """Register a flow run up front, so its id can be the Run's id."""
+    from prefect.client.orchestration import get_client
+
+    with get_client(sync_client=True) as client:
+        return client.create_flow_run(run_flows.run_workflow_local_flow)
+
+
+def _queued_run(db: Session, project: Project, workflow: str, **kwargs) -> Run:
+    """A QUEUED run whose id is a fresh Prefect flow run's id."""
+    flow_run = _new_flow_run()
+    user = db.scalar(select(User).where(User.username == "system"))
+    run = Run(
+        id=flow_run.id,
+        user_id=user.id,
+        project_id=project.id,
+        workflow=workflow,
+        status=RunStatus.QUEUED,
+        **kwargs,
     )
-    assert res.status_code == 201, res.text
-    return res.json()["id"]
+    db.add(run)
+    db.commit()
+    run.flow_run = flow_run
+    return run
 
 
-def _submit_registered(client: TestClient, project_id: str) -> str:
-    """Submits with no workflow and no ref. The tree is the whole request."""
-    res = client.post(f"{API}/runs/", headers=JSON, json={"project_id": project_id})
-    assert res.status_code == 201, res.text
-    return res.json()["id"]
+def _execute(run: Run):
+    from prefect.flow_engine import run_flow
+
+    return run_flow(run_flows.run_workflow_local_flow, flow_run=run.flow_run)
 
 
-def test_registered_project_run_executes_the_working_tree(
-    local_app: TestClient, tmp_path: Path, stub_backend
+def test_completed_run_records_exit_code_counts_and_pin(
+    db: Session, origin_repo: Path, pixi: _Pixi, tmp_path: Path, monkeypatch
 ) -> None:
-    repo = make_repo(tmp_path / "study")
-    project_id = _register(local_app, repo)
-    # Uncommitted, since the working tree runs, not HEAD.
-    (repo / "Snakefile").write_text("rule all:\n    shell: 'echo edited'\n")
-    (repo / "results").mkdir()
-    (repo / "results" / "output.txt").write_text("from the edited tree")
+    monkeypatch.setenv(
+        "SHIM_SNKMT_SRC", str(_canned_snkmt_db(tmp_path / "canned.db", 7, 7))
+    )
+    project = _project(db)
+    run = _queued_run(db, project, str(origin_repo), configfile="config/test.yaml")
 
-    run_id = _submit_registered(local_app, project_id)
-    assert _poll_status(local_app, run_id, "COMPLETED") == "COMPLETED"
+    _execute(run)
 
-    detail = local_app.get(f"{API}/runs/{run_id}", headers=JSON).json()
-    assert detail["workflow"] == str(repo)
-    assert detail["git_sha"] == _git("rev-parse", "HEAD", cwd=repo)
-    assert detail["git_dirty"] is True
-
-    # In place, no key to clone into.
-    kwargs = stub_backend.prepare_keyed.await_args.kwargs
-    assert kwargs["workdir_path"] == str(repo)
-
-    # In-place execution never checks out or resets, so edits survive.
-    assert "edited" in (repo / "Snakefile").read_text()
-    listing = local_app.get(
-        f"{API}/projects/{project_id}/workdir",
-        params={"path": "results"},
-        headers=JSON,
-    ).json()
-    assert "results/output.txt" in [e["path"] for e in listing["entries"]]
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.COMPLETED
+    assert row.exit_code == 0
+    assert (row.total_job_count, row.jobs_finished) == (7, 7)
+    assert row.started_at is not None
+    assert row.completed_at is not None
+    assert row.git_sha == _head_sha(origin_repo)
+    assert row.git_dirty is False
+    assert db.get(Project, project.id).workflow_sha == _head_sha(origin_repo)
+    assert snkmt_db_path(project).is_file()
+    argv = pixi.argv()
+    assert argv[:3] == ["run", "snakemake", "--logger"]
+    assert "--logger-snkmt-db" in argv
+    assert argv[argv.index("--configfile") + 1] == "config/test.yaml"
 
 
 def test_registered_project_run_leaves_the_registration_pin(
-    local_app: TestClient, tmp_path: Path
+    db: Session, origin_repo: Path, pixi: _Pixi, tmp_path: Path, monkeypatch
 ) -> None:
     """HEAD moves with the user's commits, but the registration pin does not."""
-    repo = make_repo(tmp_path / "study")
-    project_id = _register(local_app, repo)
-    pinned = local_app.get(f"{API}/projects/{project_id}", headers=JSON).json()[
-        "workflow_sha"
-    ]
-    (repo / "extra.txt").write_text("x")
-    _git("add", ".", cwd=repo)
-    _git("commit", "-q", "-m", "second", cwd=repo)
-
-    run_id = _submit_registered(local_app, project_id)
-    assert _poll_status(local_app, run_id, "COMPLETED") == "COMPLETED"
-
-    detail = local_app.get(f"{API}/runs/{run_id}", headers=JSON).json()
-    head = _git("rev-parse", "HEAD", cwd=repo)
-    assert detail["git_sha"] == head != pinned
-    project = local_app.get(f"{API}/projects/{project_id}", headers=JSON).json()
-    assert project["workflow_sha"] == pinned
-
-
-def test_registry_builds_inprocess_only_for_local_url() -> None:
-    registry_module.backend_registry.clear()
-    local_id = uuid.uuid4()
-    remote_id = uuid.uuid4()
-
-    registry_module.backend_registry.register(local_id, "local", LOCAL_BACKEND_URL)
-    registry_module.backend_registry.register(remote_id, "remote", "http://sd:8000")
-
-    local_client = registry_module.backend_registry.get_client(local_id)
-    remote_client = registry_module.backend_registry.get_client(remote_id)
-
-    assert isinstance(local_client, InProcessSnakedispatchClient)
-    assert isinstance(remote_client, SnakedispatchClient)
-    assert not isinstance(remote_client, InProcessSnakedispatchClient)
-
-
-def test_client_for_backend_stays_http_for_server_url() -> None:
-    row = registry_module.SnakedispatchBackend(name="remote", url="http://sd:8000")
-
-    client = registry_module.client_for_backend(row)
-
-    assert type(client) is SnakedispatchClient
-
-
-# --- streaming bridge, over a controllable fake stream -------------------
-#
-# ASGITransport surfaces app exceptions at the transport boundary and buffers
-# the body, so a fake client that yields chunks lazily is the only way to drive
-# a genuine post-headers body error and a full-queue stall through the bridge.
-
-
-class _FakeResponse:
-    def __init__(self, status: int, chunks, fail_after: int | None) -> None:  # noqa: ANN001
-        self.status_code = status
-        self._chunks = chunks
-        self._fail_after = fail_after
-
-    async def aiter_bytes(self) -> object:
-        sent = 0
-        for chunk in self._chunks:
-            yield chunk
-            sent += 1
-            if self._fail_after is not None and sent == self._fail_after:
-                msg = "boom mid stream"
-                raise RuntimeError(msg)
-
-
-class _FakeStreamCM:
-    def __init__(self, response: _FakeResponse) -> None:
-        self._response = response
-
-    async def __aenter__(self) -> _FakeResponse:
-        return self._response
-
-    async def __aexit__(self, *exc: object) -> bool:
-        return False
-
-
-class _FakeClient:
-    def __init__(self, response: _FakeResponse) -> None:
-        self._response = response
-
-    def stream(self, *_a: object, **_kw: object) -> _FakeStreamCM:
-        return _FakeStreamCM(self._response)
-
-    async def aclose(self) -> None:
-        pass
-
-
-@contextmanager
-def _bridge_over(response: _FakeResponse) -> Iterator[InProcessSnakedispatchClient]:
-    """Wire the in-process client to a fake stream on its own loop thread."""
-    loop = asyncio.new_event_loop()
-    thread = threading.Thread(target=loop.run_forever, daemon=True)
-    thread.start()
-    prev = sip._state
-    sip._state = sip._LocalState(
-        loop=loop,
-        thread=thread,
-        store=None,
-        backend=None,
-        client=_FakeClient(response),
-        tasks=[],
+    monkeypatch.setenv(
+        "SHIM_SNKMT_SRC", str(_canned_snkmt_db(tmp_path / "canned.db", 1, 1))
     )
+    project = _project(db, path=str(origin_repo), workflow_sha="pinned")
+    (origin_repo / "extra.txt").write_text("x")
+    _git(origin_repo, "add", "-A")
+    _git(origin_repo, "commit", "-m", "second")
+    run = _queued_run(db, project, str(origin_repo))
+
+    _execute(run)
+
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.COMPLETED
+    assert row.git_sha == _head_sha(origin_repo)
+    assert row.git_dirty is False
+    assert db.get(Project, project.id).workflow_sha == "pinned"
+    assert snkmt_db_path(project) == origin_repo / ".pypsa-app" / "snkmt.db"
+    assert snkmt_db_path(project).is_file()
+
+
+def test_completion_fires_the_run_callback_once(
+    db: Session, origin_repo: Path, pixi: _Pixi, monkeypatch
+) -> None:
+    """Before 3.2's callback fix, callback_url was inert for a local run:
+    _finalize is the flow's only terminal-status writer, and it never told
+    anyone."""
+    project = _project(db)
+    run = _queued_run(
+        db, project, str(origin_repo), callback_url="http://listener.invalid/hook"
+    )
+    calls: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        run_flows,
+        "send_pending",
+        lambda p: calls.append((p.payload["run_id"], p.payload["status"])),
+    )
+
+    _execute(run)
+
+    assert calls == [(str(run.id), RunStatus.COMPLETED.value)]
+
+
+def test_a_run_that_fails_before_execution_does_not_inherit_the_previous_runs_counts(
+    db: Session, origin_repo: Path, pixi: _Pixi, tmp_path: Path, monkeypatch
+) -> None:
+    """_finalize must not read db_path for a run that never reached
+    _reset_snkmt_db: that file still belongs to whichever run wrote it last."""
+    monkeypatch.setenv(
+        "SHIM_SNKMT_SRC", str(_canned_snkmt_db(tmp_path / "canned.db", 7, 7))
+    )
+    project = _project(db)
+    first = _queued_run(db, project, str(origin_repo))
+    _execute(first)
+    db.expire_all()
+    assert db.get(Run, first.id).total_job_count == 7  # sanity: real counts landed
+
+    # A second run whose workflow doesn't match the already-cloned origin:
+    # _prepare_workdir raises before _reset_snkmt_db ever touches db_path.
+    second = _queued_run(db, project, str(tmp_path / "elsewhere"))
+    with pytest.raises(run_flows.PreparationError):
+        _execute(second)
+
+    db.expire_all()
+    row = db.get(Run, second.id)
+    assert row.status is RunStatus.FAILED
+    assert row.total_job_count is None
+    assert row.jobs_finished is None
+
+
+def test_nonzero_exit_fails_the_row_and_the_flow_run(
+    db: Session, origin_repo: Path, pixi: _Pixi, monkeypatch
+) -> None:
+    monkeypatch.setenv("SHIM_EXIT", "2")
+    project = _project(db)
+    run = _queued_run(db, project, str(origin_repo))
+
+    with pytest.raises(run_flows.WorkflowFailedError):
+        _execute(run)
+
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.FAILED
+    assert row.exit_code == 2
+    assert row.completed_at is not None
+
+
+def test_pre_terminal_row_aborts_before_launching_snakemake(
+    db: Session, origin_repo: Path, pixi: _Pixi
+) -> None:
+    """A row already CANCELLED (by the cancel route) or CRASHED (by the
+    reconcile poller) before this flow reaches ``_mark_running`` must not be
+    resurrected into RUNNING with snakemake then actually launched on top of
+    whatever it already settled as."""
+    project = _project(db)
+    run = _queued_run(db, project, str(origin_repo))
+    run.status = RunStatus.CANCELLED
+    db.commit()
+
+    _execute(run)
+
+    assert not pixi.argv_log.exists(), "snakemake must never have been launched"
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.CANCELLED
+    assert row.started_at is None
+
+
+def _wait_dead(pid: int, timeout: float = 10.0) -> bool:
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def test_cancellation_kills_the_process_group_and_cancels_the_row(
+    db: Session, origin_repo: Path, pixi: _Pixi, tmp_path: Path, monkeypatch
+) -> None:
+    pidfile = tmp_path / "workflow-child.pid"
+    monkeypatch.setenv("SHIM_SLEEP_PIDFILE", str(pidfile))
+    # The workflow SIGTERMs this process once it is running, which is how a
+    # Prefect runner cancels a flow run: the engine's handler turns it into a
+    # TerminationSignal raised inside the flow.
+    monkeypatch.setenv("SHIM_SIGNAL_PARENT", "TERM")
+    project = _project(db)
+    run = _queued_run(db, project, str(origin_repo))
+
+    # Prefect re-delivers the signal to the previous handler on its way out,
+    # which would otherwise kill the test session.
+    previous = signal_module.signal(signal_module.SIGTERM, lambda *_: None)
     try:
-        yield InProcessSnakedispatchClient(LOCAL_BACKEND_URL)
+        with pytest.raises(TerminationSignal):
+            _execute(run)
     finally:
-        if sip._state is None:
-            # A test already ran stop_local_snakedispatch(), tearing the loop
-            # down. Just restore the previous state.
-            sip._state = prev
-        else:
-            # Let any in-flight pump unwind before killing the loop, so teardown
-            # does not race a task that is mid-await.
-            for stream in list(sip._state.streams):
-                stream.abandoned.set()
-            deadline = time.time() + 5
-            while sip._state.streams and time.time() < deadline:
-                time.sleep(0.02)
-            sip._state = prev
-            loop.call_soon_threadsafe(loop.stop)
-            thread.join(timeout=5)
-            loop.close()
+        signal_module.signal(signal_module.SIGTERM, previous)
+
+    child_pid = int(pidfile.read_text().strip())
+    assert _wait_dead(child_pid), "the workflow's process group outlived the flow"
+
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.CANCELLED
+    assert row.completed_at is not None
 
 
-def _endless_chunks() -> Iterator[bytes]:
-    while True:
-        yield b"x" * 16
+# --- heartbeat ----------------------------------------------------------
+#
+# The main thread is blocked streaming the subprocess's stdout for the run's
+# whole duration, so a small helper thread is what bumps the row's heartbeat
+# instead — the reconcile poller's only way to tell a live local worker from
+# one that got SIGKILLed.
 
 
-def test_midstream_error_raises_not_truncates() -> None:
-    response = _FakeResponse(200, [b"chunk-1", b"chunk-2"], fail_after=2)
-    with _bridge_over(response) as client:
-        received: list[bytes] = []
-        with pytest.raises(SnakedispatchError):
-            # extend keeps the chunks delivered before the failure raises.
-            received.extend(client._proxy_stream("/logs"))
+def test_completed_run_gets_at_least_one_heartbeat_bump(
+    db: Session, origin_repo: Path, pixi: _Pixi
+) -> None:
+    project = _project(db)
+    run = _queued_run(db, project, str(origin_repo))
 
-    assert b"".join(received) == b"chunk-1chunk-2"
+    _execute(run)
 
-
-def test_early_abandonment_unblocks_the_pump() -> None:
-    response = _FakeResponse(200, _endless_chunks(), fail_after=None)
-    with _bridge_over(response) as client:
-        gen = client._proxy_stream("/logs")
-        assert next(gen)  # pull one chunk, then walk away
-        gen.close()
-
-        # The pump must notice the abandoned consumer and finish, freeing its
-        # queue-put worker rather than blocking forever on the full queue.
-        deadline = time.time() + 5
-        while sip._state.streams and time.time() < deadline:
-            time.sleep(0.05)
-        assert not sip._state.streams
+    db.expire_all()
+    assert db.get(Run, run.id).heartbeat_at is not None
 
 
-def test_stop_unblocks_a_live_consumer() -> None:
-    response = _FakeResponse(200, _endless_chunks(), fail_after=None)
-    with _bridge_over(response) as client:
-        gen = client._proxy_stream("/logs")
-        assert next(gen)  # a consumer is now mid-drain
+def test_heartbeat_loop_bumps_the_row_until_stopped(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(run_flows, "_LOCAL_HEARTBEAT_INTERVAL", 0.05)
+    project = _project(db)
+    user = db.scalar(select(User).where(User.username == "system"))
+    run = Run(
+        id=uuid.uuid4(),
+        user_id=user.id,
+        project_id=project.id,
+        workflow="irrelevant",
+        status=RunStatus.RUNNING,
+    )
+    db.add(run)
+    db.commit()
 
-        drained = threading.Event()
+    stop = threading.Event()
+    thread = threading.Thread(target=run_flows._heartbeat_loop, args=(run.id, stop))
+    thread.start()
+    time.sleep(0.2)
+    stop.set()
+    thread.join(timeout=2.0)
+    assert not thread.is_alive()
 
-        def _consume() -> None:
+    db.expire_all()
+    settled = db.get(Run, run.id).heartbeat_at
+    assert settled is not None
+
+    time.sleep(0.2)
+    db.expire_all()
+    assert db.get(Run, run.id).heartbeat_at == settled
+
+
+# --- the path a user takes: through the API ---------------------------------
+
+
+def _wait_for_terminal_row(run_id: uuid.UUID, timeout: float = 30.0) -> Run:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        with new_session() as session:
+            row = session.get(Run, run_id)
+        if row is not None and row.status in TERMINAL_STATUSES:
+            return row
+        time.sleep(0.1)
+    raise AssertionError(f"run {run_id} never reached a terminal status")
+
+
+def test_local_run_completes_end_to_end_through_the_api(
+    app: FastAPI,
+    db: Session,
+    origin_repo: Path,
+    pixi: _Pixi,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The eager seam runs the dispatched flow for real: a real git clone, a
+    real pixi subprocess (only snakemake itself is faked), and the terminal
+    snapshot and logs the route surfaces come from that real execution."""
+    monkeypatch.setenv(
+        "SHIM_SNKMT_SRC", str(_canned_snkmt_db(tmp_path / "canned.db", 3, 3))
+    )
+    project = _project(db, workflow_url=str(origin_repo))
+    add_local_backend(db)
+    client = TestClient(app)
+
+    res = client.post(f"{API}/", headers=JSON, json={"project_id": str(project.id)})
+    assert res.status_code == 201, res.text
+    body = res.json()
+    assert body["status"] == "QUEUED"
+    run_id = uuid.UUID(body["id"])
+
+    row = _wait_for_terminal_row(run_id)
+    assert row.status is RunStatus.COMPLETED
+    assert row.exit_code == 0
+    assert row.git_sha == _head_sha(origin_repo)
+    assert (row.total_job_count, row.jobs_finished) == (3, 3)
+
+    detail = client.get(f"{API}/{run_id}")
+    assert detail.status_code == 200
+    assert detail.json()["status"] == "COMPLETED"
+
+    logs = client.get(f"{API}/{run_id}/logs", params={"format": "text"})
+    assert logs.status_code == 200
+    assert "snakemake starting" in logs.text
+    assert "snakemake done" in logs.text
+
+
+def _wait_for_pidfile(path: Path, timeout: float = 60.0) -> int:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if path.is_file():
+            text = path.read_text().strip()
+            if text:
+                return int(text)
+        time.sleep(0.1)
+    raise AssertionError(f"{path} was never written")
+
+
+def _wait_for_deployment(name: str, timeout: float = 60) -> None:
+    """Block until the serve loop has registered ``name`` with the API."""
+    from prefect.client.orchestration import get_client
+
+    async def _exists() -> bool:
+        async with get_client() as client:
             try:
-                for _ in gen:
-                    pass
-            except SnakedispatchError:
-                pass
-            finally:
-                drained.set()
+                await client.read_deployment_by_name(name)
+            except Exception:  # noqa: BLE001
+                return False
+            return True
 
-        threading.Thread(target=_consume, daemon=True).start()
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if asyncio.run(_exists()):
+            return
+        time.sleep(0.5)
+    raise AssertionError(f"deployment {name} never registered")
 
-        # Teardown while the consumer is still draining must unblock it, not
-        # hang it waiting for a sentinel the cancelled pump never sends.
-        sip.stop_local_snakedispatch()
 
-        assert drained.wait(timeout=5), "consumer hung after teardown"
+@pytest.mark.prefect_serve
+def test_local_run_cancel_kills_the_workflow_subprocess_through_the_real_serve_loop(
+    app: FastAPI,
+    db: Session,
+    origin_repo: Path,
+    pixi: _Pixi,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The real path: a serve-loop deployment worker runs the flow as a
+    genuine subprocess, so cancelling it exercises Prefect's own cancellation
+    manager (real signal delivery) rather than the eager seam's in-thread
+    call, which nothing outside the process could ever signal.
+    """
+    from prefect.settings import PREFECT_SERVER_DATABASE_CONNECTION_URL
+
+    from pypsa_app.backend.tasks.serving import (
+        RUN_DEPLOYMENT_NAME,
+        start_local_prefect,
+    )
+
+    # The flow subprocess builds its own app Settings() straight from the
+    # environment, not from this process's monkeypatched settings object.
+    # DATABASE_URL is a server-mode setting, so local mode forbids it; DATA_DIR
+    # is enough, since the subprocess derives {data_dir}/pypsa-app.db — the same
+    # database this test's app already migrated and is serving requests against.
+    monkeypatch.setenv("DATA_DIR", settings.data_dir)
+    monkeypatch.setenv(
+        "PREFECT_SERVER_DATABASE_CONNECTION_URL",
+        PREFECT_SERVER_DATABASE_CONNECTION_URL.value(),
+    )
+    pidfile = tmp_path / "workflow-child.pid"
+    monkeypatch.setenv("SHIM_SLEEP_PIDFILE", str(pidfile))
+
+    project = _project(db, workflow_url=str(origin_repo))
+    add_local_backend(db)
+
+    start_local_prefect()
+    _wait_for_deployment(f"run-workflow-local/{RUN_DEPLOYMENT_NAME}")
+
+    client = TestClient(app)
+    res = client.post(f"{API}/", headers=JSON, json={"project_id": str(project.id)})
+    assert res.status_code == 201, res.text
+    run_id = uuid.UUID(res.json()["id"])
+
+    child_pid = _wait_for_pidfile(pidfile)
+
+    cancel = client.post(f"{API}/{run_id}/cancel")
+    assert cancel.status_code == 200, cancel.text
+
+    assert _wait_dead(child_pid), "the workflow subprocess outlived cancellation"
+
+    row = _wait_for_terminal_row(run_id)
+    assert row.status is RunStatus.CANCELLED

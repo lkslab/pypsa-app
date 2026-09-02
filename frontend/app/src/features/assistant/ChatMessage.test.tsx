@@ -29,7 +29,7 @@ describe("ChatMessage parts", () => {
   it("renders a run-ref part as a chip linking to the run", async () => {
     const fetch = stubFetch()
     fetch.route("/api/v1/runs/", { data: [], meta: {} })
-    fetch.route(`/api/v1/runs/${RUN_ID}`, { job_id: RUN_ID, status: "COMPLETED" })
+    fetch.route(`/api/v1/runs/${RUN_ID}`, { id: RUN_ID, status: "COMPLETED" })
     renderTurn(assistantTurn([{ type: "run-ref", run_id: RUN_ID, name: "cfg.yaml" }]))
 
     const link = await screen.findByRole("link", { name: /cfg\.yaml/ })
@@ -133,7 +133,7 @@ describe("event-role message", () => {
   it("shows only the first text line and never the log tail", async () => {
     const fetch = stubFetch()
     fetch.route("/api/v1/runs/", { data: [], meta: {} })
-    fetch.route(`/api/v1/runs/${RUN_ID}`, { job_id: RUN_ID, status: "FAILED" })
+    fetch.route(`/api/v1/runs/${RUN_ID}`, { id: RUN_ID, status: "FAILED" })
     renderTurn(eventTurn)
 
     expect(screen.getByText(/finished with status FAILED/)).toBeInTheDocument()

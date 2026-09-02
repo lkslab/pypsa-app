@@ -1,5 +1,6 @@
 """Workflow run routes."""
 
+import asyncio
 import logging
 import urllib.parse
 import uuid
@@ -23,6 +24,7 @@ from pypsa_app.backend.api.deps import (
 )
 from pypsa_app.backend.api.pagination import FilteredListParams
 from pypsa_app.backend.api.routes.projects import file_download_response
+from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
     Permission,
     Project,
@@ -30,6 +32,7 @@ from pypsa_app.backend.models import (
     RunStatus,
     SnakedispatchBackend,
     User,
+    _utcnow,
 )
 from pypsa_app.backend.permissions import can_modify, has_permission
 from pypsa_app.backend.schemas.backend import BackendPublicResponse
@@ -41,22 +44,29 @@ from pypsa_app.backend.schemas.run import (
     RunResponse,
     RunUpdate,
 )
-from pypsa_app.backend.services.backend_registry import backend_registry
+from pypsa_app.backend.services.backend_registry import (
+    LOCAL_BACKEND_NAME,
+    LOCAL_BACKEND_URL,
+    backend_registry,
+)
 from pypsa_app.backend.services.callback import send_after_response
 from pypsa_app.backend.services.config_deviations import compute_deviations
-from pypsa_app.backend.services.config_snapshot import run_config_snapshot
 from pypsa_app.backend.services.project_workdir import (
     has_workflow_clone,
     resolve_workdir_file,
 )
-from pypsa_app.backend.services.snakedispatch import SnakedispatchError
-from pypsa_app.backend.services.snakedispatch_inprocess import LOCAL_BACKEND_NAME
-from pypsa_app.backend.services.sync import (
-    TERMINAL_STATUSES,
-    delete_run_and_remote,
-    list_runs_page,
-    sync_run_from_job,
+from pypsa_app.backend.services.run_dispatch import RunCreateParams, dispatch_run
+from pypsa_app.backend.services.run_live import (
+    NoWorkflowDataError,
+    cancel_prefect_run,
+    local_run_workflow,
+    prefect_log_sse,
+    prefect_log_text_stream,
+    refresh_local_run,
 )
+from pypsa_app.backend.services.run_queries import delete_run_and_remote, list_runs_page
+from pypsa_app.backend.services.run_status import TERMINAL_STATUSES, apply_job_progress
+from pypsa_app.backend.services.snakedispatch import SnakedispatchError
 from pypsa_app.backend.services.workdir_git import show_file
 from pypsa_app.backend.services.workspace import ensure_ground_truth
 from pypsa_app.backend.settings import settings
@@ -141,8 +151,8 @@ def _guard_ref(project: Project, git_ref: str | None) -> None:
 _AS_IS = "registered projects run the working tree as-is"
 
 
-def in_place_workdir(project: Project, backend: SnakedispatchBackend) -> dict[str, Any]:
-    """The submit-payload workdir for a registered project, or refuse the run.
+def guard_in_place(project: Project, backend: SnakedispatchBackend) -> None:
+    """Refuse a registered project's run unless it can execute in place.
 
     An absolute local path means nothing to a remote executor, so only the
     local backend can run one.
@@ -153,7 +163,6 @@ def in_place_workdir(project: Project, backend: SnakedispatchBackend) -> dict[st
         )
     if not has_workflow_clone(project):
         raise HTTPException(409, f"project directory unavailable: {project.path}")
-    return {"workdir_path": project.path}
 
 
 def _guard_tree_edits(body: RunCreate) -> None:
@@ -173,16 +182,21 @@ def _guard_tree_edits(body: RunCreate) -> None:
 
 
 @router.post("/", status_code=201)
-def create_run(
+async def create_run(
     body: RunCreate,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_permission(Permission.RUNS_MODIFY))],
 ) -> RunResponse:
     """Submit a new run inside its project's workdir.
 
-    A provisioned project runs a keyed clone of its pinned workflow. A
-    registered one runs the user's own checkout in place.
+    A provisioned project runs a keyed clone of its pinned workflow, a
+    registered one the user's own checkout in place. One creation path for
+    every backend: ``dispatch_run`` picks the flow that executes it
+    (in-process for local, through Snakedispatch for anything else).
     """
+    if body.env_vars:
+        raise HTTPException(422, "env_vars are not supported yet")
+
     available = _get_user_backends(user, db)
     if not available:
         raise HTTPException(503, "No execution backends available")
@@ -205,63 +219,34 @@ def create_run(
 
     if project.path is not None:
         _guard_tree_edits(body)
+        guard_in_place(project, backend)
         # `workflow` here is the path, not a git URL, recorded only as provenance.
         workflow = project.path
-        workdir: dict[str, Any] = in_place_workdir(project, backend)
     else:
         _guard_ref(project, body.git_ref)
         workflow = _pin_workflow(project, body.workflow)
-        workdir = {"workdir_key": str(project.id)}
 
-    payload: dict[str, Any] = {
-        "workflow": workflow,
-        **workdir,
-        "configfile": body.configfile,
-        "snakemake_args": body.snakemake_args,
-        "extra_files": body.extra_files,
-        "env_vars": body.env_vars,
-    }
-    payload = {k: v for k, v in payload.items() if v is not None}
-
-    client = backend_registry.require_client(backend.id)
-    result = client.submit_job(payload)
-
-    config_snapshot = run_config_snapshot(
-        project,
-        result.get("workflow", workflow),
-        result.get("configfile", body.configfile),
-        body.git_ref,
-    )
-
-    run = Run(
-        # Snakedispatch sends the id as a JSON string; the column is a real UUID,
-        # which SQLite's type processor rejects (postgres coerces it silently).
-        job_id=uuid.UUID(result["job_id"]),
-        user_id=user.id,
-        backend_id=backend.id,
-        project_id=project.id,
-        workflow=result.get("workflow", workflow),
-        configfile=result.get("configfile", body.configfile),
+    params = RunCreateParams(
+        workflow=workflow,
+        configfile=body.configfile,
+        git_ref=body.git_ref,
         snakemake_args=body.snakemake_args,
         extra_files=body.extra_files,
         callback_url=str(body.callback_url) if body.callback_url else None,
         visibility=body.visibility,
-        config_snapshot=config_snapshot,
-        status=RunStatus(result.get("status", "PENDING")),
     )
-    db.add(run)
-    db.commit()
-    db.refresh(run, ["owner", "backend", "networks"])
+    run = await dispatch_run(
+        db, user=user, project=project, backend=backend, params=params
+    )
 
     logger.info(
         "Run created",
         extra={
-            "run_id": result["job_id"],
+            "run_id": str(run.id),
             "user": user.username,
             "backend": backend.name,
         },
     )
-
     return RunResponse.model_validate(run)
 
 
@@ -277,24 +262,29 @@ def list_runs(
 
 @router.get("/{run_id}")
 def get_run(
-    background_tasks: BackgroundTasks,
     auth: Annotated[Authorized[Run], Depends(require_run("read"))],
     db: Annotated[Session, Depends(get_db)],
 ) -> RunResponse:
     """Get run detail."""
     run = auth.model
-    # Sync from Snakedispatch if not in terminal state
     if run.status not in TERMINAL_STATUSES:
-        client = backend_registry.get_client(run.backend_id)
-        if client:
-            try:
-                job = client.get_job(str(run.job_id))
-                callback_due = sync_run_from_job(run, job, db)
-                db.commit()
-                if callback_due:
-                    send_after_response(background_tasks, run)
-            except SnakedispatchError:
-                logger.warning("Run sync failed for %s", run.job_id, exc_info=True)
+        if run.snakedispatch_job_id is None:
+            # Local runs are never polled: the flow itself pushes status at
+            # start and completion. A live read only refreshes job counts.
+            refresh_local_run(run, db)
+        else:
+            client = backend_registry.get_client(run.backend_id)
+            if client:
+                try:
+                    job = client.get_job(str(run.snakedispatch_job_id))
+                    # Status is the wrapper flow's job to write and the
+                    # reconcile poller's to catch if it doesn't — a live read
+                    # here only refreshes the counters the UI polls while it
+                    # waits, never the status itself.
+                    apply_job_progress(run, job)
+                    db.commit()
+                except SnakedispatchError:
+                    logger.warning("Run sync failed for %s", run.id, exc_info=True)
 
     return RunResponse.model_validate(run)
 
@@ -361,24 +351,86 @@ def update_run(
     return RunResponse.model_validate(run)
 
 
+def _is_local_backend(run: Run) -> bool:
+    """True when ``run`` executes on the local Prefect sentinel backend.
+
+    Distinct from ``run.snakedispatch_job_id is None``: an HPC run has no job
+    id yet either, for the brief window between dispatch and its wrapper
+    flow's submit call actually landing (``tasks/run_flows.py``'s
+    ``_mark_submitted``). A row whose backend was since deleted (SET NULL) has
+    no way left to tell, so it falls through to whichever the job-id check
+    already tells the caller — never local.
+    """
+    return run.backend is not None and run.backend.url == LOCAL_BACKEND_URL
+
+
+# How often to poll the row while an HPC run has not yet reported a
+# Snakedispatch job id. That window is normally a single network round trip
+# (the wrapper flow's own submit call), not the remote job's runtime, so a
+# short interval and no absolute timeout: a terminal row (a submit failure)
+# always ends the wait regardless.
+_HPC_SUBMIT_POLL_INTERVAL = 1.0
+
+
+async def _await_hpc_job_id(run_id: uuid.UUID) -> uuid.UUID | None:
+    """Poll until the row gets a Snakedispatch job id, or settles terminal.
+
+    None means the row went terminal without ever getting one — a submit
+    failure — so the caller falls back to the wrapper flow's own Prefect
+    logs, which carry that failure's context. Each tick opens its own short
+    session rather than holding one across the sleep.
+    """
+    while True:
+        with new_session() as db:
+            row = db.get(Run, run_id)
+            if row is None:
+                return None
+            if row.snakedispatch_job_id is not None:
+                return row.snakedispatch_job_id
+            if row.status in TERMINAL_STATUSES:
+                return None
+        await asyncio.sleep(_HPC_SUBMIT_POLL_INTERVAL)
+
+
 @router.get("/{run_id}/logs")
-def stream_run_logs(
+async def stream_run_logs(
     auth: Annotated[Authorized[Run], Depends(require_run("read"))],
     output_format: Annotated[
         Literal["text"] | None,
         Query(alias="format", description="'text' for plain text logs"),
     ] = None,
 ) -> StreamingResponse:
-    """Stream live logs via SSE, or plain text with ?format=text."""
+    """Stream live logs via SSE, or plain text with ?format=text.
+
+    A local run has no Snakedispatch client to ask; its logs live in Prefect,
+    keyed by the run's own id (the flow run it executes as). An HPC run with
+    no job id yet is mid-dispatch, not local: this waits it out rather than
+    falling into the Prefect branch and staying there for the run's whole
+    life, since a caller (the frontend's log view) opens this stream once on
+    mount and never re-branches later.
+    """
     run = auth.model
+    job_id = run.snakedispatch_job_id
+    if not _is_local_backend(run) and job_id is None:
+        job_id = await _await_hpc_job_id(run.id)
+
+    if job_id is None:
+        if output_format == "text":
+            return StreamingResponse(
+                prefect_log_text_stream(run.id), media_type="text/plain"
+            )
+        return StreamingResponse(
+            prefect_log_sse(run.id), media_type="text/event-stream"
+        )
+
     sd_client = backend_registry.require_client(run.backend_id)
     if output_format == "text":
         return StreamingResponse(
-            sd_client.get_job_logs_text(str(run.job_id)),
+            sd_client.get_job_logs_text(str(job_id)),
             media_type="text/plain",
         )
     return StreamingResponse(
-        sd_client.subscribe_job_logs(str(run.job_id)),
+        sd_client.subscribe_job_logs(str(job_id)),
         media_type="text/event-stream",
     )
 
@@ -387,10 +439,27 @@ def stream_run_logs(
 def get_run_workflow(
     auth: Annotated[Authorized[Run], Depends(require_run("read"))],
 ) -> dict[str, Any]:
-    """Get workflow metadata (DAG, rules, jobs, errors) for a run."""
+    """Get workflow metadata (DAG, rules, jobs, errors) for a run.
+
+    Branches on the run's backend, not job-id presence: an HPC run with no
+    job id yet is mid-dispatch, not local, and must not read whatever the
+    project's local snkmt database happens to hold from an unrelated local
+    run. A single GET, polled by the frontend, so a pre-submit HPC run simply
+    404s until the wrapper flow's submit call lands rather than waiting here.
+    """
     run = auth.model
+    if _is_local_backend(run):
+        if run.project is not None:
+            try:
+                return local_run_workflow(run.project)
+            except NoWorkflowDataError:
+                pass
+        raise HTTPException(404, "Workflow data not available for this run")
+
+    if run.snakedispatch_job_id is None:
+        raise HTTPException(404, "Workflow data not available for this run")
     client = backend_registry.require_client(run.backend_id)
-    return client.get_job_workflow(str(run.job_id))
+    return client.get_job_workflow(str(run.snakedispatch_job_id))
 
 
 @router.get("/{run_id}/outputs/{path:path}")
@@ -416,29 +485,47 @@ def cancel_run(
     auth: Annotated[Authorized[Run], Depends(require_run("modify"))],
     db: Annotated[Session, Depends(get_db)],
 ) -> MessageResponse:
-    """Cancel a running run. Keeps the record visible."""
+    """Cancel a running run. Keeps the record visible.
+
+    Every run, local or HPC, executes as a Prefect flow now, so stopping that
+    flow is what actually tears down execution either way — the flow's own
+    teardown does the process killing (local) or the remote cancel (HPC's
+    ``finally``). The Snakedispatch cancel below is a courtesy on top of that
+    for an HPC run, best-effort: the flow's own poll loop would eventually
+    give up on a 404'd job regardless.
+    """
     run = auth.model
 
-    sd_client = backend_registry.require_client(run.backend_id)
+    if run.snakedispatch_job_id is not None:
+        sd_client = backend_registry.require_client(run.backend_id)
+        try:
+            sd_client.cancel_job(str(run.snakedispatch_job_id))
+        except SnakedispatchError:
+            logger.warning(
+                "Snakedispatch cancel failed for run %s", run.id, exc_info=True
+            )
+
+    # Best-effort: Prefect orchestrates the actual transition. The row
+    # settles here regardless, so a UI waiting on this response sees
+    # CANCELLED even if the flow takes a moment to catch up, or if Prefect
+    # itself is unreachable right now — an outage here must not 500 the
+    # route after the Snakedispatch cancel above already went through, nor
+    # skip marking the row and firing its callback.
     try:
-        result = sd_client.cancel_job(str(run.job_id))
-        callback_due = sync_run_from_job(run, result, db)
+        asyncio.run(cancel_prefect_run(run.id))
+    except Exception:  # noqa: BLE001 remote cancel is best-effort, the row still settles
+        logger.warning("Prefect cancel failed for run %s", run.id, exc_info=True)
+    if run.status not in TERMINAL_STATUSES:
+        run.status = RunStatus.CANCELLED
+        if run.completed_at is None:
+            run.completed_at = _utcnow()
         db.commit()
-        if callback_due:
-            send_after_response(background_tasks, run)
-    except SnakedispatchError as e:
-        if e.status_code in (404, 409):
-            if run.status not in TERMINAL_STATUSES:
-                run.status = RunStatus.CANCELLED
-                db.commit()
-                send_after_response(background_tasks, run)
-        else:
-            raise
+        send_after_response(background_tasks, run)
 
     logger.info(
         "Run cancelled",
         extra={
-            "run_id": str(run.job_id),
+            "run_id": str(run.id),
             "user": auth.user.username,
         },
     )
@@ -453,7 +540,7 @@ def delete_run(
 ) -> MessageResponse:
     """Delete a run, cancel if still active, and delete the DB row."""
     run = auth.model
-    run_id = str(run.job_id)
+    run_id = str(run.id)
     message = delete_run_and_remote(run, db)
 
     logger.info(

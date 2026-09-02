@@ -533,7 +533,7 @@ function OverviewTab({
   runId: string
   onOpenSection: (id: string) => void
 }) {
-  const failed = run.status === "FAILED" || run.status === "ERROR"
+  const failed = run.status === "FAILED" || run.status === "CRASHED"
 
   return (
     <ScrollArea className="h-full">
@@ -684,7 +684,7 @@ export default function RunDetailPage() {
 
   const project = run.project_id ? projects.get(run.project_id) : undefined
   const terminal = isTerminalRun(run.status)
-  const failed = run.status === "FAILED" || run.status === "ERROR"
+  const failed = run.status === "FAILED" || run.status === "CRASHED"
   const label = run.workflow
   const writable = mayWrite(run.owner.username)
 

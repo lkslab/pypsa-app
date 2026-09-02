@@ -68,8 +68,9 @@ class RunCreate(BaseModel):
     env_vars: dict[str, str] | None = Field(
         default=None,
         description=(
-            "Environment variables set before execution. "
-            "Keys are variable names, values are their contents."
+            "Not currently supported: passing this rejects the request with a "
+            "422, on every backend. Reserved until per-run environment "
+            "variables have somewhere to persist."
         ),
     )
     backend_id: uuid.UUID | None = Field(
@@ -113,9 +114,9 @@ class RunCreate(BaseModel):
 class RunSummary(BaseModel):
     """Lightweight run representation for list endpoints."""
 
-    model_config = ConfigDict(from_attributes=True, populate_by_name=True)
+    model_config = ConfigDict(from_attributes=True)
 
-    id: uuid.UUID = Field(validation_alias="job_id")
+    id: uuid.UUID
     status: RunStatus
     owner: UserPublicResponse
     visibility: Visibility = Visibility.PRIVATE
@@ -136,6 +137,7 @@ class RunSummary(BaseModel):
     git_dirty: bool | None = None
     total_job_count: int | None = None
     jobs_finished: int | None = None
+    exit_code: int | None = None
     # Whether a config snapshot was captured. The content is served separately.
     has_config_snapshot: bool = False
 

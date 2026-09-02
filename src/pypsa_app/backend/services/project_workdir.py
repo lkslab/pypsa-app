@@ -69,6 +69,11 @@ def app_dir(project: Project) -> Path:
     return project_dir(project) / APP_DIR_NAME
 
 
+def snkmt_db_path(project: Project) -> Path:
+    """The snkmt database the project's latest local run logs into."""
+    return app_dir(project) / "snkmt.db"
+
+
 def ensure_app_dir(project: Project) -> Path:
     """Create the app-owned dir with its identity file and return it.
 
@@ -193,7 +198,7 @@ def promote_network(
             original_filename=source.name,
             user_id=user.id,
             db=db,
-            source_run_id=run.job_id if run else None,
+            source_run_id=run.id if run else None,
             source_path=rel_path,
             project_id=project.id,
             dest_dir=ensure_app_dir(project) / "networks",

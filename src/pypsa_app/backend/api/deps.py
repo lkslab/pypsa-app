@@ -117,7 +117,7 @@ def load_run(db: Session, run_id: UUID) -> Run | None:
                 joinedload(Run.networks),
                 joinedload(Run.project),
             )
-            .where(Run.job_id == run_id)
+            .where(Run.id == run_id)
         )
         .unique()
         .first()

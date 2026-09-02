@@ -1,4 +1,4 @@
-import { Ban, Check, CircleAlert, Clock, Loader2, TriangleAlert, Wrench } from "lucide-react"
+import { Ban, Check, CircleAlert, Clock, Loader2, TriangleAlert } from "lucide-react"
 import type { LucideIcon } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Progress } from "@/components/ui/progress"
@@ -12,23 +12,21 @@ import { cn } from "@/lib/utils"
  * translated once here rather than title-cased at each call site.
  */
 export const RUN_STATUS_LABEL: Record<RunStatus, string> = {
-  PENDING: "Queued",
-  SETUP: "Preparing",
+  QUEUED: "Queued",
   RUNNING: "Running",
   COMPLETED: "Completed",
   FAILED: "Failed",
-  ERROR: "Error",
   CANCELLED: "Cancelled",
+  CRASHED: "Error",
 }
 
 const STATUS_STYLES: Record<RunStatus, string> = {
-  PENDING: "bg-secondary text-secondary-foreground",
-  SETUP: "bg-warning/10 text-warning",
+  QUEUED: "bg-secondary text-secondary-foreground",
   RUNNING: "bg-info/10 text-info",
   COMPLETED: "bg-success/10 text-success",
   FAILED: "bg-destructive/10 text-destructive",
-  ERROR: "bg-destructive/10 text-destructive",
   CANCELLED: "bg-secondary text-muted-foreground",
+  CRASHED: "bg-destructive/10 text-destructive",
 }
 
 /**
@@ -37,15 +35,14 @@ const STATUS_STYLES: Record<RunStatus, string> = {
  * "collecting" and "completed" as the same green dot.
  */
 const STATUS_GLYPH: Record<RunStatus, { icon: LucideIcon; className: string }> = {
-  PENDING: { icon: Clock, className: "text-muted-foreground" },
-  SETUP: { icon: Wrench, className: "text-warning" },
+  QUEUED: { icon: Clock, className: "text-muted-foreground" },
   RUNNING: { icon: Loader2, className: "animate-spin text-info" },
   COMPLETED: { icon: Check, className: "text-success" },
-  // FAILED = the run itself failed; ERROR = the run could not be created/dispatched.
+  // FAILED = the run itself failed; CRASHED = the run could not be created/dispatched.
   // Same red, distinct glyph shape so the two are told apart at a glance.
   FAILED: { icon: CircleAlert, className: "text-destructive" },
-  ERROR: { icon: TriangleAlert, className: "text-destructive" },
   CANCELLED: { icon: Ban, className: "text-muted-foreground" },
+  CRASHED: { icon: TriangleAlert, className: "text-destructive" },
 }
 
 export function RunStatusBadge({ status }: { status: RunStatus }) {

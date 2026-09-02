@@ -2420,9 +2420,9 @@
       ],
       "title": "Configfile"
      },
-     "job_id": {
+     "id": {
       "format": "uuid",
-      "title": "Job Id",
+      "title": "Id",
       "type": "string"
      },
      "status": {
@@ -2434,7 +2434,7 @@
      }
     },
     "required": [
-     "job_id",
+     "id",
      "workflow",
      "status"
     ],
@@ -2878,7 +2878,7 @@
         "type": "null"
        }
       ],
-      "description": "Environment variables set before execution. Keys are variable names, values are their contents.",
+      "description": "Not currently supported: passing this rejects the request with a 422, on every backend. Reserved until per-run environment variables have somewhere to persist.",
       "title": "Env Vars"
      },
      "extra_files": {
@@ -3214,6 +3214,17 @@
       "$ref": "#/components/schemas/Visibility",
       "default": "private"
      },
+     "exit_code": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Exit Code"
+     },
      "extra_files": {
       "anyOf": [
        {
@@ -3366,15 +3377,14 @@
     "type": "object"
    },
    "RunStatus": {
-    "description": "Run status, mirrors Snakedispatch's JobStatus.",
+    "description": "Coarse run status, shared by every execution backend.\n\nSnakedispatch's JobStatus and Prefect's StateType each collapse onto these\nsix members through the mapping tables in ``services/run_status.py``,\nrather than the app tracking either vocabulary's finer-grained states.",
     "enum": [
-     "PENDING",
-     "SETUP",
+     "QUEUED",
      "RUNNING",
      "COMPLETED",
      "FAILED",
-     "ERROR",
-     "CANCELLED"
+     "CANCELLED",
+     "CRASHED"
     ],
     "title": "RunStatus",
     "type": "string"
@@ -3428,6 +3438,17 @@
      "effective_visibility": {
       "$ref": "#/components/schemas/Visibility",
       "default": "private"
+     },
+     "exit_code": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Exit Code"
      },
      "git_dirty": {
       "anyOf": [
@@ -6385,7 +6406,7 @@
   },
   "/api/v1/agent/runs": {
    "post": {
-    "description": "Dispatch a run in the session's project workdir.\n\nA provisioned project runs a keyed clone of its pinned workflow. A\nregistered project runs the user's checkout in place, like the runs route.",
+    "description": "Dispatch a run in the session's project workdir.\n\nA provisioned project runs a keyed clone of its pinned workflow. A\nregistered project runs the user's checkout in place, like the runs route.\nOne creation path for every backend: ``dispatch_run`` picks the flow that\nexecutes it.",
     "operationId": "create_agent_run_api_v1_agent_runs_post",
     "parameters": [
      {
@@ -6438,7 +6459,7 @@
   },
   "/api/v1/agent/runs/{run_id}": {
    "get": {
-    "description": "Status of a run linked to this turn's session, read from the DB only.\n\nThe sync loop keeps the row fresh, so this never calls snakedispatch. A run\nnot linked to this session is a 404, same as a missing one, to not leak it.",
+    "description": "Status of a run linked to this turn's session, read from the DB only.\n\nThe run's own flow keeps the row fresh (with the reconcile loop as crash\nnet), so this never calls snakedispatch. A run not linked to this session\nis a 404, same as a missing one, to not leak it.",
     "operationId": "get_agent_run_api_v1_agent_runs__run_id__get",
     "parameters": [
      {
@@ -9133,7 +9154,7 @@
     ]
    },
    "post": {
-    "description": "Submit a new run inside its project's workdir.\n\nA provisioned project runs a keyed clone of its pinned workflow. A\nregistered one runs the user's own checkout in place.",
+    "description": "Submit a new run inside its project's workdir.\n\nA provisioned project runs a keyed clone of its pinned workflow, a\nregistered one the user's own checkout in place. One creation path for\nevery backend: ``dispatch_run`` picks the flow that executes it\n(in-process for local, through Snakedispatch for anything else).",
     "operationId": "create_run_api_v1_runs__post",
     "requestBody": {
      "content": {
@@ -9345,7 +9366,7 @@
   },
   "/api/v1/runs/{run_id}/cancel": {
    "post": {
-    "description": "Cancel a running run. Keeps the record visible.",
+    "description": "Cancel a running run. Keeps the record visible.\n\nEvery run, local or HPC, executes as a Prefect flow now, so stopping that\nflow is what actually tears down execution either way \u2014 the flow's own\nteardown does the process killing (local) or the remote cancel (HPC's\n``finally``). The Snakedispatch cancel below is a courtesy on top of that\nfor an HPC run, best-effort: the flow's own poll loop would eventually\ngive up on a 404'd job regardless.",
     "operationId": "cancel_run_api_v1_runs__run_id__cancel_post",
     "parameters": [
      {
@@ -9483,7 +9504,7 @@
   },
   "/api/v1/runs/{run_id}/logs": {
    "get": {
-    "description": "Stream live logs via SSE, or plain text with ?format=text.",
+    "description": "Stream live logs via SSE, or plain text with ?format=text.\n\nA local run has no Snakedispatch client to ask; its logs live in Prefect,\nkeyed by the run's own id (the flow run it executes as). An HPC run with\nno job id yet is mid-dispatch, not local: this waits it out rather than\nfalling into the Prefect branch and staying there for the run's whole\nlife, since a caller (the frontend's log view) opens this stream once on\nmount and never re-branches later.",
     "operationId": "stream_run_logs_api_v1_runs__run_id__logs_get",
     "parameters": [
      {
@@ -9620,7 +9641,7 @@
   },
   "/api/v1/runs/{run_id}/workflow": {
    "get": {
-    "description": "Get workflow metadata (DAG, rules, jobs, errors) for a run.",
+    "description": "Get workflow metadata (DAG, rules, jobs, errors) for a run.\n\nBranches on the run's backend, not job-id presence: an HPC run with no\njob id yet is mid-dispatch, not local, and must not read whatever the\nproject's local snkmt database happens to hold from an unrelated local\nrun. A single GET, polled by the frontend, so a pre-submit HPC run simply\n404s until the wrapper flow's submit call lands rather than waiting here.",
     "operationId": "get_run_workflow_api_v1_runs__run_id__workflow_get",
     "parameters": [
      {

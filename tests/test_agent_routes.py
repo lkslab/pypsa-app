@@ -1,5 +1,7 @@
 """Agent route authorization and back-channel behavior."""
 
+import subprocess
+import tempfile
 import time
 import uuid
 from pathlib import Path
@@ -32,6 +34,7 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.services import backend_registry as registry_module
 from pypsa_app.backend.settings import API_V1_PREFIX, Settings
+from pypsa_app.backend.tasks import run_flows
 from pypsa_app.backend.utils.agent_token import mint_turn_token
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
@@ -245,14 +248,6 @@ def test_session_crud(agent_client) -> None:
     assert agent_client.get(f"{AGENT_PREFIX}/sessions/").json() == []
 
 
-def _add_backend(db: Session) -> SnakedispatchBackend:
-    name = f"b-{uuid.uuid4().hex[:6]}"
-    b = SnakedispatchBackend(name=name, url=f"http://{name}.invalid")
-    db.add(b)
-    db.commit()
-    return b
-
-
 def _link_run(
     db: Session,
     session_id: str,
@@ -262,7 +257,7 @@ def _link_run(
 ) -> Run:
     session = db.get(AgentSession, uuid.UUID(session_id))
     run = Run(
-        job_id=uuid.uuid4(),
+        id=uuid.uuid4(),
         user_id=session.user_id,
         backend_id=_add_backend(db).id,
         workflow="pypsa-eur",
@@ -290,7 +285,7 @@ def test_pending_run_reported_for_in_flight_run(agent_client, db: Session) -> No
     run = _link_run(db, session_id, status=RunStatus.RUNNING)
 
     pending = _session_row(agent_client, session_id)["pending_run"]
-    assert pending["run_id"] == str(run.job_id)
+    assert pending["run_id"] == str(run.id)
     assert pending["status"] == "RUNNING"
 
 
@@ -878,12 +873,17 @@ def _mint_turn_with_project(
     return mint_turn_token(user.id, turn.id), session, project
 
 
-def _mock_client(monkeypatch, *, job_id: uuid.UUID, status: str = "PENDING") -> Mock:
+def _mock_client(monkeypatch, *, job_id: uuid.UUID, status: str = "COMPLETED") -> Mock:
+    """A Snakedispatch client for the wrapper flow to submit a run through.
+
+    The wrapper flow resolves its client from ``client_for_backend``, so that
+    is what this patches rather than the registry. Defaults to a terminal
+    status so the flow returns as soon as it submits instead of entering its
+    poll loop with an unconfigured ``get_job``.
+    """
     client = Mock()
     client.submit_job.return_value = {"job_id": str(job_id), "status": status}
-    monkeypatch.setattr(
-        registry_module.backend_registry, "require_client", lambda _bid: client
-    )
+    monkeypatch.setattr(run_flows, "client_for_backend", lambda _backend: client)
     return client
 
 
@@ -898,6 +898,9 @@ def _submit_run(agent_client: TestClient, token: str, **body) -> httpx.Response:
 def test_agent_run_happy_path(
     agent_client: TestClient, db: Session, monkeypatch
 ) -> None:
+    """The row's id is the wrapper flow's own run id at response time; the
+    Snakedispatch job id and the submitted payload only land once the flow
+    itself submits, in the background."""
     user = add_user(db, UserRole.ADMIN)
     token, session, project = _mint_turn_with_project(db, user)
     _add_backend(db)
@@ -914,11 +917,24 @@ def test_agent_run_happy_path(
 
     assert r.status_code == 201, r.text
     body = r.json()
-    assert body == {
-        "run_id": str(job_id),
-        "status": "PENDING",
-        "name": "config/test.yaml",
-    }
+    assert body["status"] == "QUEUED"
+    assert body["name"] == "config/test.yaml"
+    run_id = uuid.UUID(body["run_id"])
+
+    run = None
+    for _ in range(100):
+        with new_session() as session_:
+            run = session_.get(Run, run_id)
+        if run is not None and run.snakedispatch_job_id is not None:
+            break
+        time.sleep(0.05)
+
+    assert run is not None
+    assert run.snakedispatch_job_id == job_id
+    assert run.agent_session_id == session.id
+    assert run.project_id == project.id
+    assert run.snakemake_args == ["--cores", "4", "results/net.nc", "logs/run.log"]
+    assert run.workflow == _WORKFLOW
 
     # The keyed payload carries the project's workflow and its id as the key.
     payload = client.submit_job.call_args.args[0]
@@ -935,11 +951,57 @@ def test_agent_run_happy_path(
     assert "targets" not in payload
     assert "local_path" not in payload
 
-    run = db.get(Run, job_id)
+
+def _local_git_origin() -> str:
+    """A throwaway git remote with one commit, for a local run to clone."""
+    repo = Path(tempfile.mkdtemp(prefix="pypsa-app-test-origin-"))
+    for args in (
+        ["git", "init", "-b", "main"],
+        ["git", "config", "user.email", "t@example.invalid"],
+        ["git", "config", "user.name", "t"],
+    ):
+        subprocess.run(args, cwd=repo, check=True, capture_output=True)  # noqa: S603
+    (repo / "Snakefile").write_text("rule all:\n    shell: 'true'\n")
+    subprocess.run(["git", "add", "-A"], cwd=repo, check=True, capture_output=True)  # noqa: S603, S607
+    subprocess.run(  # noqa: S603, S607
+        ["git", "commit", "-m", "init"], cwd=repo, check=True, capture_output=True
+    )
+    return str(repo)
+
+
+def test_agent_run_local_backend_dispatches_the_flow(
+    agent_client: TestClient, db: Session
+) -> None:
+    """The local branch maps targets and links the session same as the HPC
+    branch, but dispatches through run_dispatch onto the run-workflow-local
+    flow instead of a SnakedispatchClient."""
+    user = add_user(db, UserRole.ADMIN)
+    origin = _local_git_origin()
+    token, session, project = _mint_turn_with_project(db, user, workflow_url=origin)
+    db.add(SnakedispatchBackend(name="local", url=registry_module.LOCAL_BACKEND_URL))
+    db.commit()
+
+    r = _submit_run(
+        agent_client,
+        token,
+        configfile="config/test.yaml",
+        targets=["results/net.nc"],
+        snakemake_args=["--cores", "4"],
+    )
+
+    assert r.status_code == 201, r.text
+    body = r.json()
+    assert body["status"] == "QUEUED"
+    assert body["name"] == "config/test.yaml"
+    run_id = uuid.UUID(body["run_id"])
+
+    run = db.get(Run, run_id)
+    assert run.snakedispatch_job_id is None
     assert run.agent_session_id == session.id
     assert run.project_id == project.id
-    assert run.snakemake_args == ["--cores", "4", "results/net.nc", "logs/run.log"]
-    assert run.workflow == _WORKFLOW
+    assert run.workflow == origin
+    # Targets fold into the tail of snakemake_args, same mapping as the HPC path.
+    assert run.snakemake_args == ["--cores", "4", "results/net.nc"]
 
 
 def test_agent_run_without_project_is_409(
@@ -970,23 +1032,42 @@ def test_agent_run_without_pinned_workflow_is_409(
 def test_agent_run_on_a_registered_project_runs_the_directory_in_place(
     agent_client: TestClient, db: Session, tmp_path: Path, monkeypatch
 ) -> None:
-    """A registered project has no clone to key on, and needs no pinned workflow."""
+    """A registered project has no clone to key on, and needs no pinned workflow.
+
+    Only the local backend can run one, and it does so through the local flow:
+    the row records the directory as its workflow and never gets a job id."""
+    user = add_user(db, UserRole.ADMIN)
+    token, _, project = _mint_turn_with_project(db, user, workflow_url=None)
+    repo = _local_git_origin()
+    project.path = repo
+    db.commit()
+    db.add(SnakedispatchBackend(name="local", url=registry_module.LOCAL_BACKEND_URL))
+    db.commit()
+
+    r = _submit_run(agent_client, token, configfile="config/test.yaml")
+
+    assert r.status_code == 201, r.text
+    run = db.get(Run, uuid.UUID(r.json()["run_id"]))
+    assert run.workflow == repo
+    assert run.snakedispatch_job_id is None
+
+
+def test_agent_run_on_a_registered_project_rejects_a_remote_backend(
+    agent_client: TestClient, db: Session, tmp_path: Path
+) -> None:
+    """A path on this machine means nothing to a remote executor."""
     user = add_user(db, UserRole.ADMIN)
     token, _, project = _mint_turn_with_project(db, user, workflow_url=None)
     repo = tmp_path / "study"
     (repo / ".git").mkdir(parents=True)
     project.path = str(repo)
     db.commit()
-    _add_backend(db)
-    client = _mock_client(monkeypatch, job_id=uuid.uuid4())
+    _add_backend(db, "remote")
 
     r = _submit_run(agent_client, token, configfile="config/test.yaml")
 
-    assert r.status_code == 201, r.text
-    payload = client.submit_job.call_args.args[0]
-    assert payload["workflow"] == str(repo)
-    assert payload["workdir_path"] == str(repo)
-    assert "workdir_key" not in payload
+    assert r.status_code == 422
+    assert "local backend" in r.json()["detail"]
 
 
 def test_second_run_queues_instead_of_409(
@@ -996,12 +1077,12 @@ def test_second_run_queues_instead_of_409(
     user = add_user(db, UserRole.ADMIN)
     token, _, _ = _mint_turn_with_project(db, user)
     _add_backend(db)
-    _mock_client(monkeypatch, job_id=uuid.uuid4(), status="RUNNING")
+    _mock_client(monkeypatch, job_id=uuid.uuid4())
 
     first = _submit_run(agent_client, token, configfile="a.yaml")
     assert first.status_code == 201
 
-    _mock_client(monkeypatch, job_id=uuid.uuid4(), status="RUNNING")
+    _mock_client(monkeypatch, job_id=uuid.uuid4())
     second = _submit_run(agent_client, token, configfile="b.yaml")
     assert second.status_code == 201
 
@@ -1058,7 +1139,7 @@ def test_agent_run_status_reads_the_row(agent_client: TestClient, db: Session) -
     token, session, _ = _mint_turn_with_project(db, user)
     backend = _add_backend(db)
     run = Run(
-        job_id=uuid.uuid4(),
+        id=uuid.uuid4(),
         user_id=user.id,
         backend_id=backend.id,
         agent_session_id=session.id,
@@ -1071,13 +1152,13 @@ def test_agent_run_status_reads_the_row(agent_client: TestClient, db: Session) -
     db.commit()
 
     r = agent_client.get(
-        f"{AGENT_PREFIX}/runs/{run.job_id}",
+        f"{AGENT_PREFIX}/runs/{run.id}",
         headers={"Authorization": f"Bearer {token}"},
     )
 
     assert r.status_code == 200
     assert r.json() == {
-        "run_id": str(run.job_id),
+        "run_id": str(run.id),
         "status": "RUNNING",
         "exit_code": None,
         "jobs_finished": 3,
@@ -1094,7 +1175,7 @@ def test_agent_run_status_of_another_session_is_404(
     _other_token, other_session, _ = _mint_turn_with_project(db, user)
     backend = _add_backend(db)
     run = Run(
-        job_id=uuid.uuid4(),
+        id=uuid.uuid4(),
         user_id=user.id,
         backend_id=backend.id,
         agent_session_id=other_session.id,
@@ -1105,7 +1186,7 @@ def test_agent_run_status_of_another_session_is_404(
     db.commit()
 
     r = agent_client.get(
-        f"{AGENT_PREFIX}/runs/{run.job_id}",
+        f"{AGENT_PREFIX}/runs/{run.id}",
         headers={"Authorization": f"Bearer {token}"},
     )
 
@@ -1132,7 +1213,7 @@ def test_agent_promote_creates_network_with_provenance(
     token, session, project = _mint_turn_with_project(db, user)
     backend = _add_backend(db)
     run = Run(
-        job_id=uuid.uuid4(),
+        id=uuid.uuid4(),
         user_id=user.id,
         backend_id=backend.id,
         agent_session_id=session.id,
@@ -1148,7 +1229,7 @@ def test_agent_promote_creates_network_with_provenance(
 
     r = agent_client.post(
         f"{AGENT_PREFIX}/networks/promote",
-        json={"path": "results/net.nc", "run_id": str(run.job_id)},
+        json={"path": "results/net.nc", "run_id": str(run.id)},
         headers={"Authorization": f"Bearer {token}"},
     )
 
@@ -1157,7 +1238,7 @@ def test_agent_promote_creates_network_with_provenance(
     network = db.get(Network, uuid.UUID(body["network_id"]))
     assert network is not None
     assert network.project_id == project.id
-    assert network.source_run_id == run.job_id
+    assert network.source_run_id == run.id
 
 
 def test_agent_promote_without_project_is_409(
@@ -1207,8 +1288,16 @@ def local_agent_client(
                 ).stdout.strip()
 
             g("init", "-b", "main")
-            g("-c", "user.email=t@t", "-c", "user.name=t", "commit",
-              "--allow-empty", "-m", "i")
+            g(
+                "-c",
+                "user.email=t@t",
+                "-c",
+                "user.name=t",
+                "commit",
+                "--allow-empty",
+                "-m",
+                "i",
+            )
             (clone / ".git" / "info" / "exclude").write_text(".pypsa-app/\n")
             sha = g("rev-parse", "HEAD")
             return KeyedPrepareResult(
@@ -1335,7 +1424,7 @@ def test_agent_promote_run_from_another_project_is_422(
     _, _, other_project = _mint_turn_with_project(db, user)
     backend = _add_backend(db)
     foreign_run = Run(
-        job_id=uuid.uuid4(),
+        id=uuid.uuid4(),
         user_id=user.id,
         backend_id=backend.id,
         project_id=other_project.id,
@@ -1350,7 +1439,7 @@ def test_agent_promote_run_from_another_project_is_422(
 
     r = agent_client.post(
         f"{AGENT_PREFIX}/networks/promote",
-        json={"path": "results/net.nc", "run_id": str(foreign_run.job_id)},
+        json={"path": "results/net.nc", "run_id": str(foreign_run.id)},
         headers={"Authorization": f"Bearer {token}"},
     )
 

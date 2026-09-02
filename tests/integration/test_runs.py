@@ -2,8 +2,8 @@
 
 These drive the real snakedispatch backend against the fixture workflow the
 compose test overlay serves, so a green run here means the whole chain (API,
-backend registry, snakedispatch, pixi, snakemake, the shared project tree)
-actually works together.
+the Prefect worker executing the run flow, backend registry, snakedispatch,
+pixi, snakemake, the shared project tree) actually works together.
 """
 
 from typing import Any
@@ -17,7 +17,7 @@ from conftest import FIXTURE_WORKFLOW_URL, poll_run
 
 # Mirrors `TERMINAL_STATUSES` in the backend. Spelled out rather than imported,
 # because the suite is black-box and only knows the public status strings.
-TERMINAL = {"COMPLETED", "FAILED", "ERROR", "CANCELLED"}
+TERMINAL = {"COMPLETED", "FAILED", "CANCELLED", "CRASHED"}
 
 # The fixture workflow ships no pixi.lock on purpose, so the first run on a cold
 # stack pays a full conda solve and download before snakemake even starts. That
@@ -69,7 +69,10 @@ def test_successful_run_produces_logs_and_outputs(
 ) -> None:
     """The happy path: the fixture workflow completes and leaves its output behind."""
     run = submit_run(api, project, local_backend_id, "config/config.yaml")
-    assert run["status"] not in TERMINAL
+    # Creation returns as soon as the run flow is submitted and its row
+    # inserted, before the worker has picked it up: always QUEUED, never a
+    # later status racing in.
+    assert run["status"] == "QUEUED"
     assert run["workflow"] == FIXTURE_WORKFLOW_URL
     assert run["project_id"] == project["id"]
 
@@ -100,8 +103,9 @@ def test_failing_run_reaches_a_failed_status(
 ) -> None:
     """`config/fail.yaml` makes the single rule exit 1, which surfaces as FAILED.
 
-    Not ERROR, because snakedispatch reserves that for a job it could not run at
-    all and maps any non-zero exit code to FAILED.
+    Not CRASHED, because Snakedispatch's raw ``ERROR`` status (which maps to
+    CRASHED) is reserved for a job it could not run at all; any non-zero exit
+    code maps to FAILED instead.
     """
     run = submit_run(api, project, local_backend_id, "config/fail.yaml")
 

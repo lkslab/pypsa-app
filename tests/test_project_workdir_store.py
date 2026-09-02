@@ -470,7 +470,7 @@ def test_promotion_leaves_no_temp_source_behind(promote_env) -> None:
 def test_promotion_with_a_run_links_source_run_id(promote_env) -> None:
     db, user, project, _source = promote_env
     run = Run(
-        job_id=uuid.uuid4(),
+        id=uuid.uuid4(),
         user_id=user.id,
         project_id=project.id,
         workflow="https://example.com/wf",
@@ -481,7 +481,7 @@ def test_promotion_with_a_run_links_source_run_id(promote_env) -> None:
 
     network = promote_network(db, project, "results/net.nc", user, run=run)
 
-    assert network.source_run_id == run.job_id
+    assert network.source_run_id == run.id
 
 
 def test_promotion_inside_a_registered_directory(registered_env, nc_file: Path) -> None:

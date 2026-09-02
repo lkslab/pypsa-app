@@ -224,7 +224,7 @@ class Network(Base, ProjectScoped):
     # Provenance
     # link to the run that produced this network (if any)
     source_run_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("runs.job_id", ondelete="SET NULL"),
+        ForeignKey("runs.id", ondelete="SET NULL"),
         index=True,
     )
     source_run: Mapped["Run | None"] = relationship(foreign_keys=[source_run_id])
@@ -471,15 +471,19 @@ class AgentMessage(Base):
 
 
 class RunStatus(enum.StrEnum):
-    """Run status, mirrors Snakedispatch's JobStatus."""
+    """Coarse run status, shared by every execution backend.
 
-    PENDING = "PENDING"
-    SETUP = "SETUP"
+    Snakedispatch's JobStatus and Prefect's StateType each collapse onto these
+    six members through the mapping tables in ``services/run_status.py``,
+    rather than the app tracking either vocabulary's finer-grained states.
+    """
+
+    QUEUED = "QUEUED"
     RUNNING = "RUNNING"
     COMPLETED = "COMPLETED"
     FAILED = "FAILED"
-    ERROR = "ERROR"
     CANCELLED = "CANCELLED"
+    CRASHED = "CRASHED"
 
 
 class Run(Base, ProjectScoped):
@@ -491,7 +495,14 @@ class Run(Base, ProjectScoped):
 
     __tablename__ = "runs"
 
-    job_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    # The app's own identity for the run, used in URLs and callback payloads.
+    # Also the id of the Prefect flow run executing it (tasks/run_flows.py):
+    # one flow run is one run, local or HPC, so the row and its flow run
+    # always share an id rather than the row tracking one separately.
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    # The Snakedispatch job id this run executes as, distinct from `id`.
+    # Nullable: a local run with no Snakedispatch backend has none.
+    snakedispatch_job_id: Mapped[uuid.UUID | None] = mapped_column(index=True)
     user_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"),
         index=True,
@@ -517,7 +528,7 @@ class Run(Base, ProjectScoped):
     agent_session: Mapped["AgentSession | None"] = relationship(
         foreign_keys=[agent_session_id]
     )
-    # Cross-process marker so the sync loop fires the resume turn only once.
+    # Cross-process marker so the reconcile loop fires the resume turn only once.
     agent_resumed: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=false(), nullable=False
     )
@@ -550,12 +561,16 @@ class Run(Base, ProjectScoped):
     git_dirty: Mapped[bool | None] = mapped_column(Boolean)
     status: Mapped[RunStatus] = mapped_column(
         str_enum(RunStatus, "run_status"),
-        default=RunStatus.PENDING,
+        default=RunStatus.QUEUED,
         nullable=False,
     )
     exit_code: Mapped[int | None] = mapped_column(Integer)
     started_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
     completed_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
+    # Bumped by the executing flow while it is alive (both wrapper flows); the
+    # reconcile poller's own signal that a RUNNING row's worker is still there,
+    # distinct from Prefect's own state which a SIGKILLed worker never updates.
+    heartbeat_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
     total_job_count: Mapped[int | None] = mapped_column(Integer)
     jobs_finished: Mapped[int | None] = mapped_column(Integer)
 

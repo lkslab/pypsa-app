@@ -58,7 +58,7 @@ def network(owner: User, visibility: Visibility = Visibility.PRIVATE) -> Network
 
 def run(owner: User, visibility: Visibility = Visibility.PRIVATE) -> Run:
     return Run(
-        job_id=uuid.uuid4(),
+        id=uuid.uuid4(),
         user_id=owner.id,
         workflow="w",
         status=RunStatus.COMPLETED,

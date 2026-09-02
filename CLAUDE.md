@@ -6,7 +6,7 @@ dev-chain: github-issues
 
 GitHub issues/PRs currently live on `lkslab/pypsa-app`, not `PyPSA/pypsa-app`. Use `--repo lkslab/pypsa-app` for all `gh` operations.
 
-Greenfield policy: while version < 1.0.0 there is no backwards compatibility. No data migrations, no deprecation paths, no compat shims. Delete, don't preserve. Staging data is disposable. Alembic stays squashed to a single revision (regenerate it instead of appending) and `downgrade()` raises. The `/api/v1` prefix stays, but its contents break freely. Ends at 1.0.0.
+Greenfield policy: while version < 1.0.0 there is no backwards compatibility. No data migrations, no deprecation paths, no compat shims. Delete, don't preserve. Staging data is disposable. Alembic stays squashed to a single revision (regenerate it instead of appending) and `downgrade()` raises. When regenerating against SQLite, autogenerate renders boolean server defaults as `sa.text("0")`, which breaks `alembic upgrade` on Postgres — restore `sa.false()` by hand. The `/api/v1` prefix stays, but its contents break freely. Ends at 1.0.0.
 
 ## Common Commands
 
@@ -102,7 +102,7 @@ lint changed files instead.
 
 ### Two deployment modes (`MODE` setting)
 
-- **local**: Single-user, single process, SQLite, ephemeral Prefect under data_dir, auth off. Installed as a Python package. Its whole env surface is `MODE` + `DATA_DIR`; every other setting is server-only and is rejected with "is a server-mode setting".
+- **local**: Single-user, single process, SQLite, ephemeral Prefect under data_dir, auth off. Installed as a Python package. Its whole env surface is `MODE` + `DATA_DIR` + `PIXI_PATH`; every other setting is server-only and is rejected with "is a server-mode setting".
 - **server**: Multi-user Docker stack with PostgreSQL, Redis, a Prefect server + worker, and auth. Auth and the assistant only exist in server mode; the local settings router only in local mode (why the OpenAPI dump merges both).
 
 ### Backend (`src/pypsa_app/`)
@@ -145,7 +145,10 @@ control files snakedispatch writes). Listings and file resolution hide every dot
 
 ### Execution flow
 
-Client → FastAPI (serves SPA + API) → Prefect flows → Snakedispatch (Snakemake workflows) → File storage
+Client → FastAPI → Prefect flows (tasks + run wrappers) → local snakemake / Snakedispatch.
+Every run — local or HPC — is one Prefect flow run (`tasks/run_flows.py`): the local flow
+executes snakemake under pixi directly, the HPC flow only submits to and polls Snakedispatch.
+A reconcile poller (`run_sync_interval`) is the crash net for both.
 
 ## Config
 

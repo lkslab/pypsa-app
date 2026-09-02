@@ -9,24 +9,26 @@ from pypsa_app.backend.services.snakedispatch import (
     SnakedispatchClient,
     SnakedispatchError,
 )
-from pypsa_app.backend.services.snakedispatch_inprocess import (
-    LOCAL_BACKEND_URL,
-    InProcessSnakedispatchClient,
-)
 
 logger = logging.getLogger(__name__)
 
+# Local mode's single backend row. The sentinel URL never resolves to a real
+# client: local runs execute as a Prefect flow (tasks/run_flows.py), submitted
+# straight from the flow-run id rather than through a SnakedispatchClient.
+LOCAL_BACKEND_NAME = "local"
+LOCAL_BACKEND_URL = "prefect-local://runs"
 
-def _make_client(url: str) -> SnakedispatchClient:
-    """The in-process client for the local backend, an HTTP client otherwise."""
+
+def _make_client(url: str) -> SnakedispatchClient | None:
+    """A client for ``url``, or None for the local Prefect sentinel."""
     if url == LOCAL_BACKEND_URL:
-        return InProcessSnakedispatchClient(url)
+        return None
     return SnakedispatchClient(url)
 
 
 class _BackendEntry(NamedTuple):
     name: str
-    client: SnakedispatchClient
+    client: SnakedispatchClient | None
 
 
 class BackendRegistry:
@@ -73,8 +75,15 @@ class BackendRegistry:
         return client
 
     def all_clients(self) -> dict[uuid.UUID, SnakedispatchClient]:
-        """Return all registered clients."""
-        return {bid: e.client for bid, e in self._backends.items()}
+        """Every registered backend that actually has a client.
+
+        Excludes the local Prefect sentinel, which registers with no client:
+        main.py's startup health check has nothing to ask a sentinel with no
+        real endpoint, and skips it by never seeing it here.
+        """
+        return {
+            bid: e.client for bid, e in self._backends.items() if e.client is not None
+        }
 
     def get_name(self, backend_id: uuid.UUID) -> str | None:
         """Return the display name for a backend."""
@@ -90,8 +99,8 @@ class BackendRegistry:
 backend_registry = BackendRegistry()
 
 
-def client_for_backend(backend: SnakedispatchBackend) -> SnakedispatchClient:
-    """A client built straight from a backend row.
+def client_for_backend(backend: SnakedispatchBackend) -> SnakedispatchClient | None:
+    """A client built straight from a backend row, or None for the local sentinel.
 
     For a task worker, which has no registry to ask. Named rather than left
     as a bare constructor call so the second resolution path is findable from

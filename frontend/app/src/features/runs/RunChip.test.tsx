@@ -20,7 +20,7 @@ describe("RunChip", () => {
   it("links to the run and shows the name", async () => {
     const fetch = stubFetch()
     fetch.route("/api/v1/runs/", { data: [], meta: {} })
-    fetch.route(`/api/v1/runs/${RUN_ID}`, { job_id: RUN_ID, status: "COMPLETED" })
+    fetch.route(`/api/v1/runs/${RUN_ID}`, { id: RUN_ID, status: "COMPLETED" })
     renderChip()
 
     const link = await screen.findByRole("link")
@@ -47,7 +47,7 @@ describe("RunChip", () => {
   it("falls back to the run query when absent from the active list", async () => {
     const fetch = stubFetch()
     fetch.route("/api/v1/runs/", { data: [], meta: {} })
-    fetch.route(`/api/v1/runs/${RUN_ID}`, { job_id: RUN_ID, status: "FAILED" })
+    fetch.route(`/api/v1/runs/${RUN_ID}`, { id: RUN_ID, status: "FAILED" })
     renderChip()
 
     await waitFor(() => expect(screen.getByRole("link").textContent).toContain("Failed"))

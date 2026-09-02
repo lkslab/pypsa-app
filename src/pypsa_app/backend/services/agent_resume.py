@@ -1,7 +1,7 @@
 """Autonomously resume an agent session when its run reaches a terminal state.
 
 A run created by an agent turn links back to its chat (`Run.agent_session_id`).
-Once such a run truly settles (after output import), the run-sync loop injects a
+Once such a run truly settles (after output import), the reconcile loop injects a
 compact result payload as a fresh user turn so the agent continues on its own.
 """
 
@@ -29,6 +29,7 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.services.agent_turns import start_turn
 from pypsa_app.backend.services.backend_registry import backend_registry
+from pypsa_app.backend.services.run_live import prefect_log_text
 
 logger = logging.getLogger(__name__)
 
@@ -59,9 +60,9 @@ _LOG_TAIL_MAX_BYTES = 4000
 # Bounded window kept while streaming, generous enough for a clean line split.
 _LOG_READ_WINDOW = _LOG_TAIL_MAX_BYTES * 8
 _LOGS_UNAVAILABLE = "logs unavailable"
-_FAILURE_STATUSES = {RunStatus.FAILED, RunStatus.ERROR}
+_FAILURE_STATUSES = {RunStatus.FAILED, RunStatus.CRASHED}
 # Cancelled runs are user-stopped, so resuming them would re-engage stopped work.
-_RESUME_STATUSES = {RunStatus.COMPLETED, RunStatus.FAILED, RunStatus.ERROR}
+_RESUME_STATUSES = {RunStatus.COMPLETED, RunStatus.FAILED, RunStatus.CRASHED}
 
 
 def find_pending_resumes() -> list[uuid.UUID]:
@@ -69,7 +70,7 @@ def find_pending_resumes() -> list[uuid.UUID]:
 
     A claimed run is marked resumed and committed before its turn starts, so a
     crash in that window drops the resume for good. Claimed runs are never
-    retried. Returns the claimed job ids.
+    retried. Returns the claimed run ids.
 
     Skips a run whose session is mid-turn so a second turn never streams into it
     concurrently. Such a run stays unclaimed and is retried once the session
@@ -84,7 +85,7 @@ def find_pending_resumes() -> list[uuid.UUID]:
                 Run.agent_resumed.is_(False),
             )
         ).all()
-        job_ids: list[uuid.UUID] = []
+        run_ids: list[uuid.UUID] = []
         for run in runs:
             session = run.agent_session
             if session is None or any(
@@ -92,20 +93,42 @@ def find_pending_resumes() -> list[uuid.UUID]:
             ):
                 continue
             run.agent_resumed = True
-            job_ids.append(run.job_id)
+            run_ids.append(run.id)
         db.commit()
-    return job_ids
+    return run_ids
+
+
+def _truncate_tail(text: str) -> str:
+    """The last lines of ``text``, bounded to a byte budget past that."""
+    tail = "\n".join(text.splitlines()[-_LOG_TAIL_LINES:])
+    if len(tail) > _LOG_TAIL_MAX_BYTES:
+        tail = tail[-_LOG_TAIL_MAX_BYTES:]
+    return tail
 
 
 def _log_tail(run: Run) -> str:
-    """The last log lines of a failed run, degrading to a note on any failure."""
+    """The last log lines of a failed run, degrading to a note on any failure.
+
+    A local run has no Snakedispatch client to read from; its log lives in
+    Prefect under the run's own id (the flow run it executes as). This runs
+    on a plain thread (``_prepare_resume`` under ``asyncio.to_thread``), so
+    bridging into the async Prefect client with ``asyncio.run`` is safe here.
+    """
+    if run.snakedispatch_job_id is None:
+        try:
+            text = asyncio.run(prefect_log_text(run.id))
+        except Exception:  # noqa: BLE001 log tail is best-effort, never blocks resume
+            logger.warning("Log fetch failed for run %s", run.id, exc_info=True)
+            return _LOGS_UNAVAILABLE
+        return _truncate_tail(text) or _LOGS_UNAVAILABLE
+
     client = backend_registry.get_client(run.backend_id)
     if client is None:
         return _LOGS_UNAVAILABLE
     try:
         window: deque[bytes] = deque()
         size = 0
-        for chunk in client.get_job_logs_text(str(run.job_id)):
+        for chunk in client.get_job_logs_text(str(run.snakedispatch_job_id)):
             if not chunk:
                 continue
             window.append(chunk)
@@ -114,19 +137,16 @@ def _log_tail(run: Run) -> str:
                 size -= len(window.popleft())
         text = b"".join(window).decode("utf-8", errors="replace")
     except Exception:  # noqa: BLE001 log tail is best-effort, never blocks resume
-        logger.warning("Log fetch failed for run %s", run.job_id, exc_info=True)
+        logger.warning("Log fetch failed for run %s", run.id, exc_info=True)
         return _LOGS_UNAVAILABLE
-    tail = "\n".join(text.splitlines()[-_LOG_TAIL_LINES:])
-    if len(tail) > _LOG_TAIL_MAX_BYTES:
-        tail = tail[-_LOG_TAIL_MAX_BYTES:]
-    return tail or _LOGS_UNAVAILABLE
+    return _truncate_tail(text) or _LOGS_UNAVAILABLE
 
 
 def _build_message_text(run: Run) -> str:
     """The injected user turn with status, imported networks, and a failure log tail."""
     networks = run.networks
     listed = ", ".join(f"{n.name} ({n.id})" for n in networks) if networks else "none"
-    status_line = f"Run {run.job_id} finished with status {run.status.value}"
+    status_line = f"Run {run.id} finished with status {run.status.value}"
     if run.exit_code is not None:
         status_line += f" (exit code {run.exit_code})"
     lines = [
@@ -138,14 +158,14 @@ def _build_message_text(run: Run) -> str:
     return "\n".join(lines)
 
 
-def _prepare_resume(job_id: uuid.UUID) -> dict[str, Any] | None:
+def _prepare_resume(run_id: uuid.UUID) -> dict[str, Any] | None:
     """Build the payload and message rows for a resume, run in a thread.
 
     Returns the kwargs for start_turn, or None when there is nothing to resume
     (run gone, unlinked, or the session was deleted without nulling the link).
     """
     with new_session() as db:
-        run = db.get(Run, job_id)
+        run = db.get(Run, run_id)
         if run is None or run.agent_session_id is None:
             return None
         # A deleted session does not null the link under SQLite (FK off), so the
@@ -166,7 +186,7 @@ def _prepare_resume(job_id: uuid.UUID) -> dict[str, Any] | None:
                     {"type": "text", "text": text},
                     {
                         "type": "run-ref",
-                        "run_id": str(run.job_id),
+                        "run_id": str(run.id),
                         "name": run_name,
                     },
                 ],
@@ -193,16 +213,16 @@ def _prepare_resume(job_id: uuid.UUID) -> dict[str, Any] | None:
         }
 
 
-async def start_resume_turn(job_id: uuid.UUID) -> None:
-    """Resume the run's session on the loop, contained so it cannot kill sync."""
+async def start_resume_turn(run_id: uuid.UUID) -> None:
+    """Resume the run's session on the loop, contained so it cannot kill reconcile."""
     try:
-        kwargs = await asyncio.to_thread(_prepare_resume, job_id)
-    except Exception:  # noqa: BLE001 must not kill the sync loop that spawned it
-        logger.warning("Resume preparation failed for run %s", job_id, exc_info=True)
+        kwargs = await asyncio.to_thread(_prepare_resume, run_id)
+    except Exception:  # noqa: BLE001 must not kill the reconcile loop that spawned it
+        logger.warning("Resume preparation failed for run %s", run_id, exc_info=True)
         return
     if kwargs is None:
         return
     try:
         start_turn(**kwargs)
-    except Exception:  # noqa: BLE001 must not kill the sync loop that spawned it
-        logger.warning("Resume turn start failed for run %s", job_id, exc_info=True)
+    except Exception:  # noqa: BLE001 must not kill the reconcile loop that spawned it
+        logger.warning("Resume turn start failed for run %s", run_id, exc_info=True)
