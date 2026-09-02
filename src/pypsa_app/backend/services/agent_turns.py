@@ -173,6 +173,15 @@ def _build_payload(  # noqa: PLR0913 aggregates the full turn context into one p
     }
 
 
+# Event name -> (part type, fields copied from the event data). These three
+# events all just wrap a tool's back-channel reference into a display part.
+_REF_PARTS: dict[str, tuple[str, tuple[str, ...]]] = {
+    "report-created": ("report-ref", ("report_id", "name")),
+    "run-created": ("run-ref", ("run_id", "name")),
+    "figure": ("figure", ("figure_id", "name", "caption", "media_type")),
+}
+
+
 class _PartsAccumulator:
     """Fold the event stream into the parts blob one message stores."""
 
@@ -205,21 +214,10 @@ class _PartsAccumulator:
             for part in self.parts:
                 if part["type"] == "tool-call" and part["id"] == event.data.get("id"):
                     part["summary"] = event.data.get("summary", "")
-        elif event.event == "report-created":
+        elif event.event in _REF_PARTS:
+            part_type, fields = _REF_PARTS[event.event]
             self.parts.append(
-                {
-                    "type": "report-ref",
-                    "report_id": event.data.get("report_id", ""),
-                    "name": event.data.get("name", ""),
-                }
-            )
-        elif event.event == "run-created":
-            self.parts.append(
-                {
-                    "type": "run-ref",
-                    "run_id": event.data.get("run_id", ""),
-                    "name": event.data.get("name", ""),
-                }
+                {"type": part_type} | {f: event.data.get(f, "") for f in fields}
             )
         elif event.event == "usage":
             self.input_tokens = event.data.get("input_tokens")

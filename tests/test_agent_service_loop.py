@@ -1,6 +1,7 @@
 """The loop translates a PydanticAI run into the SSE event protocol."""
 
 import json
+from pathlib import Path
 
 import httpx
 import respx
@@ -327,6 +328,60 @@ async def test_snakemake_dry_run_emits_no_run_created() -> None:
     names = [n for n, _ in events]
     assert "tool-result" in names
     assert "run-created" not in names
+
+
+@respx.mock
+async def test_attach_figure_emits_figure_event(tmp_path: Path) -> None:
+    project_id = "dead0000-0000-0000-0000-000000000000"
+    project_dir = tmp_path / "projects" / project_id
+    project_dir.mkdir(parents=True)
+    (project_dir / "chart.png").write_bytes(b"\x89PNG")
+
+    respx.post("http://app:8000/api/v1/agent/figures").mock(
+        return_value=httpx.Response(
+            201,
+            json={
+                "figure_id": "aaaa1111.png",
+                "name": "Chart",
+                "caption": "",
+                "media_type": "image/png",
+            },
+        )
+    )
+
+    async def stream_model(messages, info: AgentInfo):
+        if len(messages) == 1:
+            args = json.dumps({"path": "chart.png", "name": "Chart"})
+            yield {0: DeltaToolCall(name="attach_figure", json_args=args)}
+        else:
+            yield "Here is the chart."
+
+    request = TurnRequest(
+        session_id="s1",
+        prompt="attach the chart",
+        model=ModelConfig(
+            model="claude-sonnet-4-5",
+            api_key="k",
+            base_url="https://api.anthropic.com/v1/",
+        ),
+        app=AppConfig(base_url="http://app:8000", turn_token="tok"),
+        exec=ExecConfig(
+            projects_root=str(tmp_path / "projects"),
+            python="python3",
+            timeout=30,
+            output_cap=4096,
+            default_repo_url="http://repo",
+        ),
+        project=ProjectDirInfo(project_id=project_id, workflow_url="http://repo"),
+    )
+
+    with agent.override(model=FunctionModel(stream_function=stream_model)):
+        events = _parse([e async for e in turn_events(request)])
+
+    created = next(d for n, d in events if n == "figure")
+    assert created["figure_id"] == "aaaa1111.png"
+    assert created["name"] == "Chart"
+    assert created["media_type"] == "image/png"
 
 
 async def test_provider_error_becomes_error_event() -> None:

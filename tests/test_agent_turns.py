@@ -167,6 +167,30 @@ def test_accumulator_folds_run_created_into_run_ref() -> None:
     assert acc.parts == [{"type": "run-ref", "run_id": "r1", "name": "run-x"}]
 
 
+def test_accumulator_folds_figure_event_into_figure_part() -> None:
+    acc = turns._PartsAccumulator()
+    acc.take(
+        TurnEvent(
+            "figure",
+            {
+                "figure_id": "f1.png",
+                "name": "Chart",
+                "caption": "a caption",
+                "media_type": "image/png",
+            },
+        )
+    )
+    assert acc.parts == [
+        {
+            "type": "figure",
+            "figure_id": "f1.png",
+            "name": "Chart",
+            "caption": "a caption",
+            "media_type": "image/png",
+        }
+    ]
+
+
 async def test_buffer_replays_then_tails() -> None:
     buffer = TurnBuffer()
     await buffer.append(TurnEvent("text-delta", {"delta": "a"}))
@@ -308,6 +332,51 @@ async def test_run_turn_persists_message(
     assert types == ["text", "tool-call"]
     assert saved.parts["parts"][0]["text"] == "Hello"
     assert saved.parts["parts"][1]["summary"] == "2 networks"
+
+
+async def test_run_turn_persists_figure_part(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    test_user, session, msg = seed_streaming_message(db)
+
+    async def fake_stream(payload):
+        yield TurnEvent(
+            "figure",
+            {
+                "figure_id": "f1.png",
+                "name": "Chart",
+                "caption": "",
+                "media_type": "image/png",
+            },
+        )
+        yield TurnEvent("done", {})
+
+    monkeypatch.setattr(turns, "stream_turn", fake_stream)
+    monkeypatch.setattr(
+        "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
+    )
+
+    turns.start_turn(
+        session_id=session.id,
+        message_id=msg.id,
+        user_id=test_user.id,
+        history=[],
+        prompt="hi",
+    )
+    await asyncio.wait_for(turns._tasks[msg.id], 5)
+
+    db.expire_all()
+    saved = db.get(AgentMessage, msg.id)
+    figures = [p for p in saved.parts["parts"] if p["type"] == "figure"]
+    assert figures == [
+        {
+            "type": "figure",
+            "figure_id": "f1.png",
+            "name": "Chart",
+            "caption": "",
+            "media_type": "image/png",
+        }
+    ]
 
 
 async def test_run_turn_persists_model_messages_and_cache_counts(

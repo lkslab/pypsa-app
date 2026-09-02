@@ -26,6 +26,14 @@ from agent.tools import TurnDeps, agent
 
 logger = logging.getLogger(__name__)
 
+# Tool name -> (SSE event name, the result-dict key that must be present to fire it).
+# The whole tool result dict rides as the event's data.
+_REF_EVENTS: dict[str, tuple[str, str]] = {
+    "save_report": ("report-created", "report_id"),
+    "snakemake": ("run-created", "run_id"),
+    "attach_figure": ("figure", "figure_id"),
+}
+
 
 def _sse(event: str, data: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(data)}\n\n"
@@ -114,32 +122,13 @@ async def turn_events(request: TurnRequest) -> AsyncIterator[str]:
                                             "summary": _summarize(result.content),
                                         },
                                     )
+                                    ref = _REF_EVENTS.get(result.tool_name)
                                     if (
-                                        result.tool_name == "save_report"
+                                        ref is not None
                                         and isinstance(result.content, dict)
-                                        and "report_id" in result.content
+                                        and ref[1] in result.content
                                     ):
-                                        yield _sse(
-                                            "report-created",
-                                            {
-                                                "report_id": result.content[
-                                                    "report_id"
-                                                ],
-                                                "name": result.content.get("name", ""),
-                                            },
-                                        )
-                                    if (
-                                        result.tool_name == "snakemake"
-                                        and isinstance(result.content, dict)
-                                        and "run_id" in result.content
-                                    ):
-                                        yield _sse(
-                                            "run-created",
-                                            {
-                                                "run_id": result.content["run_id"],
-                                                "name": result.content.get("name", ""),
-                                            },
-                                        )
+                                        yield _sse(ref[0], result.content)
             usage = run.usage
             yield _sse("history", {"messages": json.loads(run.new_messages_json())})
             yield _sse(
