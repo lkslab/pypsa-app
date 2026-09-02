@@ -4,13 +4,22 @@
  * state resets on open. That makes native EventSource reconnects safe.
  */
 import { useEffect, useRef, useState } from "react"
-import type { ChangeCardPart, MessagePart, ReportRefPart, RunRefPart, ToolCallPart } from "./client"
+import type {
+  ChangeCardPart,
+  FigurePart,
+  MessagePart,
+  ReportRefPart,
+  RunRefPart,
+  ToolCallPart,
+} from "./client"
 
 export type AgentTurnStatus = "idle" | "streaming" | "done" | "error" | "cancelled"
 
 export interface AgentUsage {
   input_tokens: number
   output_tokens: number
+  cache_read_tokens: number
+  cache_write_tokens: number
 }
 
 // Backend error events can carry raw provider internals (status_code, model_name,
@@ -114,6 +123,11 @@ export function useAgentTurn(sessionId: string | null, messageId: string | null)
         ...partsRef.current,
         { type: "change-card", files: data.files, from_tree: data.from_tree, to_tree: data.to_tree },
       ]
+      dirty = true
+    })
+    source.addEventListener("figure", (e) => {
+      const data = JSON.parse(e.data) as Omit<FigurePart, "type">
+      partsRef.current = [...partsRef.current, { type: "figure", ...data }]
       dirty = true
     })
     source.addEventListener("usage", (e) => {

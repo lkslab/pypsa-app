@@ -52,8 +52,18 @@ class ChangeCardPart(BaseModel):
     to_tree: str
 
 
+class FigurePart(BaseModel):
+    """A figure a turn stored under the session, rendered inline in chat."""
+
+    type: Literal["figure"]
+    figure_id: str
+    name: str
+    caption: str = ""
+    media_type: str
+
+
 MessagePart = Annotated[
-    TextPart | ToolCallPart | ReportRefPart | RunRefPart | ChangeCardPart,
+    TextPart | ToolCallPart | ReportRefPart | RunRefPart | ChangeCardPart | FigurePart,
     Field(discriminator="type"),
 ]
 
@@ -84,6 +94,7 @@ class AgentSessionResponse(BaseModel):
     # Null means the instance default model.
     model: str | None
     project_id: UUID | None = None
+    instructions: str | None = None
     created_at: datetime
     updated_at: datetime
     # Set by the route, not the ORM. Null unless a linked run is still in flight.
@@ -96,18 +107,22 @@ class AgentSessionCreate(BaseModel):
     name: str = Field(default=DEFAULT_SESSION_NAME, min_length=1, max_length=255)
     model: str | None = Field(default=None, max_length=255)
     project_id: UUID | None = None
+    instructions: str | None = Field(default=None, max_length=64_000)
 
 
 class AgentSessionUpdate(BaseModel):
     """Null model resets the session to the instance default.
 
     An omitted ``project_id`` leaves the attachment alone, null detaches.
+    An omitted ``instructions`` leaves it alone, null clears it, the same
+    omitted-vs-null contract as ``project_id``.
     A null ``name`` is a no-op; only a real value renames.
     """
 
     name: str | None = Field(default=None, max_length=255)
     model: str | None = Field(default=None, max_length=255)
     project_id: UUID | None = None
+    instructions: str | None = Field(default=None, max_length=64_000)
 
 
 class AgentMessageResponse(BaseModel):
@@ -119,6 +134,9 @@ class AgentMessageResponse(BaseModel):
     # Null until the turn reports usage.
     input_tokens: int | None = None
     output_tokens: int | None = None
+    # Null until the turn reports usage, or if the provider reported none.
+    cache_read_tokens: int | None = None
+    cache_write_tokens: int | None = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -182,3 +200,10 @@ class AgentWorkspaceCreate(BaseModel):
 class AgentWorkspaceCreatedResponse(BaseModel):
     status: Literal["pending"] = "pending"
     task_id: str
+
+
+class AgentFigureCreatedResponse(BaseModel):
+    figure_id: str
+    name: str
+    caption: str
+    media_type: str

@@ -2,7 +2,7 @@
 
 Revision ID: 0001
 Revises:
-Create Date: 2026-09-01 17:45:23.477466
+Create Date: 2026-09-02 18:50:45.847937
 
 """
 
@@ -184,6 +184,7 @@ def upgrade() -> None:
         sa.Column("project_id", sa.Uuid(), nullable=True),
         sa.Column("name", sa.String(length=255), nullable=False),
         sa.Column("model", sa.String(length=255), nullable=True),
+        sa.Column("instructions", sa.Text(), nullable=True),
         sa.Column(
             "created_at",
             sa.TIMESTAMP(),
@@ -246,6 +247,9 @@ def upgrade() -> None:
         sa.Column("tree_sha", sa.String(length=40), nullable=True),
         sa.Column("input_tokens", sa.Integer(), nullable=True),
         sa.Column("output_tokens", sa.Integer(), nullable=True),
+        sa.Column("model_messages", sa.JSON(), nullable=True),
+        sa.Column("cache_read_tokens", sa.Integer(), nullable=True),
+        sa.Column("cache_write_tokens", sa.Integer(), nullable=True),
         sa.Column(
             "created_at",
             sa.TIMESTAMP(),

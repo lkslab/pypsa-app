@@ -26,10 +26,12 @@ from pypsa_app.backend.services.project_workdir import (
     app_dir,
     delete_project_dir,
     ensure_app_dir,
+    ensure_session_dir,
     list_workdir,
     project_dir,
     promote_network,
     resolve_workdir_file,
+    session_dir,
     write_workdir_file,
 )
 from pypsa_app.backend.settings import settings
@@ -236,6 +238,57 @@ def test_resolve_missing_file_raises(store_env) -> None:
 
     with pytest.raises(InvalidPathError):
         resolve_workdir_file(project, "data/nope.csv")
+
+
+# --- sessions ---------------------------------------------------------------
+
+
+def test_session_dir_sits_under_the_app_dir(store_env) -> None:
+    _db, _user, project = store_env
+    sid = uuid.uuid4()
+
+    path = session_dir(project, sid)
+
+    assert path == app_dir(project) / "sessions" / str(sid)
+    assert not path.exists()
+
+
+def test_ensure_session_dir_creates_it(store_env) -> None:
+    _db, _user, project = store_env
+    sid = uuid.uuid4()
+
+    path = ensure_session_dir(project, sid)
+
+    assert path == session_dir(project, sid)
+    assert path.is_dir()
+    assert (app_dir(project) / "project.json").exists()
+
+
+def test_ensure_session_dir_refuses_a_checkout_less_provisioned_project(
+    app_factory,
+) -> None:
+    app_factory()
+    with new_session() as db:
+        user = db.scalars(sa.select(User)).one()
+        project = Project(user_id=user.id, name="p", visibility=Visibility.PRIVATE)
+        db.add(project)
+        db.commit()
+        db.refresh(project)
+
+        with pytest.raises(WorkspaceNotReadyError):
+            ensure_session_dir(project, uuid.uuid4())
+
+        assert not project_dir(project).exists()
+
+
+def test_ensure_session_dir_works_on_a_registered_directory(registered_env) -> None:
+    _db, _user, project = registered_env
+    sid = uuid.uuid4()
+
+    path = ensure_session_dir(project, sid)
+
+    assert path == Path(project.path) / ".pypsa-app" / "sessions" / str(sid)
+    assert path.is_dir()
 
 
 # --- listing --------------------------------------------------------------

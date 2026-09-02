@@ -41,6 +41,8 @@ After a failed run, diagnose it, then prepare and dry-run-validate a fix. Wait f
 the user's confirmation before re-dispatching. Never auto-redispatch a fix.
 Once a run has solved a network, promote its output file (.nc, .h5 or .xlsx)
 with promote_network to turn it into a saved network in the app.
+A figure (.png, .svg or .html) written into the project directory is shown in
+the chat when you call attach_figure on it.
 """
 
 
@@ -51,6 +53,7 @@ class TurnDeps:
     http: httpx.AsyncClient
     exec_config: ExecConfig | None = None
     project: ProjectDirInfo | None = None
+    instructions: str | None = None
     executor: Executor = field(default_factory=LocalExecutor)
 
 
@@ -101,6 +104,12 @@ def project_instructions(ctx: RunContext[TurnDeps]) -> str:
         "promote a solved network with promote_network. Check `git status` and "
         "`git diff` first; the tree may carry edits from earlier turns."
     )
+
+
+@agent.instructions
+def session_instructions(ctx: RunContext[TurnDeps]) -> str:
+    """Extra instructions the user set for this session."""
+    return ctx.deps.instructions or ""
 
 
 def _project_dir_path(exec_config: ExecConfig, project: ProjectDirInfo) -> Path:
@@ -352,6 +361,32 @@ async def promote_network_impl(
     return {"error": _back_channel_error(response)}
 
 
+async def attach_figure_impl(
+    deps: TurnDeps, path: str, name: str, caption: str = ""
+) -> dict[str, Any]:
+    """Post a project-dir figure file to the back-channel, returning its reference."""
+    _, root = _require_project_dir(deps)
+    target = _safe_path(root, path)
+    try:
+        data = target.read_bytes()
+    except OSError as e:
+        msg = f"Could not read {path!r}: {e}"
+        raise ModelRetry(msg) from e
+    try:
+        response = await deps.http.post(
+            f"{deps.app_base_url}/api/v1/agent/figures",
+            headers=_headers(deps),
+            data={"name": name, "caption": caption},
+            files={"file": (Path(path).name, data)},
+        )
+    except httpx.HTTPError as e:
+        msg = f"Could not attach the figure: {e}"
+        raise ModelRetry(msg) from e
+    if not response.is_success:
+        raise ModelRetry(_back_channel_error(response))
+    return response.json()
+
+
 @agent.tool
 async def save_report(
     ctx: RunContext[TurnDeps], name: str, markdown: str
@@ -449,3 +484,15 @@ async def edit_file(
 ) -> dict[str, Any]:
     """Replace one exact, unique occurrence of old_string in a project-dir file."""
     return await edit_file_impl(ctx.deps, path, old_string, new_string)
+
+
+@agent.tool(prepare=_exec_enabled)
+async def attach_figure(
+    ctx: RunContext[TurnDeps], path: str, name: str, caption: str = ""
+) -> dict[str, Any]:
+    """Attach a figure file (.png, .svg or .html) from the project dir to the chat.
+
+    The path is relative to the project directory. Returns the created
+    figure's reference, which is shown inline in the conversation.
+    """
+    return await attach_figure_impl(ctx.deps, path, name, caption)

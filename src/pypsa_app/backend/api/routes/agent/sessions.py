@@ -6,7 +6,7 @@ from collections.abc import AsyncIterator
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -38,6 +38,8 @@ from pypsa_app.backend.schemas.agent import (
     TurnStartedResponse,
 )
 from pypsa_app.backend.services.agent_capability import agent_capability
+from pypsa_app.backend.services.agent_figures import FIGURE_MEDIA, figure_path
+from pypsa_app.backend.services.agent_history import build_history
 from pypsa_app.backend.services.agent_session import delete_agent_session
 from pypsa_app.backend.services.agent_turns import cancel_turn, get_buffer, start_turn
 from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
@@ -140,6 +142,7 @@ def create_session(
         name=body.name,
         model=_validated_model(db, body.model, user.id),
         project_id=None if project is UNSET else project,
+        instructions=body.instructions or None,
     )
     db.add(session)
     db.commit()
@@ -165,6 +168,10 @@ def update_session(
     project = resolve_project_assignment(db, user, session.user_id, body)
     if project is not UNSET:
         session.project_id = project
+    # Presence, not the value, mirroring project_id. Omitted leaves it alone,
+    # null or blank clears it.
+    if "instructions" in body.model_fields_set:
+        session.instructions = body.instructions or None
     db.commit()
     db.refresh(session)
     return session
@@ -190,6 +197,39 @@ def list_messages(
     return list(_readable_session(db, user, session_id).messages)
 
 
+@router.get("/sessions/{session_id}/figures/{figure_id}")
+def get_agent_figure(
+    session_id: uuid.UUID,
+    figure_id: str,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_active_user)],
+) -> FileResponse:
+    """Serve a figure a turn stored under this session, readable like its messages.
+
+    Sandboxed on an opaque origin so an agent-authored `<script>` in the HTML
+    or SVG cannot read the app's cookies or DOM. SVG needs the same sandbox
+    as HTML since a directly opened SVG runs its scripts too.
+    """
+    session = _readable_session(db, user, session_id)
+    project = session.project
+    if project is None:
+        raise HTTPException(404, "Figure not found")
+    try:
+        path = figure_path(project, session.id, figure_id)
+    except ValueError as exc:
+        raise HTTPException(404, "Figure not found") from exc
+    if not path.is_file():
+        raise HTTPException(404, "Figure not found")
+    media_type = FIGURE_MEDIA[path.suffix]
+    headers = {
+        "Content-Disposition": "inline",
+        "X-Content-Type-Options": "nosniff",
+    }
+    if media_type in ("text/html", "image/svg+xml"):
+        headers["Content-Security-Policy"] = "sandbox allow-scripts"
+    return FileResponse(path, media_type=media_type, headers=headers)
+
+
 TITLE_MAX_LENGTH = 80
 
 
@@ -199,24 +239,6 @@ def _derive_title(content: str) -> str:
     if len(title) > TITLE_MAX_LENGTH:
         title = title[: TITLE_MAX_LENGTH - 1] + "…"
     return title
-
-
-def _history(session: AgentSession) -> list[dict[str, str]]:
-    """Prior turns as plain role and text, the payload the agent service takes."""
-    history: list[dict[str, str]] = []
-    for message in session.messages:
-        if message.status not in {"complete"} and message.role == "assistant":
-            continue
-        text = "".join(
-            p.get("text", "")
-            for p in (message.parts or {}).get("parts", [])
-            if p.get("type") == "text"
-        )
-        if text:
-            # Event turns reach the model as user turns, leaving the contract unchanged.
-            role = "user" if message.role == "event" else message.role
-            history.append({"role": role, "content": text})
-    return history
 
 
 @router.post("/sessions/{session_id}/messages")
@@ -253,15 +275,17 @@ async def post_message(
     db.commit()
     db.refresh(session)
 
-    history = _history(session)
+    history = build_history(session)
     start_turn(
         session_id=session.id,
         message_id=assistant_message.id,
         user_id=user.id,
         history=history,
+        prompt=body.content,
         project_id=session.project_id,
         workflow_url=session.project.workflow_url if session.project else None,
         model=session.model,
+        instructions=session.instructions,
     )
     return TurnStartedResponse(message_id=assistant_message.id)
 

@@ -203,7 +203,7 @@ export function ChatPane({ sessionId, projectId }: { sessionId: string; projectI
           {persisted.map((m, i) => (
             <ChatMessage
               key={m.id}
-              view={toTurnView(m, liveErrorsRef.current.get(m.id))}
+              view={toTurnView(m, sessionId, liveErrorsRef.current.get(m.id))}
               onRetry={retryHandler(m, i)}
               isLast={!liveMessageId && i === persisted.length - 1}
             />
@@ -212,6 +212,7 @@ export function ChatPane({ sessionId, projectId }: { sessionId: string; projectI
             <ChatMessage
               view={{
                 id: liveMessageId,
+                sessionId,
                 role: "assistant",
                 parts: turn.parts,
                 status: liveStatus(turn.status),
@@ -247,10 +248,11 @@ export function ChatPane({ sessionId, projectId }: { sessionId: string; projectI
   )
 }
 
-function toTurnView(message: AgentMessageResponse, error?: string): TurnView {
-  const { input_tokens, output_tokens } = message
+function toTurnView(message: AgentMessageResponse, sessionId: string, error?: string): TurnView {
+  const { input_tokens, output_tokens, cache_read_tokens, cache_write_tokens } = message
   return {
     id: message.id,
+    sessionId,
     role: message.role,
     parts: message.parts.parts ?? [],
     status: message.status,
@@ -258,7 +260,12 @@ function toTurnView(message: AgentMessageResponse, error?: string): TurnView {
     error,
     usage:
       input_tokens != null && output_tokens != null
-        ? { input_tokens, output_tokens }
+        ? {
+            input_tokens,
+            output_tokens,
+            cache_read_tokens: cache_read_tokens ?? 0,
+            cache_write_tokens: cache_write_tokens ?? 0,
+          }
         : null,
   }
 }

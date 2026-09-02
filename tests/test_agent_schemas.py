@@ -4,7 +4,11 @@ import pytest
 from pydantic import ValidationError
 
 from agent.schemas import ExecConfig, ProjectDirInfo, TurnRequest
-from pypsa_app.backend.schemas.agent import AgentMessageParts
+from pypsa_app.backend.schemas.agent import (
+    AgentMessageParts,
+    AgentMessageResponse,
+    AgentSessionUpdate,
+)
 
 
 def test_parts_roundtrip() -> None:
@@ -71,7 +75,8 @@ def test_change_card_part_roundtrip() -> None:
 def _base_turn_request() -> dict:
     return {
         "session_id": "s1",
-        "messages": [{"role": "user", "content": "hi"}],
+        "prompt": "hi",
+        "history": [{"kind": "text", "role": "user", "content": "earlier"}],
         "model": {"model": "claude", "base_url": "http://llm"},
         "app": {"base_url": "http://x", "turn_token": "t"},
     }
@@ -81,6 +86,18 @@ def test_turn_request_parses_without_exec_and_project() -> None:
     parsed = TurnRequest.model_validate(_base_turn_request())
     assert parsed.exec is None
     assert parsed.project is None
+
+
+def test_turn_request_history_discriminates_text_and_recorded_entries() -> None:
+    raw = _base_turn_request()
+    raw["history"] = [
+        {"kind": "text", "role": "user", "content": "earlier"},
+        {"kind": "recorded", "messages": [{"kind": "request", "parts": []}]},
+    ]
+    parsed = TurnRequest.model_validate(raw)
+    assert parsed.history[0].kind == "text"
+    assert parsed.history[1].kind == "recorded"
+    assert parsed.history[1].messages == [{"kind": "request", "parts": []}]
 
 
 def test_turn_request_roundtrips_exec_and_project() -> None:
@@ -100,3 +117,33 @@ def test_turn_request_roundtrips_exec_and_project() -> None:
     assert parsed.exec == ExecConfig(**raw["exec"])
     assert parsed.project == ProjectDirInfo(**raw["project"])
     assert TurnRequest.model_validate(parsed.model_dump()) == parsed
+
+
+def test_agent_session_update_distinguishes_omitted_from_null_instructions() -> None:
+    omitted = AgentSessionUpdate.model_validate({})
+    assert "instructions" not in omitted.model_fields_set
+
+    cleared = AgentSessionUpdate.model_validate({"instructions": None})
+    assert "instructions" in cleared.model_fields_set
+    assert cleared.instructions is None
+
+    set_value = AgentSessionUpdate.model_validate({"instructions": "be terse"})
+    assert "instructions" in set_value.model_fields_set
+    assert set_value.instructions == "be terse"
+
+
+def test_agent_message_response_cache_tokens_default_to_null() -> None:
+    response = AgentMessageResponse.model_validate(
+        {
+            "id": "8a3a2e6e-0000-0000-0000-000000000000",
+            "role": "assistant",
+            "parts": {"version": 1, "parts": []},
+            "status": "complete",
+            "created_at": "2026-01-01T00:00:00",
+        }
+    )
+    assert response.cache_read_tokens is None
+    assert response.cache_write_tokens is None
+    dumped = response.model_dump(mode="json")
+    assert dumped["cache_read_tokens"] is None
+    assert dumped["cache_write_tokens"] is None

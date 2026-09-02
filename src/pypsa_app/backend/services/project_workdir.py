@@ -28,6 +28,7 @@ from pypsa_app.backend.utils.validation import InvalidPathError, validate_path
 from pypsa_app.constants import APP_DIR_NAME
 
 if TYPE_CHECKING:
+    import uuid
     from collections.abc import Iterable
 
     from sqlalchemy.orm import Session
@@ -86,6 +87,28 @@ def ensure_app_dir(project: Project) -> Path:
     identity = path / "project.json"
     if not identity.exists():
         identity.write_text(json.dumps({"project_id": str(project.id)}))
+    return path
+
+
+def session_dir(project: Project, session_id: uuid.UUID) -> Path:
+    """An agent session's dir under the app-owned tree. Pure path math, no I/O."""
+    return app_dir(project) / "sessions" / str(session_id)
+
+
+def ensure_session_dir(project: Project, session_id: uuid.UUID) -> Path:
+    """Create a session's dir and return it.
+
+    A provisioned project needs its workflow checkout first, same as
+    `ensure_app_dir`: creating the tree earlier would leave the keyed clone a
+    non-empty target it refuses to clone into. A registered directory has no
+    such clone step, so it is never gated on one.
+    """
+    if project.path is None and not has_workflow_clone(project):
+        msg = "workspace not ready"
+        raise WorkspaceNotReadyError(msg)
+    ensure_app_dir(project)
+    path = session_dir(project, session_id)
+    path.mkdir(parents=True, exist_ok=True)
     return path
 
 

@@ -119,6 +119,33 @@ describe("useAgentTurn", () => {
     ])
   })
 
+  it("folds a figure event into a figure part", () => {
+    vi.useFakeTimers()
+    const { result } = renderHook(() => useAgentTurn("s1", "m1"))
+    const source = MockEventSource.last()
+
+    act(() => {
+      source.emitOpen()
+      source.emit("figure", {
+        figure_id: "abc123.png",
+        name: "Capacity chart",
+        caption: "Installed capacity by carrier",
+        media_type: "image/png",
+      })
+      vi.advanceTimersByTime(200)
+    })
+
+    expect(result.current.parts).toEqual([
+      {
+        type: "figure",
+        figure_id: "abc123.png",
+        name: "Capacity chart",
+        caption: "Installed capacity by carrier",
+        media_type: "image/png",
+      },
+    ])
+  })
+
   it("patches each tool call's summary by id when results arrive out of order", () => {
     vi.useFakeTimers()
     const { result } = renderHook(() => useAgentTurn("s1", "m1"))
