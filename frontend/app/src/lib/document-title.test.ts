@@ -69,3 +69,25 @@ describe("useBaselineTitle", () => {
     expect(document.title).toBe("Networks · PyPSA App")
   })
 })
+
+/** Two claims of the same level side by side, as the workspace and a dead tab are. */
+function Pair({ first, second }: { first?: string; second?: string }) {
+  return [
+    createElement(Page, { key: "first", title: first }),
+    createElement(Page, { key: "second", title: second }),
+  ]
+}
+
+describe("two claims of the same level", () => {
+  it("gives it to the later-mounted one, whatever the earlier one does next", () => {
+    const { rerender } = render(createElement(Pair, { first: "Alpha", second: "Not found" }))
+    expect(document.title).toBe("Not found · PyPSA App")
+
+    // The earlier claim re-registering must not promote it past the later one.
+    rerender(createElement(Pair, { first: "Beta", second: "Not found" }))
+    expect(document.title).toBe("Not found · PyPSA App")
+
+    rerender(createElement(Pair, { first: "Beta" }))
+    expect(document.title).toBe("Beta · PyPSA App")
+  })
+})
