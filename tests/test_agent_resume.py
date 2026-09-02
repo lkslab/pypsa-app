@@ -21,6 +21,7 @@ from pypsa_app.backend.models import (
     User,
     UserRole,
 )
+from pypsa_app.backend.services import agent_history as build_history_module
 from pypsa_app.backend.services import agent_resume as resume_module
 
 
@@ -227,6 +228,7 @@ def test_resume_completed_run_injects_user_and_assistant(
 def test_event_message_reaches_model_as_a_user_turn(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """The event row is the fresh prompt, so it rides `prompt`, not `history`."""
     calls = _capture_start_turn(monkeypatch)
     user = add_user(db)
     session = add_session(db, user)
@@ -234,9 +236,44 @@ def test_event_message_reaches_model_as_a_user_turn(
 
     asyncio.run(resume_module.start_resume_turn(run.id))
 
-    history = calls[0]["history"]
-    assert history[-1]["role"] == "user"
-    assert "COMPLETED" in history[-1]["content"]
+    assert "COMPLETED" in calls[0]["prompt"]
+    assert calls[0]["history"] == []
+
+
+def test_resume_passes_prompt_and_history_built_by_build_history(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The kwargs handed to start_turn are exactly what build_history/prompt produce."""
+    calls = _capture_start_turn(monkeypatch)
+    user = add_user(db)
+    session = add_session(db, user)
+    add_message(db, session, role="user", status="complete")
+    db.refresh(session)
+    session.messages[0].parts = {
+        "version": 1,
+        "parts": [{"type": "text", "text": "earlier question"}],
+    }
+    db.commit()
+    add_message(db, session, role="assistant", status="complete")
+    db.refresh(session)
+    session.messages[1].parts = {
+        "version": 1,
+        "parts": [{"type": "text", "text": "earlier answer"}],
+    }
+    db.commit()
+    db.refresh(session)
+    run = add_run(db, user=user, status=RunStatus.COMPLETED, session_id=session.id)
+
+    asyncio.run(resume_module.start_resume_turn(run.id))
+
+    db.refresh(session)
+    expected_history = build_history_module.build_history(session)
+    assert calls[0]["history"] == expected_history
+    assert calls[0]["history"] == [
+        {"kind": "text", "role": "user", "content": "earlier question"},
+        {"kind": "text", "role": "assistant", "content": "earlier answer"},
+    ]
+    assert "COMPLETED" in calls[0]["prompt"]
 
 
 def test_resume_failed_run_includes_log_tail(

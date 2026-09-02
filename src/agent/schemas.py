@@ -1,6 +1,6 @@
 """Wire schemas between pypsa-app and the agent service."""
 
-from typing import Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -16,9 +16,18 @@ class AppConfig(BaseModel):
     turn_token: str
 
 
-class ChatMessage(BaseModel):
+class TextEntry(BaseModel):
+    kind: Literal["text"] = "text"
     role: Literal["user", "assistant"]
     content: str
+
+
+class RecordedEntry(BaseModel):
+    kind: Literal["recorded"] = "recorded"
+    messages: list[dict[str, Any]]
+
+
+HistoryEntry = Annotated[TextEntry | RecordedEntry, Field(discriminator="kind")]
 
 
 class ExecConfig(BaseModel):
@@ -36,7 +45,8 @@ class ProjectDirInfo(BaseModel):
 
 class TurnRequest(BaseModel):
     session_id: str
-    messages: list[ChatMessage] = Field(min_length=1)
+    prompt: str = Field(min_length=1)
+    history: list[HistoryEntry] = Field(default_factory=list)
     model: ModelConfig
     app: AppConfig
     exec: ExecConfig | None = None

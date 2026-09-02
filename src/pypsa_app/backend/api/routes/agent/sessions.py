@@ -38,6 +38,7 @@ from pypsa_app.backend.schemas.agent import (
     TurnStartedResponse,
 )
 from pypsa_app.backend.services.agent_capability import agent_capability
+from pypsa_app.backend.services.agent_history import build_history
 from pypsa_app.backend.services.agent_session import delete_agent_session
 from pypsa_app.backend.services.agent_turns import cancel_turn, get_buffer, start_turn
 from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
@@ -201,24 +202,6 @@ def _derive_title(content: str) -> str:
     return title
 
 
-def _history(session: AgentSession) -> list[dict[str, str]]:
-    """Prior turns as plain role and text, the payload the agent service takes."""
-    history: list[dict[str, str]] = []
-    for message in session.messages:
-        if message.status not in {"complete"} and message.role == "assistant":
-            continue
-        text = "".join(
-            p.get("text", "")
-            for p in (message.parts or {}).get("parts", [])
-            if p.get("type") == "text"
-        )
-        if text:
-            # Event turns reach the model as user turns, leaving the contract unchanged.
-            role = "user" if message.role == "event" else message.role
-            history.append({"role": role, "content": text})
-    return history
-
-
 @router.post("/sessions/{session_id}/messages")
 async def post_message(
     session_id: uuid.UUID,
@@ -253,12 +236,13 @@ async def post_message(
     db.commit()
     db.refresh(session)
 
-    history = _history(session)
+    history = build_history(session)
     start_turn(
         session_id=session.id,
         message_id=assistant_message.id,
         user_id=user.id,
         history=history,
+        prompt=body.content,
         project_id=session.project_id,
         workflow_url=session.project.workflow_url if session.project else None,
         model=session.model,

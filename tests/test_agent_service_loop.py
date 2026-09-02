@@ -10,19 +10,21 @@ from pydantic_ai.models.test import TestModel
 from agent.loop import turn_events
 from agent.schemas import (
     AppConfig,
-    ChatMessage,
     ExecConfig,
     ModelConfig,
     ProjectDirInfo,
+    RecordedEntry,
+    TextEntry,
     TurnRequest,
 )
 from agent.tools import agent
 
 
-def _request() -> TurnRequest:
+def _request(prompt: str = "list my networks", history: list | None = None) -> TurnRequest:
     return TurnRequest(
         session_id="s1",
-        messages=[ChatMessage(role="user", content="list my networks")],
+        prompt=prompt,
+        history=history or [],
         model=ModelConfig(
             model="claude-sonnet-4-5",
             api_key="k",
@@ -35,7 +37,7 @@ def _request() -> TurnRequest:
 def _exec_request(project: ProjectDirInfo | None = None) -> TurnRequest:
     return TurnRequest(
         session_id="s1",
-        messages=[ChatMessage(role="user", content="run the workflow")],
+        prompt="run the workflow",
         model=ModelConfig(
             model="claude-sonnet-4-5",
             api_key="k",
@@ -102,6 +104,124 @@ async def test_tool_call_turn_emits_tool_events() -> None:
     assert "tool-result" in names
     tool_call = next(d for n, d in events if n == "tool-call")
     assert tool_call["name"] == "list_networks"
+
+
+@respx.mock
+async def test_tool_calling_turn_emits_one_history_event_with_call_and_return() -> None:
+    async def stream_model(messages, info: AgentInfo):
+        if len(messages) == 1:
+            yield {0: DeltaToolCall(name="list_networks", json_args="{}")}
+        else:
+            yield "You have one network."
+
+    respx.get("http://app:8000/api/v1/agent/networks").mock(
+        return_value=httpx.Response(200, json=[{"id": "n1", "name": "scenario-a"}])
+    )
+
+    with agent.override(model=FunctionModel(stream_function=stream_model)):
+        events = _parse([e async for e in turn_events(_request())])
+
+    history_events = [d for n, d in events if n == "history"]
+    assert len(history_events) == 1
+    messages = history_events[0]["messages"]
+    part_kinds = {
+        part["part_kind"]
+        for message in messages
+        for part in message["parts"]
+    }
+    assert "tool-call" in part_kinds
+    assert "tool-return" in part_kinds
+    # Emitted right before usage, per the wire contract.
+    names = [n for n, _ in events]
+    assert names.index("history") == names.index("usage") - 1
+
+
+@respx.mock
+async def test_replaying_recorded_history_hands_tool_return_to_the_model() -> None:
+    """A second turn replaying a RecordedEntry must see the prior tool call/return."""
+    async def stream_model(messages, info: AgentInfo):
+        if len(messages) == 1:
+            yield {0: DeltaToolCall(name="list_networks", json_args="{}")}
+        else:
+            yield "You have one network."
+
+    respx.get("http://app:8000/api/v1/agent/networks").mock(
+        return_value=httpx.Response(200, json=[{"id": "n1", "name": "scenario-a"}])
+    )
+
+    with agent.override(model=FunctionModel(stream_function=stream_model)):
+        first_events = _parse([e async for e in turn_events(_request())])
+
+    recorded_messages = next(d for n, d in first_events if n == "history")["messages"]
+
+    received: list[list] = []
+
+    async def stream_model_2(messages, info: AgentInfo):
+        received.append(list(messages))
+        yield "Understood."
+
+    request = _request(
+        prompt="anything else?",
+        history=[RecordedEntry(messages=recorded_messages)],
+    )
+    with agent.override(model=FunctionModel(stream_function=stream_model_2)):
+        [e async for e in turn_events(request)]
+
+    assert received, "the second turn never reached the model"
+    seen_parts = [part.part_kind for m in received[0] for part in m.parts]
+    assert "tool-call" in seen_parts
+    assert "tool-return" in seen_parts
+
+
+@respx.mock
+async def test_text_entry_history_becomes_user_and_assistant_messages() -> None:
+    received: list[list] = []
+
+    async def stream_model(messages, info: AgentInfo):
+        received.append(list(messages))
+        yield "ok"
+
+    request = _request(
+        prompt="and then?",
+        history=[
+            TextEntry(role="user", content="earlier question"),
+            TextEntry(role="assistant", content="earlier answer"),
+        ],
+    )
+    with agent.override(model=FunctionModel(stream_function=stream_model)):
+        [e async for e in turn_events(request)]
+
+    assert received
+    seen = received[0]
+    # Two history messages plus the new prompt request.
+    assert len(seen) == 3
+    assert seen[0].parts[0].content == "earlier question"
+    assert seen[1].parts[0].content == "earlier answer"
+    assert seen[2].parts[0].content == "and then?"
+
+
+@respx.mock
+async def test_invalid_recorded_history_yields_error_and_single_done() -> None:
+    request = _request(history=[RecordedEntry(messages=[{"not": "a valid message"}])])
+
+    events = _parse([e async for e in turn_events(request)])
+
+    names = [n for n, _ in events]
+    assert names.count("done") == 1
+    assert "error" in names
+    assert names[-1] == "done"
+
+
+@respx.mock
+async def test_usage_carries_cache_token_counts() -> None:
+    with agent.override(
+        model=TestModel(call_tools=[], custom_output_text="Hello there")
+    ):
+        events = _parse([e async for e in turn_events(_request())])
+
+    usage = next(d for n, d in events if n == "usage")
+    assert usage["cache_read_tokens"] == 0
+    assert usage["cache_write_tokens"] == 0
 
 
 @respx.mock
@@ -188,7 +308,7 @@ async def test_provider_error_becomes_error_event() -> None:
 async def test_unreachable_endpoint_becomes_error_event() -> None:
     request = TurnRequest(
         session_id="s1",
-        messages=[ChatMessage(role="user", content="hi")],
+        prompt="hi",
         # Port 9 is unassigned locally, so the connection fails fast.
         model=ModelConfig(model="llama3", base_url="http://127.0.0.1:9/v1"),
         app=AppConfig(base_url="http://app:8000", turn_token="tok"),

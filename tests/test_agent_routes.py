@@ -613,7 +613,8 @@ def test_post_message_starts_turn(agent_client, monkeypatch) -> None:
         f"{AGENT_PREFIX}/sessions/{session_id}/messages", json={"content": "hello"}
     )
     assert r.status_code == 200
-    assert started["history"] == [{"role": "user", "content": "hello"}]
+    assert started["prompt"] == "hello"
+    assert started["history"] == []
 
     messages = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/messages").json()
     assert [m["role"] for m in messages] == ["user", "assistant"]

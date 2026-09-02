@@ -10,6 +10,7 @@ from pydantic_ai.messages import (
     FunctionToolCallEvent,
     FunctionToolResultEvent,
     ModelMessage,
+    ModelMessagesTypeAdapter,
     ModelRequest,
     ModelResponse,
     PartDeltaEvent,
@@ -20,7 +21,7 @@ from pydantic_ai.messages import (
 )
 
 from agent.llm import build_model
-from agent.schemas import ChatMessage, TurnRequest
+from agent.schemas import HistoryEntry, RecordedEntry, TextEntry, TurnRequest
 from agent.tools import TurnDeps, agent
 
 logger = logging.getLogger(__name__)
@@ -30,15 +31,18 @@ def _sse(event: str, data: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(data)}\n\n"
 
 
-def _to_history(messages: list[ChatMessage]) -> list[ModelMessage]:
+def _to_history(entries: list[HistoryEntry]) -> list[ModelMessage]:
     history: list[ModelMessage] = []
-    for message in messages[:-1]:
-        if message.role == "user":
-            history.append(
-                ModelRequest(parts=[UserPromptPart(content=message.content)])
-            )
-        else:
-            history.append(ModelResponse(parts=[TextPart(content=message.content)]))
+    for entry in entries:
+        if isinstance(entry, TextEntry):
+            if entry.role == "user":
+                history.append(
+                    ModelRequest(parts=[UserPromptPart(content=entry.content)])
+                )
+            else:
+                history.append(ModelResponse(parts=[TextPart(content=entry.content)]))
+        elif isinstance(entry, RecordedEntry):
+            history.extend(ModelMessagesTypeAdapter.validate_python(entry.messages))
     return history
 
 
@@ -64,10 +68,9 @@ async def turn_events(request: TurnRequest) -> AsyncIterator[str]:
         )
         try:
             model = build_model(request.model)
-            prompt = request.messages[-1].content
-            history = _to_history(request.messages)
+            history = _to_history(request.history)
             async with agent.iter(
-                prompt, deps=deps, model=model, message_history=history
+                request.prompt, deps=deps, model=model, message_history=history
             ) as run:
                 async for node in run:
                     if Agent.is_model_request_node(node):
@@ -137,11 +140,14 @@ async def turn_events(request: TurnRequest) -> AsyncIterator[str]:
                                             },
                                         )
             usage = run.usage
+            yield _sse("history", {"messages": json.loads(run.new_messages_json())})
             yield _sse(
                 "usage",
                 {
                     "input_tokens": usage.input_tokens,
                     "output_tokens": usage.output_tokens,
+                    "cache_read_tokens": usage.cache_read_tokens,
+                    "cache_write_tokens": usage.cache_write_tokens,
                 },
             )
         except Exception as e:

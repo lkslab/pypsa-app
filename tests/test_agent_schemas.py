@@ -75,7 +75,8 @@ def test_change_card_part_roundtrip() -> None:
 def _base_turn_request() -> dict:
     return {
         "session_id": "s1",
-        "messages": [{"role": "user", "content": "hi"}],
+        "prompt": "hi",
+        "history": [{"kind": "text", "role": "user", "content": "earlier"}],
         "model": {"model": "claude", "base_url": "http://llm"},
         "app": {"base_url": "http://x", "turn_token": "t"},
     }
@@ -85,6 +86,18 @@ def test_turn_request_parses_without_exec_and_project() -> None:
     parsed = TurnRequest.model_validate(_base_turn_request())
     assert parsed.exec is None
     assert parsed.project is None
+
+
+def test_turn_request_history_discriminates_text_and_recorded_entries() -> None:
+    raw = _base_turn_request()
+    raw["history"] = [
+        {"kind": "text", "role": "user", "content": "earlier"},
+        {"kind": "recorded", "messages": [{"kind": "request", "parts": []}]},
+    ]
+    parsed = TurnRequest.model_validate(raw)
+    assert parsed.history[0].kind == "text"
+    assert parsed.history[1].kind == "recorded"
+    assert parsed.history[1].messages == [{"kind": "request", "parts": []}]
 
 
 def test_turn_request_roundtrips_exec_and_project() -> None:

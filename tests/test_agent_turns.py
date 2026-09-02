@@ -200,6 +200,7 @@ async def test_start_turn_passes_session_project_into_payload(
         message_id=msg.id,
         user_id=test_user.id,
         history=[],
+        prompt="hi",
         project_id=session.project_id,
         workflow_url=project.workflow_url,
     )
@@ -241,7 +242,11 @@ async def test_run_turn_persists_message(
     )
 
     turns.start_turn(
-        session_id=session.id, message_id=msg.id, user_id=test_user.id, history=[]
+        session_id=session.id,
+        message_id=msg.id,
+        user_id=test_user.id,
+        history=[],
+        prompt="hi",
     )
     await asyncio.wait_for(turns._tasks[msg.id], 5)
 
@@ -253,6 +258,78 @@ async def test_run_turn_persists_message(
     assert types == ["text", "tool-call"]
     assert saved.parts["parts"][0]["text"] == "Hello"
     assert saved.parts["parts"][1]["summary"] == "2 networks"
+
+
+async def test_run_turn_persists_model_messages_and_cache_counts(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    test_user, session, msg = seed_streaming_message(db)
+    recorded = [{"kind": "request", "parts": []}]
+
+    async def fake_stream(payload):
+        yield TurnEvent("text-delta", {"delta": "hi"})
+        yield TurnEvent("history", {"messages": recorded})
+        yield TurnEvent(
+            "usage",
+            {
+                "input_tokens": 10,
+                "output_tokens": 5,
+                "cache_read_tokens": 3,
+                "cache_write_tokens": 7,
+            },
+        )
+        yield TurnEvent("done", {})
+
+    monkeypatch.setattr(turns, "stream_turn", fake_stream)
+    monkeypatch.setattr(
+        "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
+    )
+
+    turns.start_turn(
+        session_id=session.id,
+        message_id=msg.id,
+        user_id=test_user.id,
+        history=[],
+        prompt="hi",
+    )
+    await asyncio.wait_for(turns._tasks[msg.id], 5)
+
+    db.expire_all()
+    saved = db.get(AgentMessage, msg.id)
+    assert saved.model_messages == recorded
+    assert saved.cache_read_tokens == 3
+    assert saved.cache_write_tokens == 7
+
+
+async def test_subscriber_never_sees_the_history_event(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    test_user, session, msg = seed_streaming_message(db)
+
+    async def fake_stream(payload):
+        yield TurnEvent("text-delta", {"delta": "hi"})
+        yield TurnEvent("history", {"messages": [{"kind": "request", "parts": []}]})
+        yield TurnEvent("usage", {"input_tokens": 1, "output_tokens": 1})
+        yield TurnEvent("done", {})
+
+    monkeypatch.setattr(turns, "stream_turn", fake_stream)
+    monkeypatch.setattr(
+        "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
+    )
+
+    turns.start_turn(
+        session_id=session.id,
+        message_id=msg.id,
+        user_id=test_user.id,
+        history=[],
+        prompt="hi",
+    )
+    task = turns._tasks[msg.id]
+    buffer = turns.get_buffer(msg.id)
+    events = [event async for event in buffer.subscribe()]
+    await asyncio.wait_for(task, 5)
+
+    assert not any(e.event == "history" for e in events)
 
 
 async def test_upstream_done_not_duplicated(
@@ -271,7 +348,11 @@ async def test_upstream_done_not_duplicated(
     )
 
     turns.start_turn(
-        session_id=session.id, message_id=msg.id, user_id=test_user.id, history=[]
+        session_id=session.id,
+        message_id=msg.id,
+        user_id=test_user.id,
+        history=[],
+        prompt="hi",
     )
     task = turns._tasks[msg.id]
     buffer = turns.get_buffer(msg.id)
@@ -303,7 +384,11 @@ async def test_persist_failure_still_cleans_up_registries(
     )
 
     turns.start_turn(
-        session_id=session.id, message_id=msg.id, user_id=test_user.id, history=[]
+        session_id=session.id,
+        message_id=msg.id,
+        user_id=test_user.id,
+        history=[],
+        prompt="hi",
     )
     task = turns._tasks[msg.id]
     await asyncio.wait_for(task, 5)
@@ -375,6 +460,7 @@ async def _run_stream(
         message_id=msg.id,
         user_id=user.id,
         history=[],
+        prompt="hi",
         project_id=session.project_id,
     )
     task = turns._tasks[msg.id]
@@ -572,7 +658,11 @@ async def test_double_cancel_does_not_abort_cleanup(
     )
 
     turns.start_turn(
-        session_id=session.id, message_id=msg.id, user_id=test_user.id, history=[]
+        session_id=session.id,
+        message_id=msg.id,
+        user_id=test_user.id,
+        history=[],
+        prompt="hi",
     )
     task = turns._tasks[msg.id]
     await asyncio.sleep(0.01)

@@ -82,12 +82,13 @@ def cancel_turn(message_id: uuid.UUID) -> bool:
     return True
 
 
-def start_turn(
+def start_turn(  # noqa: PLR0913 keyword-only turn context threaded to the payload
     *,
     session_id: uuid.UUID,
     message_id: uuid.UUID,
     user_id: uuid.UUID,
-    history: list[dict[str, str]],
+    history: list[dict[str, Any]],
+    prompt: str,
     project_id: uuid.UUID | None = None,
     workflow_url: str | None = None,
     model: str | None = None,
@@ -101,6 +102,7 @@ def start_turn(
             message_id=message_id,
             user_id=user_id,
             history=history,
+            prompt=prompt,
             project_id=project_id,
             workflow_url=workflow_url,
             model=model,
@@ -130,11 +132,13 @@ def _build_payload(  # noqa: PLR0913 aggregates the full turn context into one p
     session_id: uuid.UUID,
     message_id: uuid.UUID,
     user_id: uuid.UUID,
-    history: list[dict[str, str]],
+    history: list[dict[str, Any]],
     project_id: uuid.UUID | None = None,
     workflow_url: str | None = None,
     model: str | None = None,
     db: Session | None = None,
+    *,
+    prompt: str = "",
 ) -> dict[str, Any]:
     exec_config = None
     if settings.agent_exec_active:
@@ -153,7 +157,8 @@ def _build_payload(  # noqa: PLR0913 aggregates the full turn context into one p
         }
     return {
         "session_id": str(session_id),
-        "messages": history,
+        "prompt": prompt,
+        "history": history,
         "model": _model_block(model, db, user_id),
         "app": {
             "base_url": settings.agent_app_url or settings.base_url,
@@ -171,6 +176,9 @@ class _PartsAccumulator:
         self.parts: list[dict[str, Any]] = []
         self.input_tokens: int | None = None
         self.output_tokens: int | None = None
+        self.cache_read_tokens: int | None = None
+        self.cache_write_tokens: int | None = None
+        self.model_messages: list[dict[str, Any]] | None = None
         self.status = "complete"
 
     def take(self, event: TurnEvent) -> None:
@@ -212,6 +220,10 @@ class _PartsAccumulator:
         elif event.event == "usage":
             self.input_tokens = event.data.get("input_tokens")
             self.output_tokens = event.data.get("output_tokens")
+            self.cache_read_tokens = event.data.get("cache_read_tokens")
+            self.cache_write_tokens = event.data.get("cache_write_tokens")
+        elif event.event == "history":
+            self.model_messages = event.data.get("messages")
         elif event.event == "error":
             self.status = "error"
 
@@ -221,7 +233,8 @@ async def _run_turn(  # noqa: PLR0913 keyword-only turn context threaded to the 
     session_id: uuid.UUID,
     message_id: uuid.UUID,
     user_id: uuid.UUID,
-    history: list[dict[str, str]],
+    history: list[dict[str, Any]],
+    prompt: str,
     project_id: uuid.UUID | None,
     workflow_url: str | None,
     model: str | None,
@@ -239,6 +252,7 @@ async def _run_turn(  # noqa: PLR0913 keyword-only turn context threaded to the 
             workflow_url,
             model,
             db,
+            prompt=prompt,
         )
     saw_done = False
     cancelled = False
@@ -248,7 +262,10 @@ async def _run_turn(  # noqa: PLR0913 keyword-only turn context threaded to the 
                 acc.take(event)
                 if event.event == "done":
                     saw_done = True
-                await buffer.append(event)
+                # The browser has no use for the recorded messages, and they
+                # can be large, so this event never joins the replay buffer.
+                if event.event != "history":
+                    await buffer.append(event)
     except asyncio.CancelledError:
         # Drop the task from the registry before the next await so a
         # concurrent cancel_turn() call can no longer re-cancel us mid-cleanup.
@@ -388,4 +405,7 @@ def _persist(message_id: uuid.UUID, acc: _PartsAccumulator) -> None:
         message.status = acc.status
         message.input_tokens = acc.input_tokens
         message.output_tokens = acc.output_tokens
+        message.model_messages = acc.model_messages
+        message.cache_read_tokens = acc.cache_read_tokens
+        message.cache_write_tokens = acc.cache_write_tokens
         db.commit()
