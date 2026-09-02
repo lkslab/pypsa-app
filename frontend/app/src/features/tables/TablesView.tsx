@@ -1,7 +1,9 @@
 import { useMemo } from "react"
 import { Loader2 } from "lucide-react"
+import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Spinner } from "@/components/ui/spinner"
+import { ErrorState } from "@/components/list-rows"
+import { TableSkeleton } from "@/components/skeletons"
 import { ColumnsMenu, Pager, SearchInput, SortButton } from "@/components/list-controls"
 import { ComponentValue } from "@/components/ComponentValue"
 import { useNetwork, useComponentData } from "@/lib/api/queries"
@@ -41,7 +43,7 @@ export default function TablesView({ networkId }: { networkId: string }) {
   const debouncedSearch = useDebounced(search, 300)
   const hiddenCols = useMemo(() => new Set(table.hiddenCols), [table.hiddenCols])
 
-  const { data, isLoading, isFetching, isPlaceholderData, error } = useComponentData(networkId, component, {
+  const { data, isLoading, isFetching, isPlaceholderData, error, refetch } = useComponentData(networkId, component, {
     offset,
     limit: PAGE_SIZE,
     // The name column's SortButton uses `index` as its field key since it renders
@@ -84,7 +86,13 @@ export default function TablesView({ networkId }: { networkId: string }) {
   useOffsetGuard(offset, total, isLoading, setTable)
 
   if (!component) {
-    return <div className="flex h-full items-center justify-center text-muted-foreground">No components.</div>
+    return (
+      <Empty className="h-full border-0">
+        <EmptyHeader>
+          <EmptyTitle>No components.</EmptyTitle>
+        </EmptyHeader>
+      </Empty>
+    )
   }
 
   return (
@@ -131,10 +139,10 @@ export default function TablesView({ networkId }: { networkId: string }) {
 
       <div className="min-h-0 flex-1 overflow-auto">
         {isLoading ? (
-          <Spinner />
+          <TableSkeleton rows={8} columns={6} />
         ) : error ? (
-          <div className="p-6 text-sm text-destructive">
-            Could not load {component}: {error instanceof Error ? error.message : String(error)}
+          <div className="p-6">
+            <ErrorState error={error} onRetry={() => void refetch()} className="rounded-lg border p-6" />
           </div>
         ) : (
           <table className="w-full border-collapse text-sm">

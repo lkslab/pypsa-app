@@ -29,6 +29,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
+import { DetailSkeleton } from "@/components/skeletons"
 import { useNetwork, useReport } from "@/lib/api/queries"
 import { useMayWrite } from "@/stores/auth"
 import { showDialog } from "@/stores/dialogs"
@@ -58,9 +59,9 @@ export default function ReportView({
 }: {
   reportId: string
   /** What to render when the report is gone — close the tab, or link back to the list. */
-  unavailable: (message: string) => ReactNode
+  unavailable: (error: unknown, retry: () => void) => ReactNode
 }) {
-  const { data: fetched, isLoading, error } = useReport(reportId)
+  const { data: fetched, isLoading, error, refetch } = useReport(reportId)
   const mayWrite = useMayWrite()
   // The block the dialog is configuring, reached from a widget's toolbar. The
   // editor holds the text, so a save goes back through the fence it came from.
@@ -79,9 +80,9 @@ export default function ReportView({
   // A surface pointing at a report that is gone (deleted elsewhere, stale deep
   // link). Without this the document sits on its spinner forever.
   if (error || (!isLoading && !report)) {
-    return <>{unavailable(error instanceof Error ? error.message : "It may have been deleted.")}</>
+    return <>{unavailable(error ?? "It may have been deleted.", () => void refetch())}</>
   }
-  if (!report) return <Spinner />
+  if (!report) return <DetailSkeleton />
 
   // Reports are authored, not shared: only the owner edits.
   const editable = mayWrite(report.owner.username)

@@ -99,6 +99,16 @@ beforeEach(() => {
   noDeviations()
 })
 
+/** Leaves every later request for `path` pending, so its query stays loading. */
+const hang = (path: string) => {
+  const answered = globalThis.fetch
+  vi.stubGlobal("fetch", (input: Request | string, init?: RequestInit) => {
+    const url = typeof input === "string" ? input : input.url
+    if (new URL(url, "http://localhost").pathname === path) return new Promise<Response>(() => {})
+    return answered(input, init)
+  })
+}
+
 /** Surfaces the query string so the section-in-URL tests can read it. */
 function Location() {
   const { search } = useLocation()
@@ -243,8 +253,9 @@ describe("RunDetailPage", () => {
   it("offers the way back to the list for a run that is gone, instead of spinning", async () => {
     const { default: userEvent } = await import("@testing-library/user-event")
     setup({ runMissing: true })
-    expect(await screen.findByText(/this run is unavailable/i)).toBeInTheDocument()
-    expect(screen.getByText("Run not found")).toBeInTheDocument()
+    expect(await screen.findByText(/could not load/i)).toBeInTheDocument()
+    expect(screen.getByText(/run not found/i)).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /try again/i })).toBeInTheDocument()
     await userEvent.click(screen.getByRole("link", { name: /back to runs/i }))
     expect(await screen.findByText("runs list")).toBeInTheDocument()
   })
@@ -341,6 +352,18 @@ describe("RunDetailPage sections", () => {
     expect(await screen.findByText("boom in rule x")).toBeInTheDocument()
     // The Workflow tab carries the at-a-glance failure dot.
     expect(screen.getByRole("tab", { name: /workflow/i }).querySelector(".bg-destructive")).toBeTruthy()
+  })
+
+  it("holds the workflow tab with a table skeleton while its rules load", async () => {
+    const { default: userEvent } = await import("@testing-library/user-event")
+    setup()
+    await screen.findByText("pypsa-eur")
+    hang(`/api/v1/runs/${RUN_ID}/workflow`)
+
+    await userEvent.click(screen.getByRole("tab", { name: /workflow/i }))
+
+    const table = await screen.findByRole("table")
+    expect(table.querySelectorAll("tbody tr")).toHaveLength(6)
   })
 
   it("writes the chosen section to ?section= without a history entry", async () => {

@@ -14,6 +14,7 @@ import { AppTable } from "@/components/data-table/app-table"
 import { IconButton } from "@/components/icon-button"
 import type { DataTableColumnDef } from "@/components/niko-table/types"
 import { Spinner } from "@/components/ui/spinner"
+import { TableSkeleton } from "@/components/skeletons"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import {
   FacetFilter,
@@ -252,7 +253,7 @@ function UsersTab() {
     [setUserRole, approveUser, deactivateUser],
   )
 
-  if (isLoading) return <Spinner className="py-8" />
+  if (isLoading) return <TableSkeleton rows={5} columns={5} />
 
   return (
     <>
@@ -349,7 +350,7 @@ const SERVICE_ACCOUNT_COLUMNS: DataTableColumnDef<ServiceAccountResponse>[] = [
 function ServiceAccountsTab() {
   const { data, isLoading } = useServiceAccounts()
 
-  if (isLoading) return <Spinner className="py-8" />
+  if (isLoading) return <TableSkeleton rows={5} columns={6} />
 
   return (
     <>

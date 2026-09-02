@@ -16,8 +16,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { Spinner } from "@/components/ui/spinner"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { IconButton } from "@/components/icon-button"
@@ -200,9 +202,15 @@ function BackendPicker({
 }) {
   const { data: backends, isLoading } = useAdminBackends()
 
-  if (isLoading) return <Loader2 className="size-4 animate-spin text-muted-foreground" />
+  if (isLoading) return <Spinner className="py-4" />
   if (!backends?.length)
-    return <p className="text-xs text-muted-foreground">No backends configured.</p>
+    return (
+      <Empty className="border-0 py-2">
+        <EmptyHeader>
+          <EmptyTitle>No backends configured.</EmptyTitle>
+        </EmptyHeader>
+      </Empty>
+    )
 
   return (
     <ToggleGroup

@@ -19,6 +19,7 @@ import {
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Spinner } from "@/components/ui/spinner"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import type { ProjectResponse } from "@/lib/api/client"
@@ -260,9 +261,7 @@ export function EditProjectDialog({ projectId, open, onOpenChange }: DialogProps
         {project ? (
           <EditProjectForm project={project} onOpenChange={onOpenChange} />
         ) : (
-          <div className="flex justify-center py-8">
-            <Loader2 className="size-4 animate-spin text-muted-foreground" />
-          </div>
+          <Spinner className="py-8" />
         )}
       </DialogContent>
     </Dialog>

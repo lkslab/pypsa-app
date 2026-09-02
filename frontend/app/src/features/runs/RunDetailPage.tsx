@@ -16,7 +16,6 @@ import {
   RotateCcw,
   Server,
   Trash2,
-  Unplug,
 } from "lucide-react"
 import { useQueryClient } from "@tanstack/react-query"
 import { Badge } from "@/components/ui/badge"
@@ -24,13 +23,13 @@ import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import {
   Empty,
-  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty"
 import { Input } from "@/components/ui/input"
+import { ErrorState } from "@/components/list-rows"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Switch } from "@/components/ui/switch"
 import { AppTable } from "@/components/data-table/app-table"
@@ -62,7 +61,7 @@ import { Link, useNavigate, useParams } from "react-router"
 import { useUrlField } from "@/stores/use-url-field"
 import { formatDuration } from "@/lib/format"
 import { DateTime } from "@/components/date-time"
-import { DetailSkeleton } from "@/components/skeletons"
+import { DetailSkeleton, TableSkeleton } from "@/components/skeletons"
 import { useBreadcrumb } from "@/stores/breadcrumb"
 import { showDialog } from "@/stores/dialogs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
@@ -179,9 +178,17 @@ function LogViewer({ runId }: { runId: string }) {
           </div>
         )}
         {lines.length === 0 ? (
-          <span className="text-muted-foreground">No log output yet.</span>
+          <Empty className="border-0">
+            <EmptyHeader>
+              <EmptyTitle>No log output yet.</EmptyTitle>
+            </EmptyHeader>
+          </Empty>
         ) : shown.length === 0 ? (
-          <span className="text-muted-foreground">No lines match “{query}”.</span>
+          <Empty className="border-0">
+            <EmptyHeader>
+              <EmptyTitle>No lines match “{query}”.</EmptyTitle>
+            </EmptyHeader>
+          </Empty>
         ) : (
           // plain render of a 5000-line ring buffer; virtualize if it ever lags
           shown.map(([lineNo, line]) => (
@@ -274,7 +281,7 @@ function FailureBanner({
 }
 
 function WorkflowTab({ runId, live }: { runId: string; live: boolean }) {
-  const { data, isLoading, error } = useRunWorkflow(runId, live)
+  const { data, isLoading, error, refetch } = useRunWorkflow(runId, live)
   const wf = (data ?? {}) as WorkflowData
   const rules = Array.isArray(wf.rules) ? (wf.rules as Record<string, unknown>[]) : NO_RULES
 
@@ -289,11 +296,16 @@ function WorkflowTab({ runId, live }: { runId: string; live: boolean }) {
     [columns],
   )
 
-  if (isLoading) return <Spinner />
+  if (isLoading)
+    return (
+      <div className="p-4">
+        <TableSkeleton rows={6} columns={3} />
+      </div>
+    )
   if (error)
     return (
-      <div className="p-6 text-sm text-muted-foreground">
-        Workflow information unavailable: {error instanceof Error ? error.message : String(error)}
+      <div className="p-6">
+        <ErrorState error={error} onRetry={() => void refetch()} className="rounded-lg border p-6" />
       </div>
     )
 
@@ -307,7 +319,11 @@ function WorkflowTab({ runId, live }: { runId: string; live: boolean }) {
           </div>
         )}
         {rules.length === 0 ? (
-          <div className="text-sm text-muted-foreground">No rules reported.</div>
+          <Empty className="border-0">
+            <EmptyHeader>
+              <EmptyTitle>No rules reported.</EmptyTitle>
+            </EmptyHeader>
+          </Empty>
         ) : typeof rules[0] === "object" && rules[0] !== null ? (
           <AppTable<Record<string, unknown>> columns={tableColumns} data={rules} />
         ) : (
@@ -424,12 +440,7 @@ function ConfigTab({ runId }: { runId: string }) {
     )
   }, [compareId, current.data, compared.data, comparedLabel, currentLabel])
 
-  if (current.isLoading)
-    return (
-      <div className="p-6">
-        <Spinner />
-      </div>
-    )
+  if (current.isLoading) return <DetailSkeleton />
 
   if (current.error instanceof ApiError && current.error.status === 404)
     return (
@@ -448,9 +459,12 @@ function ConfigTab({ runId }: { runId: string }) {
 
   if (current.error || current.data === undefined)
     return (
-      <div className="p-6 text-sm text-muted-foreground">
-        Config unavailable:{" "}
-        {current.error instanceof Error ? current.error.message : "no snapshot returned"}
+      <div className="p-6">
+        <ErrorState
+          error={current.error ?? "no snapshot returned"}
+          onRetry={() => void current.refetch()}
+          className="rounded-lg border p-6"
+        />
       </div>
     )
 
@@ -609,7 +623,7 @@ export default function RunDetailPage() {
   const isOwner = useIsOwner()
   // Hooks run before the guards below, so the id is withheld rather than the
   // call skipped: a server with runs off has nothing to answer with.
-  const { data: run, error } = useRun(runsEnabled ? id : undefined)
+  const { data: run, error, refetch } = useRun(runsEnabled ? id : undefined)
   const setVisibility = useSetRunVisibility()
   const projects = useProjectLookup()
   const navigate = useNavigate()
@@ -659,22 +673,14 @@ export default function RunDetailPage() {
   // ever loaded, since a failed poll of a run already on screen is not gone.
   if (error && !run) {
     return (
-      <Empty className="h-full border-0">
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <Unplug />
-          </EmptyMedia>
-          <EmptyTitle>This run is unavailable</EmptyTitle>
-          <EmptyDescription>
-            {error instanceof Error ? error.message : String(error)}
-          </EmptyDescription>
-        </EmptyHeader>
-        <EmptyContent>
+      <div className="flex h-full flex-col gap-3 p-6">
+        <ErrorState error={error} onRetry={() => void refetch()} className="rounded-lg border p-6" />
+        <div>
           <Button variant="outline" render={<Link to="/runs" />}>
             Back to runs
           </Button>
-        </EmptyContent>
-      </Empty>
+        </div>
+      </div>
     )
   }
 

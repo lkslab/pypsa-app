@@ -10,6 +10,8 @@ import { PatchDiff } from "@pierre/diffs/react"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Spinner } from "@/components/ui/spinner"
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox"
+import { ErrorState } from "@/components/list-rows"
+import { DetailSkeleton } from "@/components/skeletons"
 import { LensToggle, type LensOption } from "@/components/shell/LensToggle"
 import { cn } from "@/lib/utils"
 import { diffOptions } from "@/lib/diff-theme"
@@ -71,15 +73,17 @@ function FilePatch({
   to: string
 }) {
   const isDark = useIsDark()
-  const { data, isLoading, error } = useProjectDiffPatch(projectId, path, from, to)
+  const { data, isLoading, error, refetch } = useProjectDiffPatch(projectId, path, from, to)
 
-  if (isLoading) return <Spinner className="m-4" />
-  if (error || data === undefined)
+  // The skeleton's content block is flex-1, so it needs a height to fill.
+  if (isLoading)
     return (
-      <div className="px-4 py-3 text-xs text-muted-foreground">
-        Patch unavailable: {error instanceof Error ? error.message : "no patch returned"}
+      <div className="h-64 border-t">
+        <DetailSkeleton />
       </div>
     )
+  if (error || data === undefined)
+    return <ErrorState error={error ?? "no patch returned"} onRetry={() => void refetch()} />
 
   return (
     <div className="overflow-auto border-t text-xs">
@@ -90,7 +94,7 @@ function FilePatch({
 
 /** The per-file unified diff of the workflow tree against the ground-truth pin. */
 function FilesLens({ projectId }: { projectId: string }) {
-  const { data, isLoading, error } = useProjectDiff(projectId)
+  const { data, isLoading, error, refetch } = useProjectDiff(projectId)
   const [state, setState] = useTabState("changes-files", { expanded: null as string | null })
 
   if (isLoading)
@@ -115,8 +119,12 @@ function FilesLens({ projectId }: { projectId: string }) {
 
   if (error || data === undefined)
     return (
-      <div className="p-6 text-sm text-muted-foreground">
-        Changes unavailable: {error instanceof Error ? error.message : "no diff returned"}
+      <div className="p-6">
+        <ErrorState
+          error={error ?? "no diff returned"}
+          onRetry={() => void refetch()}
+          className="rounded-lg border p-6"
+        />
       </div>
     )
 
@@ -227,15 +235,20 @@ function ConfigLens({ projectId }: { projectId: string }) {
       )
     if (deviations.error instanceof ApiError && deviations.error.status === 404)
       return (
-        <div className="p-6 text-sm text-muted-foreground">
-          No defaults to compare against for this config file.
-        </div>
+        <Empty className="h-full border-0">
+          <EmptyHeader>
+            <EmptyTitle>No defaults to compare against for this config file.</EmptyTitle>
+          </EmptyHeader>
+        </Empty>
       )
     if (deviations.error || deviations.data === undefined)
       return (
-        <div className="p-6 text-sm text-muted-foreground">
-          Deviations unavailable:{" "}
-          {deviations.error instanceof Error ? deviations.error.message : "none returned"}
+        <div className="p-6">
+          <ErrorState
+            error={deviations.error ?? "none returned"}
+            onRetry={() => void deviations.refetch()}
+            className="rounded-lg border p-6"
+          />
         </div>
       )
     return (

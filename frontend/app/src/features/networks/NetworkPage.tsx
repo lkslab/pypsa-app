@@ -6,18 +6,11 @@
  */
 import { lazy, Suspense, useMemo } from "react"
 import { Link, useParams } from "react-router"
-import { Download, Unplug } from "lucide-react"
+import { Download } from "lucide-react"
 import { IdentityBar } from "@/components/shell/IdentityBar"
 import { Button } from "@/components/ui/button"
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@/components/ui/empty"
 import { Spinner } from "@/components/ui/spinner"
+import { ErrorState } from "@/components/list-rows"
 import { useNetwork } from "@/lib/api/queries"
 import { useAuth, useIsOwner } from "@/stores/auth"
 import { useBreadcrumb } from "@/stores/breadcrumb"
@@ -32,7 +25,7 @@ import type { TabDescriptor } from "@/stores/tabs"
 const TablesView = lazy(() => import("@/features/tables/TablesView"))
 
 function NetworkEditor({ networkId }: { networkId: string }) {
-  const { data: network, error } = useNetwork(networkId)
+  const { data: network, error, refetch } = useNetwork(networkId)
   const { deploymentMode } = useAuth()
   const isOwner = useIsOwner()
   const projects = useProjectLookup()
@@ -43,22 +36,14 @@ function NetworkEditor({ networkId }: { networkId: string }) {
 
   if (error) {
     return (
-      <Empty className="h-full border-0">
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <Unplug />
-          </EmptyMedia>
-          <EmptyTitle>This network is unavailable</EmptyTitle>
-          <EmptyDescription>
-            {error instanceof Error ? error.message : String(error)}
-          </EmptyDescription>
-        </EmptyHeader>
-        <EmptyContent>
+      <div className="flex h-full flex-col gap-3 p-6">
+        <ErrorState error={error} onRetry={() => void refetch()} className="rounded-lg border p-6" />
+        <div>
           <Button variant="outline" render={<Link to="/networks" />}>
             Back to networks
           </Button>
-        </EmptyContent>
-      </Empty>
+        </div>
+      </div>
     )
   }
 

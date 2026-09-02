@@ -116,6 +116,17 @@ describe("ChangesTab", () => {
     http.route(DIFF, { detail: "no workspace" }, 404)
     mount()
     expect(await screen.findByText(/this project has no workspace yet/i)).toBeInTheDocument()
+    // A missing workspace is not a failed read, so there is nothing to retry.
+    expect(screen.queryByRole("button", { name: /try again/i })).not.toBeInTheDocument()
+  })
+
+  it("offers a retry when the diff fails rather than reading as empty", async () => {
+    http.route(DIFF, { detail: "boom" }, 500)
+    mount()
+    // The diff query retries a non-404 once, with a second of backoff first.
+    expect(await screen.findByText(/could not load/i, {}, { timeout: 3000 })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /try again/i })).toBeInTheDocument()
+    expect(screen.queryByText(/no workspace yet/i)).not.toBeInTheDocument()
   })
 })
 

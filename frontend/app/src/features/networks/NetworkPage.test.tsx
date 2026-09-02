@@ -220,7 +220,20 @@ describe("NetworkPage", () => {
 
   it("says so when the network is gone rather than spinning forever", async () => {
     setup({ status: 404 })
-    expect(await screen.findByText(/unavailable/i)).toBeInTheDocument()
+    expect(await screen.findByText(/could not load/i)).toBeInTheDocument()
     expect(screen.getByRole("link", { name: /back to networks/i })).toBeInTheDocument()
+  })
+
+  it("retries the network query from the failed state", async () => {
+    setup({ status: 500 })
+    const retry = await screen.findByRole("button", { name: /try again/i })
+    const before = http.requests.filter((r) => r.path === `/api/v1/networks/${NETWORK_ID}`).length
+
+    await userEvent.click(retry)
+
+    await waitFor(() => {
+      const after = http.requests.filter((r) => r.path === `/api/v1/networks/${NETWORK_ID}`).length
+      expect(after).toBeGreaterThan(before)
+    })
   })
 })

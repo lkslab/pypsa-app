@@ -63,7 +63,7 @@ function ReportHarness({ reportId }: { reportId: string }) {
   if (!entry) return null
   return (
     <TabProvider groupId="g1" entry={entry} isFocused>
-      <ReportView reportId={reportId} unavailable={(m) => <div>unavailable {m}</div>} />
+      <ReportView reportId={reportId} unavailable={(error) => <div>unavailable {String(error)}</div>} />
     </TabProvider>
   )
 }
