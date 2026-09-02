@@ -250,6 +250,21 @@ async def test_missing_session_instructions_do_not_break_the_request() -> None:
 
 
 @respx.mock
+async def test_retrieval_discipline_reaches_the_model_request() -> None:
+    received: list[list] = []
+
+    async def stream_model(messages, info: AgentInfo):
+        received.append(list(messages))
+        yield "ok"
+
+    with agent.override(model=FunctionModel(stream_function=stream_model)):
+        [e async for e in turn_events(_request())]
+
+    assert received
+    assert "Retrieval discipline" in received[0][-1].instructions
+
+
+@respx.mock
 async def test_usage_carries_cache_token_counts() -> None:
     with agent.override(
         model=TestModel(call_tools=[], custom_output_text="Hello there")
