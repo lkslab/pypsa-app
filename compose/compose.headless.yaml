@@ -1,0 +1,30 @@
+# Overlay for jarvis-dev headless runs (make test-stack-up-isolated). Two runs
+# share the self-hosted mbp, so fixed container names and host ports collide.
+# Reset the names and publish only the API, on a per-run APP_PORT the loop's
+# skills reach over localhost. Everything else talks over the compose network,
+# so it needs no host port. Mirrors compose.preview.yaml, without the ingress.
+services:
+  api:
+    container_name: !reset null
+    ports: !override
+    - "127.0.0.1:${APP_PORT:-8000}:8000"
+  prefect-server:
+    container_name: !reset null
+    ports: !reset []
+  prefect-worker:
+    container_name: !reset null
+  postgres:
+    container_name: !reset null
+    ports: !reset []
+  redis:
+    container_name: !reset null
+    ports: !reset []
+  snakedispatch:
+    container_name: !reset null
+  agent:
+    container_name: !reset null
+  cliproxy:
+    profiles: [disabled]
+  # From compose.test.yaml, which test-stack-up stacks in.
+  gitserver:
+    container_name: !reset null
