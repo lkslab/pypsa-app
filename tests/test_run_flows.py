@@ -27,6 +27,7 @@ from pypsa_app.backend.models import (
     User,
 )
 from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
+from pypsa_app.backend.services.snakedispatch import SnakedispatchError
 from pypsa_app.backend.tasks import run_flows
 
 if TYPE_CHECKING:
@@ -101,27 +102,59 @@ def _execute(run: Run):
 
 
 class _StubClient:
-    """Walks a scripted sequence of Snakedispatch job statuses.
+    """Walks a scripted sequence of Snakedispatch job responses.
 
-    ``submit_job`` returns the first status; each subsequent ``get_job`` call
-    advances one step further, holding on the last entry once exhausted.
+    ``submit_job`` returns the first entry; each subsequent ``get_job`` call
+    advances one step further, holding on the last entry once exhausted. Each
+    entry is a bare status string, a full job dict (for tests that also
+    assert synced snapshot fields), or an ``Exception`` instance to raise
+    from ``get_job`` for that call instead of returning anything (never used
+    as the first/submit entry).
     """
 
-    def __init__(self, job_id: uuid.UUID, statuses: list[str]) -> None:
+    def __init__(self, job_id: uuid.UUID, statuses: list[Any]) -> None:
         self.job_id = job_id
         self._statuses = statuses
         self.submitted: dict[str, Any] | None = None
         self.get_job_calls = 0
         self.cancelled_job_id: str | None = None
 
+    @staticmethod
+    def _as_job(job_id: str, entry: Any) -> dict[str, Any]:
+        body = entry if isinstance(entry, dict) else {"status": entry}
+        return {"job_id": job_id, **body}
+
     def submit_job(self, payload: dict[str, Any]) -> dict[str, Any]:
         self.submitted = payload
-        return {"job_id": str(self.job_id), "status": self._statuses[0]}
+        return self._as_job(str(self.job_id), self._statuses[0])
 
     def get_job(self, job_id: str) -> dict[str, Any]:
         self.get_job_calls += 1
         index = min(self.get_job_calls, len(self._statuses) - 1)
-        return {"job_id": job_id, "status": self._statuses[index]}
+        entry = self._statuses[index]
+        if isinstance(entry, Exception):
+            raise entry
+        return self._as_job(job_id, entry)
+
+    def cancel_job(self, job_id: str) -> dict[str, Any]:
+        self.cancelled_job_id = job_id
+        return {"status": "CANCELLED"}
+
+
+class _SubmitFailingClient:
+    """Fails at submission itself, before any remote job exists."""
+
+    def __init__(self, error: Exception) -> None:
+        self._error = error
+        self.get_job_calls = 0
+        self.cancelled_job_id: str | None = None
+
+    def submit_job(self, payload: dict[str, Any]) -> dict[str, Any]:
+        raise self._error
+
+    def get_job(self, job_id: str) -> dict[str, Any]:
+        self.get_job_calls += 1
+        raise AssertionError("get_job must never be called: submission never succeeded")
 
     def cancel_job(self, job_id: str) -> dict[str, Any]:
         self.cancelled_job_id = job_id
@@ -256,3 +289,136 @@ def test_completed_at_submit_skips_the_poll_loop(
     db.expire_all()
     row = db.get(Run, run.id)
     assert row.status is RunStatus.COMPLETED
+
+
+def test_happy_path_carries_snapshot_fields_onto_the_row(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(db)
+    backend = _backend(db)
+    run = _queued_run(db, project, backend)
+    job_id = uuid.uuid4()
+    client = _StubClient(
+        job_id,
+        [
+            "PENDING",
+            {
+                "status": "RUNNING",
+                "started_at": "2024-01-02T03:04:05",
+                "git_sha": "abc123",
+            },
+            {
+                "status": "COMPLETED",
+                "completed_at": "2024-01-02T04:00:00",
+                "exit_code": 0,
+                "total_job_count": 9,
+                "jobs_finished": 9,
+            },
+        ],
+    )
+    _stub(monkeypatch, client)
+
+    _execute(run)
+
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.COMPLETED
+    assert row.started_at is not None
+    assert row.completed_at is not None
+    assert row.git_sha == "abc123"
+    assert row.exit_code == 0
+    assert (row.total_job_count, row.jobs_finished) == (9, 9)
+    # The earliest run to report a git_sha pins the project's ground truth.
+    assert db.get(Project, project.id).workflow_sha == "abc123"
+
+
+def test_submit_time_exception_marks_the_row_failed_not_queued(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(db)
+    backend = _backend(db)
+    run = _queued_run(db, project, backend)
+    client = _SubmitFailingClient(SnakedispatchError(503, "backend unreachable"))
+    _stub(monkeypatch, client)
+
+    with pytest.raises(SnakedispatchError):
+        _execute(run)
+
+    assert client.get_job_calls == 0
+    assert client.cancelled_job_id is None
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.FAILED
+    assert row.snakedispatch_job_id is None
+
+
+def test_transient_poll_error_retries_without_cancelling(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A mid-poll network blip is retried, never read as the job being gone."""
+    project = _project(db)
+    backend = _backend(db)
+    run = _queued_run(db, project, backend)
+    job_id = uuid.uuid4()
+    client = _StubClient(
+        job_id,
+        [
+            "PENDING",
+            SnakedispatchError(503, "backend restarting"),
+            "RUNNING",
+            "COMPLETED",
+        ],
+    )
+    _stub(monkeypatch, client)
+
+    _execute(run)
+
+    assert client.cancelled_job_id is None
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.COMPLETED
+
+
+def test_job_not_found_mid_poll_marks_row_crashed(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A 404 means the job is genuinely gone: CRASHED, not CANCELLED."""
+    project = _project(db)
+    backend = _backend(db)
+    run = _queued_run(db, project, backend)
+    job_id = uuid.uuid4()
+    client = _StubClient(job_id, ["PENDING", SnakedispatchError(404, "gone")])
+    _stub(monkeypatch, client)
+
+    with pytest.raises(run_flows.WorkflowFailedError):
+        _execute(run)
+
+    assert client.cancelled_job_id is None
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.CRASHED
+
+
+def test_consecutive_transient_errors_past_the_threshold_mark_row_crashed(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A backend that never recovers is eventually given up on, not polled forever."""
+    monkeypatch.setattr(run_flows, "_MAX_CONSECUTIVE_POLL_ERRORS", 3)
+    project = _project(db)
+    backend = _backend(db)
+    run = _queued_run(db, project, backend)
+    job_id = uuid.uuid4()
+    client = _StubClient(
+        job_id,
+        ["PENDING", *([SnakedispatchError(503, "still down")] * 10)],
+    )
+    _stub(monkeypatch, client)
+
+    with pytest.raises(run_flows.WorkflowFailedError):
+        _execute(run)
+
+    assert client.cancelled_job_id is None
+    assert client.get_job_calls == 3
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.CRASHED

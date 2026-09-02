@@ -7,12 +7,15 @@ their source enum, so a new member either lands in the switch below or fails
 loudly here instead of silently defaulting somewhere downstream.
 """
 
+import uuid
+
 import pytest
 from prefect.client.schemas.objects import StateType
 
-from pypsa_app.backend.models import RunStatus
+from pypsa_app.backend.models import Run, RunStatus
 from pypsa_app.backend.services.run_status import (
     TERMINAL_STATUSES,
+    apply_job_snapshot,
     coarse_from_job_status,
     coarse_from_prefect_state,
 )
@@ -89,3 +92,40 @@ def test_terminal_statuses_are_exactly_the_coarse_terminal_members() -> None:
 def test_terminal_statuses_exclude_the_non_terminal_members() -> None:
     assert RunStatus.QUEUED not in TERMINAL_STATUSES
     assert RunStatus.RUNNING not in TERMINAL_STATUSES
+
+
+# --- apply_job_snapshot ------------------------------------------------------
+
+
+def _run(status: RunStatus) -> Run:
+    """A bare, session-less Run row: apply_job_snapshot only mutates attributes."""
+    return Run(id=uuid.uuid4(), user_id=uuid.uuid4(), workflow="w", status=status)
+
+
+def test_apply_job_snapshot_a_terminal_row_never_regresses_to_non_terminal() -> None:
+    """A stale report arriving after the row settled must not resurrect it."""
+    run = _run(RunStatus.FAILED)
+
+    fresh_terminal = apply_job_snapshot(run, {"status": "RUNNING"})
+
+    assert run.status is RunStatus.FAILED
+    assert fresh_terminal is False
+
+
+def test_apply_job_snapshot_terminal_to_terminal_refinement_is_allowed() -> None:
+    """A 404 having marked the row CRASHED must not block a later FAILED report."""
+    run = _run(RunStatus.CRASHED)
+
+    fresh_terminal = apply_job_snapshot(run, {"status": "FAILED"})
+
+    assert run.status is RunStatus.FAILED
+    assert fresh_terminal is False
+
+
+def test_apply_job_snapshot_non_terminal_to_terminal_reports_fresh_terminal() -> None:
+    run = _run(RunStatus.RUNNING)
+
+    fresh_terminal = apply_job_snapshot(run, {"status": "COMPLETED"})
+
+    assert run.status is RunStatus.COMPLETED
+    assert fresh_terminal is True
