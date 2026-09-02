@@ -177,7 +177,7 @@ function TurnActions({ view, isLast }: { view: TurnView; isLast?: boolean }) {
   return (
     <div
       data-slot="ai-turn-actions"
-      className={`flex items-center gap-2 text-[11px] text-muted-foreground ${
+      className={`flex items-center gap-2 text-2xs text-muted-foreground ${
         isLast ? "" : "opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
       }`}
     >

@@ -114,7 +114,7 @@ export default function RunsListPage() {
           <EmptyTitle>Runs not installed</EmptyTitle>
           <EmptyDescription>
             Install the runs extra to launch workflows locally:{" "}
-            <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">
+            <code className="rounded-sm bg-muted px-1.5 py-0.5 font-mono text-xs">
               pip install &quot;pypsa-app[runs]&quot;
             </code>
           </EmptyDescription>
@@ -210,7 +210,7 @@ export default function RunsListPage() {
                   {r.git_sha?.slice(0, 8) ?? r.git_ref ?? "default"}
                   {r.git_dirty && (
                     <span
-                      className="ml-1.5 text-amber-600 dark:text-amber-500"
+                      className="ml-1.5 text-warning"
                       title="this run executed against a modified tree"
                     >
                       edited

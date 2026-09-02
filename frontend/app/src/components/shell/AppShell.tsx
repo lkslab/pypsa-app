@@ -37,7 +37,7 @@ function DevBanner() {
   }
 
   return (
-    <div className="relative flex shrink-0 items-center justify-center bg-primary px-8 py-1.5 text-center text-[13px] text-primary-foreground print:hidden">
+    <div className="relative flex shrink-0 items-center justify-center bg-primary px-8 py-1.5 text-center text-panel text-primary-foreground print:hidden">
       <span>
         This app is in early development. Report bugs or suggest features by opening an{" "}
         <a
@@ -54,7 +54,7 @@ function DevBanner() {
       <button
         onClick={dismiss}
         aria-label="Dismiss"
-        className="absolute right-2 rounded-sm p-0.5 hover:bg-white/20"
+        className="absolute right-2 rounded-sm p-0.5 hover:bg-primary-foreground/20"
       >
         <X className="size-4" />
       </button>

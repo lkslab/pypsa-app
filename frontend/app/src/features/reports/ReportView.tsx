@@ -203,8 +203,8 @@ export default function ReportView({
           <Suspense fallback={<Spinner />}>
             {/* Same geometry as the reading column, so the rail sits beside the text
                 in every mode rather than at the window's edge. */}
-            <div className="@container mx-auto flex h-full min-h-0 w-full max-w-[1320px] gap-10 px-8">
-              <div className="h-full min-w-0 max-w-[1100px] flex-1">
+            <div className="@container mx-auto flex h-full min-h-0 w-full max-w-7xl gap-10 px-8">
+              <div className="h-full min-w-0 max-w-6xl flex-1">
                 <ReportEditor
                   ref={editorRef}
                   networkIds={networkIds}
@@ -253,7 +253,7 @@ export default function ReportView({
 function NetworkChip({ networkId, onDetach }: { networkId: string; onDetach?: () => void }) {
   const { data: network } = useNetwork(networkId)
   return (
-    <span className="flex h-6 shrink-0 items-center gap-1 rounded-md bg-surface-low pl-2 pr-1 text-xs">
+    <span className="flex h-6 shrink-0 items-center gap-1 rounded-md bg-surface-low pl-2 pr-0.5 text-xs">
       <span className="max-w-40 truncate">{network ? network.name || network.filename : "…"}</span>
       {onDetach && (
         <button

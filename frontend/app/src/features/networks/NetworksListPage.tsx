@@ -216,7 +216,7 @@ export default function NetworksListPage() {
             onClick={() => navigate("/runs")}
             className="-my-4 flex items-center gap-2 self-start text-sm text-muted-foreground hover:text-foreground"
           >
-            <span className="size-2 shrink-0 animate-pulse rounded-full bg-cyan-600" />
+            <span className="size-2 shrink-0 animate-pulse rounded-full bg-info" />
             {activeRuns} run{activeRuns === 1 ? "" : "s"} active
             <span className="underline underline-offset-2">view</span>
           </button>

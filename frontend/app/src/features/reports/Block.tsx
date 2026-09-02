@@ -220,7 +220,7 @@ function KpiTile({
   return (
     <div className="group/block flex flex-col gap-1 border-l border-border pl-4" data-block={block.id}>
       <div className="flex items-start gap-1">
-        <span className="min-w-0 flex-1 truncate font-mono text-[0.6875rem] tracking-wide text-muted-foreground uppercase">
+        <span className="min-w-0 flex-1 truncate font-mono text-2xs text-muted-foreground">
           {block.title}
         </span>
         <BlockToolbar>
@@ -245,7 +245,7 @@ function KpiTile({
         )}
       </div>
       {error && (
-        <span className="text-[0.6875rem] text-destructive">
+        <span className="text-2xs text-destructive">
           {error instanceof Error ? error.message : "Unavailable"}
         </span>
       )}

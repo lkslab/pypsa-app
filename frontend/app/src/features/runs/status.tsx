@@ -22,13 +22,11 @@ export const RUN_STATUS_LABEL: Record<RunStatus, string> = {
 
 const STATUS_STYLES: Record<RunStatus, string> = {
   QUEUED: "bg-secondary text-secondary-foreground",
-  RUNNING: "bg-sky-100 text-sky-900 dark:bg-sky-950 dark:text-sky-200",
-  COMPLETED: "bg-primary text-primary-foreground",
-  // The dark-mode destructive token is a light red, so white text on it fails
-  // contrast; pin the pairing per scheme instead of inheriting it.
-  FAILED: "bg-destructive text-white dark:bg-red-950 dark:text-red-100",
+  RUNNING: "bg-info/10 text-info",
+  COMPLETED: "bg-success/10 text-success",
+  FAILED: "bg-destructive/10 text-destructive",
   CANCELLED: "bg-secondary text-muted-foreground",
-  CRASHED: "bg-destructive text-white dark:bg-red-950 dark:text-red-100",
+  CRASHED: "bg-destructive/10 text-destructive",
 }
 
 /**
@@ -38,8 +36,8 @@ const STATUS_STYLES: Record<RunStatus, string> = {
  */
 const STATUS_GLYPH: Record<RunStatus, { icon: LucideIcon; className: string }> = {
   QUEUED: { icon: Clock, className: "text-muted-foreground" },
-  RUNNING: { icon: Loader2, className: "animate-spin text-sky-600 dark:text-sky-400" },
-  COMPLETED: { icon: Check, className: "text-primary" },
+  RUNNING: { icon: Loader2, className: "animate-spin text-info" },
+  COMPLETED: { icon: Check, className: "text-success" },
   // FAILED = the run itself failed; CRASHED = the run could not be created/dispatched.
   // Same red, distinct glyph shape so the two are told apart at a glance.
   FAILED: { icon: CircleAlert, className: "text-destructive" },

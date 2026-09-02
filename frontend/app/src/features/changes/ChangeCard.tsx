@@ -27,8 +27,8 @@ export function ChangeCard({ part }: { part: ChangeCardPart }) {
         <div key={f.path} className="flex items-center justify-between gap-3">
           <span className="truncate font-mono text-muted-foreground">{f.path}</span>
           <span className="shrink-0 tabular-nums">
-            <span className="text-emerald-600 dark:text-emerald-500">+{f.additions ?? 0}</span>{" "}
-            <span className="text-red-600 dark:text-red-500">-{f.deletions ?? 0}</span>
+            <span className="text-success">+{f.additions ?? 0}</span>{" "}
+            <span className="text-destructive">-{f.deletions ?? 0}</span>
           </span>
         </div>
       ))}

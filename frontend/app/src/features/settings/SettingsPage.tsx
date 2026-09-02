@@ -96,7 +96,7 @@ export default function SettingsPage() {
 
   return (
     <div className="mx-auto flex h-full max-w-2xl flex-col gap-6 overflow-y-auto p-6">
-      <h1 className="text-lg font-semibold">Settings</h1>
+      <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
 
       <Card>
         <CardHeader>
@@ -107,7 +107,7 @@ export default function SettingsPage() {
             variant="outline"
             value={[theme]}
             onValueChange={(v) => v[0] && setTheme(v[0] as Theme)}
-            className="justify-start"
+            className="justify-start rounded-md"
           >
             <ToggleGroupItem value="light">
               <Sun className="size-4" />

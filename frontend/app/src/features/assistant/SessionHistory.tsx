@@ -58,11 +58,11 @@ export function SessionHistory({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex h-[35px] shrink-0 items-center gap-1 border-b border-chrome-border px-2">
+      <div className="flex h-9 shrink-0 items-center gap-1 border-b border-chrome-border px-2">
         <Button variant="ghost" size="icon-sm" aria-label="Back to chat" onClick={onBack}>
           <ArrowLeft className="size-4" />
         </Button>
-        <span className="min-w-0 flex-1 truncate text-[13px] font-medium">Chats</span>
+        <span className="min-w-0 flex-1 truncate text-panel font-medium">Chats</span>
         <Button size="sm" onClick={onNewChat} disabled={creating}>
           New chat
         </Button>

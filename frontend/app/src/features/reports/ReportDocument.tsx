@@ -27,8 +27,8 @@ export function ReportDocument({ networkIds, reportName, content }: Props) {
     >
       {/* The rail sits beside the reading column rather than inside it, so the
           column keeps its measure whatever the window does. */}
-      <div className="mx-auto flex w-full max-w-[1320px] gap-10 px-8 py-8 print:max-w-none print:px-0">
-        <div className="min-w-0 max-w-[1100px] flex-1">
+      <div className="mx-auto flex w-full max-w-7xl gap-10 px-8 py-8 print:max-w-none print:px-0">
+        <div className="min-w-0 max-w-6xl flex-1">
           <h1 className="text-xl font-medium tracking-tight">{reportName}</h1>
 
           <div className="mt-12 flex flex-col gap-14">

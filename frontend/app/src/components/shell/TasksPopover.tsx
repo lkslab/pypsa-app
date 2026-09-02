@@ -22,7 +22,7 @@ function CountBadge({ count, floating }: { count: number; floating: boolean }) {
   return (
     <Badge
       className={cn(
-        "size-3.5 min-w-0 rounded-full px-0 text-[9px]",
+        "size-3.5 min-w-0 rounded-full px-0 text-2xs",
         floating && "absolute -right-1.5 -top-1.5",
       )}
     >
@@ -85,7 +85,7 @@ export function TasksPopover({ expanded }: { expanded: boolean }) {
       )}
       <PopoverContent side="right" align="end" className="w-80 gap-0 p-0">
         <div className="flex h-8 items-center border-b px-3">
-          <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Tasks</span>
+          <span className="text-xs font-medium text-muted-foreground">Tasks</span>
           <span className="ml-auto">
             <Suspense fallback={null}>
               <ClearFinishedTasks />

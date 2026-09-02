@@ -59,9 +59,9 @@ export default function ProjectAssistantPanel({ projectId }: { projectId: string
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex h-[35px] shrink-0 items-center gap-1 border-b border-chrome-border px-2">
+      <div className="flex h-9 shrink-0 items-center gap-1 border-b border-chrome-border px-2">
         <div className="flex min-w-0 flex-1 items-center gap-1.5">
-          <span data-testid="active-session-name" className="truncate text-[13px] font-medium">
+          <span data-testid="active-session-name" className="truncate text-panel font-medium">
             {active?.name ?? "No session"}
           </span>
           {active?.pending_run && <RunStatusDot status={active.pending_run.status as RunStatus} />}
@@ -87,7 +87,7 @@ export default function ProjectAssistantPanel({ projectId }: { projectId: string
       ) : (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 px-4 text-center">
           <Sparkles className="size-6 text-muted-foreground" />
-          <p className="text-[13px] text-muted-foreground">
+          <p className="text-panel text-muted-foreground">
             Ask about this project's networks, or have a report written.
           </p>
           <Button size="sm" onClick={() => createSession.mutate(undefined)}>

@@ -323,7 +323,7 @@ function EditProjectForm({
         </div>
       )}
       {publishing && (
-        <div className="border border-amber-500/50 bg-amber-500/10 p-3 text-xs">
+        <div className="border border-warning/50 bg-warning/10 p-3 text-xs">
           <p className="font-medium">Everyone signed in to this server will be able to open it.</p>
           {exposed.length > 0 && (
             <>

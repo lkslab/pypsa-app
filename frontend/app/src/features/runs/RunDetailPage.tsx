@@ -341,7 +341,7 @@ function OutputsTab({
             <div className="mb-2 text-sm font-medium">Promoted networks</div>
             <div className="flex flex-col gap-1">
               {networks.map((n) => (
-                <Card key={n.id} className="flex-row items-center gap-2 px-3 py-2">
+                <div key={n.id} className="flex items-center gap-2 border-b py-1.5 last:border-b-0">
                   <span className="truncate">{n.name || n.filename}</span>
                   <Button
                     variant="outline"
@@ -352,7 +352,7 @@ function OutputsTab({
                     <ExternalLink className="size-3.5" />
                     Open
                   </Button>
-                </Card>
+                </div>
               ))}
             </div>
           </div>
@@ -554,7 +554,7 @@ function OverviewTab({
             <div className="mb-2 text-sm font-medium">Imported networks</div>
             <div className="flex flex-col gap-1">
               {run.networks.map((n) => (
-                <Card key={n.id} className="flex-row items-center gap-2 px-3 py-2">
+                <div key={n.id} className="flex items-center gap-2 border-b py-1.5 last:border-b-0">
                   <span className="truncate">{n.name || n.filename}</span>
                   <Button
                     variant="outline"
@@ -565,7 +565,7 @@ function OverviewTab({
                     <ExternalLink className="size-3.5" />
                     Open
                   </Button>
-                </Card>
+                </div>
               ))}
             </div>
           </div>
@@ -791,7 +791,7 @@ export default function RunDetailPage() {
           {run.git_dirty && (
             <Badge
               variant="outline"
-              className="border-amber-500/40 text-amber-600 dark:text-amber-500"
+              className="border-warning/40 text-warning"
               title="this run executed against a modified tree"
             >
               edited inputs

@@ -60,9 +60,9 @@ export function Row({
       aria-selected={ariaSelected}
       aria-disabled={disabled || undefined}
       className={cn(
-        "w-full flex-nowrap gap-1.5 rounded-none border-0 px-5 py-0 text-[13px]",
+        "w-full flex-nowrap gap-1.5 rounded-none border-0 px-5 py-0 text-panel",
         !disabled && "hover:bg-list-item-hover",
-        subtitle ? "py-0.5" : "h-[22px]",
+        subtitle ? "py-0.5" : "h-6",
         active && "bg-accent text-accent-foreground",
         disabled && "opacity-50",
         className,
@@ -71,7 +71,7 @@ export function Row({
       {icon && <ItemMedia className="shrink-0">{icon}</ItemMedia>}
       <ItemContent className="min-w-0 gap-0">
         <span className="truncate">{label}</span>
-        {subtitle && <span className="truncate text-[11px] text-muted-foreground">{subtitle}</span>}
+        {subtitle && <span className="truncate text-2xs text-muted-foreground">{subtitle}</span>}
       </ItemContent>
       {trailing && <ItemActions className="shrink-0 pl-2">{trailing}</ItemActions>}
     </Item>
@@ -79,7 +79,7 @@ export function Row({
 }
 
 export function Empty({ children }: { children: React.ReactNode }) {
-  return <div className="px-5 py-2 text-[13px] text-muted-foreground">{children}</div>
+  return <div className="px-5 py-2 text-panel text-muted-foreground">{children}</div>
 }
 
 /** A failed query, so a dead backend never reads as "nothing here yet". */
@@ -95,7 +95,7 @@ export function ErrorState({
   return (
     <Alert
       variant="destructive"
-      className={cn("gap-1.5 rounded-none border-0 px-5 py-2 text-[13px]", className)}
+      className={cn("gap-1.5 rounded-none border-0 px-5 py-2 text-panel", className)}
     >
       <AlertTitle>Could not load: {errorMessage(error)}</AlertTitle>
       {/* Queries retry once and do not refetch on focus, so without this a blip
@@ -118,7 +118,7 @@ export function InfoRow({ label, value }: { label: string; value: string }) {
   return (
     <Item
       size="xs"
-      className="h-[22px] flex-nowrap items-baseline gap-2 rounded-none border-0 px-5 py-0 text-[13px]"
+      className="h-6 flex-nowrap items-baseline gap-2 rounded-none border-0 px-5 py-0 text-panel"
     >
       <span className="shrink-0 text-muted-foreground">{label}</span>
       <span className="ml-auto truncate" title={value}>

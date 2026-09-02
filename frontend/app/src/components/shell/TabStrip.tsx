@@ -111,7 +111,7 @@ function Tab({
               if (e.button === 1) closeTab()
             }}
             className={cn(
-              "group relative flex h-full max-w-52 shrink-0 cursor-pointer select-none items-center gap-1.5 border-r border-chrome-border px-3 text-[13px]",
+              "group relative flex h-full max-w-52 shrink-0 cursor-pointer select-none items-center gap-1.5 border-r border-chrome-border px-3 text-panel",
               active
                 ? focused
                   ? "bg-editor text-foreground shadow-[inset_0_1px_0_0_var(--primary)]"
@@ -141,7 +141,7 @@ function Tab({
               closeTab()
             }}
             className={cn(
-              "ml-1 rounded-sm p-0.5 hover:bg-black/10 dark:hover:bg-white/15",
+              "ml-1 rounded-sm p-0.5 hover:bg-foreground/10",
               active ? "opacity-60 hover:opacity-100" : "opacity-0 group-hover:opacity-60 hover:!opacity-100",
             )}
           >
@@ -188,7 +188,7 @@ export function TabStrip({ group }: { group: TabGroup }) {
   }, [group.id])
 
   return (
-    <div data-tabstrip={group.id} className="flex h-[35px] shrink-0 items-stretch border-b border-chrome-border bg-chrome print:hidden">
+    <div data-tabstrip={group.id} className="flex h-9 shrink-0 items-stretch border-b border-chrome-border bg-chrome print:hidden">
       <div ref={listRef} role="tablist" className="flex min-w-0 flex-1 items-stretch overflow-x-auto">
         {group.entries.map((entry, index) => (
           <Tab

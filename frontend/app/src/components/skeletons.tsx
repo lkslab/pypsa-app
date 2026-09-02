@@ -52,7 +52,7 @@ export function TableSkeleton({ rows = 5, columns = 6 }: { rows?: number; column
 export function DetailSkeleton() {
   return (
     <div className="flex h-full flex-col gap-4 p-6">
-      <Card className="gap-4 p-6">
+      <Card className="gap-4 p-4">
         <div className="flex items-center gap-4">
           <Skeleton className="h-6 w-20 rounded-full" />
           <Skeleton className="h-5 w-64" />
