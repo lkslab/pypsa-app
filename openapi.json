@@ -9302,7 +9302,7 @@
   },
   "/api/v1/runs/{run_id}/cancel": {
    "post": {
-    "description": "Cancel a running run. Keeps the record visible.",
+    "description": "Cancel a running run. Keeps the record visible.\n\nEvery run, local or HPC, executes as a Prefect flow now, so stopping that\nflow is what actually tears down execution either way \u2014 the flow's own\nteardown does the process killing (local) or the remote cancel (HPC's\n``finally``). The Snakedispatch cancel below is a courtesy on top of that\nfor an HPC run, best-effort: the flow's own poll loop would eventually\ngive up on a 404'd job regardless.",
     "operationId": "cancel_run_api_v1_runs__run_id__cancel_post",
     "parameters": [
      {

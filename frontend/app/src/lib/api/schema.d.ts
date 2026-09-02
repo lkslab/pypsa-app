@@ -1479,6 +1479,13 @@ export interface paths {
         /**
          * Cancel Run
          * @description Cancel a running run. Keeps the record visible.
+         *
+         *     Every run, local or HPC, executes as a Prefect flow now, so stopping that
+         *     flow is what actually tears down execution either way — the flow's own
+         *     teardown does the process killing (local) or the remote cancel (HPC's
+         *     ``finally``). The Snakedispatch cancel below is a courtesy on top of that
+         *     for an HPC run, best-effort: the flow's own poll loop would eventually
+         *     give up on a 404'd job regardless.
          */
         post: operations["cancel_run_api_v1_runs__run_id__cancel_post"];
         delete?: never;

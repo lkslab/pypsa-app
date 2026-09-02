@@ -129,9 +129,10 @@ lint changed files instead.
 
 ### Execution flow
 
-Client → FastAPI (serves SPA + API) → Prefect flows → File storage. Local-mode runs execute
-directly as a Prefect flow (`tasks/run_flows.py`, snakemake under pixi); HPC/server runs still
-dispatch through Snakedispatch.
+Client → FastAPI → Prefect flows (tasks + run wrappers) → local snakemake / Snakedispatch.
+Every run — local or HPC — is one Prefect flow run (`tasks/run_flows.py`): the local flow
+executes snakemake under pixi directly, the HPC flow only submits to and polls Snakedispatch.
+A reconcile poller (`run_sync_interval`) is the crash net for both.
 
 ## Config
 
