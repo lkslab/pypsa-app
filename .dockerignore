@@ -1,17 +1,15 @@
-# Git worktrees and claude state
-.claude/
-
-# Node modules (npm ci runs in Docker)
-**/node_modules/
-
-# Build outputs
-**/build/
-**/.svelte-kit/
-
-# Data
-data/
-
-# Dev files
-*.md
-.pre-commit-config.yaml
-.gitignore
+# Allowlist: the image builds the SPA itself (node stage), so a host build of
+# static/app/ is excluded on purpose. Everything is denied but the build inputs.
+*
+!pyproject.toml
+!uv.lock
+!README.md
+!MANIFEST.in
+!alembic.ini
+!entrypoint.sh
+!src/
+!frontend/app/
+frontend/app/node_modules/
+**/__pycache__/
+src/pypsa_app.egg-info/
+src/pypsa_app/backend/static/app/
