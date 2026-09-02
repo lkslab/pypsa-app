@@ -19,6 +19,7 @@ from pydantic_ai.tools import ToolDefinition
 from agent.deps import TurnDeps
 from agent.deps import headers as _headers
 from agent.executor import ExecResult
+from agent.knowledge_tools import knowledge_toolset
 from agent.schemas import ExecConfig, ProjectDirInfo
 
 logger = logging.getLogger(__name__)
@@ -47,7 +48,9 @@ the chat when you call attach_figure on it.
 """
 
 
-agent: Agent[TurnDeps, str] = Agent(deps_type=TurnDeps, instructions=INSTRUCTIONS)
+agent: Agent[TurnDeps, str] = Agent(
+    deps_type=TurnDeps, instructions=INSTRUCTIONS, toolsets=[knowledge_toolset]
+)
 
 
 @agent.tool

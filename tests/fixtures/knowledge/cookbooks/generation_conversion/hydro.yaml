@@ -1,0 +1,15 @@
+schema_version: 2
+id: hydro
+title: Hydro reservoirs and pumped storage
+summary: >-
+  A book-level card shared by every model, written before pypsa-earth had its
+  own hydro wiring.
+when_to_use: The user asks how hydro capacity or inflow is represented.
+models:
+- model: pypsa-eur
+  component: StorageUnit
+  carriers:
+  - hydro
+  - PHS
+  config_keys:
+  - renewable.hydro.carriers
