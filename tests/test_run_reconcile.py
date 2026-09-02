@@ -3,9 +3,8 @@
 reconcile_runs reads a batch of real Prefect flow runs (seeded through the
 session's Prefect test harness, forced into whatever state a test needs) and
 reconciles the matching Run rows against them. run_reconcile_loop wraps that
-plus the agent-resume sweep it carries over from the sync loop it replaces;
-that loop is driven directly rather than through the real `while True` by
-making its `asyncio.sleep` raise after one iteration.
+plus the agent-resume sweep. It is driven directly rather than through the
+real `while True` by making its `asyncio.sleep` raise after one iteration.
 """
 
 from __future__ import annotations
@@ -356,8 +355,8 @@ async def test_reconcile_does_not_overwrite_a_row_settled_between_select_and_wri
 async def test_run_reconcile_loop_resumes_a_settled_agent_run(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The loop keeps the sync loop's agent-resume block: once reconcile_runs
-    settles a linked run, the same iteration claims and resumes it."""
+    """Once reconcile_runs settles a linked run, the same loop iteration claims
+    and resumes it."""
     user = add_user(db)
     session = AgentSession(user_id=user.id)
     db.add(session)

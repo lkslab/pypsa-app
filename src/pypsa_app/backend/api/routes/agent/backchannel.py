@@ -284,8 +284,9 @@ def get_agent_run(
 ) -> AgentRunStatusResponse:
     """Status of a run linked to this turn's session, read from the DB only.
 
-    The sync loop keeps the row fresh, so this never calls snakedispatch. A run
-    not linked to this session is a 404, same as a missing one, to not leak it.
+    The run's own flow keeps the row fresh (with the reconcile loop as crash
+    net), so this never calls snakedispatch. A run not linked to this session
+    is a 404, same as a missing one, to not leak it.
     """
     run = db.get(Run, run_id)
     if run is None or run.agent_session_id != context.turn.session.id:

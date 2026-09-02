@@ -1,7 +1,7 @@
 """Autonomously resume an agent session when its run reaches a terminal state.
 
 A run created by an agent turn links back to its chat (`Run.agent_session_id`).
-Once such a run truly settles (after output import), the run-sync loop injects a
+Once such a run truly settles (after output import), the reconcile loop injects a
 compact result payload as a fresh user turn so the agent continues on its own.
 """
 
@@ -214,15 +214,15 @@ def _prepare_resume(run_id: uuid.UUID) -> dict[str, Any] | None:
 
 
 async def start_resume_turn(run_id: uuid.UUID) -> None:
-    """Resume the run's session on the loop, contained so it cannot kill sync."""
+    """Resume the run's session on the loop, contained so it cannot kill reconcile."""
     try:
         kwargs = await asyncio.to_thread(_prepare_resume, run_id)
-    except Exception:  # noqa: BLE001 must not kill the sync loop that spawned it
+    except Exception:  # noqa: BLE001 must not kill the reconcile loop that spawned it
         logger.warning("Resume preparation failed for run %s", run_id, exc_info=True)
         return
     if kwargs is None:
         return
     try:
         start_turn(**kwargs)
-    except Exception:  # noqa: BLE001 must not kill the sync loop that spawned it
+    except Exception:  # noqa: BLE001 must not kill the reconcile loop that spawned it
         logger.warning("Resume turn start failed for run %s", run_id, exc_info=True)

@@ -884,9 +884,8 @@ def _mint_turn_with_project(
 def _mock_client(monkeypatch, *, job_id: uuid.UUID, status: str = "COMPLETED") -> Mock:
     """A Snakedispatch client for the wrapper flow to submit a run through.
 
-    The submission runs inside the flow now, not on the route, so this patches
-    ``client_for_backend`` (what the flow resolves its client from) rather than
-    the registry the route used to call directly. Defaults to a terminal
+    The wrapper flow resolves its client from ``client_for_backend``, so that
+    is what this patches rather than the registry. Defaults to a terminal
     status so the flow returns as soon as it submits instead of entering its
     poll loop with an unconfigured ``get_job``.
     """

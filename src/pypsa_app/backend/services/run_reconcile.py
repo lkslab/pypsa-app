@@ -15,9 +15,8 @@ place).
 Runs in both app modes, on the one loop the lifespan starts either way
 (``main.py``) — in local mode it is the *only* status writer besides the flow
 itself; in server mode the flow already reports itself, so this is purely the
-crash net. The loop also carries the agent-resume sweep verbatim from the
-sync loop it replaces, since a settled agent-linked run needs the same
-"notice it and act once" treatment.
+crash net. The loop also runs the agent-resume sweep: a settled agent-linked
+run needs the same "notice it and act once" treatment, so both live here.
 """
 
 from __future__ import annotations

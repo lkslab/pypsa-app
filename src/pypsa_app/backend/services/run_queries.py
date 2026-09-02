@@ -1,10 +1,8 @@
 """Run listing/filtering, shared by the resource and admin routes, and deletion.
 
-``list_runs_page`` and its filter/facet plumbing are read-only reporting on the
-runs table — unrelated to the status reconciliation that used to share a
-now-dissolved module with them (reconciliation now lives in
-``services/run_reconcile.py``). ``delete_run_and_remote`` lands here too since
-deleting a run reads as a write on the same table the list endpoints serve.
+``list_runs_page`` and its filter/facet plumbing are read-only reporting on
+the runs table. ``delete_run_and_remote`` lands here too since deleting a run
+reads as a write on the same table the list endpoints serve.
 """
 
 from __future__ import annotations

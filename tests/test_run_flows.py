@@ -430,8 +430,8 @@ def test_consecutive_transient_errors_past_the_threshold_mark_row_crashed(
 def test_fresh_terminal_fires_the_run_callback_once(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The flow, not the sync loop, is what settles a flow-wrapped HPC run, so
-    it must be the one to fire the callback on a fresh terminal transition."""
+    """The wrapper flow itself settles a flow-wrapped HPC run, so it must be
+    the one to fire the callback on a fresh terminal transition."""
     project = _project(db)
     backend = _backend(db)
     run = _queued_run(db, project, backend, callback_url="http://listener.invalid/hook")
