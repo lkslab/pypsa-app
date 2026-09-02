@@ -278,8 +278,17 @@ def sync_non_terminal_runs() -> list[PendingCallback]:
     callbacks: list[PendingCallback] = []
     db = new_session()
     try:
+        # A row with no Snakedispatch job id yet is either a local run (never
+        # polled here at all — its flow pushes status itself) or a
+        # flow-wrapped HPC run whose flow hasn't submitted yet. Either way,
+        # calling get_job("None") would 404 it into CRASHED, so it stays out
+        # of this poll; the owning flow keeps polling it itself until 3.3
+        # replaces this loop.
         non_terminal = db.scalars(
-            select(Run).where(Run.status.notin_(TERMINAL_STATUSES))
+            select(Run).where(
+                Run.status.notin_(TERMINAL_STATUSES),
+                Run.snakedispatch_job_id.isnot(None),
+            )
         ).all()
         if not non_terminal:
             return callbacks

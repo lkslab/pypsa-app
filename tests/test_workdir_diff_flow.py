@@ -29,9 +29,9 @@ from pypsa_app.backend.auth.authenticate import _auth_disabled_user_id
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.models import Project, SnakedispatchBackend
-from pypsa_app.backend.services import backend_registry as registry_module
 from pypsa_app.backend.services import workdir_git
 from pypsa_app.backend.services.workspace import clone_workspace, ensure_ground_truth
+from pypsa_app.backend.tasks import run_flows
 
 API = "/api/v1"
 JSON = {"Accept": "application/json"}
@@ -54,14 +54,19 @@ def add_backend(db) -> SnakedispatchBackend:
 
 
 def _mock_client(monkeypatch: pytest.MonkeyPatch) -> Mock:
+    """A Snakedispatch client for the wrapper flow to submit through.
+
+    Submission now happens inside the flow (in the background), not on the
+    route, so this patches ``client_for_backend`` rather than the registry. A
+    terminal status lets each submission return without entering the flow's
+    poll loop.
+    """
     client = Mock()
     client.submit_job.side_effect = lambda _p: {
         "job_id": str(uuid.uuid4()),
-        "status": "PENDING",
+        "status": "COMPLETED",
     }
-    monkeypatch.setattr(
-        registry_module.backend_registry, "require_client", lambda _bid: client
-    )
+    monkeypatch.setattr(run_flows, "client_for_backend", lambda _backend: client)
     return client
 
 
@@ -69,6 +74,16 @@ def _create_project(client: TestClient) -> str:
     res = client.post("/projects/", json={"name": "p"})
     assert res.status_code == 201, res.text
     return res.json()["id"]
+
+
+def _wait_for_submit_calls(mock: Mock, count: int, timeout: float = 5.0) -> None:
+    """Block until the flow's background submission has run ``count`` times."""
+    deadline = time.monotonic() + timeout
+    while mock.submit_job.call_count < count:
+        if time.monotonic() > deadline:
+            msg = f"submit_job was called {mock.submit_job.call_count} times, expected {count}"
+            raise AssertionError(msg)
+        time.sleep(0.02)
 
 
 def _pin_project(project_id: str, sha: str, ref: str | None = None) -> None:
@@ -94,6 +109,7 @@ def test_run_with_matching_ref_dispatches_without_git_ref(
     )
     assert res.status_code == 201, res.text
 
+    _wait_for_submit_calls(mock, 1)
     payload = mock.submit_job.call_args[0][0]
     assert "git_ref" not in payload
 
@@ -109,6 +125,7 @@ def test_run_without_ref_dispatches_without_git_ref(
 
     res = client.post("/runs/", json={"project_id": project_id, "workflow": WORKFLOW})
     assert res.status_code == 201, res.text
+    _wait_for_submit_calls(mock, 1)
     assert "git_ref" not in mock.submit_job.call_args[0][0]
 
 
@@ -468,6 +485,7 @@ def test_run_creation_succeeds_after_workspace_created(
     # No workflow in the body. The earlier workspace pin is the only source.
     res = client.post("/runs/", json={"project_id": project_id})
     assert res.status_code == 201, res.text
+    _wait_for_submit_calls(mock, 1)
     assert mock.submit_job.call_args[0][0]["workflow"] == WORKFLOW
 
 

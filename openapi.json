@@ -2950,7 +2950,7 @@
         "type": "null"
        }
       ],
-      "description": "Environment variables set before execution. Keys are variable names, values are their contents.",
+      "description": "Not currently supported: passing this rejects the request with a 422, on every backend. Reserved until per-run environment variables have somewhere to persist.",
       "title": "Env Vars"
      },
      "extra_files": {
@@ -6458,7 +6458,7 @@
   },
   "/api/v1/agent/runs": {
    "post": {
-    "description": "Dispatch a keyed run in the session's project workdir.\n\nThe run reuses the project's pinned workflow and is keyed on the project id,\nso snakedispatch serializes concurrent runs on the same workdir instead of\nthe app rejecting them.",
+    "description": "Dispatch a keyed run in the session's project workdir.\n\nThe run reuses the project's pinned workflow and is keyed on the project id,\nso snakedispatch serializes concurrent runs on the same workdir instead of\nthe app rejecting them. One creation path for every backend: ``dispatch_run``\npicks the flow that executes it.",
     "operationId": "create_agent_run_api_v1_agent_runs_post",
     "parameters": [
      {
@@ -9090,7 +9090,7 @@
     ]
    },
    "post": {
-    "description": "Submit a new run inside its project's keyed workdir.",
+    "description": "Submit a new run inside its project's keyed workdir.\n\nOne creation path for every backend: ``dispatch_run`` picks the flow that\nexecutes it (in-process for local, through Snakedispatch for anything\nelse).",
     "operationId": "create_run_api_v1_runs__post",
     "requestBody": {
      "content": {

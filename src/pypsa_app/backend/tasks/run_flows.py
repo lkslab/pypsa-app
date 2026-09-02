@@ -443,9 +443,9 @@ _HPC_POLL_INTERVAL = 5.0
 
 # How many *consecutive* transient Snakedispatch errors the poll loop tolerates
 # before giving up on the job as unreachable rather than polling it forever.
-# At the default interval that is ~1 minute — long enough to ride out a
-# Snakedispatch container restart, short enough not to poll a lost job forever.
-_MAX_CONSECUTIVE_POLL_ERRORS = 12
+# At the default interval that is ~10 minutes — long enough to ride out a
+# Snakedispatch redeploy or restart, short enough not to poll a lost job forever.
+_MAX_CONSECUTIVE_POLL_ERRORS = 120
 
 
 @dataclass(frozen=True)
@@ -458,9 +458,8 @@ class HpcRunSpec:
     workflow: str
     configfile: str | None
     # None (rather than an empty container), same as the Run columns
-    # themselves: _submit_payload drops absent keys exactly as
-    # _create_hpc_run's request-body-driven payload does, and coercing an
-    # unset field to `[]`/`{}` here would defeat that.
+    # themselves: _submit_payload drops absent keys, and coercing an unset
+    # field to `[]`/`{}` here would defeat that.
     snakemake_args: list[str] | None
     extra_files: dict[str, str] | None
 
@@ -514,11 +513,10 @@ def _resolve_client(backend_id: uuid.UUID) -> SnakedispatchClient:
 
 
 def _submit_payload(spec: HpcRunSpec) -> dict[str, Any]:
-    """The submit payload, built from the row exactly as ``_create_hpc_run`` does.
+    """The Snakedispatch submit payload, built from the row.
 
-    ``env_vars`` is part of that route's payload too, but has no column on
-    ``Run`` to read it back from, so a run submitted through this flow never
-    carries any.
+    No ``env_vars`` key: the route rejects it at creation for every backend
+    (``Run`` has no column to read it back from), so it never reaches here.
     """
     payload: dict[str, Any] = {
         "workflow": spec.workflow,

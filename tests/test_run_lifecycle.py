@@ -6,6 +6,7 @@ paths need a client, so the registry is mocked rather than reaching a backend.
 """
 
 import shutil
+import time
 import uuid
 from pathlib import Path
 from unittest.mock import Mock
@@ -33,6 +34,7 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.services import backend_registry as registry_module
 from pypsa_app.backend.services.network import import_network_file, make_temp_path
 from pypsa_app.backend.services.snakedispatch import SnakedispatchError
+from pypsa_app.backend.tasks import run_flows
 
 
 @pytest.fixture
@@ -147,14 +149,15 @@ def test_create_with_multiple_backends_and_no_id_is_400(
 def test_create_submits_through_the_mocked_client(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """The row's id is the wrapper flow's own run id, not the Snakedispatch job
+    id: that only lands on the row once the flow itself submits, in the
+    background, through ``client_for_backend`` rather than the route."""
     backend = add_backend(db)
     project = add_project(db, admin_user(db))
     job_id = uuid.uuid4()
     client = Mock()
-    client.submit_job.return_value = {"job_id": str(job_id), "status": "PENDING"}
-    monkeypatch.setattr(
-        registry_module.backend_registry, "require_client", lambda _bid: client
-    )
+    client.submit_job.return_value = {"job_id": str(job_id), "status": "COMPLETED"}
+    monkeypatch.setattr(run_flows, "client_for_backend", lambda _backend: client)
 
     res = TestClient(app).post(
         "/runs/",
@@ -167,11 +170,20 @@ def test_create_submits_through_the_mocked_client(
 
     assert res.status_code == 201
     body = res.json()
-    assert body["id"] == str(job_id)
     assert body["status"] == "QUEUED"
+    run_id = uuid.UUID(body["id"])
+
+    row = None
+    for _ in range(100):
+        with new_session() as fresh:
+            row = fresh.get(Run, run_id)
+        if row is not None and row.snakedispatch_job_id is not None:
+            break
+        time.sleep(0.05)
+
+    assert row is not None
+    assert row.snakedispatch_job_id == job_id
     client.submit_job.assert_called_once()
-    with new_session() as fresh:
-        assert fresh.get(Run, job_id) is not None
 
 
 # --- cancel ---------------------------------------------------------------

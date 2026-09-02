@@ -34,6 +34,7 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.services import backend_registry as registry_module
 from pypsa_app.backend.settings import API_V1_PREFIX, Settings
+from pypsa_app.backend.tasks import run_flows
 from pypsa_app.backend.utils.agent_token import mint_turn_token
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
@@ -880,12 +881,18 @@ def _mint_turn_with_project(
     return mint_turn_token(user.id, turn.id), session, project
 
 
-def _mock_client(monkeypatch, *, job_id: uuid.UUID, status: str = "PENDING") -> Mock:
+def _mock_client(monkeypatch, *, job_id: uuid.UUID, status: str = "COMPLETED") -> Mock:
+    """A Snakedispatch client for the wrapper flow to submit a run through.
+
+    The submission runs inside the flow now, not on the route, so this patches
+    ``client_for_backend`` (what the flow resolves its client from) rather than
+    the registry the route used to call directly. Defaults to a terminal
+    status so the flow returns as soon as it submits instead of entering its
+    poll loop with an unconfigured ``get_job``.
+    """
     client = Mock()
     client.submit_job.return_value = {"job_id": str(job_id), "status": status}
-    monkeypatch.setattr(
-        registry_module.backend_registry, "require_client", lambda _bid: client
-    )
+    monkeypatch.setattr(run_flows, "client_for_backend", lambda _backend: client)
     return client
 
 
@@ -900,6 +907,9 @@ def _submit_run(agent_client: TestClient, token: str, **body) -> httpx.Response:
 def test_agent_run_happy_path(
     agent_client: TestClient, db: Session, monkeypatch
 ) -> None:
+    """The row's id is the wrapper flow's own run id at response time; the
+    Snakedispatch job id and the submitted payload only land once the flow
+    itself submits, in the background."""
     user = add_user(db, UserRole.ADMIN)
     token, session, project = _mint_turn_with_project(db, user)
     _add_backend(db)
@@ -916,11 +926,24 @@ def test_agent_run_happy_path(
 
     assert r.status_code == 201, r.text
     body = r.json()
-    assert body == {
-        "run_id": str(job_id),
-        "status": "QUEUED",
-        "name": "config/test.yaml",
-    }
+    assert body["status"] == "QUEUED"
+    assert body["name"] == "config/test.yaml"
+    run_id = uuid.UUID(body["run_id"])
+
+    run = None
+    for _ in range(100):
+        with new_session() as session_:
+            run = session_.get(Run, run_id)
+        if run is not None and run.snakedispatch_job_id is not None:
+            break
+        time.sleep(0.05)
+
+    assert run is not None
+    assert run.snakedispatch_job_id == job_id
+    assert run.agent_session_id == session.id
+    assert run.project_id == project.id
+    assert run.snakemake_args == ["--cores", "4", "results/net.nc", "logs/run.log"]
+    assert run.workflow == _WORKFLOW
 
     # The keyed payload carries the project's workflow and its id as the key.
     payload = client.submit_job.call_args.args[0]
@@ -936,12 +959,6 @@ def test_agent_run_happy_path(
     ]
     assert "targets" not in payload
     assert "local_path" not in payload
-
-    run = db.get(Run, job_id)
-    assert run.agent_session_id == session.id
-    assert run.project_id == project.id
-    assert run.snakemake_args == ["--cores", "4", "results/net.nc", "logs/run.log"]
-    assert run.workflow == _WORKFLOW
 
 
 def _local_git_origin() -> str:
@@ -1028,12 +1045,12 @@ def test_second_run_queues_instead_of_409(
     user = add_user(db, UserRole.ADMIN)
     token, _, _ = _mint_turn_with_project(db, user)
     _add_backend(db)
-    _mock_client(monkeypatch, job_id=uuid.uuid4(), status="RUNNING")
+    _mock_client(monkeypatch, job_id=uuid.uuid4())
 
     first = _submit_run(agent_client, token, configfile="a.yaml")
     assert first.status_code == 201
 
-    _mock_client(monkeypatch, job_id=uuid.uuid4(), status="RUNNING")
+    _mock_client(monkeypatch, job_id=uuid.uuid4())
     second = _submit_run(agent_client, token, configfile="b.yaml")
     assert second.status_code == 201
 

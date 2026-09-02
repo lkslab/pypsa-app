@@ -10,7 +10,6 @@ import uuid
 from typing import Annotated, NamedTuple
 
 from fastapi import APIRouter, Depends, Header, HTTPException
-from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -23,7 +22,6 @@ from pypsa_app.backend.models import (
     Project,
     Report,
     Run,
-    SnakedispatchBackend,
     User,
 )
 from pypsa_app.backend.schemas.agent import (
@@ -38,16 +36,11 @@ from pypsa_app.backend.schemas.agent import (
 )
 from pypsa_app.backend.schemas.project import PromoteRequest, WorkspaceStatusResponse
 from pypsa_app.backend.services.agent_report import markdown_to_report_content
-from pypsa_app.backend.services.backend_registry import (
-    LOCAL_BACKEND_URL,
-    backend_registry,
-)
 from pypsa_app.backend.services.project_workdir import (
     ensure_project_dirs,
     promote_network,
 )
 from pypsa_app.backend.services.run_dispatch import RunCreateParams, dispatch_run
-from pypsa_app.backend.services.run_status import coarse_from_job_status
 from pypsa_app.backend.services.workdir_git import GitReadError
 from pypsa_app.backend.services.workspace import ensure_ground_truth, workspace_status
 from pypsa_app.backend.tasks import create_workspace_flow, queue_task
@@ -220,51 +213,6 @@ def get_agent_workspace(
     )
 
 
-def _create_hpc_agent_run(
-    db: Session,
-    user: User,
-    project: Project,
-    backend: SnakedispatchBackend,
-    session_id: uuid.UUID,
-    body: AgentRunCreate,
-    snakemake_args: list[str] | None,
-) -> Run:
-    """Submit through Snakedispatch's HTTP client and insert the row it returns.
-
-    Synchronous end to end (the client's blocking submit call, the DB writes),
-    so the route runs it in a thread rather than awaiting it on the event loop.
-    """
-    payload = {
-        "workflow": project.workflow_url,
-        "workdir_key": str(project.id),
-        "configfile": body.configfile,
-        "snakemake_args": snakemake_args,
-    }
-    payload = {k: v for k, v in payload.items() if v is not None}
-    client = backend_registry.require_client(backend.id)
-    result = client.submit_job(payload)
-
-    # This phase, the run's own id and its Snakedispatch job id are the same
-    # value; they diverge once local runs execute through a Prefect flow.
-    snakedispatch_job_id = uuid.UUID(result["job_id"])
-    run = Run(
-        id=snakedispatch_job_id,
-        snakedispatch_job_id=snakedispatch_job_id,
-        user_id=user.id,
-        backend_id=backend.id,
-        agent_session_id=session_id,
-        project_id=project.id,
-        workflow=project.workflow_url,
-        configfile=body.configfile,
-        snakemake_args=snakemake_args,
-        status=coarse_from_job_status(result.get("status", "PENDING")),
-    )
-    db.add(run)
-    db.commit()
-    db.refresh(run, ["owner", "backend", "networks", "agent_session"])
-    return run
-
-
 @router.post("/runs", status_code=201)
 async def create_agent_run(
     body: AgentRunCreate,
@@ -275,7 +223,8 @@ async def create_agent_run(
 
     The run reuses the project's pinned workflow and is keyed on the project id,
     so snakedispatch serializes concurrent runs on the same workdir instead of
-    the app rejecting them.
+    the app rejecting them. One creation path for every backend: ``dispatch_run``
+    picks the flow that executes it.
     """
     user = context.user
     session = context.turn.session
@@ -307,35 +256,14 @@ async def create_agent_run(
     # Snakedispatch has no targets field, so targets ride the tail of snakemake_args.
     snakemake_args = (body.snakemake_args or []) + (body.targets or []) or None
 
-    if backend.url == LOCAL_BACKEND_URL:
-        params = RunCreateParams(
-            workflow=project.workflow_url,
-            configfile=body.configfile,
-            snakemake_args=snakemake_args,
-            agent_session_id=session.id,
-        )
-        run = await dispatch_run(
-            db, user=user, project=project, backend=backend, params=params
-        )
-        logger.info(
-            "Agent run created",
-            extra={"run_id": str(run.id), "created_by": user.username},
-        )
-        return AgentRunCreatedResponse(
-            run_id=run.id,
-            status=run.status,
-            name=body.configfile,
-        )
-
-    run = await run_in_threadpool(
-        _create_hpc_agent_run,
-        db,
-        user,
-        project,
-        backend,
-        session.id,
-        body,
-        snakemake_args,
+    params = RunCreateParams(
+        workflow=project.workflow_url,
+        configfile=body.configfile,
+        snakemake_args=snakemake_args,
+        agent_session_id=session.id,
+    )
+    run = await dispatch_run(
+        db, user=user, project=project, backend=backend, params=params
     )
     logger.info(
         "Agent run created",

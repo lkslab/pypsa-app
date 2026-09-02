@@ -6,6 +6,7 @@ from a Snakedispatch backend that does not exist in a test.
 
 import json
 import sqlite3
+import threading
 import time
 import uuid
 
@@ -34,6 +35,7 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.services import run_dispatch
 from pypsa_app.backend.services.backend_registry import LOCAL_BACKEND_URL
 from pypsa_app.backend.services.project_workdir import snkmt_db_path
+from pypsa_app.backend.tasks import run_flows
 from pypsa_app.backend.tasks.run_flows import run_workflow_local_flow
 
 JSON = {"Accept": "application/json"}
@@ -522,6 +524,96 @@ def test_local_run_creation_is_503_when_the_prefect_api_is_not_listening_yet(
 
     assert res.status_code == 503
     assert "starting up" in res.json()["detail"]
+
+
+# --- HPC-backend creation: dispatches the snakedispatch wrapper flow -----
+
+
+def add_hpc_backend(db: Session, name: str = "hpc") -> SnakedispatchBackend:
+    b = SnakedispatchBackend(name=name, url=f"http://{name}.invalid", is_active=True)
+    db.add(b)
+    db.commit()
+    return b
+
+
+def test_hpc_run_creation_returns_queued_with_the_flow_run_id(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The row's id is the wrapper flow's own run id, same shape as the local
+    path; only the flow itself later fills in the Snakedispatch job id, once it
+    submits. Blocks the stub client inside ``submit_job`` so the assertion
+    on the freshly created row cannot race the flow's own background thread.
+    """
+    owner = admin_user(db)
+    workflow = "https://example.invalid/wf.git"
+    project = add_pinned_project(db, owner, workflow)
+    backend = add_hpc_backend(db)
+    job_id = uuid.uuid4()
+    submitted = threading.Event()
+    release = threading.Event()
+
+    class _BlockingClient:
+        def submit_job(self, payload: dict) -> dict:
+            submitted.set()
+            release.wait(timeout=5)
+            return {"job_id": str(job_id), "status": "COMPLETED"}
+
+    monkeypatch.setattr(run_flows, "client_for_backend", lambda _b: _BlockingClient())
+
+    res = TestClient(app).post(
+        "/runs/",
+        headers=JSON,
+        json={
+            "project_id": str(project.id),
+            "workflow": workflow,
+            "backend_id": str(backend.id),
+        },
+    )
+
+    assert res.status_code == 201, res.text
+    body = res.json()
+    assert body["status"] == "QUEUED"
+    run_id = uuid.UUID(body["id"])
+
+    assert submitted.wait(timeout=5), "flow never reached submission"
+    with new_session() as session:
+        row = session.get(Run, run_id)
+        assert row is not None
+        assert row.status == RunStatus.QUEUED
+        assert row.snakedispatch_job_id is None
+
+    release.set()
+    row = None
+    for _ in range(100):
+        with new_session() as session:
+            row = session.get(Run, run_id)
+        if row is not None and row.snakedispatch_job_id is not None:
+            break
+        time.sleep(0.05)
+
+    assert row is not None
+    assert row.snakedispatch_job_id == job_id
+
+
+def test_hpc_run_creation_rejects_env_vars(app: FastAPI, db: Session) -> None:
+    """env_vars are rejected at creation for every backend, not only local:
+    the HPC wrapper flow builds its payload from the Run row, which has no
+    env_vars column to read them back from."""
+    owner = admin_user(db)
+    project = add_pinned_project(db, owner, "https://example.invalid/wf.git")
+    add_hpc_backend(db)
+
+    res = TestClient(app).post(
+        "/runs/",
+        headers=JSON,
+        json={
+            "project_id": str(project.id),
+            "workflow": "https://example.invalid/wf.git",
+            "env_vars": {"FOO": "bar"},
+        },
+    )
+
+    assert res.status_code == 422
 
 
 # --- local-backend live surfaces: logs, cancel, delete, workflow tab ------

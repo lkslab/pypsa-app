@@ -28,9 +28,9 @@ from pypsa_app.backend.auth.authenticate import _auth_disabled_user_id
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.models import Project, SnakedispatchBackend
-from pypsa_app.backend.services import backend_registry as registry_module
 from pypsa_app.backend.services.project_workdir import project_dir
 from pypsa_app.backend.services.workdir_git import workflow_dir
+from pypsa_app.backend.tasks import run_flows
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -57,14 +57,19 @@ def add_backend(db: Session) -> SnakedispatchBackend:
 
 
 def _mock_client(monkeypatch: pytest.MonkeyPatch) -> Mock:
+    """A Snakedispatch client for the wrapper flow to submit through.
+
+    Submission now happens inside the flow (in the background), not on the
+    route, so this patches ``client_for_backend`` rather than the registry.
+    A terminal status lets each submission return without entering the flow's
+    poll loop.
+    """
     client = Mock()
     client.submit_job.side_effect = lambda _p: {
         "job_id": str(uuid.uuid4()),
-        "status": "PENDING",
+        "status": "COMPLETED",
     }
-    monkeypatch.setattr(
-        registry_module.backend_registry, "require_client", lambda _bid: client
-    )
+    monkeypatch.setattr(run_flows, "client_for_backend", lambda _backend: client)
     return client
 
 
@@ -72,6 +77,16 @@ def _create_project(client: TestClient) -> str:
     res = client.post("/projects/", json={"name": "p"})
     assert res.status_code == 201, res.text
     return res.json()["id"]
+
+
+def _wait_for_submit_calls(mock: Mock, count: int, timeout: float = 5.0) -> None:
+    """Block until the flow's background submission has run ``count`` times."""
+    deadline = time.monotonic() + timeout
+    while mock.submit_job.call_count < count:
+        if time.monotonic() > deadline:
+            msg = f"submit_job was called {mock.submit_job.call_count} times, expected {count}"
+            raise AssertionError(msg)
+        time.sleep(0.02)
 
 
 def test_missing_project_id_is_422(app: FastAPI, db: Session) -> None:
@@ -110,6 +125,8 @@ def test_first_run_pins_the_workflow_and_carries_keyed_payload(
     project = client.get(f"/projects/{project_id}")
     assert project.json()["workflow_url"] == WORKFLOW
 
+    # Submission happens inside the flow, in the background.
+    _wait_for_submit_calls(mock, 1)
     payload = mock.submit_job.call_args[0][0]
     assert payload["workflow"] == WORKFLOW
     assert payload["workdir_key"] == project_id
@@ -146,6 +163,7 @@ def test_pinned_project_dispatches_with_workflow_omitted(
     res = client.post("/runs/", json={"project_id": project_id})
 
     assert res.status_code == 201
+    _wait_for_submit_calls(mock, 2)
     assert mock.submit_job.call_args[0][0]["workflow"] == WORKFLOW
 
 

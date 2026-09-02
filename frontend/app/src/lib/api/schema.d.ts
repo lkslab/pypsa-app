@@ -662,7 +662,8 @@ export interface paths {
          *
          *     The run reuses the project's pinned workflow and is keyed on the project id,
          *     so snakedispatch serializes concurrent runs on the same workdir instead of
-         *     the app rejecting them.
+         *     the app rejecting them. One creation path for every backend: ``dispatch_run``
+         *     picks the flow that executes it.
          */
         post: operations["create_agent_run_api_v1_agent_runs_post"];
         delete?: never;
@@ -1406,6 +1407,10 @@ export interface paths {
         /**
          * Create Run
          * @description Submit a new run inside its project's keyed workdir.
+         *
+         *     One creation path for every backend: ``dispatch_run`` picks the flow that
+         *     executes it (in-process for local, through Snakedispatch for anything
+         *     else).
          */
         post: operations["create_run_api_v1_runs__post"];
         delete?: never;
@@ -2881,7 +2886,7 @@ export interface components {
             configfile?: string | null;
             /**
              * Env Vars
-             * @description Environment variables set before execution. Keys are variable names, values are their contents.
+             * @description Not currently supported: passing this rejects the request with a 422, on every backend. Reserved until per-run environment variables have somewhere to persist.
              */
             env_vars?: {
                 [key: string]: string;

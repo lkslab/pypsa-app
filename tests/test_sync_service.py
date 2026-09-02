@@ -293,3 +293,26 @@ def test_poll_no_non_terminal_runs_returns_empty(
 
     assert callbacks == []
     client.get_job.assert_not_called()
+
+
+def test_poll_skips_non_terminal_runs_with_no_job_id_yet(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A flow-created HPC run starts with no Snakedispatch job id.
+
+    Polling it by ``str(None)`` would 404 it straight into CRASHED before the
+    owning flow ever gets a chance to submit and poll it itself.
+    """
+    backend = add_backend(db)
+    run = add_run(db, status=RunStatus.QUEUED, backend_id=backend.id)
+    run.snakedispatch_job_id = None
+    db.commit()
+    client = Mock()
+    _patch_clients(monkeypatch, {backend.id: client})
+
+    callbacks = sync_module.sync_non_terminal_runs()
+
+    assert callbacks == []
+    client.get_job.assert_not_called()
+    with new_session() as fresh:
+        assert fresh.get(Run, run.id).status == RunStatus.QUEUED

@@ -75,8 +75,9 @@ class RunCreate(BaseModel):
     env_vars: dict[str, str] | None = Field(
         default=None,
         description=(
-            "Environment variables set before execution. "
-            "Keys are variable names, values are their contents."
+            "Not currently supported: passing this rejects the request with a "
+            "422, on every backend. Reserved until per-run environment "
+            "variables have somewhere to persist."
         ),
     )
     backend_id: uuid.UUID | None = Field(

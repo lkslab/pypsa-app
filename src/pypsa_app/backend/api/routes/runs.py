@@ -3,13 +3,11 @@
 import asyncio
 import logging
 import urllib.parse
-import uuid
 from collections.abc import Sequence
 from typing import Annotated, Any, Literal, cast
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from fastapi import Path as PathParam
-from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import PlainTextResponse, StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -44,13 +42,9 @@ from pypsa_app.backend.schemas.run import (
     RunResponse,
     RunUpdate,
 )
-from pypsa_app.backend.services.backend_registry import (
-    LOCAL_BACKEND_URL,
-    backend_registry,
-)
+from pypsa_app.backend.services.backend_registry import backend_registry
 from pypsa_app.backend.services.callback import send_after_response
 from pypsa_app.backend.services.config_deviations import compute_deviations
-from pypsa_app.backend.services.config_snapshot import run_config_snapshot
 from pypsa_app.backend.services.project_workdir import (
     ensure_project_dirs,
     list_workdir,
@@ -65,10 +59,7 @@ from pypsa_app.backend.services.run_live import (
     prefect_log_text_stream,
     refresh_local_run,
 )
-from pypsa_app.backend.services.run_status import (
-    TERMINAL_STATUSES,
-    coarse_from_job_status,
-)
+from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
 from pypsa_app.backend.services.snakedispatch import SnakedispatchError
 from pypsa_app.backend.services.sync import (
     delete_run_and_remote,
@@ -156,73 +147,21 @@ def _guard_ref(project: Project, git_ref: str | None) -> None:
     )
 
 
-def _create_hpc_run(
-    db: Session,
-    user: User,
-    project: Project,
-    backend: SnakedispatchBackend,
-    workflow: str,
-    body: RunCreate,
-) -> Run:
-    """Submit through Snakedispatch's HTTP client and insert the row it returns.
-
-    Synchronous end to end (the client's blocking submit call, the config
-    snapshot's blocking fetch, the DB writes), so the route runs it in a
-    thread rather than awaiting it piece by piece on the event loop.
-    """
-    payload: dict[str, Any] = {
-        "workflow": workflow,
-        "workdir_key": str(project.id),
-        "configfile": body.configfile,
-        "snakemake_args": body.snakemake_args,
-        "extra_files": body.extra_files,
-        "env_vars": body.env_vars,
-    }
-    payload = {k: v for k, v in payload.items() if v is not None}
-
-    client = backend_registry.require_client(backend.id)
-    result = client.submit_job(payload)
-
-    config_snapshot = run_config_snapshot(
-        project.id,
-        result.get("workflow", workflow),
-        result.get("configfile", body.configfile),
-        body.git_ref,
-    )
-
-    # Snakedispatch sends the id as a JSON string; the column is a real UUID,
-    # which SQLite's type processor rejects (postgres coerces it silently).
-    # This phase, the run's own id and its Snakedispatch job id are the same
-    # value; they diverge once local runs execute through a Prefect flow.
-    snakedispatch_job_id = uuid.UUID(result["job_id"])
-    run = Run(
-        id=snakedispatch_job_id,
-        snakedispatch_job_id=snakedispatch_job_id,
-        user_id=user.id,
-        backend_id=backend.id,
-        project_id=project.id,
-        workflow=result.get("workflow", workflow),
-        configfile=result.get("configfile", body.configfile),
-        snakemake_args=body.snakemake_args,
-        extra_files=body.extra_files,
-        callback_url=str(body.callback_url) if body.callback_url else None,
-        visibility=body.visibility,
-        config_snapshot=config_snapshot,
-        status=coarse_from_job_status(result.get("status", "PENDING")),
-    )
-    db.add(run)
-    db.commit()
-    db.refresh(run, ["owner", "backend", "networks"])
-    return run
-
-
 @router.post("/", status_code=201)
 async def create_run(
     body: RunCreate,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_permission(Permission.RUNS_MODIFY))],
 ) -> RunResponse:
-    """Submit a new run inside its project's keyed workdir."""
+    """Submit a new run inside its project's keyed workdir.
+
+    One creation path for every backend: ``dispatch_run`` picks the flow that
+    executes it (in-process for local, through Snakedispatch for anything
+    else).
+    """
+    if body.env_vars:
+        raise HTTPException(422, "env_vars are not supported yet")
+
     available = _get_user_backends(user, db)
     if not available:
         raise HTTPException(503, "No execution backends available")
@@ -247,32 +186,17 @@ async def create_run(
     workflow = _pin_workflow(project, body.workflow)
     ensure_project_dirs(project.id)
 
-    if backend.url == LOCAL_BACKEND_URL:
-        params = RunCreateParams(
-            workflow=workflow,
-            configfile=body.configfile,
-            git_ref=body.git_ref,
-            snakemake_args=body.snakemake_args,
-            extra_files=body.extra_files,
-            env_vars=body.env_vars,
-            callback_url=str(body.callback_url) if body.callback_url else None,
-            visibility=body.visibility,
-        )
-        run = await dispatch_run(
-            db, user=user, project=project, backend=backend, params=params
-        )
-        logger.info(
-            "Run created",
-            extra={
-                "run_id": str(run.id),
-                "user": user.username,
-                "backend": backend.name,
-            },
-        )
-        return RunResponse.model_validate(run)
-
-    run = await run_in_threadpool(
-        _create_hpc_run, db, user, project, backend, workflow, body
+    params = RunCreateParams(
+        workflow=workflow,
+        configfile=body.configfile,
+        git_ref=body.git_ref,
+        snakemake_args=body.snakemake_args,
+        extra_files=body.extra_files,
+        callback_url=str(body.callback_url) if body.callback_url else None,
+        visibility=body.visibility,
+    )
+    run = await dispatch_run(
+        db, user=user, project=project, backend=backend, params=params
     )
 
     logger.info(
@@ -283,7 +207,6 @@ async def create_run(
             "backend": backend.name,
         },
     )
-
     return RunResponse.model_validate(run)
 
 
