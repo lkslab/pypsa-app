@@ -248,14 +248,6 @@ def test_session_crud(agent_client) -> None:
     assert agent_client.get(f"{AGENT_PREFIX}/sessions/").json() == []
 
 
-def _add_backend(db: Session) -> SnakedispatchBackend:
-    name = f"b-{uuid.uuid4().hex[:6]}"
-    b = SnakedispatchBackend(name=name, url=f"http://{name}.invalid")
-    db.add(b)
-    db.commit()
-    return b
-
-
 def _link_run(
     db: Session,
     session_id: str,
@@ -1070,7 +1062,7 @@ def test_agent_run_on_a_registered_project_rejects_a_remote_backend(
     (repo / ".git").mkdir(parents=True)
     project.path = str(repo)
     db.commit()
-    _add_backend(db)
+    _add_backend(db, "remote")
 
     r = _submit_run(agent_client, token, configfile="config/test.yaml")
 

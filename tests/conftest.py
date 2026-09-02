@@ -331,9 +331,11 @@ def app_factory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         *routers: tuple[APIRouter, str],
         **settings_overrides: object,
     ) -> FastAPI:
-        url = f"sqlite:///{tmp_path}/test.db"
-        monkeypatch.setattr(settings_module.settings, "database_url", url)
+        # Mirror local mode's derived layout ({data_dir}/pypsa-app.db) so a
+        # flow subprocess handed only DATA_DIR resolves the same database.
         monkeypatch.setattr(settings_module.settings, "data_dir", str(tmp_path))
+        url = f"sqlite:///{tmp_path}/pypsa-app.db"
+        monkeypatch.setattr(settings_module.settings, "database_url", url)
         for name, value in settings_overrides.items():
             monkeypatch.setattr(settings_module.settings, name, value)
         run_migrations()

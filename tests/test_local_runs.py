@@ -661,10 +661,10 @@ def test_local_run_cancel_kills_the_workflow_subprocess_through_the_real_serve_l
     )
 
     # The flow subprocess builds its own app Settings() straight from the
-    # environment, not from this process's monkeypatched settings object:
-    # hand it the same database and data dir this test's app already
-    # migrated and is serving requests against.
-    monkeypatch.setenv("DATABASE_URL", settings.database_url)
+    # environment, not from this process's monkeypatched settings object.
+    # DATABASE_URL is a server-mode setting, so local mode forbids it; DATA_DIR
+    # is enough, since the subprocess derives {data_dir}/pypsa-app.db — the same
+    # database this test's app already migrated and is serving requests against.
     monkeypatch.setenv("DATA_DIR", settings.data_dir)
     monkeypatch.setenv(
         "PREFECT_SERVER_DATABASE_CONNECTION_URL",

@@ -1051,7 +1051,7 @@ def test_first_completed_run_pins_workflow_sha(local_app: TestClient) -> None:
     run_id = _submit(local_app, project_id)
     assert _poll(local_app, run_id, "COMPLETED") == "COMPLETED"
 
-    clone = workdir_git.workflow_dir(uuid.UUID(project_id))
+    clone = project_workdir.project_dir(_project_row(uuid.UUID(project_id)))
     head_sha = subprocess.run(  # noqa: S603, S607
         ["git", "rev-parse", "HEAD"],
         cwd=clone,
