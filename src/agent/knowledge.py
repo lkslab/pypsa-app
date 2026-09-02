@@ -21,6 +21,7 @@ verbatim, so they say what to call next and never carry a path or a token.
 
 import logging
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -40,6 +41,9 @@ RecipeBook = Literal["generation_conversion", "demand"]
 # The topics directory doubles as the home of a capability index that is not a
 # topic card.
 _TOPIC_INDEX = "FUNCTIONALITY.yaml"
+
+# Credentials embedded in a URL, as git echoes them back in its diagnostics.
+_USERINFO = re.compile(r"://[^@/\s]+@")
 
 _FETCH_FAILED = (
     "The knowledge base could not be fetched. "
@@ -74,8 +78,15 @@ def ensure_knowledge(root: Path, token: str | None) -> Path:
     try:
         # --no-checkout + checkout <sha>: the pinned commit need not be the tip
         # of any branch. Submodules are deliberately left uninitialised.
-        _git(staging.parent, "clone", "--no-checkout", _auth_url(token), str(staging))
-        _git(staging, "checkout", "--detach", KNOWLEDGE_REV)
+        _git(
+            staging.parent,
+            "clone",
+            "--no-checkout",
+            _auth_url(token),
+            str(staging),
+            token=token,
+        )
+        _git(staging, "checkout", "--detach", KNOWLEDGE_REV, token=token)
     except KnowledgeError:
         shutil.rmtree(staging, ignore_errors=True)
         raise
@@ -120,7 +131,9 @@ def load_topic(root: Path, model: Model, slug: str) -> dict[str, Any]:
     cards that predate the field.
     """
     topics_dir = _cookbooks(root) / model / "topics"
-    doc = _first(topics_dir / f"{slug}.yaml", topics_dir / "v1" / f"{slug}.yaml")
+    doc = _first(
+        topics_dir, topics_dir / f"{slug}.yaml", topics_dir / "v1" / f"{slug}.yaml"
+    )
     if doc is None:
         msg = f"No topic '{slug}' for {model}; call list_topics"
         raise KnowledgeError(msg)
@@ -138,7 +151,9 @@ def load_recipe(
     """
     cookbooks = _cookbooks(root)
     doc = _first(
-        cookbooks / model / book / f"{slug}.yaml", cookbooks / book / f"{slug}.yaml"
+        cookbooks,
+        cookbooks / model / book / f"{slug}.yaml",
+        cookbooks / book / f"{slug}.yaml",
     )
     if doc is None:
         msg = f"No recipe '{slug}' in {book} for {model}; call list_topics"
@@ -156,7 +171,7 @@ def load_method(root: Path, model: Model, slug: str) -> dict[str, Any]:  # noqa:
     so is more useful than handing back prose.
     """
     methods = _cookbooks(root) / "methods"
-    doc = _first(methods / f"{slug}.yaml", methods / slug / "spec.yaml")
+    doc = _first(methods, methods / f"{slug}.yaml", methods / slug / "spec.yaml")
     if doc is None:
         msg = f"Method '{slug}' has no executable (v2) spec"
         raise KnowledgeError(msg)
@@ -166,9 +181,8 @@ def load_method(root: Path, model: Model, slug: str) -> dict[str, Any]:  # noqa:
 def load_country(root: Path, model: Model, iso2: str) -> dict[str, Any]:
     """A country's data-quality scorecard. The ISO2 code is case-insensitive."""
     code = iso2.upper()
-    doc = _first(
-        _cookbooks(root) / model / "data_quality" / "countries" / f"{code}.yaml"
-    )
+    countries = _cookbooks(root) / model / "data_quality" / "countries"
+    doc = _first(countries, countries / f"{code}.yaml")
     if doc is None:
         msg = f"No data quality card for {code} in {model}"
         raise KnowledgeError(msg)
@@ -192,10 +206,15 @@ def _cookbooks(root: Path) -> Path:
     return root / "cookbooks"
 
 
-def _first(*paths: Path) -> dict[str, Any] | None:
-    """The first of these paths that parses as a YAML mapping, else None."""
+def _first(base: Path, *paths: Path) -> dict[str, Any] | None:
+    """The first path under `base` that parses as a YAML mapping, else None.
+
+    Candidates are built by interpolating a slug, and slugs arrive as
+    model-chosen tool arguments. Anything that lands outside `base` is a miss
+    rather than a read.
+    """
     for path in paths:
-        if not _is_safe(path):
+        if not _within(base, path):
             continue
         doc = _read(path)
         if doc is not None:
@@ -203,13 +222,21 @@ def _first(*paths: Path) -> dict[str, Any] | None:
     return None
 
 
-def _is_safe(path: Path) -> bool:
-    """Reject paths a slug escaped its directory with.
+def _within(base: Path, path: Path) -> bool:
+    """True when path really sits inside base.
 
-    Slugs reach here from model-chosen tool arguments, so `../../etc` has to be
-    a miss rather than a read.
+    Covers all three escapes a slug can attempt: `..` segments, an absolute
+    slug (which makes pathlib's `/` discard the base outright), and a symlink
+    pointing out of the tree. Resolving both sides settles the last two; `..`
+    is rejected outright rather than resolved, since a card path that walks up
+    and back down is a malformed slug either way.
     """
-    return ".." not in path.parts
+    if ".." in path.parts:
+        return False
+    try:
+        return path.resolve().is_relative_to(base.resolve())
+    except OSError:
+        return False
 
 
 def _read(path: Path) -> dict[str, Any] | None:
@@ -249,12 +276,12 @@ def _head_sha(root: Path) -> str | None:
     return result.strip() or None
 
 
-def _git(cwd: Path, *args: str) -> str:
+def _git(cwd: Path, *args: str, token: str | None = None) -> str:
     """Run git, returning stdout and raising the fetch error on any failure.
 
-    git's own stderr is logged, never raised: a clone URL carrying a token can
-    appear in it. The logger is server-side, where the token already lives in
-    the environment.
+    git's own diagnostics are logged rather than raised — the assistant gets the
+    fixed _FETCH_FAILED text — and are redacted on the way to the log, because
+    git echoes the remote URL it failed on and that URL carries the token.
     """
     try:
         result = subprocess.run(  # noqa: S603
@@ -266,12 +293,19 @@ def _git(cwd: Path, *args: str) -> str:
             check=False,
         )
     except OSError as exc:
-        logger.warning("git %s failed: %s", args[0], exc)
+        logger.warning("git %s failed: %s", args[0], _redact(str(exc), token))
         raise KnowledgeError(_FETCH_FAILED) from exc
     if result.returncode != 0:
-        logger.warning("git %s failed: %s", args[0], result.stderr.strip())
+        logger.warning("git %s failed: %s", args[0], _redact(result.stderr, token))
         raise KnowledgeError(_FETCH_FAILED)
     return result.stdout
+
+
+def _redact(text: str, token: str | None) -> str:
+    """Strip the token and any URL userinfo from text bound for the log."""
+    if token:
+        text = text.replace(token, "***")
+    return _USERINFO.sub("://***@", text.strip())
 
 
 def _swap_in(staging: Path, root: Path) -> None:

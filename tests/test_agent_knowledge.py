@@ -7,6 +7,7 @@ small enough to read in one screen. The fetch tests clone a throwaway repo
 built in tmp_path over file://, so nothing here touches the network.
 """
 
+import logging
 import subprocess
 from pathlib import Path
 
@@ -111,6 +112,13 @@ def test_load_topic_rejects_path_traversal():
         load_topic(FIXTURE_ROOT, "pypsa-eur", "../topics/alpha")
 
 
+def test_load_topic_rejects_absolute_slug(tmp_path):
+    (tmp_path / "evil.yaml").write_text("id: evil\n")
+
+    with pytest.raises(KnowledgeError):
+        load_topic(FIXTURE_ROOT, "pypsa-eur", str(tmp_path / "evil"))
+
+
 # --- recipes ----------------------------------------------------------------
 
 
@@ -168,6 +176,15 @@ def test_load_method_never_resolves_v1():
 def test_load_method_unknown_slug_raises():
     with pytest.raises(KnowledgeError, match="nope"):
         load_method(FIXTURE_ROOT, "pypsa-eur", "nope")
+
+
+def test_load_method_rejects_absolute_slug(tmp_path):
+    """An absolute slug must not turn `<slug>/spec.yaml` into an arbitrary read."""
+    (tmp_path / "evil").mkdir()
+    (tmp_path / "evil" / "spec.yaml").write_text("id: evil\n")
+
+    with pytest.raises(KnowledgeError):
+        load_method(FIXTURE_ROOT, "pypsa-eur", str(tmp_path / "evil"))
 
 
 # --- countries --------------------------------------------------------------
@@ -243,20 +260,29 @@ def test_ensure_knowledge_raises_when_the_clone_fails(tmp_path, monkeypatch):
     assert not root.with_suffix(".tmp").exists()
 
 
-def test_ensure_knowledge_uses_the_token_without_leaking_it(tmp_path, monkeypatch):
+def test_ensure_knowledge_uses_the_token_without_leaking_it(
+    tmp_path, monkeypatch, caplog
+):
     token = "ghs-s3cr3t-token"
     commands: list[list[str]] = []
+    stderr = (
+        f"fatal: could not read from https://x-access-token:{token}@github.com/"
+        "lkslab/zygon-knowledge.git"
+    )
 
     def fake_run(cmd, **kwargs):
         commands.append(list(cmd))
-        return subprocess.CompletedProcess(cmd, 128, "", f"fatal: bad url {token}")
+        return subprocess.CompletedProcess(cmd, 128, "", stderr)
 
     monkeypatch.setattr(knowledge.subprocess, "run", fake_run)
+    caplog.set_level(logging.WARNING, logger="agent.knowledge")
 
     with pytest.raises(KnowledgeError) as excinfo:
         ensure_knowledge(tmp_path / "knowledge", token)
 
     assert token not in str(excinfo.value)
+    assert token not in caplog.text
+    assert "could not read from" in caplog.text
     joined = [" ".join(cmd) for cmd in commands]
     assert any(
         f"https://x-access-token:{token}@github.com/lkslab/zygon-knowledge.git" in cmd
