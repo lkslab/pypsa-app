@@ -1,0 +1,290 @@
+"""Resolver for the assistant's knowledge base.
+
+The knowledge base is a pinned checkout of the zygon-knowledge repo: a tree of
+YAML cookbook cards under `cookbooks/`. This module owns two things and nothing
+else — getting that checkout onto disk at `KNOWLEDGE_REV`, and turning a
+(model, book, slug) triple into one parsed card.
+
+Everything below the fetch is a pure function of a root directory, so the
+retrieval tools built on top can be tested against a handful of fixture files
+instead of a clone. Cards are read with `yaml.safe_load` on every call: they are
+a few kilobytes each and a turn reads a handful, so caching would buy nothing.
+
+Resolution follows zygon's own fallback order. A v2 card sits at the natural
+path; the older prose cards live on a `v1/` shelf beside it and are still worth
+returning for topics (they carry a coverage assessment) but never for methods,
+where "v1" means "no executable spec".
+
+`KnowledgeError` messages are model-facing: they are handed to the assistant
+verbatim, so they say what to call next and never carry a path or a token.
+"""
+
+import logging
+import os
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+from typing import Any, Literal
+
+import yaml
+
+logger = logging.getLogger(__name__)
+
+KNOWLEDGE_REPO_URL = "https://github.com/lkslab/zygon-knowledge.git"
+KNOWLEDGE_REV = "b0aa5d8ba5cc30f44641a698a355f30e0cff54b1"
+
+Model = Literal["pypsa-eur", "pypsa-earth"]
+RecipeBook = Literal["generation_conversion", "demand"]
+
+# The topics directory doubles as the home of a capability index that is not a
+# topic card.
+_TOPIC_INDEX = "FUNCTIONALITY.yaml"
+
+_FETCH_FAILED = (
+    "The knowledge base could not be fetched. "
+    "Server: set KNOWLEDGE_REPO_TOKEN. "
+    "Local: make sure git can read lkslab/zygon-knowledge."
+)
+
+
+class KnowledgeError(Exception):
+    """A card could not be resolved or the knowledge base could not be fetched.
+
+    The message is model-facing and safe to show: no filesystem paths, no token.
+    """
+
+
+def ensure_knowledge(root: Path, token: str | None) -> Path:
+    """Make `root` a checkout of the knowledge repo at KNOWLEDGE_REV.
+
+    A no-op when root is already at that commit. Otherwise the repo is cloned
+    into a sibling temp directory and swapped in, so a failed or half-finished
+    fetch never leaves a partial tree where readers look.
+
+    Blocking: this shells out to git. Callers on the event loop run it in a
+    thread.
+    """
+    if _head_sha(root) == KNOWLEDGE_REV:
+        return root
+
+    staging = root.with_suffix(".tmp")
+    shutil.rmtree(staging, ignore_errors=True)
+    staging.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        # --no-checkout + checkout <sha>: the pinned commit need not be the tip
+        # of any branch. Submodules are deliberately left uninitialised.
+        _git(staging.parent, "clone", "--no-checkout", _auth_url(token), str(staging))
+        _git(staging, "checkout", "--detach", KNOWLEDGE_REV)
+    except KnowledgeError:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
+
+    _swap_in(staging, root)
+    logger.info("Fetched knowledge base at %s", KNOWLEDGE_REV)
+    return root
+
+
+def list_topics(root: Path, model: Model) -> list[dict[str, Any]]:
+    """Topic cards for a model as summary rows, sorted by rank.
+
+    Merges the v2 cards with the v1 shelf so the assistant sees one list and can
+    tell from `schema_version` and `coverage` how much is actually there.
+    """
+    topics_dir = _cookbooks(root) / model / "topics"
+    rows = []
+    for path in [*topics_dir.glob("*.yaml"), *(topics_dir / "v1").glob("*.yaml")]:
+        if path.name == _TOPIC_INDEX:
+            continue
+        doc = _read(path)
+        if doc is None:
+            continue
+        rows.append(
+            {
+                "rank": doc.get("rank", 0),
+                "id": doc.get("id", path.stem),
+                "title": doc.get("title", ""),
+                "schema_version": doc.get("schema_version", 1),
+                "coverage": doc.get("coverage", ""),
+                # v1 cards predate the question field.
+                "question": doc.get("question", ""),
+            }
+        )
+    return sorted(rows, key=lambda row: (row["rank"], row["id"]))
+
+
+def load_topic(root: Path, model: Model, slug: str) -> dict[str, Any]:
+    """One topic card, v2 preferred over the v1 shelf.
+
+    `schema_version` is always set on the result, defaulting to 1 for the older
+    cards that predate the field.
+    """
+    topics_dir = _cookbooks(root) / model / "topics"
+    doc = _first(topics_dir / f"{slug}.yaml", topics_dir / "v1" / f"{slug}.yaml")
+    if doc is None:
+        msg = f"No topic '{slug}' for {model}; call list_topics"
+        raise KnowledgeError(msg)
+    doc.setdefault("schema_version", 1)
+    return doc
+
+
+def load_recipe(
+    root: Path, model: Model, book: RecipeBook, slug: str
+) -> dict[str, Any]:
+    """One recipe card from a book, model-specific copy preferred.
+
+    Books hold a shared card at the root and, where a model needs its own take,
+    an overriding copy under the model directory.
+    """
+    cookbooks = _cookbooks(root)
+    doc = _first(
+        cookbooks / model / book / f"{slug}.yaml", cookbooks / book / f"{slug}.yaml"
+    )
+    if doc is None:
+        msg = f"No recipe '{slug}' in {book} for {model}; call list_topics"
+        raise KnowledgeError(msg)
+    return doc
+
+
+def load_method(root: Path, model: Model, slug: str) -> dict[str, Any]:  # noqa: ARG001
+    """One method spec, as a flat file or a directory's spec.yaml.
+
+    Methods live outside the per-model tree, so `model` does not pick the file;
+    it stays in the signature to match the other loaders and because a caller
+    holding a method almost always follows up with `model_section`. The v1 shelf
+    is never resolved — a method without a v2 spec is not executable, and saying
+    so is more useful than handing back prose.
+    """
+    methods = _cookbooks(root) / "methods"
+    doc = _first(methods / f"{slug}.yaml", methods / slug / "spec.yaml")
+    if doc is None:
+        msg = f"Method '{slug}' has no executable (v2) spec"
+        raise KnowledgeError(msg)
+    return doc
+
+
+def load_country(root: Path, model: Model, iso2: str) -> dict[str, Any]:
+    """A country's data-quality scorecard. The ISO2 code is case-insensitive."""
+    code = iso2.upper()
+    doc = _first(
+        _cookbooks(root) / model / "data_quality" / "countries" / f"{code}.yaml"
+    )
+    if doc is None:
+        msg = f"No data quality card for {code} in {model}"
+        raise KnowledgeError(msg)
+    return doc
+
+
+def model_section(doc: dict[str, Any], model: Model) -> dict[str, Any]:
+    """The `models[]` entry for a model in a recipe or method card.
+
+    Cards are written once for every model they apply to; a caller wants the one
+    section that matches the network in front of it.
+    """
+    for entry in doc.get("models") or []:
+        if isinstance(entry, dict) and entry.get("model") == model:
+            return entry
+    msg = f"{doc.get('id', 'This card')} has no {model} section"
+    raise KnowledgeError(msg)
+
+
+def _cookbooks(root: Path) -> Path:
+    return root / "cookbooks"
+
+
+def _first(*paths: Path) -> dict[str, Any] | None:
+    """The first of these paths that parses as a YAML mapping, else None."""
+    for path in paths:
+        if not _is_safe(path):
+            continue
+        doc = _read(path)
+        if doc is not None:
+            return doc
+    return None
+
+
+def _is_safe(path: Path) -> bool:
+    """Reject paths a slug escaped its directory with.
+
+    Slugs reach here from model-chosen tool arguments, so `../../etc` has to be
+    a miss rather than a read.
+    """
+    return ".." not in path.parts
+
+
+def _read(path: Path) -> dict[str, Any] | None:
+    """Parse a card, or None when it is absent or not a mapping."""
+    try:
+        raw = path.read_text(encoding="utf-8")
+    except OSError:
+        return None
+    try:
+        doc = yaml.safe_load(raw)
+    except yaml.YAMLError as exc:
+        msg = f"The knowledge card '{path.name}' is malformed and cannot be read"
+        raise KnowledgeError(msg) from exc
+    return doc if isinstance(doc, dict) else None
+
+
+def _auth_url(token: str | None) -> str:
+    """The clone URL, carrying the token when there is one.
+
+    Only https github URLs are rewritten, so a file:// URL (tests, a local
+    mirror) is used as given.
+    """
+    prefix = "https://"
+    if not token or not KNOWLEDGE_REPO_URL.startswith(prefix):
+        return KNOWLEDGE_REPO_URL
+    return f"{prefix}x-access-token:{token}@{KNOWLEDGE_REPO_URL[len(prefix) :]}"
+
+
+def _head_sha(root: Path) -> str | None:
+    """HEAD of the checkout at root, or None when there is no readable one."""
+    if not (root / ".git").exists():
+        return None
+    try:
+        result = _git(root, "rev-parse", "HEAD")
+    except KnowledgeError:
+        return None
+    return result.strip() or None
+
+
+def _git(cwd: Path, *args: str) -> str:
+    """Run git, returning stdout and raising the fetch error on any failure.
+
+    git's own stderr is logged, never raised: a clone URL carrying a token can
+    appear in it. The logger is server-side, where the token already lives in
+    the environment.
+    """
+    try:
+        result = subprocess.run(  # noqa: S603
+            ["git", *args],  # noqa: S607
+            cwd=cwd,
+            env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError as exc:
+        logger.warning("git %s failed: %s", args[0], exc)
+        raise KnowledgeError(_FETCH_FAILED) from exc
+    if result.returncode != 0:
+        logger.warning("git %s failed: %s", args[0], result.stderr.strip())
+        raise KnowledgeError(_FETCH_FAILED)
+    return result.stdout
+
+
+def _swap_in(staging: Path, root: Path) -> None:
+    """Move the fresh checkout over root, dropping whatever was there.
+
+    A rename cannot land on a non-empty directory, so the old tree is renamed
+    out of the way first and deleted after the swap: readers see either the old
+    tree or the new one, never a directory mid-delete.
+    """
+    old = None
+    if root.exists():
+        old = Path(tempfile.mkdtemp(prefix=f"{root.name}.old-", dir=root.parent))
+        root.replace(old / "tree")
+    staging.replace(root)
+    if old is not None:
+        shutil.rmtree(old, ignore_errors=True)

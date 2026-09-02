@@ -1,0 +1,24 @@
+schema_version: 2
+rank: 1
+id: alpha
+title: Onshore wind expansion
+coverage: ready
+question: How much onshore wind does the model build and where?
+when_to_use: >-
+  The user asks about onshore wind capacity, its siting, or why a region
+  builds none.
+version_anchor: 308c7397
+gap_assessment: >-
+  Covered end to end. Land eligibility assumptions are documented in the
+  wind recipe.
+recipes:
+- generation_conversion/wind
+methods:
+- flat
+defaults:
+  carrier: onwind
+  statistic: optimal_capacity
+plots:
+- id: alpha_capacity_bar
+  title: Onshore wind capacity by country
+  kind: bar

@@ -1,0 +1,11 @@
+iso2: DE
+name: Germany
+overall: good
+scorecard:
+  demand: good
+  renewable_potentials: good
+  transmission: fair
+  hydro: fair
+notes: >-
+  Demand and generation data are complete. Hydro inflow is derived from a
+  European aggregate rather than national statistics.
