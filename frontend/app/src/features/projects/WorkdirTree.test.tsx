@@ -1,10 +1,10 @@
 /**
  * The workdir browser loads one directory per query and mounts a directory's
- * query only while it is expanded. What is pinned here is that laziness — no
- * child request until a directory opens, no polling of a closed one — plus the
- * per-directory error state, that only network files offer Promote, that firing
- * it sends the path and the run it came from, session-remembered expansion, and
- * the empty states.
+ * query only while it is expanded. What is pinned here is that laziness, no
+ * child request until a directory opens and no polling of a closed one, plus
+ * the per-directory error state, that only network files offer Promote, that
+ * firing it sends the path and the run it came from, session-remembered
+ * expansion, and the empty states.
  */
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"

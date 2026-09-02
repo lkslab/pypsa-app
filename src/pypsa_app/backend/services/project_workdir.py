@@ -112,8 +112,8 @@ def list_workdir(project: Project, rel_path: str = "") -> list[WorkdirEntry]:
     """The direct children of one workdir directory, dirs first.
 
     Dot-prefixed names stay hidden, which keeps .git, .snakemake and .pypsa-app
-    out of the listing; escapes and dot segments 404 exactly like file
-    resolution. Symlinks are reported by what they point at.
+    out of the listing. Escapes and dot segments 404 exactly like file
+    resolution, and symlinks are reported by what they point at.
     """
     root = project_dir(project)
     if rel_path == "" and not root.is_dir():

@@ -1,6 +1,6 @@
 /**
  * The sidebar's projects body. The project whose tree shows is the one in the
- * URL, and only on its route; everywhere else the sidebar is recent rows plus
+ * URL, and only on its route. Everywhere else the sidebar is recent rows plus
  * the all-projects link. Tree categories fold shut globally. These tests pin the
  * URL gating, category folding, recent rows, run rows, navigation and the
  * collapsed tile rail.
@@ -193,7 +193,7 @@ describe("SidebarProjects expanded", () => {
     renderProjects("A")
 
     await screen.findByRole("link", { name: /Alpha/ })
-    // Z and Y are gone; only A survives, as the URL project.
+    // Z and Y are gone, only A survives, as the URL project.
     expect(projectLinks().map((l) => l.getAttribute("href"))).toEqual(["/projects/A"])
   })
 })

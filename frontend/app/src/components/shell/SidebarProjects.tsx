@@ -1,7 +1,7 @@
 /**
  * The sidebar's projects body. The project in the URL, and only there, shows its
  * tree of files, networks, reports and runs inline. Recently visited projects
- * sit below under a Recent label as plain rows that navigate on click; off a
+ * sit below under a Recent label as plain rows that navigate on click, and off a
  * project route that is all there is. The tree's categories fold shut globally
  * via the layout store, and an escape hatch links to all projects. Collapsed,
  * the whole thing shrinks to one avatar tile per project, the URL project
