@@ -131,13 +131,9 @@ describe("DirectoryPicker in dir mode", () => {
 })
 
 describe("DirectoryPicker in nc mode", () => {
-  it("asks for the .nc files as well", async () => {
+  it("shows the .nc files, listed without asking", async () => {
     setup("nc")
-    await waitFor(() =>
-      expect(
-        http.requests.some((r) => r.url.includes("/api/v1/projects/browse") && r.url.includes("files=nc")),
-      ).toBe(true),
-    )
+    expect(await screen.findByRole("button", { name: /base\.nc/ })).toBeInTheDocument()
   })
 
   it("picks a file and leaves folders as the way to it", async () => {

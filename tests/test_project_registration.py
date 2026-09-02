@@ -251,7 +251,7 @@ def test_browse_lists_directories_and_flags_the_git_ones(
     assert by_name["notes"]["kind"] == "dir"
 
 
-def test_browse_shows_nc_files_only_when_asked(app: FastAPI, tmp_path: Path) -> None:
+def test_browse_lists_nc_files_without_asking(app: FastAPI, tmp_path: Path) -> None:
     root = tmp_path / "home"
     root.mkdir()
     (root / "sub").mkdir()
@@ -259,16 +259,26 @@ def test_browse_shows_nc_files_only_when_asked(app: FastAPI, tmp_path: Path) -> 
     (root / "other.csv").write_text("x")
     client = TestClient(app)
 
-    without = client.get("/projects/browse", params={"path": str(root)}).json()
-    assert [e["name"] for e in without["entries"]] == ["sub"]
+    body = client.get("/projects/browse", params={"path": str(root)}).json()
 
-    with_nc = client.get(
-        "/projects/browse", params={"path": str(root), "files": "nc"}
-    ).json()
-    entries = {e["name"]: e for e in with_nc["entries"]}
+    entries = {e["name"]: e for e in body["entries"]}
     assert set(entries) == {"sub", "net.nc"}
     assert entries["net.nc"]["kind"] == "file"
     assert entries["net.nc"]["is_git_repo"] is False
+
+
+def test_browse_defaults_to_the_working_directory(
+    app: FastAPI, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "cwd"
+    (root / "sub").mkdir(parents=True)
+    monkeypatch.setattr(Path, "cwd", lambda: root)
+    client = TestClient(app)
+
+    body = client.get("/projects/browse").json()
+
+    assert body["path"] == str(root)
+    assert [e["name"] for e in body["entries"]] == ["sub"]
 
 
 def test_browse_of_a_missing_path_is_a_404(app: FastAPI, tmp_path: Path) -> None:

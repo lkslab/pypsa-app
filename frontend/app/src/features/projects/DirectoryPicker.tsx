@@ -20,10 +20,7 @@ export function DirectoryPicker({
 }) {
   // Starts undefined, the backend picks the home directory as the default on first listing.
   const [cwd, setCwd] = useState<string | undefined>(undefined)
-  const { data, isLoading, error, refetch } = useBrowseDirectory(
-    cwd,
-    mode === "nc" ? "nc" : undefined,
-  )
+  const { data, isLoading, error, refetch } = useBrowseDirectory(cwd)
   const shown = data?.path
   const parent = data?.parent
 

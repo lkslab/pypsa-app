@@ -1132,8 +1132,8 @@ export interface paths {
          * Browse Directories
          * @description List the immediate children of a directory, for picking one in the UI.
          *
-         *     Directories always, plus .nc files when asked for them. Dot-prefixed names
-         *     stay hidden, the same rule the workdir listing applies.
+         *     Directories and .nc files. Dot-prefixed names stay hidden, the same rule
+         *     the workdir listing applies.
          */
         get: operations["browse_directories_api_v1_projects_browse_get"];
         put?: never;
@@ -5743,10 +5743,8 @@ export interface operations {
     browse_directories_api_v1_projects_browse_get: {
         parameters: {
             query?: {
-                /** @description Absolute directory path, default the home dir */
+                /** @description Absolute directory path, default the working directory */
                 path?: string | null;
-                /** @description 'nc' to include .nc files */
-                files?: "nc" | null;
             };
             header?: never;
             path?: never;
