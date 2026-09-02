@@ -102,7 +102,7 @@ def _admin(db: Session) -> User:
 
 def _add_run(db: Session, owner: User, config_snapshot: str | None) -> Run:
     run = Run(
-        job_id=uuid.uuid4(),
+        id=uuid.uuid4(),
         user_id=owner.id,
         backend_id=_backend(db).id,
         workflow="pypsa-eur",
@@ -118,7 +118,7 @@ def _add_run(db: Session, owner: User, config_snapshot: str | None) -> Run:
 def test_config_endpoint_returns_the_snapshot_text(app: FastAPI, db: Session) -> None:
     run = _add_run(db, _admin(db), CONFIG_BODY)
 
-    res = TestClient(app).get(f"/runs/{run.job_id}/config")
+    res = TestClient(app).get(f"/runs/{run.id}/config")
 
     assert res.status_code == 200
     assert res.text == CONFIG_BODY
@@ -128,7 +128,7 @@ def test_config_endpoint_returns_the_snapshot_text(app: FastAPI, db: Session) ->
 def test_config_endpoint_404_for_a_legacy_run(app: FastAPI, db: Session) -> None:
     run = _add_run(db, _admin(db), None)
 
-    res = TestClient(app).get(f"/runs/{run.job_id}/config")
+    res = TestClient(app).get(f"/runs/{run.id}/config")
 
     assert res.status_code == 404
 
@@ -143,13 +143,13 @@ def test_has_config_snapshot_flag_in_responses(app: FastAPI, db: Session) -> Non
     without_snap = _add_run(db, owner, None)
     client = TestClient(app)
 
-    detail = client.get(f"/runs/{with_snap.job_id}").json()
+    detail = client.get(f"/runs/{with_snap.id}").json()
     assert detail["has_config_snapshot"] is True
     # The content itself is never on the detail payload, only the flag.
     assert "config_snapshot" not in detail
 
     listed = {r["id"]: r for r in client.get("/runs/").json()["data"]}
-    assert listed[str(with_snap.job_id)]["has_config_snapshot"] is True
-    assert listed[str(without_snap.job_id)]["has_config_snapshot"] is False
+    assert listed[str(with_snap.id)]["has_config_snapshot"] is True
+    assert listed[str(without_snap.id)]["has_config_snapshot"] is False
     # List payloads never carry the snapshot content.
-    assert "config_snapshot" not in listed[str(with_snap.job_id)]
+    assert "config_snapshot" not in listed[str(with_snap.id)]

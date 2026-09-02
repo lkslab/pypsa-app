@@ -47,15 +47,13 @@ from pypsa_app.backend.models import SnakedispatchBackend
 from pypsa_app.backend.ratelimit import build_rate_limiter, rate_limit_default
 from pypsa_app.backend.services.agent_client import AgentServiceError
 from pypsa_app.backend.services.agent_resume import heal_orphaned_streaming
-from pypsa_app.backend.services.backend_registry import backend_registry
-from pypsa_app.backend.services.snakedispatch import SnakedispatchError
-from pypsa_app.backend.services.snakedispatch_inprocess import (
+from pypsa_app.backend.services.backend_registry import (
     LOCAL_BACKEND_NAME,
     LOCAL_BACKEND_URL,
-    start_local_snakedispatch,
-    stop_local_snakedispatch,
+    backend_registry,
 )
-from pypsa_app.backend.services.sync import run_sync_loop
+from pypsa_app.backend.services.run_reconcile import run_reconcile_loop
+from pypsa_app.backend.services.snakedispatch import SnakedispatchError
 from pypsa_app.backend.settings import (
     API_V1_PREFIX,
     Settings,
@@ -168,7 +166,11 @@ def _sync_backends(settings: Settings) -> None:
 
 
 def _sync_local_backend() -> None:
-    """Upsert the single local backend row and register its in-process client."""
+    """Upsert the single local backend row and register its client-less sentinel.
+
+    Local runs execute as a Prefect flow, not through a SnakedispatchClient, so
+    the registry entry this seeds carries no client (see backend_registry.py).
+    """
     backend_registry.clear()
     db = new_session()
     try:
@@ -261,42 +263,40 @@ def _make_lifespan(
             settings.agent_service_secret = secrets.token_urlsafe(32)
             logger.info("In-process agent enabled")
 
-        sync_task = None
         if settings.is_local:
             # Server mode never serves flows from the API process. The worker
             # container does (python -m pypsa_app.worker).
             start_local_prefect()
             if settings.runs_enabled:
-                start_local_snakedispatch()
                 _sync_local_backend()
-                sync_task = asyncio.create_task(
-                    run_sync_loop(interval=settings.snakedispatch_sync_interval)
-                )
-                logger.info("Local in-process snakedispatch started")
+                logger.info("Local runs enabled, executing as Prefect flows")
             else:
                 logger.info("Local mode without runs dependencies; runs disabled")
         elif settings.resolved_backends:
             # Backends must exist in the DB before the registry can map ids.
             _sync_backends(settings)
-            sync_task = asyncio.create_task(
-                run_sync_loop(interval=settings.snakedispatch_sync_interval)
-            )
-            logger.info(
-                "Background run sync started, every %ss",
-                settings.snakedispatch_sync_interval,
-            )
         else:
             logger.info("No Snakedispatch backends configured")
+
+        # One reconcile loop in both modes: every run executes as a Prefect
+        # flow now, local or HPC, so the crash net that catches a flow that
+        # never got to report its own terminal status applies either way.
+        reconcile_task = None
+        if settings.runs_enabled:
+            reconcile_task = asyncio.create_task(
+                run_reconcile_loop(interval=settings.run_sync_interval)
+            )
+            logger.info(
+                "Run reconcile loop started, every %ss", settings.run_sync_interval
+            )
 
         yield
 
         logger.info("Shutting down PyPSA Web App API")
-        if sync_task is not None:
-            sync_task.cancel()
+        if reconcile_task is not None:
+            reconcile_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
-                await sync_task
-        if settings.is_local:
-            stop_local_snakedispatch()
+                await reconcile_task
         get_engine().dispose()
         logger.info("Shutdown complete")
 

@@ -662,6 +662,8 @@ export interface paths {
          *
          *     A provisioned project runs a keyed clone of its pinned workflow. A
          *     registered project runs the user's checkout in place, like the runs route.
+         *     One creation path for every backend: ``dispatch_run`` picks the flow that
+         *     executes it.
          */
         post: operations["create_agent_run_api_v1_agent_runs_post"];
         delete?: never;
@@ -681,8 +683,9 @@ export interface paths {
          * Get Agent Run
          * @description Status of a run linked to this turn's session, read from the DB only.
          *
-         *     The sync loop keeps the row fresh, so this never calls snakedispatch. A run
-         *     not linked to this session is a 404, same as a missing one, to not leak it.
+         *     The run's own flow keeps the row fresh (with the reconcile loop as crash
+         *     net), so this never calls snakedispatch. A run not linked to this session
+         *     is a 404, same as a missing one, to not leak it.
          */
         get: operations["get_agent_run_api_v1_agent_runs__run_id__get"];
         put?: never;
@@ -1471,8 +1474,10 @@ export interface paths {
          * Create Run
          * @description Submit a new run inside its project's workdir.
          *
-         *     A provisioned project runs a keyed clone of its pinned workflow. A
-         *     registered one runs the user's own checkout in place.
+         *     A provisioned project runs a keyed clone of its pinned workflow, a
+         *     registered one the user's own checkout in place. One creation path for
+         *     every backend: ``dispatch_run`` picks the flow that executes it
+         *     (in-process for local, through Snakedispatch for anything else).
          */
         post: operations["create_run_api_v1_runs__post"];
         delete?: never;
@@ -1541,6 +1546,13 @@ export interface paths {
         /**
          * Cancel Run
          * @description Cancel a running run. Keeps the record visible.
+         *
+         *     Every run, local or HPC, executes as a Prefect flow now, so stopping that
+         *     flow is what actually tears down execution either way — the flow's own
+         *     teardown does the process killing (local) or the remote cancel (HPC's
+         *     ``finally``). The Snakedispatch cancel below is a courtesy on top of that
+         *     for an HPC run, best-effort: the flow's own poll loop would eventually
+         *     give up on a 404'd job regardless.
          */
         post: operations["cancel_run_api_v1_runs__run_id__cancel_post"];
         delete?: never;
@@ -1602,6 +1614,13 @@ export interface paths {
         /**
          * Stream Run Logs
          * @description Stream live logs via SSE, or plain text with ?format=text.
+         *
+         *     A local run has no Snakedispatch client to ask; its logs live in Prefect,
+         *     keyed by the run's own id (the flow run it executes as). An HPC run with
+         *     no job id yet is mid-dispatch, not local: this waits it out rather than
+         *     falling into the Prefect branch and staying there for the run's whole
+         *     life, since a caller (the frontend's log view) opens this stream once on
+         *     mount and never re-branches later.
          */
         get: operations["stream_run_logs_api_v1_runs__run_id__logs_get"];
         put?: never;
@@ -1642,6 +1661,12 @@ export interface paths {
         /**
          * Get Run Workflow
          * @description Get workflow metadata (DAG, rules, jobs, errors) for a run.
+         *
+         *     Branches on the run's backend, not job-id presence: an HPC run with no
+         *     job id yet is mid-dispatch, not local, and must not read whatever the
+         *     project's local snkmt database happens to hold from an unrelated local
+         *     run. A single GET, polled by the frontend, so a pre-submit HPC run simply
+         *     404s until the wrapper flow's submit call lands rather than waiting here.
          */
         get: operations["get_run_workflow_api_v1_runs__run_id__workflow_get"];
         put?: never;
@@ -2736,10 +2761,10 @@ export interface components {
             /** Configfile */
             configfile?: string | null;
             /**
-             * Job Id
+             * Id
              * Format: uuid
              */
-            job_id: string;
+            id: string;
             status: components["schemas"]["RunStatus"];
             /** Workflow */
             workflow: string;
@@ -2917,7 +2942,7 @@ export interface components {
             configfile?: string | null;
             /**
              * Env Vars
-             * @description Environment variables set before execution. Keys are variable names, values are their contents.
+             * @description Not currently supported: passing this rejects the request with a 422, on every backend. Reserved until per-run environment variables have somewhere to persist.
              */
             env_vars?: {
                 [key: string]: string;
@@ -3041,6 +3066,8 @@ export interface components {
             created_at: string;
             /** @default private */
             effective_visibility: components["schemas"]["Visibility"];
+            /** Exit Code */
+            exit_code?: number | null;
             /** Extra Files */
             extra_files?: {
                 [key: string]: string;
@@ -3085,10 +3112,14 @@ export interface components {
         };
         /**
          * RunStatus
-         * @description Run status, mirrors Snakedispatch's JobStatus.
+         * @description Coarse run status, shared by every execution backend.
+         *
+         *     Snakedispatch's JobStatus and Prefect's StateType each collapse onto these
+         *     six members through the mapping tables in ``services/run_status.py``,
+         *     rather than the app tracking either vocabulary's finer-grained states.
          * @enum {string}
          */
-        RunStatus: "PENDING" | "SETUP" | "RUNNING" | "COMPLETED" | "FAILED" | "ERROR" | "CANCELLED";
+        RunStatus: "QUEUED" | "RUNNING" | "COMPLETED" | "FAILED" | "CANCELLED" | "CRASHED";
         /**
          * RunSummary
          * @description Lightweight run representation for list endpoints.
@@ -3108,6 +3139,8 @@ export interface components {
             created_at: string;
             /** @default private */
             effective_visibility: components["schemas"]["Visibility"];
+            /** Exit Code */
+            exit_code?: number | null;
             /** Git Dirty */
             git_dirty?: boolean | null;
             /** Git Ref */

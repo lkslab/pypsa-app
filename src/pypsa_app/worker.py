@@ -14,7 +14,12 @@ import httpx
 from prefect import aserve
 
 from pypsa_app.backend.main import configure_logging
-from pypsa_app.backend.tasks.serving import all_deployments, concurrency_limit
+from pypsa_app.backend.tasks.serving import (
+    all_deployments,
+    concurrency_limit,
+    run_concurrency_limit,
+    run_deployments,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -61,13 +66,26 @@ def wait_for_api(timeout: float = HEALTH_TIMEOUT) -> None:
     raise RuntimeError(msg)
 
 
+async def _serve_all(limit: int, run_limit: int) -> None:
+    """Both serve loops side by side, each with its own concurrency budget."""
+    await asyncio.gather(
+        aserve(*all_deployments(), limit=limit, print_starting_message=False),
+        aserve(*run_deployments(), limit=run_limit, print_starting_message=False),
+    )
+
+
 def main() -> None:
     """Wait for the Prefect API, then serve every background flow."""
     configure_logging()
     wait_for_api()
     limit = concurrency_limit()
-    logger.info("Serving background flows, concurrency %d", limit)
-    asyncio.run(aserve(*all_deployments(), limit=limit, print_starting_message=False))
+    run_limit = run_concurrency_limit()
+    logger.info(
+        "Serving background flows, concurrency %d (tasks) / %d (runs)",
+        limit,
+        run_limit,
+    )
+    asyncio.run(_serve_all(limit, run_limit))
 
 
 if __name__ == "__main__":

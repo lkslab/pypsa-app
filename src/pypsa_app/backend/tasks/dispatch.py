@@ -10,6 +10,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
+import httpx
 from fastapi import HTTPException
 from prefect.client.orchestration import get_client
 from prefect.client.schemas.objects import FlowRun, State, StateType
@@ -53,10 +54,11 @@ async def queue_task(
         flow_run = await arun_deployment(
             f"{flow.name}/{DEPLOYMENT_NAME}", parameters=dict(kwargs), timeout=0
         )
-    except ObjectNotFound as e:
-        # The serve loop registers deployments asynchronously at startup, so a
-        # request landing in that window finds no deployment yet. A retryable
-        # 503 instead of the opaque 500 the lookup error would become.
+    except (ObjectNotFound, httpx.ConnectError) as e:
+        # Two startup windows, both retryable rather than a 500: the serve loop
+        # registers its deployments asynchronously (no deployment yet), and in
+        # local mode the ephemeral Prefect API comes up behind the HTTP server
+        # (nothing listening yet).
         raise HTTPException(503, "Task backend is starting up, retry shortly") from e
     task_id = str(flow_run.id)
     _record_owner(db, task_id, owner.id)

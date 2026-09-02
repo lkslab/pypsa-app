@@ -60,8 +60,10 @@ def add_run(
     backend_id: uuid.UUID | None = None,
     exit_code: int | None = 0,
 ) -> Run:
+    run_id = uuid.uuid4()
     run = Run(
-        job_id=uuid.uuid4(),
+        id=run_id,
+        snakedispatch_job_id=run_id if backend_id else None,
         user_id=user.id,
         backend_id=backend_id,
         workflow="pypsa-eur",
@@ -86,7 +88,7 @@ def add_message(
 def add_network(db: Session, *, user: User, run: Run, name: str) -> Network:
     network = Network(
         user_id=user.id,
-        source_run_id=run.job_id,
+        source_run_id=run.id,
         name=name,
         filename=f"{name}.nc",
         record_path=f"/tmp/{uuid.uuid4().hex}",
@@ -107,7 +109,7 @@ def test_terminal_linked_run_resumes_exactly_once(app: FastAPI, db: Session) -> 
     first = resume_module.find_pending_resumes()
     second = resume_module.find_pending_resumes()
 
-    assert first == [run.job_id]
+    assert first == [run.id]
     assert second == []
 
 
@@ -141,7 +143,7 @@ def test_streaming_session_defers_resume_until_settled(
     message.status = "complete"
     db.commit()
 
-    assert resume_module.find_pending_resumes() == [run.job_id]
+    assert resume_module.find_pending_resumes() == [run.id]
     assert resume_module.find_pending_resumes() == []
 
 
@@ -164,7 +166,7 @@ def test_heal_orphaned_streaming_settles_rows_and_unblocks_resume(
     assert healed == 1
     db.refresh(orphan)
     assert orphan.status == "interrupted"
-    assert resume_module.find_pending_resumes() == [run.job_id]
+    assert resume_module.find_pending_resumes() == [run.id]
 
 
 def test_heal_orphaned_streaming_leaves_settled_rows_untouched(
@@ -201,7 +203,7 @@ def test_resume_completed_run_injects_user_and_assistant(
     run = add_run(db, user=user, status=RunStatus.COMPLETED, session_id=session.id)
     net = add_network(db, user=user, run=run, name="base")
 
-    asyncio.run(resume_module.start_resume_turn(run.job_id))
+    asyncio.run(resume_module.start_resume_turn(run.id))
 
     with_msgs = db.get(AgentSession, session.id)
     db.refresh(with_msgs)
@@ -214,7 +216,7 @@ def test_resume_completed_run_injects_user_and_assistant(
     assert "COMPLETED" in text
     assert net.name in text
     assert str(net.id) in text
-    assert parts[1]["run_id"] == str(run.job_id)
+    assert parts[1]["run_id"] == str(run.id)
     assert parts[1]["name"] == (run.configfile or run.workflow)
     assert assistant_msg.status == "streaming"
     assert len(calls) == 1
@@ -230,7 +232,7 @@ def test_event_message_reaches_model_as_a_user_turn(
     session = add_session(db, user)
     run = add_run(db, user=user, status=RunStatus.COMPLETED, session_id=session.id)
 
-    asyncio.run(resume_module.start_resume_turn(run.job_id))
+    asyncio.run(resume_module.start_resume_turn(run.id))
 
     history = calls[0]["history"]
     assert history[-1]["role"] == "user"
@@ -262,7 +264,7 @@ def test_resume_failed_run_includes_log_tail(
         resume_module.backend_registry, "get_client", lambda _bid: _Client()
     )
 
-    asyncio.run(resume_module.start_resume_turn(run.job_id))
+    asyncio.run(resume_module.start_resume_turn(run.id))
 
     session = db.get(AgentSession, session.id)
     db.refresh(session)
@@ -282,7 +284,7 @@ def test_resume_failed_run_log_fetch_failure_degrades(
     run = add_run(
         db,
         user=user,
-        status=RunStatus.ERROR,
+        status=RunStatus.CRASHED,
         session_id=session.id,
         backend_id=backend.id,
         exit_code=1,
@@ -290,12 +292,60 @@ def test_resume_failed_run_log_fetch_failure_degrades(
 
     monkeypatch.setattr(resume_module.backend_registry, "get_client", lambda _bid: None)
 
-    asyncio.run(resume_module.start_resume_turn(run.job_id))
+    asyncio.run(resume_module.start_resume_turn(run.id))
 
     session = db.get(AgentSession, session.id)
     db.refresh(session)
     text = session.messages[0].parts["parts"][0]["text"]
     assert "logs unavailable" in text
+
+
+def test_resume_failed_local_run_reads_the_log_tail_from_prefect(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A local run has no Snakedispatch client; its log lives in Prefect."""
+    from prefect import flow, get_run_logger
+    from prefect.client.orchestration import get_client
+    from prefect.flow_engine import run_flow
+
+    @flow(name="test-agent-resume-log-flow")
+    def _failing_flow() -> None:
+        get_run_logger().info("boom: it failed")
+        msg = "boom"
+        raise RuntimeError(msg)
+
+    with get_client(sync_client=True) as client:
+        flow_run = client.create_flow_run(_failing_flow)
+    try:
+        run_flow(_failing_flow, flow_run=flow_run)
+    except RuntimeError:
+        pass
+
+    calls = _capture_start_turn(monkeypatch)
+    user = add_user(db)
+    session = add_session(db, user)
+    run_id = flow_run.id
+    run = Run(
+        id=run_id,
+        snakedispatch_job_id=None,
+        user_id=user.id,
+        backend_id=None,
+        workflow="pypsa-eur",
+        status=RunStatus.FAILED,
+        exit_code=1,
+        agent_session_id=session.id,
+    )
+    db.add(run)
+    db.commit()
+
+    asyncio.run(resume_module.start_resume_turn(run.id))
+
+    session = db.get(AgentSession, session.id)
+    db.refresh(session)
+    text = session.messages[0].parts["parts"][0]["text"]
+    assert "Recent logs:" in text
+    assert "boom: it failed" in text
+    assert len(calls) == 1
 
 
 def test_resume_deleted_session_is_skipped(
@@ -309,7 +359,7 @@ def test_resume_deleted_session_is_skipped(
         db, user=user, status=RunStatus.COMPLETED, session_id=ghost_session_id
     )
 
-    asyncio.run(resume_module.start_resume_turn(run.job_id))
+    asyncio.run(resume_module.start_resume_turn(run.id))
 
     assert calls == []
     assert db.query(AgentMessage).count() == 0

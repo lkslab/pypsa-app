@@ -5,6 +5,7 @@ Snakedispatch call, so they run against a bare app. The submit and cancel happy
 paths need a client, so the registry is mocked rather than reaching a backend.
 """
 
+import time
 import uuid
 from unittest.mock import Mock
 
@@ -28,6 +29,7 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.services import backend_registry as registry_module
 from pypsa_app.backend.services.snakedispatch import SnakedispatchError
+from pypsa_app.backend.tasks import run_flows
 
 
 @pytest.fixture
@@ -67,8 +69,10 @@ def add_run(
     status: RunStatus = RunStatus.COMPLETED,
     visibility: Visibility = Visibility.PRIVATE,
 ) -> Run:
+    run_id = uuid.uuid4()
     run = Run(
-        job_id=uuid.uuid4(),
+        id=run_id,
+        snakedispatch_job_id=run_id,
         user_id=owner.id,
         backend_id=add_backend(db, f"b-{uuid.uuid4().hex[:6]}").id,
         workflow="pypsa-eur",
@@ -135,14 +139,15 @@ def test_create_with_multiple_backends_and_no_id_is_400(
 def test_create_submits_through_the_mocked_client(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """The row's id is the wrapper flow's own run id, not the Snakedispatch job
+    id: that only lands on the row once the flow itself submits, in the
+    background, through ``client_for_backend`` rather than the route."""
     backend = add_backend(db)
     project = add_project(db, admin_user(db))
     job_id = uuid.uuid4()
     client = Mock()
-    client.submit_job.return_value = {"job_id": str(job_id), "status": "PENDING"}
-    monkeypatch.setattr(
-        registry_module.backend_registry, "require_client", lambda _bid: client
-    )
+    client.submit_job.return_value = {"job_id": str(job_id), "status": "COMPLETED"}
+    monkeypatch.setattr(run_flows, "client_for_backend", lambda _backend: client)
 
     res = TestClient(app).post(
         "/runs/",
@@ -155,11 +160,20 @@ def test_create_submits_through_the_mocked_client(
 
     assert res.status_code == 201
     body = res.json()
-    assert body["id"] == str(job_id)
-    assert body["status"] == "PENDING"
+    assert body["status"] == "QUEUED"
+    run_id = uuid.UUID(body["id"])
+
+    row = None
+    for _ in range(100):
+        with new_session() as fresh:
+            row = fresh.get(Run, run_id)
+        if row is not None and row.snakedispatch_job_id is not None:
+            break
+        time.sleep(0.05)
+
+    assert row is not None
+    assert row.snakedispatch_job_id == job_id
     client.submit_job.assert_called_once()
-    with new_session() as fresh:
-        assert fresh.get(Run, job_id) is not None
 
 
 # --- cancel ---------------------------------------------------------------
@@ -176,11 +190,11 @@ def test_cancel_marks_cancelled_when_backend_reports_conflict(
         registry_module.backend_registry, "require_client", lambda _bid: client
     )
 
-    res = TestClient(app).post(f"/runs/{run.job_id}/cancel")
+    res = TestClient(app).post(f"/runs/{run.id}/cancel")
 
     assert res.status_code == 200
     with new_session() as fresh:
-        assert fresh.get(Run, run.job_id).status == RunStatus.CANCELLED
+        assert fresh.get(Run, run.id).status == RunStatus.CANCELLED
 
 
 def test_cancel_unknown_run_is_404(app: FastAPI, db: Session) -> None:
@@ -192,30 +206,37 @@ def test_cancel_unknown_run_is_404(app: FastAPI, db: Session) -> None:
 # --- get sync -------------------------------------------------------------
 
 
-def test_get_completing_run_syncs_straight_to_completed(
+def test_get_run_refreshes_progress_but_never_status_for_an_hpc_run(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """GET on a run the backend reports COMPLETED settles it in one sync."""
+    """Status is the wrapper flow's/poller's job now; GET only refreshes progress."""
     run = add_run(db, admin_user(db), status=RunStatus.RUNNING)
     client = Mock()
-    client.get_job.return_value = {"status": "COMPLETED"}
+    client.get_job.return_value = {
+        "status": "COMPLETED",
+        "total_job_count": 9,
+        "jobs_finished": 4,
+    }
     monkeypatch.setattr(
         registry_module.backend_registry, "get_client", lambda _bid: client
     )
 
-    res = TestClient(app).get(f"/runs/{run.job_id}")
+    res = TestClient(app).get(f"/runs/{run.id}")
 
     assert res.status_code == 200
-    assert res.json()["status"] == "COMPLETED"
+    body = res.json()
+    assert body["status"] == "RUNNING"
+    assert body["total_job_count"] == 9
+    assert body["jobs_finished"] == 4
     with new_session() as fresh:
-        assert fresh.get(Run, run.job_id).status == RunStatus.COMPLETED
+        assert fresh.get(Run, run.id).status == RunStatus.RUNNING
 
 
 def test_cancel_other_users_private_run_is_404(app: FastAPI, db: Session) -> None:
     run = add_run(db, add_user(db), status=RunStatus.RUNNING)
     authenticate_as(app, add_user(db))
 
-    res = TestClient(app).post(f"/runs/{run.job_id}/cancel")
+    res = TestClient(app).post(f"/runs/{run.id}/cancel")
 
     assert res.status_code == 404
 
@@ -226,13 +247,13 @@ def test_cancel_other_users_private_run_is_404(app: FastAPI, db: Session) -> Non
 def test_delete_removes_the_row(app: FastAPI, db: Session) -> None:
     """With no client registered, remote cleanup is skipped and the row goes."""
     run = add_run(db, admin_user(db))
-    job_id = run.job_id
+    run_id = run.id
 
-    res = TestClient(app).delete(f"/runs/{job_id}")
+    res = TestClient(app).delete(f"/runs/{run_id}")
 
     assert res.status_code == 200
     with new_session() as fresh:
-        assert fresh.get(Run, job_id) is None
+        assert fresh.get(Run, run_id) is None
 
 
 def test_delete_unknown_run_is_404(app: FastAPI, db: Session) -> None:
@@ -245,7 +266,7 @@ def test_delete_other_users_private_run_is_404(app: FastAPI, db: Session) -> Non
     run = add_run(db, add_user(db))
     authenticate_as(app, add_user(db))
 
-    res = TestClient(app).delete(f"/runs/{run.job_id}")
+    res = TestClient(app).delete(f"/runs/{run.id}")
 
     assert res.status_code == 404
 

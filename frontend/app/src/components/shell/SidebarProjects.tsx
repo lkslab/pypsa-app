@@ -139,8 +139,8 @@ function ProjectTree({ projectId }: { projectId: string }) {
             const label = runLabel(run.configfile, run.workflow)
             return (
               <Row
-                key={run.job_id}
-                onClick={() => navigate(`/runs/${run.job_id}`)}
+                key={run.id}
+                onClick={() => navigate(`/runs/${run.id}`)}
                 icon={<RunStatusDot status={run.status} />}
                 label={label}
                 title={label}

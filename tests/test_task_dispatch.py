@@ -165,6 +165,34 @@ async def test_queue_task_records_ownership_and_prunes_expired_rows(
         assert queued.status_url.endswith(f"/tasks/status/{queued.task_id}")
 
 
+async def test_queue_task_is_503_while_the_prefect_api_is_unreachable(
+    app: FastAPI, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Local mode boots its ephemeral API behind the HTTP server, so a task
+    submitted in that window must read as retryable, not as a 500."""
+    import httpx
+    from fastapi import HTTPException
+
+    async def _unreachable(*args: object, **kwargs: object) -> None:
+        raise httpx.ConnectError("All connection attempts failed")
+
+    monkeypatch.setattr(dispatch, "arun_deployment", _unreachable)
+
+    with new_session() as db:
+        owner = db.scalar(select(User).where(User.username == "system"))
+        with pytest.raises(HTTPException) as excinfo:
+            await dispatch.queue_task(
+                get_statistics_flow,
+                owner=owner,
+                db=db,
+                file_paths=["/nowhere.nc"],
+                statistic="capex",
+                parameters={},
+            )
+
+    assert excinfo.value.status_code == 503
+
+
 def _stored_network(record: Path) -> None:
     with new_session() as db:
         owner = db.scalar(select(User).where(User.username == "system"))

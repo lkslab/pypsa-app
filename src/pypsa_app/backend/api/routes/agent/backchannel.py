@@ -7,7 +7,7 @@ without a session cookie or API key.
 import contextlib
 import logging
 import uuid
-from typing import Annotated, Any, NamedTuple
+from typing import Annotated, NamedTuple
 
 from fastapi import APIRouter, Depends, Header, HTTPException
 from sqlalchemy import select
@@ -15,14 +15,13 @@ from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.deps import get_db, load_run
 from pypsa_app.backend.api.routes.projects import resolve_workspace_workflow
-from pypsa_app.backend.api.routes.runs import _get_user_backends, in_place_workdir
+from pypsa_app.backend.api.routes.runs import _get_user_backends, guard_in_place
 from pypsa_app.backend.models import (
     AgentMessage,
     Network,
     Project,
     Report,
     Run,
-    RunStatus,
     User,
 )
 from pypsa_app.backend.schemas.agent import (
@@ -37,9 +36,9 @@ from pypsa_app.backend.schemas.agent import (
 )
 from pypsa_app.backend.schemas.project import PromoteRequest, WorkspaceStatusResponse
 from pypsa_app.backend.services.agent_report import markdown_to_report_content
-from pypsa_app.backend.services.backend_registry import backend_registry
 from pypsa_app.backend.services.network import commit_imported_network
 from pypsa_app.backend.services.project_workdir import promote_network
+from pypsa_app.backend.services.run_dispatch import RunCreateParams, dispatch_run
 from pypsa_app.backend.services.workdir_git import GitReadError
 from pypsa_app.backend.services.workspace import ensure_ground_truth, workspace_status
 from pypsa_app.backend.tasks import create_workspace_flow, queue_task
@@ -211,7 +210,7 @@ def get_agent_workspace(
 
 
 @router.post("/runs", status_code=201)
-def create_agent_run(
+async def create_agent_run(
     body: AgentRunCreate,
     db: Annotated[Session, Depends(get_db)],
     context: Annotated[TurnContext, Depends(get_turn_context)],
@@ -220,6 +219,8 @@ def create_agent_run(
 
     A provisioned project runs a keyed clone of its pinned workflow. A
     registered project runs the user's checkout in place, like the runs route.
+    One creation path for every backend: ``dispatch_run`` picks the flow that
+    executes it.
     """
     user = context.user
     session = context.turn.session
@@ -246,45 +247,30 @@ def create_agent_run(
     # Snakedispatch has no targets field, so targets ride the tail of snakemake_args.
     snakemake_args = (body.snakemake_args or []) + (body.targets or []) or None
     if project.path is not None:
+        guard_in_place(project, backend)
         workflow = project.path
-        workdir: dict[str, Any] = in_place_workdir(project, backend)
     elif project.workflow_url:
         workflow = project.workflow_url
-        workdir = {"workdir_key": str(project.id)}
     else:
         raise HTTPException(
             409, "Project has no workflow pinned; call create_workspace first"
         )
-    payload = {
-        "workflow": workflow,
-        **workdir,
-        "configfile": body.configfile,
-        "snakemake_args": snakemake_args,
-    }
-    payload = {k: v for k, v in payload.items() if v is not None}
-    client = backend_registry.require_client(backend.id)
-    result = client.submit_job(payload)
 
-    run = Run(
-        job_id=uuid.UUID(result["job_id"]),
-        user_id=user.id,
-        backend_id=backend.id,
-        agent_session_id=session.id,
-        project_id=project.id,
+    params = RunCreateParams(
         workflow=workflow,
         configfile=body.configfile,
         snakemake_args=snakemake_args,
-        status=RunStatus(result.get("status", "PENDING")),
+        agent_session_id=session.id,
     )
-    db.add(run)
-    db.commit()
-    db.refresh(run, ["owner", "backend", "networks", "agent_session"])
+    run = await dispatch_run(
+        db, user=user, project=project, backend=backend, params=params
+    )
     logger.info(
         "Agent run created",
-        extra={"run_id": str(run.job_id), "created_by": user.username},
+        extra={"run_id": str(run.id), "created_by": user.username},
     )
     return AgentRunCreatedResponse(
-        run_id=run.job_id,
+        run_id=run.id,
         status=run.status,
         name=body.configfile,
     )
@@ -298,14 +284,15 @@ def get_agent_run(
 ) -> AgentRunStatusResponse:
     """Status of a run linked to this turn's session, read from the DB only.
 
-    The sync loop keeps the row fresh, so this never calls snakedispatch. A run
-    not linked to this session is a 404, same as a missing one, to not leak it.
+    The run's own flow keeps the row fresh (with the reconcile loop as crash
+    net), so this never calls snakedispatch. A run not linked to this session
+    is a 404, same as a missing one, to not leak it.
     """
     run = db.get(Run, run_id)
     if run is None or run.agent_session_id != context.turn.session.id:
         raise HTTPException(404, "Run not found")
     return AgentRunStatusResponse(
-        run_id=run.job_id,
+        run_id=run.id,
         status=run.status,
         exit_code=run.exit_code,
         jobs_finished=run.jobs_finished,

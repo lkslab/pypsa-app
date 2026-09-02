@@ -170,10 +170,22 @@ class Settings(BaseSettings):
     )
 
     # Runs
-    snakedispatch_sync_interval: float = Field(
+    run_sync_interval: float = Field(
         default=10.0,
-        description="Interval in seconds between background Snakedispatch sync cycles",
+        description=(
+            "Interval in seconds between background run-reconciliation cycles "
+            "(the crash net that catches a run whose flow never got to report "
+            "its own terminal status)"
+        ),
         json_schema_extra={"server_only": True, "category": "Runs"},
+    )
+    pixi_path: str = Field(
+        default="pixi",
+        description=(
+            "Pixi executable a local-mode run uses to execute snakemake. "
+            "A bare name is resolved via PATH; a full path bypasses PATH lookup."
+        ),
+        json_schema_extra={"category": "Runs"},
     )
     callback_url_allowed_domains: str = Field(
         default="",

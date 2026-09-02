@@ -4,14 +4,20 @@ Runs are seeded in a terminal status so the detail route does not try to sync
 from a Snakedispatch backend that does not exist in a test.
 """
 
+import json
 import shutil
+import sqlite3
+import subprocess
+import threading
+import time
 import uuid
 from pathlib import Path
-from unittest.mock import Mock
 
+import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from prefect.exceptions import ObjectNotFound
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -28,7 +34,14 @@ from pypsa_app.backend.models import (
     UserRole,
     Visibility,
 )
-from pypsa_app.backend.services import backend_registry as registry_module
+from pypsa_app.backend.services import run_dispatch
+from pypsa_app.backend.services.backend_registry import LOCAL_BACKEND_URL
+from pypsa_app.backend.services.project_workdir import snkmt_db_path
+from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
+from pypsa_app.backend.tasks import run_flows
+from pypsa_app.backend.tasks.run_flows import run_workflow_local_flow
+
+JSON = {"Accept": "application/json"}
 
 
 @pytest.fixture
@@ -61,7 +74,7 @@ def add_run(
     workflow: str = "pypsa-eur",
 ) -> Run:
     run = Run(
-        job_id=uuid.uuid4(),
+        id=uuid.uuid4(),
         user_id=owner.id,
         backend_id=backend(db).id,
         workflow=workflow,
@@ -101,7 +114,7 @@ def test_list_runs_shape(app: FastAPI, db: Session) -> None:
 
     assert res.status_code == 200
     body = res.json()
-    assert [r["id"] for r in body["data"]] == [str(run.job_id)]
+    assert [r["id"] for r in body["data"]] == [str(run.id)]
     assert body["meta"]["total"] == 1
     assert body["meta"]["statuses"] == ["COMPLETED"]
     assert body["meta"]["workflows"] == ["pypsa-eur"]
@@ -170,15 +183,26 @@ def test_list_hides_other_users_private_runs(app: FastAPI, db: Session) -> None:
 def test_get_own_run(app: FastAPI, db: Session) -> None:
     run = add_run(db, admin_user(db))
 
-    res = TestClient(app).get(f"/runs/{run.job_id}")
+    res = TestClient(app).get(f"/runs/{run.id}")
 
     assert res.status_code == 200
     body = res.json()
-    assert body["id"] == str(run.job_id)
+    assert body["id"] == str(run.id)
     assert body["status"] == "COMPLETED"
     assert body["owner"]["username"] == "system"
     assert body["backend"]["name"] == "local"
     assert body["networks"] == []
+
+
+def test_get_own_run_carries_exit_code(app: FastAPI, db: Session) -> None:
+    run = add_run(db, admin_user(db))
+    run.exit_code = 0
+    db.commit()
+
+    res = TestClient(app).get(f"/runs/{run.id}")
+
+    assert res.status_code == 200
+    assert res.json()["exit_code"] == 0
 
 
 def test_run_responses_carry_agent_session_id(app: FastAPI, db: Session) -> None:
@@ -192,13 +216,13 @@ def test_run_responses_carry_agent_session_id(app: FastAPI, db: Session) -> None
     manual_run = add_run(db, owner)
 
     client = TestClient(app)
-    detail = client.get(f"/runs/{agent_run.job_id}").json()
+    detail = client.get(f"/runs/{agent_run.id}").json()
     assert detail["agent_session_id"] == str(session.id)
 
     data = client.get("/runs/").json()["data"]
     listed = {r["id"]: r["agent_session_id"] for r in data}
-    assert listed[str(agent_run.job_id)] == str(session.id)
-    assert listed[str(manual_run.job_id)] is None
+    assert listed[str(agent_run.id)] == str(session.id)
+    assert listed[str(manual_run.id)] is None
 
 
 def test_unknown_run_is_404(app: FastAPI) -> None:
@@ -211,7 +235,7 @@ def test_other_users_private_run_is_404_not_403(app: FastAPI, db: Session) -> No
     run = add_run(db, add_user(db), Visibility.PRIVATE)
     authenticate_as(app, add_user(db))
 
-    res = TestClient(app).get(f"/runs/{run.job_id}")
+    res = TestClient(app).get(f"/runs/{run.id}")
 
     assert res.status_code == 404
 
@@ -220,7 +244,7 @@ def test_other_users_public_run_is_readable(app: FastAPI, db: Session) -> None:
     run = add_run(db, add_user(db), Visibility.PUBLIC)
     authenticate_as(app, add_user(db))
 
-    res = TestClient(app).get(f"/runs/{run.job_id}")
+    res = TestClient(app).get(f"/runs/{run.id}")
 
     assert res.status_code == 200
 
@@ -230,7 +254,7 @@ def test_owner_updates_visibility(app: FastAPI, db: Session) -> None:
     run = add_run(db, owner)
     authenticate_as(app, owner)
 
-    res = TestClient(app).patch(f"/runs/{run.job_id}", json={"visibility": "public"})
+    res = TestClient(app).patch(f"/runs/{run.id}", json={"visibility": "public"})
 
     assert res.status_code == 200
     db.refresh(run)
@@ -245,14 +269,14 @@ def test_owner_attaches_detaches_and_moves_a_run(app: FastAPI, db: Session) -> N
     authenticate_as(app, owner)
     client = TestClient(app)
 
-    attached = client.patch(f"/runs/{run.job_id}", json={"project_id": str(first.id)})
+    attached = client.patch(f"/runs/{run.id}", json={"project_id": str(first.id)})
     assert attached.status_code == 200
     assert attached.json()["project_id"] == str(first.id)
 
-    moved = client.patch(f"/runs/{run.job_id}", json={"project_id": str(second.id)})
+    moved = client.patch(f"/runs/{run.id}", json={"project_id": str(second.id)})
     assert moved.json()["project_id"] == str(second.id)
 
-    detached = client.patch(f"/runs/{run.job_id}", json={"project_id": None})
+    detached = client.patch(f"/runs/{run.id}", json={"project_id": None})
     assert detached.json()["project_id"] is None
     db.refresh(run)
     assert run.project_id is None
@@ -269,7 +293,7 @@ def test_attaching_a_run_to_someone_elses_project_is_404(
     authenticate_as(app, owner)
 
     res = TestClient(app).patch(
-        f"/runs/{run.job_id}", json={"project_id": str(stranger_project.id)}
+        f"/runs/{run.id}", json={"project_id": str(stranger_project.id)}
     )
 
     assert res.status_code == 404
@@ -286,7 +310,7 @@ def test_run_patch_without_project_id_leaves_the_attachment(
     put_in_project(db, run, project)
     authenticate_as(app, owner)
 
-    res = TestClient(app).patch(f"/runs/{run.job_id}", json={"visibility": "public"})
+    res = TestClient(app).patch(f"/runs/{run.id}", json={"visibility": "public"})
 
     assert res.status_code == 200
     db.refresh(run)
@@ -322,7 +346,7 @@ def test_public_run_is_not_writable_by_a_stranger(app: FastAPI, db: Session) -> 
     run = add_run(db, add_user(db), Visibility.PUBLIC)
     authenticate_as(app, add_user(db))
 
-    res = TestClient(app).patch(f"/runs/{run.job_id}", json={"visibility": "private"})
+    res = TestClient(app).patch(f"/runs/{run.id}", json={"visibility": "private"})
 
     assert res.status_code == 404
     db.refresh(run)
@@ -344,7 +368,7 @@ def test_anonymous_gets_401(app: FastAPI, db: Session) -> None:
     client = TestClient(app)
 
     assert client.get("/runs/").status_code == 401
-    assert client.get(f"/runs/{run.job_id}").status_code == 401
+    assert client.get(f"/runs/{run.id}").status_code == 401
 
 
 def test_pending_user_gets_403(app: FastAPI, db: Session) -> None:
@@ -361,30 +385,748 @@ def test_invalid_filter_q_is_422(app: FastAPI) -> None:
     assert res.status_code == 422
 
 
+# --- local-backend creation: dispatches the run flow ----------------------
+
+
+def add_local_backend(db: Session) -> SnakedispatchBackend:
+    b = SnakedispatchBackend(name="local", url=LOCAL_BACKEND_URL, is_active=True)
+    db.add(b)
+    db.commit()
+    return b
+
+
+def add_pinned_project(db: Session, owner: User, workflow_url: str) -> Project:
+    project = Project(user_id=owner.id, name="p", workflow_url=workflow_url)
+    db.add(project)
+    db.commit()
+    return project
+
+
+def test_local_run_creation_returns_queued_with_the_flow_run_id(
+    app: FastAPI, db: Session, tmp_path
+) -> None:
+    """The row's id is the Prefect flow-run id, and the eager seam drives it on.
+
+    The workflow points at a path with nothing behind it, so the flow's own
+    ``git clone`` fails fast (no network, no fixture repo needed) and the row
+    lands on FAILED — proof the flow found and updated the very row the route
+    just created, by the id the route handed back.
+    """
+    owner = admin_user(db)
+    project = add_pinned_project(db, owner, str(tmp_path / "no-such-origin"))
+    add_local_backend(db)
+
+    res = TestClient(app).post(
+        "/runs/", headers=JSON, json={"project_id": str(project.id)}
+    )
+
+    assert res.status_code == 201, res.text
+    body = res.json()
+    assert body["status"] == "QUEUED"
+    run_id = uuid.UUID(body["id"])
+
+    row = None
+    for _ in range(100):
+        with new_session() as session:
+            row = session.get(Run, run_id)
+        if row is not None and row.status != RunStatus.QUEUED:
+            break
+        time.sleep(0.05)
+
+    assert row is not None
+    assert row.status == RunStatus.FAILED
+    assert row.snakedispatch_job_id is None
+
+
+def test_local_run_creation_rejects_env_vars(
+    app: FastAPI, db: Session, tmp_path
+) -> None:
+    """Local runs have nowhere to put per-run env vars yet; a silent no-op
+    would be worse than a 422."""
+    owner = admin_user(db)
+    project = add_pinned_project(db, owner, str(tmp_path / "no-such-origin"))
+    add_local_backend(db)
+
+    res = TestClient(app).post(
+        "/runs/",
+        headers=JSON,
+        json={"project_id": str(project.id), "env_vars": {"FOO": "bar"}},
+    )
+
+    assert res.status_code == 422
+
+
+def test_local_run_creation_is_503_when_the_deployment_is_not_registered_yet(
+    app: FastAPI, db: Session, tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner = admin_user(db)
+    project = add_pinned_project(db, owner, str(tmp_path / "no-such-origin"))
+    add_local_backend(db)
+
+    async def _not_found(*args: object, **kwargs: object) -> None:
+        raise ObjectNotFound(Exception("no deployment"))
+
+    monkeypatch.setattr(run_dispatch, "arun_deployment", _not_found)
+
+    res = TestClient(app).post(
+        "/runs/", headers=JSON, json={"project_id": str(project.id)}
+    )
+
+    assert res.status_code == 503
+    assert "starting up" in res.json()["detail"]
+
+
+def test_local_run_creation_is_503_when_the_prefect_api_is_not_listening_yet(
+    app: FastAPI, db: Session, tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Local mode boots its ephemeral API behind the HTTP server, so a request
+    landing in that window cannot connect at all."""
+    owner = admin_user(db)
+    project = add_pinned_project(db, owner, str(tmp_path / "no-such-origin"))
+    add_local_backend(db)
+
+    async def _unreachable(*args: object, **kwargs: object) -> None:
+        raise httpx.ConnectError("All connection attempts failed")
+
+    monkeypatch.setattr(run_dispatch, "arun_deployment", _unreachable)
+
+    res = TestClient(app).post(
+        "/runs/", headers=JSON, json={"project_id": str(project.id)}
+    )
+
+    assert res.status_code == 503
+    assert "starting up" in res.json()["detail"]
+
+
+# --- HPC-backend creation: dispatches the snakedispatch wrapper flow -----
+
+
+def add_hpc_backend(db: Session, name: str = "hpc") -> SnakedispatchBackend:
+    b = SnakedispatchBackend(name=name, url=f"http://{name}.invalid", is_active=True)
+    db.add(b)
+    db.commit()
+    return b
+
+
+def test_hpc_run_creation_returns_queued_with_the_flow_run_id(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The row's id is the wrapper flow's own run id, same shape as the local
+    path; only the flow itself later fills in the Snakedispatch job id, once it
+    submits. Blocks the stub client inside ``submit_job`` so the assertion
+    on the freshly created row cannot race the flow's own background thread.
+    """
+    owner = admin_user(db)
+    workflow = "https://example.invalid/wf.git"
+    project = add_pinned_project(db, owner, workflow)
+    backend = add_hpc_backend(db)
+    job_id = uuid.uuid4()
+    submitted = threading.Event()
+    release = threading.Event()
+
+    class _BlockingClient:
+        def submit_job(self, payload: dict) -> dict:
+            submitted.set()
+            release.wait(timeout=5)
+            return {"job_id": str(job_id), "status": "COMPLETED"}
+
+    monkeypatch.setattr(run_flows, "client_for_backend", lambda _b: _BlockingClient())
+
+    res = TestClient(app).post(
+        "/runs/",
+        headers=JSON,
+        json={
+            "project_id": str(project.id),
+            "workflow": workflow,
+            "backend_id": str(backend.id),
+        },
+    )
+
+    assert res.status_code == 201, res.text
+    body = res.json()
+    assert body["status"] == "QUEUED"
+    run_id = uuid.UUID(body["id"])
+
+    assert submitted.wait(timeout=5), "flow never reached submission"
+    with new_session() as session:
+        row = session.get(Run, run_id)
+        assert row is not None
+        assert row.status == RunStatus.QUEUED
+        assert row.snakedispatch_job_id is None
+
+    release.set()
+    row = None
+    for _ in range(100):
+        with new_session() as session:
+            row = session.get(Run, run_id)
+        if row is not None and row.snakedispatch_job_id is not None:
+            break
+        time.sleep(0.05)
+
+    assert row is not None
+    assert row.snakedispatch_job_id == job_id
+
+
+def test_hpc_run_creation_rejects_env_vars(app: FastAPI, db: Session) -> None:
+    """env_vars are rejected at creation for every backend, not only local:
+    the HPC wrapper flow builds its payload from the Run row, which has no
+    env_vars column to read them back from."""
+    owner = admin_user(db)
+    project = add_pinned_project(db, owner, "https://example.invalid/wf.git")
+    add_hpc_backend(db)
+
+    res = TestClient(app).post(
+        "/runs/",
+        headers=JSON,
+        json={
+            "project_id": str(project.id),
+            "workflow": "https://example.invalid/wf.git",
+            "env_vars": {"FOO": "bar"},
+        },
+    )
+
+    assert res.status_code == 422
+
+
+# --- local-backend live surfaces: logs, cancel, delete, workflow tab ------
+
+
+def _run_log_emitting_flow(messages: list[str] | None = None) -> uuid.UUID:
+    """Drive a tiny flow that logs the given messages to completion, return its id.
+
+    run_live.prefect_log_sse/prefect_log_text only key off the flow run's id,
+    not what flow produced it, so a small ad-hoc flow (the same pattern
+    test_agent_resume.py uses for its own local-run log-tail test) is exactly
+    as valid a fixture as driving the real run-workflow-local flow through a
+    git clone and a pixi shim, without that flow's own startup cost.
+    """
+    from prefect import flow, get_run_logger
+    from prefect.client.orchestration import get_client
+    from prefect.flow_engine import run_flow
+
+    lines = messages if messages is not None else ["line one", "line two"]
+
+    @flow(name="test-run-routes-log-flow")
+    def _log_flow() -> None:
+        logger = get_run_logger()
+        for line in lines:
+            logger.info(line)
+
+    with get_client(sync_client=True) as client:
+        flow_run = client.create_flow_run(_log_flow)
+    run_flow(_log_flow, flow_run=flow_run)
+    return flow_run.id
+
+
+def _add_local_run_for_flow(db: Session, owner: User, flow_run_id: uuid.UUID) -> Run:
+    run = Run(
+        id=flow_run_id,
+        snakedispatch_job_id=None,
+        user_id=owner.id,
+        workflow="local-log-test",
+        status=RunStatus.COMPLETED,
+        visibility=Visibility.PRIVATE,
+    )
+    db.add(run)
+    db.commit()
+    return run
+
+
+def test_local_run_logs_sse_stream_yields_lines_and_terminates(
+    app: FastAPI, db: Session
+) -> None:
+    run = _add_local_run_for_flow(db, admin_user(db), _run_log_emitting_flow())
+
+    res = TestClient(app).get(f"/runs/{run.id}/logs")
+
+    assert res.status_code == 200
+    assert res.headers["content-type"].startswith("text/event-stream")
+    body = res.text
+    assert "data: line one\n\n" in body
+    assert "data: line two\n\n" in body
+    assert body.endswith("event: done\ndata: \n\n")
+
+
+def test_local_run_logs_text_format_returns_plain_text(
+    app: FastAPI, db: Session
+) -> None:
+    run = _add_local_run_for_flow(db, admin_user(db), _run_log_emitting_flow())
+
+    res = TestClient(app).get(f"/runs/{run.id}/logs", params={"format": "text"})
+
+    assert res.status_code == 200
+    assert res.headers["content-type"].startswith("text/plain")
+    assert "line one" in res.text
+    assert "line two" in res.text
+    assert "data:" not in res.text
+    assert "event:" not in res.text
+
+
+def test_local_run_logs_paginate_past_the_servers_page_cap(
+    app: FastAPI, db: Session
+) -> None:
+    """More lines than the server's single-page read_logs limit must not be
+    silently truncated at that cap."""
+    lines = [f"pageline-{i}" for i in range(250)]
+    run = _add_local_run_for_flow(db, admin_user(db), _run_log_emitting_flow(lines))
+
+    res = TestClient(app).get(f"/runs/{run.id}/logs", params={"format": "text"})
+
+    assert res.status_code == 200
+    # Prefect's own flow-lifecycle lines ("Beginning flow run...", "Finished
+    # in state...") share the stream; filter down to this test's own content.
+    body_lines = [
+        line for line in res.text.splitlines() if line.startswith("pageline-")
+    ]
+    assert body_lines == lines
+
+
+def test_local_run_logs_settle_quickly_once_drained(app: FastAPI, db: Session) -> None:
+    """A finished flow with nothing left to drain must not burn the full
+    absolute drain ceiling on every read."""
+    run = _add_local_run_for_flow(db, admin_user(db), _run_log_emitting_flow())
+
+    start = time.monotonic()
+    res = TestClient(app).get(f"/runs/{run.id}/logs", params={"format": "text"})
+    elapsed = time.monotonic() - start
+
+    assert res.status_code == 200
+    assert elapsed < 5.0
+
+
+async def test_local_run_logs_text_stream_yields_incrementally() -> None:
+    """The text branch reads as a real stream of chunks, not one joined string
+    computed to completion before the first byte goes out."""
+    from pypsa_app.backend.services import run_live
+
+    flow_run_id = _run_log_emitting_flow(["chunk-one", "chunk-two", "chunk-three"])
+
+    chunks = [chunk async for chunk in run_live.prefect_log_text_stream(flow_run_id)]
+    # Prefect's own flow-lifecycle lines share the stream; filter down to
+    # this test's own content, which must still arrive as separate chunks.
+    own_chunks = [c for c in chunks if c.startswith(b"chunk-")]
+
+    assert own_chunks == [b"chunk-one\n", b"chunk-two\n", b"chunk-three\n"]
+
+
+def test_local_run_logs_sse_splits_multiline_messages(
+    app: FastAPI, db: Session
+) -> None:
+    """A message with embedded newlines (a traceback) must not read as bare
+    SSE control lines, and must not truncate at the first embedded newline."""
+    message = "boom\nevent: pwned\nsecond line survives"
+    run = _add_local_run_for_flow(db, admin_user(db), _run_log_emitting_flow([message]))
+
+    res = TestClient(app).get(f"/runs/{run.id}/logs")
+
+    assert res.status_code == 200
+    body = res.text
+    # Every physical line of the message is its own prefixed `data:` line.
+    assert "data: boom\n" in body
+    assert "data: event: pwned\n" in body
+    assert "data: second line survives\n" in body
+    # Never a bare, unprefixed "event:" line — that would read as real SSE
+    # control syntax and could terminate or corrupt the stream.
+    assert "\nevent: pwned\n" not in body
+
+
+async def test_local_run_logs_stop_when_the_app_row_is_terminal_even_if_the_flow_run_never_settles(
+    db: Session,
+) -> None:
+    """The zombie scenario the heartbeat work catches: a SIGKILLed worker
+    leaves its flow run RUNNING in Prefect forever, but the reconcile poller
+    still marks the app row terminal off the stale heartbeat. The log
+    collector must stop on that alone — agent_resume's log tail blocks a
+    resume thread on exactly this call, so a stuck poll here is a
+    permanently lost resume."""
+    from prefect import flow
+    from prefect.client.orchestration import get_client
+    from prefect.client.schemas.objects import StateType
+    from prefect.states import State
+
+    from pypsa_app.backend.services import run_live
+
+    @flow(name="test-zombie-flow")
+    def _zombie_flow() -> None:
+        pass
+
+    with get_client(sync_client=True) as client:
+        flow_run = client.create_flow_run(_zombie_flow)
+    async with get_client() as client:
+        await client.set_flow_run_state(
+            flow_run.id, State(type=StateType.RUNNING), force=True
+        )
+
+    run = _add_local_run_for_flow(db, admin_user(db), flow_run.id)
+    run.status = RunStatus.CRASHED
+    db.commit()
+
+    start = time.monotonic()
+    text = await run_live.prefect_log_text(flow_run.id)
+    elapsed = time.monotonic() - start
+
+    assert elapsed < 5.0
+    assert text == ""
+
+
+def _add_hpc_backend(db: Session) -> SnakedispatchBackend:
+    b = SnakedispatchBackend(
+        name=f"hpc-{uuid.uuid4().hex[:6]}", url="http://hpc.invalid", is_active=True
+    )
+    db.add(b)
+    db.commit()
+    return b
+
+
+def test_hpc_pre_submit_logs_wait_for_the_job_id_then_proxy_snakedispatch(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An HPC run with no job id yet is mid-dispatch, not local: the route
+    must not fall into the Prefect-log branch and stay there for the run's
+    whole life (the frontend opens this stream once on mount). It waits for
+    the wrapper flow's submit call to land, then proxies the real
+    Snakedispatch job logs."""
+    from pypsa_app.backend.api.routes import runs as runs_module
+
+    monkeypatch.setattr(runs_module, "_HPC_SUBMIT_POLL_INTERVAL", 0.02)
+
+    owner = admin_user(db)
+    hpc_backend = _add_hpc_backend(db)
+    run = Run(
+        id=uuid.uuid4(),
+        user_id=owner.id,
+        backend_id=hpc_backend.id,
+        workflow="pypsa-eur",
+        status=RunStatus.QUEUED,
+    )
+    db.add(run)
+    db.commit()
+    run_id = run.id
+    job_id = uuid.uuid4()
+
+    class _StubClient:
+        def get_job_logs_text(self, jid: str):
+            assert jid == str(job_id)
+            yield "hpc log line\n"
+
+    monkeypatch.setattr(
+        runs_module.backend_registry, "require_client", lambda _bid: _StubClient()
+    )
+
+    def _set_job_id_soon() -> None:
+        time.sleep(0.1)
+        with new_session() as s:
+            row = s.get(Run, run_id)
+            row.snakedispatch_job_id = job_id
+            s.commit()
+
+    threading.Thread(target=_set_job_id_soon, daemon=True).start()
+
+    res = TestClient(app).get(f"/runs/{run_id}/logs", params={"format": "text"})
+
+    assert res.status_code == 200
+    assert "hpc log line" in res.text
+
+
+def test_hpc_submit_failure_falls_back_to_the_wrapper_flows_own_logs(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A submit-time failure settles the row terminal without ever getting a
+    job id. The route must serve the wrapper flow's own Prefect logs (which
+    carry the failure) rather than waiting on a job id that will never come."""
+    from pypsa_app.backend.api.routes import runs as runs_module
+
+    monkeypatch.setattr(runs_module, "_HPC_SUBMIT_POLL_INTERVAL", 0.02)
+    owner = admin_user(db)
+    hpc_backend = _add_hpc_backend(db)
+    flow_run_id = _run_log_emitting_flow(["submit failed: backend unreachable"])
+    run = Run(
+        id=flow_run_id,
+        user_id=owner.id,
+        backend_id=hpc_backend.id,
+        workflow="pypsa-eur",
+        status=RunStatus.FAILED,
+        snakedispatch_job_id=None,
+    )
+    db.add(run)
+    db.commit()
+
+    res = TestClient(app).get(f"/runs/{run.id}/logs", params={"format": "text"})
+
+    assert res.status_code == 200
+    assert "submit failed: backend unreachable" in res.text
+
+
+def _new_local_flow_run_id() -> uuid.UUID:
+    """A fresh Prefect flow run, left unexecuted so its state stays non-terminal."""
+    from prefect.client.orchestration import get_client
+
+    with get_client(sync_client=True) as client:
+        flow_run = client.create_flow_run(run_workflow_local_flow)
+    return flow_run.id
+
+
+def add_non_terminal_local_run(db: Session, owner: User, project: Project) -> Run:
+    """A RUNNING run backed by a real, never-executed flow run."""
+    run = Run(
+        id=_new_local_flow_run_id(),
+        snakedispatch_job_id=None,
+        user_id=owner.id,
+        backend_id=add_local_backend(db).id,
+        project_id=project.id,
+        workflow="https://example.invalid/wf",
+        status=RunStatus.RUNNING,
+        visibility=Visibility.PRIVATE,
+    )
+    db.add(run)
+    db.commit()
+    return run
+
+
+def test_local_run_cancel_marks_row_cancelled(app: FastAPI, db: Session) -> None:
+    owner = admin_user(db)
+    project = add_project(db, owner, Visibility.PRIVATE)
+    run = add_non_terminal_local_run(db, owner, project)
+
+    res = TestClient(app).post(f"/runs/{run.id}/cancel")
+
+    assert res.status_code == 200
+    db.refresh(run)
+    assert run.status == RunStatus.CANCELLED
+    # A cancelled QUEUED run never went through a flow's own terminal write
+    # (nothing was ever RUNNING to settle), so the route itself is the only
+    # thing that can stamp completed_at.
+    assert run.completed_at is not None
+
+
+def test_local_run_delete_of_a_non_terminal_run_cancels_the_flow(
+    app: FastAPI, db: Session
+) -> None:
+    from prefect.client.orchestration import get_client
+
+    owner = admin_user(db)
+    project = add_project(db, owner, Visibility.PRIVATE)
+    run = add_non_terminal_local_run(db, owner, project)
+    run_id = run.id
+
+    res = TestClient(app).delete(f"/runs/{run_id}")
+
+    assert res.status_code == 200
+    with new_session() as session:
+        assert session.get(Run, run_id) is None
+    with get_client(sync_client=True) as client:
+        flow_run = client.read_flow_run(run_id)
+    assert flow_run.state is not None
+    assert flow_run.state.type.value == "CANCELLING"
+
+
+_SNKMT_SCHEMA = """
+CREATE TABLE workflows (
+    id TEXT PRIMARY KEY, snakefile TEXT, started_at TEXT, end_time TEXT,
+    status TEXT, command_line TEXT, dryrun INTEGER, rulegraph_data TEXT,
+    total_job_count INTEGER, jobs_finished INTEGER
+);
+CREATE TABLE rules (
+    id INTEGER PRIMARY KEY, name TEXT, workflow_id TEXT,
+    total_job_count INTEGER, jobs_finished INTEGER
+);
+CREATE TABLE jobs (
+    id INTEGER PRIMARY KEY, snakemake_id INTEGER, workflow_id TEXT,
+    rule_id INTEGER, wildcards TEXT, resources TEXT, shellcmd TEXT,
+    threads INTEGER, priority REAL, status TEXT, started_at TEXT,
+    end_time TEXT, group_id TEXT
+);
+CREATE TABLE files (
+    id INTEGER PRIMARY KEY, path TEXT, file_type TEXT, job_id INTEGER
+);
+CREATE TABLE errors (
+    id INTEGER PRIMARY KEY, timestamp TEXT, exception TEXT, location TEXT,
+    traceback TEXT, file TEXT, line INTEGER, rule_id INTEGER, workflow_id TEXT
+);
+"""
+_SNKMT_WORKFLOW_ID = "wf-test"
+
+
+def _write_snkmt_fixture_db(
+    project: Project, total: int = 1, finished: int = 1
+) -> None:
+    """Drop a small snkmt.db, matching the schema snakemake-logger-plugin-snkmt
+    writes, with one rule, one job, one file, and one error."""
+    db_path = snkmt_db_path(project)
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(db_path))
+    conn.executescript(_SNKMT_SCHEMA)
+    rulegraph = json.dumps({"nodes": ["rule_a"], "edges": []})
+    conn.execute(
+        "INSERT INTO workflows VALUES (?,?,?,?,?,?,?,?,?,?)",
+        (
+            _SNKMT_WORKFLOW_ID,
+            "Snakefile",
+            "2025-06-01T10:00:00",
+            None,
+            "running",
+            "snakemake",
+            0,
+            rulegraph,
+            total,
+            finished,
+        ),
+    )
+    conn.execute(
+        "INSERT INTO rules VALUES (?,?,?,?,?)",
+        (1, "rule_a", _SNKMT_WORKFLOW_ID, 1, 1),
+    )
+    conn.execute(
+        "INSERT INTO jobs VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (
+            1,
+            0,
+            _SNKMT_WORKFLOW_ID,
+            1,
+            None,
+            None,
+            "echo hello",
+            1,
+            0.0,
+            "finished",
+            "2025-06-01T10:00:05",
+            "2025-06-01T10:05:00",
+            None,
+        ),
+    )
+    conn.execute(
+        "INSERT INTO files VALUES (?,?,?,?)",
+        (1, "results/out.txt", "OUTPUT", 1),
+    )
+    conn.execute(
+        "INSERT INTO errors VALUES (?,?,?,?,?,?,?,?,?)",
+        (
+            1,
+            "2025-06-01T10:04:00",
+            "boom",
+            None,
+            "Traceback ...",
+            "Snakefile",
+            10,
+            1,
+            _SNKMT_WORKFLOW_ID,
+        ),
+    )
+    conn.commit()
+    conn.close()
+
+
+def test_local_run_workflow_tab_returns_dag_and_rules_from_fixture_db(
+    app: FastAPI, db: Session
+) -> None:
+    owner = admin_user(db)
+    project = add_project(db, owner, Visibility.PRIVATE)
+    run = Run(
+        id=uuid.uuid4(),
+        user_id=owner.id,
+        backend_id=add_local_backend(db).id,
+        project_id=project.id,
+        workflow="local-run",
+        status=RunStatus.COMPLETED,
+    )
+    db.add(run)
+    db.commit()
+    _write_snkmt_fixture_db(project)
+
+    res = TestClient(app).get(f"/runs/{run.id}/workflow")
+
+    assert res.status_code == 200
+    body = res.json()
+    assert body["workflow_id"] == _SNKMT_WORKFLOW_ID
+    assert [r["name"] for r in body["rules"]] == ["rule_a"]
+    assert body["rules"][0]["jobs"][0]["shellcmd"] == "echo hello"
+    assert body["rules"][0]["jobs"][0]["files"] == [
+        {"path": "results/out.txt", "file_type": "OUTPUT"}
+    ]
+    assert body["rulegraph"]["nodes"] == ["rule_a"]
+    assert body["errors"][0]["exception"] == "boom"
+
+
+def test_local_run_workflow_tab_404_without_a_db(app: FastAPI, db: Session) -> None:
+    owner = admin_user(db)
+    project = add_project(db, owner, Visibility.PRIVATE)
+    run = add_run(db, owner)
+    run.project_id = project.id
+    db.commit()
+
+    res = TestClient(app).get(f"/runs/{run.id}/workflow")
+
+    assert res.status_code == 404
+
+
+def test_get_run_refreshes_job_counts_for_a_running_local_run(
+    app: FastAPI, db: Session
+) -> None:
+    owner = admin_user(db)
+    project = add_project(db, owner, Visibility.PRIVATE)
+    run = add_run(db, owner, workflow="local-run")
+    run.project_id = project.id
+    run.status = RunStatus.RUNNING
+    db.commit()
+    _write_snkmt_fixture_db(project, total=5, finished=2)
+
+    res = TestClient(app).get(f"/runs/{run.id}")
+
+    assert res.status_code == 200
+    body = res.json()
+    assert body["total_job_count"] == 5
+    assert body["jobs_finished"] == 2
+
+
+def test_get_run_does_not_paint_a_queued_row_with_a_previous_runs_counts(
+    app: FastAPI, db: Session
+) -> None:
+    """A project's snkmt db belongs to whichever run wrote it last.
+
+    A freshly QUEUED run (no started_at yet) hasn't reset that db, so a
+    concurrent read must not attribute its predecessor's counts to it.
+    """
+    owner = admin_user(db)
+    project = add_project(db, owner, Visibility.PRIVATE)
+    run = add_run(db, owner, workflow="local-run")
+    run.project_id = project.id
+    run.status = RunStatus.QUEUED
+    db.commit()
+    # Left behind by a previous run on the same project.
+    _write_snkmt_fixture_db(project, total=5, finished=2)
+
+    res = TestClient(app).get(f"/runs/{run.id}")
+
+    assert res.status_code == 200
+    body = res.json()
+    assert body["total_job_count"] is None
+    assert body["jobs_finished"] is None
+
+
 # --- registered projects run the working tree as-is ----------------------
 
 
-def mock_client(monkeypatch: pytest.MonkeyPatch) -> Mock:
-    """Stand in for the snakedispatch client on both registry lookups."""
-    client = Mock()
-    client.submit_job.side_effect = lambda payload: {
-        "job_id": str(uuid.uuid4()),
-        "status": "PENDING",
-        "workflow": payload["workflow"],
-    }
-    monkeypatch.setattr(
-        registry_module.backend_registry, "require_client", lambda _bid: client
+def _git(cwd: Path, *args: str) -> str:
+    result = subprocess.run(
+        ["git", "-c", "user.email=t@t", "-c", "user.name=t", *args],
+        cwd=cwd,
+        check=True,
+        capture_output=True,
+        text=True,
     )
-    monkeypatch.setattr(
-        registry_module.backend_registry, "get_client", lambda _bid: client
-    )
-    return client
+    return result.stdout.strip()
 
 
 def registered_project(db: Session, owner: User, path: Path) -> Project:
     """A project whose workdir is the user's own checkout at ``path``."""
-    (path / ".git").mkdir(parents=True, exist_ok=True)
-    project = Project(user_id=owner.id, name=path.name, path=str(path))
+    path.mkdir(parents=True, exist_ok=True)
+    _git(path, "init", "-q", "-b", "main")
+    (path / "Snakefile").write_text("rule all:\n    shell: 'true'\n")
+    _git(path, "add", ".")
+    _git(path, "commit", "-q", "-m", "init")
+    project = Project(
+        user_id=owner.id, name=path.name, path=str(path), workflow_sha="pinned"
+    )
     db.add(project)
     db.commit()
     return project
@@ -397,36 +1139,55 @@ def remote_backend(db: Session) -> SnakedispatchBackend:
     return b
 
 
-def test_registered_project_dispatches_its_directory_in_place(
-    app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def _wait_terminal(run_id: uuid.UUID) -> Run:
+    row = None
+    for _ in range(200):
+        with new_session() as session:
+            row = session.get(Run, run_id)
+            if row is not None and row.status in TERMINAL_STATUSES:
+                session.expunge(row)
+                return row
+        time.sleep(0.05)
+    msg = f"run {run_id} never settled"
+    raise AssertionError(msg)
+
+
+def test_registered_project_runs_its_directory_in_place(
+    app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
-    backend(db)
-    mock = mock_client(monkeypatch)
+    """The flow records the user's HEAD and dirtiness, touches nothing, and
+    leaves the registration pin alone. No pixi here, so it ends FAILED after
+    preparation, which is exactly the point where in-place state is written."""
+    add_local_backend(db)
     repo = tmp_path / "study"
     project = registered_project(db, admin_user(db), repo)
+    head = _git(repo, "rev-parse", "HEAD")
+    (repo / "Snakefile").write_text("rule all:\n    shell: 'echo edited'\n")
 
-    res = TestClient(app).post("/runs/", json={"project_id": str(project.id)})
+    res = TestClient(app).post(
+        "/runs/", headers=JSON, json={"project_id": str(project.id)}
+    )
 
     assert res.status_code == 201, res.text
-    payload = mock.submit_job.call_args[0][0]
-    assert payload["workdir_path"] == str(repo)
-    # A keyed workdir would clone into projects_path instead of the user's tree.
-    assert "workdir_key" not in payload
-    assert "git_ref" not in payload
-    assert payload["workflow"] == str(repo)
     # The run records the tree it ran, not a git URL it never had.
     assert res.json()["workflow"] == str(repo)
+    row = _wait_terminal(uuid.UUID(res.json()["id"]))
+    assert row.git_sha == head
+    assert row.git_dirty is True
+    assert "edited" in (repo / "Snakefile").read_text()
+    db.expire_all()
+    assert db.get(Project, project.id).workflow_sha == "pinned"
 
 
 def test_registered_project_rejects_a_workflow(
-    app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
-    backend(db)
-    mock = mock_client(monkeypatch)
+    add_local_backend(db)
     project = registered_project(db, admin_user(db), tmp_path / "study")
 
     res = TestClient(app).post(
         "/runs/",
+        headers=JSON,
         json={
             "project_id": str(project.id),
             "workflow": "https://github.com/PyPSA/pypsa-eur",
@@ -435,37 +1196,34 @@ def test_registered_project_rejects_a_workflow(
 
     assert res.status_code == 422
     assert "working tree as-is" in res.json()["detail"]
-    mock.submit_job.assert_not_called()
     db.refresh(project)
     assert project.workflow_url is None
 
 
 def test_registered_project_rejects_a_git_ref(
-    app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
-    backend(db)
-    mock = mock_client(monkeypatch)
+    add_local_backend(db)
     project = registered_project(db, admin_user(db), tmp_path / "study")
 
     res = TestClient(app).post(
-        "/runs/", json={"project_id": str(project.id), "git_ref": "main"}
+        "/runs/", headers=JSON, json={"project_id": str(project.id), "git_ref": "main"}
     )
 
     assert res.status_code == 422
     assert "working tree as-is" in res.json()["detail"]
-    mock.submit_job.assert_not_called()
 
 
 def test_registered_project_rejects_extra_files(
-    app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     """Injected files would land as writes inside the user's own checkout."""
-    backend(db)
-    mock = mock_client(monkeypatch)
+    add_local_backend(db)
     project = registered_project(db, admin_user(db), tmp_path / "study")
 
     res = TestClient(app).post(
         "/runs/",
+        headers=JSON,
         json={
             "project_id": str(project.id),
             "extra_files": {"config/extra.yaml": "solver: glpk\n"},
@@ -474,62 +1232,35 @@ def test_registered_project_rejects_extra_files(
 
     assert res.status_code == 422
     assert "working tree as-is" in res.json()["detail"]
-    mock.submit_job.assert_not_called()
 
 
 def test_registered_project_rejects_a_non_local_backend(
-    app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     """A path on this machine means nothing to a remote executor."""
     remote_backend(db)
-    mock = mock_client(monkeypatch)
     project = registered_project(db, admin_user(db), tmp_path / "study")
 
-    res = TestClient(app).post("/runs/", json={"project_id": str(project.id)})
+    res = TestClient(app).post(
+        "/runs/", headers=JSON, json={"project_id": str(project.id)}
+    )
 
     assert res.status_code == 422
     assert "local backend" in res.json()["detail"]
-    mock.submit_job.assert_not_called()
 
 
 def test_registered_project_with_a_vanished_directory_is_409(
-    app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
-    backend(db)
-    mock = mock_client(monkeypatch)
+    add_local_backend(db)
     repo = tmp_path / "study"
     project = registered_project(db, admin_user(db), repo)
     # Any reason the directory is gone yields the same 409.
     shutil.rmtree(repo)
 
-    res = TestClient(app).post("/runs/", json={"project_id": str(project.id)})
+    res = TestClient(app).post(
+        "/runs/", headers=JSON, json={"project_id": str(project.id)}
+    )
 
     assert res.status_code == 409
     assert "unavailable" in res.json()["detail"]
-    mock.submit_job.assert_not_called()
-
-
-def test_a_run_on_a_registered_project_never_moves_the_pin(
-    app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A registered project's pin never moves, even as its own HEAD does."""
-    backend(db)
-    mock = mock_client(monkeypatch)
-    project = registered_project(db, admin_user(db), tmp_path / "study")
-    project.workflow_sha = None
-    db.commit()
-    client = TestClient(app)
-    run_id = client.post("/runs/", json={"project_id": str(project.id)}).json()["id"]
-    mock.get_job.return_value = {
-        "job_id": run_id,
-        "status": "RUNNING",
-        "git_sha": "0123456789abcdef0123456789abcdef01234567",
-        "git_dirty": True,
-    }
-
-    detail = client.get(f"/runs/{run_id}")
-
-    assert detail.status_code == 200, detail.text
-    assert detail.json()["git_sha"] == "0123456789abcdef0123456789abcdef01234567"
-    db.expire_all()
-    assert db.get(Project, project.id).workflow_sha is None
