@@ -1,16 +1,15 @@
 """Notifying an external system that a run changed status.
 
-Three entry points, one per context the app sends from:
+Two entry points, one per context the app sends from:
 
 - ``send_after_response`` for a request handler, so the POST goes out once the
   response has been sent;
-- ``send_now`` for a background worker, which has no response to wait for;
 - ``pending_callback`` plus ``send_async`` (async) or ``send_pending`` (blocking)
   for a caller that wants to send after its DB session has closed: the callback
   is captured from the run while the session is still open, and sent once it
   is not, so a slow or unreachable listener never pins a pooled connection.
 
-All three swallow delivery failures and log them. A callback is a courtesy to a
+Both swallow delivery failures and log them. A callback is a courtesy to a
 third party: the run's status is already recorded, and an unreachable listener
 must not turn a finished run into a failed one.
 """
@@ -62,12 +61,6 @@ def pending_callback(run: Run) -> PendingCallback | None:
     if not run.callback_url:
         return None
     return PendingCallback(str(run.callback_url), _build_payload(run))
-
-
-def send_now(run: Run) -> None:
-    """Send the run's callback, blocking until it completes."""
-    if pending := pending_callback(run):
-        _post(pending.url, pending.payload)
 
 
 def send_pending(pending: PendingCallback | None) -> None:

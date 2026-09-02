@@ -32,6 +32,8 @@ from prefect.client.schemas.filters import FlowRunFilter, FlowRunFilterId
 from sqlalchemy import select
 
 if TYPE_CHECKING:
+    import uuid
+
     from prefect.client.schemas.objects import FlowRun
 
 from pypsa_app.backend.database import new_session
@@ -56,6 +58,13 @@ _background_tasks: set[asyncio.Task[Any]] = set()
 # crashed yet — read consistency lag, not a lost flow. Older than this, a
 # still-missing flow run is presumed gone for good.
 _SUBMIT_VISIBILITY_LAG = timedelta(seconds=60)
+
+# read_flow_runs is capped by the server's own default page limit; querying
+# more ids than that in one call would silently drop the tail, which then
+# reads as "missing" and gets falsely marked CRASHED. Chunk to stay under it,
+# and pass the same number as an explicit limit so a chunk this size is never
+# itself truncated by whatever the server's default happens to be.
+_FLOW_RUN_QUERY_BATCH = 200
 
 # Rank of the two non-terminal coarse statuses. A terminal status always
 # outranks both, unconditionally; between the two, this is what makes a
@@ -99,35 +108,68 @@ def _reconcile_row(run: Run, flow_run: FlowRun | None) -> bool:
     return fresh_terminal
 
 
-async def reconcile_runs() -> list[PendingCallback]:
-    """One reconciliation pass over every non-terminal run.
+def _select_non_terminal_ids() -> list[uuid.UUID]:
+    """Blocking DB read, run off the event loop by the caller."""
+    with new_session() as db:
+        ids = db.scalars(select(Run.id).where(Run.status.notin_(TERMINAL_STATUSES)))
+        return list(ids)
 
-    Returns the callbacks the caller sends once this function's DB session is
-    closed, so a slow or unreachable listener never pins a pooled connection.
+
+async def _read_flow_runs(ids: list[uuid.UUID]) -> dict[uuid.UUID, FlowRun]:
+    """Every id's flow run, batched under the server's page cap.
+
+    No DB session is open while this awaits: the caller reads ids first, this
+    only talks to the Prefect API, and the caller writes the result back in a
+    separate step.
+    """
+    by_id: dict[uuid.UUID, FlowRun] = {}
+    async with get_client() as client:
+        for start in range(0, len(ids), _FLOW_RUN_QUERY_BATCH):
+            batch = ids[start : start + _FLOW_RUN_QUERY_BATCH]
+            flow_runs = await client.read_flow_runs(
+                flow_run_filter=FlowRunFilter(id=FlowRunFilterId(any_=batch)),
+                limit=len(batch),
+            )
+            by_id.update({flow_run.id: flow_run for flow_run in flow_runs})
+    return by_id
+
+
+def _apply_updates(
+    ids: list[uuid.UUID], by_id: dict[uuid.UUID, FlowRun]
+) -> list[PendingCallback]:
+    """Write the reconciled rows, run off the event loop by the caller.
+
+    Re-selects the rows fresh rather than trusting the caller's earlier read:
+    a row a flow itself settled between that select and this write must be
+    excluded here (the ``notin_`` below), or this would clobber it and fire a
+    second, duplicate callback on top of the flow's own.
     """
     db = new_session()
     try:
-        non_terminal = db.scalars(
-            select(Run).where(Run.status.notin_(TERMINAL_STATUSES))
+        rows = db.scalars(
+            select(Run).where(Run.id.in_(ids), Run.status.notin_(TERMINAL_STATUSES))
         ).all()
-        if not non_terminal:
-            return []
-
-        async with get_client() as client:
-            flow_runs = await client.read_flow_runs(
-                flow_run_filter=FlowRunFilter(
-                    id=FlowRunFilterId(any_=[run.id for run in non_terminal])
-                )
-            )
-        by_id = {flow_run.id: flow_run for flow_run in flow_runs}
-
-        due_callback = [
-            run for run in non_terminal if _reconcile_row(run, by_id.get(run.id))
-        ]
+        due_callback = [row for row in rows if _reconcile_row(row, by_id.get(row.id))]
         db.commit()
         return [cb for run in due_callback if (cb := pending_callback(run))]
     finally:
         db.close()
+
+
+async def reconcile_runs() -> list[PendingCallback]:
+    """One reconciliation pass over every non-terminal run.
+
+    Three steps, none of them holding a DB session across the Prefect API
+    call: select the ids (thread), read their flow runs (this coroutine, no
+    session open), write the result back (thread, re-checking each row fresh).
+    Returns the callbacks the caller sends once this has returned, so a slow
+    or unreachable listener never pins a pooled connection.
+    """
+    ids = await asyncio.to_thread(_select_non_terminal_ids)
+    if not ids:
+        return []
+    by_id = await _read_flow_runs(ids)
+    return await asyncio.to_thread(_apply_updates, ids, by_id)
 
 
 def _track(task: asyncio.Task[Any]) -> None:

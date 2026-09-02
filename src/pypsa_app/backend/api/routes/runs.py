@@ -456,8 +456,14 @@ def cancel_run(
 
     # Best-effort: Prefect orchestrates the actual transition. The row
     # settles here regardless, so a UI waiting on this response sees
-    # CANCELLED even if the flow takes a moment to catch up.
-    asyncio.run(cancel_prefect_run(run.id))
+    # CANCELLED even if the flow takes a moment to catch up, or if Prefect
+    # itself is unreachable right now — an outage here must not 500 the
+    # route after the Snakedispatch cancel above already went through, nor
+    # skip marking the row and firing its callback.
+    try:
+        asyncio.run(cancel_prefect_run(run.id))
+    except Exception:  # noqa: BLE001 remote cancel is best-effort, the row still settles
+        logger.warning("Prefect cancel failed for run %s", run.id, exc_info=True)
     if run.status not in TERMINAL_STATUSES:
         run.status = RunStatus.CANCELLED
         db.commit()

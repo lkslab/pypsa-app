@@ -8,6 +8,7 @@ loudly here instead of silently defaulting somewhere downstream.
 """
 
 import uuid
+from datetime import datetime
 
 import pytest
 from prefect.client.schemas.objects import StateType
@@ -129,3 +130,45 @@ def test_apply_job_snapshot_non_terminal_to_terminal_reports_fresh_terminal() ->
 
     assert run.status is RunStatus.COMPLETED
     assert fresh_terminal is True
+
+
+def test_apply_job_snapshot_syncs_every_field_and_coerces_datetimes() -> None:
+    """Every _SYNC_FIELDS member lands on the row, and Snakedispatch's ISO
+    timestamp strings are parsed to datetimes (SQLite's DateTime column
+    rejects strings outright, postgres would silently accept a raw string)."""
+    run = _run(RunStatus.RUNNING)
+    job = {
+        "status": "RUNNING",
+        "workflow": "https://example.invalid/wf.git",
+        "configfile": "config/test.yaml",
+        "git_ref": "main",
+        "git_sha": "abc123",
+        "git_dirty": True,
+        "exit_code": 0,
+        "started_at": "2024-01-02T03:04:05",
+        "completed_at": "2024-01-02T03:10:00",
+        "total_job_count": 12,
+        "jobs_finished": 3,
+    }
+
+    fresh_terminal = apply_job_snapshot(run, job)
+
+    assert fresh_terminal is False
+    assert run.workflow == job["workflow"]
+    assert run.configfile == "config/test.yaml"
+    assert run.git_ref == "main"
+    assert run.git_sha == "abc123"
+    assert run.git_dirty is True
+    assert run.exit_code == 0
+    assert run.total_job_count == 12
+    assert run.jobs_finished == 3
+    assert run.started_at == datetime(2024, 1, 2, 3, 4, 5)
+    assert run.completed_at == datetime(2024, 1, 2, 3, 10, 0)
+
+
+def test_apply_job_snapshot_unparsable_datetime_becomes_none() -> None:
+    run = _run(RunStatus.RUNNING)
+
+    apply_job_snapshot(run, {"started_at": "not-a-date"})
+
+    assert run.started_at is None

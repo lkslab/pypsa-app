@@ -210,6 +210,64 @@ async def test_reconcile_no_non_terminal_runs_returns_empty(db: Session) -> None
     assert callbacks == []
 
 
+# --- batching and the select/write race -------------------------------------
+
+
+async def test_reconcile_batches_flow_run_queries_past_the_page_cap(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A page cap smaller than the id count must not silently drop the tail
+    into "missing" and falsely mark it CRASHED; chunking must cover every id."""
+    monkeypatch.setattr(run_reconcile, "_FLOW_RUN_QUERY_BATCH", 2)
+    runs = []
+    for _ in range(5):
+        flow_run_id = _new_flow_run()
+        await _set_state(flow_run_id, StateType.RUNNING)
+        runs.append(add_run(db, run_id=flow_run_id, status=RunStatus.QUEUED))
+
+    await run_reconcile.reconcile_runs()
+
+    with new_session() as fresh:
+        for run in runs:
+            assert fresh.get(Run, run.id).status == RunStatus.RUNNING
+
+
+async def test_reconcile_does_not_overwrite_a_row_settled_between_select_and_write(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A row a flow itself finishes between the poller's select and its write
+    must not be clobbered, and must not double-fire a callback on top of the
+    flow's own."""
+    flow_run_id = _new_flow_run()
+    await _set_state(flow_run_id, StateType.CRASHED)
+    run = add_run(
+        db,
+        run_id=flow_run_id,
+        status=RunStatus.RUNNING,
+        callback_url="http://listener.invalid/hook",
+    )
+
+    real_select = run_reconcile._select_non_terminal_ids
+
+    def _select_then_settle() -> list[uuid.UUID]:
+        ids = real_select()
+        # Simulates the owning flow winning the race: it settles the row with
+        # its own real terminal status right after the poller's select ran.
+        with new_session() as fresh:
+            row = fresh.get(Run, run.id)
+            row.status = RunStatus.COMPLETED
+            fresh.commit()
+        return ids
+
+    monkeypatch.setattr(run_reconcile, "_select_non_terminal_ids", _select_then_settle)
+
+    callbacks = await run_reconcile.reconcile_runs()
+
+    assert callbacks == []
+    with new_session() as fresh:
+        assert fresh.get(Run, run.id).status == RunStatus.COMPLETED
+
+
 # --- run_reconcile_loop: reconcile + agent-resume sweep ---------------------
 
 
