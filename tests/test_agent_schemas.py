@@ -3,7 +3,7 @@
 import pytest
 from pydantic import ValidationError
 
-from agent.schemas import ExecConfig, ProjectDirInfo, TurnRequest
+from agent.schemas import ExecConfig, KnowledgeConfig, ProjectDirInfo, TurnRequest
 from pypsa_app.backend.schemas.agent import (
     AgentMessageParts,
     AgentMessageResponse,
@@ -86,6 +86,14 @@ def test_turn_request_parses_without_exec_and_project() -> None:
     parsed = TurnRequest.model_validate(_base_turn_request())
     assert parsed.exec is None
     assert parsed.project is None
+    assert parsed.knowledge is None
+
+
+def test_turn_request_parses_with_knowledge() -> None:
+    raw = _base_turn_request()
+    raw["knowledge"] = {"root": "/data/knowledge", "token": "tok"}
+    parsed = TurnRequest.model_validate(raw)
+    assert parsed.knowledge == KnowledgeConfig(root="/data/knowledge", token="tok")
 
 
 def test_turn_request_history_discriminates_text_and_recorded_entries() -> None:

@@ -8,7 +8,6 @@ unless the turn carries both an exec config and a project.
 import logging
 import re
 import tempfile
-from dataclasses import dataclass, field
 from http import HTTPStatus
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -17,7 +16,9 @@ import httpx
 from pydantic_ai import Agent, ModelRetry, RunContext
 from pydantic_ai.tools import ToolDefinition
 
-from agent.executor import ExecResult, Executor, LocalExecutor
+from agent.deps import TurnDeps
+from agent.deps import headers as _headers
+from agent.executor import ExecResult
 from agent.schemas import ExecConfig, ProjectDirInfo
 
 logger = logging.getLogger(__name__)
@@ -44,24 +45,6 @@ with promote_network to turn it into a saved network in the app.
 A figure (.png, .svg or .html) written into the project directory is shown in
 the chat when you call attach_figure on it.
 """
-
-
-@dataclass
-class TurnDeps:
-    app_base_url: str
-    turn_token: str
-    http: httpx.AsyncClient
-    exec_config: ExecConfig | None = None
-    project: ProjectDirInfo | None = None
-    instructions: str | None = None
-    executor: Executor = field(default_factory=LocalExecutor)
-
-
-def _headers(deps: TurnDeps) -> dict[str, str]:
-    return {
-        "Authorization": f"Bearer {deps.turn_token}",
-        "Accept": "application/json",
-    }
 
 
 agent: Agent[TurnDeps, str] = Agent(deps_type=TurnDeps, instructions=INSTRUCTIONS)

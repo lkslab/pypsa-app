@@ -20,9 +20,10 @@ from pydantic_ai.messages import (
     UserPromptPart,
 )
 
+from agent.deps import TurnDeps
 from agent.llm import build_model
 from agent.schemas import HistoryEntry, RecordedEntry, TextEntry, TurnRequest
-from agent.tools import TurnDeps, agent
+from agent.tools import agent
 
 logger = logging.getLogger(__name__)
 
@@ -74,6 +75,7 @@ async def turn_events(request: TurnRequest) -> AsyncIterator[str]:
             exec_config=request.exec,
             project=request.project,
             instructions=request.instructions,
+            knowledge=request.knowledge,
         )
         try:
             model = build_model(request.model)

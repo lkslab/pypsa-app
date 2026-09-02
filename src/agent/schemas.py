@@ -43,6 +43,11 @@ class ProjectDirInfo(BaseModel):
     workflow_url: str | None = None
 
 
+class KnowledgeConfig(BaseModel):
+    root: str
+    token: str | None = None
+
+
 class TurnRequest(BaseModel):
     session_id: str
     prompt: str = Field(min_length=1)
@@ -52,3 +57,4 @@ class TurnRequest(BaseModel):
     app: AppConfig
     exec: ExecConfig | None = None
     project: ProjectDirInfo | None = None
+    knowledge: KnowledgeConfig | None = None

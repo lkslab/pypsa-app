@@ -84,6 +84,15 @@ class Settings(BaseSettings):
         json_schema_extra={"server_only": True, "category": "Application"},
     )
 
+    knowledge_dir: str | None = Field(
+        default=None,
+        description=(
+            "Root directory for the assistant's knowledge base checkout. "
+            "Defaults to a directory inside data_dir."
+        ),
+        json_schema_extra={"category": "Application"},
+    )
+
     @property
     def data_dir_path(self) -> Path:
         """Computed absolute path to data directory"""
@@ -100,6 +109,13 @@ class Settings(BaseSettings):
         if self.projects_root:
             return Path(self.projects_root)
         return self.data_dir_path / "projects"
+
+    @property
+    def knowledge_path(self) -> Path:
+        """Knowledge base checkout root, explicit value or a dir under data_dir."""
+        if self.knowledge_dir:
+            return Path(self.knowledge_dir)
+        return self.data_dir_path / "knowledge"
 
     # Database
     database_url: str = Field(
@@ -358,6 +374,18 @@ class Settings(BaseSettings):
     agent_default_workflow_repo: str = Field(
         default="https://github.com/PyPSA/pypsa-eur",
         description="Default workflow repo the agent checks out for a new workdir.",
+        json_schema_extra={
+            "server_only": True,
+            "category": "Agent",
+            "depends_on": "agent_service_url",
+        },
+    )
+    knowledge_repo_token: str | None = Field(
+        default=None,
+        description=(
+            "GitHub token for cloning the private knowledge base repo. "
+            "Unset relies on ambient git credentials."
+        ),
         json_schema_extra={
             "server_only": True,
             "category": "Agent",

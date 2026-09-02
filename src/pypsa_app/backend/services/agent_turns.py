@@ -170,6 +170,10 @@ def _build_payload(  # noqa: PLR0913 aggregates the full turn context into one p
         },
         "exec": exec_config,
         "project": project_info,
+        "knowledge": {
+            "root": str(settings.knowledge_path),
+            "token": settings.knowledge_repo_token,
+        },
     }
 
 
