@@ -102,24 +102,14 @@ describe("UploadNetworkDialog", () => {
   })
 })
 
-/** In local mode a `.nc` file is a third source that copies nothing, the network points at the file in place. */
+/** Local mode has no upload or local tab now, Open… covers linking a file in place. */
 describe("UploadNetworkDialog in local mode", () => {
-  const HOME = "/home/ada"
-
   const setupLocal = () => {
     http.route("/api/v1/version/", {
       version: "1.0.0",
       mode: "local",
       auth_enabled: false,
       runs_enabled: true,
-    })
-    http.route("/api/v1/projects/browse", (request) => {
-      const asked = new URL(request.url).searchParams.get("path") ?? HOME
-      return {
-        path: asked,
-        parent: null,
-        entries: [{ name: "base.nc", path: `${HOME}/base.nc`, kind: "file", is_git_repo: false }],
-      }
     })
     const onOpenChange = vi.fn()
     const Wrapper = wrapper(testQueryClient())
@@ -133,43 +123,21 @@ describe("UploadNetworkDialog in local mode", () => {
     return { onOpenChange }
   }
 
-  it("offers linking and URL import only — an upload would copy what is already on disk", async () => {
+  it("renders no Local file tab, since Open… covers that now", async () => {
     setupLocal()
-    expect(await screen.findByRole("tab", { name: /local file/i })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    )
+    await screen.findByLabelText(/url to \.nc file/i)
+    expect(screen.queryByRole("tab", { name: /local file/i })).not.toBeInTheDocument()
     expect(screen.queryByRole("tab", { name: /upload file/i })).not.toBeInTheDocument()
+  })
+
+  it("points at Open… for a file already on this machine", async () => {
+    setupLocal()
+    expect(await screen.findByText(/for a file on this machine use open/i)).toBeInTheDocument()
   })
 
   it("says nothing about sharing, which local mode has no concept of", async () => {
     setupLocal()
-    await userEvent.click(await screen.findByRole("tab", { name: /from url/i }))
+    await userEvent.type(await screen.findByLabelText(/url to \.nc file/i), "x")
     expect(screen.queryByText(/share/i)).not.toBeInTheDocument()
-  })
-
-  it("registers the picked file in place and closes on the answer", async () => {
-    const { onOpenChange } = setupLocal()
-    await userEvent.click(await screen.findByRole("tab", { name: /local file/i }))
-    await userEvent.click(await screen.findByRole("button", { name: /base\.nc/ }))
-    await userEvent.click(screen.getByRole("button", { name: /add network/i }))
-
-    await waitFor(() => {
-      const post = http.requests.find(
-        (r) => r.method === "POST" && r.path === "/api/v1/networks/register",
-      )
-      expect(post?.body).toEqual({ path: `${HOME}/base.nc` })
-    })
-    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
-    // Registration is not an upload, nothing is sent to the import endpoints.
-    expect(http.requests.some((r) => r.method === "POST" && r.path === "/api/v1/networks/")).toBe(
-      false,
-    )
-  })
-
-  it("keeps the add disabled until a file is picked", async () => {
-    setupLocal()
-    await userEvent.click(await screen.findByRole("tab", { name: /local file/i }))
-    expect(screen.getByRole("button", { name: /add network/i })).toBeDisabled()
   })
 })

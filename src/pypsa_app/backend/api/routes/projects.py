@@ -276,18 +276,16 @@ def _is_git_repo(path: Path) -> bool:
 )
 def browse_directories(
     path: Annotated[
-        str | None, Query(description="Absolute directory path, default the home dir")
-    ] = None,
-    files: Annotated[
-        Literal["nc"] | None, Query(description="'nc' to include .nc files")
+        str | None,
+        Query(description="Absolute directory path, default the working directory"),
     ] = None,
 ) -> DirectoryListingResponse:
     """List the immediate children of a directory, for picking one in the UI.
 
-    Directories always, plus .nc files when asked for them. Dot-prefixed names
-    stay hidden, the same rule the workdir listing applies.
+    Directories and .nc files. Dot-prefixed names stay hidden, the same rule
+    the workdir listing applies.
     """
-    root = Path(path).expanduser() if path else Path.home()
+    root = Path(path).expanduser() if path else Path.cwd()
     if not root.is_absolute():
         raise HTTPException(422, "path must be absolute")
     if not root.is_dir():
@@ -310,7 +308,7 @@ def browse_directories(
                     is_git_repo=_is_git_repo(child),
                 )
             )
-        elif files == "nc" and child.is_file() and child.suffix == ".nc":
+        elif child.is_file() and child.suffix == ".nc":
             entries.append(
                 DirectoryEntry(name=child.name, path=str(child), kind="file")
             )

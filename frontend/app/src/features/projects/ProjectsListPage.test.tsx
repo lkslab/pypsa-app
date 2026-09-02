@@ -163,15 +163,15 @@ describe("ProjectsListPage", () => {
 describe("ProjectsListPage in local mode", () => {
   const registered = { ...project, name: "wf", path: "/home/ada/wf", path_missing: false }
 
-  it("offers Open folder, which server mode has no filesystem for", async () => {
+  it("offers Open…, which server mode has no filesystem for", async () => {
     setup({ mode: "local" })
-    expect(await screen.findByRole("button", { name: /open folder/i })).toBeInTheDocument()
+    expect(await screen.findByRole("button", { name: /^open…$/i })).toBeInTheDocument()
   })
 
-  it("keeps Open folder off a server", async () => {
+  it("keeps Open… off a server", async () => {
     setup()
     await screen.findByText("Nordics 2040")
-    expect(screen.queryByRole("button", { name: /open folder/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /^open…$/i })).not.toBeInTheDocument()
   })
 
   it("names the directory a registered project runs in", async () => {

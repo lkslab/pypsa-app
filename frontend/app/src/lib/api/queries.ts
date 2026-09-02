@@ -471,13 +471,13 @@ export function useCreateProject() {
 
 /**
  * Lists one directory's children for the picker, local mode only. Not cached,
- * since the filesystem changes under us. Undefined path means the home directory.
+ * since the filesystem changes under us. Undefined path means the working directory.
  */
-export function useBrowseDirectory(path: string | undefined, files?: "nc") {
+export function useBrowseDirectory(path: string | undefined) {
   return useQuery({
-    queryKey: ["fs-browse", path, files],
+    queryKey: ["fs-browse", path],
     queryFn: async () =>
-      unwrap(await api.GET("/api/v1/projects/browse", { params: { query: { path, files } } })),
+      unwrap(await api.GET("/api/v1/projects/browse", { params: { query: { path } } })),
     // Keeps the previous listing on screen while the next loads, so navigating doesn't blank the picker.
     placeholderData: keepPreviousData,
     staleTime: 0,

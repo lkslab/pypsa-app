@@ -7959,11 +7959,11 @@
   },
   "/api/v1/projects/browse": {
    "get": {
-    "description": "List the immediate children of a directory, for picking one in the UI.\n\nDirectories always, plus .nc files when asked for them. Dot-prefixed names\nstay hidden, the same rule the workdir listing applies.",
+    "description": "List the immediate children of a directory, for picking one in the UI.\n\nDirectories and .nc files. Dot-prefixed names stay hidden, the same rule\nthe workdir listing applies.",
     "operationId": "browse_directories_api_v1_projects_browse_get",
     "parameters": [
      {
-      "description": "Absolute directory path, default the home dir",
+      "description": "Absolute directory path, default the working directory",
       "in": "query",
       "name": "path",
       "required": false,
@@ -7976,27 +7976,8 @@
          "type": "null"
         }
        ],
-       "description": "Absolute directory path, default the home dir",
+       "description": "Absolute directory path, default the working directory",
        "title": "Path"
-      }
-     },
-     {
-      "description": "'nc' to include .nc files",
-      "in": "query",
-      "name": "files",
-      "required": false,
-      "schema": {
-       "anyOf": [
-        {
-         "const": "nc",
-         "type": "string"
-        },
-        {
-         "type": "null"
-        }
-       ],
-       "description": "'nc' to include .nc files",
-       "title": "Files"
       }
      }
     ],

@@ -107,6 +107,8 @@ export default function NetworksListPage() {
   // Local mode links files in place and shares with no one, so upload, drop
   // and every visibility control disappear from this page there.
   const isLocal = deploymentMode === "local"
+  // Local mode links a .nc file in place through the same Open… dialog a project checkout uses.
+  const openAddNetwork = () => showDialog({ kind: isLocal ? "open-local" : "uploadNetwork" })
   const navigate = useNavigate()
   const openNetwork = useOpenStandalone()
   const activeRuns = useActiveRunCount({ enabled: runsEnabled }).active
@@ -180,7 +182,7 @@ export default function NetworksListPage() {
             <p className="text-sm text-muted-foreground">Browse, inspect and solve energy system networks.</p>
           </div>
           <div className="flex items-center gap-2">
-            <Button variant="outline" onClick={() => showDialog({ kind: "uploadNetwork" })}>
+            <Button variant="outline" onClick={openAddNetwork}>
               <Plus className="size-4" />
               Add network
             </Button>
@@ -374,7 +376,7 @@ export default function NetworksListPage() {
                   </EmptyDescription>
                 </EmptyHeader>
                 <EmptyContent>
-                  <Button onClick={() => showDialog({ kind: "uploadNetwork" })}>
+                  <Button onClick={openAddNetwork}>
                     <Plus className="size-4" />
                     Add network
                   </Button>
