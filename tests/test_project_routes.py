@@ -79,15 +79,15 @@ def admin_user(db: Session) -> User:
 def add_network(
     db: Session, owner: User, project: Project | None = None, name: str = "net"
 ) -> Network:
-    # Real network files live under networks_path, which delete treats as owned.
-    path = settings.networks_path / f"{uuid.uuid4()}.nc"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(b"netcdf-ish")
+    # Real records live under networks_path, which delete treats as owned.
+    path = settings.networks_path / str(uuid.uuid4())
+    path.mkdir(parents=True, exist_ok=True)
+    (path / "record.parquet").write_bytes(b"parquet-ish")
     network = Network(
         user_id=owner.id,
         project_id=project.id if project else None,
         filename=f"{name}.nc",
-        file_path=str(path),
+        record_path=str(path),
         name=name,
     )
     db.add(network)
@@ -329,7 +329,7 @@ def test_delete_takes_the_whole_project_with_it(app: FastAPI, db: Session) -> No
     run = add_run(db, owner, project)
     report = add_report(db, owner, project)
     session = add_session(db, owner, project)
-    network_file = Path(network.file_path)
+    network_record = Path(network.record_path)
     project_workdir = project_dir(project)
     project_workdir.mkdir(parents=True, exist_ok=True)
     network_id, run_id, report_id = network.id, run.id, report.id
@@ -344,7 +344,7 @@ def test_delete_takes_the_whole_project_with_it(app: FastAPI, db: Session) -> No
         assert fresh.get(Report, report_id) is None
         assert fresh.get(AgentSession, session_id) is None
         assert fresh.get(Project, project_id) is None
-    assert not network_file.exists()
+    assert not network_record.exists()
     assert not project_workdir.exists()
 
 

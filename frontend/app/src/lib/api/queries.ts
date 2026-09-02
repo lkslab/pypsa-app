@@ -9,9 +9,9 @@
  *   - session bootstrap (stores/auth.tsx) branches on auth_enabled, and 401 for
  *     an anonymous session in server mode, to decide the app's mode before any of
  *     this exists;
- *   - composite readers (features/map/geodata.ts, features/reports/data.ts)
- *     fan out several requests and reshape them, then hand the result to a hook
- *     here or to their own useQuery;
+ *   - composite readers (features/reports/data.ts) fan out several requests
+ *     and reshape them, then hand the result to a hook here or to their own
+ *     useQuery;
  *   - lib/api/tasks.ts is the polling transport the task-backed mutations above
  *     are built on.
  * Anything else that talks to the backend belongs in this file.

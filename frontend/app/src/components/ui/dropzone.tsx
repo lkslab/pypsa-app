@@ -3,7 +3,7 @@ import { toast } from "sonner"
 import { FileUpload, FileUploadDropzone } from "@/components/ui/file-upload"
 
 interface DropzoneProps {
-  /** Comma-separated extensions or MIME types, e.g. ".nc". */
+  /** Comma-separated extensions or MIME types, e.g. ".nc,.h5,.xlsx". */
   accept: string
   /** Optional client-side size ceiling, rejected with a toast when exceeded. */
   maxSizeMb?: number

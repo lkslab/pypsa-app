@@ -39,8 +39,8 @@ dispatched run finishes later. The turn ends after dispatch and the conversation
 resumes automatically when the run completes, so do not wait or poll in a loop.
 After a failed run, diagnose it, then prepare and dry-run-validate a fix. Wait for
 the user's confirmation before re-dispatching. Never auto-redispatch a fix.
-Once a run has solved a network, promote its .nc output with promote_network to
-turn it into a saved network in the app.
+Once a run has solved a network, promote its output file (.nc, .h5 or .xlsx)
+with promote_network to turn it into a saved network in the app.
 """
 
 
@@ -98,7 +98,7 @@ def project_instructions(ctx: RunContext[TurnDeps]) -> str:
         "is empty, call create_workspace, tell the user the clone is "
         "materializing in the background, and end the turn. Otherwise edit the "
         "config, dispatch with the snakemake tool, read outputs in place, and "
-        "promote a solved .nc with promote_network. Check `git status` and "
+        "promote a solved network with promote_network. Check `git status` and "
         "`git diff` first; the tree may carry edits from earlier turns."
     )
 
@@ -338,7 +338,7 @@ async def edit_file_impl(
 async def promote_network_impl(
     deps: TurnDeps, path: str, run_id: str | None = None
 ) -> dict[str, Any]:
-    """Promote a produced .nc into a project network through the app."""
+    """Promote a produced network file into a project network through the app."""
     try:
         response = await deps.http.post(
             f"{deps.app_base_url}/api/v1/agent/networks/promote",
@@ -384,7 +384,7 @@ async def create_workspace(
 async def promote_network(
     ctx: RunContext[TurnDeps], path: str, run_id: str | None = None
 ) -> dict[str, Any]:
-    """Promote a produced .nc file into a saved project network.
+    """Promote a produced network file (.nc, .h5 or .xlsx) into a saved network.
 
     The path is relative to the project directory. Pass run_id to record the run
     that produced it. Returns the created network's id and name.

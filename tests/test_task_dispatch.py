@@ -12,7 +12,6 @@ import time
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from shutil import copy
 from typing import Any
 
 import pytest
@@ -155,7 +154,7 @@ async def test_queue_task_records_ownership_and_prunes_expired_rows(
             get_statistics_flow,
             owner=owner,
             db=db,
-            file_paths=["/nowhere.nc"],
+            record_paths=["/nowhere"],
             statistic="capex",
             parameters={},
         )
@@ -194,13 +193,10 @@ async def test_queue_task_is_503_while_the_prefect_api_is_unreachable(
     assert excinfo.value.status_code == 503
 
 
-def _stored_network(nc_file: Path) -> None:
-    target = settings.networks_path / nc_file.name
-    target.parent.mkdir(parents=True, exist_ok=True)
-    copy(nc_file, target)
+def _stored_network(record: Path) -> None:
     with new_session() as db:
         owner = db.scalar(select(User).where(User.username == "system"))
-        db.add(Network(user_id=owner.id, filename=target.name, file_path=str(target)))
+        db.add(Network(user_id=owner.id, filename="sample.nc", record_path=str(record)))
         db.commit()
 
 
@@ -225,7 +221,7 @@ def _wait_for_deployment(name: str, timeout: float = 60) -> None:
 
 @pytest.mark.prefect_serve
 def test_statistics_task_end_to_end_through_the_serve_loop(
-    app: FastAPI, nc_file: Path, monkeypatch: pytest.MonkeyPatch
+    app: FastAPI, make_record, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The real local path: serve loop, run_deployment, subprocess, status poll."""
     # The flow subprocess resolves settings from the environment, not from the
@@ -240,7 +236,7 @@ def test_statistics_task_end_to_end_through_the_serve_loop(
     )
     monkeypatch.setenv("DATA_DIR", settings.data_dir)
 
-    _stored_network(nc_file)
+    _stored_network(make_record(settings.networks_path / "sample"))
     start_local_prefect()
     _wait_for_deployment(f"get-statistics-flow/{DEPLOYMENT_NAME}")
 

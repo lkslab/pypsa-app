@@ -1,15 +1,16 @@
-"""Registering a `.nc` file that lives on the user's own disk.
+"""Registering a network file that lives on the user's own disk.
 
-The local-mode counterpart to uploading, the file stays where it is, never
-copied into data_dir, and deleting only forgets the row.
+The local-mode counterpart to uploading: the file is read where it is, never
+moved or written to, and what the app keeps is the record it converts the file
+into — so deleting the network leaves the user's own file untouched.
 """
 
 from __future__ import annotations
 
-import shutil
 import uuid
 from pathlib import Path
 
+import pandas as pd
 import pypsa
 import pytest
 from fastapi import FastAPI
@@ -43,6 +44,7 @@ def write_nc(path: Path, buses: int = 1) -> Path:
     """A minimal valid netCDF network with ``buses`` buses at ``path``."""
     n = pypsa.Network()
     n.name = path.stem
+    n.set_snapshots(pd.date_range("2024-01-01", periods=3, freq="h"))
     for i in range(buses):
         n.add("Bus", f"b{i}")
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -67,7 +69,7 @@ def system_user(db: Session) -> User:
 # --- registering a file ---------------------------------------------------
 
 
-def test_register_references_the_file_where_it_is(
+def test_register_converts_the_file_into_a_record(
     app: FastAPI, source_nc: Path, db: Session
 ) -> None:
     res = TestClient(app).post("/networks/register", json={"path": str(source_nc)})
@@ -75,20 +77,38 @@ def test_register_references_the_file_where_it_is(
     assert res.status_code == 201, res.text
     body = res.json()
     assert body["filename"] == "study.nc"
-    assert body["file_missing"] is False
+    assert body["record_missing"] is False
     assert body["components_count"]["Bus"] == 1
-    assert row_of(db, body["id"]).file_path == str(source_nc)
+    row = row_of(db, body["id"])
+    assert row.source_path == str(source_nc)
+    assert Path(row.record_path).is_dir()
+    assert Path(row.record_path).is_relative_to(settings.networks_path)
 
 
-def test_register_leaves_the_data_dir_empty(
-    app: FastAPI, source_nc: Path, tmp_path: Path
+def test_register_leaves_the_users_file_untouched(
+    app: FastAPI, source_nc: Path
 ) -> None:
     before = source_nc.stat().st_mtime_ns
 
     TestClient(app).post("/networks/register", json={"path": str(source_nc)})
 
     assert source_nc.stat().st_mtime_ns == before
-    assert not list((tmp_path / "data").rglob("*.nc"))
+
+
+def test_registering_an_xlsx_file_works_the_same(
+    app: FastAPI, tmp_path: Path, db: Session
+) -> None:
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2024-01-01", periods=3, freq="h"))
+    n.add("Bus", "b0")
+    source = tmp_path / "nets" / "study.xlsx"
+    source.parent.mkdir(parents=True, exist_ok=True)
+    n.export_to_excel(source)
+
+    res = TestClient(app).post("/networks/register", json={"path": str(source)})
+
+    assert res.status_code == 201, res.text
+    assert res.json()["components_count"]["Bus"] == 1
 
 
 def test_reregistering_a_changed_file_refreshes_the_same_row(
@@ -96,6 +116,7 @@ def test_reregistering_a_changed_file_refreshes_the_same_row(
 ) -> None:
     client = TestClient(app)
     first = client.post("/networks/register", json={"path": str(source_nc)}).json()
+    superseded = row_of(db, first["id"]).record_path
     write_nc(source_nc, buses=3)
 
     res = client.post("/networks/register", json={"path": str(source_nc)})
@@ -104,10 +125,13 @@ def test_reregistering_a_changed_file_refreshes_the_same_row(
     body = res.json()
     assert body["id"] == first["id"]
     assert body["components_count"]["Bus"] == 3
-    assert body["file_hash"] != first["file_hash"]
     # Refresh appends to history rather than replacing the row.
     assert len(db.scalars(select(Network)).all()) == 1
     assert len(body["update_history"]) == len(first["update_history"]) + 1
+    # The record it read before is gone, replaced by the one it just wrote.
+    db.expire_all()
+    assert row_of(db, first["id"]).record_path != superseded
+    assert not Path(superseded).exists()
 
 
 def test_reregistering_an_unchanged_file_returns_the_same_row(
@@ -122,24 +146,19 @@ def test_reregistering_an_unchanged_file_returns_the_same_row(
     assert len(db.scalars(select(Network)).all()) == 1
 
 
-def test_reregistering_contents_another_row_already_holds_is_a_409(
+def test_two_files_with_identical_contents_are_two_networks(
     app: FastAPI, tmp_path: Path, db: Session
 ) -> None:
-    """One row per (user, contents) is a constraint, so the clash is reported."""
-    first_nc = write_nc(tmp_path / "nets" / "first.nc", buses=1)
-    second_nc = write_nc(tmp_path / "nets" / "second.nc", buses=2)
+    """Rows are keyed by where the file lives, not by what is in it."""
+    first_nc = write_nc(tmp_path / "nets" / "first.nc")
+    second_nc = write_nc(tmp_path / "nets" / "second.nc")
     client = TestClient(app)
-    client.post("/networks/register", json={"path": str(first_nc)})
-    second = client.post("/networks/register", json={"path": str(second_nc)}).json()
-    shutil.copy(first_nc, second_nc)
 
-    res = client.post("/networks/register", json={"path": str(second_nc)})
+    first = client.post("/networks/register", json={"path": str(first_nc)})
+    second = client.post("/networks/register", json={"path": str(second_nc)})
 
-    assert res.status_code == 409, res.text
-    assert "first.nc" in res.json()["detail"]
-    # Both rows survive untouched, so nothing was half-refreshed.
+    assert first.json()["id"] != second.json()["id"]
     assert len(db.scalars(select(Network)).all()) == 2
-    assert row_of(db, second["id"]).file_hash == second["file_hash"]
 
 
 def test_registering_an_unreadable_file_is_refused(
@@ -153,8 +172,102 @@ def test_registering_an_unreadable_file_is_refused(
     res = TestClient(app).post("/networks/register", json={"path": str(garbage)})
 
     assert res.status_code == 422, res.text
-    assert "not a readable netCDF network" in res.json()["detail"]
+    assert "not a readable network file" in res.json()["detail"]
     assert not db.scalars(select(Network)).all()
+
+
+def write_unconvertible_nc(path: Path) -> Path:
+    """A valid netCDF network datarecord cannot represent.
+
+    The record format keys members by name across component types, so a name
+    claimed twice loads fine but cannot be stored.
+    """
+    n = pypsa.Network()
+    n.add("Carrier", "same")
+    n.add("Bus", "same", carrier="same")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    n.export_to_netcdf(path)
+    return path
+
+
+def test_an_uppercase_suffix_registers_fine(
+    app: FastAPI, tmp_path: Path, db: Session
+) -> None:
+    """pypsa picks its reader by literal suffix; the app lowers it on the way in."""
+    source = write_nc(tmp_path / "nets" / "STUDY.NC")
+
+    res = TestClient(app).post("/networks/register", json={"path": str(source)})
+
+    assert res.status_code == 201, res.text
+    assert res.json()["filename"] == "STUDY.NC"
+
+
+def test_a_file_that_cannot_be_converted_is_refused_not_a_server_error(
+    app: FastAPI, tmp_path: Path, db: Session
+) -> None:
+    source = write_unconvertible_nc(tmp_path / "nets" / "toy.nc")
+
+    res = TestClient(app).post("/networks/register", json={"path": str(source)})
+
+    assert res.status_code == 422, res.text
+    assert "not a readable network file" in res.json()["detail"]
+    assert not db.scalars(select(Network)).all()
+    # The user dir may exist, but nothing was written inside it.
+    assert not list(settings.networks_path.glob("*/*"))
+
+
+def test_the_service_refuses_an_unconvertible_file_too(
+    app: FastAPI, tmp_path: Path, db: Session
+) -> None:
+    """The CLI registers through the service, so it must refuse, not traceback."""
+    source = write_unconvertible_nc(tmp_path / "nets" / "toy.nc")
+
+    with pytest.raises(NetworkRegistrationError) as excinfo:
+        register_network_path(db, source, system_user(db))
+
+    assert excinfo.value.status_code == 422
+
+
+def test_a_file_that_stops_converting_is_refused_on_refresh(
+    app: FastAPI, source_nc: Path, db: Session
+) -> None:
+    client = TestClient(app)
+    first = client.post("/networks/register", json={"path": str(source_nc)}).json()
+    record_path = row_of(db, first["id"]).record_path
+    write_unconvertible_nc(source_nc)
+
+    res = client.post("/networks/register", json={"path": str(source_nc)})
+
+    assert res.status_code == 422, res.text
+    db.expire_all()
+    assert row_of(db, first["id"]).record_path == record_path
+    assert Path(record_path).is_dir()
+
+
+def test_a_refresh_that_fails_after_writing_leaves_no_orphan_record(
+    app: FastAPI, source_nc: Path, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The refresh writes before it reads metadata, so it owns that directory."""
+    client = TestClient(app)
+    first = client.post("/networks/register", json={"path": str(source_nc)}).json()
+    record_path = row_of(db, first["id"]).record_path
+
+    def _boom(*_args: object, **_kwargs: object) -> None:
+        msg = "metadata parse failed"
+        raise ValueError(msg)
+
+    monkeypatch.setattr(
+        "pypsa_app.backend.services.network.extract_network_info", _boom
+    )
+
+    with pytest.raises(ValueError, match="metadata parse failed"):
+        register_network_path(db, source_nc, system_user(db))
+
+    db.expire_all()
+    assert row_of(db, first["id"]).record_path == record_path
+    # The row's own record, and nothing the failed refresh left beside it.
+    siblings = [p for p in Path(record_path).parent.iterdir() if p.is_dir()]
+    assert siblings == [Path(record_path)]
 
 
 def test_a_registered_file_that_turns_to_garbage_is_refused_on_refresh(
@@ -162,13 +275,16 @@ def test_a_registered_file_that_turns_to_garbage_is_refused_on_refresh(
 ) -> None:
     client = TestClient(app)
     first = client.post("/networks/register", json={"path": str(source_nc)}).json()
+    record_path = row_of(db, first["id"]).record_path
     source_nc.write_bytes(b"truncated mid-write")
 
     res = client.post("/networks/register", json={"path": str(source_nc)})
 
     assert res.status_code == 422, res.text
-    # The row keeps the metadata it had rather than half of the new file's.
-    assert row_of(db, first["id"]).file_hash == first["file_hash"]
+    # The row keeps the record it had rather than half of the new file's.
+    db.expire_all()
+    assert row_of(db, first["id"]).record_path == record_path
+    assert Path(record_path).is_dir()
 
 
 def test_deleting_a_registered_network_leaves_the_file_alone(
@@ -182,22 +298,23 @@ def test_deleting_a_registered_network_leaves_the_file_alone(
     res = client.delete(f"/networks/{network_id}")
 
     assert res.status_code == 200, res.text
-    assert "removed from database" in res.json()["message"]
     assert row_of(db, network_id) is None
     assert source_nc.is_file()
 
 
-def test_file_missing_flips_once_the_file_is_gone(
-    app: FastAPI, source_nc: Path
+def test_record_missing_flips_once_the_record_is_gone(
+    app: FastAPI, source_nc: Path, db: Session
 ) -> None:
+    import shutil
+
     client = TestClient(app)
     network_id = client.post(
         "/networks/register", json={"path": str(source_nc)}
     ).json()["id"]
 
-    source_nc.unlink()
+    shutil.rmtree(row_of(db, network_id).record_path)
 
-    assert client.get(f"/networks/{network_id}").json()["file_missing"] is True
+    assert client.get(f"/networks/{network_id}").json()["record_missing"] is True
 
 
 def test_registering_a_missing_file_is_a_404(app: FastAPI, tmp_path: Path) -> None:
@@ -208,7 +325,7 @@ def test_registering_a_missing_file_is_a_404(app: FastAPI, tmp_path: Path) -> No
     assert res.status_code == 404
 
 
-def test_registering_a_non_netcdf_file_is_refused(
+def test_registering_a_file_of_another_type_is_refused(
     app: FastAPI, tmp_path: Path
 ) -> None:
     other = tmp_path / "notes.txt"
@@ -239,7 +356,7 @@ def test_registering_a_relative_path_is_refused(app: FastAPI) -> None:
 # --- reading a registered network -----------------------------------------
 
 
-def test_component_data_reads_a_file_outside_the_data_dir(
+def test_component_data_reads_a_registered_network(
     app: FastAPI, source_nc: Path
 ) -> None:
     """Registration is pointless if every later read is refused as traversal."""
@@ -257,15 +374,13 @@ def test_component_data_reads_a_file_outside_the_data_dir(
 # --- the service, directly ------------------------------------------------
 
 
-def test_register_network_path_reports_no_created_path(
+def test_register_network_path_returns_the_row(
     app: FastAPI, source_nc: Path, db: Session
 ) -> None:
-    """Nothing was moved, so the caller owns no new file to clean up."""
-    result = register_network_path(db, source_nc, system_user(db))
+    network = register_network_path(db, source_nc, system_user(db))
 
-    assert result.created_path is None
-    assert result.network.file_path == str(source_nc)
-    assert not Path(settings.networks_path).exists()
+    assert network.source_path == str(source_nc)
+    assert Path(network.record_path).is_dir()
 
 
 def test_register_network_path_refuses_a_relative_path(

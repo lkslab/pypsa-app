@@ -262,7 +262,7 @@ async def test_promote_network_dispatches_and_returns_reference(
 async def test_promote_network_surfaces_error(deps: TurnDeps) -> None:
     respx.post(PROMOTE_BACKCHANNEL).mock(
         return_value=httpx.Response(
-            422, json={"detail": "Only .nc files can be promoted"}
+            422, json={"detail": "Only .h5, .nc, .xlsx files are accepted"}
         )
     )
 

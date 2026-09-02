@@ -24,8 +24,8 @@ const network = {
   owner: { username: "alice" },
   project_id: null,
   created_at: "2026-01-01T00:00:00Z",
-  file_size: 1024,
-  file_missing: false,
+  record_size: 1024,
+  record_missing: false,
   components_count: { Bus: 3 },
 }
 
@@ -61,9 +61,9 @@ const setup = ({ mode = "server" } = {}) => {
   )
 }
 
-const dropFile = () =>
+const dropFile = (name = "grid.nc") =>
   fireEvent.drop(screen.getByText("Networks"), {
-    dataTransfer: { files: [new File(["netcdf"], "grid.nc")], types: ["Files"] },
+    dataTransfer: { files: [new File(["netcdf"], name)], types: ["Files"] },
   })
 
 describe("NetworksListPage on a server", () => {
@@ -82,6 +82,28 @@ describe("NetworksListPage on a server", () => {
     await screen.findByText("Base")
     dropFile()
     expect(useDialogStore.getState().open).toMatchObject({ kind: "uploadNetwork" })
+  })
+
+  it.each(["grid.nc", "grid.h5", "grid.xlsx"])("accepts a dropped %s file", async (name) => {
+    setup()
+    await screen.findByText("Base")
+    dropFile(name)
+    expect(useDialogStore.getState().open).toMatchObject({ kind: "uploadNetwork" })
+  })
+
+  it("rejects a dropped file with an unsupported extension", async () => {
+    setup()
+    await screen.findByText("Base")
+    dropFile("notes.txt")
+    expect(useDialogStore.getState().open).toBeNull()
+  })
+
+  it("offers a row action that downloads the network as .nc", async () => {
+    setup()
+    await screen.findByText("Base")
+    await userEvent.click(screen.getByRole("button", { name: /network actions/i }))
+    const download = await screen.findByRole("menuitem", { name: /download \.nc/i })
+    expect(download).toHaveAttribute("href", "/api/v1/networks/n1/export")
   })
 })
 

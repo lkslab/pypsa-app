@@ -15,19 +15,6 @@
 import { create } from "zustand"
 import { persist } from "zustand/middleware"
 import { matchPath } from "react-router"
-import { Map, Table2 } from "lucide-react"
-import type { LensOption } from "@/components/shell/LensToggle"
-
-export type WorkspaceView = "map" | "tables"
-
-/** Whatever was stored, narrowed to a view this build still has. */
-export const asWorkspaceView = (v: unknown): WorkspaceView => (v === "tables" ? v : "map")
-
-/** The network lens options, shared by the standalone page and the workspace strip. */
-export const NETWORK_LENSES: LensOption<WorkspaceView>[] = [
-  { id: "map", label: "Map", icon: Map },
-  { id: "tables", label: "Tables", icon: Table2 },
-]
 
 /** The artifacts the workspace can hold as tabs. */
 export type TabDescriptor =
@@ -36,7 +23,7 @@ export type TabDescriptor =
   | { kind: "changes" }
 
 /** Per-tab state keys that mirror the URL, as opposed to the store-only rest. */
-export type AddressableField = "view" | "component" | "row" | "mode"
+export type AddressableField = "component" | "row" | "mode"
 
 export interface TabEntry {
   key: string
@@ -72,7 +59,7 @@ export const tabKey = (d: TabDescriptor): string =>
  * as opposed to a refinement of the current one (like selecting a row).
  */
 const PUSH_FIELDS: Record<TabDescriptor["kind"], AddressableField[]> = {
-  network: ["view"],
+  network: [],
   report: ["mode"],
   changes: [],
 }
@@ -99,12 +86,13 @@ export function tabPath(projectId: string, entry: TabEntry): string {
     const query = params.toString()
     return query ? `${base}/reports/${desc.reportId}?${query}` : `${base}/reports/${desc.reportId}`
   }
-  const params = new URLSearchParams({ view: str(state.view) ?? "map" })
+  const params = new URLSearchParams()
   const component = str(state.component)
   const row = str(state.row)
   if (component) params.set("component", component)
   if (row) params.set("row", row)
-  return `${base}/networks/${desc.networkId}?${params}`
+  const query = params.toString()
+  return query ? `${base}/networks/${desc.networkId}?${query}` : `${base}/networks/${desc.networkId}`
 }
 
 export interface ResolvedTab {
@@ -133,12 +121,10 @@ export function resolveTab(pathname: string, search = ""): ResolvedTab | null {
   }
   const network = matchPath("/projects/:projectId/networks/:id", pathname)
   if (network?.params.projectId && network.params.id) {
-    const v = q.get("view")
     return {
       projectId: network.params.projectId,
       desc: { kind: "network", networkId: network.params.id },
       addressable: {
-        view: v === "tables" ? v : "map",
         component: q.get("component"),
         row: q.get("row"),
       },

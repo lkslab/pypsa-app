@@ -241,9 +241,9 @@ class NetworkCache:
         self.hits = self.misses = 0
         self._lock = threading.Lock()
 
-    def get(self, file_path: Path) -> pypsa.Network | None:
+    def get(self, record_path: Path) -> pypsa.Network | None:
         """Get network from cache if not expired (thread-safe)"""
-        key = str(file_path)
+        key = str(record_path)
 
         with self._lock:
             if key not in self.cache:
@@ -260,9 +260,9 @@ class NetworkCache:
             self.hits += 1
             return network
 
-    def set(self, file_path: Path, network: pypsa.Network) -> None:
+    def set(self, record_path: Path, network: pypsa.Network) -> None:
         """Add network to cache with LRU eviction (thread-safe)"""
-        key = str(file_path)
+        key = str(record_path)
 
         with self._lock:
             # Evict oldest if at capacity
@@ -283,7 +283,7 @@ class NetworkCache:
             logger.debug(
                 "Cached network",
                 extra={
-                    "file_path": str(file_path),
+                    "record_path": str(record_path),
                     "cache_size": len(self.cache),
                 },
             )
@@ -308,7 +308,7 @@ class NetworkCache:
                 "misses": self.misses,
                 "hit_rate_percent": round((self.hits / total * 100) if total else 0, 2),
                 "cached_networks": [
-                    {"file_path": k, "cached_at": time.ctime(t)}
+                    {"record_path": k, "cached_at": time.ctime(t)}
                     for k, (_, t) in self.cache.items()
                 ],
             }

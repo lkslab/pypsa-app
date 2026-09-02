@@ -6,7 +6,7 @@
  * firing it sends the path and the run it came from, session-remembered
  * expansion, and the empty states.
  */
-import { render, screen, waitFor } from "@testing-library/react"
+import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { stubFetch, testQueryClient, wrapper, type FetchStub, type RecordedRequest } from "@/test/query-harness"
@@ -125,16 +125,20 @@ describe("WorkdirTree", () => {
     routeDirs({
       "": [
         { name: "base.nc", path: "base.nc", kind: "file", size: 2048 },
+        { name: "base.h5", path: "base.h5", kind: "file", size: 2048 },
+        { name: "base.xlsx", path: "base.xlsx", kind: "file", size: 2048 },
         { name: "config.yaml", path: "config.yaml", kind: "file", size: 100 },
       ],
     })
     http.route(PROMOTE, { id: "net-1" })
     mount({ runId: RUN_ID })
 
+    // The yaml file has no Promote, the three network formats all do.
     const promotes = await screen.findAllByRole("button", { name: "Promote" })
-    expect(promotes).toHaveLength(1)
+    expect(promotes).toHaveLength(3)
 
-    await userEvent.click(promotes[0])
+    const row = screen.getByTitle("base.nc")
+    await userEvent.click(within(row).getByRole("button", { name: "Promote" }))
     await waitFor(() => {
       const post = http.requests.find((r) => r.method === "POST" && r.path === PROMOTE)
       expect(post?.body).toMatchObject({ path: "base.nc", run_id: RUN_ID })

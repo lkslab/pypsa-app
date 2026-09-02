@@ -251,18 +251,20 @@ def test_browse_lists_directories_and_flags_the_git_ones(
     assert by_name["notes"]["kind"] == "dir"
 
 
-def test_browse_lists_nc_files_without_asking(app: FastAPI, tmp_path: Path) -> None:
+def test_browse_lists_network_files_without_asking(app: FastAPI, tmp_path: Path) -> None:
     root = tmp_path / "home"
     root.mkdir()
     (root / "sub").mkdir()
     (root / "net.nc").write_text("x")
+    (root / "net.h5").write_text("x")
+    (root / "net.xlsx").write_text("x")
     (root / "other.csv").write_text("x")
     client = TestClient(app)
 
     body = client.get("/projects/browse", params={"path": str(root)}).json()
 
     entries = {e["name"]: e for e in body["entries"]}
-    assert set(entries) == {"sub", "net.nc"}
+    assert set(entries) == {"sub", "net.nc", "net.h5", "net.xlsx"}
     assert entries["net.nc"]["kind"] == "file"
     assert entries["net.nc"]["is_git_repo"] is False
 

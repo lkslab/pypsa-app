@@ -13,7 +13,7 @@ class RedisStatsResponse(BaseModel):
 
 
 class CachedNetworkEntry(BaseModel):
-    file_path: str
+    record_path: str
     cached_at: str
 
 

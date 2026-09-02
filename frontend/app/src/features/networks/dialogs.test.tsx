@@ -45,7 +45,7 @@ describe("UploadNetworkDialog", () => {
   it("closes as soon as a URL import starts, rather than waiting it out", async () => {
     const { onOpenChange } = setup()
     await userEvent.click(screen.getByRole("tab", { name: /from url/i }))
-    await userEvent.type(screen.getByLabelText(/url to \.nc file/i), "https://example.org/grid.nc")
+    await userEvent.type(screen.getByLabelText(/url to network file/i), "https://example.org/grid.nc")
     await userEvent.click(importButton())
 
     // Asserted without waiting: the close cannot be contingent on the import
@@ -75,7 +75,39 @@ describe("UploadNetworkDialog", () => {
     )
   })
 
-  it("rejects a non-.nc file with a toast and never uploads it", async () => {
+  it.each(["grid.h5", "grid.xlsx"])("also accepts a %s upload", async (name) => {
+    const { onOpenChange } = setup()
+    const file = new File(["data"], name, { type: "application/octet-stream" })
+    fireEvent.change(fileInput(), { target: { files: [file] } })
+
+    await waitFor(() => expect(importButton()).toBeEnabled())
+    await userEvent.click(importButton())
+
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+    await waitFor(() =>
+      expect(
+        http.requests.some((r) => r.method === "POST" && r.path === "/api/v1/networks/"),
+      ).toBe(true),
+    )
+  })
+
+  it("accepts an upload whose extension is uppercase", async () => {
+    const { onOpenChange } = setup()
+    const file = new File(["netcdf"], "BASE.NC", { type: "application/x-netcdf" })
+    fireEvent.change(fileInput(), { target: { files: [file] } })
+
+    await waitFor(() => expect(importButton()).toBeEnabled())
+    await userEvent.click(importButton())
+
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+    await waitFor(() =>
+      expect(
+        http.requests.some((r) => r.method === "POST" && r.path === "/api/v1/networks/"),
+      ).toBe(true),
+    )
+  })
+
+  it("rejects an unsupported file with a toast and never uploads it", async () => {
     const { onOpenChange } = setup()
     const file = new File(["plain"], "notes.txt", { type: "text/plain" })
     fireEvent.change(fileInput(), { target: { files: [file] } })
@@ -97,7 +129,7 @@ describe("UploadNetworkDialog", () => {
 
     await userEvent.click(screen.getByRole("tab", { name: /from url/i }))
     expect(importButton()).toBeDisabled()
-    await userEvent.type(screen.getByLabelText(/url to \.nc file/i), "https://example.org/grid.nc")
+    await userEvent.type(screen.getByLabelText(/url to network file/i), "https://example.org/grid.nc")
     expect(importButton()).toBeEnabled()
   })
 })
@@ -125,7 +157,7 @@ describe("UploadNetworkDialog in local mode", () => {
 
   it("renders no Local file tab, since Open… covers that now", async () => {
     setupLocal()
-    await screen.findByLabelText(/url to \.nc file/i)
+    await screen.findByLabelText(/url to network file/i)
     expect(screen.queryByRole("tab", { name: /local file/i })).not.toBeInTheDocument()
     expect(screen.queryByRole("tab", { name: /upload file/i })).not.toBeInTheDocument()
   })
@@ -137,7 +169,7 @@ describe("UploadNetworkDialog in local mode", () => {
 
   it("says nothing about sharing, which local mode has no concept of", async () => {
     setupLocal()
-    await userEvent.type(await screen.findByLabelText(/url to \.nc file/i), "x")
+    await userEvent.type(await screen.findByLabelText(/url to network file/i), "x")
     expect(screen.queryByText(/share/i)).not.toBeInTheDocument()
   })
 })

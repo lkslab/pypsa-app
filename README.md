@@ -47,17 +47,19 @@ Single-user, no Docker: one process on SQLite with auth off. Starting it is the 
 ```bash
 uv run pypsa-app                 # serve at http://127.0.0.1:8000 and open a browser
 uv run pypsa-app ~/my-study      # register a workflow checkout as a project, then serve
-uv run pypsa-app ~/base.nc       # register a network file where it lies, then serve
+uv run pypsa-app ~/base.nc       # register a network file (.nc, .h5, .xlsx), then serve
 uv run pypsa-app --no-browser --port 8080
 uv run pypsa-app --info          # version, interpreter, and the data/database env vars
 ```
 
-A registered directory or file is used in place, never copied. Its only settings are `MODE`
-and `DATA_DIR` (`--data-dir` overrides the latter); everything else is server-mode only.
+A registered directory is used in place, never copied; a registered network file is read where
+it lies and converted into the app's own record, leaving the original untouched. The only
+settings are `MODE` and `DATA_DIR` (`--data-dir` overrides the latter); everything else is
+server-mode only.
 
 ### Frontend
 
-React + Vite SPA in `frontend/app/` (shadcn/ui, MapLibre, ECharts, TanStack Query).
+React + Vite SPA in `frontend/app/` (shadcn/ui, ECharts, TanStack Query).
 
 **Development** (hot reload, proxies `/api` to `localhost:8000`):
 

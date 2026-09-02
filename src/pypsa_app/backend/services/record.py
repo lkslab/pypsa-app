@@ -1,0 +1,286 @@
+"""The app's only door to `datarecord`.
+
+Networks are stored as datarecord parquet directories. Converting an uploaded
+source file into a record, opening a record for lazy per-attribute reads,
+reading one page of a component table out of it, materialising a
+`pypsa.Network` back out of it, sizing it on disk, all of it goes through
+here, so no other module imports `datarecord` and the storage format stays
+swappable from one file.
+
+Failures cross the door as `RecordError`, never as whatever pypsa, duckdb or
+narwhals happened to raise underneath. Callers refuse a bad file on one
+exception type instead of guessing at a library's exception tree. Their
+messages are written for the user and name no path the app chose, since a
+`ValueError` reaches the client verbatim (`utils.errors.sanitize_task_error`).
+The underlying error stays chained, for the logs.
+
+Each call opens its own in-memory DuckDB connection. Connections are cheap,
+carry the record root they were opened against, and a shared one would need a
+lock the read path does not otherwise want.
+"""
+
+from __future__ import annotations
+
+import operator
+import tempfile
+import threading
+from contextlib import contextmanager
+from functools import reduce
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Literal, TypedDict, cast
+
+import narwhals as nw
+import pypsa
+from datarecord import DirectoryRecord, connect, write_record
+from datarecord.tools.pypsa import PyPSA
+
+from pypsa_app.backend.utils.serializers import is_nonfinite_float
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+    from duckdb import DuckDBPyRelation
+
+# Ingest formats accepted anywhere in the app. Compared against a lowercased
+# suffix, so matching stays case-insensitive.
+SUPPORTED_SOURCE_SUFFIXES: frozenset[str] = frozenset({".nc", ".h5", ".xlsx"})
+
+# `.nc` and `.h5` sources are HDF5-backed and the local-mode task queue runs
+# imports on a thread pool, and HDF5 is not thread-safe. Held only around the
+# `pypsa.Network(source)` call below, reads of an already-written record are
+# pure parquet and take no lock.
+_source_load_lock = threading.Lock()
+
+
+class RecordError(ValueError):
+    """A network and a record could not be turned into one another.
+
+    A `ValueError`, because that is what the routes and the CLI already treat
+    as an unusable file handed in by the user rather than as a server fault.
+    """
+
+
+class SourceLoadError(RecordError):
+    """An ingest source file could not be read as a network."""
+
+
+class RecordWriteError(RecordError):
+    """A network could not be converted into a record."""
+
+
+class RecordBuildError(RecordError):
+    """A record could not be materialised back into a network."""
+
+
+def load_source_network(
+    path: Path, *, display_name: str | None = None
+) -> pypsa.Network:
+    """Read an uploaded source file (`SUPPORTED_SOURCE_SUFFIXES`) as a network.
+
+    `display_name` is the name the user knows the file by, for the failure
+    message when `path` is an internal temp name.
+    """
+    try:
+        with _source_load_lock, _dispatchable(path) as source:
+            return pypsa.Network(str(source))
+    except Exception as exc:
+        msg = f"{display_name or path.name} could not be read as a network"
+        raise SourceLoadError(msg) from exc
+
+
+@contextmanager
+def _dispatchable(path: Path) -> Iterator[Path]:
+    """`path`, behind a lowercased suffix when its real one is uppercased.
+
+    pypsa picks its reader by literal suffix, so `STUDY.NC` dispatches to
+    nothing. Registered files are read in place and must not be renamed, so a
+    symlink in a scratch directory lowers the suffix without touching the
+    user's file.
+    """
+    suffix = path.suffix.lower()
+    if path.suffix == suffix:
+        yield path
+        return
+    with tempfile.TemporaryDirectory() as scratch:
+        link = Path(scratch) / f"source{suffix}"
+        link.symlink_to(path.resolve())
+        yield link
+
+
+def write_network_record(n: pypsa.Network, dest: Path) -> None:
+    """Persist `n` as a standalone record directory at `dest`.
+
+    Atomicity is datarecord's own. It writes to a sibling `.staging/` directory
+    and renames, so a failed write leaves no `dest`. An existing `dest` is a
+    `FileExistsError` rather than an overwrite, which fresh UUID paths never hit.
+
+    Networks datarecord cannot represent, most commonly one reusing a name
+    across component types, fail here as a `RecordWriteError`.
+    """
+    try:
+        write_record(None, PyPSA.to_datarecord(n), connect(), uri=str(dest))
+    except Exception as exc:
+        msg = "the network could not be converted into a record"
+        raise RecordWriteError(msg) from exc
+
+
+def open_record(path: Path) -> DirectoryRecord:
+    """The record at `path`. No file is scanned until a frame is looked up."""
+    return DirectoryRecord(str(path), connect())
+
+
+def build_network(path: Path) -> pypsa.Network:
+    """Materialise the whole record at `path` as a `pypsa.Network`."""
+    try:
+        return cast("pypsa.Network", PyPSA.build(open_record(path)))
+    except Exception as exc:
+        msg = "the stored network could not be read"
+        raise RecordBuildError(msg) from exc
+
+
+def record_size(path: Path) -> int:
+    """Bytes on disk of the record directory at `path`."""
+    return sum(p.stat().st_size for p in path.rglob("*") if p.is_file())
+
+
+class ComponentPage(TypedDict):
+    """One page of a component's static table, as ComponentDataResponse expects."""
+
+    component: str
+    columns: list[str]
+    dtypes: dict[str, str]
+    index: list[str]
+    data: list[list[Any]]
+    total: int
+    offset: int
+    limit: int
+
+
+# The member name is the table's index rather than a column of it.
+_NAME_COLUMN = "name"
+
+# How a record files a row, not attributes of the component.
+_BOOKKEEPING_COLUMNS = frozenset({"scenario", "order_key"})
+
+# The table client switches on `bool` and on an `int`/`float` prefix, so the
+# dtype strings stay pandas' spelling rather than narwhals'.
+_DTYPE_NAMES = {
+    "Boolean": "bool",
+    "String": "object",
+    "Categorical": "object",
+    "Enum": "object",
+    "Date": "datetime64[ns]",
+    "Datetime": "datetime64[ns]",
+    "Duration": "timedelta64[ns]",
+}
+
+
+def component_page(  # noqa: PLR0913
+    record_path: Path,
+    component: str,
+    *,
+    offset: int,
+    limit: int,
+    sort_by: str | None = None,
+    sort_dir: Literal["asc", "desc"] = "asc",
+    search: str | None = None,
+    name_eq: str | None = None,
+) -> ComponentPage:
+    """One page of `component`'s static table, read out of the record at `record_path`.
+
+    Filtering, sorting and the slice are all pushed into the frame, so the only
+    rows that leave the parquet files are the page itself plus the count behind
+    `total`. A component table never loads the network.
+
+    Static means non-varying, an attribute that varies over a snapshot lives in
+    the record's long frames and is no column here.
+
+    Raises `KeyError` for a component type the record does not hold. The route
+    maps that to a 404.
+    """
+    frame = _component_frame(open_record(record_path), component)
+    schema = frame.collect_schema()
+    columns = [
+        name
+        for name in schema.names()
+        if name != _NAME_COLUMN and name not in _BOOKKEEPING_COLUMNS
+    ]
+    frame = frame.select(_NAME_COLUMN, *columns)
+
+    if name_eq is not None:
+        frame = frame.filter(nw.col(_NAME_COLUMN) == name_eq)
+    if search:
+        frame = frame.filter(_search_expr([_NAME_COLUMN, *columns], search))
+
+    total = int(frame.select(nw.len()).collect().rows()[0][0])
+
+    if sort_by and (sort_by == _NAME_COLUMN or sort_by in columns):
+        frame = frame.sort(sort_by, descending=sort_dir == "desc")
+
+    rows = _sliced(frame, offset, limit).collect().rows()
+    return {
+        "component": component,
+        "columns": columns,
+        "dtypes": {name: _dtype_name(schema[name]) for name in columns},
+        "index": [str(row[0]) for row in rows],
+        "data": [
+            [None if is_nonfinite_float(value) else value for value in row[1:]]
+            for row in rows
+        ],
+        "total": total,
+        "offset": offset,
+        "limit": limit,
+    }
+
+
+def _component_frame(record: DirectoryRecord, component: str) -> nw.LazyFrame[Any]:
+    """The wide frame `component`'s members are in, node types before branch ones.
+
+    datarecord keeps the two apart, and which one a pypsa type lands in is its
+    business, not the caller's, asking for `Line` should not depend on knowing
+    it is a connection.
+    """
+    frames = record.components if component in record.components else record.connections
+    return cast("nw.LazyFrame[Any]", frames[component])
+
+
+def _search_expr(columns: list[str], search: str) -> nw.Expr:
+    """Case-insensitive substring match on any of `columns`, read as text.
+
+    Non-regex, so a user typing `[` searches for a bracket. A null column reads
+    as no match rather than as a null that would drop the row.
+    """
+    needle = search.lower()
+    return reduce(
+        operator.or_,
+        (
+            nw.col(name)
+            .cast(nw.String)
+            .str.to_lowercase()
+            .str.contains(needle, literal=True)
+            .fill_null(value=False)
+            for name in columns
+        ),
+    )
+
+
+def _sliced(frame: nw.LazyFrame[Any], offset: int, limit: int) -> nw.LazyFrame[Any]:
+    """`frame` narrowed to the `offset`/`limit` window, still unexecuted.
+
+    narwhals' lazy API has `head` but no offset, and taking `offset + limit`
+    rows to throw the first `offset` away reads the whole table on a deep page.
+    Every frame a record hands over is DuckDB-backed, so its own LIMIT is there.
+    """
+    relation = cast("DuckDBPyRelation", frame.to_native())
+    return cast(
+        "nw.LazyFrame[Any]", nw.from_native(relation.limit(limit, offset=offset))
+    )
+
+
+def _dtype_name(dtype: object) -> str:
+    """A frame dtype as the pandas-style string the table client reads.
+
+    Parameterised dtypes (`Datetime(time_unit='us', ...)`) drop their parameters.
+    """
+    base = str(dtype).split("(")[0]
+    return _DTYPE_NAMES.get(base, base.lower())

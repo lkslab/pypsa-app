@@ -13,7 +13,6 @@ EXPECTED_FLOW_NAMES = {
     "get-statistics-flow",
     "get-statistics-batch-flow",
     "get-plot-flow",
-    "get-explore-flow",
     "create-workspace-flow",
     "register-cloned-workflow-flow",
     "import-network-from-file-flow",

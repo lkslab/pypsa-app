@@ -14,7 +14,7 @@ Greenfield policy: while version < 1.0.0 there is no backwards compatibility. No
 ```bash
 uv sync --extra dev --extra server --extra agent --extra runs  # Install all extras (the unit suite needs server+agent installed to pass)
 uv run pypsa-app --reload            # Run dev server in local mode (API at :8000, opens a browser)
-uv run pypsa-app ~/my-study          # Same, registering a directory (project) or .nc file (network) first
+uv run pypsa-app ~/my-study          # Same, registering a directory (project) or network file (.nc/.h5/.xlsx) first
 uv run pypsa-app --no-browser        # Same without the browser; --info prints the installation info
 uv run pytest                        # Run tests
 uv run pytest tests/test_foo.py::test_bar  # Run single test
@@ -113,7 +113,7 @@ lint changed files instead.
 - **`backend/models.py`** — SQLAlchemy 2.0 ORM models
 - **`backend/alembic/`** — Migrations (config in root `alembic.ini`, tested by `tests/test_migrations.py`)
 - **`backend/api/routes/`** — Endpoints under `/api/v1`, incl. `agent/` (assistant chat) and `admin/`
-- **`backend/services/`** — Business logic (network, project, runs/snakedispatch, agent_*, statistics, sync)
+- **`backend/services/`** — Business logic (network, project, runs/snakedispatch, agent_*, statistics, sync). Networks are stored as datarecord parquet directories, `services/record.py` is the only module allowed to import datarecord, and its `RecordError` messages are client-facing (keep them path-free)
 - **`backend/tasks/`** — Background flows (Prefect): definitions in `flows.py`, serving in `serving.py`, submission/status in `dispatch.py`. Local mode serves in-process (ephemeral Prefect under data_dir); server mode serves from `python -m pypsa_app.worker`
 - **`backend/schemas/`** — Pydantic request/response schemas
 - **`backend/auth/`** — Session, API key, and password auth (server mode)
@@ -122,10 +122,10 @@ lint changed files instead.
 
 - Vite 7 + React 19 + TypeScript SPA (builds to static files served by FastAPI at `/`)
 - react-router v7 (route table in `src/App.tsx`), TanStack Query (server state), zustand (client state in `src/stores/`)
-- shadcn/ui on Base UI + TailwindCSS 4 + Lucide icons; maps MapLibre, charts ECharts, tables TanStack Table
+- shadcn/ui on Base UI + TailwindCSS 4 + Lucide icons; charts ECharts, tables TanStack Table
 - `src/lib/api/`: `client.ts` (openapi-fetch) is the HTTP boundary, `queries.ts` the cached reads/writes, `schema.d.ts` generated (never edit)
-- One feature domain per `src/features/<domain>/` (networks, projects, runs, reports, workspace, map, tables, assistant, admin, …); app chrome in `src/components/shell/` (AppShell, tab strip, URL sync, dialog host)
-- `features/map` and `features/tables` are the two views of a network tab, switched by `shell/ViewSwitcher.tsx`
+- One feature domain per `src/features/<domain>/` (networks, projects, runs, reports, workspace, tables, assistant, admin, …); app chrome in `src/components/shell/` (AppShell, tab strip, URL sync, dialog host)
+- `features/tables` renders a network tab's component tables (the former map view is gone; a datarecord-based rebuild is a future feature)
 - The README's Frontend section documents the full layout and conventions (persisted stores, dialog host, error surfacing) — read it before larger frontend work
 
 ### Project workdirs

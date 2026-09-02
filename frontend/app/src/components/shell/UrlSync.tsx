@@ -18,9 +18,9 @@ const ALWAYS: MemberCheck = () => "member"
  * project it makes the active one for as long as it is on screen.
  *
  * Store -> URL: the focused group's active tab is projected back to the address
- * bar. A change of history identity (tab, view — see historyKey) pushes; a
- * refinement of the same place (selection, run sub-tab) replaces. A location the
- * store just absorbed is only canonicalized (replace), never pushed on top of.
+ * bar. A change of history identity (tab, report mode, see historyKey) pushes.
+ * A refinement of the same place (selection, run sub-tab) replaces. A location
+ * the store just absorbed is only canonicalized (replace), never pushed on top of.
  *
  * An unresolvable URL is left alone: the store keeps its groups, the editor area
  * shows "not found", and the bad URL stays visible until the user acts.
