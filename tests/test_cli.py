@@ -47,7 +47,7 @@ def cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(settings, "data_dir", str(tmp_path / "cli-data"))
     with (
         patch("pypsa_app.cli.uvicorn.run") as uvicorn_run,
-        patch("pypsa_app.cli.threading.Timer") as timer,
+        patch("pypsa_app.cli.threading.Thread") as thread,
         patch("pypsa_app.backend.alembic.run_migrations") as run_migrations,
         patch("pypsa_app.backend.database.new_session", MagicMock()),
         patch("pypsa_app.backend.auth.authenticate.ensure_system_user"),
@@ -62,7 +62,7 @@ def cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         register_nc.return_value = SimpleNamespace(network=SimpleNamespace(name="net"))
         calls = SimpleNamespace(
             uvicorn=uvicorn_run,
-            timer=timer,
+            thread=thread,
             migrations=run_migrations,
             project=register_dir,
             network=register_nc,
@@ -80,13 +80,13 @@ def cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
 def browser_url(calls):
     """The URL the command scheduled a browser for, or None if it scheduled none."""
-    if not calls.timer.call_args_list:
+    if not calls.thread.call_args_list:
         return None
-    delay, func, func_args = calls.timer.call_args.args
-    assert delay > 0
-    assert func.__module__ == "webbrowser"
-    assert calls.timer.return_value.start.called
-    return func_args[0]
+    kwargs = calls.thread.call_args.kwargs
+    assert kwargs["target"].__name__ == "_open_when_ready"
+    assert kwargs["daemon"] is True
+    assert calls.thread.return_value.start.called
+    return kwargs["args"][0]
 
 
 # --- serving ---------------------------------------------------------------
