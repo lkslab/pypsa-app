@@ -23,4 +23,20 @@ describe("PathBar", () => {
     expect(onNavigate).not.toHaveBeenCalled()
     expect(onAncestorKeyDown).not.toHaveBeenCalled()
   })
+
+  it("Enter prevents the default so it cannot also submit an ancestor form", async () => {
+    // jsdom does not implement implicit form submission, so a real <form onSubmit>
+    // would never fire even without the fix. Assert the guard directly instead.
+    const onNavigate = vi.fn()
+    render(<PathBar path="/home/ada" onNavigate={onNavigate} />)
+
+    await userEvent.click(screen.getByTestId("path-trailing"))
+    const input = await screen.findByRole("textbox", { name: /path/i })
+
+    const event = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })
+    input.dispatchEvent(event)
+
+    expect(event.defaultPrevented).toBe(true)
+    expect(onNavigate).toHaveBeenCalledWith("/home/ada")
+  })
 })

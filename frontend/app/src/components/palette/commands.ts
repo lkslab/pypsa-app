@@ -49,7 +49,7 @@ export interface CommandCtx {
   canAdminister?: boolean
   /** Whether the workspace route is on screen — gates the Editor and View commands. */
   inWorkspace?: boolean
-  /** True in local mode, gates commands that need a real filesystem (e.g. Open folder). */
+  /** True in local mode, gates commands that need a real filesystem (e.g. Open…). */
   isLocal?: boolean
   /** Route navigation, supplied by the palette (commands have no hook scope). */
   navigate: (to: string) => void

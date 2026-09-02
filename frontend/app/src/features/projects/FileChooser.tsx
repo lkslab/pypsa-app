@@ -1,7 +1,4 @@
-/**
- * JupyterLab-style filesystem browser to pick a directory (project) or `.nc` file
- * (network) to register. Local mode only.
- */
+/** JupyterLab-style filesystem browser to pick a directory (project) or `.nc` file (network) to register. Local mode only. */
 import { useEffect, useRef, useState } from "react"
 import { FileText, Folder, GitBranch, Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -33,7 +30,7 @@ export function FileChooser({
   const { data, isFetching, error, refetch } = useBrowseDirectory(cwd)
 
   // Kept separate from `data` so a failed navigation can show the old listing
-  // underneath its error instead of blanking out (see the Behavior section).
+  // underneath its error instead of blanking out.
   const [shown, setShown] = useState<typeof data>(undefined)
   useEffect(() => {
     if (!data) return
@@ -47,6 +44,7 @@ export function FileChooser({
   const typeahead = useRef("")
   const typeaheadTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const rowRefs = useRef(new Map<string, HTMLElement>())
+  const listRef = useRef<HTMLDivElement>(null)
 
   const entries = shown?.entries ?? []
   const selectable = (kind: "dir" | "file") => kind === "dir" || select === "any"
@@ -57,6 +55,9 @@ export function FileChooser({
   const highlightRow = (pick: ChooserPick) => {
     setHighlight(pick)
     rowRefs.current.get(pick.path)?.scrollIntoView({ block: "nearest" })
+    // A mouse click focuses the row itself, so keyboard nav afterwards would go
+    // nowhere once that row unmounts on navigation. Keep focus on the listbox.
+    listRef.current?.focus()
   }
 
   const moveHighlight = (step: 1 | -1) => {
@@ -113,7 +114,9 @@ export function FileChooser({
       </div>
       {error && <ErrorState error={error} onRetry={() => void refetch()} className="shrink-0" />}
       <div
+        ref={listRef}
         role="listbox"
+        aria-label="Files"
         tabIndex={0}
         onKeyDown={onListKeyDown}
         className="min-h-0 flex-1 overflow-y-auto outline-none"

@@ -60,7 +60,8 @@ export function Row({
       aria-selected={ariaSelected}
       aria-disabled={disabled || undefined}
       className={cn(
-        "w-full flex-nowrap gap-1.5 rounded-none border-0 px-5 py-0 text-[13px] hover:bg-list-item-hover",
+        "w-full flex-nowrap gap-1.5 rounded-none border-0 px-5 py-0 text-[13px]",
+        !disabled && "hover:bg-list-item-hover",
         subtitle ? "py-0.5" : "h-[22px]",
         active && "bg-accent text-accent-foreground",
         disabled && "opacity-50",

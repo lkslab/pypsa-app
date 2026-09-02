@@ -161,6 +161,15 @@ describe("FileChooser", () => {
     expect(useFileChooserStore.getState().lastDir).not.toBe(BETA)
   })
 
+  it("keeps focus on the listbox after a row click, so keyboard nav still works", async () => {
+    setup()
+    await userEvent.click(await screen.findByRole("option", { name: /alpha/ }))
+    expect(screen.getByRole("listbox")).toHaveFocus()
+
+    await userEvent.keyboard("{ArrowDown}")
+    expect(screen.getByRole("option", { name: /beta/ })).toHaveAttribute("aria-selected", "true")
+  })
+
   it("breadcrumb segment click navigates to its prefix", async () => {
     setup()
     await screen.findByRole("option", { name: /alpha/ })
