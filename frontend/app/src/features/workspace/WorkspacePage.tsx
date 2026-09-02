@@ -22,6 +22,7 @@ export default function WorkspacePage() {
         <div>
           <Button
             variant="outline"
+            size="sm"
             onClick={() => closeDeletedTab({ kind: "network", networkId: id })}
           >
             Close tab

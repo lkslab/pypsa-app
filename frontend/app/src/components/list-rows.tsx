@@ -106,7 +106,8 @@ export function ErrorState({
           strands the view until the tab is closed and reopened. */}
       {onRetry && (
         <AlertDescription className="mt-1.5">
-          <Button variant="outline" size="sm" onClick={onRetry}>
+          {/* Retrying is not destructive, so it opts out of the alert's red descendants. */}
+          <Button variant="outline" size="sm" className="text-foreground" onClick={onRetry}>
             Try again
           </Button>
         </AlertDescription>

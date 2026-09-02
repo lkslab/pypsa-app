@@ -39,7 +39,7 @@ function NetworkEditor({ networkId }: { networkId: string }) {
       <div className="flex h-full flex-col gap-3 p-6">
         <ErrorState error={error} onRetry={() => void refetch()} className="rounded-lg border p-6" />
         <div>
-          <Button variant="outline" render={<Link to="/networks" />}>
+          <Button variant="outline" size="sm" render={<Link to="/networks" />}>
             Back to networks
           </Button>
         </div>

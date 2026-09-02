@@ -18,6 +18,7 @@ export default function ReportTab() {
           <div>
             <Button
               variant="outline"
+              size="sm"
               onClick={() => closeDeletedTab({ kind: "report", reportId })}
             >
               Close tab
