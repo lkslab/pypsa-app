@@ -251,6 +251,22 @@ def test_get_with_malformed_figure_id_is_404(
     assert r.status_code == 404
 
 
+def test_get_with_trailing_newline_figure_id_is_404(
+    agent_client: TestClient, db: Session
+) -> None:
+    """`re.fullmatch` (not `$`-anchored `re.match`) must reject a trailing
+    newline, which `$` would otherwise let slip through as a valid id."""
+    user = add_user(db)
+    project = _add_project(db, user)
+    _token, session = _mint_turn(db, user, project)
+
+    r = agent_client.get(
+        f"{AGENT_PREFIX}/sessions/{session.id}/figures/{uuid.uuid4().hex}.png%0A"
+    )
+
+    assert r.status_code == 404
+
+
 def test_get_unknown_figure_id_is_404(agent_client: TestClient, db: Session) -> None:
     user = add_user(db)
     project = _add_project(db, user)

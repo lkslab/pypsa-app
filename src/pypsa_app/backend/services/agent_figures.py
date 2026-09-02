@@ -26,7 +26,7 @@ FIGURE_MEDIA: dict[str, str] = {
     ".html": "text/html",
 }
 
-_FIGURE_ID_RE = re.compile(r"^[0-9a-f]{32}\.(png|svg|html)$")
+_FIGURE_ID_RE = re.compile(r"[0-9a-f]{32}\.(png|svg|html)")
 
 
 def store_figure(
@@ -60,7 +60,7 @@ def store_figure(
 
 def figure_path(project: Project, session_id: uuid.UUID, figure_id: str) -> Path:
     """The path a `figure_id` names, validated but not checked for existence."""
-    if not _FIGURE_ID_RE.match(figure_id):
+    if not _FIGURE_ID_RE.fullmatch(figure_id):
         msg = "malformed figure id"
         raise ValueError(msg)
     return session_dir(project, session_id) / "figures" / figure_id

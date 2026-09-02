@@ -810,8 +810,10 @@ export interface paths {
          * Get Agent Figure
          * @description Serve a figure a turn stored under this session, readable like its messages.
          *
-         *     The CSP sandbox keeps agent-authored HTML on an opaque origin so it cannot
-         *     read the app's cookies or DOM.
+         *     The CSP sandbox keeps agent-authored HTML and SVG on an opaque origin so a
+         *     `<script>` in either cannot read the app's cookies or DOM. SVG needs it as
+         *     much as HTML: opened directly (not just embedded in an `<img>`, which never
+         *     executes scripts) a browser runs script content inside it same as HTML.
          */
         get: operations["get_agent_figure_api_v1_agent_sessions__session_id__figures__figure_id__get"];
         put?: never;
