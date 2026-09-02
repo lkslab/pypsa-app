@@ -191,6 +191,19 @@ def test_import_writes_a_record_directory_under_the_user_dir(import_env) -> None
     assert network.filename == "net.nc"
 
 
+def test_a_network_on_pypsas_default_snapshot_imports(import_env) -> None:
+    """The record writer normalizes the ``"now"`` placeholder instead of choking."""
+    db, user, _project, _make_upload = import_env
+    n = pypsa.Network()
+    n.add("Bus", "b0", carrier="AC")
+    source = make_temp_path(user.id, ".nc")
+    n.export_to_netcdf(source)
+
+    network = import_network_file(source, "default.nc", user.id, db)
+
+    assert Path(network.record_path).is_dir()
+
+
 def test_import_leaves_the_source_file_to_its_caller(import_env) -> None:
     """The record is a conversion, not a move: the temp source is still there."""
     db, user, _project, make_upload = import_env

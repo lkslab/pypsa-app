@@ -836,7 +836,7 @@ wheels = [
 [[package]]
 name = "datarecord"
 version = "0.0.0"
-source = { git = "https://github.com/energy-models/datarecord?rev=3b1dd503ace7c9ae12a9adf38f8222e876f09311#3b1dd503ace7c9ae12a9adf38f8222e876f09311" }
+source = { git = "https://github.com/energy-models/datarecord?rev=fb2640a11305522df801f3f4c8222329b45e38b6#fb2640a11305522df801f3f4c8222329b45e38b6" }
 dependencies = [
     { name = "duckdb" },
     { name = "narwhals" },
@@ -2991,7 +2991,7 @@ requires-dist = [
     { name = "authlib", specifier = ">=1.7.2,<2" },
     { name = "click", specifier = ">=8.4.1,<9" },
     { name = "coverage", marker = "extra == 'dev'", specifier = ">=7.14.1,<8" },
-    { name = "datarecord", extras = ["pypsa"], git = "https://github.com/energy-models/datarecord?rev=3b1dd503ace7c9ae12a9adf38f8222e876f09311" },
+    { name = "datarecord", extras = ["pypsa"], git = "https://github.com/energy-models/datarecord?rev=fb2640a11305522df801f3f4c8222329b45e38b6" },
     { name = "fastapi", specifier = ">=0.137.2,<0.142" },
     { name = "httpx", specifier = ">=0.28,<1" },
     { name = "itsdangerous", specifier = ">=2.2,<3" },

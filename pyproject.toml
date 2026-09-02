@@ -28,7 +28,7 @@ dependencies = [
     # excel + hdf5 extras: the ingest formats the app accepts besides netCDF
     # are read by pandas, which needs openpyxl and pytables to do it.
     "pypsa[excel,hdf5]>=1.2.3,<2",
-    "datarecord[pypsa] @ git+https://github.com/energy-models/datarecord@3b1dd503ace7c9ae12a9adf38f8222e876f09311",
+    "datarecord[pypsa] @ git+https://github.com/energy-models/datarecord@fb2640a11305522df801f3f4c8222329b45e38b6",
     # datarecord collects non-DuckDB frames through narwhals' pyarrow backend
     # but does not declare pyarrow; only pypsa happens to pull it in today.
     "pyarrow>=21,<26",

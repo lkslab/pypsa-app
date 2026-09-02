@@ -191,8 +191,9 @@ def db(app: FastAPI) -> Session:
 def sample_network() -> pypsa.Network:
     """The tiny network every ingest fixture is built from.
 
-    Real datetime snapshots rather than pypsa's ``"now"`` placeholder, which
-    the record writer cannot cast to a timestamp.
+    Real datetime snapshots rather than pypsa's ``"now"`` placeholder, so
+    snapshots survive the record round-trip verbatim instead of being
+    normalized to an epoch timestamp.
     """
     n = pypsa.Network()
     n.set_snapshots(pd.date_range("2024-01-01", periods=3, freq="h"))

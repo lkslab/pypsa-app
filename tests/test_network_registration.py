@@ -179,12 +179,13 @@ def test_registering_an_unreadable_file_is_refused(
 def write_unconvertible_nc(path: Path) -> Path:
     """A valid netCDF network datarecord cannot represent.
 
-    Left on pypsa's default ``"now"`` snapshot, which the record writer has no
-    timestamp to cast — the everyday shape of a file that loads but cannot be
-    stored.
+    A name claimed by two component types — the record format keys members by
+    name across types, so the writer refuses it: a file that loads but cannot
+    be stored.
     """
     n = pypsa.Network()
-    n.add("Bus", "b0")
+    n.add("Carrier", "same")
+    n.add("Bus", "same", carrier="same")
     path.parent.mkdir(parents=True, exist_ok=True)
     n.export_to_netcdf(path)
     return path

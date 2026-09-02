@@ -23,13 +23,12 @@ from __future__ import annotations
 
 import operator
 import threading
-from dataclasses import dataclass
 from functools import reduce
 from typing import TYPE_CHECKING, Any, Literal, TypedDict, cast
 
 import narwhals as nw
 import pypsa
-from datarecord import DirectoryRecord, LazyFrames, connect, write_record
+from datarecord import DirectoryRecord, connect, write_record
 from datarecord.tools.pypsa import PyPSA
 
 from pypsa_app.backend.utils.serializers import is_nonfinite_float
@@ -37,8 +36,7 @@ from pypsa_app.backend.utils.serializers import is_nonfinite_float
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from datarecord import Flags, Frames, Schema
-    from duckdb import DuckDBPyConnection, DuckDBPyRelation
+    from duckdb import DuckDBPyRelation
 
 # Ingest formats accepted anywhere in the app. Compared against a lowercased
 # suffix, so matching stays case-insensitive.
@@ -88,8 +86,8 @@ def write_network_record(n: pypsa.Network, dest: Path) -> None:
     and renames, so a failed write leaves no `dest`. An existing `dest` is a
     `FileExistsError` rather than an overwrite, which fresh UUID paths never hit.
 
-    Networks datarecord cannot represent, most commonly one still carrying
-    pypsa's `"now"` placeholder snapshot, fail here as a `RecordWriteError`.
+    Networks datarecord cannot represent, most commonly one reusing a name
+    across component types, fail here as a `RecordWriteError`.
     """
     try:
         write_record(None, PyPSA.to_datarecord(n), connect(), uri=str(dest))
@@ -106,7 +104,7 @@ def open_record(path: Path) -> DirectoryRecord:
 def build_network(path: Path) -> pypsa.Network:
     """Materialise the whole record at `path` as a `pypsa.Network`."""
     try:
-        return cast("pypsa.Network", PyPSA.build(_OrderedRecord(open_record(path))))
+        return cast("pypsa.Network", PyPSA.build(open_record(path)))
     except Exception as exc:
         msg = "the stored network could not be read"
         raise RecordBuildError(msg) from exc
@@ -133,9 +131,9 @@ class ComponentPage(TypedDict):
 # The member name is the table's index rather than a column of it.
 _NAME_COLUMN = "name"
 
-# How a record files a row, not attributes of the component, the type the file
-# is already named after, the tombstone flag, the scenario axis.
-_BOOKKEEPING_COLUMNS = frozenset({"component_type", "deleted", "scenario"})
+# How a record files a row, not attributes of the component: the scenario axis
+# and the member-order key the record regenerates on every read.
+_BOOKKEEPING_COLUMNS = frozenset({"scenario", "order_key"})
 
 # The table client switches on `bool` and on an `int`/`float` prefix, so the
 # dtype strings stay pandas' spelling rather than narwhals'.
@@ -259,66 +257,3 @@ def _dtype_name(dtype: object) -> str:
     """
     base = str(dtype).split("(")[0]
     return _DTYPE_NAMES.get(base, base.lower())
-
-
-@dataclass(frozen=True)
-class _OrderedRecord:
-    """A `DirectoryRecord` whose member frames carry an `order_key` column.
-
-    Works around a gap in datarecord at the pinned commit. The PyPSA tool
-    restores member order with `ORDER BY order_key`, but only the layered read
-    path emits that column. A standalone directory's order is its file order,
-    so `PyPSA.build(DirectoryRecord(...))` fails to bind the column. Numbering
-    the rows as they come out of the parquet file reproduces exactly the order
-    the tool is asking for. Drop this once datarecord builds from a directory.
-
-    Only `build_network` needs it. `open_record` hands out the plain record so
-    reads see the columns the files actually hold.
-    """
-
-    inner: DirectoryRecord
-
-    # The PyPSA tool reaches for the backing connection to run its own SQL.
-    @property
-    def con(self) -> DuckDBPyConnection:
-        return cast("DuckDBPyConnection", self.inner.con)
-
-    @property
-    def schema(self) -> Schema:
-        return self.inner.schema
-
-    @property
-    def dims(self) -> Frames:
-        return self.inner.dims
-
-    @property
-    def components(self) -> Frames:
-        return _numbered(self.inner.components)
-
-    @property
-    def connections(self) -> Frames:
-        return _numbered(self.inner.connections)
-
-    @property
-    def attributes(self) -> Frames:
-        return self.inner.attributes
-
-    @property
-    def outputs(self) -> Frames:
-        return self.inner.outputs
-
-    def flags(self, ctype: str) -> dict[str, Flags]:
-        return cast("dict[str, Flags]", self.inner.flags(ctype))
-
-
-def _numbered(frames: Frames) -> LazyFrames:
-    """`frames` with a row-position `order_key`, still built only on lookup."""
-
-    def build(key: str) -> nw.LazyFrame[Any]:
-        relation = frames[key].to_native()
-        return cast(
-            "nw.LazyFrame[Any]",
-            nw.from_native(relation.project("*, row_number() OVER () AS order_key")),
-        )
-
-    return LazyFrames(tuple(frames), build)

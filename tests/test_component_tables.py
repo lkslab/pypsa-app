@@ -41,8 +41,8 @@ def app(app_factory) -> FastAPI:
 def network() -> pypsa.Network:
     """Two component types, one with more rows than a page holds.
 
-    Real datetime snapshots, which the record writer needs; distinct `v_nom`
-    values, so sorting and paging have something unambiguous to say.
+    Distinct `v_nom` values, so sorting and paging have something unambiguous
+    to say.
     """
     n = pypsa.Network()
     n.set_snapshots(pd.date_range("2024-01-01", periods=3, freq="h"))
@@ -114,7 +114,7 @@ def test_the_name_and_the_records_bookkeeping_are_not_columns(tables: Tables) ->
     body = tables.page("Bus")
 
     # The name is the index, and the rest is how the record files itself.
-    assert not {"name", "component_type", "deleted", "scenario"} & set(body["columns"])
+    assert not {"name", "scenario", "order_key"} & set(body["columns"])
 
 
 def test_a_second_component_type_reads_from_the_same_record(tables: Tables) -> None:

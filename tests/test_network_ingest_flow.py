@@ -210,9 +210,14 @@ def test_a_failed_import_tells_the_client_nothing_about_the_storage(
 def test_an_unconvertible_network_fails_the_task_without_naming_a_path(
     app: FastAPI, tmp_path: Path
 ) -> None:
-    """A file pypsa reads happily but datarecord cannot store."""
+    """A file pypsa reads happily but datarecord cannot store.
+
+    The record format keys members by name across component types, so a name
+    claimed twice is refused by the writer.
+    """
     unconvertible = pypsa.Network()
-    unconvertible.add("Bus", "b0")
+    unconvertible.add("Carrier", "same")
+    unconvertible.add("Bus", "same", carrier="same")
     unconvertible.export_to_netcdf(tmp_path / "toy.nc")
     client = TestClient(app)
 
