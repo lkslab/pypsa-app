@@ -263,13 +263,16 @@ function PartView({
 
 /** A figure a tool attached to the turn. Images render inline, HTML runs
  * sandboxed in an iframe so an agent-authored script cannot read the app's
- * cookies or DOM. */
+ * cookies or DOM. A chat bubble can render an image too narrow to read, so
+ * both kinds link out to the full-size figure in a new tab. */
 function FigureView({ sessionId, part }: { sessionId: string; part: FigurePart }) {
   const src = `/api/v1/agent/sessions/${sessionId}/figures/${part.figure_id}`
   return (
     <div className="flex flex-col gap-1">
       {part.media_type.startsWith("image/") ? (
-        <img src={src} alt={part.name} className="max-w-full rounded-md border border-border" />
+        <a href={src} target="_blank" rel="noreferrer">
+          <img src={src} alt={part.name} className="max-w-full rounded-md border border-border" />
+        </a>
       ) : (
         <iframe
           src={src}
@@ -278,7 +281,17 @@ function FigureView({ sessionId, part }: { sessionId: string; part: FigurePart }
           className="h-96 w-full rounded-md border border-border"
         />
       )}
-      {part.caption && <span className="text-xs text-muted-foreground">{part.caption}</span>}
+      <div className="flex items-center gap-2 text-xs text-muted-foreground">
+        {part.caption && <span>{part.caption}</span>}
+        <a
+          href={src}
+          target="_blank"
+          rel="noreferrer"
+          className="underline underline-offset-2 hover:text-foreground"
+        >
+          Open
+        </a>
+      </div>
     </div>
   )
 }

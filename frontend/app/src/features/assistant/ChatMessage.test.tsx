@@ -71,6 +71,8 @@ describe("ChatMessage parts", () => {
     expect(screen.getByRole("link")).toHaveAttribute("href", "/projects/p1/changes")
   })
 
+  const FIGURE_SRC = "/api/v1/agent/sessions/s1/figures/abc123.png"
+
   it("renders an image figure part with a session-scoped src and its name as alt text", () => {
     stubFetch()
     renderTurn(
@@ -86,8 +88,50 @@ describe("ChatMessage parts", () => {
     )
 
     const img = screen.getByRole("img", { name: "Capacity chart" })
-    expect(img).toHaveAttribute("src", "/api/v1/agent/sessions/s1/figures/abc123.png")
+    expect(img).toHaveAttribute("src", FIGURE_SRC)
     expect(screen.getByText("Installed capacity by carrier")).toBeInTheDocument()
+  })
+
+  it("wraps the image in a link to the full-size figure that opens in a new tab", () => {
+    stubFetch()
+    renderTurn(
+      assistantTurn([
+        {
+          type: "figure",
+          figure_id: "abc123.png",
+          name: "Capacity chart",
+          caption: "Installed capacity by carrier",
+          media_type: "image/png",
+        },
+      ]),
+    )
+
+    const img = screen.getByRole("img", { name: "Capacity chart" })
+    const anchor = img.closest("a")
+    expect(anchor).not.toBeNull()
+    expect(anchor).toHaveAttribute("href", FIGURE_SRC)
+    expect(anchor).toHaveAttribute("target", "_blank")
+    expect(anchor).toHaveAttribute("rel", "noreferrer")
+  })
+
+  it("offers an Open link for an image figure even without a caption", () => {
+    stubFetch()
+    renderTurn(
+      assistantTurn([
+        {
+          type: "figure",
+          figure_id: "abc123.png",
+          name: "Capacity chart",
+          caption: "",
+          media_type: "image/png",
+        },
+      ]),
+    )
+
+    const open = screen.getByRole("link", { name: "Open" })
+    expect(open).toHaveAttribute("href", FIGURE_SRC)
+    expect(open).toHaveAttribute("target", "_blank")
+    expect(open).toHaveAttribute("rel", "noreferrer")
   })
 
   it("renders an html figure part as a sandboxed iframe", () => {
@@ -108,6 +152,25 @@ describe("ChatMessage parts", () => {
     expect(iframe).not.toBeNull()
     expect(iframe).toHaveAttribute("src", "/api/v1/agent/sessions/s1/figures/def456.html")
     expect(iframe).toHaveAttribute("sandbox", "allow-scripts")
+  })
+
+  it("offers an Open link for an html figure too", () => {
+    stubFetch()
+    renderTurn(
+      assistantTurn([
+        {
+          type: "figure",
+          figure_id: "def456.html",
+          name: "Interactive map",
+          caption: "",
+          media_type: "text/html",
+        },
+      ]),
+    )
+
+    const open = screen.getByRole("link", { name: "Open" })
+    expect(open).toHaveAttribute("href", "/api/v1/agent/sessions/s1/figures/def456.html")
+    expect(open).toHaveAttribute("target", "_blank")
   })
 
   it("renders a change-card part as plain text without an active project", () => {
