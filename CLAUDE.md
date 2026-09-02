@@ -6,7 +6,7 @@ dev-chain: github-issues
 
 GitHub issues/PRs currently live on `lkslab/pypsa-app`, not `PyPSA/pypsa-app`. Use `--repo lkslab/pypsa-app` for all `gh` operations.
 
-Greenfield policy: while version < 1.0.0 there is no backwards compatibility. No data migrations, no deprecation paths, no compat shims. Delete, don't preserve. Staging data is disposable. Alembic stays squashed to a single revision (regenerate it instead of appending) and `downgrade()` raises. The `/api/v1` prefix stays, but its contents break freely. Ends at 1.0.0.
+Greenfield policy: while version < 1.0.0 there is no backwards compatibility. No data migrations, no deprecation paths, no compat shims. Delete, don't preserve. Staging data is disposable. Alembic stays squashed to a single revision (regenerate it instead of appending) and `downgrade()` raises. When regenerating against SQLite, autogenerate renders boolean server defaults as `sa.text("0")`, which breaks `alembic upgrade` on Postgres — restore `sa.false()` by hand. The `/api/v1` prefix stays, but its contents break freely. Ends at 1.0.0.
 
 ## Common Commands
 
