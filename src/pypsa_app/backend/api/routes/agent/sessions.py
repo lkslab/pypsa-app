@@ -168,7 +168,7 @@ def update_session(
     project = resolve_project_assignment(db, user, session.user_id, body)
     if project is not UNSET:
         session.project_id = project
-    # Presence, not the value, mirroring project_id: omitted leaves it alone,
+    # Presence, not the value, mirroring project_id. Omitted leaves it alone,
     # null or blank clears it.
     if "instructions" in body.model_fields_set:
         session.instructions = body.instructions or None
@@ -206,10 +206,9 @@ def get_agent_figure(
 ) -> FileResponse:
     """Serve a figure a turn stored under this session, readable like its messages.
 
-    The CSP sandbox keeps agent-authored HTML and SVG on an opaque origin so a
-    `<script>` in either cannot read the app's cookies or DOM. SVG needs it as
-    much as HTML: opened directly (not just embedded in an `<img>`, which never
-    executes scripts) a browser runs script content inside it same as HTML.
+    Sandboxed on an opaque origin so an agent-authored `<script>` in the HTML
+    or SVG cannot read the app's cookies or DOM. SVG needs the same sandbox
+    as HTML since a directly opened SVG runs its scripts too.
     """
     session = _readable_session(db, user, session_id)
     project = session.project

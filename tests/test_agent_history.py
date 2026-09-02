@@ -1,4 +1,4 @@
-"""build_history: session messages turned into the agent service's history entries."""
+"""build_history turns session messages into the agent service's history entries."""
 
 import uuid
 from typing import Any

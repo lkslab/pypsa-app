@@ -1,4 +1,4 @@
-"""Figure storage and routes: upload over the back-channel, serve by session."""
+"""Figure storage and routes, uploaded over the back-channel and served by session."""
 
 import uuid
 
@@ -18,6 +18,7 @@ from pypsa_app.backend.models import (
     UserRole,
     Visibility,
 )
+from pypsa_app.backend.services.agent_figures import figure_path
 from pypsa_app.backend.services.project_workdir import project_dir
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.utils.agent_token import mint_turn_token
@@ -26,7 +27,7 @@ AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 
 
 def materialize(project: Project) -> None:
-    """What a clone leaves behind, as far as the store cares: a .git marker."""
+    """What a clone leaves behind, as far as the store cares, a .git marker."""
     (project_dir(project) / ".git").mkdir(parents=True, exist_ok=True)
 
 
@@ -259,6 +260,9 @@ def test_get_with_trailing_newline_figure_id_is_404(
     user = add_user(db)
     project = _add_project(db, user)
     _token, session = _mint_turn(db, user, project)
+
+    with pytest.raises(ValueError):
+        figure_path(project, session.id, f"{uuid.uuid4().hex}.png\n")
 
     r = agent_client.get(
         f"{AGENT_PREFIX}/sessions/{session.id}/figures/{uuid.uuid4().hex}.png%0A"
