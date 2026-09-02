@@ -41,8 +41,8 @@
   --success-foreground: oklch(1 0 0);
   --info: oklch(0.5 0.1 224);
   --info-foreground: oklch(1 0 0);
-  --warning: oklch(0.8 0.15 84);
-  --warning-foreground: oklch(0.25 0 0);
+  --warning: oklch(0.62 0.15 70);
+  --warning-foreground: oklch(1 0 0);
   --border: oklch(0.905 0 0);
   --input: oklch(0.885 0 0);
   /* Focus indicators need 3:1 against the adjacent surface (WCAG 2.4.11).
@@ -71,7 +71,6 @@
   --radius: 0.625rem;
 
   /* Near-flat elevation, shadows only on floating layers. */
-  --shadow-2xs: 0 1px 2px 0 oklch(0.2 0 0 / 0.04);
   --shadow-xs: 0 1px 2px 0 oklch(0.2 0 0 / 0.04);
   --shadow-sm: 0 1px 2px 0 oklch(0.2 0 0 / 0.07), 0 1px 3px 0 oklch(0.2 0 0 / 0.04);
   --shadow: 0 1px 2px 0 oklch(0.2 0 0 / 0.07), 0 1px 3px 0 oklch(0.2 0 0 / 0.04);
@@ -132,7 +131,6 @@
   --chrome: oklch(0.215 0 0);
   --chrome-border: oklch(1 0 0 / 10%);
 
-  --shadow-2xs: 0 1px 2px 0 oklch(0 0 0 / 0.17);
   --shadow-xs: 0 1px 2px 0 oklch(0 0 0 / 0.17);
   --shadow-sm: 0 1px 2px 0 oklch(0 0 0 / 0.35), 0 1px 3px 0 oklch(0 0 0 / 0.17);
   --shadow: 0 1px 2px 0 oklch(0 0 0 / 0.35), 0 1px 3px 0 oklch(0 0 0 / 0.17);
@@ -194,11 +192,15 @@
   --font-mono:
     "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
     "Liberation Mono", "Courier New", monospace;
+  --text-2xs: 11px;
+  --text-2xs--line-height: 16px;
+  --text-panel: 13px;
+  --text-panel--line-height: 20px;
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
-  --shadow-2xs: var(--shadow-2xs);
+  --radius-2xl: calc(var(--radius) + 14px);
   --shadow-xs: var(--shadow-xs);
   --shadow-sm: var(--shadow-sm);
   --shadow: var(--shadow);
@@ -346,4 +348,11 @@ html:not(.dark)
 }
 html:not(.dark) [data-slot="input-group"] [data-slot="input-group-control"] {
   background-color: transparent;
+}
+
+/* Stock Card is rounded-xl; DESIGN.md wants every card at 24px so a p-4 +
+   rounded-md child never touches the outer corner. Set here instead of
+   editing the stock ui/ component, so registry re-pulls stay clean. */
+[data-slot="card"] {
+  border-radius: var(--radius-2xl);
 }
