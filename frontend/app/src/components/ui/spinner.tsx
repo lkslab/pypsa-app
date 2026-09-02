@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils"
 /**
  * Centered loading spinner, used as the suspense/query fallback everywhere.
  * Its own render is deferred by `delay` ms so a query that resolves fast never
- * flashes a loader; pass `delay={0}` to show it right away.
+ * flashes a loader. Pass `delay={0}` to show it right away.
  */
 function Spinner({ className, delay = 150 }: { className?: string; delay?: number }) {
   const [shown, setShown] = useState(delay === 0)

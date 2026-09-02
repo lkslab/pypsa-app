@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Grep-based lint for the class-name rules in DESIGN.md (palette, spacing,
-# typography). No AST: each rule is an ERE over the raw source, so it is fast
-# and catches drift a reviewer's eye would miss. Exits 1 and prints
+# typography). Uses an ERE over the raw source instead of an AST, so it stays
+# fast and catches drift a reviewer's eye would miss. Exits 1 and prints
 # `rule name` then `file:line:match` per hit if anything fires.
 #
 # SRC overrides the tree it scans (default frontend/app/src), for pointing it

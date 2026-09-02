@@ -1,7 +1,7 @@
 /**
  * The spinner defers its own render so a fast query never flashes a loader.
- * What matters is the timing: nothing before `delay`, the icon after, and an
- * immediate render when `delay` is explicitly zero.
+ * Nothing should render before `delay` elapses, the icon should appear after,
+ * and passing `delay={0}` should render it immediately.
  */
 import { act, render } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"

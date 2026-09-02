@@ -350,7 +350,7 @@ html:not(.dark) [data-slot="input-group"] [data-slot="input-group-control"] {
   background-color: transparent;
 }
 
-/* Stock Card is rounded-xl; DESIGN.md wants every card at 24px so a p-4 +
+/* Stock Card is rounded-xl, but DESIGN.md wants every card at 24px so a p-4 +
    rounded-md child never touches the outer corner. Set here instead of
    editing the stock ui/ component, so registry re-pulls stay clean. */
 [data-slot="card"] {

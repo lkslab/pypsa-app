@@ -1,7 +1,7 @@
 /**
  * The boundary keeps a broken view from taking the whole shell down. What
  * matters is that the fallback never leaks the raw exception text by default,
- * that "Show details" reveals it on demand, and that "Reload view" gives the
+ * that clicking Show details reveals it, and that Reload view gives the
  * child tree another chance to render.
  */
 import { render, screen } from "@testing-library/react"
@@ -32,8 +32,8 @@ function RecoverableTree() {
 }
 
 describe("ErrorBoundary", () => {
-  // React logs caught render errors to console.error; the boundary is doing its job,
-  // so silence the noise rather than asserting on it.
+  // React logs caught render errors to console.error. The boundary is doing
+  // its job, so silence the noise rather than asserting on it.
   beforeEach(() => {
     vi.spyOn(console, "error").mockImplementation(() => {})
   })

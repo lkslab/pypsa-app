@@ -5,8 +5,8 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 /**
  * Keeps the shell alive when a view throws. ECharts and Plotly both throw on
  * data they dislike, and an unmounted React tree takes the tabs with it. The
- * exception text is behind a disclosure rather than in the headline: it's
- * developer detail, not something every user needs to see.
+ * exception text sits behind a disclosure since it's developer detail, not
+ * something every user needs to see.
  */
 export class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
   state: { error: Error | null } = { error: null }
