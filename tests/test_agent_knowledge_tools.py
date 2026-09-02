@@ -8,6 +8,8 @@ a whole card, and the notes that stop the assistant from promising a v1 topic or
 a draft method.
 """
 
+import asyncio
+import time
 from pathlib import Path
 
 import httpx
@@ -238,6 +240,30 @@ async def test_fetch_runs_once_per_root(
 
     await knowledge_tools.list_topics_impl(deps, "pypsa-eur")
     await knowledge_tools.list_topics_impl(deps, "pypsa-eur")
+
+    assert calls == [FIXTURE_ROOT]
+    assert ready == {str(FIXTURE_ROOT)}
+
+
+async def test_concurrent_first_calls_fetch_once(
+    deps: TurnDeps, ready: set[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The model opens a turn with parallel tool calls; only one may run git."""
+    ready.clear()
+    calls: list[Path] = []
+
+    def slow(root: Path, token: str | None) -> Path:
+        calls.append(root)
+        time.sleep(0.05)
+        return root
+
+    monkeypatch.setattr(knowledge, "ensure_knowledge", slow)
+
+    await asyncio.gather(
+        knowledge_tools.list_topics_impl(deps, "pypsa-eur"),
+        knowledge_tools.get_data_quality_impl(deps, "pypsa-eur", "de"),
+        knowledge_tools.get_topic_card_impl(deps, "pypsa-eur", "alpha"),
+    )
 
     assert calls == [FIXTURE_ROOT]
     assert ready == {str(FIXTURE_ROOT)}

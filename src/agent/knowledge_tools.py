@@ -19,6 +19,7 @@ again.
 """
 
 import asyncio
+import weakref
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -39,6 +40,16 @@ DRAFT_METHOD_NOTE = "Draft on this model: it does not exist for promises to the 
 
 # Roots this process has already fetched, so the git check is paid once.
 _ready: set[str] = set()
+
+# One fetch at a time. pydantic-ai runs a turn's tool calls concurrently and the
+# instructions steer the model to open with two of these, which on a cold
+# process would otherwise put two git checkouts on the same working tree. A
+# single lock is enough: there is one root per process. It is created per event
+# loop because an asyncio.Lock binds to the loop that first contends for it, and
+# the test suite runs a loop per test.
+_locks: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = (
+    weakref.WeakKeyDictionary()
+)
 
 knowledge_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
 
@@ -63,6 +74,15 @@ def _model_facing() -> Iterator[None]:
         raise ModelRetry(str(e)) from e
 
 
+def _fetch_lock() -> asyncio.Lock:
+    """The fetch lock for the running loop, created on first use."""
+    loop = asyncio.get_running_loop()
+    lock = _locks.get(loop)
+    if lock is None:
+        lock = _locks[loop] = asyncio.Lock()
+    return lock
+
+
 async def _root(deps: TurnDeps) -> Path:
     """The knowledge checkout for this turn, fetched if this process has not yet."""
     config = deps.knowledge
@@ -72,9 +92,15 @@ async def _root(deps: TurnDeps) -> Path:
     root = Path(config.root)
     if config.root in _ready:
         return root
-    with _model_facing():
-        root = await asyncio.to_thread(knowledge.ensure_knowledge, root, config.token)
-    _ready.add(config.root)
+    async with _fetch_lock():
+        # Whoever waited here may have been waiting for this very root.
+        if config.root in _ready:
+            return root
+        with _model_facing():
+            root = await asyncio.to_thread(
+                knowledge.ensure_knowledge, root, config.token
+            )
+        _ready.add(config.root)
     return root
 
 

@@ -19,12 +19,11 @@ where "v1" means "no executable spec".
 verbatim, so they say what to call next and never carry a path or a token.
 """
 
+import base64
 import logging
 import os
 import re
-import shutil
 import subprocess
-import tempfile
 from pathlib import Path
 from typing import Any, Literal
 
@@ -62,9 +61,12 @@ class KnowledgeError(Exception):
 def ensure_knowledge(root: Path, token: str | None) -> Path:
     """Make `root` a checkout of the knowledge repo at KNOWLEDGE_REV.
 
-    A no-op when root is already at that commit. Otherwise the repo is cloned
-    into a sibling temp directory and swapped in, so a failed or half-finished
-    fetch never leaves a partial tree where readers look.
+    A no-op when root is already at that commit. Otherwise the repo is fetched
+    into `root` itself — init, fetch, detached checkout, clean — never staged
+    elsewhere and renamed in: in server mode root is a bind mount, and renaming
+    onto a mountpoint fails with EBUSY. Every step is idempotent, so a failed
+    attempt leaves a directory the next call can pick up and finish. Submodules
+    are deliberately left uninitialised.
 
     Blocking: this shells out to git. Callers on the event loop run it in a
     thread.
@@ -72,26 +74,23 @@ def ensure_knowledge(root: Path, token: str | None) -> Path:
     if _head_sha(root) == KNOWLEDGE_REV:
         return root
 
-    staging = root.with_suffix(".tmp")
-    shutil.rmtree(staging, ignore_errors=True)
-    staging.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        # --no-checkout + checkout <sha>: the pinned commit need not be the tip
-        # of any branch. Submodules are deliberately left uninitialised.
-        _git(
-            staging.parent,
-            "clone",
-            "--no-checkout",
-            _auth_url(token),
-            str(staging),
-            token=token,
-        )
-        _git(staging, "checkout", "--detach", KNOWLEDGE_REV, token=token)
-    except KnowledgeError:
-        shutil.rmtree(staging, ignore_errors=True)
-        raise
-
-    _swap_in(staging, root)
+    root.mkdir(parents=True, exist_ok=True)
+    _git(root, "init", "-q", token=token)
+    # Branch heads rather than the bare sha: fetching a commit by name needs
+    # uploadpack.allowReachableSHA1InWant on the server side.
+    _git(
+        root,
+        "fetch",
+        "-q",
+        KNOWLEDGE_REPO_URL,
+        "+refs/heads/*:refs/remotes/origin/*",
+        token=token,
+        env=_auth_env(token),
+    )
+    _git(root, "checkout", "-q", "--force", "--detach", KNOWLEDGE_REV, token=token)
+    # Files that existed at the old rev but not this one are untracked now, and
+    # root is app-owned, so removing everything git does not know about is safe.
+    _git(root, "clean", "-qfdx", token=token)
     logger.info("Fetched knowledge base at %s", KNOWLEDGE_REV)
     return root
 
@@ -253,16 +252,23 @@ def _read(path: Path) -> dict[str, Any] | None:
     return doc if isinstance(doc, dict) else None
 
 
-def _auth_url(token: str | None) -> str:
-    """The clone URL, carrying the token when there is one.
+def _auth_env(token: str | None) -> dict[str, str]:
+    """Git config that authenticates one invocation, as actions/checkout does.
 
-    Only https github URLs are rewritten, so a file:// URL (tests, a local
-    mirror) is used as given.
+    The token travels as an environment-scoped `http.<host>.extraheader`, so it
+    never enters a URL: not in git's argv, where `ps` would show it, and not in
+    `.git/config`, which on a shared volume is readable by the sandbox the model
+    writes code for. Only https github URLs get a header — a file:// URL (tests,
+    a local mirror) needs none.
     """
-    prefix = "https://"
-    if not token or not KNOWLEDGE_REPO_URL.startswith(prefix):
-        return KNOWLEDGE_REPO_URL
-    return f"{prefix}x-access-token:{token}@{KNOWLEDGE_REPO_URL[len(prefix) :]}"
+    if not token or not KNOWLEDGE_REPO_URL.startswith("https://"):
+        return {}
+    basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
+    return {
+        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_KEY_0": "http.https://github.com/.extraheader",
+        "GIT_CONFIG_VALUE_0": f"Authorization: Basic {basic}",
+    }
 
 
 def _head_sha(root: Path) -> str | None:
@@ -276,18 +282,23 @@ def _head_sha(root: Path) -> str | None:
     return result.strip() or None
 
 
-def _git(cwd: Path, *args: str, token: str | None = None) -> str:
+def _git(
+    cwd: Path,
+    *args: str,
+    token: str | None = None,
+    env: dict[str, str] | None = None,
+) -> str:
     """Run git, returning stdout and raising the fetch error on any failure.
 
     git's own diagnostics are logged rather than raised — the assistant gets the
-    fixed _FETCH_FAILED text — and are redacted on the way to the log, because
-    git echoes the remote URL it failed on and that URL carries the token.
+    fixed _FETCH_FAILED text — and are redacted on the way to the log, in case a
+    remote it echoes back ever carries credentials.
     """
     try:
         result = subprocess.run(  # noqa: S603
             ["git", *args],  # noqa: S607
             cwd=cwd,
-            env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
+            env={**os.environ, "GIT_TERMINAL_PROMPT": "0", **(env or {})},
             capture_output=True,
             text=True,
             check=False,
@@ -306,19 +317,3 @@ def _redact(text: str, token: str | None) -> str:
     if token:
         text = text.replace(token, "***")
     return _USERINFO.sub("://***@", text.strip())
-
-
-def _swap_in(staging: Path, root: Path) -> None:
-    """Move the fresh checkout over root, dropping whatever was there.
-
-    A rename cannot land on a non-empty directory, so the old tree is renamed
-    out of the way first and deleted after the swap: readers see either the old
-    tree or the new one, never a directory mid-delete.
-    """
-    old = None
-    if root.exists():
-        old = Path(tempfile.mkdtemp(prefix=f"{root.name}.old-", dir=root.parent))
-        root.replace(old / "tree")
-    staging.replace(root)
-    if old is not None:
-        shutil.rmtree(old, ignore_errors=True)
