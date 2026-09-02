@@ -107,8 +107,7 @@ export default function NetworksListPage() {
   // Local mode links files in place and shares with no one, so upload, drop
   // and every visibility control disappear from this page there.
   const isLocal = deploymentMode === "local"
-  // Local mode links a .nc file in place through the same Open… dialog a project
-  // checkout uses; the upload dialog's local tab is gone.
+  // Local mode links a .nc file in place through the same Open… dialog a project checkout uses.
   const openAddNetwork = () => showDialog({ kind: isLocal ? "open-local" : "uploadNetwork" })
   const navigate = useNavigate()
   const openNetwork = useOpenStandalone()

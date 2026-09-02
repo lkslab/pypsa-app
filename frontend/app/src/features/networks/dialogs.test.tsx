@@ -102,7 +102,7 @@ describe("UploadNetworkDialog", () => {
   })
 })
 
-/** Local mode has no upload tab (a copy makes no sense with a real filesystem) and no local tab either now: Open… covers linking a file in place. */
+/** Local mode has no upload or local tab now, Open… covers linking a file in place. */
 describe("UploadNetworkDialog in local mode", () => {
   const setupLocal = () => {
     http.route("/api/v1/version/", {

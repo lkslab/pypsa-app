@@ -55,8 +55,8 @@ export function FileChooser({
   const highlightRow = (pick: ChooserPick) => {
     setHighlight(pick)
     rowRefs.current.get(pick.path)?.scrollIntoView({ block: "nearest" })
-    // A mouse click focuses the row itself, so keyboard nav afterwards would go
-    // nowhere once that row unmounts on navigation. Keep focus on the listbox.
+    // A mouse click focuses the row itself, so keyboard nav would go nowhere
+    // once that row unmounts on navigation.
     listRef.current?.focus()
   }
 
@@ -96,8 +96,7 @@ export function FileChooser({
     }
   }
 
-  // Without a highlight, confirming picks the open folder itself, only meaningful
-  // when a directory is a valid pick, which today is always ("any" allows dirs too).
+  // No highlight means confirm targets the open folder, valid since both select modes allow picking a directory.
   const dirIsAPick = select === "dir" || select === "any"
   const confirm = () => {
     if (highlight) onConfirm(highlight)

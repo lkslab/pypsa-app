@@ -26,7 +26,7 @@ describe("PathBar", () => {
 
   it("Enter prevents the default so it cannot also submit an ancestor form", async () => {
     // jsdom does not implement implicit form submission, so a real <form onSubmit>
-    // would never fire even without the fix. Assert the guard directly instead.
+    // would never fire even without the fix.
     const onNavigate = vi.fn()
     render(<PathBar path="/home/ada" onNavigate={onNavigate} />)
 
