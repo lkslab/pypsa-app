@@ -197,7 +197,7 @@ function BackendPicker({
 }: {
   selected: string[]
   onChange: (ids: string[]) => void
-  /** Only the edit dialog wants this: it has no other field to land focus on. */
+  /** Only the edit dialog wants this, since it has no other field to land focus on. */
   autoFocusFirst?: boolean
 }) {
   const { data: backends, isLoading } = useAdminBackends()
@@ -340,7 +340,7 @@ function TokenReveal({ token, onDone }: { token: string; onDone: () => void }) {
 
 type EditBackendsRequest = Extract<DialogRequest, { kind: "editServiceAccountBackends" }>
 
-/** Order-independent: what matters is which backends are picked, not the click order. */
+/** Order-independent, since what matters is which backends are picked, not the click order. */
 const sameSelection = (a: string[], b: string[]) =>
   a.length === b.length && a.every((id) => b.includes(id))
 

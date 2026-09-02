@@ -642,7 +642,7 @@ export default function AdminPage() {
   const { canAdminister, mode } = useAuth()
   const active = (RESOURCES as readonly string[]).includes(resource) ? (resource as Resource) : "users"
 
-  // Nothing to name for someone who is being turned away; the shell's "Admin"
+  // Nothing to name for someone who is being turned away. The shell's Admin
   // baseline stands over the access-denied state.
   useDocumentTitle(canAdminister ? `Admin · ${resourceLabel(active)}` : undefined)
 

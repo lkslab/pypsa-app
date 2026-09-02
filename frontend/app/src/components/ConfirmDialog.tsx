@@ -54,7 +54,7 @@ export function ConfirmDialog({
   const gated = !!confirmPhrase && typed.trim() !== confirmPhrase
 
   // The caller closes on success, so the dialog is usually gone before the write
-  // settles; the ref keeps that from becoming a state update on nothing.
+  // settles. The ref keeps that from becoming a state update on nothing.
   const mounted = useRef(true)
   useEffect(() => {
     mounted.current = true

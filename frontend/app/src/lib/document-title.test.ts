@@ -53,7 +53,7 @@ function Shell({ page, mounted }: { page?: string; mounted: boolean }) {
 
 describe("useBaselineTitle", () => {
   it("yields to the page below it and takes over again when it leaves", () => {
-    // Mounted together: the page's effect runs first, and still wins.
+    // Mounted together, so the page's effect runs first and still wins.
     const { rerender, unmount } = render(createElement(Shell, { mounted: true, page: "grid.nc" }))
     expect(document.title).toBe("grid.nc · PyPSA App")
 

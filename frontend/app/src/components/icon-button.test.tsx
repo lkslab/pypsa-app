@@ -1,9 +1,4 @@
-/**
- * An icon-only button says nothing on its own, so the label has to reach both
- * the accessibility tree and the pointer. What matters here is that one prop
- * does both, that the click still lands, and that a bound shortcut shows up as
- * a real <kbd> rather than plain text.
- */
+/** `label` doubles as the accessible name and the tooltip text, with a bound shortcut rendered as a real `<kbd>`. */
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { Search } from "lucide-react"

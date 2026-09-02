@@ -1,14 +1,8 @@
 /**
- * The browser tab title. The shell publishes a baseline for the section and the
- * page on screen overrides it, so every route says where it is even before its
- * artifact has a name.
- *
- * Claims are resolved by precedence, not by who wrote last: effects run
- * child-before-parent, so a page cannot win a race against the shell above it.
- * Level first, then mount order, so two claims of the same level (the workspace
- * and a tab whose content does not resolve) settle the same way however often
- * either re-renders. A claim with no title defers to the one below, which is how
- * a detail page waits out its query without blanking the section.
+ * The browser tab title. The page on screen overrides the shell's section
+ * baseline, ranked by level then mount order rather than by write order
+ * (child effects fire before parent). A claim with no title defers to the one
+ * below it, so a page can wait out its query without blanking the title.
  */
 import { useEffect, useId, useRef } from "react"
 
@@ -57,7 +51,7 @@ function useTitleClaim(title: string | undefined, level: number): void {
   }, [id, title, level, seq])
 }
 
-/** Set document.title to "<title> · PyPSA App", or the bare app name without one. */
+/** Sets document.title to `<title> · PyPSA App`, or the bare app name without one. */
 export function useDocumentTitle(title: string | undefined): void {
   useTitleClaim(title, PAGE)
 }

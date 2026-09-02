@@ -239,7 +239,7 @@ function HeaderHint({ hint, children }: { hint?: string; children: ReactNode }):
 }
 
 // A pinned cell paints over its neighbours, so it carries its own opaque
-// background — and has to repeat the row hover tint the row can no longer show.
+// background, plus the row hover tint the row can no longer show through it.
 const PINNED =
   "sticky left-0 z-10 bg-card group-hover/row:bg-[color-mix(in_oklab,var(--muted)_50%,var(--card))]"
 

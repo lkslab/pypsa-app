@@ -3,13 +3,9 @@ import { Kbd } from "@/components/ui/kbd"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 
 /**
- * Every icon-only button in the app. The label is required because an icon
- * alone names nothing: it becomes the accessible name and the tooltip text in
- * one go, so the two can never drift apart. `shortcut` is for the handful of
- * buttons bound in `lib/keys.ts`.
- *
- * Composes as a Base UI trigger — `<DropdownMenuTrigger render={<IconButton …/>}>`
- * puts the tooltip on the menu button itself.
+ * Icon-only button. `label` is the accessible name and the tooltip text, and
+ * `shortcut` renders keys bound in `lib/keys.ts`. Composes as a Base UI
+ * trigger, e.g. `<DropdownMenuTrigger render={<IconButton .../>}>`.
  */
 export function IconButton({
   label,

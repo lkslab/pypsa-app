@@ -1,9 +1,4 @@
-/**
- * EditServiceAccountBackendsDialog's Save is a re-scope, not a create, so sending
- * it with nothing changed would be a write with no effect. What is pinned here is
- * that the button stays disabled until the toggled set actually differs from what
- * the account already has.
- */
+/** Save re-scopes an existing account, so it stays disabled until the selection differs from what is already saved. */
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"

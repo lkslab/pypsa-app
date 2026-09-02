@@ -14,8 +14,8 @@ export function WorkspaceTitle(): null {
   const { data: network } = useNetwork(desc?.kind === "network" ? desc.networkId : undefined)
   const { data: report } = useReport(desc?.kind === "report" ? desc.reportId : undefined)
 
-  // The tab strip's own names, minus its "…": an unnamed tab leaves the title to
-  // the project rather than announcing that something is loading.
+  // The tab strip's own names, minus its "…". An unnamed tab leaves the title
+  // to the project rather than announcing that something is loading.
   const tabName =
     desc?.kind === "network"
       ? network && (network.name || network.filename)

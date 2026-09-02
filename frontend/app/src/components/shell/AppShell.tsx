@@ -119,7 +119,7 @@ export function ShellBreadcrumbs() {
 export function AppShell() {
   const { pathname } = useLocation()
   const { runsEnabled } = useAuth()
-  // The baseline title for every routed page; a detail page below overrides it.
+  // The baseline title for every routed page. A detail page below overrides it.
   useBaselineTitle(SECTIONS[sectionOf(pathname)])
   // A run outlives the user's attention, so finishing has to announce itself.
   useRunCompletionNotices(runsEnabled)
