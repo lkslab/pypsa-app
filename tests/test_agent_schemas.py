@@ -4,7 +4,11 @@ import pytest
 from pydantic import ValidationError
 
 from agent.schemas import ExecConfig, ProjectDirInfo, TurnRequest
-from pypsa_app.backend.schemas.agent import AgentMessageParts
+from pypsa_app.backend.schemas.agent import (
+    AgentMessageParts,
+    AgentMessageResponse,
+    AgentSessionUpdate,
+)
 
 
 def test_parts_roundtrip() -> None:
@@ -100,3 +104,33 @@ def test_turn_request_roundtrips_exec_and_project() -> None:
     assert parsed.exec == ExecConfig(**raw["exec"])
     assert parsed.project == ProjectDirInfo(**raw["project"])
     assert TurnRequest.model_validate(parsed.model_dump()) == parsed
+
+
+def test_agent_session_update_distinguishes_omitted_from_null_instructions() -> None:
+    omitted = AgentSessionUpdate.model_validate({})
+    assert "instructions" not in omitted.model_fields_set
+
+    cleared = AgentSessionUpdate.model_validate({"instructions": None})
+    assert "instructions" in cleared.model_fields_set
+    assert cleared.instructions is None
+
+    set_value = AgentSessionUpdate.model_validate({"instructions": "be terse"})
+    assert "instructions" in set_value.model_fields_set
+    assert set_value.instructions == "be terse"
+
+
+def test_agent_message_response_cache_tokens_default_to_null() -> None:
+    response = AgentMessageResponse.model_validate(
+        {
+            "id": "8a3a2e6e-0000-0000-0000-000000000000",
+            "role": "assistant",
+            "parts": {"version": 1, "parts": []},
+            "status": "complete",
+            "created_at": "2026-01-01T00:00:00",
+        }
+    )
+    assert response.cache_read_tokens is None
+    assert response.cache_write_tokens is None
+    dumped = response.model_dump(mode="json")
+    assert dumped["cache_read_tokens"] is None
+    assert dumped["cache_write_tokens"] is None
