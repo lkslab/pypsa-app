@@ -125,6 +125,7 @@ def test_upload_png_then_get_returns_it_inline(
     assert got.status_code == 200
     assert got.headers["content-type"].startswith("image/png")
     assert got.headers["content-disposition"] == "inline"
+    assert got.headers["x-content-type-options"] == "nosniff"
     assert got.content == b"\x89PNG\r\n\x1a\n"
 
 
@@ -150,6 +151,34 @@ def test_html_figure_is_served_with_sandbox_csp(
     assert got.status_code == 200
     assert got.headers["content-type"].startswith("text/html")
     assert got.headers["content-security-policy"] == "sandbox allow-scripts"
+    assert got.headers["x-content-type-options"] == "nosniff"
+
+
+def test_svg_figure_is_served_with_sandbox_csp_and_nosniff(
+    agent_client: TestClient, db: Session
+) -> None:
+    """An inline `<script>` in an agent-authored SVG must not execute on the
+    app origin, so the SVG gets the same sandbox CSP as HTML."""
+    user = add_user(db)
+    project = _add_project(db, user)
+    materialize(project)
+    token, session = _mint_turn(db, user, project)
+
+    r = _upload(
+        agent_client,
+        token,
+        filename="chart.svg",
+        content=b"<svg xmlns='http://www.w3.org/2000/svg'><script>1</script></svg>",
+        name="Vector",
+    )
+    assert r.status_code == 201, r.text
+    figure_id = r.json()["figure_id"]
+
+    got = agent_client.get(f"{AGENT_PREFIX}/sessions/{session.id}/figures/{figure_id}")
+    assert got.status_code == 200
+    assert got.headers["content-type"].startswith("image/svg+xml")
+    assert got.headers["content-security-policy"] == "sandbox allow-scripts"
+    assert got.headers["x-content-type-options"] == "nosniff"
 
 
 def test_upload_without_a_project_is_409(agent_client: TestClient, db: Session) -> None:

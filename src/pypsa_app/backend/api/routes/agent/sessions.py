@@ -206,8 +206,10 @@ def get_agent_figure(
 ) -> FileResponse:
     """Serve a figure a turn stored under this session, readable like its messages.
 
-    The CSP sandbox keeps agent-authored HTML on an opaque origin so it cannot
-    read the app's cookies or DOM.
+    The CSP sandbox keeps agent-authored HTML and SVG on an opaque origin so a
+    `<script>` in either cannot read the app's cookies or DOM. SVG needs it as
+    much as HTML: opened directly (not just embedded in an `<img>`, which never
+    executes scripts) a browser runs script content inside it same as HTML.
     """
     session = _readable_session(db, user, session_id)
     project = session.project
@@ -220,8 +222,11 @@ def get_agent_figure(
     if not path.is_file():
         raise HTTPException(404, "Figure not found")
     media_type = FIGURE_MEDIA[path.suffix]
-    headers = {"Content-Disposition": "inline"}
-    if media_type == "text/html":
+    headers = {
+        "Content-Disposition": "inline",
+        "X-Content-Type-Options": "nosniff",
+    }
+    if media_type in ("text/html", "image/svg+xml"):
         headers["Content-Security-Policy"] = "sandbox allow-scripts"
     return FileResponse(path, media_type=media_type, headers=headers)
 
