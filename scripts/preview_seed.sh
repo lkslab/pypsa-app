@@ -43,10 +43,11 @@ for _ in $(seq 1 60); do
 done
 [[ "$status" == COMPLETED ]] || { echo "seed run stuck in $status" >&2; exit 1; }
 
-# The outputs tree is the project workdir, so the clone dir prefixes the path.
-ncpath=$(api GET "/runs/$rid/outputs" | python3 -c '
+# The workdir is the workflow checkout, so the run's output lists under
+# results/ with no prefix.
+ncpath=$(api GET "/projects/$pid/workdir?path=results" | python3 -c '
 import json, sys
-print(next(e["path"] for e in json.load(sys.stdin) if e["path"].endswith("results/network.nc")))')
+print(next(e["path"] for e in json.load(sys.stdin)["entries"] if e["path"].endswith("results/network.nc")))')
 dl=$(api GET "/runs/$rid/outputs/$ncpath" -o "$NC" -w "%{http_code}")
 [[ "$dl" == 200 ]] || { echo "network download returned $dl" >&2; exit 1; }
 api POST /networks/ -F "file=@$NC;filename=network.nc" -o /dev/null
