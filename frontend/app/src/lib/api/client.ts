@@ -50,6 +50,7 @@ export type ToolCallPart = Extract<MessagePart, { type: "tool-call" }>
 export type ReportRefPart = Extract<MessagePart, { type: "report-ref" }>
 export type RunRefPart = Extract<MessagePart, { type: "run-ref" }>
 export type ChangeCardPart = Extract<MessagePart, { type: "change-card" }>
+export type FigurePart = Extract<MessagePart, { type: "figure" }>
 
 export class ApiError extends Error {
   status: number

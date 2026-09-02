@@ -12,7 +12,7 @@ import { ChatMessage, type TurnView } from "./ChatMessage"
 const RUN_ID = "33333333-3333-3333-3333-333333333333"
 
 function assistantTurn(parts: MessagePart[]): TurnView {
-  return { id: "m1", role: "assistant", parts, status: "complete" }
+  return { id: "m1", sessionId: "s1", role: "assistant", parts, status: "complete" }
 }
 
 function renderTurn(view: TurnView) {
@@ -71,6 +71,45 @@ describe("ChatMessage parts", () => {
     expect(screen.getByRole("link")).toHaveAttribute("href", "/projects/p1/changes")
   })
 
+  it("renders an image figure part with a session-scoped src and its name as alt text", () => {
+    stubFetch()
+    renderTurn(
+      assistantTurn([
+        {
+          type: "figure",
+          figure_id: "abc123.png",
+          name: "Capacity chart",
+          caption: "Installed capacity by carrier",
+          media_type: "image/png",
+        },
+      ]),
+    )
+
+    const img = screen.getByRole("img", { name: "Capacity chart" })
+    expect(img).toHaveAttribute("src", "/api/v1/agent/sessions/s1/figures/abc123.png")
+    expect(screen.getByText("Installed capacity by carrier")).toBeInTheDocument()
+  })
+
+  it("renders an html figure part as a sandboxed iframe", () => {
+    stubFetch()
+    renderTurn(
+      assistantTurn([
+        {
+          type: "figure",
+          figure_id: "def456.html",
+          name: "Interactive map",
+          caption: "",
+          media_type: "text/html",
+        },
+      ]),
+    )
+
+    const iframe = document.querySelector("iframe")
+    expect(iframe).not.toBeNull()
+    expect(iframe).toHaveAttribute("src", "/api/v1/agent/sessions/s1/figures/def456.html")
+    expect(iframe).toHaveAttribute("sandbox", "allow-scripts")
+  })
+
   it("renders a change-card part as plain text without an active project", () => {
     useTabStore.setState({ projects: {}, activeProjectId: undefined })
     stubFetch()
@@ -93,6 +132,7 @@ describe("ChatMessage parts", () => {
 describe("reasoning part", () => {
   const reasoningTurn = (status: TurnView["status"]): TurnView => ({
     id: "m1",
+    sessionId: "s1",
     role: "assistant",
     status,
     parts: [
@@ -119,6 +159,7 @@ describe("reasoning part", () => {
 describe("event-role message", () => {
   const eventTurn: TurnView = {
     id: "e1",
+    sessionId: "s1",
     role: "event",
     status: "complete",
     parts: [

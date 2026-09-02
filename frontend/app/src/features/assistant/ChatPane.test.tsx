@@ -389,6 +389,50 @@ describe("ChatPane live turn", () => {
 
 })
 
+describe("ChatPane figures", () => {
+  it("renders a figure event streamed live as a session-scoped image", async () => {
+    ScriptedEventSource.script = [
+      [
+        "figure",
+        {
+          figure_id: "abc123.png",
+          name: "Capacity chart",
+          caption: "Installed capacity by carrier",
+          media_type: "image/png",
+        },
+      ],
+    ]
+    setup({ messages: [streamingMessage] })
+
+    const img = await screen.findByRole("img", { name: "Capacity chart" })
+    expect(img).toHaveAttribute("src", "/api/v1/agent/sessions/s1/figures/abc123.png")
+  })
+
+  it("renders a persisted figure part after a reload", async () => {
+    setup({
+      messages: [
+        assistantMessage({
+          parts: {
+            version: 1,
+            parts: [
+              {
+                type: "figure",
+                figure_id: "abc123.png",
+                name: "Capacity chart",
+                caption: "Installed capacity by carrier",
+                media_type: "image/png",
+              },
+            ],
+          },
+        }),
+      ],
+    })
+
+    const img = await screen.findByRole("img", { name: "Capacity chart" })
+    expect(img).toHaveAttribute("src", "/api/v1/agent/sessions/s1/figures/abc123.png")
+  })
+})
+
 describe("ChatPane persisted turn states", () => {
   it("keeps the stopped treatment on a cancelled message after a reload", async () => {
     setup({
@@ -552,6 +596,24 @@ describe("ChatPane turn controls", () => {
   it("footnotes the tokens a turn cost in a tooltip", async () => {
     setup({
       messages: [{ ...answered, input_tokens: 1200, output_tokens: 340 }],
+    })
+    await userEvent.hover(await screen.findByLabelText("Token usage"))
+    expect(await screen.findByText("1k tokens (1k in / 340 out)")).toBeTruthy()
+  })
+
+  it("adds the cached count to the token tooltip when tokens were reused", async () => {
+    setup({
+      messages: [
+        { ...answered, input_tokens: 1200, output_tokens: 340, cache_read_tokens: 900 },
+      ],
+    })
+    await userEvent.hover(await screen.findByLabelText("Token usage"))
+    expect(await screen.findByText("1k tokens (1k in / 340 out / 900 cached)")).toBeTruthy()
+  })
+
+  it("leaves the cached count out of the tooltip when nothing was cached", async () => {
+    setup({
+      messages: [{ ...answered, input_tokens: 1200, output_tokens: 340, cache_read_tokens: 0 }],
     })
     await userEvent.hover(await screen.findByLabelText("Token usage"))
     expect(await screen.findByText("1k tokens (1k in / 340 out)")).toBeTruthy()
