@@ -56,14 +56,18 @@ async def upload_network(
         tmp.unlink(missing_ok=True)
         raise
 
-    return await queue_task(
-        import_network_from_file_flow,
-        owner=user,
-        db=db,
-        tmp_path=str(tmp),
-        original_filename=safe_filename,
-        user_id=str(user.id),
-    )
+    try:
+        return await queue_task(
+            import_network_from_file_flow,
+            owner=user,
+            db=db,
+            tmp_path=str(tmp),
+            original_filename=safe_filename,
+            user_id=str(user.id),
+        )
+    except Exception:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 @router.post("/from-url", status_code=202)

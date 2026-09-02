@@ -111,6 +111,35 @@ def test_the_uploaded_source_file_does_not_outlive_the_import(
     assert list(settings.networks_path.rglob("_upload_*")) == []
 
 
+def test_a_queueing_failure_does_not_orphan_the_uploaded_temp_file(
+    app: FastAPI, sources: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A 503 while the task backend is still starting up must not leak a temp file."""
+    from fastapi import HTTPException
+
+    from pypsa_app.backend.api.routes import network_ingest
+
+    async def failing_queue_task(*args: object, **kwargs: object) -> None:
+        raise HTTPException(503, "Task backend is starting up, retry shortly")
+
+    monkeypatch.setattr(network_ingest, "queue_task", failing_queue_task)
+    client = TestClient(app)
+
+    res = client.post(
+        "/networks/",
+        files={
+            "file": (
+                sources[".nc"].name,
+                sources[".nc"].read_bytes(),
+                "application/octet-stream",
+            )
+        },
+    )
+
+    assert res.status_code == 503
+    assert list(settings.networks_path.rglob("_upload_*")) == []
+
+
 def test_two_identical_uploads_are_two_networks(
     app: FastAPI, sources: dict[str, Path]
 ) -> None:
