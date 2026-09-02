@@ -128,11 +128,15 @@ def list_workdir(project: Project, rel_path: str = "") -> list[WorkdirEntry]:
             if child.name.startswith("."):
                 continue
             path = (rel / child.name).as_posix()
-            if child.is_dir():
-                entries.append(WorkdirEntry(child.name, path, "dir", None))
-            elif child.is_file():
-                size = child.stat().st_size
-                entries.append(WorkdirEntry(child.name, path, "file", size))
+            try:
+                if child.is_dir():
+                    entries.append(WorkdirEntry(child.name, path, "dir", None))
+                elif child.is_file():
+                    size = child.stat().st_size
+                    entries.append(WorkdirEntry(child.name, path, "file", size))
+            except OSError:
+                # A live run can remove an entry between the scandir and the stat.
+                continue
     entries.sort(key=lambda entry: (entry.kind != "dir", entry.name.lower()))
     return entries
 

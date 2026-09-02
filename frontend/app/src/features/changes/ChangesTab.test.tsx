@@ -175,4 +175,26 @@ describe("ChangesTab config lens", () => {
     expect(screen.queryByRole("option", { name: /run\.py/ })).not.toBeInTheDocument()
     expect(screen.queryByRole("option", { name: /base\.nc/ })).not.toBeInTheDocument()
   })
+
+  it("keeps a configfile from outside the scanned spots pickable", async () => {
+    http.route(DIFF, { base_sha: "abc", from_tree: "t", to_tree: "t", files: [] })
+    http.route(WORKDIR, (request) => {
+      const path = new URL(request.url).searchParams.get("path") ?? ""
+      return { path, entries: [] }
+    })
+    // The latest run used a nested config the root/config scan never lists.
+    http.route(RUNS, { data: [run({ configfile: "config/test/nested.yaml" })], meta: {} })
+    http.route(DEVIATIONS, {
+      base_sha: "abcdef1234",
+      configfile: "config/test/nested.yaml",
+      default_config_path: "config/default.yaml",
+      deviations: [],
+    })
+    mount()
+
+    await userEvent.click(await screen.findByRole("button", { name: /config/i }))
+
+    await userEvent.click(await screen.findByRole("combobox", { name: /config file to compare/i }))
+    expect(await screen.findByRole("option", { name: "config/test/nested.yaml" })).toBeInTheDocument()
+  })
 })

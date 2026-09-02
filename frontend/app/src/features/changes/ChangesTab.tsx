@@ -207,6 +207,9 @@ function ConfigLens({ projectId }: { projectId: string }) {
   const configfile = state.configfile ?? latestConfigfile ?? candidates[0] ?? null
 
   const options: ComboboxOption[] = candidates.map((c) => ({ value: c, label: c }))
+  // The chosen file can sit deeper than the scanned spots (config/test/…), so
+  // keep it pickable rather than a value absent from its own picker.
+  if (configfile && !candidates.includes(configfile)) options.unshift({ value: configfile, label: configfile })
   const deviations = useProjectConfigDeviations(projectId, configfile ?? undefined)
 
   const body = () => {
