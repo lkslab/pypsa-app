@@ -14,7 +14,7 @@ function TaskRow({ task }: { task: TaskEntry }) {
       {running ? (
         <Loader2 className="size-4 shrink-0 animate-spin text-primary" />
       ) : task.state === "SUCCESS" ? (
-        <CheckCircle2 className="size-4 shrink-0 text-green-500" />
+        <CheckCircle2 className="size-4 shrink-0 text-success" />
       ) : (
         <XCircle className="size-4 shrink-0 text-destructive" />
       )}

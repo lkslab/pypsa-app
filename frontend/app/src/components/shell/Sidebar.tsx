@@ -85,7 +85,7 @@ function RunsBadge() {
     <span
       className={cn(
         "pointer-events-none absolute right-1.5 top-1 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-medium tabular-nums",
-        runs.failed ? "bg-destructive text-white" : "bg-primary text-primary-foreground",
+        runs.failed ? "bg-destructive text-destructive-foreground" : "bg-primary text-primary-foreground",
       )}
     >
       {runs.active}

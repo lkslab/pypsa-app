@@ -23,13 +23,11 @@ export const RUN_STATUS_LABEL: Record<RunStatus, string> = {
 
 const STATUS_STYLES: Record<RunStatus, string> = {
   PENDING: "bg-secondary text-secondary-foreground",
-  SETUP: "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200",
-  RUNNING: "bg-sky-100 text-sky-900 dark:bg-sky-950 dark:text-sky-200",
-  COMPLETED: "bg-primary text-primary-foreground",
-  // The dark-mode destructive token is a light red, so white text on it fails
-  // contrast; pin the pairing per scheme instead of inheriting it.
-  FAILED: "bg-destructive text-white dark:bg-red-950 dark:text-red-100",
-  ERROR: "bg-destructive text-white dark:bg-red-950 dark:text-red-100",
+  SETUP: "bg-warning/10 text-warning",
+  RUNNING: "bg-info/10 text-info",
+  COMPLETED: "bg-success/10 text-success",
+  FAILED: "bg-destructive/10 text-destructive",
+  ERROR: "bg-destructive/10 text-destructive",
   CANCELLED: "bg-secondary text-muted-foreground",
 }
 
@@ -40,9 +38,9 @@ const STATUS_STYLES: Record<RunStatus, string> = {
  */
 const STATUS_GLYPH: Record<RunStatus, { icon: LucideIcon; className: string }> = {
   PENDING: { icon: Clock, className: "text-muted-foreground" },
-  SETUP: { icon: Wrench, className: "text-amber-600 dark:text-amber-400" },
-  RUNNING: { icon: Loader2, className: "animate-spin text-sky-600 dark:text-sky-400" },
-  COMPLETED: { icon: Check, className: "text-primary" },
+  SETUP: { icon: Wrench, className: "text-warning" },
+  RUNNING: { icon: Loader2, className: "animate-spin text-info" },
+  COMPLETED: { icon: Check, className: "text-success" },
   // FAILED = the run itself failed; ERROR = the run could not be created/dispatched.
   // Same red, distinct glyph shape so the two are told apart at a glance.
   FAILED: { icon: CircleAlert, className: "text-destructive" },

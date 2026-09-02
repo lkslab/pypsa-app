@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils"
 export function CarrierSwatch({ color, className }: { color: string; className?: string }) {
   return (
     <span
-      className={cn("size-2.5 shrink-0 border border-black/10", className)}
+      className={cn("size-2.5 shrink-0 border border-foreground/10", className)}
       style={{ backgroundColor: color }}
     />
   )
@@ -29,7 +29,7 @@ export function ComponentValue({
   }
   if (typeof value === "boolean" || dtype === "bool") {
     return value ? (
-      <Check className="size-3.5 text-green-500" />
+      <Check className="size-3.5 text-success" />
     ) : (
       <X className="size-3.5 text-muted-foreground/50" />
     )

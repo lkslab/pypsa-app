@@ -210,7 +210,7 @@ export default function RunsListPage() {
                   {r.git_sha?.slice(0, 8) ?? r.git_ref ?? "default"}
                   {r.git_dirty && (
                     <span
-                      className="ml-1.5 text-amber-600 dark:text-amber-500"
+                      className="ml-1.5 text-warning"
                       title="this run executed against a modified tree"
                     >
                       edited

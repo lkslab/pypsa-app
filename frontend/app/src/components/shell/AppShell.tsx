@@ -54,7 +54,7 @@ function DevBanner() {
       <button
         onClick={dismiss}
         aria-label="Dismiss"
-        className="absolute right-2 rounded-sm p-0.5 hover:bg-white/20"
+        className="absolute right-2 rounded-sm p-0.5 hover:bg-primary-foreground/20"
       >
         <X className="size-4" />
       </button>

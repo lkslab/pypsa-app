@@ -791,7 +791,7 @@ export default function RunDetailPage() {
           {run.git_dirty && (
             <Badge
               variant="outline"
-              className="border-amber-500/40 text-amber-600 dark:text-amber-500"
+              className="border-warning/40 text-warning"
               title="this run executed against a modified tree"
             >
               edited inputs

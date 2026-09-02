@@ -141,7 +141,7 @@ function Tab({
               closeTab()
             }}
             className={cn(
-              "ml-1 rounded-sm p-0.5 hover:bg-black/10 dark:hover:bg-white/15",
+              "ml-1 rounded-sm p-0.5 hover:bg-foreground/10",
               active ? "opacity-60 hover:opacity-100" : "opacity-0 group-hover:opacity-60 hover:!opacity-100",
             )}
           >

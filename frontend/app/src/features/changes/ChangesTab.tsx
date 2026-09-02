@@ -30,10 +30,10 @@ import { useIsDark } from "@/stores/theme"
 
 /** A muted foreground per change status, matching the +/- accents. */
 const STATUS_COLOR: Record<DiffFileEntry["status"], string> = {
-  added: "text-emerald-600 dark:text-emerald-400",
-  deleted: "text-red-600 dark:text-red-400",
-  modified: "text-amber-600 dark:text-amber-400",
-  renamed: "text-sky-600 dark:text-sky-400",
+  added: "text-success",
+  deleted: "text-destructive",
+  modified: "text-warning",
+  renamed: "text-info",
 }
 
 const STATUS_LABEL: Record<DiffFileEntry["status"], string> = {
@@ -162,8 +162,8 @@ function FilesLens({ projectId }: { projectId: string }) {
                 </span>
                 <span className="truncate font-mono">{filePath(file)}</span>
                 <span className="ml-auto flex shrink-0 items-center gap-2 tabular-nums">
-                  {file.additions != null && <span className="text-emerald-600 dark:text-emerald-400">+{file.additions}</span>}
-                  {file.deletions != null && <span className="text-red-600 dark:text-red-400">-{file.deletions}</span>}
+                  {file.additions != null && <span className="text-success">+{file.additions}</span>}
+                  {file.deletions != null && <span className="text-destructive">-{file.deletions}</span>}
                 </span>
               </button>
               {expanded && (
