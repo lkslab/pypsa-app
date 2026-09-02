@@ -19,7 +19,6 @@ if TYPE_CHECKING:
 
     from sqlalchemy.engine import CursorResult
 
-from pypsa_app.backend.api.routes.agent.sessions import _history
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
     AgentMessage,
@@ -27,6 +26,7 @@ from pypsa_app.backend.models import (
     RunStatus,
     _utcnow,
 )
+from pypsa_app.backend.services.agent_history import build_history
 from pypsa_app.backend.services.agent_turns import start_turn
 from pypsa_app.backend.services.backend_registry import backend_registry
 from pypsa_app.backend.services.run_live import prefect_log_text
@@ -200,16 +200,18 @@ def _prepare_resume(run_id: uuid.UUID) -> dict[str, Any] | None:
         db.commit()
         db.refresh(session)
 
-        history = _history(session)
+        history = build_history(session)
         project = session.project
         return {
             "session_id": session.id,
             "message_id": assistant_message.id,
             "user_id": run.user_id or session.user_id,
             "history": history,
+            "prompt": text,
             "project_id": session.project_id,
             "workflow_url": project.workflow_url if project else None,
             "model": session.model,
+            "instructions": session.instructions,
         }
 
 

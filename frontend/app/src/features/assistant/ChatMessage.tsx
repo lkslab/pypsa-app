@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { IconButton } from "@/components/icon-button"
 import type { AgentUsage } from "@/lib/api/agent-stream"
-import type { MessagePart } from "@/lib/api/client"
+import type { FigurePart, MessagePart } from "@/lib/api/client"
 import { copyToClipboard } from "@/lib/clipboard"
 import { projectPath } from "@/features/workspace/open"
 import { ChangeCard } from "@/features/changes/ChangeCard"
@@ -30,6 +30,7 @@ export type ExtendedPart =
 /** One turn, from either a persisted message or the stream in flight. */
 export interface TurnView {
   id: string
+  sessionId: string
   role: "user" | "assistant" | "event"
   parts: MessagePart[]
   status: "complete" | "streaming" | "error" | "cancelled" | "interrupted"
@@ -41,6 +42,16 @@ export interface TurnView {
 /** Compact token count, e.g. 175,983 -> 175k. Under 1000 stays exact. */
 function compactTokens(n: number): string {
   return n < 1000 ? String(n) : `${Math.floor(n / 1000)}k`
+}
+
+/** The token tooltip's text. Cached tokens only show once any were reused. */
+function tokenTooltip(usage: AgentUsage): string {
+  const cached =
+    usage.cache_read_tokens > 0 ? ` / ${compactTokens(usage.cache_read_tokens)} cached` : ""
+  return (
+    `${compactTokens(usage.input_tokens + usage.output_tokens)} tokens ` +
+    `(${compactTokens(usage.input_tokens)} in / ${compactTokens(usage.output_tokens)} out${cached})`
+  )
 }
 
 /** The plain text of a turn, tool calls and report links left out. */
@@ -86,7 +97,7 @@ export function ChatMessage({
             return (
               <Reasoning key={i} content={part.content} streaming={view.status === "streaming"} />
             )
-          return <PartView key={i} part={part} />
+          return <PartView key={i} part={part} sessionId={view.sessionId} />
         })}
         {view.status === "streaming" && view.parts.length === 0 && <Shimmer>Thinking…</Shimmer>}
         {view.status === "cancelled" && (
@@ -201,10 +212,7 @@ function TurnActions({ view, isLast }: { view: TurnView; isLast?: boolean }) {
           >
             <Info className="size-3.5" />
           </TooltipTrigger>
-          <TooltipContent>
-            {compactTokens(usage.input_tokens + usage.output_tokens)} tokens (
-            {compactTokens(usage.input_tokens)} in / {compactTokens(usage.output_tokens)} out)
-          </TooltipContent>
+          <TooltipContent>{tokenTooltip(usage)}</TooltipContent>
         </Tooltip>
       )}
       {view.createdAt && (
@@ -219,8 +227,14 @@ function TurnActions({ view, isLast }: { view: TurnView; isLast?: boolean }) {
   )
 }
 
-/** Text, report links and run chips. Tool calls are grouped a level up. */
-function PartView({ part }: { part: Exclude<MessagePart, { type: "tool-call" }> }) {
+/** Text, report links, run chips and figures. Tool calls are grouped a level up. */
+function PartView({
+  part,
+  sessionId,
+}: {
+  part: Exclude<MessagePart, { type: "tool-call" }>
+  sessionId: string
+}) {
   // Chat only renders inside a workspace, which is also the only place a report
   // opens. Without a project there is nowhere to send the reader, so the name
   // stands on its own rather than as a link that goes nowhere.
@@ -232,6 +246,8 @@ function PartView({ part }: { part: Exclude<MessagePart, { type: "tool-call" }> 
       return <RunChip runId={part.run_id} name={part.name} />
     case "change-card":
       return <ChangeCard part={part} />
+    case "figure":
+      return <FigureView sessionId={sessionId} part={part} />
     case "report-ref":
       if (!projectId) return <span className="w-fit text-sm">{part.name}</span>
       return (
@@ -245,6 +261,41 @@ function PartView({ part }: { part: Exclude<MessagePart, { type: "tool-call" }> 
     default:
       return null
   }
+}
+
+/** A figure a tool attached to the turn. Images render inline, HTML runs
+ * sandboxed in an iframe so an agent-authored script cannot read the app's
+ * cookies or DOM. A chat bubble can render an image too narrow to read, so
+ * both kinds link out to the full-size figure in a new tab. */
+function FigureView({ sessionId, part }: { sessionId: string; part: FigurePart }) {
+  const src = `/api/v1/agent/sessions/${sessionId}/figures/${part.figure_id}`
+  return (
+    <div className="flex flex-col gap-1">
+      {part.media_type.startsWith("image/") ? (
+        <a href={src} target="_blank" rel="noreferrer">
+          <img src={src} alt={part.name} className="max-w-full rounded-md border border-border" />
+        </a>
+      ) : (
+        <iframe
+          src={src}
+          title={part.name}
+          sandbox="allow-scripts"
+          className="h-96 w-full rounded-md border border-border"
+        />
+      )}
+      <div className="flex items-center gap-2 text-xs text-muted-foreground">
+        {part.caption && <span>{part.caption}</span>}
+        <a
+          href={src}
+          target="_blank"
+          rel="noreferrer"
+          className="underline underline-offset-2 hover:text-foreground"
+        >
+          Open
+        </a>
+      </div>
+    </div>
+  )
 }
 
 /** Empty summary means running while streaming, incomplete only if the turn stopped or failed. */

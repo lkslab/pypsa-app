@@ -420,6 +420,8 @@ class AgentSession(Base):
     name: Mapped[str] = mapped_column(String(255), default=DEFAULT_SESSION_NAME)
     # Null means the instance default model.
     model: Mapped[str | None] = mapped_column(String(255), default=None)
+    # Extra instructions folded into the agent's dynamic system prompt for this session.
+    instructions: Mapped[str | None] = mapped_column(Text, default=None)
 
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP, default=_utcnow, server_default=func.now(), nullable=False
@@ -464,6 +466,10 @@ class AgentMessage(Base):
     tree_sha: Mapped[str | None] = mapped_column(String(40))
     input_tokens: Mapped[int | None] = mapped_column(Integer, default=None)
     output_tokens: Mapped[int | None] = mapped_column(Integer, default=None)
+    # The PydanticAI messages this turn produced, stored opaque and replayed as history.
+    model_messages: Mapped[Any | None] = mapped_column(JSON, default=None)
+    cache_read_tokens: Mapped[int | None] = mapped_column(Integer, default=None)
+    cache_write_tokens: Mapped[int | None] = mapped_column(Integer, default=None)
 
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP, default=_utcnow, server_default=func.now(), nullable=False

@@ -17,6 +17,7 @@ from agent.tools import TurnDeps
 PROMOTE_BACKCHANNEL = "http://app:8000/api/v1/agent/networks/promote"
 RUNS_BACKCHANNEL = "http://app:8000/api/v1/agent/runs"
 WORKSPACE_BACKCHANNEL = "http://app:8000/api/v1/agent/workspace"
+FIGURES_BACKCHANNEL = "http://app:8000/api/v1/agent/figures"
 
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"
 
@@ -366,6 +367,65 @@ async def test_create_workspace_surfaces_error(deps: TurnDeps) -> None:
     assert "status" not in result
 
 
+@respx.mock
+async def test_attach_figure_posts_multipart_and_returns_reference(
+    deps: TurnDeps,
+) -> None:
+    path = _project_path(deps)
+    (path / "chart.png").write_bytes(b"\x89PNGdata")
+    route = respx.post(FIGURES_BACKCHANNEL).mock(
+        return_value=httpx.Response(
+            201,
+            json={
+                "figure_id": "abc123.png",
+                "name": "Chart",
+                "caption": "a caption",
+                "media_type": "image/png",
+            },
+        )
+    )
+
+    result = await tools.attach_figure_impl(deps, "chart.png", "Chart", "a caption")
+
+    assert route.called
+    body = route.calls[0].request.read()
+    assert b"chart.png" in body
+    assert b"\x89PNGdata" in body
+    assert b'name="name"' in body
+    assert b"Chart" in body
+    assert b'name="caption"' in body
+    assert b"a caption" in body
+    assert result == {
+        "figure_id": "abc123.png",
+        "name": "Chart",
+        "caption": "a caption",
+        "media_type": "image/png",
+    }
+
+
+async def test_attach_figure_missing_file_is_retryable(deps: TurnDeps) -> None:
+    with pytest.raises(ModelRetry):
+        await tools.attach_figure_impl(deps, "missing.png", "Chart")
+
+
+@pytest.mark.parametrize("bad_path", ["../escape.png", "/etc/passwd"])
+async def test_attach_figure_rejects_escapes(deps: TurnDeps, bad_path: str) -> None:
+    with pytest.raises(ModelRetry):
+        await tools.attach_figure_impl(deps, bad_path, "Chart")
+
+
+@respx.mock
+async def test_attach_figure_surfaces_backend_error_as_retry(deps: TurnDeps) -> None:
+    path = _project_path(deps)
+    (path / "chart.txt").write_bytes(b"not an image")
+    respx.post(FIGURES_BACKCHANNEL).mock(
+        return_value=httpx.Response(422, json={"detail": "unsupported figure type"})
+    )
+
+    with pytest.raises(ModelRetry, match="unsupported figure type"):
+        await tools.attach_figure_impl(deps, "chart.txt", "Chart")
+
+
 async def test_edit_file_replaces_unique_match(deps: TurnDeps) -> None:
     path = _project_path(deps)
     await tools.write_file_impl(deps, "note.txt", "alpha beta gamma")
@@ -454,6 +514,7 @@ EXEC_TOOLS = {
     "edit_file",
     "snakemake",
     "get_run_status",
+    "attach_figure",
 }
 
 

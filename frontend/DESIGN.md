@@ -48,8 +48,10 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
 - Detail page: `flex h-full flex-col` > `IdentityBar` (`h-9 border-b bg-background px-3`, actions pinned
   right) > `SectionTabs` (`TabsList variant="line" m-2`) > body (`shell/IdentityBar.tsx`,
   `shell/SectionTabs.tsx`, `features/runs/RunDetailPage.tsx`). Tabs switch sections, never hold actions.
-- Form page: `mx-auto max-w-2xl p-6 gap-6`, `h1.text-2xl.font-semibold.tracking-tight`, sections are
-  `h2.text-sm.font-medium` + content separated by `gap-8`, no `Card` (`features/settings/SettingsPage.tsx`).
+- Form page: `mx-auto max-w-4xl px-6 py-10`, list-page header row, then one `SettingsSection` per topic:
+  `grid md:grid-cols-[14rem_minmax(0,1fr)] gap-8 py-6 border-b last:border-b-0`, left cell
+  `h2.text-sm.font-medium` + one-line `p.text-xs.text-muted-foreground`, right cell the controls at
+  `max-w-sm`. No `Card` (`features/settings/SettingsPage.tsx`).
 - Containers: white space groups, surfaces emphasize. One `Card` per view at most, and only around a table
   or a floating panel. No card inside a card, no bordered section wrappers.
 - Metadata: one `·`-separated `text-xs text-muted-foreground` line (`RunDetailPage.tsx` log toolbar,

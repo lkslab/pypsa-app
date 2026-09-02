@@ -143,10 +143,52 @@ def test_build_payload_model_resolution(monkeypatch: pytest.MonkeyPatch) -> None
     assert stale["model"]["model"] == "default-model"
 
 
+def test_build_payload_instructions_none_by_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
+    payload = turns._build_payload(uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), [])
+    assert payload["instructions"] is None
+
+
+def test_build_payload_instructions_forwarded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
+    payload = turns._build_payload(
+        uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), [], instructions="Answer in French."
+    )
+    assert payload["instructions"] == "Answer in French."
+
+
 def test_accumulator_folds_run_created_into_run_ref() -> None:
     acc = turns._PartsAccumulator()
     acc.take(TurnEvent("run-created", {"run_id": "r1", "name": "run-x"}))
     assert acc.parts == [{"type": "run-ref", "run_id": "r1", "name": "run-x"}]
+
+
+def test_accumulator_folds_figure_event_into_figure_part() -> None:
+    acc = turns._PartsAccumulator()
+    acc.take(
+        TurnEvent(
+            "figure",
+            {
+                "figure_id": "f1.png",
+                "name": "Chart",
+                "caption": "a caption",
+                "media_type": "image/png",
+            },
+        )
+    )
+    assert acc.parts == [
+        {
+            "type": "figure",
+            "figure_id": "f1.png",
+            "name": "Chart",
+            "caption": "a caption",
+            "media_type": "image/png",
+        }
+    ]
 
 
 async def test_buffer_replays_then_tails() -> None:
@@ -200,6 +242,7 @@ async def test_start_turn_passes_session_project_into_payload(
         message_id=msg.id,
         user_id=test_user.id,
         history=[],
+        prompt="hi",
         project_id=session.project_id,
         workflow_url=project.workflow_url,
     )
@@ -209,6 +252,38 @@ async def test_start_turn_passes_session_project_into_payload(
         "project_id": str(project.id),
         "workflow_url": "https://github.com/PyPSA/pypsa-eur",
     }
+
+
+async def test_start_turn_passes_session_instructions_into_payload(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    test_user, session, msg = seed_streaming_message(db)
+    session.instructions = "Answer in French."
+    db.commit()
+    db.refresh(session)
+
+    captured: dict = {}
+
+    async def fake_stream(payload):
+        captured.update(payload)
+        yield TurnEvent("done", {})
+
+    monkeypatch.setattr(turns, "stream_turn", fake_stream)
+    monkeypatch.setattr(
+        "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
+    )
+
+    turns.start_turn(
+        session_id=session.id,
+        message_id=msg.id,
+        user_id=test_user.id,
+        history=[],
+        prompt="hi",
+        instructions=session.instructions,
+    )
+    await asyncio.wait_for(turns._tasks[msg.id], 5)
+
+    assert captured["instructions"] == "Answer in French."
 
 
 async def test_run_turn_persists_message(
@@ -241,7 +316,11 @@ async def test_run_turn_persists_message(
     )
 
     turns.start_turn(
-        session_id=session.id, message_id=msg.id, user_id=test_user.id, history=[]
+        session_id=session.id,
+        message_id=msg.id,
+        user_id=test_user.id,
+        history=[],
+        prompt="hi",
     )
     await asyncio.wait_for(turns._tasks[msg.id], 5)
 
@@ -253,6 +332,123 @@ async def test_run_turn_persists_message(
     assert types == ["text", "tool-call"]
     assert saved.parts["parts"][0]["text"] == "Hello"
     assert saved.parts["parts"][1]["summary"] == "2 networks"
+
+
+async def test_run_turn_persists_figure_part(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    test_user, session, msg = seed_streaming_message(db)
+
+    async def fake_stream(payload):
+        yield TurnEvent(
+            "figure",
+            {
+                "figure_id": "f1.png",
+                "name": "Chart",
+                "caption": "",
+                "media_type": "image/png",
+            },
+        )
+        yield TurnEvent("done", {})
+
+    monkeypatch.setattr(turns, "stream_turn", fake_stream)
+    monkeypatch.setattr(
+        "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
+    )
+
+    turns.start_turn(
+        session_id=session.id,
+        message_id=msg.id,
+        user_id=test_user.id,
+        history=[],
+        prompt="hi",
+    )
+    await asyncio.wait_for(turns._tasks[msg.id], 5)
+
+    db.expire_all()
+    saved = db.get(AgentMessage, msg.id)
+    figures = [p for p in saved.parts["parts"] if p["type"] == "figure"]
+    assert figures == [
+        {
+            "type": "figure",
+            "figure_id": "f1.png",
+            "name": "Chart",
+            "caption": "",
+            "media_type": "image/png",
+        }
+    ]
+
+
+async def test_run_turn_persists_model_messages_and_cache_counts(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    test_user, session, msg = seed_streaming_message(db)
+    recorded = [{"kind": "request", "parts": []}]
+
+    async def fake_stream(payload):
+        yield TurnEvent("text-delta", {"delta": "hi"})
+        yield TurnEvent("history", {"messages": recorded})
+        yield TurnEvent(
+            "usage",
+            {
+                "input_tokens": 10,
+                "output_tokens": 5,
+                "cache_read_tokens": 3,
+                "cache_write_tokens": 7,
+            },
+        )
+        yield TurnEvent("done", {})
+
+    monkeypatch.setattr(turns, "stream_turn", fake_stream)
+    monkeypatch.setattr(
+        "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
+    )
+
+    turns.start_turn(
+        session_id=session.id,
+        message_id=msg.id,
+        user_id=test_user.id,
+        history=[],
+        prompt="hi",
+    )
+    await asyncio.wait_for(turns._tasks[msg.id], 5)
+
+    db.expire_all()
+    saved = db.get(AgentMessage, msg.id)
+    assert saved.model_messages == recorded
+    assert saved.cache_read_tokens == 3
+    assert saved.cache_write_tokens == 7
+
+
+async def test_subscriber_never_sees_the_history_event(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    test_user, session, msg = seed_streaming_message(db)
+
+    async def fake_stream(payload):
+        yield TurnEvent("text-delta", {"delta": "hi"})
+        yield TurnEvent("history", {"messages": [{"kind": "request", "parts": []}]})
+        yield TurnEvent("usage", {"input_tokens": 1, "output_tokens": 1})
+        yield TurnEvent("done", {})
+
+    monkeypatch.setattr(turns, "stream_turn", fake_stream)
+    monkeypatch.setattr(
+        "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
+    )
+
+    turns.start_turn(
+        session_id=session.id,
+        message_id=msg.id,
+        user_id=test_user.id,
+        history=[],
+        prompt="hi",
+    )
+    task = turns._tasks[msg.id]
+    buffer = turns.get_buffer(msg.id)
+    events = [event async for event in buffer.subscribe()]
+    await asyncio.wait_for(task, 5)
+
+    assert not any(e.event == "history" for e in events)
 
 
 async def test_upstream_done_not_duplicated(
@@ -271,7 +467,11 @@ async def test_upstream_done_not_duplicated(
     )
 
     turns.start_turn(
-        session_id=session.id, message_id=msg.id, user_id=test_user.id, history=[]
+        session_id=session.id,
+        message_id=msg.id,
+        user_id=test_user.id,
+        history=[],
+        prompt="hi",
     )
     task = turns._tasks[msg.id]
     buffer = turns.get_buffer(msg.id)
@@ -303,7 +503,11 @@ async def test_persist_failure_still_cleans_up_registries(
     )
 
     turns.start_turn(
-        session_id=session.id, message_id=msg.id, user_id=test_user.id, history=[]
+        session_id=session.id,
+        message_id=msg.id,
+        user_id=test_user.id,
+        history=[],
+        prompt="hi",
     )
     task = turns._tasks[msg.id]
     await asyncio.wait_for(task, 5)
@@ -375,6 +579,7 @@ async def _run_stream(
         message_id=msg.id,
         user_id=user.id,
         history=[],
+        prompt="hi",
         project_id=session.project_id,
     )
     task = turns._tasks[msg.id]
@@ -572,7 +777,11 @@ async def test_double_cancel_does_not_abort_cleanup(
     )
 
     turns.start_turn(
-        session_id=session.id, message_id=msg.id, user_id=test_user.id, history=[]
+        session_id=session.id,
+        message_id=msg.id,
+        user_id=test_user.id,
+        history=[],
+        prompt="hi",
     )
     task = turns._tasks[msg.id]
     await asyncio.sleep(0.01)

@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import type { AgentLLMSettingsUpdate } from "@/lib/api/client"
 import { useAgentLLMSettings, useUpdateAgentLLMSettings } from "@/lib/api/queries"
+import { SettingsSection } from "./SettingsSection"
 
 /** A comma list mirrors the stored order, so join and split stay symmetric. */
 const joinModels = (models: string[]) => models.join(", ")
@@ -48,12 +48,8 @@ export function AgentLLMSettings() {
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Assistant model</CardTitle>
-      </CardHeader>
-      <CardContent>
-      <div className="flex flex-col gap-3">
+    <SettingsSection title="Assistant model" description="Any OpenAI-compatible endpoint.">
+      <div className="flex max-w-sm flex-col gap-4">
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="agent-base-url">Base URL</Label>
           <Input
@@ -88,7 +84,6 @@ export function AgentLLMSettings() {
           </Button>
         </div>
       </div>
-      </CardContent>
-    </Card>
+    </SettingsSection>
   )
 }
