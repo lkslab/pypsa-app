@@ -385,7 +385,7 @@ function NetworksTab() {
     { sortBy: "created_at", pageSize: PAGE_SIZE, facets: ["owner"] },
   )
   const { search, offset, sortBy, sortDir, owner } = list
-  const { data, isLoading, isFetching, error } = useAdminNetworks(params)
+  const { data, isLoading, isFetching, error, refetch } = useAdminNetworks(params)
 
   const total = data?.meta.total ?? 0
   useOffsetGuard(offset, total, isLoading, setList)
@@ -415,6 +415,7 @@ function NetworksTab() {
         isLoading={isLoading}
         error={error}
         errorLabel="networks"
+        onRetry={() => void refetch()}
         primaryHeader="Network"
         primarySortField="name"
         sortBy={sortBy}
@@ -472,7 +473,7 @@ function RunsTab() {
     { sortBy: "created_at", pageSize: PAGE_SIZE, facets: ["status", "backend"] },
   )
   const { search, offset, sortBy, sortDir, status, backend } = list
-  const { data, isLoading, isFetching, error } = useAdminRuns(params)
+  const { data, isLoading, isFetching, error, refetch } = useAdminRuns(params)
 
   const total = data?.meta.total ?? 0
   useOffsetGuard(offset, total, isLoading, setList)
@@ -509,6 +510,7 @@ function RunsTab() {
         isLoading={isLoading}
         error={error}
         errorLabel="runs"
+        onRetry={() => void refetch()}
         primaryHeader="Workflow"
         primarySortField="workflow"
         sortBy={sortBy}

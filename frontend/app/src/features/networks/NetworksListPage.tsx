@@ -39,7 +39,6 @@ import {
   type ListColumn,
 } from "@/components/list-controls"
 import { IconButton } from "@/components/icon-button"
-import { TableSkeleton } from "@/components/skeletons"
 import { useAuth, useIsOwner, useMayWrite } from "@/stores/auth"
 import type { NetworkResponse } from "@/lib/api/client"
 import { useActiveRunCount, useNetworks, useUpdateNetwork } from "@/lib/api/queries"
@@ -71,6 +70,7 @@ const COLUMNS: ListColumn<NetworkResponse>[] = [
   {
     value: "components",
     label: "Components",
+    hint: "Component tables the network holds",
     className: "hidden lg:table-cell",
     cellClassName: "text-xs text-muted-foreground",
     cell: (n) => componentSummary(n),
@@ -78,6 +78,7 @@ const COLUMNS: ListColumn<NetworkResponse>[] = [
   {
     value: "snapshots",
     label: "Snapshots",
+    hint: "Time steps in the network",
     className: "hidden md:table-cell",
     cell: (n) => n.dimensions?.timesteps.count ?? "–",
   },
@@ -271,9 +272,6 @@ export default function NetworksListPage() {
             </div>
           </div>
 
-          {isLoading ? (
-            <TableSkeleton columns={visibleColumns.length + 2} />
-          ) : (
           <ListTable
             columns={visibleColumns}
             rows={data?.data}
@@ -404,7 +402,6 @@ export default function NetworksListPage() {
               </Empty>
             }
           />
-          )}
 
           <div className="flex items-center justify-between text-sm text-muted-foreground">
             <span>

@@ -37,7 +37,6 @@ import {
   type ListColumn,
 } from "@/components/list-controls"
 import { IconButton } from "@/components/icon-button"
-import { TableSkeleton } from "@/components/skeletons"
 import type { ProjectResponse } from "@/lib/api/client"
 import { createAgentSession, showApiError, useCreateProject, useProjects } from "@/lib/api/queries"
 import { DateTime } from "@/components/date-time"
@@ -69,6 +68,7 @@ const COLUMNS: ListColumn<ProjectResponse>[] = [
   {
     value: "visibility",
     label: "Visibility",
+    hint: "Who can see the project",
     className: "hidden lg:table-cell",
     cellClassName: "text-sm",
     cell: (p) => (p.visibility === "public" ? "Public" : "Private"),
@@ -211,9 +211,6 @@ export default function ProjectsListPage() {
             </div>
           </div>
 
-          {isLoading ? (
-            <TableSkeleton columns={visibleColumns.length + 2} />
-          ) : (
           <ListTable
             columns={visibleColumns}
             rows={data?.data}
@@ -304,7 +301,6 @@ export default function ProjectsListPage() {
               </Empty>
             }
           />
-          )}
 
           <div className="flex items-center justify-between text-sm text-muted-foreground">
             <span>

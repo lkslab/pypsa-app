@@ -4,6 +4,7 @@
  */
 import { Card } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 
 /** Centered fading bars, the fallback while a route chunk loads. */
 export function PageSkeleton() {
@@ -16,34 +17,44 @@ export function PageSkeleton() {
   )
 }
 
-/** The shape of a list table before its rows arrive. */
+/**
+ * Placeholder body rows at the list-table geometry. Rendered inside a
+ * `TableBody`, so ListTable can draw it under its own real header.
+ */
+export function SkeletonRows({ rows, columns }: { rows: number; columns: number }) {
+  return (
+    <>
+      {Array.from({ length: rows }).map((_, r) => (
+        <TableRow key={r}>
+          {Array.from({ length: columns }).map((_, c) => (
+            <TableCell key={c} className="px-4 py-3">
+              <Skeleton className="h-4 w-24" />
+            </TableCell>
+          ))}
+        </TableRow>
+      ))}
+    </>
+  )
+}
+
+/** The shape of a list table before its columns are even known. */
 export function TableSkeleton({ rows = 5, columns = 6 }: { rows?: number; columns?: number }) {
   return (
-    <Card className="overflow-hidden py-0">
-      <div className="overflow-x-auto">
-        <table className="w-full">
-          <thead>
-            <tr className="border-b bg-muted/30">
-              {Array.from({ length: columns }).map((_, i) => (
-                <th key={i} className="h-12 px-4 text-left align-middle">
-                  <Skeleton className="h-4 w-16" />
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {Array.from({ length: rows }).map((_, r) => (
-              <tr key={r} className="border-b border-border/50">
-                {Array.from({ length: columns }).map((_, c) => (
-                  <td key={c} className="p-4">
-                    <Skeleton className="h-4 w-24" />
-                  </td>
-                ))}
-              </tr>
+    <Card className="gap-0 py-0">
+      <Table>
+        <TableHeader>
+          <TableRow>
+            {Array.from({ length: columns }).map((_, i) => (
+              <TableHead key={i} className="px-4">
+                <Skeleton className="h-4 w-16" />
+              </TableHead>
             ))}
-          </tbody>
-        </table>
-      </div>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          <SkeletonRows rows={rows} columns={columns} />
+        </TableBody>
+      </Table>
     </Card>
   )
 }
