@@ -12,9 +12,10 @@ workdir paths.
 from __future__ import annotations
 
 import json
+import os
 import shutil
 from pathlib import Path
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, Literal, NamedTuple
 
 from pypsa_app.backend.services.network import (
     import_network_file,
@@ -35,10 +36,12 @@ if TYPE_CHECKING:
 
 
 class WorkdirEntry(NamedTuple):
-    """One file in a workdir listing, keyed by its workdir-relative path."""
+    """One child of a listed workdir directory, keyed by its relative path."""
 
+    name: str
     path: str
-    size: int
+    kind: Literal["dir", "file"]
+    size: int | None
 
 
 class WorkspaceNotReadyError(Exception):
@@ -105,24 +108,37 @@ def _resolve_visible(root: Path, rel_path: str, *, must_exist: bool) -> Path:
     return path
 
 
-def list_workdir(project: Project) -> list[WorkdirEntry]:
-    """All files in the workdir as sorted relative POSIX paths with sizes.
+def list_workdir(project: Project, rel_path: str = "") -> list[WorkdirEntry]:
+    """The direct children of one workdir directory, dirs first.
 
-    Any dot-prefixed segment hides the file, which keeps .git and .snakemake
-    out of the listing.
+    Dot-prefixed names stay hidden, which keeps .git, .snakemake and .pypsa-app
+    out of the listing. Escapes and dot segments 404 exactly like file
+    resolution, and symlinks are reported by what they point at.
     """
     root = project_dir(project)
-    if not root.is_dir():
+    if rel_path == "" and not root.is_dir():
         return []
+    target = _resolve_visible(root, rel_path, must_exist=True)
+    if not target.is_dir():
+        raise InvalidPathError(404, f"Not a directory: {target.name}")
+    rel = target.relative_to(root.resolve())
     entries = []
-    for path in root.rglob("*"):
-        if not path.is_file():
-            continue
-        rel = path.relative_to(root)
-        if any(part.startswith(".") for part in rel.parts):
-            continue
-        entries.append(WorkdirEntry(rel.as_posix(), path.stat().st_size))
-    return sorted(entries, key=lambda entry: entry.path)
+    with os.scandir(target) as children:
+        for child in children:
+            if child.name.startswith("."):
+                continue
+            path = (rel / child.name).as_posix()
+            try:
+                if child.is_dir():
+                    entries.append(WorkdirEntry(child.name, path, "dir", None))
+                elif child.is_file():
+                    size = child.stat().st_size
+                    entries.append(WorkdirEntry(child.name, path, "file", size))
+            except OSError:
+                # A live run can remove an entry between the scandir and the stat.
+                continue
+    entries.sort(key=lambda entry: (entry.kind != "dir", entry.name.lower()))
+    return entries
 
 
 def resolve_workdir_file(project: Project, rel_path: str) -> Path:
@@ -151,7 +167,7 @@ def write_workdir_file(
     except Exception:
         path.unlink(missing_ok=True)
         raise
-    return WorkdirEntry(rel.as_posix(), size)
+    return WorkdirEntry(path.name, rel.as_posix(), "file", size)
 
 
 def promote_network(

@@ -125,7 +125,6 @@ const setup = ({
     http.route(`/api/v1/runs/${RUN_ID}`, run(runOverrides))
   }
   http.route(`/api/v1/runs/${RUN_ID}/workflow`, workflow)
-  http.route(`/api/v1/runs/${RUN_ID}/outputs`, [])
   http.route("/api/v1/runs/", { data: runsList, meta: {} })
 
   const client = testQueryClient()
@@ -250,7 +249,7 @@ describe("RunDetailPage", () => {
     expect(await screen.findByText("runs list")).toBeInTheDocument()
   })
 
-  it("refreshes workflow and outputs once when the run finishes", async () => {
+  it("refreshes the workflow once when the run finishes", async () => {
     const client = setup()
     await screen.findByText("pypsa-eur")
     const seen = recordInvalidations(client)
@@ -259,8 +258,15 @@ describe("RunDetailPage", () => {
     })
     await waitFor(() => {
       expect(seen).toContainEqual(["run-workflow", RUN_ID])
-      expect(seen).toContainEqual(["run-outputs", RUN_ID])
     })
+  })
+
+  it("renders no Output files card on the overview and never asks for an outputs list", async () => {
+    setup({ runOverrides: { status: "COMPLETED" } })
+    await screen.findByText("pypsa-eur")
+    expect(screen.getByRole("tab", { name: /overview/i })).toHaveAttribute("aria-selected", "true")
+    expect(screen.queryByText("Output files")).not.toBeInTheDocument()
+    expect(http.requests.some((r) => r.path === `/api/v1/runs/${RUN_ID}/outputs`)).toBe(false)
   })
 
   it("asks before making a private run public", async () => {
@@ -375,8 +381,11 @@ describe("RunDetailPage outputs tab", () => {
         networks: [{ id: "n1", name: "Base", filename: "base.nc" }],
       },
     })
-    // The workdir listing is fetched when the outputs section mounts.
-    http.route("/api/v1/projects/proj-1/workdir", { files: [{ path: "results/base.nc", size: 2048 }] })
+    // The workdir root is fetched when the outputs section mounts.
+    http.route("/api/v1/projects/proj-1/workdir", {
+      path: "",
+      entries: [{ name: "base.nc", path: "base.nc", kind: "file", size: 2048 }],
+    })
 
     await screen.findByText("pypsa-eur")
     await userEvent.click(screen.getByRole("tab", { name: /outputs/i }))
@@ -385,6 +394,10 @@ describe("RunDetailPage outputs tab", () => {
     // The produced network file shows in the tree and offers to be promoted.
     expect(await screen.findByText("base.nc")).toBeInTheDocument()
     expect(await screen.findByRole("button", { name: "Promote" })).toBeInTheDocument()
+    // The tree mounted at the workdir root, not at some remembered directory.
+    const workdirCalls = http.requests.filter((r) => r.path === "/api/v1/projects/proj-1/workdir")
+    expect(workdirCalls.length).toBeGreaterThan(0)
+    expect(workdirCalls.every((r) => (new URL(r.url).searchParams.get("path") ?? "") === "")).toBe(true)
   })
 })
 

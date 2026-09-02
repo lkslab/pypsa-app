@@ -1318,7 +1318,7 @@ export interface paths {
         };
         /**
          * List Project Workdir
-         * @description List every file in the project workdir, the live tree as it stands.
+         * @description List the immediate children of one workdir directory.
          */
         get: operations["list_project_workdir_api_v1_projects__project_id__workdir_get"];
         put?: never;
@@ -1595,26 +1595,6 @@ export interface paths {
          * @description Stream live logs via SSE, or plain text with ?format=text.
          */
         get: operations["stream_run_logs_api_v1_runs__run_id__logs_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/runs/{run_id}/outputs": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Run Outputs
-         * @description List output files, the live workdir tree of the run's project.
-         */
-        get: operations["list_run_outputs_api_v1_runs__run_id__outputs_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2568,16 +2548,6 @@ export interface components {
             /** Project Id */
             project_id?: string | null;
             visibility?: components["schemas"]["Visibility"] | null;
-        };
-        /**
-         * OutputFileResponse
-         * @description Single output file entry.
-         */
-        OutputFileResponse: {
-            /** Path */
-            path: string;
-            /** Size */
-            size: number;
         };
         /**
          * PasswordChangeRequest
@@ -3591,22 +3561,31 @@ export interface components {
          */
         Visibility: "public" | "private";
         /**
-         * WorkdirFileResponse
-         * @description One file in a project workdir, keyed by its workdir-relative path.
+         * WorkdirEntryResponse
+         * @description One child of a listed workdir directory, keyed by its relative path.
          */
-        WorkdirFileResponse: {
+        WorkdirEntryResponse: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "dir" | "file";
+            /** Name */
+            name: string;
             /** Path */
             path: string;
             /** Size */
-            size: number;
+            size?: number | null;
         };
         /**
          * WorkdirListingResponse
-         * @description Every file currently in a project workdir.
+         * @description The immediate children of one workdir directory.
          */
         WorkdirListingResponse: {
-            /** Files */
-            files: components["schemas"]["WorkdirFileResponse"][];
+            /** Entries */
+            entries: components["schemas"]["WorkdirEntryResponse"][];
+            /** Path */
+            path: string;
         };
         /**
          * WorkspaceCreateRequest
@@ -6091,7 +6070,10 @@ export interface operations {
     };
     list_project_workdir_api_v1_projects__project_id__workdir_get: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Workdir-relative directory, default the root */
+                path?: string;
+            };
             header?: never;
             path: {
                 /** @description Project UUID */
@@ -6143,7 +6125,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["WorkdirFileResponse"];
+                    "application/json": components["schemas"]["WorkdirEntryResponse"];
                 };
             };
             /** @description Validation Error */
@@ -6735,38 +6717,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_run_outputs_api_v1_runs__run_id__outputs_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Run UUID */
-                run_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OutputFileResponse"][];
                 };
             };
             /** @description Validation Error */
