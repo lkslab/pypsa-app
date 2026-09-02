@@ -187,6 +187,27 @@ describe("AssignProjectMenu", () => {
     await waitFor(() => expect(screen.queryByText(/becomes public via/i)).not.toBeInTheDocument())
   })
 
+  it("keeps the warning open when the confirmed move fails, so it can be retried", async () => {
+    renderUi(
+      <AssignProjectMenu
+        kind="network"
+        objectId={NETWORK_ID}
+        projectId={null}
+        effectiveVisibility="private"
+      />,
+    )
+
+    await userEvent.click(await screen.findByRole("button", { name: /move to project/i }))
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Beta" }))
+    await screen.findByText(/becomes public via/i)
+
+    http.reply({ detail: "boom" }, 500)
+    await userEvent.click(screen.getByRole("button", { name: /add to project/i }))
+
+    await waitFor(() => expect(http.last()?.method).toBe("PATCH"))
+    expect(await screen.findByText(/becomes public via/i)).toBeInTheDocument()
+  })
+
   it("keeps the object where it is when the warning is dismissed", async () => {
     renderUi(
       <AssignProjectMenu

@@ -330,7 +330,7 @@ function TokenReveal({ token, onDone }: { token: string; onDone: () => void }) {
         </IconButton>
       </div>
       <DialogFooter>
-        <Button type="button" onClick={onDone}>
+        <Button type="button" className="min-w-24" onClick={onDone}>
           Done
         </Button>
       </DialogFooter>

@@ -234,7 +234,7 @@ export function OpenLocalDialog({ open, onOpenChange }: DialogProps) {
             busy={busy}
             onConfirm={confirm}
             footerStart={
-              <DialogClose render={<Button variant="outline" className="min-w-24" />}>
+              <DialogClose render={<Button variant="outline" size="sm" className="min-w-24" />}>
                 Cancel
               </DialogClose>
             }

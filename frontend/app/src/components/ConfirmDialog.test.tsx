@@ -87,7 +87,7 @@ describe("ConfirmDialog", () => {
     expect(confirmButton().querySelector("svg")).toBeNull()
   })
 
-  it("re-enables after the action fails, so the confirm can be retried", async () => {
+  it("re-enables after the caller swallows the failure, so the confirm can be retried", async () => {
     setup({ onConfirm: () => Promise.reject(new Error("boom")).catch(() => {}) })
     await userEvent.click(confirmButton())
     await waitFor(() => expect(confirmButton()).toBeEnabled())

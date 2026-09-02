@@ -223,9 +223,11 @@ function ConfigLens({ projectId }: { projectId: string }) {
   const body = () => {
     if (!configfile)
       return (
-        <div className="p-6 text-sm text-muted-foreground">
-          No config file in the workflow tree to compare.
-        </div>
+        <Empty className="h-full border-0">
+          <EmptyHeader>
+            <EmptyTitle>No config file in the workflow tree to compare.</EmptyTitle>
+          </EmptyHeader>
+        </Empty>
       )
     if (deviations.isLoading)
       return (

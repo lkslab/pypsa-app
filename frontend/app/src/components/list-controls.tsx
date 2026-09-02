@@ -240,7 +240,8 @@ function HeaderHint({ hint, children }: { hint?: string; children: ReactNode }):
 
 // A pinned cell paints over its neighbours, so it carries its own opaque
 // background — and has to repeat the row hover tint the row can no longer show.
-const PINNED = "sticky left-0 z-10 bg-card group-hover/row:bg-muted/50"
+const PINNED =
+  "sticky left-0 z-10 bg-card group-hover/row:bg-[color-mix(in_oklab,var(--muted)_50%,var(--card))]"
 
 /**
  * The table shell every list surface draws: sortable header, loading skeletons,

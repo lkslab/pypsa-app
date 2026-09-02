@@ -113,11 +113,10 @@ describe("ListTable header hints", () => {
     expect(tooltip()).toHaveTextContent("Time steps in the network")
   })
 
-  it("leaves a self-explanatory label without one", async () => {
+  it("leaves a self-explanatory label without one", () => {
     setup({ columns: [{ value: "owner", label: "Owner", cell: () => "ada" }] })
 
-    await userEvent.hover(screen.getByText("Owner"))
-    expect(tooltip()).toBeNull()
+    expect(screen.getByText("Owner").closest('[data-slot="tooltip-trigger"]')).toBeNull()
   })
 
   it("explains the primary column when primaryHint is set", async () => {

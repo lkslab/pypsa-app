@@ -167,7 +167,12 @@ export function AssignProjectMenu({
           confirmLabel="Add to project"
           cancelLabel="Keep private"
           destructive={false}
-          onConfirm={() => move(pending.id).then(() => setPending(null))}
+          onConfirm={() =>
+            assign
+              .mutateAsync({ kind, id: objectId, projectId: pending.id })
+              .then(() => setPending(null))
+              .catch(() => {})
+          }
           onOpenChange={(open) => !open && setPending(null)}
         />
       )}
