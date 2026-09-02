@@ -7,6 +7,7 @@ one. Server mode never mounts it.
 
 import contextlib
 import logging
+import posixpath
 import re
 import urllib.parse
 from collections.abc import Iterator
@@ -41,7 +42,7 @@ from pypsa_app.backend.schemas.project import (
     ProjectResponse,
     ProjectUpdate,
     PromoteRequest,
-    WorkdirFileResponse,
+    WorkdirEntryResponse,
     WorkdirListingResponse,
     WorkspaceCreateRequest,
     WorkspaceStatusResponse,
@@ -488,13 +489,21 @@ def get_project_config_deviations(
 @router.get("/{project_id}/workdir")
 def list_project_workdir(
     auth: Annotated[Authorized[Project], Depends(require_project("read"))],
+    path: Annotated[
+        str, Query(description="Workdir-relative directory, default the root")
+    ] = "",
 ) -> WorkdirListingResponse:
-    """List every file in the project workdir, the live tree as it stands."""
-    files = [
-        WorkdirFileResponse(path=entry.path, size=entry.size)
-        for entry in list_workdir(auth.model)
+    """List the immediate children of one workdir directory."""
+    entries = [
+        WorkdirEntryResponse(
+            name=entry.name, path=entry.path, kind=entry.kind, size=entry.size
+        )
+        for entry in list_workdir(auth.model, path)
     ]
-    return WorkdirListingResponse(files=files)
+    normalized = posixpath.normpath(path)
+    return WorkdirListingResponse(
+        path="" if normalized == "." else normalized, entries=entries
+    )
 
 
 @router.get("/{project_id}/workdir/{path:path}")
@@ -516,7 +525,7 @@ def upload_project_workdir_file(
     auth: Annotated[Authorized[Project], Depends(require_project("modify"))],
     file: UploadFile,
     path: Annotated[str, Form(description="Workdir-relative destination")],
-) -> WorkdirFileResponse:
+) -> WorkdirEntryResponse:
     """Upload a file to a workdir-relative path. Needs a materialized workspace."""
     max_bytes = settings.max_upload_size_mb * 1024 * 1024
     try:
@@ -527,7 +536,9 @@ def upload_project_workdir_file(
         # The only remaining service-level refusal is a size overflow.
         status = 413 if "too large" in str(exc) else 422
         raise HTTPException(status, str(exc)) from exc
-    return WorkdirFileResponse(path=entry.path, size=entry.size)
+    return WorkdirEntryResponse(
+        name=entry.name, path=entry.path, kind=entry.kind, size=entry.size
+    )
 
 
 @router.post(

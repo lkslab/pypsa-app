@@ -97,17 +97,20 @@ class ProjectContentsResponse(BaseModel):
     sessions: list[ProjectSessionRef]
 
 
-class WorkdirFileResponse(BaseModel):
-    """One file in a project workdir, keyed by its workdir-relative path."""
+class WorkdirEntryResponse(BaseModel):
+    """One child of a listed workdir directory, keyed by its relative path."""
 
+    name: str
     path: str
-    size: int
+    kind: Literal["dir", "file"]
+    size: int | None = None
 
 
 class WorkdirListingResponse(BaseModel):
-    """Every file currently in a project workdir."""
+    """The immediate children of one workdir directory."""
 
-    files: list[WorkdirFileResponse]
+    path: str
+    entries: list[WorkdirEntryResponse]
 
 
 class PromoteRequest(BaseModel):

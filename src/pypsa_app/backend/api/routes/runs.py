@@ -36,7 +36,6 @@ from pypsa_app.backend.schemas.backend import BackendPublicResponse
 from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.schemas.run import (
     ConfigDeviationsResponse,
-    OutputFileResponse,
     RunCreate,
     RunListResponse,
     RunResponse,
@@ -48,7 +47,6 @@ from pypsa_app.backend.services.config_deviations import compute_deviations
 from pypsa_app.backend.services.config_snapshot import run_config_snapshot
 from pypsa_app.backend.services.project_workdir import (
     has_workflow_clone,
-    list_workdir,
     resolve_workdir_file,
 )
 from pypsa_app.backend.services.snakedispatch import SnakedispatchError
@@ -393,20 +391,6 @@ def get_run_workflow(
     run = auth.model
     client = backend_registry.require_client(run.backend_id)
     return client.get_job_workflow(str(run.job_id))
-
-
-@router.get("/{run_id}/outputs")
-def list_run_outputs(
-    auth: Annotated[Authorized[Run], Depends(require_run("read"))],
-) -> list[OutputFileResponse]:
-    """List output files, the live workdir tree of the run's project."""
-    run = auth.model
-    if run.project is None:
-        return []
-    return [
-        OutputFileResponse(path=entry.path, size=entry.size)
-        for entry in list_workdir(run.project)
-    ]
 
 
 @router.get("/{run_id}/outputs/{path:path}")

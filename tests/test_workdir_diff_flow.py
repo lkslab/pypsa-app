@@ -413,7 +413,7 @@ def test_materialized_workspace_is_the_checkout_with_an_app_dir(
     identity = provisioned_dir(project_id) / ".pypsa-app" / "project.json"
     assert json.loads(identity.read_text()) == {"project_id": project_id}
     listing = client.get(f"/projects/{project_id}/workdir")
-    assert listing.json()["files"] == []
+    assert listing.json()["entries"] == []
 
 
 def test_workspace_edit_shows_up_in_the_diff_and_the_listing(
@@ -431,8 +431,10 @@ def test_workspace_edit_shows_up_in_the_diff_and_the_listing(
     )
     assert res.status_code == 201, res.text
 
-    listing = client.get(f"/projects/{project_id}/workdir").json()
-    assert [f["path"] for f in listing["files"]] == ["results/output.txt"]
+    listing = client.get(
+        f"/projects/{project_id}/workdir", params={"path": "results"}
+    ).json()
+    assert [e["path"] for e in listing["entries"]] == ["results/output.txt"]
     body = client.get(f"/projects/{project_id}/diff").json()
     assert [f["path"] for f in body["files"]] == ["results/output.txt"]
 

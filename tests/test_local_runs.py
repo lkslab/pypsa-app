@@ -231,8 +231,12 @@ def test_registered_project_run_executes_the_working_tree(
 
     # In-place execution never checks out or resets, so edits survive.
     assert "edited" in (repo / "Snakefile").read_text()
-    outputs = local_app.get(f"{API}/runs/{run_id}/outputs", headers=JSON).json()
-    assert "results/output.txt" in [f["path"] for f in outputs]
+    listing = local_app.get(
+        f"{API}/projects/{project_id}/workdir",
+        params={"path": "results"},
+        headers=JSON,
+    ).json()
+    assert "results/output.txt" in [e["path"] for e in listing["entries"]]
 
 
 def test_registered_project_run_leaves_the_registration_pin(

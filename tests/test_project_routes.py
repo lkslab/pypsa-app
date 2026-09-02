@@ -401,10 +401,14 @@ def test_read_only_user_can_browse_public_project_workdir(
     dest.write_bytes(b"data")
     authenticate_as(app, add_user(db))
 
-    res = TestClient(app).get(f"/projects/{project.id}/workdir")
+    res = TestClient(app).get(
+        f"/projects/{project.id}/workdir", params={"path": "results"}
+    )
 
     assert res.status_code == 200
-    assert "results/out.csv" in [f["path"] for f in res.json()["files"]]
+    body = res.json()
+    assert body["path"] == "results"
+    assert "results/out.csv" in [e["path"] for e in body["entries"]]
 
 
 def test_read_only_user_cannot_upload_to_public_project(
