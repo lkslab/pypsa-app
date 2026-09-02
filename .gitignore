@@ -7,19 +7,12 @@ todo.md
 # Data
 /data/
 
-# Demo seeding
-/demo/
-
 # setuptools-scm version
 src/pypsa_app/backend/_version_info.py
 
 # Environment variables
 .env
 .env.*.local
-.env.dev-server
-
-# Compose
-compose.dev-server.yaml
 
 # Python
 __pycache__/
@@ -85,13 +78,6 @@ frontend/app/coverage/
 junit.xml
 .pytest_cache/
 htmlcov/
-
-# Docker
-compose/compose.prod.yaml
-compose/compose.demo.yaml
-compose/.env
-compose/.env.dev
-compose/.env.demo
 
 # Alembic
 alembic/versions/*.pyc

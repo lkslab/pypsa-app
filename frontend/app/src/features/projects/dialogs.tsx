@@ -1,12 +1,12 @@
 /**
- * The three project dialogs. A project owns its contents, so both the edit and
- * the delete read the contents endpoint first. Publishing a project publishes
- * what is inside it, and deleting one destroys it.
+ * Project dialogs for create, edit, and delete. Deleting a registered project
+ * (local mode) only unregisters it, since the directory belongs to the user.
  */
 import { useState, type FormEvent, type ReactNode } from "react"
 import { Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ConfirmDialog"
+import { FileChooser, type ChooserPick } from "@/features/projects/FileChooser"
 import {
   Dialog,
   DialogContent,
@@ -15,7 +15,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { Field, FieldLabel } from "@/components/ui/field"
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
@@ -28,6 +28,8 @@ import {
   useNetworks,
   useProject,
   useProjectContents,
+  useRegisterNetwork,
+  useRegisterProject,
   useRuns,
   useUpdateProject,
 } from "@/lib/api/queries"
@@ -38,7 +40,17 @@ interface DialogProps {
   onOpenChange: (open: boolean) => void
 }
 
+/** Server mode only needs a name, local mode clones into a user-chosen path, so this forks into two dialogs. */
 export function NewProjectDialog({ open, onOpenChange }: DialogProps) {
+  const { deploymentMode } = useAuth()
+  return deploymentMode === "local" ? (
+    <CloneProjectDialog open={open} onOpenChange={onOpenChange} />
+  ) : (
+    <ServerNewProjectDialog open={open} onOpenChange={onOpenChange} />
+  )
+}
+
+function ServerNewProjectDialog({ open, onOpenChange }: DialogProps) {
   const [name, setName] = useState("")
   const [description, setDescription] = useState("")
   const create = useCreateProject()
@@ -94,6 +106,127 @@ export function NewProjectDialog({ open, onOpenChange }: DialogProps) {
   )
 }
 
+/** The repo's own name from the URL, used as the clone's target directory. */
+const repoName = (url: string) =>
+  url.trim().replace(/\/+$/, "").split("/").pop()?.replace(/\.git$/, "") ?? ""
+
+const joinPath = (dir: string, name: string) =>
+  name ? `${dir.replace(/\/+$/, "")}/${name}` : dir
+
+/** Clones a workflow into a directory and registers it. The suggested target (folder + repo name) stays editable. */
+function CloneProjectDialog({ open, onOpenChange }: DialogProps) {
+  const [dir, setDir] = useState<string>()
+  // Null until edited directly, so the suggestion keeps tracking the picked folder and URL.
+  const [edited, setEdited] = useState<string | null>(null)
+  const [workflow, setWorkflow] = useState("")
+  const [ref, setRef] = useState("")
+  const register = useRegisterProject()
+
+  const target = edited ?? (dir ? joinPath(dir, repoName(workflow)) : "")
+
+  const pick = (folder: ChooserPick) => {
+    setDir(folder.path)
+    // Browsing elsewhere is a re-pick, so it takes the suggestion back over.
+    setEdited(null)
+  }
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault()
+    if (!target || !workflow.trim()) return
+    // Clone runs long, so the dialog closes immediately and the tasks tool tracks progress.
+    register.mutate({ path: target, workflow: workflow.trim(), ref: ref.trim() || null })
+    onOpenChange(false)
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-2xl h-[70vh] flex flex-col">
+        <DialogHeader>
+          <DialogTitle>New project</DialogTitle>
+          <DialogDescription>
+            Clone a workflow into a folder on this machine. The folder becomes the project.
+          </DialogDescription>
+        </DialogHeader>
+        <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col gap-4">
+          <Field>
+            <FieldLabel htmlFor="clone-workflow">Workflow repository</FieldLabel>
+            <Input
+              id="clone-workflow"
+              autoFocus
+              value={workflow}
+              onChange={(e) => setWorkflow(e.target.value)}
+              placeholder="https://github.com/PyPSA/pypsa-eur"
+            />
+          </Field>
+          <Field className="min-h-0 flex-1">
+            <FieldLabel>Where to put it</FieldLabel>
+            <div className="min-h-0 flex-1 rounded-md border">
+              <FileChooser select="dir" confirmLabel="Use this folder" onConfirm={pick} />
+            </div>
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="clone-target">Target folder</FieldLabel>
+            <Input
+              id="clone-target"
+              value={target}
+              onChange={(e) => setEdited(e.target.value)}
+              placeholder="/home/you/studies/pypsa-eur"
+            />
+            <FieldDescription>Must be empty or not exist yet.</FieldDescription>
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="clone-ref">Branch or tag</FieldLabel>
+            <Input
+              id="clone-ref"
+              value={ref}
+              onChange={(e) => setRef(e.target.value)}
+              placeholder="Default branch"
+            />
+          </Field>
+          <DialogFooter>
+            <Button type="submit" disabled={!target || !workflow.trim()}>
+              Clone and register
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/**
+ * Adopt a checkout or a `.nc` file that already exists. Registration is synchronous
+ * and offline, so unlike a clone this waits for its answer before closing.
+ */
+export function OpenLocalDialog({ open, onOpenChange }: DialogProps) {
+  const registerProject = useRegisterProject()
+  const registerNetwork = useRegisterNetwork()
+  const busy = registerProject.isPending || registerNetwork.isPending
+
+  const confirm = (pick: ChooserPick) => {
+    const close = () => onOpenChange(false)
+    if (pick.kind === "dir") registerProject.mutate({ path: pick.path }, { onSuccess: close })
+    else registerNetwork.mutate(pick.path, { onSuccess: close })
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-2xl h-[70vh] flex flex-col">
+        <DialogHeader>
+          <DialogTitle>Open</DialogTitle>
+          <DialogDescription>
+            Open a workflow checkout as a project, or a NetCDF file as a network. Nothing is
+            copied or changed.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="min-h-0 flex-1 rounded-md border">
+          <FileChooser select="any" confirmLabel="Open" busy={busy} onConfirm={confirm} />
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 /**
  * The shell mounts the form only once the project is there, so an edit made
  * while it was still loading cannot freeze empty values into the draft.
@@ -127,6 +260,8 @@ function EditProjectForm({
   onOpenChange: (open: boolean) => void
 }) {
   const update = useUpdateProject(project.id)
+  // Local mode has no one to share with, so the visibility controls do not exist there.
+  const canShare = useAuth().deploymentMode !== "local"
   const [form, setForm] = useState({
     name: project.name,
     description: project.description ?? "",
@@ -134,7 +269,7 @@ function EditProjectForm({
   })
   const set = (patch: Partial<typeof form>) => setForm({ ...form, ...patch })
 
-  const publishing = form.isPublic && project.visibility !== "public"
+  const publishing = canShare && form.isPublic && project.visibility !== "public"
   const exposed = usePrivateMembers(publishing ? project.id : undefined)
   // Reports and chats have no visibility of their own, so the project's reach is
   // the whole of theirs and a publish hands over every one of them.
@@ -177,14 +312,16 @@ function EditProjectForm({
           onChange={(e) => set({ description: e.target.value })}
         />
       </Field>
-      <div className="flex items-center justify-between">
-        <Label htmlFor="edit-project-public">Public project</Label>
-        <Switch
-          id="edit-project-public"
-          checked={form.isPublic}
-          onCheckedChange={(v) => set({ isPublic: v })}
-        />
-      </div>
+      {canShare && (
+        <div className="flex items-center justify-between">
+          <Label htmlFor="edit-project-public">Public project</Label>
+          <Switch
+            id="edit-project-public"
+            checked={form.isPublic}
+            onCheckedChange={(v) => set({ isPublic: v })}
+          />
+        </div>
+      )}
       {publishing && (
         <div className="border border-amber-500/50 bg-amber-500/10 p-3 text-xs">
           <p className="font-medium">Everyone signed in to this server will be able to open it.</p>
@@ -261,11 +398,27 @@ export function DeleteProjectDialog({
     { label: "chats", items: (contents?.sessions ?? []).map((s) => s.name) },
   ].filter((g) => g.items.length > 0)
 
+  // A registered project's directory is the user's, so deleting it only unregisters rather than destroys.
+  const registered = !!project?.path
+
   const description: ReactNode = (
     <>
       <span className="block">
-        “{project?.name ?? "This project"}” and everything in it will be permanently deleted.
+        {registered ? (
+          <>
+            “{project?.name ?? "This project"}” will be unregistered. {project?.path} stays on disk
+            exactly as it is, and nothing inside it is deleted.
+          </>
+        ) : (
+          <>“{project?.name ?? "This project"}” and everything in it will be permanently deleted.</>
+        )}
       </span>
+      {/* Clarifies where these rows went, so the list isn't read as a threat to the files. */}
+      {registered && groups.length > 0 && (
+        <span className="mt-1 block">
+          These are removed from the app; whatever they point at in the folder stays.
+        </span>
+      )}
       {groups.map((g) => (
         <span key={g.label} className="mt-1 block">
           <span className="font-medium">
@@ -279,9 +432,9 @@ export function DeleteProjectDialog({
 
   return (
     <ConfirmDialog
-      title="Delete project?"
+      title={registered ? "Unregister project?" : "Delete project?"}
       description={description}
-      confirmLabel="Delete project"
+      confirmLabel={registered ? "Unregister project" : "Delete project"}
       // The name has to be typed out, because this takes more than the project.
       confirmPhrase={project?.name}
       // No project yet means no phrase to type, which would leave the gate open.

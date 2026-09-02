@@ -15,6 +15,7 @@ import { Input } from "@/components/ui/input"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import type { NetworkResponse } from "@/lib/api/client"
 import { useImportNetwork, useUpdateNetwork } from "@/lib/api/queries"
+import { useAuth } from "@/stores/auth"
 import { revealTasks } from "@/stores/shell"
 
 interface DialogProps {
@@ -28,6 +29,8 @@ export function UploadNetworkDialog({
   onOpenChange,
   initialFile,
 }: DialogProps & { initialFile?: File }) {
+  const { deploymentMode } = useAuth()
+  const isLocal = deploymentMode === "local"
   const [url, setUrl] = useState("")
   const [file, setFile] = useState<File | null>(initialFile ?? null)
   const importNetwork = useImportNetwork()
@@ -53,62 +56,75 @@ export function UploadNetworkDialog({
     if (url.trim()) start({ url: url.trim() })
   }
 
+  const urlForm = (
+    <form onSubmit={submitUrl} className="flex flex-col gap-3">
+      <Field>
+        <FieldLabel htmlFor="nc-url">URL to .nc file</FieldLabel>
+        <Input
+          id="nc-url"
+          type="url"
+          placeholder="https://example.org/network.nc"
+          value={url}
+          onChange={(e) => setUrl(e.target.value)}
+        />
+        {/* Local mode has no sharing to speak of. */}
+        {!isLocal && <FieldDescription>Uploads are private until you share them.</FieldDescription>}
+      </Field>
+      <DialogFooter>
+        <Button type="submit" disabled={!url.trim()}>
+          Import
+        </Button>
+      </DialogFooter>
+    </form>
+  )
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Add network</DialogTitle>
-          <DialogDescription>Import a PyPSA network from a NetCDF file or a URL.</DialogDescription>
+          <DialogDescription>
+            {isLocal
+              ? "Import a network from a URL. For a file on this machine use Open…"
+              : "Import a PyPSA network from a NetCDF file or a URL."}
+          </DialogDescription>
         </DialogHeader>
-        <Tabs defaultValue="file">
-          <TabsList className="grid w-full grid-cols-2">
-            <TabsTrigger value="file">
-              <FileUp className="size-4" />
-              Upload file
-            </TabsTrigger>
-            <TabsTrigger value="url">
-              <LinkIcon className="size-4" />
-              From URL
-            </TabsTrigger>
-          </TabsList>
-          <TabsContent value="file" className="mt-4">
-            <form onSubmit={submitFile} className="flex flex-col gap-3">
-              <Field>
-                <FieldLabel>NetCDF file (.nc)</FieldLabel>
-                <Dropzone accept=".nc" onFiles={(files) => setFile(files[0] ?? null)} />
-                {file && <FieldDescription>Selected {file.name}.</FieldDescription>}
-                <FieldDescription>Uploads are private until you share them.</FieldDescription>
-              </Field>
-              <DialogFooter>
-                {/* Enabled with nothing chosen, the click used to be a silent
-                    no-op, which reads as a broken button. */}
-                <Button type="submit" disabled={!file}>
-                  Import
-                </Button>
-              </DialogFooter>
-            </form>
-          </TabsContent>
-          <TabsContent value="url" className="mt-4">
-            <form onSubmit={submitUrl} className="flex flex-col gap-3">
-              <Field>
-                <FieldLabel htmlFor="nc-url">URL to .nc file</FieldLabel>
-                <Input
-                  id="nc-url"
-                  type="url"
-                  placeholder="https://example.org/network.nc"
-                  value={url}
-                  onChange={(e) => setUrl(e.target.value)}
-                />
-                <FieldDescription>Uploads are private until you share them.</FieldDescription>
-              </Field>
-              <DialogFooter>
-                <Button type="submit" disabled={!url.trim()}>
-                  Import
-                </Button>
-              </DialogFooter>
-            </form>
-          </TabsContent>
-        </Tabs>
+        {isLocal ? (
+          urlForm
+        ) : (
+          <Tabs defaultValue="file">
+            <TabsList className="grid w-full grid-cols-2">
+              <TabsTrigger value="file">
+                <FileUp className="size-4" />
+                Upload file
+              </TabsTrigger>
+              <TabsTrigger value="url">
+                <LinkIcon className="size-4" />
+                From URL
+              </TabsTrigger>
+            </TabsList>
+            <TabsContent value="file" className="mt-4">
+              <form onSubmit={submitFile} className="flex flex-col gap-3">
+                <Field>
+                  <FieldLabel>NetCDF file (.nc)</FieldLabel>
+                  <Dropzone accept=".nc" onFiles={(files) => setFile(files[0] ?? null)} />
+                  {file && <FieldDescription>Selected {file.name}.</FieldDescription>}
+                  <FieldDescription>Uploads are private until you share them.</FieldDescription>
+                </Field>
+                <DialogFooter>
+                  {/* Enabled with nothing chosen, the click used to be a silent
+                      no-op, which reads as a broken button. */}
+                  <Button type="submit" disabled={!file}>
+                    Import
+                  </Button>
+                </DialogFooter>
+              </form>
+            </TabsContent>
+            <TabsContent value="url" className="mt-4">
+              {urlForm}
+            </TabsContent>
+          </Tabs>
+        )}
       </DialogContent>
     </Dialog>
   )

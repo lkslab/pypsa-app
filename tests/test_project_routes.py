@@ -330,7 +330,7 @@ def test_delete_takes_the_whole_project_with_it(app: FastAPI, db: Session) -> No
     report = add_report(db, owner, project)
     session = add_session(db, owner, project)
     network_file = Path(network.file_path)
-    project_workdir = project_dir(project.id)
+    project_workdir = project_dir(project)
     project_workdir.mkdir(parents=True, exist_ok=True)
     network_id, run_id, report_id = network.id, run.id, report.id
     session_id, project_id = session.id, project.id
@@ -396,15 +396,19 @@ def test_read_only_user_can_browse_public_project_workdir(
     app: FastAPI, db: Session
 ) -> None:
     project = add_project(db, add_user(db), Visibility.PUBLIC)
-    dest = project_dir(project.id) / "results" / "out.csv"
+    dest = project_dir(project) / "results" / "out.csv"
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_bytes(b"data")
     authenticate_as(app, add_user(db))
 
-    res = TestClient(app).get(f"/projects/{project.id}/workdir")
+    res = TestClient(app).get(
+        f"/projects/{project.id}/workdir", params={"path": "results"}
+    )
 
     assert res.status_code == 200
-    assert "results/out.csv" in [f["path"] for f in res.json()["files"]]
+    body = res.json()
+    assert body["path"] == "results"
+    assert "results/out.csv" in [e["path"] for e in body["entries"]]
 
 
 def test_read_only_user_cannot_upload_to_public_project(

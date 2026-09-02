@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from snakedispatch.backends.base import CONTROL_DIR
 from snakedispatch.backends.local import LocalBackend
 from snakedispatch.config import LocalConfig
 from snakedispatch.models import JobStatus
@@ -379,6 +380,21 @@ class TestGcLoop:
         # Job should still be removed despite cleanup failure
         assert store.get_job("gc-cleanup-err") is None
 
+    async def test_workdir_path_job_scrubbed_not_deleted(self, mock_backend, tmp_path):
+        store = JobStore(data_dir=tmp_path)
+        old = store.create_job("gc-in-place", workdir_path="/user/project")
+        store.mark_finished("gc-in-place", 0)
+        old.work_dir = "/user/project"
+        old.completed_at = datetime.now(UTC) - timedelta(hours=25)
+
+        await _run_one_iteration(gc_loop, store, mock_backend, max_age_hours=24)
+
+        assert store.get_job("gc-in-place") is None
+        mock_backend.cleanup.assert_not_called()
+        mock_backend.remove_control_files.assert_called_once_with(
+            "gc-in-place", "/user/project"
+        )
+
     async def test_keeps_recent_jobs(self, mock_backend, tmp_path):
         store = JobStore(data_dir=tmp_path)
         recent = store.create_job("gc-keep")
@@ -413,9 +429,10 @@ class TestGcLoop:
     async def test_keyed_job_gc_keeps_workdir(self, tmp_path):
         store = JobStore(data_dir=tmp_path / "data")
         work_dir = tmp_path / "workdirs" / "proj-1" / "workflow"
-        work_dir.mkdir(parents=True)
+        control = work_dir / CONTROL_DIR
+        control.mkdir(parents=True)
         (work_dir / "results.csv").write_text("a,b\n")
-        (work_dir / ".exitcode").write_text("0")
+        (control / ".exitcode").write_text("0")
 
         record = store.create_job("gc-keyed", workflow="wf", workdir_key="proj-1")
         store.mark_finished("gc-keyed", 0)
@@ -432,18 +449,19 @@ class TestGcLoop:
 
         assert store.get_job("gc-keyed") is None
         assert (work_dir / "results.csv").read_text() == "a,b\n"
-        assert not (work_dir / ".exitcode").exists()
+        assert not (control / ".exitcode").exists()
 
     async def test_keyed_gc_skips_busy_key_and_leaves_successor_alive(self, tmp_path):
         store = JobStore(data_dir=tmp_path / "data")
         work_dir = tmp_path / "workdirs" / "proj-1" / "workflow"
-        work_dir.mkdir(parents=True)
+        control = work_dir / CONTROL_DIR
+        control.mkdir(parents=True)
 
         # A successor currently runs on the key, so its control files are live.
         proc = subprocess.Popen(["sleep", "300"])  # noqa: ASYNC220 nonblocking spawn in test
         try:
-            (work_dir / ".pid").write_text(str(proc.pid))
-            (work_dir / ".run.sh").write_text("echo run")
+            (control / ".pid").write_text(str(proc.pid))
+            (control / ".run.sh").write_text("echo run")
             record = store.create_job(
                 "gc-keyed-old", workflow="wf", workdir_key="proj-1"
             )
@@ -466,8 +484,8 @@ class TestGcLoop:
 
             assert store.get_job("gc-keyed-old") is None
             assert proc.poll() is None
-            assert (work_dir / ".pid").read_text() == str(proc.pid)
-            assert (work_dir / ".run.sh").exists()
+            assert (control / ".pid").read_text() == str(proc.pid)
+            assert (control / ".run.sh").exists()
         finally:
             proc.kill()
             proc.wait()
@@ -475,12 +493,13 @@ class TestGcLoop:
     async def test_keyed_gc_never_signals_pid(self, tmp_path):
         store = JobStore(data_dir=tmp_path / "data")
         work_dir = tmp_path / "workdirs" / "proj-1" / "workflow"
-        work_dir.mkdir(parents=True)
+        control = work_dir / CONTROL_DIR
+        control.mkdir(parents=True)
 
         # Idle key, but the stale .pid points at a live foreign process.
         proc = subprocess.Popen(["sleep", "300"])  # noqa: ASYNC220 nonblocking spawn in test
         try:
-            (work_dir / ".pid").write_text(str(proc.pid))
+            (control / ".pid").write_text(str(proc.pid))
             record = store.create_job(
                 "gc-keyed-stale", workflow="wf", workdir_key="proj-1"
             )
@@ -499,7 +518,7 @@ class TestGcLoop:
             )
 
             assert store.get_job("gc-keyed-stale") is None
-            assert not (work_dir / ".pid").exists()
+            assert not (control / ".pid").exists()
             assert proc.poll() is None
         finally:
             proc.kill()

@@ -149,7 +149,7 @@ class User(Base):
     email: Mapped[str | None] = mapped_column(String(255), unique=True, index=True)
     avatar_url: Mapped[str | None] = mapped_column(String(512))
 
-    # Argon2id hash for internal accounts. Null for the system/demo users.
+    # Argon2id hash for internal accounts. Null for the system user.
     password_hash: Mapped[str | None] = mapped_column(String(255))
 
     # Timestamps
@@ -303,6 +303,10 @@ class Project(Base):
 
     name: Mapped[str] = mapped_column(String(255))
     description: Mapped[str | None] = mapped_column(Text)
+
+    # Null means provisioned, with the workdir under projects_path/{id}.
+    # Unique, so a directory can't be registered twice.
+    path: Mapped[str | None] = mapped_column(Text, unique=True)
 
     # Git URL the project's runs execute from, pinned on the first run.
     workflow_url: Mapped[str | None] = mapped_column(Text)

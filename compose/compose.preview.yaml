@@ -1,0 +1,45 @@
+# Overrides for the PR/main preview stacks on mbp (scripts/preview_deploy.sh).
+# Fixed container names and host ports collide across side-by-side stacks, so
+# they are reset here. Only the API port (APP_PORT) stays published; the host
+# caddy routes pypsa-app-<name>.home.lkstrp.de:8080 to it.
+# No shared LLM bridge yet, so cliproxy is disabled and assistant calls fail.
+services:
+  api:
+    container_name: !reset null
+    # Loopback only. Caddy proxies from localhost and nothing else should
+    # reach the API around the ingress chain.
+    ports: !override
+      - "127.0.0.1:${APP_PORT:?}:8000"
+    environment:
+      BASE_URL: https://pypsa-app-${PREVIEW_NAME:?}.home.lkstrp.de
+      SNAKEDISPATCH_BACKENDS: local=http://snakedispatch:8000
+      # compose.test.yaml enables registration for the suites. Previews keep
+      # the single seeded admin.
+      AUTH_REGISTRATION_ENABLED: "false"
+  prefect-server:
+    container_name: !reset null
+    ports: !reset []
+  prefect-worker:
+    container_name: !reset null
+    environment:
+      SNAKEDISPATCH_BACKENDS: local=http://snakedispatch:8000
+  postgres:
+    container_name: !reset null
+    ports: !reset []
+  redis:
+    container_name: !reset null
+    ports: !reset []
+  snakedispatch:
+    container_name: !reset null
+    ports: !reset []
+  agent:
+    container_name: !reset null
+    ports: !reset []
+    environment:
+      AGENT_APP_URL: http://api:8000
+  cliproxy:
+    profiles: [disabled]
+  # From compose.test.yaml (previews stack it to get the fixture workflow
+  # gitserver for seeded runs).
+  gitserver:
+    container_name: !reset null

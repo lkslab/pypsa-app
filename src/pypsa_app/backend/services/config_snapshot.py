@@ -16,7 +16,7 @@ from pypsa_app.backend.services.project_workdir import resolve_workdir_file
 from pypsa_app.backend.utils.validation import InvalidPathError
 
 if TYPE_CHECKING:
-    import uuid
+    from pypsa_app.backend.models import Project
 
 logger = logging.getLogger(__name__)
 
@@ -58,20 +58,20 @@ def fetch_config_snapshot(
 
 
 def run_config_snapshot(
-    project_id: uuid.UUID,
+    project: Project,
     workflow_url: str,
     configfile: str | None,
     ref: str | None,
 ) -> str | None:
     """Snapshot the config the run launches with, preferring the local tree.
 
-    If the configfile already exists under the project's workflow/ clone, that
-    is the tree that actually runs, so snapshot it. Otherwise fall back to the
-    remote fetch. Any failure returns None and never breaks run creation.
+    If the configfile already exists in the project's checkout, that is the tree
+    that actually runs, so snapshot it. Otherwise fall back to the remote fetch.
+    Any failure returns None and never breaks run creation.
     """
     if configfile:
         try:
-            local = resolve_workdir_file(project_id, f"workflow/{configfile}")
+            local = resolve_workdir_file(project, configfile)
             return local.read_text()
         except (InvalidPathError, OSError):
             pass

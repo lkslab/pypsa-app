@@ -16,6 +16,10 @@ export function Row({
   subtitle,
   trailing,
   title,
+  role = "button",
+  ariaSelected,
+  disabled,
+  className,
 }: {
   active?: boolean
   onClick?: () => void
@@ -26,17 +30,25 @@ export function Row({
   subtitle?: React.ReactNode
   trailing?: React.ReactNode
   title?: string
+  /** Overrides the default "button" role, e.g. "option" inside a listbox. */
+  role?: string
+  ariaSelected?: boolean
+  /** Greys the row out and drops its click handlers, e.g. an unpickable file. */
+  disabled?: boolean
+  className?: string
 }) {
   return (
-    // A div with role="button", since the Item slots below are divs and invalid
-    // inside a real <button>. onKeyDown restores native-button Enter/Space activation.
+    // A div with role="button" by default, since the Item slots below are divs and
+    // invalid inside a real <button>. onKeyDown restores native-button Enter/Space activation.
     <Item
       size="xs"
-      role="button"
-      tabIndex={0}
-      onClick={onClick}
-      onDoubleClick={onDoubleClick}
+      role={role}
+      // An "option" row's focus belongs to its listbox container, not the row itself.
+      tabIndex={role === "option" || disabled ? -1 : 0}
+      onClick={disabled ? undefined : onClick}
+      onDoubleClick={disabled ? undefined : onDoubleClick}
       onKeyDown={(e) => {
+        if (disabled) return
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault()
           onClick?.()
@@ -44,11 +56,16 @@ export function Row({
       }}
       title={title}
       // A colour change alone says nothing to a screen reader.
-      aria-current={active ? "true" : undefined}
+      aria-current={role === "button" && active ? "true" : undefined}
+      aria-selected={ariaSelected}
+      aria-disabled={disabled || undefined}
       className={cn(
-        "w-full flex-nowrap gap-1.5 rounded-none border-0 px-5 py-0 text-[13px] hover:bg-list-item-hover",
+        "w-full flex-nowrap gap-1.5 rounded-none border-0 px-5 py-0 text-[13px]",
+        !disabled && "hover:bg-list-item-hover",
         subtitle ? "py-0.5" : "h-[22px]",
         active && "bg-accent text-accent-foreground",
+        disabled && "opacity-50",
+        className,
       )}
     >
       {icon && <ItemMedia className="shrink-0">{icon}</ItemMedia>}

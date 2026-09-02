@@ -7,6 +7,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { toast } from "sonner"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { AuthProvider } from "@/stores/auth"
 import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import { UploadNetworkDialog } from "./dialogs"
 
@@ -85,6 +86,11 @@ describe("UploadNetworkDialog", () => {
     expect(onOpenChange).not.toHaveBeenCalled()
   })
 
+  it("offers no local file tab on a server, where the filesystem is a container's", () => {
+    setup()
+    expect(screen.queryByRole("tab", { name: /local file/i })).not.toBeInTheDocument()
+  })
+
   it("keeps Import disabled until a source is chosen", async () => {
     setup()
     expect(importButton()).toBeDisabled()
@@ -93,5 +99,45 @@ describe("UploadNetworkDialog", () => {
     expect(importButton()).toBeDisabled()
     await userEvent.type(screen.getByLabelText(/url to \.nc file/i), "https://example.org/grid.nc")
     expect(importButton()).toBeEnabled()
+  })
+})
+
+/** Local mode has no upload or local tab now, Open… covers linking a file in place. */
+describe("UploadNetworkDialog in local mode", () => {
+  const setupLocal = () => {
+    http.route("/api/v1/version/", {
+      version: "1.0.0",
+      mode: "local",
+      auth_enabled: false,
+      runs_enabled: true,
+    })
+    const onOpenChange = vi.fn()
+    const Wrapper = wrapper(testQueryClient())
+    render(
+      <Wrapper>
+        <AuthProvider>
+          <UploadNetworkDialog open onOpenChange={onOpenChange} />
+        </AuthProvider>
+      </Wrapper>,
+    )
+    return { onOpenChange }
+  }
+
+  it("renders no Local file tab, since Open… covers that now", async () => {
+    setupLocal()
+    await screen.findByLabelText(/url to \.nc file/i)
+    expect(screen.queryByRole("tab", { name: /local file/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole("tab", { name: /upload file/i })).not.toBeInTheDocument()
+  })
+
+  it("points at Open… for a file already on this machine", async () => {
+    setupLocal()
+    expect(await screen.findByText(/for a file on this machine use open/i)).toBeInTheDocument()
+  })
+
+  it("says nothing about sharing, which local mode has no concept of", async () => {
+    setupLocal()
+    await userEvent.type(await screen.findByLabelText(/url to \.nc file/i), "x")
+    expect(screen.queryByText(/share/i)).not.toBeInTheDocument()
   })
 })

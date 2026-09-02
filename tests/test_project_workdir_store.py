@@ -1,10 +1,12 @@
 """The project workdir store, unit level.
 
 The store owns every workdir path decision. Covers key-based resolution and its
-escape guards, the dotfile-hiding listing, the size-limited write, promotion of
-run outputs into Network rows, and the create/delete wiring around it.
+escape guards, the dotfile-hiding listing, the size-limited write, the app-owned
+.pypsa-app/ dir, promotion of run outputs into Network rows, and the
+create/delete wiring around it.
 """
 
+import json
 import shutil
 import uuid
 from pathlib import Path
@@ -20,7 +22,10 @@ from pypsa_app.backend.services.network import delete_network_and_file
 from pypsa_app.backend.services.project import delete_project_cascade
 from pypsa_app.backend.services.project_workdir import (
     WorkdirEntry,
-    ensure_project_dirs,
+    WorkspaceNotReadyError,
+    app_dir,
+    delete_project_dir,
+    ensure_app_dir,
     list_workdir,
     project_dir,
     promote_network,
@@ -33,7 +38,7 @@ from pypsa_app.backend.utils.validation import InvalidPathError
 
 @pytest.fixture
 def store_env(app_factory):
-    """An app, its admin user, and a project whose workdir tree exists."""
+    """An app, its admin user, and a project whose workspace is materialized."""
     app_factory()
     with new_session() as db:
         user = db.scalars(sa.select(User)).one()
@@ -41,15 +46,47 @@ def store_env(app_factory):
         db.add(project)
         db.commit()
         db.refresh(project)
-        ensure_project_dirs(project.id)
+        materialize(project)
         yield db, user, project
 
 
-def put_file(project_id: uuid.UUID, rel_path: str, data: bytes = b"x") -> Path:
-    path = project_dir(project_id) / rel_path
+@pytest.fixture
+def registered_env(app_factory, tmp_path: Path):
+    """A project registered on a directory the user owns, outside projects_path."""
+    app_factory()
+    owned = tmp_path / "my-workflow"
+    (owned / ".git").mkdir(parents=True)
+    with new_session() as db:
+        user = db.scalars(sa.select(User)).one()
+        project = Project(
+            user_id=user.id,
+            name="registered",
+            path=str(owned),
+            visibility=Visibility.PRIVATE,
+        )
+        db.add(project)
+        db.commit()
+        db.refresh(project)
+        yield db, user, project
+
+
+def materialize(project: Project) -> Path:
+    """What a clone leaves behind, as far as the store cares: a .git marker."""
+    root = project_dir(project)
+    (root / ".git").mkdir(parents=True, exist_ok=True)
+    return root
+
+
+def put_file(project: Project, rel_path: str, data: bytes = b"x") -> Path:
+    path = project_dir(project) / rel_path
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(data)
     return path
+
+
+def _detached(**kwargs) -> Project:
+    """A Project that was never persisted, enough for pure path math."""
+    return Project(id=uuid.uuid4(), name="p", **kwargs)
 
 
 # --- resolution -----------------------------------------------------------
@@ -57,12 +94,19 @@ def put_file(project_id: uuid.UUID, rel_path: str, data: bytes = b"x") -> Path:
 
 def test_project_dir_is_keyed_under_projects_path(app_factory) -> None:
     app_factory()
-    project_id = uuid.uuid4()
+    project = _detached()
 
-    path = project_dir(project_id)
+    path = project_dir(project)
 
-    assert path == settings.projects_path / str(project_id)
+    assert path == settings.projects_path / str(project.id)
     assert not path.exists()
+
+
+def test_project_dir_is_the_registered_path_when_set(app_factory, tmp_path) -> None:
+    app_factory()
+    project = _detached(path=str(tmp_path / "elsewhere" / "wf"))
+
+    assert project_dir(project) == tmp_path / "elsewhere" / "wf"
 
 
 def test_explicit_projects_root_wins(app_factory, tmp_path: Path) -> None:
@@ -71,99 +115,211 @@ def test_explicit_projects_root_wins(app_factory, tmp_path: Path) -> None:
     assert settings.projects_path == tmp_path / "proot"
 
 
-def test_ensure_creates_the_workdir_tree(store_env) -> None:
+def test_app_dir_is_dot_hidden_inside_the_workdir(store_env) -> None:
     _db, _user, project = store_env
 
-    root = project_dir(project.id)
-    assert (root / "data").is_dir()
-    assert (root / "networks").is_dir()
+    assert app_dir(project) == project_dir(project) / ".pypsa-app"
+    assert not app_dir(project).exists()
+
+
+def test_ensure_app_dir_writes_the_project_identity(store_env) -> None:
+    _db, _user, project = store_env
+
+    path = ensure_app_dir(project)
+
+    assert path == app_dir(project)
+    assert json.loads((path / "project.json").read_text()) == {
+        "project_id": str(project.id)
+    }
+
+
+def test_ensure_app_dir_leaves_an_existing_identity_alone(store_env) -> None:
+    _db, _user, project = store_env
+    ensure_app_dir(project)
+    (app_dir(project) / "project.json").write_text('{"project_id": "kept"}')
+
+    ensure_app_dir(project)
+
+    assert json.loads((app_dir(project) / "project.json").read_text()) == {
+        "project_id": "kept"
+    }
+
+
+def test_ensure_app_dir_stamps_a_registered_directory(registered_env) -> None:
+    _db, _user, project = registered_env
+
+    path = ensure_app_dir(project)
+
+    assert path == Path(project.path) / ".pypsa-app"
+    assert json.loads((path / "project.json").read_text()) == {
+        "project_id": str(project.id)
+    }
+
+
+def test_app_dir_stays_out_of_the_listing_and_resolution(store_env) -> None:
+    _db, _user, project = store_env
+    ensure_app_dir(project)
+    put_file(project, "Snakefile")
+
+    assert [e.path for e in list_workdir(project)] == ["Snakefile"]
+    with pytest.raises(InvalidPathError):
+        resolve_workdir_file(project, ".pypsa-app/project.json")
 
 
 def test_resolve_returns_the_file_inside_the_workdir(store_env) -> None:
     _db, _user, project = store_env
-    put_file(project.id, "data/input.csv")
+    put_file(project, "data/input.csv")
 
-    resolved = resolve_workdir_file(project.id, "data/input.csv")
+    resolved = resolve_workdir_file(project, "data/input.csv")
 
-    assert resolved == project_dir(project.id) / "data" / "input.csv"
+    assert resolved == project_dir(project) / "data" / "input.csv"
     assert resolved.is_file()
+
+
+def test_resolve_reads_inside_a_registered_directory(registered_env) -> None:
+    _db, _user, project = registered_env
+    put_file(project, "config/config.yaml", b"scenario: base\n")
+
+    resolved = resolve_workdir_file(project, "config/config.yaml")
+
+    assert resolved == Path(project.path) / "config" / "config.yaml"
+    assert resolved.read_bytes() == b"scenario: base\n"
 
 
 def test_resolve_rejects_parent_traversal(store_env) -> None:
     _db, _user, project = store_env
-    outside = project_dir(project.id).parent / "outside.txt"
+    outside = project_dir(project).parent / "outside.txt"
     outside.write_bytes(b"secret")
 
     with pytest.raises(InvalidPathError):
-        resolve_workdir_file(project.id, "../outside.txt")
+        resolve_workdir_file(project, "../outside.txt")
+
+
+def test_resolve_rejects_parent_traversal_out_of_a_registered_dir(
+    registered_env,
+) -> None:
+    _db, _user, project = registered_env
+    outside = Path(project.path).parent / "outside.txt"
+    outside.write_bytes(b"secret")
+
+    with pytest.raises(InvalidPathError):
+        resolve_workdir_file(project, "../outside.txt")
 
 
 def test_resolve_rejects_absolute_paths(store_env) -> None:
     _db, _user, project = store_env
 
     with pytest.raises(InvalidPathError):
-        resolve_workdir_file(project.id, "/etc/passwd")
+        resolve_workdir_file(project, "/etc/passwd")
 
 
 def test_resolve_rejects_symlink_escape(store_env, tmp_path: Path) -> None:
     _db, _user, project = store_env
     secret = tmp_path / "secret.txt"
     secret.write_bytes(b"secret")
-    (project_dir(project.id) / "link.txt").symlink_to(secret)
+    (project_dir(project) / "link.txt").symlink_to(secret)
 
     with pytest.raises(InvalidPathError):
-        resolve_workdir_file(project.id, "link.txt")
+        resolve_workdir_file(project, "link.txt")
 
 
 def test_resolve_rejects_dot_prefixed_segments(store_env) -> None:
     _db, _user, project = store_env
-    put_file(project.id, ".git/config")
+    put_file(project, ".git/config")
 
     with pytest.raises(InvalidPathError):
-        resolve_workdir_file(project.id, ".git/config")
+        resolve_workdir_file(project, ".git/config")
 
 
 def test_resolve_missing_file_raises(store_env) -> None:
     _db, _user, project = store_env
 
     with pytest.raises(InvalidPathError):
-        resolve_workdir_file(project.id, "data/nope.csv")
+        resolve_workdir_file(project, "data/nope.csv")
 
 
 # --- listing --------------------------------------------------------------
 
 
-def test_list_returns_sorted_relative_paths_with_sizes(store_env) -> None:
+def test_list_root_puts_dirs_first_then_files_case_insensitive(store_env) -> None:
     _db, _user, project = store_env
-    put_file(project.id, "config.yaml", b"cfg")
-    put_file(project.id, "data/deep/b.csv", b"abcd")
-    put_file(project.id, "data/a.csv", b"ab")
+    put_file(project, "config.yaml", b"cfg")
+    put_file(project, "Zeta.txt", b"ab")
+    put_file(project, "Results/deep/b.csv", b"abcd")
+    put_file(project, "data/a.csv", b"ab")
 
-    entries = list_workdir(project.id)
+    entries = list_workdir(project)
 
     assert entries == [
-        WorkdirEntry("config.yaml", 3),
-        WorkdirEntry("data/a.csv", 2),
-        WorkdirEntry("data/deep/b.csv", 4),
+        WorkdirEntry("data", "data", "dir", None),
+        WorkdirEntry("Results", "Results", "dir", None),
+        WorkdirEntry("config.yaml", "config.yaml", "file", 3),
+        WorkdirEntry("Zeta.txt", "Zeta.txt", "file", 2),
     ]
 
 
-def test_list_skips_dot_prefixed_segments(store_env) -> None:
+def test_list_subdirectory_returns_direct_children_with_full_paths(store_env) -> None:
     _db, _user, project = store_env
-    put_file(project.id, ".git/config")
-    put_file(project.id, ".snakemake/log.txt")
-    put_file(project.id, "data/.hidden")
-    put_file(project.id, "data/kept.csv")
+    put_file(project, "data/a.csv", b"ab")
+    put_file(project, "data/deep/b.csv", b"abcd")
 
-    entries = list_workdir(project.id)
+    entries = list_workdir(project, "data")
 
-    assert [e.path for e in entries] == ["data/kept.csv"]
+    assert entries == [
+        WorkdirEntry("deep", "data/deep", "dir", None),
+        WorkdirEntry("a.csv", "data/a.csv", "file", 2),
+    ]
+
+
+def test_list_skips_dot_prefixed_names(store_env) -> None:
+    _db, _user, project = store_env
+    put_file(project, ".git/config")
+    put_file(project, ".snakemake/log.txt")
+    put_file(project, "data/.hidden")
+    put_file(project, "data/kept.csv")
+
+    assert [e.path for e in list_workdir(project)] == ["data"]
+    assert [e.path for e in list_workdir(project, "data")] == ["data/kept.csv"]
+
+
+def test_list_rejects_dot_segments_and_traversal(store_env) -> None:
+    _db, _user, project = store_env
+    ensure_app_dir(project)
+    put_file(project, "data/kept.csv")
+
+    with pytest.raises(InvalidPathError):
+        list_workdir(project, "data/../.git")
+    with pytest.raises(InvalidPathError):
+        list_workdir(project, ".pypsa-app")
+
+
+def test_list_of_a_file_raises(store_env) -> None:
+    _db, _user, project = store_env
+    put_file(project, "config.yaml")
+
+    with pytest.raises(InvalidPathError):
+        list_workdir(project, "config.yaml")
+
+
+def test_list_of_a_missing_subdirectory_raises(store_env) -> None:
+    _db, _user, project = store_env
+
+    with pytest.raises(InvalidPathError):
+        list_workdir(project, "nope")
+
+
+def test_list_of_a_registered_directory_hides_dotfiles(registered_env) -> None:
+    _db, _user, project = registered_env
+    put_file(project, "Snakefile", b"rule all:\n")
+    put_file(project, ".pypsa-app/project.json", b"{}")
+
+    assert [e.path for e in list_workdir(project)] == ["Snakefile"]
 
 
 def test_list_of_a_missing_workdir_is_empty(app_factory) -> None:
     app_factory()
 
-    assert list_workdir(uuid.uuid4()) == []
+    assert list_workdir(_detached()) == []
 
 
 # --- writing --------------------------------------------------------------
@@ -173,35 +329,61 @@ def test_write_creates_parents_and_reports_the_entry(store_env) -> None:
     _db, _user, project = store_env
 
     entry = write_workdir_file(
-        project.id, "data/sub/new.txt", [b"ab", b"cd"], max_bytes=100
+        project, "data/sub/new.txt", [b"ab", b"cd"], max_bytes=100
     )
 
-    assert entry == WorkdirEntry("data/sub/new.txt", 4)
-    written = project_dir(project.id) / "data" / "sub" / "new.txt"
+    assert entry == WorkdirEntry("new.txt", "data/sub/new.txt", "file", 4)
+    written = project_dir(project) / "data" / "sub" / "new.txt"
     assert written.read_bytes() == b"abcd"
 
 
-def test_write_refuses_the_networks_dir(store_env) -> None:
+def test_write_accepts_a_networks_key_as_repo_content(store_env) -> None:
     _db, _user, project = store_env
 
-    with pytest.raises(ValueError, match="networks"):
-        write_workdir_file(project.id, "networks/n.nc", [b"x"], max_bytes=100)
+    entry = write_workdir_file(project, "networks/n.nc", [b"x"], max_bytes=100)
+
+    assert entry == WorkdirEntry("n.nc", "networks/n.nc", "file", 1)
+
+
+def test_write_lands_in_a_registered_directory(registered_env) -> None:
+    _db, _user, project = registered_env
+
+    entry = write_workdir_file(project, "data/new.txt", [b"abcd"], max_bytes=100)
+
+    assert entry == WorkdirEntry("new.txt", "data/new.txt", "file", 4)
+    assert (Path(project.path) / "data" / "new.txt").read_bytes() == b"abcd"
+
+
+def test_write_before_the_clone_refuses(app_factory) -> None:
+    app_factory()
+    with new_session() as db:
+        user = db.scalars(sa.select(User)).one()
+        project = Project(user_id=user.id, name="p", visibility=Visibility.PRIVATE)
+        db.add(project)
+        db.commit()
+        db.refresh(project)
+
+        with pytest.raises(WorkspaceNotReadyError):
+            write_workdir_file(project, "config.yaml", [b"x"], max_bytes=100)
+
+        # Nothing was created, so a later clone still finds an empty target.
+        assert not project_dir(project).exists()
 
 
 def test_write_refuses_escapes(store_env) -> None:
     _db, _user, project = store_env
 
     with pytest.raises(InvalidPathError):
-        write_workdir_file(project.id, "../evil.txt", [b"x"], max_bytes=100)
+        write_workdir_file(project, "../evil.txt", [b"x"], max_bytes=100)
 
 
 def test_write_over_the_limit_raises_and_leaves_no_file(store_env) -> None:
     _db, _user, project = store_env
 
     with pytest.raises(ValueError, match="too large"):
-        write_workdir_file(project.id, "data/big.bin", [b"x" * 6], max_bytes=5)
+        write_workdir_file(project, "data/big.bin", [b"x" * 6], max_bytes=5)
 
-    assert not (project_dir(project.id) / "data" / "big.bin").exists()
+    assert not (project_dir(project) / "data" / "big.bin").exists()
 
 
 # --- promotion ------------------------------------------------------------
@@ -211,7 +393,7 @@ def test_write_over_the_limit_raises_and_leaves_no_file(store_env) -> None:
 def promote_env(store_env, nc_file: Path):
     """A store with a run output .nc placed inside the workdir."""
     db, user, project = store_env
-    source = project_dir(project.id) / "results" / "net.nc"
+    source = project_dir(project) / "results" / "net.nc"
     source.parent.mkdir(parents=True)
     shutil.copy(nc_file, source)
     return db, user, project, source
@@ -223,7 +405,7 @@ def test_promotion_creates_a_network_under_the_project_tree(promote_env) -> None
     result = promote_network(db, project, "results/net.nc", user)
 
     network = result.network
-    assert Path(network.file_path).parent == project_dir(project.id) / "networks"
+    assert Path(network.file_path).parent == app_dir(project) / "networks"
     assert Path(network.file_path).exists()
     assert result.created_path == Path(network.file_path)
     assert network.project_id == project.id
@@ -234,7 +416,7 @@ def test_promotion_creates_a_network_under_the_project_tree(promote_env) -> None
 
 def test_promotion_rejects_non_nc_files(promote_env) -> None:
     db, user, project, _source = promote_env
-    put_file(project.id, "results/notes.txt")
+    put_file(project, "results/notes.txt")
 
     with pytest.raises(ValueError, match="\\.nc"):
         promote_network(db, project, "results/notes.txt", user)
@@ -268,29 +450,78 @@ def test_promotion_with_a_run_links_source_run_id(promote_env) -> None:
     assert result.network.source_run_id == run.id
 
 
+def test_promotion_inside_a_registered_directory(registered_env, nc_file: Path) -> None:
+    db, user, project = registered_env
+    source = Path(project.path) / "results" / "net.nc"
+    source.parent.mkdir(parents=True)
+    shutil.copy(nc_file, source)
+
+    result = promote_network(db, project, "results/net.nc", user)
+
+    assert (
+        Path(result.network.file_path).parent
+        == Path(project.path) / ".pypsa-app" / "networks"
+    )
+
+
 # --- wiring ---------------------------------------------------------------
 
 
-def test_create_project_route_makes_the_workdir_tree(app_factory) -> None:
+def test_create_project_route_touches_no_filesystem(app_factory) -> None:
     app = app_factory((projects_router, "/projects"))
     client = TestClient(app)
 
     response = client.post("/projects/", json={"name": "fresh"})
 
     assert response.status_code == 201
-    root = project_dir(uuid.UUID(response.json()["id"]))
-    assert (root / "data").is_dir()
-    assert (root / "networks").is_dir()
+    # The clone needs an empty target, so creation pre-creates nothing.
+    assert not (settings.projects_path / response.json()["id"]).exists()
 
 
 def test_cascade_delete_removes_the_workdir(promote_env) -> None:
     db, user, project, _source = promote_env
     promote_network(db, project, "results/net.nc", user)
     db.commit()
+    workdir = project_dir(project)
 
     delete_project_cascade(project, db)
 
-    assert not project_dir(project.id).exists()
+    assert not workdir.exists()
+
+
+def test_delete_project_dir_leaves_a_registered_directory_in_place(
+    registered_env,
+) -> None:
+    _db, _user, project = registered_env
+    ensure_app_dir(project)
+    put_file(project, "Snakefile")
+
+    delete_project_dir(project)
+
+    assert (Path(project.path) / "Snakefile").exists()
+    assert (Path(project.path) / ".pypsa-app" / "project.json").exists()
+
+
+def test_cascade_delete_keeps_a_registered_directory(
+    registered_env, nc_file: Path
+) -> None:
+    db, user, project = registered_env
+    source = Path(project.path) / "results" / "net.nc"
+    source.parent.mkdir(parents=True)
+    shutil.copy(nc_file, source)
+    promoted = Path(
+        promote_network(db, project, "results/net.nc", user).network.file_path
+    )
+    db.commit()
+    owned = Path(project.path)
+
+    delete_project_cascade(project, db)
+
+    assert owned.is_dir()
+    assert source.exists()
+    assert (owned / ".pypsa-app" / "project.json").exists()
+    # A file inside the user's directory is never unlinked, only forgotten.
+    assert promoted.exists()
 
 
 def test_deleting_a_promoted_network_unlinks_its_file(promote_env) -> None:

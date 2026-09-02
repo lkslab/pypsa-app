@@ -26,6 +26,7 @@ import { toast } from "sonner"
 import { clearStash } from "@/features/reports/draft-stash"
 import { clearDirty } from "@/stores/dirty"
 import { useNavigate } from "react-router"
+import { revealTasks } from "@/stores/shell"
 import { closeDeletedTab, removeProjectTabs, tabKey } from "@/stores/tabs"
 import { queryClient } from "./query-client"
 import { runTask } from "./tasks"
@@ -41,12 +42,14 @@ import {
   type ProjectContentsResponse,
   type ProjectCreate,
   type ProjectListResponse,
+  type ProjectRegisterRequest,
   type ProjectUpdate,
   type ReportResponse,
   type ReportUpdate,
   type RunCreate,
   type RunListResponse,
   type ServiceAccountCreate,
+  type TaskQueuedResponse,
   type UserCreate,
   type UserRole,
 } from "./client"
@@ -239,6 +242,20 @@ export function useImportNetwork() {
   })
 }
 
+/** Adopts a `.nc` file where it lies, local mode only. No copy, no task, resolves with the network itself. */
+export function useRegisterNetwork() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (path: string) =>
+      unwrap(await api.POST("/api/v1/networks/register", { body: { path } })),
+    onSuccess: () => {
+      toast.success("Network registered")
+      invalidateNetworkLists(qc)
+    },
+    onError: showApiError,
+  })
+}
+
 // ---------- Components ----------
 
 export interface ComponentParams {
@@ -328,21 +345,22 @@ export function useProjectContents(id: string | undefined) {
 }
 
 /**
- * The live project workdir tree, the flat listing the browser nests client-side.
- * A run page mounts it with `live` so an in-flight run's outputs appear as they
- * land, at the same cadence the run itself polls.
+ * One directory of the project workdir, `""` for the root. The tree mounts one
+ * query per expanded directory, so a run page mounting with `live` polls exactly
+ * the directories on screen, at the same cadence the run itself polls.
  */
-export function useProjectWorkdir(projectId: string | undefined, live = false) {
+export function useWorkdirDir(projectId: string | undefined, path: string, live = false) {
   return useQuery({
-    queryKey: ["project", projectId, "workdir"],
+    queryKey: ["project", projectId, "workdir", path],
     queryFn: async () =>
       unwrap(
         await api.GET("/api/v1/projects/{project_id}/workdir", {
-          params: { path: { project_id: projectId! } },
+          params: { path: { project_id: projectId! }, query: { path } },
         }),
       ),
     enabled: !!projectId,
     refetchInterval: live ? 5000 : false,
+    staleTime: 30_000,
   })
 }
 
@@ -452,6 +470,60 @@ export function useCreateProject() {
   })
 }
 
+/**
+ * Lists one directory's children for the picker, local mode only. Not cached,
+ * since the filesystem changes under us. Undefined path means the working directory.
+ */
+export function useBrowseDirectory(path: string | undefined) {
+  return useQuery({
+    queryKey: ["fs-browse", path],
+    queryFn: async () =>
+      unwrap(await api.GET("/api/v1/projects/browse", { params: { query: { path } } })),
+    // Keeps the previous listing on screen while the next loads, so navigating doesn't blank the picker.
+    placeholderData: keepPreviousData,
+    staleTime: 0,
+  })
+}
+
+/** The new project's id, returned by a finished clone-and-register task. */
+type RegisterCloneResult = { data?: string } | null
+
+/**
+ * Registers a local directory as a project, local mode only. No workflow means an
+ * existing checkout and resolves immediately, a workflow means a clone first,
+ * through the task machinery. Either way resolves with the project id.
+ */
+export function useRegisterProject() {
+  const qc = useQueryClient()
+  const navigate = useNavigate()
+  return useMutation({
+    mutationFn: async (body: ProjectRegisterRequest): Promise<string | undefined> => {
+      if (!body.workflow) {
+        const project = unwrap(await api.POST("/api/v1/projects/register", { body }))
+        // The schema's union covers both statuses, this is the 201 branch.
+        return "id" in project ? project.id : undefined
+      }
+      revealTasks()
+      const result = await runTask<RegisterCloneResult>(`Clone into ${body.path}`, async () =>
+        // The 202 branch.
+        unwrap(await api.POST("/api/v1/projects/register", { body })) as TaskQueuedResponse,
+      )
+      return result?.data
+    },
+    onSuccess: (id) => {
+      invalidateProjectLists(qc)
+      // Offered, not forced, a clone can land long after the dialog closed.
+      toast.success(
+        "Project registered",
+        id
+          ? { action: { label: "Open project", onClick: () => navigate(`/projects/${id}`) } }
+          : undefined,
+      )
+    },
+    onError: showApiError,
+  })
+}
+
 export function useUpdateProject(id: string) {
   const qc = useQueryClient()
   return useMutation({
@@ -484,8 +556,9 @@ export function useDeleteProject() {
   return useMutation({
     mutationFn: async (id: string) =>
       unwrap(await api.DELETE("/api/v1/projects/{project_id}", { params: { path: { project_id: id } } })),
-    onSuccess: (_data, id) => {
-      toast.success("Project deleted")
+    onSuccess: (data, id) => {
+      // The server knows whether this was a delete or an unregister, so the message comes from it.
+      toast.success(data.message)
       const contents = qc.getQueryData<ProjectContentsResponse>(["project", id, "contents"])
       for (const n of contents?.networks ?? []) closeDeletedTab({ kind: "network", networkId: n.id })
       for (const r of contents?.reports ?? []) closeDeletedTab({ kind: "report", reportId: r.id })
@@ -744,16 +817,6 @@ export function useRunWorkflow(id: string | undefined, live = false) {
     queryKey: ["run-workflow", id],
     queryFn: async () =>
       unwrap(await api.GET("/api/v1/runs/{run_id}/workflow", { params: { path: { run_id: id! } } })),
-    enabled: !!id,
-    refetchInterval: live ? 5000 : false,
-  })
-}
-
-export function useRunOutputs(id: string | undefined, live = false) {
-  return useQuery({
-    queryKey: ["run-outputs", id],
-    queryFn: async () =>
-      unwrap(await api.GET("/api/v1/runs/{run_id}/outputs", { params: { path: { run_id: id! } } })),
     enabled: !!id,
     refetchInterval: live ? 5000 : false,
   })
@@ -1254,9 +1317,5 @@ export function useUpdateAgentLLMSettings() {
 // ---------- Shared error toast ----------
 
 export function showApiError(error: unknown) {
-  if (error instanceof ApiError && error.isDemoReadonly) {
-    toast.warning("Demo deployment is read-only")
-    return
-  }
   toast.error(error instanceof Error ? error.message : String(error))
 }

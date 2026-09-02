@@ -5,21 +5,23 @@ from a Snakedispatch backend that does not exist in a test.
 """
 
 import json
+import shutil
 import sqlite3
+import subprocess
 import threading
 import time
 import uuid
+from pathlib import Path
 
+import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-import httpx
 from prefect.exceptions import ObjectNotFound
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.deps import get_current_user_optional
-from pypsa_app.backend.api.routes.public import router as public_router
 from pypsa_app.backend.api.routes.runs import router as runs_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
@@ -35,6 +37,7 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.services import run_dispatch
 from pypsa_app.backend.services.backend_registry import LOCAL_BACKEND_URL
 from pypsa_app.backend.services.project_workdir import snkmt_db_path
+from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
 from pypsa_app.backend.tasks import run_flows
 from pypsa_app.backend.tasks.run_flows import run_workflow_local_flow
 
@@ -43,8 +46,7 @@ JSON = {"Accept": "application/json"}
 
 @pytest.fixture
 def app(app_factory) -> FastAPI:
-    """Runs plus the unauthenticated public router, which reads the same rows."""
-    return app_factory((runs_router, "/runs"), (public_router, "/public"))
+    return app_factory((runs_router, "/runs"))
 
 
 def add_user(db: Session, role: UserRole = UserRole.USER) -> User:
@@ -159,36 +161,6 @@ def test_a_public_project_shows_a_private_flagged_run_in_the_list(
 
     assert res.status_code == 200
     assert {r["workflow"] for r in res.json()["data"]} == {"theirs-private"}
-
-
-def test_public_endpoint_serves_a_public_flagged_run(app: FastAPI, db: Session) -> None:
-    run = add_run(db, add_user(db), Visibility.PUBLIC)
-    anonymous(app)
-
-    assert TestClient(app).get(f"/public/runs/{run.id}").status_code == 200
-
-
-def test_public_endpoint_hides_a_public_flagged_run_in_a_private_project(
-    app: FastAPI, db: Session
-) -> None:
-    """The anonymous read path must not leak what require_run already refuses."""
-    owner = add_user(db)
-    run = add_run(db, owner, Visibility.PUBLIC)
-    put_in_project(db, run, add_project(db, owner, Visibility.PRIVATE))
-    anonymous(app)
-
-    assert TestClient(app).get(f"/public/runs/{run.id}").status_code == 404
-
-
-def test_public_endpoint_serves_a_private_flagged_run_in_a_public_project(
-    app: FastAPI, db: Session
-) -> None:
-    owner = add_user(db)
-    run = add_run(db, owner, Visibility.PRIVATE)
-    put_in_project(db, run, add_project(db, owner, Visibility.PUBLIC))
-    anonymous(app)
-
-    assert TestClient(app).get(f"/public/runs/{run.id}").status_code == 200
 
 
 def test_list_hides_other_users_private_runs(app: FastAPI, db: Session) -> None:
@@ -976,11 +948,11 @@ _SNKMT_WORKFLOW_ID = "wf-test"
 
 
 def _write_snkmt_fixture_db(
-    project_id: uuid.UUID, total: int = 1, finished: int = 1
+    project: Project, total: int = 1, finished: int = 1
 ) -> None:
     """Drop a small snkmt.db, matching the schema snakemake-logger-plugin-snkmt
     writes, with one rule, one job, one file, and one error."""
-    db_path = snkmt_db_path(project_id)
+    db_path = snkmt_db_path(project)
     db_path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(db_path))
     conn.executescript(_SNKMT_SCHEMA)
@@ -1059,7 +1031,7 @@ def test_local_run_workflow_tab_returns_dag_and_rules_from_fixture_db(
     )
     db.add(run)
     db.commit()
-    _write_snkmt_fixture_db(project.id)
+    _write_snkmt_fixture_db(project)
 
     res = TestClient(app).get(f"/runs/{run.id}/workflow")
 
@@ -1096,7 +1068,7 @@ def test_get_run_refreshes_job_counts_for_a_running_local_run(
     run.project_id = project.id
     run.status = RunStatus.RUNNING
     db.commit()
-    _write_snkmt_fixture_db(project.id, total=5, finished=2)
+    _write_snkmt_fixture_db(project, total=5, finished=2)
 
     res = TestClient(app).get(f"/runs/{run.id}")
 
@@ -1121,7 +1093,7 @@ def test_get_run_does_not_paint_a_queued_row_with_a_previous_runs_counts(
     run.status = RunStatus.QUEUED
     db.commit()
     # Left behind by a previous run on the same project.
-    _write_snkmt_fixture_db(project.id, total=5, finished=2)
+    _write_snkmt_fixture_db(project, total=5, finished=2)
 
     res = TestClient(app).get(f"/runs/{run.id}")
 
@@ -1129,3 +1101,166 @@ def test_get_run_does_not_paint_a_queued_row_with_a_previous_runs_counts(
     body = res.json()
     assert body["total_job_count"] is None
     assert body["jobs_finished"] is None
+
+
+# --- registered projects run the working tree as-is ----------------------
+
+
+def _git(cwd: Path, *args: str) -> str:
+    result = subprocess.run(
+        ["git", "-c", "user.email=t@t", "-c", "user.name=t", *args],
+        cwd=cwd,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return result.stdout.strip()
+
+
+def registered_project(db: Session, owner: User, path: Path) -> Project:
+    """A project whose workdir is the user's own checkout at ``path``."""
+    path.mkdir(parents=True, exist_ok=True)
+    _git(path, "init", "-q", "-b", "main")
+    (path / "Snakefile").write_text("rule all:\n    shell: 'true'\n")
+    _git(path, "add", ".")
+    _git(path, "commit", "-q", "-m", "init")
+    project = Project(
+        user_id=owner.id, name=path.name, path=str(path), workflow_sha="pinned"
+    )
+    db.add(project)
+    db.commit()
+    return project
+
+
+def remote_backend(db: Session) -> SnakedispatchBackend:
+    b = SnakedispatchBackend(name="cluster", url="http://cluster.invalid")
+    db.add(b)
+    db.commit()
+    return b
+
+
+def _wait_terminal(run_id: uuid.UUID) -> Run:
+    row = None
+    for _ in range(200):
+        with new_session() as session:
+            row = session.get(Run, run_id)
+            if row is not None and row.status in TERMINAL_STATUSES:
+                session.expunge(row)
+                return row
+        time.sleep(0.05)
+    msg = f"run {run_id} never settled"
+    raise AssertionError(msg)
+
+
+def test_registered_project_runs_its_directory_in_place(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    """The flow records the user's HEAD and dirtiness, touches nothing, and
+    leaves the registration pin alone. No pixi here, so it ends FAILED after
+    preparation, which is exactly the point where in-place state is written."""
+    add_local_backend(db)
+    repo = tmp_path / "study"
+    project = registered_project(db, admin_user(db), repo)
+    head = _git(repo, "rev-parse", "HEAD")
+    (repo / "Snakefile").write_text("rule all:\n    shell: 'echo edited'\n")
+
+    res = TestClient(app).post(
+        "/runs/", headers=JSON, json={"project_id": str(project.id)}
+    )
+
+    assert res.status_code == 201, res.text
+    # The run records the tree it ran, not a git URL it never had.
+    assert res.json()["workflow"] == str(repo)
+    row = _wait_terminal(uuid.UUID(res.json()["id"]))
+    assert row.git_sha == head
+    assert row.git_dirty is True
+    assert "edited" in (repo / "Snakefile").read_text()
+    db.expire_all()
+    assert db.get(Project, project.id).workflow_sha == "pinned"
+
+
+def test_registered_project_rejects_a_workflow(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    add_local_backend(db)
+    project = registered_project(db, admin_user(db), tmp_path / "study")
+
+    res = TestClient(app).post(
+        "/runs/",
+        headers=JSON,
+        json={
+            "project_id": str(project.id),
+            "workflow": "https://github.com/PyPSA/pypsa-eur",
+        },
+    )
+
+    assert res.status_code == 422
+    assert "working tree as-is" in res.json()["detail"]
+    db.refresh(project)
+    assert project.workflow_url is None
+
+
+def test_registered_project_rejects_a_git_ref(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    add_local_backend(db)
+    project = registered_project(db, admin_user(db), tmp_path / "study")
+
+    res = TestClient(app).post(
+        "/runs/", headers=JSON, json={"project_id": str(project.id), "git_ref": "main"}
+    )
+
+    assert res.status_code == 422
+    assert "working tree as-is" in res.json()["detail"]
+
+
+def test_registered_project_rejects_extra_files(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    """Injected files would land as writes inside the user's own checkout."""
+    add_local_backend(db)
+    project = registered_project(db, admin_user(db), tmp_path / "study")
+
+    res = TestClient(app).post(
+        "/runs/",
+        headers=JSON,
+        json={
+            "project_id": str(project.id),
+            "extra_files": {"config/extra.yaml": "solver: glpk\n"},
+        },
+    )
+
+    assert res.status_code == 422
+    assert "working tree as-is" in res.json()["detail"]
+
+
+def test_registered_project_rejects_a_non_local_backend(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    """A path on this machine means nothing to a remote executor."""
+    remote_backend(db)
+    project = registered_project(db, admin_user(db), tmp_path / "study")
+
+    res = TestClient(app).post(
+        "/runs/", headers=JSON, json={"project_id": str(project.id)}
+    )
+
+    assert res.status_code == 422
+    assert "local backend" in res.json()["detail"]
+
+
+def test_registered_project_with_a_vanished_directory_is_409(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    add_local_backend(db)
+    repo = tmp_path / "study"
+    project = registered_project(db, admin_user(db), repo)
+    # Any reason the directory is gone yields the same 409.
+    shutil.rmtree(repo)
+
+    res = TestClient(app).post(
+        "/runs/", headers=JSON, json={"project_id": str(project.id)}
+    )
+
+    assert res.status_code == 409
+    assert "unavailable" in res.json()["detail"]

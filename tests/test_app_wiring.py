@@ -1,8 +1,8 @@
 """What create_app actually assembles, for each shape of deployment.
 
 Until create_app existed no test could import the app at all, so the router
-set, the middleware order and the demo write block were only ever exercised in
-production. These build the real thing.
+set and the middleware order were only ever exercised in production. These
+build the real thing.
 """
 
 from pathlib import Path
@@ -28,17 +28,14 @@ def build(**overrides: object) -> FastAPI:
 
 
 def build_authenticated(**overrides: object) -> FastAPI:
+    # Limiter off, or every request over the app would count against Redis.
     return build(
         mode="server",
         database_url=POSTGRES_URL,
         redis_url=REDIS_URL,
+        ratelimit_enabled=False,
         **overrides,
     )
-
-
-def build_demo(**overrides: object) -> FastAPI:
-    # Demo mode now runs on the full auth stack (shared demo account).
-    return build_authenticated(demo_mode=True, **overrides)
 
 
 def paths(app: FastAPI) -> set[str]:
@@ -57,11 +54,6 @@ def test_anonymous_deployment_omits_the_auth_only_routers() -> None:
     app = build()
 
     assert not any(p.startswith(f"{API_V1_PREFIX}/auth") for p in paths(app))
-
-
-def test_public_share_links_do_not_depend_on_auth() -> None:
-    """Public run links must resolve even when auth is off (single-user mode)."""
-    assert any(p.startswith(f"{API_V1_PREFIX}/public") for p in paths(build()))
 
 
 def test_app_boots_without_oauth_settings() -> None:
@@ -98,16 +90,8 @@ def test_runs_appear_once_a_backend_is_configured() -> None:
     assert any(p.startswith(f"{API_V1_PREFIX}/runs") for p in paths(app))
 
 
-def test_demo_mode_drops_the_upload_routes_and_keeps_runs() -> None:
-    app = build_demo()
-
-    # network_ingest is where upload and from-url live.
-    assert f"{API_V1_PREFIX}/networks/from-url" not in paths(app)
-    assert any(p.startswith(f"{API_V1_PREFIX}/runs") for p in paths(app))
-
-
 def test_every_deployment_serves_health_and_the_api_root() -> None:
-    shapes = (build(), build_demo())
+    shapes = (build(), build_authenticated())
     for app in shapes:
         assert "/health" in paths(app)
         assert "/" in paths(app)
@@ -189,6 +173,35 @@ def test_version_agent_flags_flip_after_a_settings_put(
     after = client.get(VERSION_PATH).json()
     assert after["agent_enabled"] is True
     assert after["agent_models"] == ["gpt-4o"]
+
+
+REGISTER_PATH = f"{API_V1_PREFIX}/projects/register"
+BROWSE_PATH = f"{API_V1_PREFIX}/projects/browse"
+NETWORK_REGISTER_PATH = f"{API_V1_PREFIX}/networks/register"
+
+
+def test_local_mode_mounts_the_registration_routes() -> None:
+    """Registration adopts what is on this machine, so it is local-only."""
+    assert {REGISTER_PATH, BROWSE_PATH, NETWORK_REGISTER_PATH} <= paths(build())
+
+
+def test_server_mode_omits_the_registration_routes() -> None:
+    server_paths = paths(build_authenticated())
+
+    assert REGISTER_PATH not in server_paths
+    assert BROWSE_PATH not in server_paths
+    assert NETWORK_REGISTER_PATH not in server_paths
+
+
+def test_browse_is_mounted_before_the_project_id_route() -> None:
+    """/browse must be registered before /{project_id}, which would otherwise
+    swallow it as a bad UUID.
+    """
+    ordered = list(build().openapi()["paths"])
+
+    assert ordered.index(BROWSE_PATH) < ordered.index(
+        f"{API_V1_PREFIX}/projects/{{project_id}}"
+    )
 
 
 @pytest.mark.parametrize("attribute", ["cors_origins"], ids=["cors"])

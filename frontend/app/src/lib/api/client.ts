@@ -20,7 +20,6 @@ export type RunStatus = Schemas["RunStatus"]
 export type RunListResponse = Schemas["RunListResponse"]
 export type BackendPublicResponse = Schemas["BackendPublicResponse"]
 export type BackendResponse = Schemas["BackendResponse"]
-export type OutputFileResponse = Schemas["OutputFileResponse"]
 export type UserPublicResponse = Schemas["UserPublicResponse"]
 export type Visibility = Schemas["Visibility"]
 export type ProjectResponse = Schemas["ProjectResponse"]
@@ -28,6 +27,8 @@ export type ProjectListResponse = Schemas["ProjectListResponse"]
 export type ProjectCreate = Schemas["ProjectCreate"]
 export type ProjectUpdate = Schemas["ProjectUpdate"]
 export type ProjectContentsResponse = Schemas["ProjectContentsResponse"]
+export type ProjectRegisterRequest = Schemas["ProjectRegisterRequest"]
+export type DirectoryEntry = Schemas["DirectoryEntry"]
 export type DiffSummaryResponse = Schemas["DiffSummaryResponse"]
 export type DiffFileEntry = Schemas["DiffFileEntry"]
 export type ConfigDeviation = Schemas["ConfigDeviation"]
@@ -59,10 +60,6 @@ export class ApiError extends Error {
     this.name = "ApiError"
     this.status = status
     this.detail = detail
-  }
-
-  get isDemoReadonly() {
-    return this.status === 403 && typeof this.detail === "string" && /demo/i.test(this.detail)
   }
 }
 

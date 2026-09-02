@@ -5,7 +5,7 @@ import logging
 import urllib.parse
 import uuid
 from collections.abc import Sequence
-from typing import Annotated, Any, Literal, cast
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from fastapi import Path as PathParam
@@ -39,21 +39,20 @@ from pypsa_app.backend.schemas.backend import BackendPublicResponse
 from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.schemas.run import (
     ConfigDeviationsResponse,
-    OutputFileResponse,
     RunCreate,
     RunListResponse,
     RunResponse,
     RunUpdate,
 )
 from pypsa_app.backend.services.backend_registry import (
+    LOCAL_BACKEND_NAME,
     LOCAL_BACKEND_URL,
     backend_registry,
 )
 from pypsa_app.backend.services.callback import send_after_response
 from pypsa_app.backend.services.config_deviations import compute_deviations
 from pypsa_app.backend.services.project_workdir import (
-    ensure_project_dirs,
-    list_workdir,
+    has_workflow_clone,
     resolve_workdir_file,
 )
 from pypsa_app.backend.services.run_dispatch import RunCreateParams, dispatch_run
@@ -68,7 +67,7 @@ from pypsa_app.backend.services.run_live import (
 from pypsa_app.backend.services.run_queries import delete_run_and_remote, list_runs_page
 from pypsa_app.backend.services.run_status import TERMINAL_STATUSES, apply_job_progress
 from pypsa_app.backend.services.snakedispatch import SnakedispatchError
-from pypsa_app.backend.services.workdir_git import has_workflow_clone, show_file
+from pypsa_app.backend.services.workdir_git import show_file
 from pypsa_app.backend.services.workspace import ensure_ground_truth
 from pypsa_app.backend.settings import settings
 
@@ -149,17 +148,51 @@ def _guard_ref(project: Project, git_ref: str | None) -> None:
     )
 
 
+_AS_IS = "registered projects run the working tree as-is"
+
+
+def guard_in_place(project: Project, backend: SnakedispatchBackend) -> None:
+    """Refuse a registered project's run unless it can execute in place.
+
+    An absolute local path means nothing to a remote executor, so only the
+    local backend can run one.
+    """
+    if backend.name != LOCAL_BACKEND_NAME:
+        raise HTTPException(
+            422, "registered projects can only run on the local backend"
+        )
+    if not has_workflow_clone(project):
+        raise HTTPException(409, f"project directory unavailable: {project.path}")
+
+
+def _guard_tree_edits(body: RunCreate) -> None:
+    """Refuse request fields that would move or write into the user's checkout.
+
+    Pinning a workflow, checking out a ref and injecting files all mean touching
+    a tree that is the user's to change, not ours.
+    """
+    if body.workflow is not None:
+        raise HTTPException(422, f"{_AS_IS}; drop workflow")
+    if body.git_ref is not None:
+        raise HTTPException(422, f"{_AS_IS}; drop git_ref")
+    if body.extra_files is not None:
+        raise HTTPException(
+            422, f"{_AS_IS}; drop extra_files and write them into the directory"
+        )
+
+
 @router.post("/", status_code=201)
 async def create_run(
     body: RunCreate,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_permission(Permission.RUNS_MODIFY))],
 ) -> RunResponse:
-    """Submit a new run inside its project's keyed workdir.
+    """Submit a new run inside its project's workdir.
 
-    One creation path for every backend: ``dispatch_run`` picks the flow that
-    executes it (in-process for local, through Snakedispatch for anything
-    else).
+    A provisioned project runs a keyed clone of its pinned workflow, a
+    registered one the user's own checkout in place. One creation path for
+    every backend: ``dispatch_run`` picks the flow that executes it
+    (in-process for local, through Snakedispatch for anything else).
     """
     if body.env_vars:
         raise HTTPException(422, "env_vars are not supported yet")
@@ -184,9 +217,14 @@ async def create_run(
     if project is None or not can_modify(user, project):
         raise HTTPException(404, "Project not found")
 
-    _guard_ref(project, body.git_ref)
-    workflow = _pin_workflow(project, body.workflow)
-    ensure_project_dirs(project.id)
+    if project.path is not None:
+        _guard_tree_edits(body)
+        guard_in_place(project, backend)
+        # `workflow` here is the path, not a git URL, recorded only as provenance.
+        workflow = project.path
+    else:
+        _guard_ref(project, body.git_ref)
+        workflow = _pin_workflow(project, body.workflow)
 
     params = RunCreateParams(
         workflow=workflow,
@@ -278,9 +316,9 @@ def get_run_config_deviations(
     if run.project is None:
         raise HTTPException(404, "Run is not attached to a project")
     pin = ensure_ground_truth(db, run.project)
-    if pin is None or not has_workflow_clone(run.project.id):
+    if pin is None or not has_workflow_clone(run.project):
         raise HTTPException(404, "Project has no pinned workspace")
-    default_yaml = show_file(run.project.id, pin, settings.workflow_default_config)
+    default_yaml = show_file(run.project, pin, settings.workflow_default_config)
     if default_yaml is None:
         raise HTTPException(404, "Default config is absent at the pinned commit")
     try:
@@ -311,27 +349,6 @@ def update_run(
     db.commit()
     db.refresh(run)
     return RunResponse.model_validate(run)
-
-
-def _demo_run_logs(
-    run: Run, output_format: Literal["text"] | None
-) -> StreamingResponse:
-    """Serve fixture logs in demo mode, matching the live text/SSE responses."""
-    if run.status == RunStatus.QUEUED:
-        body = "Waiting for logs...\n"
-    else:
-        log_path = settings.data_dir_path / "pypsa_demo_run_logs.txt"
-        body = log_path.read_text() if log_path.exists() else "(no demo logs file)\n"
-    if output_format == "text":
-        return StreamingResponse(iter([body]), media_type="text/plain")
-    sse_payload = (
-        "".join(f"data: {line}\n\n" for line in body.splitlines())
-        + "event: done\ndata: \n\n"
-    )
-    return StreamingResponse(
-        iter([sse_payload]),
-        media_type="text/event-stream",
-    )
 
 
 def _is_local_backend(run: Run) -> bool:
@@ -393,9 +410,6 @@ async def stream_run_logs(
     mount and never re-branches later.
     """
     run = auth.model
-    if settings.demo_mode:
-        return _demo_run_logs(run, output_format)
-
     job_id = run.snakedispatch_job_id
     if not _is_local_backend(run) and job_id is None:
         job_id = await _await_hpc_job_id(run.id)
@@ -421,16 +435,6 @@ async def stream_run_logs(
     )
 
 
-def _demo_run_workflow(run: Run) -> dict[str, Any]:
-    """Serve a workflow fixture in demo mode, or an empty workflow if absent."""
-    import json  # noqa: PLC0415  local: only the demo branch parses json
-
-    fixture = settings.data_dir_path / "demo_workflows" / f"{run.id}.json"
-    if fixture.exists():
-        return cast("dict[str, Any]", json.loads(fixture.read_text()))
-    return {"rules": [], "rulegraph": {"nodes": []}, "errors": []}
-
-
 @router.get("/{run_id}/workflow")
 def get_run_workflow(
     auth: Annotated[Authorized[Run], Depends(require_run("read"))],
@@ -444,13 +448,10 @@ def get_run_workflow(
     404s until the wrapper flow's submit call lands rather than waiting here.
     """
     run = auth.model
-    if settings.demo_mode:
-        return _demo_run_workflow(run)
-
     if _is_local_backend(run):
-        if run.project_id is not None:
+        if run.project is not None:
             try:
-                return local_run_workflow(run.project_id)
+                return local_run_workflow(run.project)
             except NoWorkflowDataError:
                 pass
         raise HTTPException(404, "Workflow data not available for this run")
@@ -459,20 +460,6 @@ def get_run_workflow(
         raise HTTPException(404, "Workflow data not available for this run")
     client = backend_registry.require_client(run.backend_id)
     return client.get_job_workflow(str(run.snakedispatch_job_id))
-
-
-@router.get("/{run_id}/outputs")
-def list_run_outputs(
-    auth: Annotated[Authorized[Run], Depends(require_run("read"))],
-) -> list[OutputFileResponse]:
-    """List output files, the live workdir tree of the run's project."""
-    run = auth.model
-    if run.project_id is None:
-        return []
-    return [
-        OutputFileResponse(path=entry.path, size=entry.size)
-        for entry in list_workdir(run.project_id)
-    ]
 
 
 @router.get("/{run_id}/outputs/{path:path}")
@@ -486,9 +473,9 @@ def download_run_output(
 ) -> StreamingResponse:
     """Download an output file, or display inline with ?format=text."""
     run = auth.model
-    if run.project_id is None:
+    if run.project is None:
         raise HTTPException(404, "File not found")
-    file_path = resolve_workdir_file(run.project_id, path)
+    file_path = resolve_workdir_file(run.project, path)
     return file_download_response(file_path, path, output_format)
 
 

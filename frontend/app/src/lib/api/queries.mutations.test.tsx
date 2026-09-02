@@ -302,13 +302,11 @@ describe("showApiError", () => {
   beforeEach(() => {
     // The failed-write cases above route through showApiError too.
     vi.mocked(toast.error).mockClear()
-    vi.mocked(toast.warning).mockClear()
   })
 
-  it("warns rather than errors on the demo deployment's read-only refusal", () => {
-    showApiError(new ApiError(403, "Demo deployment is read-only"))
-    expect(toast.warning).toHaveBeenCalledWith("Demo deployment is read-only")
-    expect(toast.error).not.toHaveBeenCalled()
+  it("surfaces a refused write as an error toast", () => {
+    showApiError(new ApiError(403, "You do not have permission to do that."))
+    expect(toast.error).toHaveBeenCalledWith("You do not have permission to do that.")
   })
 
   it("shows the message of any other failure", () => {

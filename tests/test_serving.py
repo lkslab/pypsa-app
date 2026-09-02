@@ -15,6 +15,7 @@ EXPECTED_FLOW_NAMES = {
     "get-plot-flow",
     "get-explore-flow",
     "create-workspace-flow",
+    "register-cloned-workflow-flow",
     "import-network-from-file-flow",
     "import-network-from-url-flow",
 }

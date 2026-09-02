@@ -14,13 +14,6 @@ from pypsa_app.backend.schemas.common import ListMeta
 from pypsa_app.backend.settings import settings
 
 
-class OutputFileResponse(BaseModel):
-    """Single output file entry."""
-
-    path: str
-    size: int
-
-
 class RunNetworkSummary(BaseModel):
     """Lightweight summary of a network imported by a run."""
 

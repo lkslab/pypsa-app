@@ -1,8 +1,8 @@
 /**
- * The sidebar's projects body. One current project shows its inline tree of
- * networks, reports and runs; recently visited projects sit below under a Recent
- * label as plain rows. Tree categories fold shut globally. These tests pin the
- * current-only tree, category folding, recent rows, run rows, navigation and the
+ * The sidebar's projects body. The project whose tree shows is the one in the
+ * URL, and only on its route. Everywhere else the sidebar is recent rows plus
+ * the all-projects link. Tree categories fold shut globally. These tests pin the
+ * URL gating, category folding, recent rows, run rows, navigation and the
  * collapsed tile rail.
  */
 import { render, screen } from "@testing-library/react"
@@ -153,15 +153,30 @@ describe("SidebarProjects expanded", () => {
     expect(await screen.findByRole("link", { name: /all projects/i })).toHaveAttribute("href", "/projects")
   })
 
-  it("keeps the current row highlighted on a run page", async () => {
-    fetchStub.route("/api/v1/projects/A/contents", contents())
+  it("demotes the last visited project to a recent row on a run page", async () => {
     useWorkspaceLayout.setState({ currentProjectId: "A" })
     renderProjects("A", true, "/runs/j1")
 
     const alpha = await screen.findByRole("link", { name: /Alpha/ })
-    // Off the project URL, so no aria-current, but the row stays visually current.
+    // Off the project URL there is no current project, only a muted recent row.
     expect(alpha).not.toHaveAttribute("aria-current", "page")
-    expect(alpha.closest("div")?.className).toContain("bg-accent")
+    expect(alpha.className).toContain("text-muted-foreground")
+    expect(screen.getByText("Recent")).toBeInTheDocument()
+    // And no tree, so the run page never fetches the project's contents.
+    expect(fetchStub.requests.some((r) => r.path.includes("/contents"))).toBe(false)
+  })
+
+  it("shows only recent rows and the all-projects link on the projects list", async () => {
+    useWorkspaceLayout.setState({ currentProjectId: "A", recentProjects: ["B"] })
+    renderProjects("", true, "/projects")
+
+    // The persisted current project is just the freshest recent here.
+    const alpha = await screen.findByRole("link", { name: /Alpha/ })
+    expect(alpha.className).toContain("text-muted-foreground")
+    expect(screen.getByRole("link", { name: /Beta/ })).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: /all projects/i })).toBeInTheDocument()
+    expect(screen.queryByText("Networks")).not.toBeInTheDocument()
+    expect(fetchStub.requests.some((r) => r.path.includes("/contents"))).toBe(false)
   })
 
   it("has no close button or context menu", async () => {
@@ -178,23 +193,36 @@ describe("SidebarProjects expanded", () => {
     renderProjects("A")
 
     await screen.findByRole("link", { name: /Alpha/ })
-    // Z and Y are gone, only A survives, and A is a recent (current Z did not resolve).
+    // Z and Y are gone, only A survives, as the URL project.
     expect(projectLinks().map((l) => l.getAttribute("href"))).toEqual(["/projects/A"])
   })
 })
 
 describe("SidebarProjects collapsed", () => {
-  it("renders current then recent tiles with the current one marked", async () => {
+  it("renders the URL project first then recents, marking only the URL project", async () => {
     useWorkspaceLayout.setState({ currentProjectId: "A", recentProjects: ["B", "C"] })
     renderProjects("A", false)
 
     const alpha = await screen.findByRole("link", { name: "Alpha" })
     expect(alpha).toHaveTextContent("AL")
     expect(alpha).toHaveAttribute("aria-current", "page")
-    expect(screen.getByRole("link", { name: "Beta" })).toHaveTextContent("BE")
-    expect(screen.getByRole("link", { name: "Gamma" })).toHaveTextContent("GA")
+    expect(alpha.className).toContain("bg-accent")
+    for (const name of ["Beta", "Gamma"]) {
+      const tile = screen.getByRole("link", { name })
+      expect(tile).not.toHaveAttribute("aria-current")
+      expect(tile.className).not.toContain("bg-accent")
+    }
     // No all-projects escape hatch in the collapsed rail.
     expect(screen.queryByRole("link", { name: /all projects/i })).not.toBeInTheDocument()
+  })
+
+  it("marks no tile off a project route", async () => {
+    useWorkspaceLayout.setState({ currentProjectId: "A", recentProjects: ["B"] })
+    renderProjects("", false, "/runs/j1")
+
+    const alpha = await screen.findByRole("link", { name: "Alpha" })
+    expect(alpha).not.toHaveAttribute("aria-current")
+    expect(alpha.className).not.toContain("bg-accent")
   })
 
   it("renders no tiles when nothing resolves", async () => {
@@ -272,17 +300,20 @@ describe("SidebarProjects tree rows", () => {
     expect(await screen.findByText("pypsa-eur")).toBeInTheDocument()
   })
 
-  it("marks the run row for the run page on screen", async () => {
-    fetchStub.route(
-      "/api/v1/projects/A/contents",
-      contents({
-        runs: [{ id: "j1", workflow: "https://github.com/PyPSA/pypsa-eur", configfile: null, status: "RUNNING" }],
-      }),
-    )
-    useWorkspaceLayout.setState({ currentProjectId: "A" })
-    renderProjects("A", true, "/runs/j1")
+  it("shows the Files category with the root entry count when the workdir has entries", async () => {
+    fetchStub.route("/api/v1/projects/A/contents", contents({ networks: [{ id: "n1", name: "Base case" }] }))
+    fetchStub.route("/api/v1/projects/A/workdir", {
+      path: "",
+      entries: [
+        { name: "results", path: "results", kind: "dir", size: null },
+        { name: "config.yaml", path: "config.yaml", kind: "file", size: 10 },
+      ],
+    })
+    useWorkspaceLayout.setState({ foldedCategories: ["Files"] })
+    renderProjects("A")
 
-    const marked = await screen.findByText("pypsa-eur")
-    expect(marked.closest("[aria-current='true']")).not.toBeNull()
+    // Folded, the category shows the number of root entries.
+    const files = await screen.findByRole("button", { name: /files/i })
+    expect(files).toHaveTextContent("2")
   })
 })

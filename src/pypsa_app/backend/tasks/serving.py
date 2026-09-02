@@ -30,6 +30,7 @@ from pypsa_app.backend.tasks.flows import (
     get_statistics_flow,
     import_network_from_file_flow,
     import_network_from_url_flow,
+    register_cloned_workflow_flow,
 )
 from pypsa_app.backend.tasks.run_flows import (
     run_workflow_local_flow,
@@ -53,6 +54,7 @@ SERVED_FLOWS: tuple[Flow[Any, Any], ...] = (
     get_plot_flow,
     get_explore_flow,
     create_workspace_flow,
+    register_cloned_workflow_flow,
     import_network_from_file_flow,
     import_network_from_url_flow,
 )

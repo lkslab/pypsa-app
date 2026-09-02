@@ -22,7 +22,6 @@ DOCKER_VARS = """
 APP_PORT=8000
 
 # PostgreSQL settings (used by postgres container and to build DATABASE_URL)
-POSTGRES_HOST=postgres
 POSTGRES_DB=pypsa_app
 POSTGRES_USER=pypsa_app
 POSTGRES_PASSWORD=changeme
@@ -59,6 +58,8 @@ def grouped_fields() -> dict[str, list[tuple[str, FieldInfo]]]:
 def generate_env() -> str:
     lines = [
         "# Copy this file to .env and adjust values as needed.",
+        "# This template configures a server-mode deployment (the compose stack);",
+        "# local mode reads no env file.",
         "",
     ]
     for cat, fields in grouped_fields().items():
@@ -66,7 +67,8 @@ def generate_env() -> str:
         for name, field in fields:
             if field.description:
                 lines.append(f"# {field.description}")
-            val = format_val(field.default)
+            # The template is a server deployment, whatever the code default.
+            val = "server" if name == "mode" else format_val(field.default)
             prefix = "# " if is_commented(field) else ""
             lines += [f"{prefix}{name.upper()}={val or ''}", ""]
     return "\n".join(lines) + DOCKER_VARS
@@ -83,14 +85,16 @@ def generate_docs() -> str:
         lines += [
             f"## {cat}",
             "",
-            "| Variable | Description | Default |",
-            "|----------|-------------|---------|",
+            "| Variable | Description | Default | Mode |",
+            "|----------|-------------|---------|------|",
         ]
         for name, field in fields:
             val = format_val(field.default)
             default_str = "-" if val is None else f"`{val}`"
+            mode = "server" if get_extra(field, "server_only") else "both"
             lines.append(
-                f"| `{name.upper()}` | {field.description or ''} | {default_str} |"
+                f"| `{name.upper()}` | {field.description or ''} "
+                f"| {default_str} | {mode} |"
             )
         lines.append("")
     return "\n".join(lines)

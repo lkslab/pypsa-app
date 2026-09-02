@@ -3,16 +3,25 @@
  * arrives. What is pinned here is that neither offers anything in that window.
  * A delete with no name to type is an ungated delete, and a form seeded from a
  * missing project would freeze empty values over the real ones.
+ *
+ * The local-mode dialogs are here too. Their subject is a directory of the user's,
+ * so the path they send and the delete's wording about it matter.
  */
-import { render, screen } from "@testing-library/react"
+import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { AuthProvider } from "@/stores/auth"
-import { stubFetch, testQueryClient, wrapper } from "@/test/query-harness"
-import { DeleteProjectDialog, EditProjectDialog } from "./dialogs"
+import { useFileChooserStore } from "@/stores/file-chooser"
+import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import { DeleteProjectDialog, EditProjectDialog, NewProjectDialog, OpenLocalDialog } from "./dialogs"
 
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
+}))
+
+// Runs the queue call straight through, so the POST stays observable without a poll loop.
+vi.mock("@/lib/api/tasks", () => ({
+  runTask: vi.fn(async (_label: string, queue: () => Promise<unknown>) => queue()),
 }))
 
 const PROJECT_ID = "22222222-2222-2222-2222-222222222222"
@@ -22,6 +31,7 @@ const stallFetch = () => vi.stubGlobal("fetch", vi.fn(() => new Promise<Response
 
 beforeEach(() => {
   stallFetch()
+  useFileChooserStore.setState({ lastDir: undefined })
 })
 
 const renderDialog = (ui: React.ReactNode) => {
@@ -49,7 +59,7 @@ describe("project dialogs while the project is still loading", () => {
 describe("the publish warning", () => {
   it("counts the reports and chats a publish would expose, not just the networks", async () => {
     const http = stubFetch()
-    http.route("/api/v1/version/", { version: "1.0.0", mode: "server", auth_enabled: true, demo_mode: false, runs_enabled: false })
+    http.route("/api/v1/version/", { version: "1.0.0", mode: "server", auth_enabled: true, runs_enabled: false })
     http.route(`/api/v1/projects/${PROJECT_ID}`, {
       id: PROJECT_ID,
       user_id: "u1",
@@ -74,5 +84,231 @@ describe("the publish warning", () => {
     await userEvent.click(await screen.findByRole("switch", { name: "Public project" }))
 
     expect(await screen.findByText(/2 reports and 1 chat/i)).toBeInTheDocument()
+  })
+})
+
+describe("EditProjectDialog in local mode", () => {
+  it("offers no public switch, since there is no one to share with", async () => {
+    const http = stubFetch()
+    http.route("/api/v1/version/", {
+      version: "1.0.0",
+      mode: "local",
+      auth_enabled: false,
+      runs_enabled: true,
+    })
+    http.route(`/api/v1/projects/${PROJECT_ID}`, {
+      ...PROJECT,
+      path: "/home/ada/wf",
+      path_missing: false,
+    })
+    renderDialog(<EditProjectDialog projectId={PROJECT_ID} open onOpenChange={vi.fn()} />)
+
+    await screen.findByLabelText("Name")
+    expect(screen.queryByRole("switch", { name: /public project/i })).not.toBeInTheDocument()
+  })
+})
+
+const HOME = "/home/ada"
+
+const PROJECT = {
+  id: PROJECT_ID,
+  user_id: "u1",
+  name: "wf",
+  description: null,
+  visibility: "private",
+  created_at: "2026-01-01T00:00:00Z",
+  updated_at: "2026-01-01T00:00:00Z",
+}
+
+/** A local-mode app with a browsable home directory holding one checkout. */
+const localSetup = (): FetchStub => {
+  const http = stubFetch()
+  http.route("/api/v1/version/", {
+    version: "1.0.0",
+    mode: "local",
+    auth_enabled: false,
+    runs_enabled: true,
+  })
+  http.route("/api/v1/projects/browse", (request) => {
+    const asked = new URL(request.url).searchParams.get("path") ?? HOME
+    return {
+      path: asked,
+      parent: asked === HOME ? "/home" : HOME,
+      entries:
+        asked === HOME
+          ? [
+              { name: "wf", path: `${HOME}/wf`, kind: "dir", is_git_repo: true },
+              { name: "base.nc", path: `${HOME}/base.nc`, kind: "file", is_git_repo: false },
+            ]
+          : [],
+    }
+  })
+  return http
+}
+
+const registerPost = (http: FetchStub) =>
+  http.requests.find((r) => r.method === "POST" && r.path === "/api/v1/projects/register")
+
+const registerNetworkPost = (http: FetchStub) =>
+  http.requests.find((r) => r.method === "POST" && r.path === "/api/v1/networks/register")
+
+describe("OpenLocalDialog", () => {
+  it("registers a picked folder as a project and closes", async () => {
+    const http = localSetup()
+    const onOpenChange = vi.fn()
+    http.route(`/api/v1/projects/register`, PROJECT, 201)
+    renderDialog(<OpenLocalDialog open onOpenChange={onOpenChange} />)
+
+    await userEvent.click(await screen.findByRole("option", { name: /wf/ }))
+    await userEvent.click(screen.getByRole("button", { name: /^open$/i }))
+
+    await waitFor(() => expect(registerPost(http)?.body).toEqual({ path: `${HOME}/wf` }))
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+  })
+
+  it("registers a picked .nc file as a network and closes", async () => {
+    const http = localSetup()
+    const onOpenChange = vi.fn()
+    http.route(`/api/v1/networks/register`, { id: "n1" }, 201)
+    renderDialog(<OpenLocalDialog open onOpenChange={onOpenChange} />)
+
+    await userEvent.click(await screen.findByRole("option", { name: /base\.nc/ }))
+    await userEvent.click(screen.getByRole("button", { name: /^open$/i }))
+
+    await waitFor(() => expect(registerNetworkPost(http)?.body).toEqual({ path: `${HOME}/base.nc` }))
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+    expect(registerPost(http)).toBeUndefined()
+  })
+})
+
+describe("NewProjectDialog", () => {
+  it("confirming a folder fills the target with <folder>/<repo-name> and does not submit", async () => {
+    const http = localSetup()
+    const onOpenChange = vi.fn()
+    http.route("/api/v1/projects/register", { task_id: "t1", status_url: "/x" }, 202)
+    renderDialog(<NewProjectDialog open onOpenChange={onOpenChange} />)
+
+    await userEvent.type(
+      await screen.findByLabelText(/workflow repository/i),
+      "https://github.com/PyPSA/pypsa-eur.git",
+    )
+    await userEvent.click(await screen.findByRole("option", { name: /wf/ }))
+    await userEvent.click(screen.getByRole("button", { name: /use this folder/i }))
+
+    await waitFor(() =>
+      expect(screen.getByLabelText(/target folder/i)).toHaveValue(`${HOME}/wf/pypsa-eur`),
+    )
+    expect(registerPost(http)).toBeUndefined()
+    expect(onOpenChange).not.toHaveBeenCalled()
+  })
+
+  it("clones a workflow into a path in local mode", async () => {
+    const http = localSetup()
+    const onOpenChange = vi.fn()
+    http.route("/api/v1/projects/register", { task_id: "t1", status_url: "/x" }, 202)
+    renderDialog(<NewProjectDialog open onOpenChange={onOpenChange} />)
+
+    await userEvent.type(
+      await screen.findByLabelText(/workflow repository/i),
+      "https://github.com/PyPSA/pypsa-eur.git",
+    )
+    await userEvent.click(await screen.findByRole("option", { name: /wf/ }))
+    await userEvent.click(screen.getByRole("button", { name: /use this folder/i }))
+    await waitFor(() =>
+      expect(screen.getByLabelText(/target folder/i)).toHaveValue(`${HOME}/wf/pypsa-eur`),
+    )
+    await userEvent.click(screen.getByRole("button", { name: /clone and register/i }))
+
+    await waitFor(() =>
+      expect(registerPost(http)?.body).toEqual({
+        path: `${HOME}/wf/pypsa-eur`,
+        workflow: "https://github.com/PyPSA/pypsa-eur.git",
+        ref: null,
+      }),
+    )
+    // A clone runs for minutes, so the dialog is gone before it finishes.
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+  })
+
+  it("clones into a target the user typed over the suggestion", async () => {
+    const http = localSetup()
+    http.route("/api/v1/projects/register", { task_id: "t1", status_url: "/x" }, 202)
+    renderDialog(<NewProjectDialog open onOpenChange={vi.fn()} />)
+
+    await userEvent.type(
+      await screen.findByLabelText(/workflow repository/i),
+      "https://github.com/PyPSA/pypsa-eur",
+    )
+    await userEvent.click(await screen.findByRole("option", { name: /wf/ }))
+    await userEvent.click(screen.getByRole("button", { name: /use this folder/i }))
+    const target = screen.getByLabelText(/target folder/i)
+    await waitFor(() => expect(target).toHaveValue(`${HOME}/wf/pypsa-eur`))
+
+    // The edit has to survive the picker, which reports the folder it is showing.
+    await userEvent.clear(target)
+    await userEvent.type(target, "/tmp/eur-2040")
+    expect(target).toHaveValue("/tmp/eur-2040")
+
+    await userEvent.click(screen.getByRole("button", { name: /clone and register/i }))
+    await waitFor(() => expect(registerPost(http)?.body).toMatchObject({ path: "/tmp/eur-2040" }))
+  })
+
+  it("asks for a name and nothing else on a server", async () => {
+    const http = stubFetch()
+    http.route("/api/v1/version/", {
+      version: "1.0.0",
+      mode: "server",
+      auth_enabled: true,
+      runs_enabled: false,
+    })
+    http.route("/api/v1/auth/me", { id: "u1", username: "ada", role: "user", permissions: [] })
+    renderDialog(<NewProjectDialog open onOpenChange={vi.fn()} />)
+
+    await userEvent.type(await screen.findByLabelText("Name"), "Baltics")
+    expect(screen.queryByLabelText(/target folder/i)).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole("button", { name: /create project/i }))
+
+    await waitFor(() =>
+      expect(
+        http.requests.find((r) => r.method === "POST" && r.path === "/api/v1/projects/")?.body,
+      ).toMatchObject({ name: "Baltics" }),
+    )
+    expect(registerPost(http)).toBeUndefined()
+  })
+})
+
+/** A registered project's directory belongs to the user, so the confirm must promise it forgets the project and leaves the directory untouched. */
+describe("DeleteProjectDialog on a registered project", () => {
+  const renderDelete = async (path: string | null) => {
+    const http = stubFetch()
+    http.route("/api/v1/version/", {
+      version: "1.0.0",
+      mode: "local",
+      auth_enabled: false,
+      runs_enabled: true,
+    })
+    http.route(`/api/v1/projects/${PROJECT_ID}`, { ...PROJECT, path, path_missing: false })
+    http.route(`/api/v1/projects/${PROJECT_ID}/contents`, {
+      networks: [],
+      runs: [],
+      reports: [],
+      sessions: [],
+    })
+    renderDialog(<DeleteProjectDialog projectId={PROJECT_ID} onOpenChange={vi.fn()} />)
+    return within(await screen.findByRole("alertdialog"))
+  }
+
+  it("unregisters rather than deletes, and says the directory stays", async () => {
+    const dialog = await renderDelete(`${HOME}/wf`)
+    expect(await dialog.findByText(/unregister project\?/i)).toBeInTheDocument()
+    expect(dialog.getByRole("button", { name: /unregister project/i })).toBeInTheDocument()
+    expect(dialog.getByText(new RegExp(`${HOME}/wf`))).toBeInTheDocument()
+    expect(dialog.queryByText(/permanently deleted/i)).not.toBeInTheDocument()
+  })
+
+  it("still threatens a provisioned project, which the app does own", async () => {
+    const dialog = await renderDelete(null)
+    expect(await dialog.findByText(/delete project\?/i)).toBeInTheDocument()
+    expect(dialog.getByText(/permanently deleted/i)).toBeInTheDocument()
   })
 })

@@ -20,6 +20,11 @@ trap 'rm -rf "$work_dir"' EXIT
 
 cp -R "$src_dir/." "$work_dir/"
 
+# The make_network rule copies this committed fixture instead of depending on
+# pypsa. One source of truth with the e2e suite.
+mkdir -p "$work_dir/data"
+cp "$repo_root/e2e/fixtures/network.nc" "$work_dir/data/network.nc"
+
 # -b main so the bare clone's HEAD points at refs/heads/main and `git clone <url>`
 # with no ref argument resolves it (that is all snakedispatch's keyed path does).
 git -C "$work_dir" init --quiet -b main

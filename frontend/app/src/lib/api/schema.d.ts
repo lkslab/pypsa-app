@@ -658,12 +658,12 @@ export interface paths {
         put?: never;
         /**
          * Create Agent Run
-         * @description Dispatch a keyed run in the session's project workdir.
+         * @description Dispatch a run in the session's project workdir.
          *
-         *     The run reuses the project's pinned workflow and is keyed on the project id,
-         *     so snakedispatch serializes concurrent runs on the same workdir instead of
-         *     the app rejecting them. One creation path for every backend: ``dispatch_run``
-         *     picks the flow that executes it.
+         *     A provisioned project runs a keyed clone of its pinned workflow. A
+         *     registered project runs the user's checkout in place, like the runs route.
+         *     One creation path for every backend: ``dispatch_run`` picks the flow that
+         *     executes it.
          */
         post: operations["create_agent_run_api_v1_agent_runs_post"];
         delete?: never;
@@ -683,8 +683,9 @@ export interface paths {
          * Get Agent Run
          * @description Status of a run linked to this turn's session, read from the DB only.
          *
-         *     The sync loop keeps the row fresh, so this never calls snakedispatch. A run
-         *     not linked to this session is a 404, same as a missing one, to not leak it.
+         *     The run's own flow keeps the row fresh (with the reconcile loop as crash
+         *     net), so this never calls snakedispatch. A run not linked to this session
+         *     is a 404, same as a missing one, to not leak it.
          */
         get: operations["get_agent_run_api_v1_agent_runs__run_id__get"];
         put?: never;
@@ -991,6 +992,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/networks/register": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Register Network
+         * @description Adopt a local `.nc` file as a network, referencing it where it lies.
+         *
+         *     Registering a path already known re-reads the file onto its existing row, so
+         *     the same call both adds a network and picks up an edit to one.
+         */
+        post: operations["register_network_api_v1_networks_register_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/networks/{network_id}": {
         parameters: {
             query?: never;
@@ -1100,6 +1124,53 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/browse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Browse Directories
+         * @description List the immediate children of a directory, for picking one in the UI.
+         *
+         *     Directories and .nc files. Dot-prefixed names stay hidden, the same rule
+         *     the workdir listing applies.
+         */
+        get: operations["browse_directories_api_v1_projects_browse_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/register": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Register Project
+         * @description Adopt a local directory as a project, cloning a workflow into it first.
+         *
+         *     Without a workflow this is synchronous, the directory is already a
+         *     checkout. With one, the clone runs as a background task and the response
+         *     is the usual queued envelope.
+         */
+        post: operations["register_project_api_v1_projects_register_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}": {
         parameters: {
             query?: never;
@@ -1117,6 +1188,9 @@ export interface paths {
         /**
          * Delete Project
          * @description Delete a project and everything in it.
+         *
+         *     A registered project's directory is the user's, so deleting one only
+         *     forgets it, the rows go and nothing inside the directory is touched.
          */
         delete: operations["delete_project_api_v1_projects__project_id__delete"];
         options?: never;
@@ -1139,7 +1213,7 @@ export interface paths {
          * Get Project Config Deviations
          * @description How a live working-tree config deviates from the workflow's stock default.
          *
-         *     The user side is the live file under workflow/, the default side is read from
+         *     The user side is the live file in the checkout, the default side is read from
          *     the pinned commit, so editing the default in the tree never moves the baseline.
          */
         get: operations["get_project_config_deviations_api_v1_projects__project_id__config_deviations_get"];
@@ -1247,7 +1321,7 @@ export interface paths {
         };
         /**
          * List Project Workdir
-         * @description List every file in the project workdir, the live tree as it stands.
+         * @description List the immediate children of one workdir directory.
          */
         get: operations["list_project_workdir_api_v1_projects__project_id__workdir_get"];
         put?: never;
@@ -1269,7 +1343,7 @@ export interface paths {
         put?: never;
         /**
          * Upload Project Workdir File
-         * @description Upload a file to a workdir-relative path. Rejects networks/ writes.
+         * @description Upload a file to a workdir-relative path. Needs a materialized workspace.
          */
         post: operations["upload_project_workdir_file_api_v1_projects__project_id__workdir_files_post"];
         delete?: never;
@@ -1316,23 +1390,6 @@ export interface paths {
          * @description Clone and pin the project's workflow in the background. Once per project.
          */
         post: operations["create_project_workspace_api_v1_projects__project_id__workspace_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/public/runs/{run_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Public Run */
-        get: operations["get_public_run_api_v1_public_runs__run_id__get"];
-        put?: never;
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1406,11 +1463,12 @@ export interface paths {
         put?: never;
         /**
          * Create Run
-         * @description Submit a new run inside its project's keyed workdir.
+         * @description Submit a new run inside its project's workdir.
          *
-         *     One creation path for every backend: ``dispatch_run`` picks the flow that
-         *     executes it (in-process for local, through Snakedispatch for anything
-         *     else).
+         *     A provisioned project runs a keyed clone of its pinned workflow, a
+         *     registered one the user's own checkout in place. One creation path for
+         *     every backend: ``dispatch_run`` picks the flow that executes it
+         *     (in-process for local, through Snakedispatch for anything else).
          */
         post: operations["create_run_api_v1_runs__post"];
         delete?: never;
@@ -1548,30 +1606,14 @@ export interface paths {
          * Stream Run Logs
          * @description Stream live logs via SSE, or plain text with ?format=text.
          *
-         *     Local runs have no Snakedispatch client to ask; their logs live in
-         *     Prefect, keyed by the run's own id (the flow run it executes as).
+         *     A local run has no Snakedispatch client to ask; its logs live in Prefect,
+         *     keyed by the run's own id (the flow run it executes as). An HPC run with
+         *     no job id yet is mid-dispatch, not local: this waits it out rather than
+         *     falling into the Prefect branch and staying there for the run's whole
+         *     life, since a caller (the frontend's log view) opens this stream once on
+         *     mount and never re-branches later.
          */
         get: operations["stream_run_logs_api_v1_runs__run_id__logs_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/runs/{run_id}/outputs": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Run Outputs
-         * @description List output files, the live workdir tree of the run's project.
-         */
-        get: operations["list_run_outputs_api_v1_runs__run_id__outputs_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1610,6 +1652,12 @@ export interface paths {
         /**
          * Get Run Workflow
          * @description Get workflow metadata (DAG, rules, jobs, errors) for a run.
+         *
+         *     Branches on the run's backend, not job-id presence: an HPC run with no
+         *     job id yet is mid-dispatch, not local, and must not read whatever the
+         *     project's local snkmt database happens to hold from an unrelated local
+         *     run. A single GET, polled by the frontend, so a pre-submit HPC run simply
+         *     404s until the wrapper flow's submit call lands rather than waiting here.
          */
         get: operations["get_run_workflow_api_v1_runs__run_id__workflow_get"];
         put?: never;
@@ -2266,6 +2314,38 @@ export interface components {
             timesteps: components["schemas"]["DimensionInfo"];
         };
         /**
+         * DirectoryEntry
+         * @description One child of a browsed directory, as the directory picker shows it.
+         */
+        DirectoryEntry: {
+            /**
+             * Is Git Repo
+             * @default false
+             */
+            is_git_repo: boolean;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "dir" | "file";
+            /** Name */
+            name: string;
+            /** Path */
+            path: string;
+        };
+        /**
+         * DirectoryListingResponse
+         * @description The immediate children of one directory, plus the way back up.
+         */
+        DirectoryListingResponse: {
+            /** Entries */
+            entries: components["schemas"]["DirectoryEntry"][];
+            /** Parent */
+            parent?: string | null;
+            /** Path */
+            path: string;
+        };
+        /**
          * ExploreRequest
          * @description Request schema for interactive map via n.plot.explore()
          */
@@ -2415,6 +2495,14 @@ export interface components {
             meta: components["schemas"]["NetworkListMeta"];
         };
         /**
+         * NetworkRegisterRequest
+         * @description A `.nc` file on this machine to adopt in place. Local mode only.
+         */
+        NetworkRegisterRequest: {
+            /** Path */
+            path: string;
+        };
+        /**
          * NetworkResponse
          * @description Network API response
          */
@@ -2485,16 +2573,6 @@ export interface components {
             /** Project Id */
             project_id?: string | null;
             visibility?: components["schemas"]["Visibility"] | null;
-        };
-        /**
-         * OutputFileResponse
-         * @description Single output file entry.
-         */
-        OutputFileResponse: {
-            /** Path */
-            path: string;
-            /** Size */
-            size: number;
         };
         /**
          * PasswordChangeRequest
@@ -2622,6 +2700,22 @@ export interface components {
             /** Name */
             name?: string | null;
         };
+        /**
+         * ProjectRegisterRequest
+         * @description Register the checkout at ``path``, cloning ``workflow`` into it first.
+         *
+         *     Without ``workflow`` the directory must already be a checkout and is adopted
+         *     synchronously. With one, ``path`` must be empty or absent and the clone runs
+         *     as a background task.
+         */
+        ProjectRegisterRequest: {
+            /** Path */
+            path: string;
+            /** Ref */
+            ref?: string | null;
+            /** Workflow */
+            workflow?: string | null;
+        };
         /** ProjectReportRef */
         ProjectReportRef: {
             /**
@@ -2651,6 +2745,13 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+            /** Path */
+            path?: string | null;
+            /**
+             * Path Missing
+             * @default false
+             */
+            path_missing: boolean;
             /**
              * Updated At
              * Format: date-time
@@ -2716,43 +2817,6 @@ export interface components {
             path: string;
             /** Run Id */
             run_id?: string | null;
-        };
-        /** PublicRunResponse */
-        PublicRunResponse: {
-            backend: components["schemas"]["BackendPublicResponse"];
-            /** Completed At */
-            completed_at?: string | null;
-            /** Configfile */
-            configfile?: string | null;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            /** Exit Code */
-            exit_code?: number | null;
-            /** Git Ref */
-            git_ref?: string | null;
-            /** Git Sha */
-            git_sha?: string | null;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Jobs Finished */
-            jobs_finished?: number | null;
-            /** Networks */
-            networks: components["schemas"]["RunNetworkSummary"][];
-            owner: components["schemas"]["UserPublicResponse"];
-            /** Started At */
-            started_at?: string | null;
-            status: components["schemas"]["RunStatus"];
-            /** Total Job Count */
-            total_job_count?: number | null;
-            visibility: components["schemas"]["Visibility"];
-            /** Workflow */
-            workflow: string;
         };
         /** RedisStatsResponse */
         RedisStatsResponse: {
@@ -3511,8 +3575,6 @@ export interface components {
             auth: components["schemas"]["AuthCapabilities"];
             /** Auth Enabled */
             auth_enabled: boolean;
-            /** Demo Mode */
-            demo_mode: boolean;
             /**
              * Mode
              * @enum {string}
@@ -3532,22 +3594,31 @@ export interface components {
          */
         Visibility: "public" | "private";
         /**
-         * WorkdirFileResponse
-         * @description One file in a project workdir, keyed by its workdir-relative path.
+         * WorkdirEntryResponse
+         * @description One child of a listed workdir directory, keyed by its relative path.
          */
-        WorkdirFileResponse: {
+        WorkdirEntryResponse: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "dir" | "file";
+            /** Name */
+            name: string;
             /** Path */
             path: string;
             /** Size */
-            size: number;
+            size?: number | null;
         };
         /**
          * WorkdirListingResponse
-         * @description Every file currently in a project workdir.
+         * @description The immediate children of one workdir directory.
          */
         WorkdirListingResponse: {
-            /** Files */
-            files: components["schemas"]["WorkdirFileResponse"][];
+            /** Entries */
+            entries: components["schemas"]["WorkdirEntryResponse"][];
+            /** Path */
+            path: string;
         };
         /**
          * WorkspaceCreateRequest
@@ -5374,6 +5445,39 @@ export interface operations {
             };
         };
     };
+    register_network_api_v1_networks_register_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NetworkRegisterRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_network_api_v1_networks__network_id__get: {
         parameters: {
             query?: never;
@@ -5635,6 +5739,80 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    browse_directories_api_v1_projects_browse_get: {
+        parameters: {
+            query?: {
+                /** @description Absolute directory path, default the working directory */
+                path?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DirectoryListingResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    register_project_api_v1_projects_register_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectRegisterRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectResponse"];
+                };
+            };
+            /** @description Clone queued */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskQueuedResponse"];
                 };
             };
             /** @description Validation Error */
@@ -5925,7 +6103,10 @@ export interface operations {
     };
     list_project_workdir_api_v1_projects__project_id__workdir_get: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Workdir-relative directory, default the root */
+                path?: string;
+            };
             header?: never;
             path: {
                 /** @description Project UUID */
@@ -5977,7 +6158,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["WorkdirFileResponse"];
+                    "application/json": components["schemas"]["WorkdirEntryResponse"];
                 };
             };
             /** @description Validation Error */
@@ -6083,38 +6264,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TaskQueuedResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_public_run_api_v1_public_runs__run_id__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Run UUID */
-                run_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PublicRunResponse"];
                 };
             };
             /** @description Validation Error */
@@ -6601,38 +6750,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_run_outputs_api_v1_runs__run_id__outputs_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Run UUID */
-                run_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OutputFileResponse"][];
                 };
             };
             /** @description Validation Error */

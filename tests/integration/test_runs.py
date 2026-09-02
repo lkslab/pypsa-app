@@ -88,17 +88,14 @@ def test_successful_run_produces_logs_and_outputs(
     # snakemake itself talking, and it is printed by every version.
     assert "output.txt" in logs.text, logs.text[-2000:]
 
-    # `list_workdir` rglobs and stats the whole project tree, which by now holds
-    # the workflow's `.pixi` env: tens of thousands of files, walked and then
-    # filtered back out. That can outlast the client's default timeout on a
-    # bind-mounted volume.
-    outputs = api.get(f"/api/v1/runs/{run['id']}/outputs", timeout=180.0)
-    assert outputs.status_code == 200, outputs.text
-    # Paths are relative to the project workdir, and the workflow is cloned into
-    # `workflow/` inside it, so the rule's `results/output.txt` is listed under
-    # that prefix.
-    paths = [entry["path"] for entry in outputs.json()]
-    assert any(path.endswith("results/output.txt") for path in paths), paths
+    listing = api.get(
+        f"/api/v1/projects/{project['id']}/workdir", params={"path": "results"}
+    )
+    assert listing.status_code == 200, listing.text
+    # Paths are relative to the project workdir, which is the workflow checkout
+    # itself, so the rule's output is listed at `results/output.txt` with no prefix.
+    paths = [entry["path"] for entry in listing.json()["entries"]]
+    assert "results/output.txt" in paths, paths
 
 
 def test_failing_run_reaches_a_failed_status(

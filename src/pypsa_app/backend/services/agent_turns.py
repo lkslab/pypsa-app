@@ -21,12 +21,12 @@ from pypsa_app.backend.services.agent_client import (
     TurnEvent,
     stream_turn,
 )
+from pypsa_app.backend.services.project_workdir import has_workflow_clone
 from pypsa_app.backend.services.runtime_settings import agent_llm_config
 from pypsa_app.backend.services.workdir_git import (
     anchor_ref,
     commit_tree_of,
     diff_summary,
-    has_workflow_clone,
     snapshot_tree,
 )
 from pypsa_app.backend.settings import settings
@@ -333,12 +333,11 @@ def snapshot_turn(
     with new_session() as db:
         session = db.get(AgentSession, session_id)
         project = session.project if session is not None else None
-        if project is None or not has_workflow_clone(project.id):
+        if project is None or not has_workflow_clone(project):
             return None
-        project_id = project.id
 
-        to_tree = snapshot_tree(project_id)
-        anchor_ref(project_id, f"turns/{message_id}", to_tree)
+        to_tree = snapshot_tree(project)
+        anchor_ref(project, f"turns/{message_id}", to_tree)
         message = db.get(AgentMessage, message_id)
         if message is not None:
             message.tree_sha = to_tree
@@ -356,12 +355,14 @@ def snapshot_turn(
         )
         from_tree = base.tree_sha if base is not None else None
         if from_tree is None and project.workflow_sha:
-            from_tree = commit_tree_of(project_id, project.workflow_sha)
+            from_tree = commit_tree_of(project, project.workflow_sha)
         db.commit()
 
-    if from_tree is None or from_tree == to_tree:
-        return None
-    files = diff_summary(project_id, from_tree, to_tree)
+        if from_tree is None or from_tree == to_tree:
+            return None
+        # Inside the session, since the workdir is resolved off the project row.
+        files = diff_summary(project, from_tree, to_tree)
+
     return {
         "type": "change-card",
         "files": [

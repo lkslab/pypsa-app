@@ -24,7 +24,7 @@ from pypsa_app.backend.auth.session import (
     clear_session_cookie,
 )
 from pypsa_app.backend.models import User, UserRole
-from pypsa_app.backend.ratelimit import get_limiter
+from pypsa_app.backend.ratelimit import rate_limit_login
 from pypsa_app.backend.schemas.auth import (
     LoginRequest,
     PasswordChangeRequest,
@@ -52,10 +52,13 @@ def _sign_in(response: Response, user: User) -> None:
     attach_session_cookie(response, user.id, base_url=settings.base_url)
 
 
-@router.post("/setup", response_model=UserResponse, status_code=201)
-@get_limiter().limit(settings.ratelimit_login)
+@router.post(
+    "/setup",
+    response_model=UserResponse,
+    status_code=201,
+    dependencies=[Depends(rate_limit_login)],
+)
 def setup(
-    request: Request,  # noqa: ARG001 required by the slowapi rate limiter
     body: SetupRequest,
     response: Response,
     db: Annotated[Session, Depends(get_db)],
@@ -91,11 +94,13 @@ def setup(
     return user
 
 
-@router.post("/register", response_model=UserResponse, status_code=201)
-@get_limiter().limit(settings.ratelimit_login)
+@router.post(
+    "/register",
+    response_model=UserResponse,
+    status_code=201,
+    dependencies=[Depends(rate_limit_login)],
+)
 def register(
-    request: Request,  # noqa: ARG001 required by the slowapi rate limiter
-    response: Response,  # noqa: ARG001 slowapi needs it to inject rate-limit headers
     body: RegisterRequest,
     background: BackgroundTasks,
     db: Annotated[Session, Depends(get_db)],
@@ -147,10 +152,10 @@ def register(
     return user
 
 
-@router.post("/login", response_model=UserResponse)
-@get_limiter().limit(settings.ratelimit_login)
+@router.post(
+    "/login", response_model=UserResponse, dependencies=[Depends(rate_limit_login)]
+)
 def login(
-    request: Request,  # noqa: ARG001 required by the slowapi rate limiter
     body: LoginRequest,
     response: Response,
     db: Annotated[Session, Depends(get_db)],

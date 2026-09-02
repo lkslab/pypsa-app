@@ -18,12 +18,13 @@ import {
 
 const ids = (groups: [string, { id: string }[]][]) => groups.flatMap(([, cs]) => cs.map((c) => c.id))
 const navigate = () => {}
+/** Every gate open, so a command missing from this list is one that is gated. */
 const FULL: CommandCtx = {
   networkId: "n1",
   runsEnabled: true,
   canAdminister: true,
-  readOnly: false,
   inWorkspace: true,
+  isLocal: true,
   navigate,
 }
 
@@ -44,8 +45,7 @@ describe("groupedCommands", () => {
     )
   })
 
-  it("offers no writes on a read-only deployment", () => {
-    expect(ids(groupedCommands({ ...FULL, readOnly: true }))).not.toContain("create.network")
+  it("offers the write commands to a signed-in user", () => {
     expect(ids(groupedCommands(FULL))).toContain("create.network")
   })
 
@@ -67,6 +67,11 @@ describe("groupedCommands", () => {
 
   it("keeps an unconditional command under every context", () => {
     expect(ids(groupedCommands({ navigate }))).toContain("nav.networks")
+  })
+
+  it("offers Open… only in local mode, where the register endpoint exists", () => {
+    expect(ids(groupedCommands(FULL))).toContain("create.open")
+    expect(ids(groupedCommands({ ...FULL, isLocal: false }))).not.toContain("create.open")
   })
 
   it("navigates to projects instead of a bare workspace", () => {

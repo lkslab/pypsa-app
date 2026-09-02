@@ -42,11 +42,6 @@ def app(app_factory) -> FastAPI:
     return app_factory((runs_router, "/runs"))
 
 
-@pytest.fixture
-def demo_app(app_factory) -> FastAPI:
-    return app_factory((runs_router, "/runs"), demo_mode=True)
-
-
 def add_user(db: Session, role: UserRole = UserRole.USER) -> User:
     user = User(username=f"u-{uuid.uuid4().hex[:8]}", role=role)
     db.add(user)
@@ -279,34 +274,6 @@ def test_delete_other_users_private_run_is_404(app: FastAPI, db: Session) -> Non
     res = TestClient(app).delete(f"/runs/{run.id}")
 
     assert res.status_code == 404
-
-
-# --- log streaming, demo mode --------------------------------------------
-
-
-def test_demo_logs_serve_the_fixture_file(
-    demo_app: FastAPI, tmp_path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    (tmp_path / "pypsa_demo_run_logs.txt").write_text("demo log line\n")
-    with new_session() as session:
-        run = add_run(session, admin_user(session))
-        run_id = run.id
-
-    res = TestClient(demo_app).get(f"/runs/{run_id}/logs", params={"format": "text"})
-
-    assert res.status_code == 200
-    assert "demo log line" in res.text
-
-
-def test_demo_logs_wait_message_before_the_run_starts(demo_app: FastAPI) -> None:
-    with new_session() as session:
-        run = add_run(session, admin_user(session), status=RunStatus.QUEUED)
-        run_id = run.id
-
-    res = TestClient(demo_app).get(f"/runs/{run_id}/logs", params={"format": "text"})
-
-    assert res.status_code == 200
-    assert "Waiting for logs" in res.text
 
 
 # --- schema: network dedup index ------------------------------------------

@@ -1,0 +1,3 @@
+# Preview seeding config. Selects the make_network target, so the run's output
+# is the fixture network the seed imports into the app.
+target: results/network.nc

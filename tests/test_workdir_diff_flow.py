@@ -8,6 +8,7 @@ snakedispatch with the ComputeBackend stubbed so no real snakemake executes.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import subprocess
@@ -29,9 +30,16 @@ from pypsa_app.backend.auth.authenticate import _auth_disabled_user_id
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.models import Project, SnakedispatchBackend
-from pypsa_app.backend.services import workdir_git
+from pypsa_app.backend.services import project_workdir, workdir_git
+from pypsa_app.backend.services.project_workdir import project_dir
 from pypsa_app.backend.services.workspace import clone_workspace, ensure_ground_truth
 from pypsa_app.backend.tasks import run_flows
+
+
+def provisioned_dir(project_id) -> Path:
+    """The workdir of a provisioned project, for a test holding only its id."""
+    return project_dir(Project(id=uuid.UUID(str(project_id)), name="p"))
+
 
 API = "/api/v1"
 JSON = {"Accept": "application/json"}
@@ -216,8 +224,8 @@ def test_ensure_ground_truth_repairs_from_clone_head(
     db.add(project)
     db.commit()
 
-    monkeypatch.setattr(workdir_git, "has_workflow_clone", lambda _pid: True)
-    monkeypatch.setattr(workdir_git, "head_sha", lambda _pid: "headsha")
+    monkeypatch.setattr(project_workdir, "has_workflow_clone", lambda _p: True)
+    monkeypatch.setattr(workdir_git, "head_sha", lambda _p: "headsha")
 
     assert ensure_ground_truth(db, project) == "headsha"
     with new_session() as fresh:
@@ -234,8 +242,8 @@ def test_ensure_ground_truth_none_when_url_unset_mid_clone(
     db.add(project)
     db.commit()
 
-    monkeypatch.setattr(workdir_git, "has_workflow_clone", lambda _pid: True)
-    monkeypatch.setattr(workdir_git, "head_sha", lambda _pid: "headsha")
+    monkeypatch.setattr(project_workdir, "has_workflow_clone", lambda _p: True)
+    monkeypatch.setattr(workdir_git, "head_sha", lambda _p: "headsha")
 
     assert ensure_ground_truth(db, project) is None
     with new_session() as fresh:
@@ -249,7 +257,7 @@ def test_ensure_ground_truth_none_without_clone(
     db.add(project)
     db.commit()
 
-    monkeypatch.setattr(workdir_git, "has_workflow_clone", lambda _pid: False)
+    monkeypatch.setattr(project_workdir, "has_workflow_clone", lambda _p: False)
 
     assert ensure_ground_truth(db, project) is None
     with new_session() as fresh:
@@ -297,7 +305,7 @@ def test_clone_workspace_pins_url_ref_and_sha(app: FastAPI, db, tmp_path) -> Non
 
     assert re.fullmatch(r"[0-9a-f]{40}", sha)
     assert sha != "master"
-    assert workdir_git.has_workflow_clone(project_id)
+    assert (provisioned_dir(project_id) / ".git").is_dir()
     with new_session() as fresh:
         pinned = fresh.get(Project, project_id)
         assert pinned.workflow_url == repo
@@ -343,7 +351,7 @@ def clone_stub(monkeypatch: pytest.MonkeyPatch) -> None:
             workflow_url: str,
             git_ref: str | None,
         ) -> object:
-            clone = Path(self._root) / workdir_key / "workflow"
+            clone = Path(self._root) / workdir_key
             clone.mkdir(parents=True, exist_ok=True)
 
             def g(*args: str) -> str:
@@ -366,6 +374,7 @@ def clone_stub(monkeypatch: pytest.MonkeyPatch) -> None:
                 "-m",
                 "i",
             )
+            (clone / ".git" / "info" / "exclude").write_text(".pypsa-app/\n")
             sha = g("rev-parse", "HEAD")
             return KeyedPrepareResult(
                 work_dir=str(clone), git_ref=git_ref, git_sha=sha, git_dirty=False
@@ -405,6 +414,48 @@ def test_create_workspace_clones_pins_and_reports_ready(
     assert status["workflow_url"] == WORKFLOW
     assert status["workflow_ref"] == "main"
     assert re.fullmatch(r"[0-9a-f]{40}", status["workflow_sha"])
+
+
+def test_materialized_workspace_is_the_checkout_with_an_app_dir(
+    app: FastAPI, clone_stub: None
+) -> None:
+    client = TestClient(app)
+    project_id = _create_project(client)
+
+    client.post(f"/projects/{project_id}/workspace", json={"workflow": WORKFLOW})
+    _wait_ready(client, project_id)
+
+    # The checkout is the project dir itself, no workflow/ level anywhere.
+    assert (provisioned_dir(project_id) / ".git").is_dir()
+    assert not (provisioned_dir(project_id) / "workflow").exists()
+    # The app dir carries the project identity and stays out of the listing.
+    identity = provisioned_dir(project_id) / ".pypsa-app" / "project.json"
+    assert json.loads(identity.read_text()) == {"project_id": project_id}
+    listing = client.get(f"/projects/{project_id}/workdir")
+    assert listing.json()["entries"] == []
+
+
+def test_workspace_edit_shows_up_in_the_diff_and_the_listing(
+    app: FastAPI, clone_stub: None
+) -> None:
+    client = TestClient(app)
+    project_id = _create_project(client)
+    client.post(f"/projects/{project_id}/workspace", json={"workflow": WORKFLOW})
+    _wait_ready(client, project_id)
+
+    res = client.post(
+        f"/projects/{project_id}/workdir/files",
+        data={"path": "results/output.txt"},
+        files={"file": ("output.txt", b"done\n", "text/plain")},
+    )
+    assert res.status_code == 201, res.text
+
+    listing = client.get(
+        f"/projects/{project_id}/workdir", params={"path": "results"}
+    ).json()
+    assert [e["path"] for e in listing["entries"]] == ["results/output.txt"]
+    body = client.get(f"/projects/{project_id}/diff").json()
+    assert [f["path"] for f in body["files"]] == ["results/output.txt"]
 
 
 def test_second_create_workspace_is_409(app: FastAPI, clone_stub: None) -> None:
@@ -492,11 +543,19 @@ def test_run_creation_succeeds_after_workspace_created(
 # --- diff endpoints, against a real clone -------------------------------
 
 
+def _project_row(project_id) -> Project:
+    """The Project row the store resolves a workdir from."""
+    with new_session() as db:
+        row = db.get(Project, project_id)
+        db.expunge(row)
+        return row
+
+
 def _git_wt(project_id, *args: str) -> str:
-    """Run a git command in the project's workflow working tree."""
+    """Run a git command in the project's working tree."""
     return subprocess.run(  # noqa: S603
         ["git", "-c", "user.email=t@t", "-c", "user.name=t", *args],  # noqa: S607
-        cwd=workdir_git.workflow_dir(project_id),
+        cwd=provisioned_dir(project_id),
         check=True,
         capture_output=True,
         text=True,
@@ -530,7 +589,7 @@ def test_diff_clean_workspace_is_empty(app: FastAPI, db, tmp_path) -> None:
 
 def test_diff_tracked_edit_is_modified_with_counts(app: FastAPI, db, tmp_path) -> None:
     project_id = _cloned_project(db, tmp_path)
-    snakefile = workdir_git.workflow_dir(project_id) / "Snakefile"
+    snakefile = provisioned_dir(project_id) / "Snakefile"
     snakefile.write_text("rule all:\n    input: []\n    output: []\n")
     client = TestClient(app)
 
@@ -552,7 +611,7 @@ def test_diff_tracked_edit_is_modified_with_counts(app: FastAPI, db, tmp_path) -
 
 def test_diff_untracked_file_is_added(app: FastAPI, db, tmp_path) -> None:
     project_id = _cloned_project(db, tmp_path)
-    (workdir_git.workflow_dir(project_id) / "new.txt").write_text("hello\n")
+    (provisioned_dir(project_id) / "new.txt").write_text("hello\n")
     client = TestClient(app)
 
     res = client.get(f"/projects/{project_id}/diff")
@@ -571,7 +630,7 @@ def test_diff_untracked_file_is_added(app: FastAPI, db, tmp_path) -> None:
 
 def test_diff_deletion_is_deleted(app: FastAPI, db, tmp_path) -> None:
     project_id = _cloned_project(db, tmp_path)
-    (workdir_git.workflow_dir(project_id) / "Snakefile").unlink()
+    (provisioned_dir(project_id) / "Snakefile").unlink()
     client = TestClient(app)
 
     body = client.get(f"/projects/{project_id}/diff").json()
@@ -579,13 +638,16 @@ def test_diff_deletion_is_deleted(app: FastAPI, db, tmp_path) -> None:
     assert entry["status"] == "deleted"
 
 
-def test_diff_omits_ignored_and_control_files(app: FastAPI, db, tmp_path) -> None:
+def test_diff_omits_ignored_files_and_the_app_dir(app: FastAPI, db, tmp_path) -> None:
     project_id = _cloned_project(db, tmp_path)
-    wd = workdir_git.workflow_dir(project_id)
+    wd = provisioned_dir(project_id)
     (wd / ".gitignore").write_text("ignored/\n")
     (wd / "ignored").mkdir()
     (wd / "ignored" / "out.csv").write_text("x\n")
-    (wd / ".pid").write_text("123\n")
+    # Control files and app state live in the git-excluded app dir.
+    control = provisioned_dir(project_id) / ".pypsa-app"
+    control.mkdir(exist_ok=True)
+    (control / ".pid").write_text("123\n")
     (wd / "keep.txt").write_text("k\n")
     client = TestClient(app)
 
@@ -593,18 +655,18 @@ def test_diff_omits_ignored_and_control_files(app: FastAPI, db, tmp_path) -> Non
     paths = {f["path"] for f in body["files"]}
     assert "keep.txt" in paths
     assert "ignored/out.csv" not in paths
-    assert ".pid" not in paths
+    assert not any(path.startswith(".pypsa-app/") for path in paths)
 
 
 def test_diff_explicit_from_to_replays_historical_delta(
     app: FastAPI, db, tmp_path
 ) -> None:
     project_id = _cloned_project(db, tmp_path)
-    snakefile = workdir_git.workflow_dir(project_id) / "Snakefile"
+    snakefile = provisioned_dir(project_id) / "Snakefile"
     snakefile.write_text("rule all:\n    input: [1]\n")
-    tree1 = workdir_git.snapshot_tree(project_id)
+    tree1 = workdir_git.snapshot_tree(_project_row(project_id))
     snakefile.write_text("rule all:\n    input: [1, 2]\n")
-    tree2 = workdir_git.snapshot_tree(project_id)
+    tree2 = workdir_git.snapshot_tree(_project_row(project_id))
     client = TestClient(app)
 
     res = client.get(
@@ -619,7 +681,7 @@ def test_diff_explicit_from_to_replays_historical_delta(
 
 def test_diff_file_404s_on_untouched_path(app: FastAPI, db, tmp_path) -> None:
     project_id = _cloned_project(db, tmp_path)
-    (workdir_git.workflow_dir(project_id) / "new.txt").write_text("hello\n")
+    (provisioned_dir(project_id) / "new.txt").write_text("hello\n")
     client = TestClient(app)
     body = client.get(f"/projects/{project_id}/diff").json()
 
@@ -660,7 +722,7 @@ def test_diff_readable_by_stranger_on_public_project(
     from pypsa_app.backend.models import User, UserRole, Visibility  # noqa: PLC0415
 
     project_id = _cloned_project(db, tmp_path, visibility=Visibility.PUBLIC)
-    (workdir_git.workflow_dir(project_id) / "new.txt").write_text("hello\n")
+    (provisioned_dir(project_id) / "new.txt").write_text("hello\n")
 
     stranger = User(username="stranger", role=UserRole.USER)
     db.add(stranger)
@@ -780,7 +842,7 @@ def test_run_deviations_use_frozen_snapshot(app: FastAPI, db, tmp_path) -> None:
     project_id = _cloned_config_project(db, tmp_path)
     run_id = _add_run(project_id, config_snapshot=_GLPK_SNAPSHOT)
     # Mutate the working-tree default. The run reads the pin + frozen snapshot.
-    default = workdir_git.workflow_dir(project_id) / "config" / "config.default.yaml"
+    default = provisioned_dir(project_id) / "config" / "config.default.yaml"
     default.write_text(_GLPK_SNAPSHOT)
     client = TestClient(app)
 
@@ -829,7 +891,7 @@ def test_run_deviations_404_when_default_absent_at_pin(
 
 def test_workspace_deviations_reflect_live_edit(app: FastAPI, db, tmp_path) -> None:
     project_id = _cloned_config_project(db, tmp_path)
-    mine = workdir_git.workflow_dir(project_id) / "config" / "mine.yaml"
+    mine = provisioned_dir(project_id) / "config" / "mine.yaml"
     mine.write_text(_GLPK_SNAPSHOT)
     client = TestClient(app)
 
@@ -850,7 +912,7 @@ def test_workspace_deviations_reflect_live_edit(app: FastAPI, db, tmp_path) -> N
 
 def test_workspace_deviations_baseline_stays_at_pin(app: FastAPI, db, tmp_path) -> None:
     project_id = _cloned_config_project(db, tmp_path)
-    default = workdir_git.workflow_dir(project_id) / "config" / "config.default.yaml"
+    default = provisioned_dir(project_id) / "config" / "config.default.yaml"
     client = TestClient(app)
 
     # The working-tree default equals the pin, so diffing it against itself is empty.
@@ -887,7 +949,7 @@ def test_workspace_deviations_404_when_default_absent(
     app: FastAPI, db, tmp_path
 ) -> None:
     project_id = _cloned_config_project(db, tmp_path, with_default=False)
-    (workdir_git.workflow_dir(project_id) / "mine.yaml").write_text("a: 1\n")
+    (provisioned_dir(project_id) / "mine.yaml").write_text("a: 1\n")
     client = TestClient(app)
 
     res = client.get(
@@ -967,9 +1029,7 @@ def _submit(client: TestClient, project_id: str) -> str:
         if project.workflow_url is None:
             project.workflow_url = _local_git_origin()
             db.commit()
-    res = client.post(
-        f"{API}/runs/", headers=JSON, json={"project_id": project_id}
-    )
+    res = client.post(f"{API}/runs/", headers=JSON, json={"project_id": project_id})
     assert res.status_code == 201, res.text
     return res.json()["id"]
 

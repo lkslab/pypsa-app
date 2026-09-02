@@ -5,6 +5,7 @@ import {
   Columns2,
   FileText,
   Folder,
+  FolderOpen,
   FolderPlus,
   GitCompareArrows,
   Map as MapIcon,
@@ -14,11 +15,11 @@ import {
   PanelLeft,
   PanelRight,
   Play,
+  Plus,
   Settings,
   Shield,
   Sun,
   Table2,
-  Upload,
   X,
   type LucideIcon,
 } from "lucide-react"
@@ -46,10 +47,10 @@ export interface CommandCtx {
   runsEnabled?: boolean
   /** The administration surface is meaningful — there are other accounts to manage. */
   canAdminister?: boolean
-  /** Demo deployments refuse every write, so the commands that write are disabled. */
-  readOnly?: boolean
   /** Whether the workspace route is on screen — gates the Editor and View commands. */
   inWorkspace?: boolean
+  /** True in local mode, gates commands that need a real filesystem (e.g. Open…). */
+  isLocal?: boolean
   /** Route navigation, supplied by the palette (commands have no hook scope). */
   navigate: (to: string) => void
 }
@@ -93,10 +94,9 @@ const onNetwork = (ctx: CommandCtx) => !!ctx.inWorkspace && !!ctx.networkId
 export const commands: Command[] = [
   {
     id: "create.network",
-    label: "Upload network",
+    label: "Add network",
     group: "Create",
-    icon: Upload,
-    enabled: (c) => !c.readOnly,
+    icon: Plus,
     run: () => showDialog({ kind: "uploadNetwork" }),
   },
   {
@@ -104,7 +104,7 @@ export const commands: Command[] = [
     label: "New run",
     group: "Create",
     icon: Play,
-    enabled: (c) => !!c.runsEnabled && !c.readOnly,
+    enabled: (c) => !!c.runsEnabled,
     run: () => showDialog({ kind: "newRun" }),
   },
 
@@ -113,8 +113,17 @@ export const commands: Command[] = [
     label: "New project",
     group: "Create",
     icon: FolderPlus,
-    enabled: (c) => !c.readOnly,
     run: () => showDialog({ kind: "new-project" }),
+  },
+
+  {
+    id: "create.open",
+    label: "Open…",
+    group: "Create",
+    icon: FolderOpen,
+    // The register endpoint only exists in local mode.
+    enabled: (c) => !!c.isLocal,
+    run: () => showDialog({ kind: "open-local" }),
   },
 
   {
@@ -124,7 +133,7 @@ export const commands: Command[] = [
     icon: FileText,
     // A report lives inside a project, so outside a workspace there is nothing
     // to create it into.
-    enabled: (c) => !c.readOnly && inWorkspace(c),
+    enabled: (c) => inWorkspace(c),
     run: (c) => {
       const projectId = useTabStore.getState().activeProjectId
       if (!projectId) return

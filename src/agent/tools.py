@@ -92,17 +92,14 @@ def project_instructions(ctx: RunContext[TurnDeps]) -> str:
     root = _project_dir_path(deps.exec_config, deps.project)
     workflow = deps.project.workflow_url or "the project workflow"
     return (
-        f"This session works in the project directory {root}. It holds "
-        f"workflow/ (a checkout of {workflow}), data/ (run inputs and outputs), "
-        "and networks/ (app-managed, promote networks instead of writing there). "
-        "Paths for the file and exec tools are relative to this directory. If "
-        "workflow/ is absent, call create_workspace before reading or editing "
-        "files; the clone finishes in the background, so tell the user it is "
-        "materializing and end the turn. Once it is present, edit config under "
-        "workflow/, dispatch with the snakemake tool, read the produced files in "
-        "place, then promote a solved .nc with promote_network. Inspect the tree "
-        "with `git status` and `git diff` before modifying files, since it may "
-        "already carry edits from earlier turns."
+        f"This session works in {root}, a checkout of {workflow}; tool paths "
+        "are relative to it. .pypsa-app/ inside it is app state, not workflow "
+        "content; promote networks instead of writing there. If the directory "
+        "is empty, call create_workspace, tell the user the clone is "
+        "materializing in the background, and end the turn. Otherwise edit the "
+        "config, dispatch with the snakemake tool, read outputs in place, and "
+        "promote a solved .nc with promote_network. Check `git status` and "
+        "`git diff` first; the tree may carry edits from earlier turns."
     )
 
 
@@ -373,12 +370,12 @@ async def save_report(
 async def create_workspace(
     ctx: RunContext[TurnDeps], workflow: str | None = None, ref: str | None = None
 ) -> dict[str, Any]:
-    """Clone the project's workflow into workflow/ so the files exist to work on.
+    """Clone the project's workflow into the project directory to work on.
 
     Omit workflow to use the project's pinned one. Returns {"status": "pending"}
     while the clone runs in the background, or {"status": "ready"} when the
-    workspace already exists. Call this before reading or editing files when
-    workflow/ is not there yet.
+    workspace already exists. Call this before reading or editing files when the
+    checkout is not there yet.
     """
     return await create_workspace_impl(ctx.deps, workflow, ref)
 

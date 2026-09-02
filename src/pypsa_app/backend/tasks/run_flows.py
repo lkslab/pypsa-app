@@ -35,10 +35,9 @@ from pypsa_app.backend.services.callback import (
     pending_callback,
     send_pending,
 )
-from pypsa_app.backend.services.project_workdir import snkmt_db_path
+from pypsa_app.backend.services.project_workdir import project_dir, snkmt_db_path
 from pypsa_app.backend.services.run_status import TERMINAL_STATUSES, apply_job_snapshot
 from pypsa_app.backend.services.snakedispatch import SnakedispatchError
-from pypsa_app.backend.services.workdir_git import CONTROL_FILES, workflow_dir
 from pypsa_app.backend.settings import settings
 
 # snkmt is a pure-stdlib query layer, so importing it costs nothing and needs
@@ -99,6 +98,11 @@ class RunSpec:
 
     run_id: uuid.UUID
     project_id: uuid.UUID
+    # The checkout the run executes in, and whether it is the user's own
+    # (registered) directory rather than an app-provisioned clone.
+    workdir: Path
+    in_place: bool
+    snkmt_db: Path
     workflow_url: str
     git_ref: str | None
     configfile: str | None
@@ -123,21 +127,12 @@ def _git(cwd: Path, *args: str) -> str:
 
 
 def _user_dirty(status: str) -> bool:
-    """True when porcelain output shows changes the app did not create."""
-    return any(
-        line[3:].strip().strip('"').rstrip("/") not in CONTROL_FILES
-        for line in status.splitlines()
-    )
+    """True when porcelain output shows any change.
 
-
-def _scrub_control_files(clone_dir: Path) -> None:
-    """Drop control files an earlier execution left inside the clone.
-
-    Includes a stale ``snkmt.db``: this flow logs into the app-private one, and
-    a leftover in the tree would only ever read as a dirty workdir.
+    The app's own files live under the git-excluded ``.pypsa-app/``, so
+    whatever git reports is the user's.
     """
-    for name in CONTROL_FILES:
-        (clone_dir / name).unlink(missing_ok=True)
+    return bool(status.strip())
 
 
 def _exclude_app_files(clone_dir: Path) -> None:
@@ -150,33 +145,45 @@ def _exclude_app_files(clone_dir: Path) -> None:
         exclude.write_text("\n".join(lines) + "\n")
 
 
-def _prepare_workdir(
-    project_id: uuid.UUID, workflow_url: str, git_ref: str | None
-) -> Workdir:
-    """Clone or reuse the project's workflow clone and report what it holds.
+def _prepare_workdir(spec: RunSpec) -> Workdir:
+    """Clone or reuse the project's workflow checkout and report what it holds.
 
-    A clone is bound to the URL it came from: a project whose workflow moved is
-    a preparation failure, not a silent re-clone over someone's work tree.
-    Checking out a ref refuses to run over local modifications.
+    A registered project's directory runs as-is: no clone, no checkout, HEAD
+    recorded and nothing in the tree touched. A provisioned clone is bound to
+    the URL it came from: a project whose workflow moved is a preparation
+    failure, not a silent re-clone over someone's work tree. Checking out a
+    ref refuses to run over local modifications.
     """
-    clone_dir = workflow_dir(project_id)
-    clone_dir.parent.mkdir(parents=True, exist_ok=True)
+    clone_dir = spec.workdir
 
-    if not clone_dir.is_dir():
-        logger.info("Cloning %s into %s", workflow_url, clone_dir)
-        _git(clone_dir.parent, "clone", workflow_url, str(clone_dir))
+    if spec.in_place:
+        if not (clone_dir / ".git").is_dir():
+            msg = f"project directory is not a git repository: {clone_dir}"
+            raise PreparationError(msg)
+        _exclude_app_files(clone_dir)
+        sha = _git(clone_dir, "rev-parse", "HEAD").strip()
+        dirty = _user_dirty(_git(clone_dir, "status", "--porcelain"))
+        return Workdir(path=clone_dir, sha=sha, dirty=dirty, ref=None)
+
+    clone_dir.parent.mkdir(parents=True, exist_ok=True)
+    if not (clone_dir / ".git").is_dir():
+        if clone_dir.is_dir() and any(clone_dir.iterdir()):
+            msg = f"project workdir {clone_dir} exists but is not a git repository"
+            raise PreparationError(msg)
+        logger.info("Cloning %s into %s", spec.workflow_url, clone_dir)
+        _git(clone_dir.parent, "clone", spec.workflow_url, str(clone_dir))
     else:
-        _scrub_control_files(clone_dir)
         origin = _git(clone_dir, "remote", "get-url", "origin").strip()
-        if origin != workflow_url:
+        if origin != spec.workflow_url:
             msg = (
                 f"project workdir is bound to origin {origin}, "
-                f"cannot run {workflow_url}"
+                f"cannot run {spec.workflow_url}"
             )
             raise PreparationError(msg)
 
     _exclude_app_files(clone_dir)
 
+    git_ref = spec.git_ref
     if git_ref is not None:
         if _user_dirty(_git(clone_dir, "status", "--porcelain")):
             msg = f"workdir has local changes; cannot check out '{git_ref}'"
@@ -240,13 +247,18 @@ def _spec_from(db: Session, run: Run) -> RunSpec:
     if project is None:
         msg = f"run {run.id} has no project to execute in"
         raise RunNotFoundError(msg)
+    in_place = project.path is not None
     return RunSpec(
         run_id=run.id,
         project_id=project.id,
+        workdir=project_dir(project),
+        in_place=in_place,
+        snkmt_db=snkmt_db_path(project),
         workflow_url=run.workflow,
         # A run executes the tree as the project pinned it; the row's own ref
-        # only ever repeats that pin.
-        git_ref=run.git_ref or project.workflow_ref,
+        # only ever repeats that pin. A registered directory runs as-is, so
+        # its registration ref is never checked out.
+        git_ref=None if in_place else (run.git_ref or project.workflow_ref),
         configfile=run.configfile,
         snakemake_args=list(run.snakemake_args or []),
         extra_files=dict(run.extra_files or {}),
@@ -357,8 +369,15 @@ def _finalize(
             run.completed_at = _now()
             if counts is not None:
                 run.total_job_count, run.jobs_finished = counts
+        # A registered project's HEAD tracks the user's own commits, so the
+        # registration pin never moves with a run.
         project = db.get(Project, spec.project_id)
-        if project is not None and project.workflow_sha is None and run.git_sha:
+        if (
+            project is not None
+            and project.path is None
+            and project.workflow_sha is None
+            and run.git_sha
+        ):
             project.workflow_sha = run.git_sha
         db.commit()
         if fresh_terminal:
@@ -468,7 +487,7 @@ def run_workflow_local_flow() -> None:
     # heartbeat-less to the reconcile poller before this flow ever reaches
     # _mark_running.
     _bump_heartbeat(spec.run_id)
-    db_path = snkmt_db_path(spec.project_id)
+    db_path = spec.snkmt_db
 
     exit_code: int | None = None
     # Cancellation arrives as a BaseException Prefect raises inside the flow;
@@ -490,7 +509,7 @@ def run_workflow_local_flow() -> None:
     )
     heartbeat_thread.start()
     try:
-        workdir = _prepare_workdir(spec.project_id, spec.workflow_url, spec.git_ref)
+        workdir = _prepare_workdir(spec)
         _write_extra_files(workdir.path, spec.extra_files)
         if not _mark_running(spec, workdir):
             # The row already settled — a route cancel or the reconcile

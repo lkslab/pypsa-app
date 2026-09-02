@@ -1,4 +1,12 @@
+"""Network routes.
+
+`local_router` carries the one route that only makes sense on the user's own
+machine, adopting a `.nc` file where it lies instead of uploading a copy.
+Server mode never mounts it.
+"""
+
 import logging
+from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -21,16 +29,21 @@ from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.schemas.network import (
     ComponentDataResponse,
     NetworkListResponse,
+    NetworkRegisterRequest,
     NetworkResponse,
     NetworkUpdate,
 )
 from pypsa_app.backend.services.network import (
+    NetworkRegistrationError,
     NetworkService,
     delete_network_and_file,
     list_networks_page,
+    register_network_path,
 )
+from pypsa_app.backend.utils.validation import InvalidPathError
 
 router = APIRouter()
+local_router = APIRouter()
 logger = logging.getLogger(__name__)
 
 
@@ -42,6 +55,27 @@ def list_networks(
 ) -> NetworkListResponse:
     """List networks with pagination and optional filtering."""
     return list_networks_page(db, user, filters)
+
+
+@local_router.post("/register", response_model=NetworkResponse, status_code=201)
+def register_network(
+    body: NetworkRegisterRequest,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(require_permission(Permission.NETWORKS_MODIFY))],
+) -> Network:
+    """Adopt a local `.nc` file as a network, referencing it where it lies.
+
+    Registering a path already known re-reads the file onto its existing row, so
+    the same call both adds a network and picks up an edit to one.
+    """
+    try:
+        result = register_network_path(db, Path(body.path), user)
+    except NetworkRegistrationError as exc:
+        raise HTTPException(exc.status_code, exc.message) from exc
+    except InvalidPathError as exc:
+        # The file vanished between the check and the read.
+        raise HTTPException(exc.status_code, exc.detail) from exc
+    return result.network
 
 
 @router.get("/{network_id}", response_model=NetworkResponse)

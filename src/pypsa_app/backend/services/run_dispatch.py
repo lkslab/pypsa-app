@@ -119,7 +119,7 @@ async def dispatch_run(
     # reads), so it runs off the event loop.
     config_snapshot = await run_in_threadpool(
         run_config_snapshot,
-        project.id,
+        project,
         params.workflow,
         params.configfile,
         params.git_ref,

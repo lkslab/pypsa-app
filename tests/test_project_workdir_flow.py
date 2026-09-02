@@ -29,11 +29,16 @@ from pypsa_app.backend.database import new_session
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.models import Project, SnakedispatchBackend
 from pypsa_app.backend.services.project_workdir import project_dir
-from pypsa_app.backend.services.workdir_git import workflow_dir
 from pypsa_app.backend.tasks import run_flows
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
+
+
+def provisioned_dir(project_id) -> Path:
+    """The workdir of a provisioned project, for a test holding only its id."""
+    return project_dir(Project(id=uuid.UUID(str(project_id)), name="p"))
+
 
 API = "/api/v1"
 JSON = {"Accept": "application/json"}
@@ -239,9 +244,7 @@ def _submit(client: TestClient, project_id: str) -> str:
         if project.workflow_url is None:
             project.workflow_url = _local_git_origin()
             db.commit()
-    res = client.post(
-        f"{API}/runs/", headers=JSON, json={"project_id": project_id}
-    )
+    res = client.post(f"{API}/runs/", headers=JSON, json={"project_id": project_id})
     assert res.status_code == 201, res.text
     return res.json()["id"]
 
@@ -264,7 +267,7 @@ def test_run_completes_and_records_git_state(local_app: TestClient) -> None:
 
     assert _poll(local_app, run_id, "COMPLETED") == "COMPLETED"
     detail = local_app.get(f"{API}/runs/{run_id}", headers=JSON).json()
-    clone = workflow_dir(uuid.UUID(project_id))
+    clone = provisioned_dir(project_id)
     head_sha = subprocess.run(  # noqa: S603, S607
         ["git", "rev-parse", "HEAD"],
         cwd=clone,
@@ -294,7 +297,7 @@ def test_run_deletion_leaves_workdir_files_on_disk(local_app: TestClient) -> Non
     _poll(local_app, run_id, "COMPLETED")
 
     # A file the run would have produced in the shared workdir.
-    sentinel = project_dir(uuid.UUID(project_id)) / "workflow" / "results" / "out.csv"
+    sentinel = provisioned_dir(project_id) / "results" / "out.csv"
     sentinel.parent.mkdir(parents=True, exist_ok=True)
     sentinel.write_text("kept")
 
@@ -309,18 +312,40 @@ def test_run_deletion_leaves_workdir_files_on_disk(local_app: TestClient) -> Non
 
 def _write_workdir_file(project_id: str, rel: str, data: bytes) -> None:
     """Drop a file straight into the project workdir on disk."""
-    dest = project_dir(uuid.UUID(project_id)) / rel
+    dest = provisioned_dir(project_id) / rel
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_bytes(data)
+
+
+def _materialize_workspace(project_id: str) -> None:
+    """Stand in for the clone: turn the project dir into a git checkout."""
+    root = provisioned_dir(project_id)
+    root.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["git", "init", "-q"], cwd=root, check=True, capture_output=True)
 
 
 def test_workdir_lists_and_downloads_files(local_app: TestClient) -> None:
     project_id = _create_project_full(local_app)
     _write_workdir_file(project_id, "results/output.csv", b"a,b\n1,2\n")
+    # App state and git internals sit dot-hidden inside the same checkout.
+    _write_workdir_file(project_id, ".pypsa-app/project.json", b"{}")
+    _write_workdir_file(project_id, ".git/config", b"x")
 
     listing = local_app.get(f"{API}/projects/{project_id}/workdir", headers=JSON)
     assert listing.status_code == 200, listing.text
-    assert "results/output.csv" in [f["path"] for f in listing.json()["files"]]
+    # Outputs sit at the root of the checkout, with no workflow/ level.
+    assert listing.json()["path"] == ""
+    assert [(e["path"], e["kind"]) for e in listing.json()["entries"]] == [
+        ("results", "dir")
+    ]
+
+    sub = local_app.get(
+        f"{API}/projects/{project_id}/workdir",
+        params={"path": "results"},
+        headers=JSON,
+    )
+    assert sub.status_code == 200, sub.text
+    assert [e["path"] for e in sub.json()["entries"]] == ["results/output.csv"]
 
     dl = local_app.get(
         f"{API}/projects/{project_id}/workdir/results/output.csv", headers=JSON
@@ -331,6 +356,7 @@ def test_workdir_lists_and_downloads_files(local_app: TestClient) -> None:
 
 def test_upload_lands_at_relative_path(local_app: TestClient) -> None:
     project_id = _create_project_full(local_app)
+    _materialize_workspace(project_id)
     res = local_app.post(
         f"{API}/projects/{project_id}/workdir/files",
         headers=JSON,
@@ -338,24 +364,54 @@ def test_upload_lands_at_relative_path(local_app: TestClient) -> None:
         files={"file": ("data.txt", b"payload", "text/plain")},
     )
     assert res.status_code == 201, res.text
-    assert res.json() == {"path": "inputs/data.txt", "size": 7}
-    on_disk = project_dir(uuid.UUID(project_id)) / "inputs" / "data.txt"
+    assert res.json() == {
+        "name": "data.txt",
+        "path": "inputs/data.txt",
+        "kind": "file",
+        "size": 7,
+    }
+    on_disk = provisioned_dir(project_id) / "inputs" / "data.txt"
     assert on_disk.read_bytes() == b"payload"
 
 
-def test_upload_to_networks_is_422(local_app: TestClient) -> None:
+def test_upload_to_networks_is_ordinary_repo_content(local_app: TestClient) -> None:
     project_id = _create_project_full(local_app)
+    _materialize_workspace(project_id)
+
     res = local_app.post(
         f"{API}/projects/{project_id}/workdir/files",
         headers=JSON,
         data={"path": "networks/x.nc"},
         files={"file": ("x.nc", b"data", "application/octet-stream")},
     )
-    assert res.status_code == 422
+
+    assert res.status_code == 201, res.text
+    assert res.json() == {
+        "name": "x.nc",
+        "path": "networks/x.nc",
+        "kind": "file",
+        "size": 4,
+    }
+
+
+def test_upload_before_the_workspace_exists_is_409(local_app: TestClient) -> None:
+    project_id = _create_project_full(local_app)
+
+    res = local_app.post(
+        f"{API}/projects/{project_id}/workdir/files",
+        headers=JSON,
+        data={"path": "config.yaml"},
+        files={"file": ("config.yaml", b"x", "text/plain")},
+    )
+
+    assert res.status_code == 409, res.text
+    # An early write would leave the clone a non-empty target it refuses.
+    assert not provisioned_dir(project_id).exists()
 
 
 def test_traversal_rejected_on_read_and_write(local_app: TestClient) -> None:
     project_id = _create_project_full(local_app)
+    _materialize_workspace(project_id)
     # Read escape via percent-encoded dot segments, which the URL keeps intact.
     read = local_app.get(
         f"{API}/projects/{project_id}/workdir/%2e%2e%2f%2e%2e%2fsecret",
@@ -390,8 +446,8 @@ def test_promote_creates_network_with_provenance(
     assert net["source_run_id"] == run_id
     assert net["project_id"] == project_id
 
-    # The promoted copy lives under the project's networks/ dir.
-    networks_dir = project_dir(uuid.UUID(project_id)) / "networks"
+    # The promoted copy lives under the app-owned dir, out of the checkout.
+    networks_dir = provisioned_dir(project_id) / ".pypsa-app" / "networks"
     assert list(networks_dir.glob("*.nc"))
 
     # The promoted network's component data is queryable through network routes.
@@ -434,9 +490,7 @@ def test_promote_non_nc_is_422(local_app: TestClient) -> None:
     assert res.status_code == 422
 
 
-def test_promote_with_foreign_run_is_422(
-    local_app: TestClient, nc_file: Path
-) -> None:
+def test_promote_with_foreign_run_is_422(local_app: TestClient, nc_file: Path) -> None:
     project_id = _create_project_full(local_app)
     other_id = _create_project_full(local_app)
     other_run = _submit(local_app, other_id)
@@ -451,18 +505,12 @@ def test_promote_with_foreign_run_is_422(
     assert res.status_code == 422
 
 
-def test_run_outputs_serve_the_workdir_listing(local_app: TestClient) -> None:
+def test_run_output_download_serves_a_workdir_file(local_app: TestClient) -> None:
     project_id = _create_project_full(local_app)
     run_id = _submit(local_app, project_id)
     _poll(local_app, run_id, "COMPLETED")
     _write_workdir_file(project_id, "results/output.csv", b"data")
 
-    outputs = local_app.get(f"{API}/runs/{run_id}/outputs", headers=JSON)
-    assert outputs.status_code == 200, outputs.text
-    assert "results/output.csv" in [f["path"] for f in outputs.json()]
-
-    dl = local_app.get(
-        f"{API}/runs/{run_id}/outputs/results/output.csv", headers=JSON
-    )
+    dl = local_app.get(f"{API}/runs/{run_id}/outputs/results/output.csv", headers=JSON)
     assert dl.status_code == 200
     assert dl.content == b"data"

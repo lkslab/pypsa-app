@@ -31,17 +31,23 @@ def parse_default_branch(ls_remote_output: str) -> str:
 def build_wrapper_script(
     pixi_path: str,
     snkmt_db_path: str,
+    control_dir: str,
     configfile: str | None,
     snakemake_args: list[str] | None,
     env_vars: dict[str, str] | None = None,
 ) -> str:
-    """Build the .run.sh bash wrapper script for a Snakemake workflow run."""
+    """Build the .run.sh bash wrapper script for a Snakemake workflow run.
+
+    The script runs with the work dir as cwd and writes its control files to
+    control_dir, a path relative to that cwd.
+    """
     configfile_arg = f" --configfile {shlex.quote(configfile)}" if configfile else ""
     extra_args = ""
     if snakemake_args:
         extra_args = " " + " ".join(shlex.quote(a) for a in snakemake_args)
     pixi = shlex.quote(pixi_path)
     snkmt = shlex.quote(snkmt_db_path)
+    ctl = shlex.quote(control_dir)
     exports = (
         "\n".join(f"export {k}={shlex.quote(v)}" for k, v in env_vars.items()) + "\n"
         if env_vars
@@ -49,13 +55,13 @@ def build_wrapper_script(
     )
     return f"""\
 #!/bin/bash
-{exports}echo $$ > .pid
+{exports}echo $$ > {ctl}/.pid
 SNKMT_ARGS=""
 if {pixi} run python -c "import snakemake_logger_plugin_snkmt" 2>/dev/null; then
     SNKMT_ARGS="--logger snkmt --logger-snkmt-db {snkmt}"
 fi
-{pixi} run snakemake $SNKMT_ARGS{configfile_arg}{extra_args} > .stdout.log 2>&1
-echo $? > .exitcode
+{pixi} run snakemake $SNKMT_ARGS{configfile_arg}{extra_args} > {ctl}/.stdout.log 2>&1
+echo $? > {ctl}/.exitcode
 """
 
 

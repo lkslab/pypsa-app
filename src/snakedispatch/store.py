@@ -28,6 +28,7 @@ _PERSIST_FIELDS = (
     "work_dir",
     "workflow",
     "workdir_key",
+    "workdir_path",
     "configfile",
     "git_ref",
     "git_sha",
@@ -54,6 +55,7 @@ class JobRecord:
     work_dir: str | None = None
     workflow: str | None = None
     workdir_key: str | None = None
+    workdir_path: str | None = None
     configfile: str | None = None
     git_ref: str | None = None
     git_sha: str | None = None
@@ -66,6 +68,14 @@ class JobRecord:
     _unflushed_logs: list[str] = field(default_factory=list)
     total_log_lines: int = 0
     task: asyncio.Task[None] | None = None
+
+    @property
+    def workdir_lock_key(self) -> str | None:
+        """Serialization key of the persistent workdir, None for ephemeral jobs.
+
+        Non-None means the work dir outlives the job and must never be deleted.
+        """
+        return self.workdir_key or self.workdir_path
 
 
 class JobStore:
@@ -208,6 +218,7 @@ class JobStore:
         workflow: str | None = None,
         configfile: str | None = None,
         workdir_key: str | None = None,
+        workdir_path: str | None = None,
     ) -> JobRecord:
         """Create a new PENDING job and return its record."""
         record = JobRecord(
@@ -217,6 +228,7 @@ class JobStore:
             workflow=workflow,
             configfile=configfile,
             workdir_key=workdir_key,
+            workdir_path=workdir_path,
         )
         self._jobs[job_id] = record
         return record

@@ -12,8 +12,10 @@ Greenfield policy: while version < 1.0.0 there is no backwards compatibility. No
 
 ### Python/Backend
 ```bash
-uv sync --extra dev                  # Install dev dependencies (extras: dev, server, agent, runs)
-uv run pypsa-app serve --reload      # Run dev server in local mode (API at :8000)
+uv sync --extra dev --extra server --extra agent --extra runs  # Install all extras (the unit suite needs server+agent installed to pass)
+uv run pypsa-app --reload            # Run dev server in local mode (API at :8000, opens a browser)
+uv run pypsa-app ~/my-study          # Same, registering a directory (project) or .nc file (network) first
+uv run pypsa-app --no-browser        # Same without the browser; --info prints the installation info
 uv run pytest                        # Run tests
 uv run pytest tests/test_foo.py::test_bar  # Run single test
 uv run ruff check src/               # Lint Python
@@ -29,6 +31,7 @@ npm run dev          # Dev server at :5173 (proxies /api to :8000)
 npm run build        # Checked build: tsc + vitest + vite (output to src/pypsa_app/backend/static/app)
 npm run test         # vitest only
 npm run lint         # oxlint
+npx tsc -b           # typecheck (bare `tsc --noEmit` fails on a pre-existing TS5101 config error)
 ```
 
 Regenerate API types after backend route/schema changes:
@@ -59,8 +62,6 @@ make test-stack-down   # tear it down (-v, so the next boot starts empty)
 and hard-refresh the browser. No need to re-run `make dev` after a change. App at http://localhost:8000.
 
 Raw compose (what the Makefile wraps): `docker compose -f compose/compose.yaml --env-file compose/.env.local up --build`.
-Services-only (Postgres/Redis/Prefect-server/Snakedispatch in Docker, API + worker on host): `compose/compose.services.yaml`, then
-`MODE=server uv run --extra server --env-file compose/.env.local pypsa-app serve --reload`. See README for details.
 
 ### Test suites
 
@@ -101,12 +102,12 @@ lint changed files instead.
 
 ### Two deployment modes (`MODE` setting)
 
-- **local**: Single-user, single process, SQLite, ephemeral Prefect under data_dir, auth off. Installed as a Python package.
+- **local**: Single-user, single process, SQLite, ephemeral Prefect under data_dir, auth off. Installed as a Python package. Its whole env surface is `MODE` + `DATA_DIR` + `PIXI_PATH`; every other setting is server-only and is rejected with "is a server-mode setting".
 - **server**: Multi-user Docker stack with PostgreSQL, Redis, a Prefect server + worker, and auth. Auth and the assistant only exist in server mode; the local settings router only in local mode (why the OpenAPI dump merges both).
 
 ### Backend (`src/pypsa_app/`)
 
-- **`cli.py`** — Click entry point (`pypsa-app serve` / `info`)
+- **`cli.py`** — Click entry point: one flat command, `pypsa-app [TARGET]`, which registers TARGET (local mode only) and then serves
 - **`backend/main.py`** — FastAPI app factory, mounts static frontend
 - **`backend/settings.py`** — All config via env vars (pydantic-settings); server-only fields are rejected in local mode
 - **`backend/models.py`** — SQLAlchemy 2.0 ORM models
@@ -127,6 +128,21 @@ lint changed files instead.
 - `features/map` and `features/tables` are the two views of a network tab, switched by `shell/ViewSwitcher.tsx`
 - The README's Frontend section documents the full layout and conventions (persisted stores, dialog host, error surfacing) — read it before larger frontend work
 
+### Project workdirs
+
+A project's workdir *is* the workflow git checkout: repo content at the root, so a rule's
+`results/output.txt` lists as `results/output.txt` with no prefix. Provisioned projects live under
+`{projects_root}/{project_id}`; registered projects (local mode, `Project.path` set) use the user's
+own directory in place. The app is a guest in registered directories: runs execute the working tree
+as-is on the local backend with HEAD recorded per run, git state is never mutated, the only writes
+are `.pypsa-app/` content plus an idempotent `.pypsa-app/` line in `.git/info/exclude`, and delete
+only unregisters. Identity lives in `.pypsa-app/project.json`, so a moved directory reattaches to
+the same project row on re-registration. App-owned
+state lives in a git-excluded `.pypsa-app/` inside it (`project.json`, promoted networks, the run
+control files snakedispatch writes). Listings and file resolution hide every dot-prefixed segment, so
+`.pypsa-app/`, `.git/` and `.snakemake/` never surface through the API.
+`backend/services/project_workdir.py` is the only module allowed to touch workdir paths.
+
 ### Execution flow
 
 Client → FastAPI → Prefect flows (tasks + run wrappers) → local snakemake / Snakedispatch.
@@ -136,14 +152,13 @@ A reconcile poller (`run_sync_interval`) is the crash net for both.
 
 ## Config
 
-- `compose/.env.local` — tracked dev defaults for the compose stack.
-- `compose/.env` — personal overrides (gitignored).
+- `compose/.env.local` — tracked dev config for the compose stack: Docker infrastructure vars and local overrides only.
 - `.env.example` and settings docs are generated by `scripts/generate_settings_docs.py`; regenerate after editing `settings.py`.
 
 ### API Key (local dev)
 
 ```
-<API key from compose/.env>
+<your API key>
 ```
 
 Use with `Authorization: Bearer <key>` or `X-API-Key: <key>` header.
@@ -163,14 +178,14 @@ Runs are created via `POST /api/v1/runs/` with a JSON body. The `Accept: applica
 # Example: validation run on the local backend, pinning the workflow on first use
 curl -X POST http://localhost:8000/api/v1/runs/ \
   -H "Accept: application/json" \
-  -H "Authorization: Bearer <API key from compose/.env>" \
+  -H "Authorization: Bearer <your API key>" \
   -H "Content-Type: application/json" \
   -d '{"project_id": "<project-uuid>", "workflow": "https://github.com/PyPSA/pypsa-eur", "configfile": "config/test/config.validator.yaml", "backend_id": "<backend-uuid>"}'
 ```
 
 ## Remote Dev Instance (app-dev.pypsa.org)
 
-A staging instance runs on `pypsa-app` (SSH alias). Pushes to `main` trigger the GitHub Actions workflow `.github/workflows/push-image.yaml` which builds the Docker image and deploys via SSH.
+A staging instance runs on `pypsa-app` (SSH alias). The image is built and pushed by manually dispatching the `Release` workflow (`.github/workflows/release-docker.yaml`); the stack on the VPS pulls `ghcr.io/pypsa/pypsa-app:main`.
 
 ### Server layout
 

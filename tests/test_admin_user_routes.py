@@ -17,7 +17,6 @@ from pypsa_app.backend.api.routes.admin import router as admin_router
 from pypsa_app.backend.api.routes.auth import router as auth_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import User, UserRole
-from pypsa_app.backend.ratelimit import get_limiter
 
 GOOD_PASSWORD = "correct-horse"
 
@@ -28,12 +27,11 @@ def app(app_factory) -> FastAPI:
 
 
 @pytest.fixture
-def auth_app(app_factory, fake_session_store, monkeypatch) -> FastAPI:
+def auth_app(app_factory, fake_session_store) -> FastAPI:
     """Admin router plus the real auth router, so password changes can be
     proven by an actual login rather than by peeking at the stored hash.
     """
     app = app_factory((admin_router, "/admin"), base_url="http://localhost")
-    monkeypatch.setattr(get_limiter(), "enabled", False)
     app.include_router(auth_router, prefix="/auth")
     return app
 

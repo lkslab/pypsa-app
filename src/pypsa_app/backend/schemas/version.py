@@ -19,7 +19,6 @@ class VersionResponse(BaseModel):
     pypsa_version: str
     mode: Literal["local", "server"]
     auth_enabled: bool
-    demo_mode: bool
     runs_enabled: bool
     agent_enabled: bool
     # Models users may pick for the assistant. The first entry is the default.

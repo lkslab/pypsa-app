@@ -11,6 +11,7 @@ from uuid import UUID
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from limits.aio.storage import MemoryStorage
 
 import pypsa_app.backend.auth.authenticate as authenticate_module
 import pypsa_app.backend.settings as settings_module
@@ -21,7 +22,7 @@ from pypsa_app.backend.auth.password import hash_password
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.models import User, UserRole
-from pypsa_app.backend.ratelimit import get_limiter
+from pypsa_app.backend.ratelimit import build_rate_limiter
 from pypsa_app.backend.settings import API_V1_PREFIX, SESSION_COOKIE_NAME, Settings
 
 GOOD_PASSWORD = "correct-horse"
@@ -36,9 +37,8 @@ def build_app(
     """Build a FastAPI app on an isolated sqlite DB with the real auth flow.
 
     Unlike app_factory it neither seeds a user nor overrides identity, so the
-    session cookie is what actually authenticates. Rate limiting is switched off
-    at the limiter instance the route decorators captured, so the shared
-    moving-window counter cannot leak 429s between tests.
+    session cookie is what actually authenticates. The bare app carries no
+    rate_limiter state, so the routes' rate-limit dependencies no-op.
     """
 
     def _make(**overrides: object) -> FastAPI:
@@ -50,7 +50,6 @@ def build_app(
         for name, value in overrides.items():
             monkeypatch.setattr(settings_module.settings, name, value)
         run_migrations()
-        monkeypatch.setattr(get_limiter(), "enabled", False)
         monkeypatch.setattr(authenticate_module, "get_auth_disabled_user", lambda: None)
 
         app = FastAPI()
@@ -215,30 +214,22 @@ def test_register_creates_a_pending_user(build_app: Callable[..., FastAPI]) -> N
     assert SESSION_COOKIE_NAME not in res.cookies
 
 
-def test_register_succeeds_with_the_rate_limiter_live(
+def test_login_tier_429s_before_password_verification(
     build_app: Callable[..., FastAPI], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Register with the limiter enabled, as it is on a real stack.
-
-    slowapi injects X-RateLimit-* headers after the handler returns, which
-    requires a `response: Response` parameter on every rate-limited endpoint.
-    Register was missing it, turning every real-stack registration into a 500
-    that the suite's blanket `enabled = False` kept invisible.
-    """
-    app = build_app(auth_registration_enabled=True)
-    monkeypatch.setattr(get_limiter(), "enabled", True)
-
-    res = TestClient(app).post(
-        "/auth/register",
-        json={
-            "username": "limited",
-            "email": "limited@example.com",
-            "password": GOOD_PASSWORD,
-        },
+    """The sixth login attempt is a 429 while the first five are 401s."""
+    monkeypatch.setattr(settings_module.settings, "ratelimit_login", "5/minute")
+    app = build_app()
+    app.state.rate_limiter = build_rate_limiter(
+        settings_module.settings, storage=MemoryStorage()
     )
+    _seed_user("victim")
 
-    assert res.status_code == 201, res.text
-    assert "x-ratelimit-limit" in res.headers
+    client = TestClient(app)
+    body = {"identifier": "victim", "password": "wrong-password"}
+    codes = [client.post("/auth/login", json=body).status_code for _ in range(6)]
+
+    assert codes == [401] * 5 + [429], codes
 
 
 def test_register_duplicate_username_is_409(
@@ -624,13 +615,6 @@ def test_version_setup_not_required_once_a_user_exists(
 
 def _paths(app: FastAPI) -> set[str]:
     return set(app.openapi()["paths"])
-
-
-def test_public_router_mounts_even_with_auth_disabled() -> None:
-    """The single-user share-link 404: public runs must not depend on auth."""
-    app = create_app(Settings())  # auth disabled by default
-
-    assert any(p.startswith(f"{API_V1_PREFIX}/public") for p in _paths(app))
 
 
 def test_auth_router_is_absent_when_auth_disabled() -> None:

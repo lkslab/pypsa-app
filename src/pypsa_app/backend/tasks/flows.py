@@ -20,6 +20,7 @@ from pypsa_app.backend.services.network import (
     make_temp_path,
     stream_to_file_with_limit,
 )
+from pypsa_app.backend.services.project_registry import clone_and_register
 from pypsa_app.backend.services.statistics import get_plot as get_plot_service
 from pypsa_app.backend.services.statistics import (
     get_statistics as get_statistics_service,
@@ -213,6 +214,21 @@ def create_workspace_flow(
         project_id=_uuid.UUID(project_id),
         workflow_url=workflow_url,
         ref=ref,
+    )
+
+
+@flow(persist_result=True)
+def register_cloned_workflow_flow(
+    *, path: str, workflow_url: str, ref: str | None, user_id: str
+) -> TaskResult:
+    """Clone a workflow into a local directory and register it as a project."""
+    return _execute(
+        "Project registration",
+        clone_and_register,
+        path=path,
+        workflow_url=workflow_url,
+        ref=ref,
+        user_id=user_id,
     )
 
 

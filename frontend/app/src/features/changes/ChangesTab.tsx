@@ -1,5 +1,5 @@
 /**
- * The workspace Changes tab. Two lenses of the cumulative `workflow/` change
+ * The workspace Changes tab. Two lenses of the cumulative workflow change
  * against the ground-truth pin. Files (per-file unified diff) and Config (the
  * semantic view of which config knobs deviate from stock defaults for a chosen
  * config file). Opened from the workdir tree's diff action or the chat change
@@ -19,8 +19,8 @@ import {
   useProjectConfigDeviations,
   useProjectDiff,
   useProjectDiffPatch,
-  useProjectWorkdir,
   useRuns,
+  useWorkdirDir,
   type RunListParams,
 } from "@/lib/api/queries"
 import { ConfigDeviations } from "./ConfigDeviations"
@@ -179,31 +179,37 @@ function FilesLens({ projectId }: { projectId: string }) {
 
 const YAML = /\.ya?ml$/i
 
-/** The workflow-relative yaml config files present in the live tree. */
-function configCandidates(files: { path: string }[] | undefined): string[] {
-  return (files ?? [])
-    .filter((f) => f.path.startsWith("workflow/") && YAML.test(f.path))
-    .map((f) => f.path.slice("workflow/".length))
+/** The yaml files among the listed entries, checkout-relative. */
+function configCandidates(entries: { name: string; path: string; kind: string }[]): string[] {
+  return entries
+    .filter((e) => e.kind === "file" && YAML.test(e.name))
+    .map((e) => e.path)
     .sort()
 }
 
 /**
  * The semantic config diff against stock defaults for one chosen config file,
- * over the project's live tree. The picker lists the tree's yaml files and
- * defaults to the project's most recent run's configfile.
+ * over the project's live tree. The picker lists the yaml files at the checkout
+ * root and under config/, the conventional spots, and defaults to the project's
+ * most recent run's configfile.
  */
 function ConfigLens({ projectId }: { projectId: string }) {
-  const { data: workdir } = useProjectWorkdir(projectId)
+  const { data: root } = useWorkdirDir(projectId, "")
+  const hasConfigDir = root?.entries.some((e) => e.kind === "dir" && e.name === "config") ?? false
+  const { data: configDir } = useWorkdirDir(hasConfigDir ? projectId : undefined, "config")
   const { data: runs } = useRuns(CONFIG_RUN_PARAMS)
   const [state, setState] = useTabState("changes-config", { configfile: null as string | null })
 
-  const candidates = configCandidates(workdir?.files)
+  const candidates = configCandidates([...(root?.entries ?? []), ...(configDir?.entries ?? [])])
   const latestConfigfile = runs?.data.find(
     (r) => r.project_id === projectId && r.configfile,
   )?.configfile
   const configfile = state.configfile ?? latestConfigfile ?? candidates[0] ?? null
 
   const options: ComboboxOption[] = candidates.map((c) => ({ value: c, label: c }))
+  // The chosen file can sit deeper than the scanned spots, so keep it pickable
+  // rather than a value absent from its own picker.
+  if (configfile && !candidates.includes(configfile)) options.unshift({ value: configfile, label: configfile })
   const deviations = useProjectConfigDeviations(projectId, configfile ?? undefined)
 
   const body = () => {

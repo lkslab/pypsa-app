@@ -40,9 +40,8 @@ from pypsa_app.backend.models import (
     User,
 )
 from pypsa_app.backend.services.backend_registry import LOCAL_BACKEND_URL
-from pypsa_app.backend.services.project_workdir import snkmt_db_path
+from pypsa_app.backend.services.project_workdir import project_dir, snkmt_db_path
 from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
-from pypsa_app.backend.services.workdir_git import workflow_dir
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.tasks import run_flows
 
@@ -93,6 +92,24 @@ def _project(db: Session, **kwargs) -> Project:
     return project
 
 
+def _spec(
+    project: Project, workflow_url: str, git_ref: str | None = None
+) -> run_flows.RunSpec:
+    """A RunSpec for ``project``, the way ``_spec_from`` would build it."""
+    return run_flows.RunSpec(
+        run_id=uuid.uuid4(),
+        project_id=project.id,
+        workdir=project_dir(project),
+        in_place=project.path is not None,
+        snkmt_db=snkmt_db_path(project),
+        workflow_url=workflow_url,
+        git_ref=git_ref,
+        configfile=None,
+        snakemake_args=[],
+        extra_files={},
+    )
+
+
 def add_local_backend(db: Session) -> SnakedispatchBackend:
     existing = db.scalar(
         select(SnakedispatchBackend).where(
@@ -113,9 +130,9 @@ def add_local_backend(db: Session) -> SnakedispatchBackend:
 def test_prepare_workdir_clones_the_workflow(db: Session, origin_repo: Path) -> None:
     project = _project(db)
 
-    info = run_flows._prepare_workdir(project.id, str(origin_repo), None)
+    info = run_flows._prepare_workdir(_spec(project, str(origin_repo), None))
 
-    assert info.path == workflow_dir(project.id)
+    assert info.path == project_dir(project)
     assert (info.path / "Snakefile").is_file()
     assert info.sha == _head_sha(origin_repo)
     assert info.dirty is False
@@ -125,11 +142,11 @@ def test_prepare_workdir_reuses_an_existing_clone(
     db: Session, origin_repo: Path
 ) -> None:
     project = _project(db)
-    first = run_flows._prepare_workdir(project.id, str(origin_repo), None)
+    first = run_flows._prepare_workdir(_spec(project, str(origin_repo), None))
     (first.path / "results").mkdir()
     (first.path / "results" / "out.csv").write_text("kept\n")
 
-    second = run_flows._prepare_workdir(project.id, str(origin_repo), None)
+    second = run_flows._prepare_workdir(_spec(project, str(origin_repo), None))
 
     assert second.path == first.path
     assert (second.path / "results" / "out.csv").read_text() == "kept\n"
@@ -139,35 +156,64 @@ def test_prepare_workdir_refuses_a_clone_bound_to_another_origin(
     db: Session, origin_repo: Path, tmp_path: Path
 ) -> None:
     project = _project(db)
-    run_flows._prepare_workdir(project.id, str(origin_repo), None)
+    run_flows._prepare_workdir(_spec(project, str(origin_repo), None))
 
     with pytest.raises(run_flows.PreparationError, match="bound to origin"):
-        run_flows._prepare_workdir(project.id, str(tmp_path / "elsewhere"), None)
+        run_flows._prepare_workdir(_spec(project, str(tmp_path / "elsewhere"), None))
 
 
 def test_prepare_workdir_rejects_a_dirty_tree_on_ref_switch(
     db: Session, origin_repo: Path
 ) -> None:
     project = _project(db)
-    clone = run_flows._prepare_workdir(project.id, str(origin_repo), None).path
+    clone = run_flows._prepare_workdir(_spec(project, str(origin_repo), None)).path
     (clone / "Snakefile").write_text("rule all:\n    shell: 'false'\n")
 
     with pytest.raises(run_flows.PreparationError, match="local changes"):
-        run_flows._prepare_workdir(project.id, str(origin_repo), "main")
+        run_flows._prepare_workdir(_spec(project, str(origin_repo), "main"))
 
 
 def test_prepare_workdir_checks_out_the_requested_ref(
     db: Session, origin_repo: Path
 ) -> None:
     project = _project(db)
-    run_flows._prepare_workdir(project.id, str(origin_repo), None)
+    run_flows._prepare_workdir(_spec(project, str(origin_repo), None))
     (origin_repo / "Snakefile").write_text("rule all:\n    shell: 'echo two'\n")
     _git(origin_repo, "commit", "-am", "second")
 
-    info = run_flows._prepare_workdir(project.id, str(origin_repo), "main")
+    info = run_flows._prepare_workdir(_spec(project, str(origin_repo), "main"))
 
     assert info.sha == _head_sha(origin_repo)
     assert "echo two" in (info.path / "Snakefile").read_text()
+
+
+def test_prepare_workdir_runs_a_registered_directory_in_place(
+    db: Session, origin_repo: Path
+) -> None:
+    """No clone, no checkout: HEAD is recorded and the tree is left alone."""
+    project = _project(db, path=str(origin_repo))
+    (origin_repo / "Snakefile").write_text("rule all:\n    shell: 'edited'\n")
+
+    info = run_flows._prepare_workdir(_spec(project, str(origin_repo), "main"))
+
+    assert info.path == origin_repo
+    assert info.sha == _head_sha(origin_repo)
+    assert info.dirty is True
+    assert info.ref is None
+    assert "edited" in (origin_repo / "Snakefile").read_text()
+    exclude = origin_repo / ".git" / "info" / "exclude"
+    assert ".pypsa-app/" in exclude.read_text().splitlines()
+
+
+def test_prepare_workdir_refuses_a_registered_directory_without_git(
+    db: Session, tmp_path: Path
+) -> None:
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    project = _project(db, path=str(plain))
+
+    with pytest.raises(run_flows.PreparationError, match="not a git repository"):
+        run_flows._prepare_workdir(_spec(project, str(plain)))
 
 
 # --- a fake pixi on PATH, driving the flow for real -------------------------
@@ -295,11 +341,36 @@ def test_completed_run_records_exit_code_counts_and_pin(
     assert row.git_sha == _head_sha(origin_repo)
     assert row.git_dirty is False
     assert db.get(Project, project.id).workflow_sha == _head_sha(origin_repo)
-    assert snkmt_db_path(project.id).is_file()
+    assert snkmt_db_path(project).is_file()
     argv = pixi.argv()
     assert argv[:3] == ["run", "snakemake", "--logger"]
     assert "--logger-snkmt-db" in argv
     assert argv[argv.index("--configfile") + 1] == "config/test.yaml"
+
+
+def test_registered_project_run_leaves_the_registration_pin(
+    db: Session, origin_repo: Path, pixi: _Pixi, tmp_path: Path, monkeypatch
+) -> None:
+    """HEAD moves with the user's commits, but the registration pin does not."""
+    monkeypatch.setenv(
+        "SHIM_SNKMT_SRC", str(_canned_snkmt_db(tmp_path / "canned.db", 1, 1))
+    )
+    project = _project(db, path=str(origin_repo), workflow_sha="pinned")
+    (origin_repo / "extra.txt").write_text("x")
+    _git(origin_repo, "add", "-A")
+    _git(origin_repo, "commit", "-m", "second")
+    run = _queued_run(db, project, str(origin_repo))
+
+    _execute(run)
+
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.COMPLETED
+    assert row.git_sha == _head_sha(origin_repo)
+    assert row.git_dirty is False
+    assert db.get(Project, project.id).workflow_sha == "pinned"
+    assert snkmt_db_path(project) == origin_repo / ".pypsa-app" / "snkmt.db"
+    assert snkmt_db_path(project).is_file()
 
 
 def test_completion_fires_the_run_callback_once(

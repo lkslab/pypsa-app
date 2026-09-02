@@ -187,9 +187,15 @@ def apply_job_snapshot(run: Run, job: dict[str, Any]) -> bool:
     _apply_status_transition(run, job.get("status"))
 
     # The earliest run to report a git_sha sets the project's ground truth.
-    # Once pinned it never moves, so guard on the pin being unset.
+    # Once pinned it never moves, so guard on the pin being unset. A registered
+    # project's HEAD tracks the user's own commits, so it never writes the pin.
     git_sha = job.get("git_sha")
-    if git_sha and run.project is not None and run.project.workflow_sha is None:
+    if (
+        git_sha
+        and run.project is not None
+        and run.project.path is None
+        and run.project.workflow_sha is None
+    ):
         run.project.workflow_sha = git_sha
 
     return run.status in TERMINAL_STATUSES and old_status not in TERMINAL_STATUSES

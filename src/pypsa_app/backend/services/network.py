@@ -515,6 +515,90 @@ def import_network_file(  # noqa: PLR0913
     return ImportedNetwork(network, created_path)
 
 
+class NetworkRegistrationError(Exception):
+    """A file was refused. Carries the status the API should answer with.
+
+    Not an HTTPException, since this also runs from the CLI where that would
+    surface as an opaque unexpected error.
+    """
+
+    def __init__(self, status_code: int, message: str) -> None:
+        self.status_code = status_code
+        self.message = message
+        super().__init__(message)
+
+
+def register_network_path(db: Session, path: Path, user: User) -> ImportedNetwork:
+    """Adopt the `.nc` file at ``path`` as a network owned by ``user``.
+
+    Never copied, so deleting the network only forgets the row, not the
+    user's file. Registering the same path again refreshes the existing row
+    instead of forking a second one.
+    """
+    _validate_registration_path(path)
+
+    try:
+        existing = db.scalars(
+            select(Network).where(
+                Network.user_id == user.id, Network.file_path == str(path)
+            )
+        ).first()
+        if existing is not None:
+            file_hash = _calculate_file_hash(path)
+            _guard_content_conflict(db, user, file_hash, existing)
+            _apply_network_metadata(existing, path, file_hash)
+            db.commit()
+            db.refresh(existing)
+            return ImportedNetwork(existing, None)
+
+        result = import_network_file(
+            path,
+            original_filename=path.name,
+            user_id=user.id,
+            db=db,
+            owned=False,
+        )
+        db.commit()
+    except OSError as exc:
+        # The user picks the file, so a read failure is a refusal, not a crash.
+        db.rollback()
+        msg = f"{path.name} is not a readable netCDF network"
+        raise NetworkRegistrationError(422, msg) from exc
+    db.refresh(result.network)
+    return result
+
+
+def _guard_content_conflict(
+    db: Session, user: User, file_hash: str, existing: Network
+) -> None:
+    """Refuse a refresh whose new contents already belong to another row.
+
+    One row per (user, file hash) is a database constraint, so this must be
+    checked before the metadata is applied.
+    """
+    conflict = db.scalars(
+        select(Network).where(
+            Network.user_id == user.id,
+            Network.file_hash == file_hash,
+            Network.id != existing.id,
+        )
+    ).first()
+    if conflict is None:
+        return
+    msg = f"another network already holds these contents: {conflict.filename}"
+    raise NetworkRegistrationError(409, msg)
+
+
+def _validate_registration_path(path: Path) -> None:
+    """Refuse anything that is not an existing netCDF file at an absolute path."""
+    if not path.is_absolute():
+        raise NetworkRegistrationError(422, "path must be absolute")
+    if path.suffix != ".nc":
+        raise NetworkRegistrationError(422, "only .nc (NetCDF) files can be registered")
+    if not path.is_file():
+        raise NetworkRegistrationError(404, f"File not found: {path}")
+
+
 def load_network_service(
     file_paths: list[str] | list[Path], *, use_cache: bool = True
 ) -> NetworkService | NetworkCollectionService:

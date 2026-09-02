@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Literal
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Project
-from pypsa_app.backend.services import workdir_git
+from pypsa_app.backend.services import project_workdir, workdir_git
 from pypsa_app.backend.settings import settings
 
 if TYPE_CHECKING:
@@ -68,6 +68,8 @@ def clone_workspace(project_id: uuid.UUID, workflow_url: str, ref: str | None) -
         if project is None:
             msg = f"project {project_id} not found"
             raise ValueError(msg)
+        # The checkout exists now, so the app's own dir can be stamped into it.
+        project_workdir.ensure_app_dir(project)
         if project.workflow_sha is not None:
             return project.workflow_sha
         project.workflow_url = workflow_url
@@ -79,7 +81,7 @@ def clone_workspace(project_id: uuid.UUID, workflow_url: str, ref: str | None) -
 
 def workspace_status(project: Project) -> Literal["absent", "ready"]:
     """ "ready" once the workflow clone exists on disk, else "absent"."""
-    return "ready" if workdir_git.has_workflow_clone(project.id) else "absent"
+    return "ready" if project_workdir.has_workflow_clone(project) else "absent"
 
 
 def ensure_ground_truth(db: Session, project: Project) -> str | None:
@@ -90,13 +92,16 @@ def ensure_ground_truth(db: Session, project: Project) -> str | None:
     URL. Returns None with no write otherwise, so the clone task stays the sole
     atomic establisher of a fresh pin and never publishes a sha with a None url.
     """
+    if not project_workdir.has_workflow_clone(project):
+        return project.workflow_sha
+    # A clone made outside clone_workspace, e.g. by a run, never got its
+    # identity file stamped, so stamp it here on first sighting.
+    project_workdir.ensure_app_dir(project)
     if project.workflow_sha is not None:
         return project.workflow_sha
     if project.workflow_url is None:
         return None
-    if not workdir_git.has_workflow_clone(project.id):
-        return None
-    sha = workdir_git.head_sha(project.id)
+    sha = workdir_git.head_sha(project)
     if sha is None:
         return None
     project.workflow_sha = sha

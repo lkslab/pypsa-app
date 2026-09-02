@@ -53,7 +53,6 @@ import {
   useRun,
   useRunConfig,
   useRunConfigDeviations,
-  useRunOutputs,
   useRuns,
   useRunWorkflow,
   useSetRunVisibility,
@@ -61,7 +60,7 @@ import {
 } from "@/lib/api/queries"
 import { Link, useNavigate, useParams } from "react-router"
 import { useUrlField } from "@/stores/use-url-field"
-import { formatBytes, formatDuration } from "@/lib/format"
+import { formatDuration } from "@/lib/format"
 import { DateTime } from "@/components/date-time"
 import { DetailSkeleton } from "@/components/skeletons"
 import { useBreadcrumb } from "@/stores/breadcrumb"
@@ -534,9 +533,7 @@ function OverviewTab({
   runId: string
   onOpenSection: (id: string) => void
 }) {
-  const { data: outputs } = useRunOutputs(runId)
   const failed = run.status === "FAILED" || run.status === "CRASHED"
-  const topOutputs = outputs?.slice(0, 5) ?? []
 
   return (
     <ScrollArea className="h-full">
@@ -573,35 +570,6 @@ function OverviewTab({
             </div>
           </div>
         )}
-        {topOutputs.length > 0 && (
-          <div>
-            <div className="mb-2 flex items-center gap-2 text-sm font-medium">
-              Output files
-              <Button
-                variant="ghost"
-                size="sm"
-                className="ml-auto h-6 text-xs"
-                onClick={() => onOpenSection("outputs")}
-              >
-                View all
-              </Button>
-            </div>
-            <Card className="gap-0 py-0">
-              {topOutputs.map((f) => (
-                <div
-                  key={f.path}
-                  className="flex items-center gap-2 border-b px-3 py-1.5 text-sm last:border-b-0"
-                >
-                  <FileText className="size-3.5 shrink-0 text-muted-foreground" />
-                  <span className="truncate font-mono text-xs">{f.path}</span>
-                  <span className="ml-auto shrink-0 text-xs text-muted-foreground">
-                    {formatBytes(f.size)}
-                  </span>
-                </div>
-              ))}
-            </Card>
-          </div>
-        )}
       </div>
     </ScrollArea>
   )
@@ -636,7 +604,7 @@ const VisibilityIcon = ({ visibility, className }: { visibility: string; classNa
 
 export default function RunDetailPage() {
   const { runId: id } = useParams()
-  const { runsEnabled, mode } = useAuth()
+  const { runsEnabled, mode, deploymentMode } = useAuth()
   const mayWrite = useMayWrite()
   const isOwner = useIsOwner()
   // Hooks run before the guards below, so the id is withheld rather than the
@@ -660,8 +628,8 @@ export default function RunDetailPage() {
   // The workflow names the run in the header crumb, nothing while it loads.
   useBreadcrumb(run ? [{ label: run.workflow }] : [])
 
-  // The last live poll of the workflow and outputs tabs can predate the final
-  // rules and files, so the flip to a terminal status refreshes both once.
+  // The last live poll of the workflow tab can predate the final rules, so the
+  // flip to a terminal status refreshes it once.
   const qc = useQueryClient()
   const status = run?.status
   const wasLive = useRef(false)
@@ -670,7 +638,6 @@ export default function RunDetailPage() {
     const terminal = isTerminalRun(status)
     if (wasLive.current && terminal) {
       void qc.invalidateQueries({ queryKey: ["run-workflow", id] })
-      void qc.invalidateQueries({ queryKey: ["run-outputs", id] })
     }
     wasLive.current = !terminal
   }, [status, id, qc])
@@ -755,23 +722,25 @@ export default function RunDetailPage() {
       <IdentityBar
         actions={
           <>
-            {/* Attached, the project decides the reach, so there is nothing to set here. */}
-            {project ? (
-              <span className="flex items-center gap-1 px-2 text-xs text-muted-foreground">
-                <VisibilityIcon visibility={run.effective_visibility} className="size-3.5" />
-                {reachLabel(run.effective_visibility, project.name)}
-              </span>
-            ) : writable ? (
-              <Button variant="ghost" size="sm" onClick={toggleVisibility}>
-                <VisibilityIcon visibility={run.visibility} className="size-4" />
-                {run.visibility}
-              </Button>
-            ) : (
-              <span className="flex items-center gap-1 px-2 text-xs text-muted-foreground">
-                <VisibilityIcon visibility={run.visibility} className="size-3.5" />
-                {run.visibility}
-              </span>
-            )}
+            {/* Attached, the project decides the reach, so there is nothing to
+                set here. Local mode has no visibility concept at all. */}
+            {deploymentMode !== "local" &&
+              (project ? (
+                <span className="flex items-center gap-1 px-2 text-xs text-muted-foreground">
+                  <VisibilityIcon visibility={run.effective_visibility} className="size-3.5" />
+                  {reachLabel(run.effective_visibility, project.name)}
+                </span>
+              ) : writable ? (
+                <Button variant="ghost" size="sm" onClick={toggleVisibility}>
+                  <VisibilityIcon visibility={run.visibility} className="size-4" />
+                  {run.visibility}
+                </Button>
+              ) : (
+                <span className="flex items-center gap-1 px-2 text-xs text-muted-foreground">
+                  <VisibilityIcon visibility={run.visibility} className="size-3.5" />
+                  {run.visibility}
+                </span>
+              ))}
             {/* Filing under a project is the owner's alone, admin or not. */}
             {isOwner(run.owner.username) && (
               <AssignProjectMenu

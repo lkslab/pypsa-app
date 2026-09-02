@@ -1,6 +1,7 @@
 import { useState } from "react"
 import {
   Eye,
+  FolderOpen,
   FolderPlus,
   Globe,
   Loader2,
@@ -12,6 +13,7 @@ import {
   User,
   X,
 } from "lucide-react"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -87,7 +89,6 @@ const COLUMNS: ListColumn<ProjectResponse>[] = [
  */
 function NewChatLauncher() {
   const navigate = useNavigate()
-  const { readOnly } = useAuth()
   const createProject = useCreateProject()
   const setActiveSession = useWorkspaceLayout((s) => s.setActiveSession)
   const [starting, setStarting] = useState(false)
@@ -114,7 +115,7 @@ function NewChatLauncher() {
   }
 
   return (
-    <Button disabled={readOnly || starting} onClick={() => void start()}>
+    <Button disabled={starting} onClick={() => void start()}>
       {starting ? <Loader2 className="size-4 animate-spin" /> : <Sparkles className="size-4" />}
       New chat
     </Button>
@@ -123,12 +124,15 @@ function NewChatLauncher() {
 
 /** The projects manager. A project is the container everything else lives in. */
 export default function ProjectsListPage() {
-  const { readOnly, isAdmin, user, agentEnabled } = useAuth()
+  const { isAdmin, user, agentEnabled, deploymentMode } = useAuth()
+  // Local mode shares with no one, so nothing on this page speaks of visibility.
+  const isLocal = deploymentMode === "local"
   const navigate = useNavigate()
 
+  const columns = isLocal ? COLUMNS.filter((c) => c.value !== "visibility") : COLUMNS
   const { list, setList, params, visibleColumns, toggleSort, filtered, clearFilters } = useListState(
     "projects",
-    COLUMNS,
+    columns,
     { sortBy: "created_at", pageSize: PAGE_SIZE, facets: ["owner", "visibility"] },
   )
   const { search, offset, sortBy, sortDir, owner, visibility } = list
@@ -137,7 +141,7 @@ export default function ProjectsListPage() {
   const total = data?.meta.total ?? 0
   useOffsetGuard(offset, total, isLoading, setList)
 
-  const mayWrite = (p: ProjectResponse) => !readOnly && (isAdmin || !user || user.id === p.user_id)
+  const mayWrite = (p: ProjectResponse) => isAdmin || !user || user.id === p.user_id
 
   return (
     <div className="h-full overflow-y-auto">
@@ -146,14 +150,19 @@ export default function ProjectsListPage() {
           <div className="min-w-0 flex-1">
             <h1 className="text-2xl font-semibold tracking-tight">Projects</h1>
             <p className="text-sm text-muted-foreground">
-              Group networks, runs, reports and chats, and share them as one.
+              {isLocal
+                ? "Group networks, runs, reports and chats."
+                : "Group networks, runs, reports and chats, and share them as one."}
             </p>
           </div>
-          <Button
-            variant="outline"
-            disabled={readOnly}
-            onClick={() => showDialog({ kind: "new-project" })}
-          >
+          {/* Only local mode has a filesystem of the user's to adopt from. */}
+          {deploymentMode === "local" && (
+            <Button variant="outline" onClick={() => showDialog({ kind: "open-local" })}>
+              <FolderOpen className="size-4" />
+              Open…
+            </Button>
+          )}
+          <Button variant="outline" onClick={() => showDialog({ kind: "new-project" })}>
             <FolderPlus className="size-4" />
             New project
           </Button>
@@ -178,13 +187,15 @@ export default function ProjectsListPage() {
                 selected={owner}
                 onChange={(v) => setList({ owner: v, offset: 0 })}
               />
-              <FacetFilter
-                title="Visibility"
-                icon={Eye}
-                options={VISIBILITY_OPTIONS}
-                selected={visibility}
-                onChange={(v) => setList({ visibility: v, offset: 0 })}
-              />
+              {!isLocal && (
+                <FacetFilter
+                  title="Visibility"
+                  icon={Eye}
+                  options={VISIBILITY_OPTIONS}
+                  selected={visibility}
+                  onChange={(v) => setList({ visibility: v, offset: 0 })}
+                />
+              )}
               {filtered && (
                 <Button variant="ghost" size="sm" onClick={clearFilters}>
                   <X />
@@ -192,7 +203,7 @@ export default function ProjectsListPage() {
                 </Button>
               )}
               <ColumnsMenu
-                columns={COLUMNS}
+                columns={columns}
                 hidden={list.hiddenCols}
                 onChange={(v) => setList({ hiddenCols: v })}
               />
@@ -218,12 +229,21 @@ export default function ProjectsListPage() {
             onRowClick={(p) => navigate(`/projects/${p.id}`)}
             renderPrimaryCell={(p) => (
               <div className="flex items-center gap-2">
-                {p.visibility === "public" ? (
-                  <Globe className="size-3.5 shrink-0 text-muted-foreground" />
-                ) : (
-                  <Lock className="size-3.5 shrink-0 text-muted-foreground" />
-                )}
-                <span className="truncate font-medium">{p.name}</span>
+                {!isLocal &&
+                  (p.visibility === "public" ? (
+                    <Globe className="size-3.5 shrink-0 text-muted-foreground" />
+                  ) : (
+                    <Lock className="size-3.5 shrink-0 text-muted-foreground" />
+                  ))}
+                <div className="min-w-0">
+                  <div className="truncate font-medium">{p.name}</div>
+                  {/* Shows the path, the only thing telling apart two checkouts of the same workflow. */}
+                  {p.path && (
+                    <div className="truncate font-mono text-xs text-muted-foreground">{p.path}</div>
+                  )}
+                </div>
+                {/* Registered directories can be moved or removed outside the app. */}
+                {p.path_missing && <Badge variant="destructive">directory missing</Badge>}
               </div>
             )}
             rowMenu={(p) =>
@@ -277,7 +297,7 @@ export default function ProjectsListPage() {
                   </EmptyDescription>
                 </EmptyHeader>
                 <EmptyContent>
-                  <Button disabled={readOnly} onClick={() => showDialog({ kind: "new-project" })}>
+                  <Button onClick={() => showDialog({ kind: "new-project" })}>
                     <FolderPlus className="size-4" />
                     New project
                   </Button>
@@ -290,7 +310,6 @@ export default function ProjectsListPage() {
           <div className="flex items-center justify-between text-sm text-muted-foreground">
             <span>
               {total} project{total === 1 ? "" : "s"}
-              {readOnly && " · demo mode: read-only"}
             </span>
             <Pager offset={offset} pageSize={PAGE_SIZE} total={total} onOffset={(o) => setList({ offset: o })} />
           </div>

@@ -4,26 +4,21 @@
 freezing one at import, so a test can construct the real wiring — the routers
 that are actually mounted, the middleware in the order it really runs — instead
 of re-assembling an approximation of it.
-
-One honest limit: the route modules read the global settings at their own import
-time, most visibly for the rate-limit decorators. Passing a different Settings
-here changes what this module assembles, not what those modules already bound.
 """
 
 import asyncio
 import contextlib
 import logging
 import secrets
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from slowapi.errors import RateLimitExceeded
 from sqlalchemy import select, text
 from starlette.responses import Response
 
@@ -37,7 +32,6 @@ from pypsa_app.backend.api.routes import (
     networks,
     plots,
     projects,
-    public,
     reports,
     runs,
     statistics,
@@ -46,20 +40,11 @@ from pypsa_app.backend.api.routes import (
 )
 from pypsa_app.backend.api.routes import settings as settings_routes
 from pypsa_app.backend.auth import session
-from pypsa_app.backend.auth.authenticate import (
-    ensure_demo_user,
-    ensure_system_user,
-    resolve_current_user,
-)
+from pypsa_app.backend.auth.authenticate import ensure_system_user
 from pypsa_app.backend.cache import get_cache_service
 from pypsa_app.backend.database import get_engine, new_session
 from pypsa_app.backend.models import SnakedispatchBackend
-from pypsa_app.backend.ratelimit import (
-    APIRateLimitMiddleware,
-    RateLimitIdentity,
-    get_limiter,
-    rate_limit_exceeded_handler,
-)
+from pypsa_app.backend.ratelimit import build_rate_limiter, rate_limit_default
 from pypsa_app.backend.services.agent_client import AgentServiceError
 from pypsa_app.backend.services.agent_resume import heal_orphaned_streaming
 from pypsa_app.backend.services.backend_registry import (
@@ -71,7 +56,6 @@ from pypsa_app.backend.services.run_reconcile import run_reconcile_loop
 from pypsa_app.backend.services.snakedispatch import SnakedispatchError
 from pypsa_app.backend.settings import (
     API_V1_PREFIX,
-    SESSION_COOKIE_NAME,
     Settings,
     agent_deps_installed,
 )
@@ -114,6 +98,9 @@ def configure_logging(level: int = logging.INFO) -> None:
         _ContextFormatter("%(asctime)s - %(name)s - %(levelname)s - %(message)s")
     )
     logging.basicConfig(level=level, handlers=[handler], force=True)
+    # httpx logs every request at INFO; the Prefect runner polls constantly.
+    for noisy in ("httpx", "httpcore"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
 
 
 configure_logging()
@@ -215,9 +202,7 @@ def _prepare_database(settings: Settings) -> None:
     try:
         db.execute(text("SELECT 1"))
         logger.info("Database ready")
-        if settings.demo_mode:
-            ensure_demo_user(db)
-        elif not settings.auth_enabled:
+        if not settings.auth_enabled:
             ensure_system_user(db)
     finally:
         db.close()
@@ -247,7 +232,7 @@ def _make_lifespan(
     """Build the lifespan for an app configured with these settings."""
 
     @asynccontextmanager
-    async def lifespan(app: FastAPI) -> AsyncIterator[None]:  # noqa: ARG001 FastAPI lifespan signature
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         logger.info(
             "Starting PyPSA Web App API %s against %s",
             __version__,
@@ -256,6 +241,14 @@ def _make_lifespan(
 
         _prepare_database(settings)
         _start_auth(settings)
+
+        # A limiter that cannot count is a limiter that does not limit, so a
+        # misconfigured storage refuses to serve rather than serving unlimited.
+        if app.state.rate_limiter is not None and not (
+            await app.state.rate_limiter.storage.check()
+        ):
+            msg = f"Rate limit storage unreachable at {settings.redis_url}"
+            raise RuntimeError(msg)
 
         # Settle turns stranded "streaming" by a crash before this process serves,
         # so the resume sweep does not skip their sessions forever. Unconditional:
@@ -312,41 +305,6 @@ def _make_lifespan(
 
 def _add_middleware(app: FastAPI, settings: Settings) -> None:
     """Middleware, outermost first. Order is behaviour, so it lives in one place."""
-    app.state.limiter = get_limiter()
-    app.add_middleware(APIRateLimitMiddleware)
-
-    @app.middleware("http")
-    async def _attach_user_for_ratelimit(
-        request: Request,
-        call_next: Callable[[Request], Awaitable[Response]],
-    ) -> Response:
-        """Resolve identity once per request so the rate-limit key_func sees it."""
-        request.state.user = None
-        if not settings.auth_enabled or request.method == "OPTIONS":
-            return await call_next(request)
-        has_session = SESSION_COOKIE_NAME in request.cookies
-        auth_header = request.headers.get("authorization", "")
-        has_bearer = auth_header.lower().startswith("bearer ")
-        if not has_session and not has_bearer:
-            return await call_next(request)
-        try:
-            db = new_session()
-            try:
-                user = resolve_current_user(request, db)
-                if user is not None:
-                    request.state.user = RateLimitIdentity(
-                        id=user.id, username=user.username
-                    )
-            finally:
-                db.close()
-        except Exception:  # noqa: BLE001
-            # Route's auth dependency handles the status code
-            logger.warning("ratelimit user resolution failed", exc_info=True)
-        return await call_next(request)
-
-    if settings.demo_mode:
-        _add_demo_readonly_middleware(app)
-
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[o.strip() for o in settings.cors_origins.split(",")],
@@ -356,42 +314,7 @@ def _add_middleware(app: FastAPI, settings: Settings) -> None:
     )
 
 
-# Writes the demo deployment refuses. Kept as paths rather than a permission,
-# because it is a property of the deployment and not of the caller.
-_DEMO_POST_ALLOWLIST = frozenset(
-    {
-        f"{API_V1_PREFIX}/auth/login",
-        f"{API_V1_PREFIX}/auth/logout",
-        f"{API_V1_PREFIX}/plots/generate",
-        f"{API_V1_PREFIX}/plots/explore",
-        f"{API_V1_PREFIX}/statistics/",
-        f"{API_V1_PREFIX}/statistics",
-        f"{API_V1_PREFIX}/statistics/batch",
-    }
-)
-
-
-def _add_demo_readonly_middleware(app: FastAPI) -> None:
-    @app.middleware("http")
-    async def _demo_readonly(
-        request: Request,
-        call_next: Callable[[Request], Awaitable[Response]],
-    ) -> Response:
-        if (
-            request.method not in ("GET", "HEAD", "OPTIONS")
-            and request.url.path not in _DEMO_POST_ALLOWLIST
-        ):
-            return JSONResponse(
-                status_code=403,
-                content={"detail": "Demo deployment is read-only"},
-            )
-        return await call_next(request)
-
-
 def _add_exception_handlers(app: FastAPI) -> None:
-    # slowapi narrows exc to RateLimitExceeded, which Starlette's signature rejects
-    app.add_exception_handler(RateLimitExceeded, rate_limit_exceeded_handler)  # type: ignore[arg-type]
-
     @app.exception_handler(SnakedispatchError)
     async def snakedispatch_exception_handler(
         request: Request,  # noqa: ARG001 FastAPI exception handler signature
@@ -434,54 +357,69 @@ def _add_exception_handlers(app: FastAPI) -> None:
 
 
 def _include_routers(app: FastAPI, settings: Settings) -> None:
-    """Mount the routers this deployment offers."""
+    """Mount the routers this deployment offers.
+
+    Everything hangs off one parent router carrying the default rate-limit
+    tier, so no API route can be mounted without it. /health and the SPA stay
+    outside and unlimited.
+    """
+    api = APIRouter(dependencies=[Depends(rate_limit_default)])
     if settings.auth_enabled:
-        app.include_router(auth.router, prefix=f"{API_V1_PREFIX}/auth", tags=["auth"])
-    # Public share links must not depend on auth being enabled.
-    app.include_router(public.router, prefix=f"{API_V1_PREFIX}/public", tags=["public"])
-    app.include_router(admin.router, prefix=f"{API_V1_PREFIX}/admin", tags=["admin"])
-    app.include_router(
+        api.include_router(auth.router, prefix=f"{API_V1_PREFIX}/auth", tags=["auth"])
+    api.include_router(admin.router, prefix=f"{API_V1_PREFIX}/admin", tags=["admin"])
+    # Before the main networks router, so /register is never read as a network id.
+    if settings.is_local:
+        api.include_router(
+            networks.local_router, prefix=f"{API_V1_PREFIX}/networks", tags=["networks"]
+        )
+    api.include_router(
         networks.router, prefix=f"{API_V1_PREFIX}/networks", tags=["networks"]
     )
-    if not settings.demo_mode:
-        app.include_router(
-            network_ingest.router,
-            prefix=f"{API_V1_PREFIX}/networks",
-            tags=["networks"],
+    api.include_router(
+        network_ingest.router,
+        prefix=f"{API_V1_PREFIX}/networks",
+        tags=["networks"],
+    )
+    # Before the main projects router, whose /{project_id} would otherwise claim
+    # /browse and answer a bad-UUID error.
+    if settings.is_local:
+        api.include_router(
+            projects.local_router, prefix=f"{API_V1_PREFIX}/projects", tags=["projects"]
         )
-    app.include_router(
+    api.include_router(
         projects.router, prefix=f"{API_V1_PREFIX}/projects", tags=["projects"]
     )
-    app.include_router(
+    api.include_router(
         reports.router, prefix=f"{API_V1_PREFIX}/reports", tags=["reports"]
     )
-    app.include_router(plots.router, prefix=f"{API_V1_PREFIX}/plots", tags=["plots"])
-    app.include_router(
+    api.include_router(plots.router, prefix=f"{API_V1_PREFIX}/plots", tags=["plots"])
+    api.include_router(
         statistics.router,
         prefix=f"{API_V1_PREFIX}/statistics",
         tags=["statistics"],
     )
-    app.include_router(
+    api.include_router(
         version.router, prefix=f"{API_V1_PREFIX}/version", tags=["version"]
     )
-    app.include_router(tasks.router, prefix=f"{API_V1_PREFIX}/tasks", tags=["tasks"])
+    api.include_router(tasks.router, prefix=f"{API_V1_PREFIX}/tasks", tags=["tasks"])
     # Scoped to the current user, so it serves both server (per-user) and local.
-    app.include_router(
+    api.include_router(
         settings_routes.router,
         prefix=f"{API_V1_PREFIX}/settings",
         tags=["settings"],
     )
     if settings.runs_enabled:
-        app.include_router(runs.router, prefix=f"{API_V1_PREFIX}/runs", tags=["runs"])
+        api.include_router(runs.router, prefix=f"{API_V1_PREFIX}/runs", tags=["runs"])
     # Local mounts whenever the deps are present and gates each turn on the
     # per-request capability. Server gates the whole router on its env config.
     agent_mounted = (
         agent_deps_installed() if settings.is_local else settings.agent_enabled
     )
     if agent_mounted:
-        app.include_router(
+        api.include_router(
             agent.router, prefix=f"{API_V1_PREFIX}/agent", tags=["agent"]
         )
+    app.include_router(api)
 
 
 def _add_service_routes(app: FastAPI, settings: Settings) -> None:
@@ -558,6 +496,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         docs_url="/docs",
         redoc_url="/redoc",
         lifespan=_make_lifespan(settings),
+    )
+
+    app.state.rate_limiter = (
+        build_rate_limiter(settings) if settings.ratelimit_active else None
     )
 
     _add_middleware(app, settings)

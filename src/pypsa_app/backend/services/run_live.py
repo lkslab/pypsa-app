@@ -25,7 +25,7 @@ from prefect.exceptions import ObjectNotFound
 from prefect.states import Cancelling
 
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import Run, RunStatus
+from pypsa_app.backend.models import Project, Run, RunStatus
 from pypsa_app.backend.services.project_workdir import (
     snkmt_db_path as _project_snkmt_db_path,
 )
@@ -62,9 +62,9 @@ class NoWorkflowDataError(Exception):
     """No snkmt workflow data exists yet for this run's project."""
 
 
-def snkmt_db_path(project_id: uuid.UUID) -> Path:
+def snkmt_db_path(project: Project) -> Path:
     """The snkmt database this project's latest local run logs into."""
-    return _project_snkmt_db_path(project_id)
+    return _project_snkmt_db_path(project)
 
 
 def refresh_local_run(run: Run, db: Session) -> None:
@@ -83,11 +83,11 @@ def refresh_local_run(run: Run, db: Session) -> None:
     ``_reset_snkmt_db``). Reading it any earlier would paint a QUEUED row
     with its predecessor's counts.
     """
-    if run.project_id is None:
+    if run.project is None:
         return
     if run.status is not RunStatus.RUNNING and run.started_at is None:
         return
-    db_path = snkmt_db_path(run.project_id)
+    db_path = snkmt_db_path(run.project)
     if not db_path.is_file():
         return
     try:
@@ -255,7 +255,7 @@ async def cancel_prefect_run(flow_run_id: uuid.UUID) -> None:
             await client.set_flow_run_state(flow_run_id, Cancelling())
 
 
-def local_run_workflow(project_id: uuid.UUID) -> dict[str, Any]:
+def local_run_workflow(project: Project) -> dict[str, Any]:
     """The ``get_job_workflow`` payload shape, built from the run's snkmt db.
 
     Mirrors ``SnakedispatchClient.get_job_workflow``'s response so the
@@ -263,7 +263,7 @@ def local_run_workflow(project_id: uuid.UUID) -> dict[str, Any]:
     ``NoWorkflowDataError`` when there is no database yet, or snakemake has
     not written a workflow row into it yet.
     """
-    db_path = snkmt_db_path(project_id)
+    db_path = snkmt_db_path(project)
     if not db_path.is_file():
         raise NoWorkflowDataError
     data = snkmt.fetch_workflow_data(db_path)

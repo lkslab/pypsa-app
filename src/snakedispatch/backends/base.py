@@ -19,6 +19,15 @@ logger = logging.getLogger(__name__)
 CHUNK_SIZE = 65536  # 64 KB
 SNKMT_DB_FILENAME = "snkmt.db"
 
+# Every run-control file lives in this subdirectory of the work dir, so the
+# work dir itself only ever holds workflow content.
+CONTROL_DIR = ".pypsa-app"
+
+
+def control_path(work_dir: str | Path, name: str) -> Path:
+    """Return the path of the control file `name` inside work_dir's control dir."""
+    return Path(work_dir) / CONTROL_DIR / name
+
 
 class DirtyWorkdirError(Exception):
     """A keyed workdir has local changes that block a ref checkout."""
@@ -49,11 +58,17 @@ class ComputeBackend(ABC):
     async def prepare_keyed(
         self,
         job_id: str,
-        workdir_key: str,
+        workdir_key: str | None,
         workflow_url: str,
         git_ref: str | None,
+        *,
+        workdir_path: str | None = None,
     ) -> KeyedPrepareResult:
-        """Prepare the persistent workdir for workdir_key and return its state.
+        """Prepare a persistent workdir and return its git state.
+
+        Exactly one of workdir_key (backend-owned, cloned into workdir_root
+        and reused) or workdir_path (user-owned checkout run as-is, never
+        cloned, checked out, or mutated) must be given.
 
         Only backends with accepts_workdir_key implement this.
         """
@@ -230,8 +245,8 @@ class ComputeBackend(ABC):
         env_vars: dict[str, str] | None = None,
     ) -> None:
         """
-        Write the .run.sh wrapper script, launch it via nohup/disown,
-        and verify .pid file appears within a timeout.
+        Write the .run.sh wrapper script into the control dir, launch it via
+        nohup/disown, and verify .pid file appears within a timeout.
         """
         ...
 
@@ -244,7 +259,8 @@ class ComputeBackend(ABC):
         byte_offset: int = 0,
     ) -> int:
         """
-        Poll .stdout.log and .exitcode until the process completes.
+        Poll the control dir's .stdout.log and .exitcode until the process
+        completes.
         """
         ...
 

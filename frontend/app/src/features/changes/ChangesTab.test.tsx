@@ -135,13 +135,20 @@ describe("ChangesTab config lens", () => {
 
   it("lists yaml candidates, defaults to the latest run's configfile and renders deviations", async () => {
     http.route(DIFF, { base_sha: "abc", from_tree: "t", to_tree: "t", files: [] })
-    http.route(WORKDIR, {
-      files: [
-        { path: "workflow/config/test.yaml", size: 10 },
-        { path: "workflow/config/other.yml", size: 10 },
-        { path: "workflow/scripts/run.py", size: 10 },
-        { path: "results/base.nc", size: 10 },
-      ],
+    http.route(WORKDIR, (request) => {
+      const path = new URL(request.url).searchParams.get("path") ?? ""
+      const byPath: Record<string, unknown[]> = {
+        "": [
+          { name: "config", path: "config", kind: "dir", size: null },
+          { name: "run.py", path: "run.py", kind: "file", size: 10 },
+          { name: "base.nc", path: "base.nc", kind: "file", size: 10 },
+        ],
+        config: [
+          { name: "test.yaml", path: "config/test.yaml", kind: "file", size: 10 },
+          { name: "other.yml", path: "config/other.yml", kind: "file", size: 10 },
+        ],
+      }
+      return { path, entries: byPath[path] ?? [] }
     })
     http.route(RUNS, { data: [run()], meta: {} })
     http.route(DEVIATIONS, {
@@ -158,14 +165,36 @@ describe("ChangesTab config lens", () => {
     expect(await screen.findByText("solving.solver.name")).toBeInTheDocument()
     expect(screen.getByText('"gurobi"')).toBeInTheDocument()
 
-    // The deviations request carried the workflow-relative configfile.
+    // The deviations request carried the checkout-relative configfile.
     const req = http.requests.find((r) => r.path === DEVIATIONS)
     expect(new URL(req!.url).searchParams.get("configfile")).toBe("config/test.yaml")
 
-    // Only the workflow yaml files are offered as candidates.
+    // Only the tree's yaml files are offered as candidates.
     await userEvent.click(screen.getByRole("combobox", { name: /config file to compare/i }))
     expect(await screen.findByRole("option", { name: "config/other.yml" })).toBeInTheDocument()
     expect(screen.queryByRole("option", { name: /run\.py/ })).not.toBeInTheDocument()
     expect(screen.queryByRole("option", { name: /base\.nc/ })).not.toBeInTheDocument()
+  })
+
+  it("keeps a configfile from outside the scanned spots pickable", async () => {
+    http.route(DIFF, { base_sha: "abc", from_tree: "t", to_tree: "t", files: [] })
+    http.route(WORKDIR, (request) => {
+      const path = new URL(request.url).searchParams.get("path") ?? ""
+      return { path, entries: [] }
+    })
+    // The latest run used a nested config the root/config scan never lists.
+    http.route(RUNS, { data: [run({ configfile: "config/test/nested.yaml" })], meta: {} })
+    http.route(DEVIATIONS, {
+      base_sha: "abcdef1234",
+      configfile: "config/test/nested.yaml",
+      default_config_path: "config/default.yaml",
+      deviations: [],
+    })
+    mount()
+
+    await userEvent.click(await screen.findByRole("button", { name: /config/i }))
+
+    await userEvent.click(await screen.findByRole("combobox", { name: /config file to compare/i }))
+    expect(await screen.findByRole("option", { name: "config/test/nested.yaml" })).toBeInTheDocument()
   })
 })

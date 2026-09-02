@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.deps import get_db, load_run
 from pypsa_app.backend.api.routes.projects import resolve_workspace_workflow
-from pypsa_app.backend.api.routes.runs import _get_user_backends
+from pypsa_app.backend.api.routes.runs import _get_user_backends, guard_in_place
 from pypsa_app.backend.models import (
     AgentMessage,
     Network,
@@ -36,10 +36,7 @@ from pypsa_app.backend.schemas.agent import (
 )
 from pypsa_app.backend.schemas.project import PromoteRequest, WorkspaceStatusResponse
 from pypsa_app.backend.services.agent_report import markdown_to_report_content
-from pypsa_app.backend.services.project_workdir import (
-    ensure_project_dirs,
-    promote_network,
-)
+from pypsa_app.backend.services.project_workdir import promote_network
 from pypsa_app.backend.services.run_dispatch import RunCreateParams, dispatch_run
 from pypsa_app.backend.services.workdir_git import GitReadError
 from pypsa_app.backend.services.workspace import ensure_ground_truth, workspace_status
@@ -219,12 +216,12 @@ async def create_agent_run(
     db: Annotated[Session, Depends(get_db)],
     context: Annotated[TurnContext, Depends(get_turn_context)],
 ) -> AgentRunCreatedResponse:
-    """Dispatch a keyed run in the session's project workdir.
+    """Dispatch a run in the session's project workdir.
 
-    The run reuses the project's pinned workflow and is keyed on the project id,
-    so snakedispatch serializes concurrent runs on the same workdir instead of
-    the app rejecting them. One creation path for every backend: ``dispatch_run``
-    picks the flow that executes it.
+    A provisioned project runs a keyed clone of its pinned workflow. A
+    registered project runs the user's checkout in place, like the runs route.
+    One creation path for every backend: ``dispatch_run`` picks the flow that
+    executes it.
     """
     user = context.user
     session = context.turn.session
@@ -233,10 +230,6 @@ async def create_agent_run(
     )
     if project is None:
         raise HTTPException(409, "Session has no project to run against")
-    if not project.workflow_url:
-        raise HTTPException(
-            409, "Project has no workflow pinned; call create_workspace first"
-        )
 
     available = _get_user_backends(user, db)
     if not available:
@@ -252,12 +245,20 @@ async def create_agent_run(
             400, "backend_id is required when multiple backends are available"
         )
 
-    ensure_project_dirs(project.id)
     # Snakedispatch has no targets field, so targets ride the tail of snakemake_args.
     snakemake_args = (body.snakemake_args or []) + (body.targets or []) or None
+    if project.path is not None:
+        guard_in_place(project, backend)
+        workflow = project.path
+    elif project.workflow_url:
+        workflow = project.workflow_url
+    else:
+        raise HTTPException(
+            409, "Project has no workflow pinned; call create_workspace first"
+        )
 
     params = RunCreateParams(
-        workflow=project.workflow_url,
+        workflow=workflow,
         configfile=body.configfile,
         snakemake_args=snakemake_args,
         agent_session_id=session.id,

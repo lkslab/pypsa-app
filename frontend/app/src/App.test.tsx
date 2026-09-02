@@ -42,7 +42,7 @@ function LocationProbe() {
 }
 
 const setup = (path: string) => {
-  http.route("/api/v1/version/", { version: "1.0.0", mode: "server", auth_enabled: true, demo_mode: false, runs_enabled: false })
+  http.route("/api/v1/version/", { version: "1.0.0", mode: "server", auth_enabled: true, runs_enabled: false })
   http.route("/api/v1/auth/me", { username: "alice", role: "user", permissions: [] })
   http.route("/api/v1/networks/", { data: [], meta: { total: 0, owners: [] } })
   http.route("/api/v1/reports/", [])

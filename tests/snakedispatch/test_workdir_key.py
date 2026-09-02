@@ -6,11 +6,16 @@ from pathlib import Path
 from unittest.mock import AsyncMock
 
 import pytest
+from pydantic import ValidationError
 
-from snakedispatch.backends.base import DirtyWorkdirError, KeyedPrepareResult
+from snakedispatch.backends.base import (
+    CONTROL_DIR,
+    DirtyWorkdirError,
+    KeyedPrepareResult,
+)
 from snakedispatch.backends.local import LocalBackend
 from snakedispatch.config import LocalConfig
-from snakedispatch.models import JobStatus
+from snakedispatch.models import JobCreate, JobStatus
 from snakedispatch.store import JobStore
 from snakedispatch.tasks import (
     ExecuteJobParams,
@@ -22,8 +27,10 @@ _JOB_ARTIFACTS = (".run.sh", ".pid", ".exitcode", ".stdout.log", "snkmt.db")
 
 
 def _write_job_artifacts(work_dir: Path) -> None:
+    control = work_dir / CONTROL_DIR
+    control.mkdir(parents=True, exist_ok=True)
     for name in _JOB_ARTIFACTS:
-        (work_dir / name).write_text("stale")
+        (control / name).write_text("stale")
 
 
 def _git(*args: str, cwd: Path | None = None) -> str:
@@ -72,7 +79,7 @@ class TestPrepareKeyed:
         self, backend: LocalBackend, origin_repo: Path, tmp_path: Path
     ) -> None:
         result1 = await backend.prepare_keyed("job-1", "proj-1", str(origin_repo), None)
-        work_dir = tmp_path / "workdirs" / "proj-1" / "workflow"
+        work_dir = tmp_path / "workdirs" / "proj-1"
         assert result1.work_dir == str(work_dir)
         assert (work_dir / "Snakefile").exists()
         assert result1.git_sha == _git("rev-parse", "HEAD", cwd=origin_repo)
@@ -132,6 +139,53 @@ class TestPrepareKeyed:
 
         with pytest.raises(RuntimeError, match="origin"):
             await backend.prepare_keyed("job-2", "proj-1", str(other), None)
+
+    async def test_non_git_workdir_errors(
+        self, backend: LocalBackend, origin_repo: Path, tmp_path: Path
+    ) -> None:
+        squatter = tmp_path / "workdirs" / "proj-1"
+        squatter.mkdir(parents=True)
+        (squatter / "leftover.txt").write_text("not a clone")
+
+        with pytest.raises(
+            RuntimeError, match="workdir 'proj-1' exists but is not a git repository"
+        ):
+            await backend.prepare_keyed("job-1", "proj-1", str(origin_repo), None)
+
+        assert (squatter / "leftover.txt").read_text() == "not a clone"
+
+    async def test_empty_workdir_is_cloned_into(
+        self, backend: LocalBackend, origin_repo: Path, tmp_path: Path
+    ) -> None:
+        (tmp_path / "workdirs" / "proj-1").mkdir(parents=True)
+
+        result = await backend.prepare_keyed("job-1", "proj-1", str(origin_repo), None)
+
+        assert (Path(result.work_dir) / "Snakefile").exists()
+
+    async def test_control_dir_git_excluded_once(
+        self, backend: LocalBackend, origin_repo: Path
+    ) -> None:
+        result1 = await backend.prepare_keyed("job-1", "proj-1", str(origin_repo), None)
+        exclude = Path(result1.work_dir) / ".git" / "info" / "exclude"
+        assert exclude.read_text().splitlines().count(f"{CONTROL_DIR}/") == 1
+
+        await backend.prepare_keyed("job-2", "proj-1", str(origin_repo), None)
+        assert exclude.read_text().splitlines().count(f"{CONTROL_DIR}/") == 1
+
+    async def test_leftover_control_dir_content_not_dirty(
+        self, backend: LocalBackend, origin_repo: Path
+    ) -> None:
+        result = await backend.prepare_keyed("job-1", "proj-1", str(origin_repo), None)
+        control = Path(result.work_dir) / CONTROL_DIR
+        control.mkdir(parents=True, exist_ok=True)
+        (control / "leftover.log").write_text("not a known control file")
+
+        result2 = await backend.prepare_keyed(
+            "job-2", "proj-1", str(origin_repo), "feature"
+        )
+        assert result2.git_dirty is False
+        assert result2.git_sha == _git("rev-parse", "feature", cwd=origin_repo)
 
     async def test_shared_dir_symlinked_into_clone(
         self, origin_repo: Path, tmp_path: Path
@@ -195,7 +249,7 @@ class TestPrepareKeyed:
         result2 = await backend.prepare_keyed("job-2", "proj-1", str(origin_repo), None)
         assert result2.git_dirty is False
         for name in _JOB_ARTIFACTS:
-            assert not (Path(result2.work_dir) / name).exists()
+            assert not (Path(result2.work_dir) / CONTROL_DIR / name).exists()
 
     async def test_user_change_still_dirty_alongside_control_files(
         self, backend: LocalBackend, origin_repo: Path
@@ -267,9 +321,7 @@ class TestKeyedExecuteJob:
         (Path(result.work_dir) / "untracked.txt").write_text("local edit")
 
         store = JobStore(data_dir=tmp_path / "data")
-        store.create_job(
-            "keyed-1", workflow=str(origin_repo), workdir_key="proj-1"
-        )
+        store.create_job("keyed-1", workflow=str(origin_repo), workdir_key="proj-1")
 
         with pytest.raises(DirtyWorkdirError):
             await execute_job(
@@ -302,9 +354,7 @@ class TestKeyedExecuteJob:
         backend = LocalBackend(config)
 
         store = JobStore(data_dir=tmp_path / "data")
-        store.create_job(
-            "keyed-2", workflow=str(origin_repo), workdir_key="proj-1"
-        )
+        store.create_job("keyed-2", workflow=str(origin_repo), workdir_key="proj-1")
 
         await execute_job(
             store,
@@ -327,9 +377,11 @@ class TestKeyedCleanup:
     ) -> None:
         result = await backend.prepare_keyed("job-1", "proj-1", str(origin_repo), None)
         work_dir = Path(result.work_dir)
+        control = work_dir / CONTROL_DIR
+        control.mkdir(parents=True, exist_ok=True)
         (work_dir / "results.csv").write_text("a,b\n")
-        (work_dir / ".pid").write_text("999999999")
-        (work_dir / ".exitcode").write_text("0")
+        (control / ".pid").write_text("999999999")
+        (control / ".exitcode").write_text("0")
 
         await try_cleanup_keyed_job(
             backend, "job-1", str(work_dir), "proj-1", {}, kill=True
@@ -338,16 +390,21 @@ class TestKeyedCleanup:
         assert work_dir.exists()
         assert (work_dir / "Snakefile").exists()
         assert (work_dir / "results.csv").read_text() == "a,b\n"
-        assert not (work_dir / ".pid").exists()
-        assert not (work_dir / ".exitcode").exists()
+        assert not (control / ".pid").exists()
+        assert not (control / ".exitcode").exists()
 
 
 def _keyed_prepare_stub() -> AsyncMock:
     async def fake_prepare_keyed(
-        job_id: str, workdir_key: str, workflow: str, git_ref: str | None
+        job_id: str,
+        workdir_key: str | None,
+        workflow: str,
+        git_ref: str | None,
+        *,
+        workdir_path: str | None = None,
     ) -> KeyedPrepareResult:
         return KeyedPrepareResult(
-            work_dir=f"/workdirs/{workdir_key}/workflow",
+            work_dir=f"/workdirs/{workdir_key}",
             git_ref=None,
             git_sha="abc123",
             git_dirty=False,
@@ -368,7 +425,12 @@ class TestWorkdirKeyFifo:
         prepare_stub = _keyed_prepare_stub()
 
         async def fake_prepare_keyed(
-            job_id: str, workdir_key: str, workflow: str, git_ref: str | None
+            job_id: str,
+            workdir_key: str | None,
+            workflow: str,
+            git_ref: str | None,
+            *,
+            workdir_path: str | None = None,
         ) -> KeyedPrepareResult:
             prepare_order.append(job_id)
             return await prepare_stub(job_id, workdir_key, workflow, git_ref)
@@ -452,6 +514,217 @@ class TestWorkdirKeyFifo:
         assert store.get_job("job-b").status == JobStatus.COMPLETED
 
 
+class TestWorkdirPathSchema:
+    def test_key_and_path_together_rejected(self) -> None:
+        with pytest.raises(ValidationError, match="mutually exclusive"):
+            JobCreate(
+                workflow="https://example.com/repo.git",
+                workdir_key="proj-1",
+                workdir_path="/srv/projects/proj-1",
+            )
+
+    def test_path_alone_accepted_with_local_workflow(self) -> None:
+        job = JobCreate(workflow="/srv/projects/proj-1", workdir_path="/srv/p/proj-1")
+        assert job.workdir_path == "/srv/p/proj-1"
+        assert job.workdir_key is None
+
+    def test_relative_path_rejected(self) -> None:
+        with pytest.raises(ValidationError, match="absolute"):
+            JobCreate(workflow="/srv/projects/proj-1", workdir_path="projects/proj-1")
+
+
+class TestWorkdirPathSerialization:
+    async def test_same_path_serializes(self, tmp_path: Path) -> None:
+        path = str(tmp_path / "user-project")
+        store = JobStore(data_dir=tmp_path / "data")
+        store.create_job("job-a", workflow=path, workdir_path=path)
+        store.create_job("job-b", workflow=path, workdir_path=path)
+        locks: dict[str, asyncio.Lock] = {}
+        prepare_order: list[str] = []
+        first_running = asyncio.Event()
+        release_first = asyncio.Event()
+
+        backend = AsyncMock()
+        backend.list_workflow_files = AsyncMock(return_value=[])
+
+        async def fake_prepare_keyed(
+            job_id: str,
+            workdir_key: str | None,
+            workflow: str,
+            git_ref: str | None,
+            *,
+            workdir_path: str | None = None,
+        ) -> KeyedPrepareResult:
+            prepare_order.append(job_id)
+            return KeyedPrepareResult(
+                work_dir=workdir_path or "",
+                git_ref=None,
+                git_sha="abc123",
+                git_dirty=False,
+            )
+
+        async def fake_monitor(
+            job_id: str, work_dir: str, log_callback, byte_offset: int = 0
+        ) -> int:
+            if job_id == "job-a":
+                first_running.set()
+                await asyncio.wait_for(release_first.wait(), timeout=5)
+            return 0
+
+        backend.prepare_keyed = AsyncMock(side_effect=fake_prepare_keyed)
+        backend.monitor = AsyncMock(side_effect=fake_monitor)
+
+        task_a = asyncio.create_task(
+            execute_job(
+                store,
+                backend,
+                "job-a",
+                path,
+                ExecuteJobParams(workdir_path=path),
+                workdir_locks=locks,
+            )
+        )
+        await asyncio.wait_for(first_running.wait(), timeout=5)
+        task_b = asyncio.create_task(
+            execute_job(
+                store,
+                backend,
+                "job-b",
+                path,
+                ExecuteJobParams(workdir_path=path),
+                workdir_locks=locks,
+            )
+        )
+        # Drain the loop so job-b ran as far as the path lock allows.
+        for _ in range(10):
+            await asyncio.sleep(0)
+        assert prepare_order == ["job-a"]
+        assert store.get_job("job-b").status == JobStatus.PENDING
+
+        release_first.set()
+        await asyncio.wait_for(asyncio.gather(task_a, task_b), timeout=5)
+
+        assert prepare_order == ["job-a", "job-b"]
+        assert list(locks) == [path]
+        assert store.get_job("job-a").status == JobStatus.COMPLETED
+        assert store.get_job("job-b").status == JobStatus.COMPLETED
+
+
+class TestWorkdirPathRoute:
+    async def test_unsupported_backend_returns_422(
+        self, async_client, mock_backend, tmp_path
+    ) -> None:
+        mock_backend.accepts_workdir_key = False
+        response = await async_client.post(
+            "/jobs",
+            json={"workflow": str(tmp_path), "workdir_path": str(tmp_path)},
+        )
+        assert response.status_code == 422
+        assert "workdir_path" in response.json()["detail"]
+
+    async def test_path_forwarded_to_prepare_keyed(
+        self, async_client, store, mock_backend, tmp_path
+    ) -> None:
+        mock_backend.accepts_workdir_key = True
+        mock_backend.prepare_keyed = AsyncMock(
+            return_value=KeyedPrepareResult(
+                work_dir=str(tmp_path),
+                git_ref=None,
+                git_sha="abc123",
+                git_dirty=True,
+            )
+        )
+        mock_backend.list_workflow_files = AsyncMock(return_value=[])
+
+        response = await async_client.post(
+            "/jobs",
+            json={"workflow": str(tmp_path), "workdir_path": str(tmp_path)},
+        )
+        assert response.status_code == 201
+        job_id = response.json()["job_id"]
+        assert response.json()["workdir_path"] == str(tmp_path)
+        assert response.json()["workdir_key"] is None
+
+        await asyncio.wait_for(store.get_job(job_id).task, timeout=5)
+
+        assert mock_backend.prepare_keyed.call_args.kwargs["workdir_path"] == str(
+            tmp_path
+        )
+        record = store.get_job(job_id)
+        assert record.workdir_path == str(tmp_path)
+        assert record.git_sha == "abc123"
+        assert record.git_dirty is True
+        mock_backend.cleanup.assert_not_called()
+
+    async def test_delete_never_removes_the_user_directory(
+        self, async_client, store, mock_backend, tmp_path
+    ) -> None:
+        job_id = "path-del"
+        record = store.create_job(
+            job_id, workflow=str(tmp_path), workdir_path=str(tmp_path)
+        )
+        store.mark_finished(job_id, 0)
+        record.work_dir = str(tmp_path)
+
+        removed = asyncio.Event()
+
+        async def fake_remove(job_id_arg: str, work_dir: str) -> None:
+            removed.set()
+
+        mock_backend.remove_control_files = AsyncMock(side_effect=fake_remove)
+
+        response = await async_client.delete(f"/jobs/{job_id}")
+        assert response.status_code == 200
+
+        await asyncio.wait_for(removed.wait(), timeout=5)
+
+        mock_backend.remove_control_files.assert_called_once_with(job_id, str(tmp_path))
+        mock_backend.cleanup.assert_not_called()
+        mock_backend.kill_in_place.assert_not_called()
+
+    async def test_cancel_never_removes_the_user_directory(
+        self, async_client, store, mock_backend, tmp_path
+    ) -> None:
+        mock_backend.accepts_workdir_key = True
+        running = asyncio.Event()
+        never = asyncio.Event()
+
+        async def fake_monitor(
+            job_id: str, work_dir: str, log_callback, byte_offset: int = 0
+        ) -> int:
+            running.set()
+            await asyncio.wait_for(never.wait(), timeout=5)
+            return 0
+
+        mock_backend.prepare_keyed = AsyncMock(
+            return_value=KeyedPrepareResult(
+                work_dir=str(tmp_path),
+                git_ref=None,
+                git_sha="abc123",
+                git_dirty=False,
+            )
+        )
+        mock_backend.monitor = AsyncMock(side_effect=fake_monitor)
+        mock_backend.list_workflow_files = AsyncMock(return_value=[])
+
+        job_id = (
+            await async_client.post(
+                "/jobs",
+                json={"workflow": str(tmp_path), "workdir_path": str(tmp_path)},
+            )
+        ).json()["job_id"]
+        await asyncio.wait_for(running.wait(), timeout=5)
+
+        response = await async_client.post(f"/jobs/{job_id}/cancel")
+        assert response.status_code == 200
+        for _ in range(10):
+            await asyncio.sleep(0)
+
+        mock_backend.cleanup.assert_not_called()
+        mock_backend.kill_in_place.assert_called_once()
+        assert mock_backend.kill_in_place.call_args.args[0] == job_id
+
+
 class TestWorkdirKeyRoute:
     async def test_unsupported_backend_returns_422(self, async_client, mock_backend):
         mock_backend.accepts_workdir_key = False
@@ -470,7 +743,7 @@ class TestWorkdirKeyRoute:
     ) -> None:
         mock_backend.accepts_workdir_key = True
         mock_backend.prepare_keyed.return_value = KeyedPrepareResult(
-            work_dir="/workdirs/proj-1/workflow",
+            work_dir="/workdirs/proj-1",
             git_ref=None,
             git_sha="abc123",
             git_dirty=False,
@@ -497,7 +770,7 @@ class TestWorkdirKeyRoute:
             workdir_key="proj-1",
         )
         store.mark_finished(job_id, 0)
-        record.work_dir = str(tmp_path / "workdirs" / "proj-1" / "workflow")
+        record.work_dir = str(tmp_path / "workdirs" / "proj-1")
 
         removed = asyncio.Event()
 
@@ -535,7 +808,12 @@ class TestKeyedCancelCleanup:
         prepare_stub = _keyed_prepare_stub()
 
         async def fake_prepare_keyed(
-            job_id: str, workdir_key: str, workflow: str, git_ref: str | None
+            job_id: str,
+            workdir_key: str | None,
+            workflow: str,
+            git_ref: str | None,
+            *,
+            workdir_path: str | None = None,
         ) -> KeyedPrepareResult:
             prepare_order.append(job_id)
             return await prepare_stub(job_id, workdir_key, workflow, git_ref)

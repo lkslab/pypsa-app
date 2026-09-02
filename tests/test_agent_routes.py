@@ -1037,6 +1037,47 @@ def test_agent_run_without_pinned_workflow_is_409(
     assert r.status_code == 409
 
 
+def test_agent_run_on_a_registered_project_runs_the_directory_in_place(
+    agent_client: TestClient, db: Session, tmp_path: Path, monkeypatch
+) -> None:
+    """A registered project has no clone to key on, and needs no pinned workflow.
+
+    Only the local backend can run one, and it does so through the local flow:
+    the row records the directory as its workflow and never gets a job id."""
+    user = add_user(db, UserRole.ADMIN)
+    token, _, project = _mint_turn_with_project(db, user, workflow_url=None)
+    repo = _local_git_origin()
+    project.path = repo
+    db.commit()
+    db.add(SnakedispatchBackend(name="local", url=registry_module.LOCAL_BACKEND_URL))
+    db.commit()
+
+    r = _submit_run(agent_client, token, configfile="config/test.yaml")
+
+    assert r.status_code == 201, r.text
+    run = db.get(Run, uuid.UUID(r.json()["run_id"]))
+    assert run.workflow == repo
+    assert run.snakedispatch_job_id is None
+
+
+def test_agent_run_on_a_registered_project_rejects_a_remote_backend(
+    agent_client: TestClient, db: Session, tmp_path: Path
+) -> None:
+    """A path on this machine means nothing to a remote executor."""
+    user = add_user(db, UserRole.ADMIN)
+    token, _, project = _mint_turn_with_project(db, user, workflow_url=None)
+    repo = tmp_path / "study"
+    (repo / ".git").mkdir(parents=True)
+    project.path = str(repo)
+    db.commit()
+    _add_backend(db)
+
+    r = _submit_run(agent_client, token, configfile="config/test.yaml")
+
+    assert r.status_code == 422
+    assert "local backend" in r.json()["detail"]
+
+
 def test_second_run_queues_instead_of_409(
     agent_client: TestClient, db: Session, monkeypatch
 ) -> None:
@@ -1190,7 +1231,7 @@ def test_agent_promote_creates_network_with_provenance(
     )
     db.add(run)
     db.commit()
-    dest = project_dir(project.id) / "results" / "net.nc"
+    dest = project_dir(project) / "results" / "net.nc"
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_bytes(nc_file.read_bytes())
 
@@ -1242,7 +1283,7 @@ def local_agent_client(
         ) -> object:
             import subprocess  # noqa: PLC0415
 
-            clone = Path(self._root) / workdir_key / "workflow"
+            clone = Path(self._root) / workdir_key
             clone.mkdir(parents=True, exist_ok=True)
 
             def g(*a: str) -> str:
@@ -1265,6 +1306,7 @@ def local_agent_client(
                 "-m",
                 "i",
             )
+            (clone / ".git" / "info" / "exclude").write_text(".pypsa-app/\n")
             sha = g("rev-parse", "HEAD")
             return KeyedPrepareResult(
                 work_dir=str(clone), git_ref=git_ref, git_sha=sha, git_dirty=False
@@ -1399,7 +1441,7 @@ def test_agent_promote_run_from_another_project_is_422(
     )
     db.add(foreign_run)
     db.commit()
-    dest = project_dir(project.id) / "results" / "net.nc"
+    dest = project_dir(project) / "results" / "net.nc"
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_bytes(nc_file.read_bytes())
 

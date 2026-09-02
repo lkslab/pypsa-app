@@ -1341,6 +1341,72 @@
     "title": "DimensionsInfo",
     "type": "object"
    },
+   "DirectoryEntry": {
+    "description": "One child of a browsed directory, as the directory picker shows it.",
+    "properties": {
+     "is_git_repo": {
+      "default": false,
+      "title": "Is Git Repo",
+      "type": "boolean"
+     },
+     "kind": {
+      "enum": [
+       "dir",
+       "file"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "path": {
+      "title": "Path",
+      "type": "string"
+     }
+    },
+    "required": [
+     "name",
+     "path",
+     "kind"
+    ],
+    "title": "DirectoryEntry",
+    "type": "object"
+   },
+   "DirectoryListingResponse": {
+    "description": "The immediate children of one directory, plus the way back up.",
+    "properties": {
+     "entries": {
+      "items": {
+       "$ref": "#/components/schemas/DirectoryEntry"
+      },
+      "title": "Entries",
+      "type": "array"
+     },
+     "parent": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Parent"
+     },
+     "path": {
+      "title": "Path",
+      "type": "string"
+     }
+    },
+    "required": [
+     "path",
+     "entries"
+    ],
+    "title": "DirectoryListingResponse",
+    "type": "object"
+   },
    "ExploreRequest": {
     "description": "Request schema for interactive map via n.plot.explore()",
     "properties": {
@@ -1683,6 +1749,20 @@
     "title": "NetworkListResponse",
     "type": "object"
    },
+   "NetworkRegisterRequest": {
+    "description": "A `.nc` file on this machine to adopt in place. Local mode only.",
+    "properties": {
+     "path": {
+      "title": "Path",
+      "type": "string"
+     }
+    },
+    "required": [
+     "path"
+    ],
+    "title": "NetworkRegisterRequest",
+    "type": "object"
+   },
    "NetworkResponse": {
     "description": "Network API response",
     "properties": {
@@ -1914,25 +1994,6 @@
      }
     },
     "title": "NetworkUpdate",
-    "type": "object"
-   },
-   "OutputFileResponse": {
-    "description": "Single output file entry.",
-    "properties": {
-     "path": {
-      "title": "Path",
-      "type": "string"
-     },
-     "size": {
-      "title": "Size",
-      "type": "integer"
-     }
-    },
-    "required": [
-     "path",
-     "size"
-    ],
-    "title": "OutputFileResponse",
     "type": "object"
    },
    "PasswordChangeRequest": {
@@ -2235,6 +2296,43 @@
     "title": "ProjectNetworkRef",
     "type": "object"
    },
+   "ProjectRegisterRequest": {
+    "description": "Register the checkout at ``path``, cloning ``workflow`` into it first.\n\nWithout ``workflow`` the directory must already be a checkout and is adopted\nsynchronously. With one, ``path`` must be empty or absent and the clone runs\nas a background task.",
+    "properties": {
+     "path": {
+      "minLength": 1,
+      "title": "Path",
+      "type": "string"
+     },
+     "ref": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Ref"
+     },
+     "workflow": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Workflow"
+     }
+    },
+    "required": [
+     "path"
+    ],
+    "title": "ProjectRegisterRequest",
+    "type": "object"
+   },
    "ProjectReportRef": {
     "properties": {
      "id": {
@@ -2281,6 +2379,22 @@
      "name": {
       "title": "Name",
       "type": "string"
+     },
+     "path": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Path"
+     },
+     "path_missing": {
+      "default": false,
+      "title": "Path Missing",
+      "type": "boolean"
      },
      "updated_at": {
       "format": "date-time",
@@ -2458,145 +2572,6 @@
      "path"
     ],
     "title": "PromoteRequest",
-    "type": "object"
-   },
-   "PublicRunResponse": {
-    "properties": {
-     "backend": {
-      "$ref": "#/components/schemas/BackendPublicResponse"
-     },
-     "completed_at": {
-      "anyOf": [
-       {
-        "format": "date-time",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Completed At"
-     },
-     "configfile": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Configfile"
-     },
-     "created_at": {
-      "format": "date-time",
-      "title": "Created At",
-      "type": "string"
-     },
-     "exit_code": {
-      "anyOf": [
-       {
-        "type": "integer"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Exit Code"
-     },
-     "git_ref": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Git Ref"
-     },
-     "git_sha": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Git Sha"
-     },
-     "id": {
-      "format": "uuid",
-      "title": "Id",
-      "type": "string"
-     },
-     "jobs_finished": {
-      "anyOf": [
-       {
-        "type": "integer"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Jobs Finished"
-     },
-     "networks": {
-      "items": {
-       "$ref": "#/components/schemas/RunNetworkSummary"
-      },
-      "title": "Networks",
-      "type": "array"
-     },
-     "owner": {
-      "$ref": "#/components/schemas/UserPublicResponse"
-     },
-     "started_at": {
-      "anyOf": [
-       {
-        "format": "date-time",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Started At"
-     },
-     "status": {
-      "$ref": "#/components/schemas/RunStatus"
-     },
-     "total_job_count": {
-      "anyOf": [
-       {
-        "type": "integer"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Total Job Count"
-     },
-     "visibility": {
-      "$ref": "#/components/schemas/Visibility"
-     },
-     "workflow": {
-      "title": "Workflow",
-      "type": "string"
-     }
-    },
-    "required": [
-     "id",
-     "status",
-     "workflow",
-     "created_at",
-     "visibility",
-     "owner",
-     "backend",
-     "networks"
-    ],
-    "title": "PublicRunResponse",
     "type": "object"
    },
    "RedisStatsResponse": {
@@ -4519,10 +4494,6 @@
       "title": "Auth Enabled",
       "type": "boolean"
      },
-     "demo_mode": {
-      "title": "Demo Mode",
-      "type": "boolean"
-     },
      "mode": {
       "enum": [
        "local",
@@ -4549,7 +4520,6 @@
      "pypsa_version",
      "mode",
      "auth_enabled",
-     "demo_mode",
      "runs_enabled",
      "agent_enabled",
      "agent_models",
@@ -4567,38 +4537,63 @@
     "title": "Visibility",
     "type": "string"
    },
-   "WorkdirFileResponse": {
-    "description": "One file in a project workdir, keyed by its workdir-relative path.",
+   "WorkdirEntryResponse": {
+    "description": "One child of a listed workdir directory, keyed by its relative path.",
     "properties": {
+     "kind": {
+      "enum": [
+       "dir",
+       "file"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
      "path": {
       "title": "Path",
       "type": "string"
      },
      "size": {
-      "title": "Size",
-      "type": "integer"
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Size"
+     }
+    },
+    "required": [
+     "name",
+     "path",
+     "kind"
+    ],
+    "title": "WorkdirEntryResponse",
+    "type": "object"
+   },
+   "WorkdirListingResponse": {
+    "description": "The immediate children of one workdir directory.",
+    "properties": {
+     "entries": {
+      "items": {
+       "$ref": "#/components/schemas/WorkdirEntryResponse"
+      },
+      "title": "Entries",
+      "type": "array"
+     },
+     "path": {
+      "title": "Path",
+      "type": "string"
      }
     },
     "required": [
      "path",
-     "size"
-    ],
-    "title": "WorkdirFileResponse",
-    "type": "object"
-   },
-   "WorkdirListingResponse": {
-    "description": "Every file currently in a project workdir.",
-    "properties": {
-     "files": {
-      "items": {
-       "$ref": "#/components/schemas/WorkdirFileResponse"
-      },
-      "title": "Files",
-      "type": "array"
-     }
-    },
-    "required": [
-     "files"
+     "entries"
     ],
     "title": "WorkdirListingResponse",
     "type": "object"
@@ -6458,7 +6453,7 @@
   },
   "/api/v1/agent/runs": {
    "post": {
-    "description": "Dispatch a keyed run in the session's project workdir.\n\nThe run reuses the project's pinned workflow and is keyed on the project id,\nso snakedispatch serializes concurrent runs on the same workdir instead of\nthe app rejecting them. One creation path for every backend: ``dispatch_run``\npicks the flow that executes it.",
+    "description": "Dispatch a run in the session's project workdir.\n\nA provisioned project runs a keyed clone of its pinned workflow. A\nregistered project runs the user's checkout in place, like the runs route.\nOne creation path for every backend: ``dispatch_run`` picks the flow that\nexecutes it.",
     "operationId": "create_agent_run_api_v1_agent_runs_post",
     "parameters": [
      {
@@ -6511,7 +6506,7 @@
   },
   "/api/v1/agent/runs/{run_id}": {
    "get": {
-    "description": "Status of a run linked to this turn's session, read from the DB only.\n\nThe sync loop keeps the row fresh, so this never calls snakedispatch. A run\nnot linked to this session is a 404, same as a missing one, to not leak it.",
+    "description": "Status of a run linked to this turn's session, read from the DB only.\n\nThe run's own flow keeps the row fresh (with the reconcile loop as crash\nnet), so this never calls snakedispatch. A run not linked to this session\nis a 404, same as a missing one, to not leak it.",
     "operationId": "get_agent_run_api_v1_agent_runs__run_id__get",
     "parameters": [
      {
@@ -7425,6 +7420,48 @@
     ]
    }
   },
+  "/api/v1/networks/register": {
+   "post": {
+    "description": "Adopt a local `.nc` file as a network, referencing it where it lies.\n\nRegistering a path already known re-reads the file onto its existing row, so\nthe same call both adds a network and picks up an edit to one.",
+    "operationId": "register_network_api_v1_networks_register_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/NetworkRegisterRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/NetworkResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Register Network",
+    "tags": [
+     "networks"
+    ]
+   }
+  },
   "/api/v1/networks/{network_id}": {
    "delete": {
     "description": "Delete a network and its file.",
@@ -7947,9 +7984,113 @@
     ]
    }
   },
+  "/api/v1/projects/browse": {
+   "get": {
+    "description": "List the immediate children of a directory, for picking one in the UI.\n\nDirectories and .nc files. Dot-prefixed names stay hidden, the same rule\nthe workdir listing applies.",
+    "operationId": "browse_directories_api_v1_projects_browse_get",
+    "parameters": [
+     {
+      "description": "Absolute directory path, default the working directory",
+      "in": "query",
+      "name": "path",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "Absolute directory path, default the working directory",
+       "title": "Path"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/DirectoryListingResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Browse Directories",
+    "tags": [
+     "projects"
+    ]
+   }
+  },
+  "/api/v1/projects/register": {
+   "post": {
+    "description": "Adopt a local directory as a project, cloning a workflow into it first.\n\nWithout a workflow this is synchronous, the directory is already a\ncheckout. With one, the clone runs as a background task and the response\nis the usual queued envelope.",
+    "operationId": "register_project_api_v1_projects_register_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ProjectRegisterRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProjectResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "202": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TaskQueuedResponse"
+        }
+       }
+      },
+      "description": "Clone queued"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Register Project",
+    "tags": [
+     "projects"
+    ]
+   }
+  },
   "/api/v1/projects/{project_id}": {
    "delete": {
-    "description": "Delete a project and everything in it.",
+    "description": "Delete a project and everything in it.\n\nA registered project's directory is the user's, so deleting one only\nforgets it, the rows go and nothing inside the directory is touched.",
     "operationId": "delete_project_api_v1_projects__project_id__delete",
     "parameters": [
      {
@@ -8093,7 +8234,7 @@
   },
   "/api/v1/projects/{project_id}/config/deviations": {
    "get": {
-    "description": "How a live working-tree config deviates from the workflow's stock default.\n\nThe user side is the live file under workflow/, the default side is read from\nthe pinned commit, so editing the default in the tree never moves the baseline.",
+    "description": "How a live working-tree config deviates from the workflow's stock default.\n\nThe user side is the live file in the checkout, the default side is read from\nthe pinned commit, so editing the default in the tree never moves the baseline.",
     "operationId": "get_project_config_deviations_api_v1_projects__project_id__config_deviations_get",
     "parameters": [
      {
@@ -8405,7 +8546,7 @@
   },
   "/api/v1/projects/{project_id}/workdir": {
    "get": {
-    "description": "List every file in the project workdir, the live tree as it stands.",
+    "description": "List the immediate children of one workdir directory.",
     "operationId": "list_project_workdir_api_v1_projects__project_id__workdir_get",
     "parameters": [
      {
@@ -8417,6 +8558,18 @@
        "description": "Project UUID",
        "format": "uuid",
        "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "description": "Workdir-relative directory, default the root",
+      "in": "query",
+      "name": "path",
+      "required": false,
+      "schema": {
+       "default": "",
+       "description": "Workdir-relative directory, default the root",
+       "title": "Path",
        "type": "string"
       }
      }
@@ -8451,7 +8604,7 @@
   },
   "/api/v1/projects/{project_id}/workdir/files": {
    "post": {
-    "description": "Upload a file to a workdir-relative path. Rejects networks/ writes.",
+    "description": "Upload a file to a workdir-relative path. Needs a materialized workspace.",
     "operationId": "upload_project_workdir_file_api_v1_projects__project_id__workdir_files_post",
     "parameters": [
      {
@@ -8482,7 +8635,7 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/WorkdirFileResponse"
+         "$ref": "#/components/schemas/WorkdirEntryResponse"
         }
        }
       },
@@ -8676,51 +8829,6 @@
     "summary": "Create Project Workspace",
     "tags": [
      "projects"
-    ]
-   }
-  },
-  "/api/v1/public/runs/{run_id}": {
-   "get": {
-    "operationId": "get_public_run_api_v1_public_runs__run_id__get",
-    "parameters": [
-     {
-      "description": "Run UUID",
-      "in": "path",
-      "name": "run_id",
-      "required": true,
-      "schema": {
-       "description": "Run UUID",
-       "format": "uuid",
-       "title": "Run Id",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/PublicRunResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Get Public Run",
-    "tags": [
-     "public"
     ]
    }
   },
@@ -9090,7 +9198,7 @@
     ]
    },
    "post": {
-    "description": "Submit a new run inside its project's keyed workdir.\n\nOne creation path for every backend: ``dispatch_run`` picks the flow that\nexecutes it (in-process for local, through Snakedispatch for anything\nelse).",
+    "description": "Submit a new run inside its project's workdir.\n\nA provisioned project runs a keyed clone of its pinned workflow, a\nregistered one the user's own checkout in place. One creation path for\nevery backend: ``dispatch_run`` picks the flow that executes it\n(in-process for local, through Snakedispatch for anything else).",
     "operationId": "create_run_api_v1_runs__post",
     "requestBody": {
      "content": {
@@ -9440,7 +9548,7 @@
   },
   "/api/v1/runs/{run_id}/logs": {
    "get": {
-    "description": "Stream live logs via SSE, or plain text with ?format=text.\n\nLocal runs have no Snakedispatch client to ask; their logs live in\nPrefect, keyed by the run's own id (the flow run it executes as).",
+    "description": "Stream live logs via SSE, or plain text with ?format=text.\n\nA local run has no Snakedispatch client to ask; its logs live in Prefect,\nkeyed by the run's own id (the flow run it executes as). An HPC run with\nno job id yet is mid-dispatch, not local: this waits it out rather than\nfalling into the Prefect branch and staying there for the run's whole\nlife, since a caller (the frontend's log view) opens this stream once on\nmount and never re-branches later.",
     "operationId": "stream_run_logs_api_v1_runs__run_id__logs_get",
     "parameters": [
      {
@@ -9496,56 +9604,6 @@
      }
     },
     "summary": "Stream Run Logs",
-    "tags": [
-     "runs"
-    ]
-   }
-  },
-  "/api/v1/runs/{run_id}/outputs": {
-   "get": {
-    "description": "List output files, the live workdir tree of the run's project.",
-    "operationId": "list_run_outputs_api_v1_runs__run_id__outputs_get",
-    "parameters": [
-     {
-      "description": "Run UUID",
-      "in": "path",
-      "name": "run_id",
-      "required": true,
-      "schema": {
-       "description": "Run UUID",
-       "format": "uuid",
-       "title": "Run Id",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "items": {
-          "$ref": "#/components/schemas/OutputFileResponse"
-         },
-         "title": "Response List Run Outputs Api V1 Runs  Run Id  Outputs Get",
-         "type": "array"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "List Run Outputs",
     "tags": [
      "runs"
     ]
@@ -9627,7 +9685,7 @@
   },
   "/api/v1/runs/{run_id}/workflow": {
    "get": {
-    "description": "Get workflow metadata (DAG, rules, jobs, errors) for a run.",
+    "description": "Get workflow metadata (DAG, rules, jobs, errors) for a run.\n\nBranches on the run's backend, not job-id presence: an HPC run with no\njob id yet is mid-dispatch, not local, and must not read whatever the\nproject's local snkmt database happens to hold from an unrelated local\nrun. A single GET, polled by the frontend, so a pre-submit HPC run simply\n404s until the wrapper flow's submit call lands rather than waiting here.",
     "operationId": "get_run_workflow_api_v1_runs__run_id__workflow_get",
     "parameters": [
      {

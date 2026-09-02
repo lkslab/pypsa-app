@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import enum
 from datetime import UTC, datetime
-from pathlib import PurePosixPath
+from pathlib import PurePath, PurePosixPath
 from typing import Any, Literal, TypedDict
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -52,8 +52,15 @@ class JobCreate(BaseModel):
     workdir_key: str | None = Field(
         None,
         description="Persistent workdir identifier. The job runs inside "
-        "{workdir_root}/{workdir_key}/workflow, reused across jobs. "
+        "{workdir_root}/{workdir_key}, reused across jobs. "
         "Requires a git-URL workflow.",
+    )
+    workdir_path: str | None = Field(
+        None,
+        description="Absolute path of an existing git checkout to run in place. "
+        "The working tree is executed as-is: never cloned, never checked out, "
+        "git state never modified. Mutually exclusive with workdir_key; when "
+        "set, workflow is informational only.",
     )
     git_ref: str | None = Field(
         None,
@@ -82,12 +89,23 @@ class JobCreate(BaseModel):
 
     @model_validator(mode="after")
     def _validate_workdir_source(self) -> JobCreate:
+        if self.workdir_key is not None and self.workdir_path is not None:
+            msg = "workdir_key and workdir_path are mutually exclusive"
+            raise ValueError(msg)
         if self.workdir_key is not None and not self.workflow.startswith(
             ("http://", "https://")
         ):
             msg = "workdir_key requires a git-URL workflow"
             raise ValueError(msg)
         return self
+
+    @field_validator("workdir_path")
+    @classmethod
+    def _validate_workdir_path(cls, v: str | None) -> str | None:
+        if v is not None and not PurePath(v).is_absolute():
+            msg = "workdir_path must be an absolute path"
+            raise ValueError(msg)
+        return v
 
     @field_validator("workdir_key")
     @classmethod
@@ -116,6 +134,7 @@ class JobResponse(BaseModel):
     status: JobStatus
     workflow: str | None = None
     workdir_key: str | None = None
+    workdir_path: str | None = None
     configfile: str | None = None
     git_ref: str | None = None
     git_sha: str | None = None
