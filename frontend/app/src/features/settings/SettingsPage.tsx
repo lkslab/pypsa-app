@@ -1,7 +1,6 @@
 import { useState, type FormEvent } from "react"
 import { Loader2, Monitor, Moon, Sun } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
@@ -9,6 +8,7 @@ import { useChangePassword } from "@/lib/api/queries"
 import { useAuth } from "@/stores/auth"
 import { useThemeStore, type Theme } from "@/stores/theme"
 import { AgentLLMSettings } from "./AgentLLMSettings"
+import { SettingsSection } from "./SettingsSection"
 
 /** The server rejects a shorter password with a 422, so the form gates on it first. */
 const MIN_PASSWORD = 8
@@ -40,11 +40,7 @@ function ChangePasswordSection() {
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Change password</CardTitle>
-      </CardHeader>
-      <CardContent>
+    <SettingsSection title="Change password" description="Choose a new password for this account.">
       <form onSubmit={submit} className="flex max-w-sm flex-col gap-4">
         <Field>
           <FieldLabel htmlFor="current-password">Current password</FieldLabel>
@@ -85,8 +81,7 @@ function ChangePasswordSection() {
           Change password
         </Button>
       </form>
-      </CardContent>
-    </Card>
+    </SettingsSection>
   )
 }
 
@@ -95,62 +90,59 @@ export default function SettingsPage() {
   const { version, mode, user, deploymentMode } = useAuth()
 
   return (
-    <div className="mx-auto flex h-full max-w-2xl flex-col gap-6 overflow-y-auto p-6">
-      <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
+    <div className="h-full overflow-y-auto">
+      <div className="mx-auto flex max-w-4xl flex-col gap-2 px-6 py-10">
+        <div className="flex flex-wrap items-end gap-4">
+          <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
+          <p className="text-sm text-muted-foreground">Appearance, assistant, and account for this session.</p>
+        </div>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Appearance</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <ToggleGroup
-            variant="outline"
-            value={[theme]}
-            onValueChange={(v) => v[0] && setTheme(v[0] as Theme)}
-            className="justify-start rounded-md"
-          >
-            <ToggleGroupItem value="light">
-              <Sun className="size-4" />
-              Light
-            </ToggleGroupItem>
-            <ToggleGroupItem value="dark">
-              <Moon className="size-4" />
-              Dark
-            </ToggleGroupItem>
-            <ToggleGroupItem value="system">
-              <Monitor className="size-4" />
-              System
-            </ToggleGroupItem>
-          </ToggleGroup>
-        </CardContent>
-      </Card>
+        <div className="flex flex-col">
+          <SettingsSection title="Appearance" description="Follows the OS by default.">
+            <ToggleGroup
+              variant="outline"
+              value={[theme]}
+              onValueChange={(v) => v[0] && setTheme(v[0] as Theme)}
+              className="justify-start rounded-md"
+            >
+              <ToggleGroupItem value="light">
+                <Sun className="size-4" />
+                Light
+              </ToggleGroupItem>
+              <ToggleGroupItem value="dark">
+                <Moon className="size-4" />
+                Dark
+              </ToggleGroupItem>
+              <ToggleGroupItem value="system">
+                <Monitor className="size-4" />
+                System
+              </ToggleGroupItem>
+            </ToggleGroup>
+          </SettingsSection>
 
-      {(deploymentMode === "local" || mode === "authenticated") && <AgentLLMSettings />}
-      {mode === "authenticated" && <ChangePasswordSection />}
+          {(deploymentMode === "local" || mode === "authenticated") && <AgentLLMSettings />}
+          {mode === "authenticated" && <ChangePasswordSection />}
 
-      <Card>
-        <CardHeader>
-          <CardTitle>About</CardTitle>
-        </CardHeader>
-        <CardContent>
-        <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1.5 text-sm">
-          <dt className="text-muted-foreground">App version</dt>
-          <dd>{version?.version ?? "–"}</dd>
-          <dt className="text-muted-foreground">PyPSA version</dt>
-          <dd>{version?.pypsa_version ?? "–"}</dd>
-          <dt className="text-muted-foreground">Mode</dt>
-          <dd>{version?.mode ?? "–"}</dd>
-          <dt className="text-muted-foreground">Runs enabled</dt>
-          <dd>{version?.runs_enabled ? "yes" : "no"}</dd>
-          <dt className="text-muted-foreground">Session</dt>
-          <dd>
-            {mode === "single-user"
-              ? "single-user mode (authentication disabled)"
-              : (user ? `${user.username} (${user.role})` : mode)}
-          </dd>
-        </dl>
-        </CardContent>
-      </Card>
+          <SettingsSection title="About" description="Build and session details.">
+            <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1.5 text-sm">
+              <dt className="text-muted-foreground">App version</dt>
+              <dd>{version?.version ?? "–"}</dd>
+              <dt className="text-muted-foreground">PyPSA version</dt>
+              <dd>{version?.pypsa_version ?? "–"}</dd>
+              <dt className="text-muted-foreground">Mode</dt>
+              <dd>{version?.mode ?? "–"}</dd>
+              <dt className="text-muted-foreground">Runs enabled</dt>
+              <dd>{version?.runs_enabled ? "yes" : "no"}</dd>
+              <dt className="text-muted-foreground">Session</dt>
+              <dd>
+                {mode === "single-user"
+                  ? "single-user mode (authentication disabled)"
+                  : (user ? `${user.username} (${user.role})` : mode)}
+              </dd>
+            </dl>
+          </SettingsSection>
+        </div>
+      </div>
     </div>
   )
 }
