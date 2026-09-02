@@ -345,21 +345,22 @@ export function useProjectContents(id: string | undefined) {
 }
 
 /**
- * The live project workdir tree, the flat listing the browser nests client-side.
- * A run page mounts it with `live` so an in-flight run's outputs appear as they
- * land, at the same cadence the run itself polls.
+ * One directory of the project workdir, `""` for the root. The tree mounts one
+ * query per expanded directory, so a run page mounting with `live` polls exactly
+ * the directories on screen, at the same cadence the run itself polls.
  */
-export function useProjectWorkdir(projectId: string | undefined, live = false) {
+export function useWorkdirDir(projectId: string | undefined, path: string, live = false) {
   return useQuery({
-    queryKey: ["project", projectId, "workdir"],
+    queryKey: ["project", projectId, "workdir", path],
     queryFn: async () =>
       unwrap(
         await api.GET("/api/v1/projects/{project_id}/workdir", {
-          params: { path: { project_id: projectId! } },
+          params: { path: { project_id: projectId! }, query: { path } },
         }),
       ),
     enabled: !!projectId,
     refetchInterval: live ? 5000 : false,
+    staleTime: 30_000,
   })
 }
 

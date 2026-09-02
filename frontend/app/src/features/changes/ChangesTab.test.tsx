@@ -135,13 +135,20 @@ describe("ChangesTab config lens", () => {
 
   it("lists yaml candidates, defaults to the latest run's configfile and renders deviations", async () => {
     http.route(DIFF, { base_sha: "abc", from_tree: "t", to_tree: "t", files: [] })
-    http.route(WORKDIR, {
-      files: [
-        { path: "config/test.yaml", size: 10 },
-        { path: "config/other.yml", size: 10 },
-        { path: "scripts/run.py", size: 10 },
-        { path: "results/base.nc", size: 10 },
-      ],
+    http.route(WORKDIR, (request) => {
+      const path = new URL(request.url).searchParams.get("path") ?? ""
+      const byPath: Record<string, unknown[]> = {
+        "": [
+          { name: "config", path: "config", kind: "dir", size: null },
+          { name: "run.py", path: "run.py", kind: "file", size: 10 },
+          { name: "base.nc", path: "base.nc", kind: "file", size: 10 },
+        ],
+        config: [
+          { name: "test.yaml", path: "config/test.yaml", kind: "file", size: 10 },
+          { name: "other.yml", path: "config/other.yml", kind: "file", size: 10 },
+        ],
+      }
+      return { path, entries: byPath[path] ?? [] }
     })
     http.route(RUNS, { data: [run()], meta: {} })
     http.route(DEVIATIONS, {

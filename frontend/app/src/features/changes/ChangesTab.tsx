@@ -19,8 +19,8 @@ import {
   useProjectConfigDeviations,
   useProjectDiff,
   useProjectDiffPatch,
-  useProjectWorkdir,
   useRuns,
+  useWorkdirDir,
   type RunListParams,
 } from "@/lib/api/queries"
 import { ConfigDeviations } from "./ConfigDeviations"
@@ -179,25 +179,28 @@ function FilesLens({ projectId }: { projectId: string }) {
 
 const YAML = /\.ya?ml$/i
 
-/** The yaml config files present in the live tree, checkout-relative. */
-function configCandidates(files: { path: string }[] | undefined): string[] {
-  return (files ?? [])
-    .filter((f) => YAML.test(f.path))
-    .map((f) => f.path)
+/** The yaml files among the listed entries, checkout-relative. */
+function configCandidates(entries: { name: string; path: string; kind: string }[]): string[] {
+  return entries
+    .filter((e) => e.kind === "file" && YAML.test(e.name))
+    .map((e) => e.path)
     .sort()
 }
 
 /**
  * The semantic config diff against stock defaults for one chosen config file,
- * over the project's live tree. The picker lists the tree's yaml files and
- * defaults to the project's most recent run's configfile.
+ * over the project's live tree. The picker lists the yaml files at the checkout
+ * root and under config/, the conventional spots, and defaults to the project's
+ * most recent run's configfile.
  */
 function ConfigLens({ projectId }: { projectId: string }) {
-  const { data: workdir } = useProjectWorkdir(projectId)
+  const { data: root } = useWorkdirDir(projectId, "")
+  const hasConfigDir = root?.entries.some((e) => e.kind === "dir" && e.name === "config") ?? false
+  const { data: configDir } = useWorkdirDir(hasConfigDir ? projectId : undefined, "config")
   const { data: runs } = useRuns(CONFIG_RUN_PARAMS)
   const [state, setState] = useTabState("changes-config", { configfile: null as string | null })
 
-  const candidates = configCandidates(workdir?.files)
+  const candidates = configCandidates([...(root?.entries ?? []), ...(configDir?.entries ?? [])])
   const latestConfigfile = runs?.data.find(
     (r) => r.project_id === projectId && r.configfile,
   )?.configfile
