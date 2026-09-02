@@ -37,7 +37,7 @@ from pypsa_app.backend.schemas.project import (
     ProjectResponse,
 )
 from pypsa_app.backend.services.agent_session import delete_agent_session
-from pypsa_app.backend.services.network import delete_network_and_file
+from pypsa_app.backend.services.network import delete_network_and_record
 from pypsa_app.backend.services.project_workdir import delete_project_dir
 from pypsa_app.backend.services.sync import delete_run_and_remote
 
@@ -88,7 +88,7 @@ def delete_project_cascade(project: Project, db: Session) -> None:
     contents = project_contents(db, project)
 
     for network in contents.networks:
-        delete_network_and_file(network, db)
+        delete_network_and_record(network, db)
     for report in contents.reports:
         db.delete(report)
     db.commit()

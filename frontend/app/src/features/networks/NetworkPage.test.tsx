@@ -1,10 +1,9 @@
 /**
  * The standalone network page carries the state the workspace kept in its tab
  * store, so what is pinned here is the round trip through the URL. It wears the
- * shared IdentityBar with a Map/Tables LensToggle, and the lens, the selected
- * component and the selected row all live in the query string. Which view the
- * route asks for, what the toolbar and the tables write back, and what a network
- * that is gone renders instead.
+ * shared IdentityBar, and the selected component and the selected row live in
+ * the query string. What the tables write back, and what a network that is
+ * gone renders instead.
  */
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
@@ -12,7 +11,6 @@ import { Route, Routes, useLocation, useNavigate } from "react-router"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { AuthProvider } from "@/stores/auth"
 import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
-import { asWorkspaceView } from "@/stores/tabs"
 import NetworkPage from "./NetworkPage"
 // Warm the lazy chunks. On a loaded run vitest's on-demand transform of the
 // tables view alone can outlast the findBy budget.
@@ -20,12 +18,6 @@ import "@/features/tables/TablesView"
 
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
-}))
-
-// The map is WebGL, which jsdom has no answer for. The page's contract with it
-// is the network it hands over, so a stub says everything the page decides.
-vi.mock("@/features/map/MapView", () => ({
-  default: ({ networkId }: { networkId: string }) => <div data-testid="map-view">{networkId}</div>,
 }))
 
 const NETWORK_ID = "11111111-1111-1111-1111-111111111111"
@@ -133,63 +125,38 @@ describe("NetworkPage", () => {
     expect(await screen.findByText("Base")).toBeInTheDocument()
   })
 
-  it("renders the Map and Tables lens buttons", async () => {
+  it("renders the tables directly, with no view switcher", async () => {
     setup()
-    expect(await screen.findByRole("button", { name: "Map" })).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Tables" })).toBeInTheDocument()
-  })
-
-  it("opens on the map when the route asks for no view", async () => {
-    setup()
-    expect(await screen.findByTestId("map-view")).toHaveTextContent(NETWORK_ID)
-  })
-
-  it("switches to the tables view and writes it to the URL on click", async () => {
-    setup()
-    await screen.findByTestId("map-view")
-    await userEvent.click(screen.getByRole("button", { name: "Tables" }))
     expect(await screen.findByText(/\d+ rows/)).toBeInTheDocument()
-    await waitFor(() => expect(location()).toContain("view=tables"))
-    expect(screen.queryByTestId("map-view")).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Map" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Tables" })).not.toBeInTheDocument()
   })
 
-  it("lands on the tables view from ?view=tables", async () => {
-    setup({ search: "?view=tables" })
+  it("resolves a stale ?view=map param to the tables rather than crashing", async () => {
+    setup({ search: "?view=map" })
     expect(await screen.findByText(/\d+ rows/)).toBeInTheDocument()
-    expect(screen.queryByTestId("map-view")).not.toBeInTheDocument()
   })
 
   it("shows the tables of the component the route names", async () => {
-    setup({ search: "?view=tables&component=Bus" })
+    setup({ search: "?component=Bus" })
     expect(await screen.findByText("bus-a")).toBeInTheDocument()
-    expect(screen.queryByTestId("map-view")).not.toBeInTheDocument()
   })
 
   it("writes a table row click into the URL", async () => {
-    setup({ search: "?view=tables&component=Bus" })
+    setup({ search: "?component=Bus" })
     await userEvent.click(await screen.findByText("bus-a"))
     await waitFor(() => expect(location()).toContain("row=bus-a"))
     expect(location()).toContain("component=Bus")
   })
 
   it("summons no detail column when a row is selected", async () => {
-    setup({ search: "?view=tables&component=Bus&row=bus-a" })
+    setup({ search: "?component=Bus&row=bus-a" })
     await screen.findByText("bus-a")
     expect(screen.queryByRole("button", { name: /close selection/i })).not.toBeInTheDocument()
   })
 
-  it("makes leaving the map a history entry, so back returns to it", async () => {
-    setup()
-    await screen.findByTestId("map-view")
-    await userEvent.click(screen.getByRole("button", { name: "Tables" }))
-    await waitFor(() => expect(location()).toContain("view=tables"))
-
-    await goBack()
-    await waitFor(() => expect(location()).not.toContain("view=tables"))
-  })
-
-  it("refines rather than stacks history while the view stays put", async () => {
-    setup({ search: "?view=tables&component=Bus" })
+  it("replaces rather than stacks history when selecting a row", async () => {
+    setup({ search: "?component=Bus" })
     await userEvent.click(await screen.findByText("bus-a"))
     await waitFor(() => expect(location()).toContain("row=bus-a"))
 
@@ -212,7 +179,7 @@ describe("NetworkPage", () => {
       permissions: ["networks:manage_all", "runs:manage_all", "users:manage"],
     })
 
-    await screen.findByTestId("map-view")
+    await screen.findByText("Base")
     expect(screen.queryByRole("button", { name: /move to project/i })).not.toBeInTheDocument()
   })
 
@@ -229,16 +196,31 @@ describe("NetworkPage", () => {
     expect(screen.queryByText(/private via/i)).not.toBeInTheDocument()
   })
 
+  it("sends sort_by=name, not the UI's internal 'index' key, when sorting by name", async () => {
+    setup({ search: "?component=Bus" })
+    await screen.findByText("bus-a")
+    await userEvent.click(screen.getByRole("button", { name: "name" }))
+
+    await waitFor(() => {
+      const req = http.requests
+        .filter((r) => r.path === `/api/v1/networks/${NETWORK_ID}/components/Bus`)
+        .at(-1)!
+      expect(new URL(req.url).searchParams.get("sort_by")).toBe("name")
+    })
+  })
+
+  it("links the download action to the export endpoint", async () => {
+    setup()
+    await screen.findByText("Base")
+    expect(screen.getByRole("link", { name: /download \.nc/i })).toHaveAttribute(
+      "href",
+      `/api/v1/networks/${NETWORK_ID}/export`,
+    )
+  })
+
   it("says so when the network is gone rather than spinning forever", async () => {
     setup({ status: 404 })
     expect(await screen.findByText(/unavailable/i)).toBeInTheDocument()
     expect(screen.getByRole("link", { name: /back to networks/i })).toBeInTheDocument()
-  })
-})
-
-describe("asWorkspaceView", () => {
-  it("narrows a stale value to map and keeps tables", () => {
-    expect(asWorkspaceView("foo")).toBe("map")
-    expect(asWorkspaceView("tables")).toBe("tables")
   })
 })

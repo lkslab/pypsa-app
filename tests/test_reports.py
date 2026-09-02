@@ -46,7 +46,7 @@ def add_network(
     network = Network(
         user_id=owner.id,
         filename="n.nc",
-        file_path=f"/tmp/{uuid.uuid4()}.nc",
+        record_path=f"/tmp/{uuid.uuid4()}",
         visibility=visibility,
     )
     db.add(network)

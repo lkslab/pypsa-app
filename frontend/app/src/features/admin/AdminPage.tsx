@@ -64,7 +64,7 @@ const NETWORK_COLUMNS: ListColumn<NetworkResponse>[] = [
     label: "Visibility",
     cell: (n) => <Badge variant="secondary">{n.visibility}</Badge>,
   },
-  { value: "size", label: "Size", sortField: "file_size", cell: (n) => formatBytes(n.file_size) },
+  { value: "size", label: "Size", sortField: "record_size", cell: (n) => formatBytes(n.record_size) },
   {
     value: "created",
     label: "Created",

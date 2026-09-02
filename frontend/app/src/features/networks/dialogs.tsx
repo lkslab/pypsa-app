@@ -59,7 +59,7 @@ export function UploadNetworkDialog({
   const urlForm = (
     <form onSubmit={submitUrl} className="flex flex-col gap-3">
       <Field>
-        <FieldLabel htmlFor="nc-url">URL to .nc file</FieldLabel>
+        <FieldLabel htmlFor="nc-url">URL to network file</FieldLabel>
         <Input
           id="nc-url"
           type="url"
@@ -86,7 +86,7 @@ export function UploadNetworkDialog({
           <DialogDescription>
             {isLocal
               ? "Import a network from a URL. For a file on this machine use Open…"
-              : "Import a PyPSA network from a NetCDF file or a URL."}
+              : "Import a PyPSA network from a .nc, .h5 or .xlsx file, or a URL."}
           </DialogDescription>
         </DialogHeader>
         {isLocal ? (
@@ -106,8 +106,8 @@ export function UploadNetworkDialog({
             <TabsContent value="file" className="mt-4">
               <form onSubmit={submitFile} className="flex flex-col gap-3">
                 <Field>
-                  <FieldLabel>NetCDF file (.nc)</FieldLabel>
-                  <Dropzone accept=".nc" onFiles={(files) => setFile(files[0] ?? null)} />
+                  <FieldLabel>Network file (.nc, .h5, .xlsx)</FieldLabel>
+                  <Dropzone accept=".nc,.h5,.xlsx" onFiles={(files) => setFile(files[0] ?? null)} />
                   {file && <FieldDescription>Selected {file.name}.</FieldDescription>}
                   <FieldDescription>Uploads are private until you share them.</FieldDescription>
                 </Field>

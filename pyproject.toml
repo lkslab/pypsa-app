@@ -25,7 +25,13 @@ dependencies = [
     "pydantic[email]>=2.13.4,<3",
     "pydantic-settings>=2.14.2,<3",
     "sqlalchemy>=2.0.51,<3",
-    "pypsa>=1.2.3,<2",
+    # excel + hdf5 extras: the ingest formats the app accepts besides netCDF
+    # are read by pandas, which needs openpyxl and pytables to do it.
+    "pypsa[excel,hdf5]>=1.2.3,<2",
+    "datarecord[pypsa] @ git+https://github.com/energy-models/datarecord@fb2640a11305522df801f3f4c8222329b45e38b6",
+    # datarecord collects non-DuckDB frames through narwhals' pyarrow backend
+    # but does not declare pyarrow; only pypsa happens to pull it in today.
+    "pyarrow>=21,<26",
     "pandas>=3.0,<4",
     "click>=8.4.1,<9",
     "authlib>=1.7.2,<2",

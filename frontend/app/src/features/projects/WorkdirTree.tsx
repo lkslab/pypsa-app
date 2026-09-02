@@ -45,7 +45,7 @@ function FileRow({
   runId?: string
   actions: TreeActions
 }) {
-  const isNetwork = file.path.endsWith(".nc")
+  const isNetwork = /\.(nc|h5|xlsx)$/i.test(file.path)
   const { promote, openDiff } = actions
   return (
     <Row

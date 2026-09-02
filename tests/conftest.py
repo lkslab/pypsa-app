@@ -12,6 +12,7 @@ os.environ.setdefault(
     "PREFECT_HOME", tempfile.mkdtemp(prefix="pypsa-app-test-prefect-")
 )
 
+import pandas as pd
 import pypsa
 import pytest
 import sqlalchemy as sa
@@ -26,6 +27,7 @@ from pypsa_app.backend.api.deps import get_current_user_optional
 from pypsa_app.backend.auth import session as session_module
 from pypsa_app.backend.database import _session_factory, get_engine, new_session
 from pypsa_app.backend.models import User, UserRole
+from pypsa_app.backend.services.record import write_network_record
 from pypsa_app.backend.settings import settings
 
 
@@ -186,13 +188,38 @@ def db(app: FastAPI) -> Session:
 
 
 @pytest.fixture
-def nc_file(tmp_path: Path) -> Path:
-    """A minimal but valid PyPSA NetCDF file."""
+def sample_network() -> pypsa.Network:
+    """The tiny network every ingest fixture is built from.
+
+    Real datetime snapshots rather than pypsa's ``"now"`` placeholder, so
+    snapshots survive the record round-trip verbatim instead of being
+    normalized to an epoch timestamp.
+    """
     n = pypsa.Network()
-    n.add("Bus", "b0")
+    n.set_snapshots(pd.date_range("2024-01-01", periods=3, freq="h"))
+    n.add("Bus", "b0", carrier="AC")
+    n.add("Generator", "g0", bus="b0", p_nom=5, carrier="wind")
+    return n
+
+
+@pytest.fixture
+def nc_file(sample_network: pypsa.Network, tmp_path: Path) -> Path:
+    """A minimal but valid PyPSA NetCDF file."""
     out = tmp_path / "sample.nc"
-    n.export_to_netcdf(out)
+    sample_network.export_to_netcdf(out)
     return out
+
+
+@pytest.fixture
+def make_record(sample_network: pypsa.Network):
+    """Factory writing the sample network as a record directory at a path."""
+
+    def _make(path: Path) -> Path:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        write_network_record(sample_network, path)
+        return path
+
+    return _make
 
 
 @pytest.fixture(autouse=True)

@@ -16,25 +16,12 @@ import {
 import { ArrowDownToLine, RefreshCw } from "lucide-react"
 import { formatNumber } from "@/lib/format"
 
-export const MARKER_SHAPES = ["circle", "triangle-up", "triangle-down", "square", "diamond"] as const
-export type MarkerShape = (typeof MARKER_SHAPES)[number]
-
-export const isMarkerShape = (v: unknown): v is MarkerShape =>
-  MARKER_SHAPES.includes(v as MarkerShape)
-
 export interface ComponentSpec {
   name: string
   label: string
   icon: LucideIcon
-  markerShape: MarkerShape | null
-  /** For branch components: which columns reference the endpoint buses. */
-  edge?: { from: string; to: string }
-  /** For injector components: which column references the bus. */
-  busRef?: string
   /** Presentation grouping of columns for tables/inspector. Ungrouped columns land in "Other". */
   fieldGroups: Record<string, string[]>
-  /** Columns shown in map popovers and compact summaries. */
-  keyFields: string[]
   /** Per-column value formatters. */
   format?: Record<string, (v: unknown) => string>
 }
@@ -46,32 +33,26 @@ export const COMPONENT_REGISTRY: Record<string, ComponentSpec> = {
     name: "Bus",
     label: "Buses",
     icon: Circle,
-    markerShape: "circle",
     fieldGroups: {
       Identity: ["carrier", "type", "unit"],
       Position: ["x", "y", "location"],
       Electrical: ["v_nom", "v_mag_pu_set", "v_mag_pu_min", "v_mag_pu_max", "control"],
     },
-    keyFields: ["carrier", "v_nom", "x", "y"],
     format: { v_nom: num, x: num, y: num },
   },
   Carrier: {
     name: "Carrier",
     label: "Carriers",
     icon: Tag,
-    markerShape: null,
     fieldGroups: {
       Identity: ["nice_name", "color"],
       Emissions: ["co2_emissions", "max_growth", "max_relative_growth"],
     },
-    keyFields: ["nice_name", "color", "co2_emissions"],
   },
   Generator: {
     name: "Generator",
     label: "Generators",
     icon: Zap,
-    markerShape: "triangle-up",
-    busRef: "bus",
     fieldGroups: {
       Identity: ["bus", "carrier", "type", "control"],
       Capacity: ["p_nom", "p_nom_opt", "p_nom_extendable", "p_nom_min", "p_nom_max", "e_sum_min", "e_sum_max"],
@@ -80,28 +61,22 @@ export const COMPONENT_REGISTRY: Record<string, ComponentSpec> = {
       Commitment: ["min_up_time", "min_down_time", "up_time_before", "down_time_before", "ramp_limit_up", "ramp_limit_down", "ramp_limit_start_up", "ramp_limit_shut_down"],
       Build: ["build_year", "lifetime"],
     },
-    keyFields: ["bus", "carrier", "p_nom", "p_nom_opt", "marginal_cost"],
     format: { p_nom: num, p_nom_opt: num, capital_cost: num, marginal_cost: num, efficiency: num },
   },
   Load: {
     name: "Load",
     label: "Loads",
     icon: ArrowDownToLine,
-    markerShape: "triangle-down",
-    busRef: "bus",
     fieldGroups: {
       Identity: ["bus", "carrier", "type"],
       Dispatch: ["p_set", "q_set", "sign"],
     },
-    keyFields: ["bus", "carrier", "p_set"],
     format: { p_set: num, q_set: num },
   },
   Line: {
     name: "Line",
     label: "Lines",
     icon: Spline,
-    markerShape: null,
-    edge: { from: "bus0", to: "bus1" },
     fieldGroups: {
       Identity: ["bus0", "bus1", "carrier", "type"],
       Electrical: ["x", "r", "g", "b", "v_ang_min", "v_ang_max", "v_nom"],
@@ -110,15 +85,12 @@ export const COMPONENT_REGISTRY: Record<string, ComponentSpec> = {
       Geometry: ["length", "terrain_factor"],
       Build: ["build_year", "lifetime"],
     },
-    keyFields: ["bus0", "bus1", "s_nom", "s_nom_opt", "length"],
     format: { s_nom: num, s_nom_opt: num, length: num, x: num, r: num },
   },
   Link: {
     name: "Link",
     label: "Links",
     icon: Link2,
-    markerShape: null,
-    edge: { from: "bus0", to: "bus1" },
     fieldGroups: {
       Identity: ["bus0", "bus1", "carrier", "type"],
       Capacity: ["p_nom", "p_nom_opt", "p_nom_extendable", "p_nom_min", "p_nom_max", "p_min_pu", "p_max_pu"],
@@ -127,15 +99,12 @@ export const COMPONENT_REGISTRY: Record<string, ComponentSpec> = {
       Geometry: ["length", "terrain_factor"],
       Build: ["build_year", "lifetime"],
     },
-    keyFields: ["bus0", "bus1", "p_nom", "p_nom_opt", "efficiency"],
     format: { p_nom: num, p_nom_opt: num, efficiency: num, length: num },
   },
   Transformer: {
     name: "Transformer",
     label: "Transformers",
     icon: RefreshCw,
-    markerShape: null,
-    edge: { from: "bus0", to: "bus1" },
     fieldGroups: {
       Identity: ["bus0", "bus1", "type", "model"],
       Electrical: ["x", "r", "g", "b", "tap_ratio", "tap_side", "tap_position", "phase_shift"],
@@ -143,15 +112,12 @@ export const COMPONENT_REGISTRY: Record<string, ComponentSpec> = {
       Costs: ["capital_cost"],
       Build: ["build_year", "lifetime"],
     },
-    keyFields: ["bus0", "bus1", "s_nom", "tap_ratio"],
     format: { s_nom: num, tap_ratio: num },
   },
   StorageUnit: {
     name: "StorageUnit",
     label: "Storage Units",
     icon: Battery,
-    markerShape: "square",
-    busRef: "bus",
     fieldGroups: {
       Identity: ["bus", "carrier", "type", "control"],
       Capacity: ["p_nom", "p_nom_opt", "p_nom_extendable", "p_nom_min", "p_nom_max", "max_hours"],
@@ -160,15 +126,12 @@ export const COMPONENT_REGISTRY: Record<string, ComponentSpec> = {
       Costs: ["capital_cost", "marginal_cost", "marginal_cost_storage"],
       Build: ["build_year", "lifetime"],
     },
-    keyFields: ["bus", "carrier", "p_nom", "max_hours"],
     format: { p_nom: num, max_hours: num },
   },
   Store: {
     name: "Store",
     label: "Stores",
     icon: Database,
-    markerShape: "square",
-    busRef: "bus",
     fieldGroups: {
       Identity: ["bus", "carrier", "type"],
       Capacity: ["e_nom", "e_nom_opt", "e_nom_extendable", "e_nom_min", "e_nom_max", "e_min_pu", "e_max_pu"],
@@ -177,51 +140,41 @@ export const COMPONENT_REGISTRY: Record<string, ComponentSpec> = {
       Costs: ["capital_cost", "marginal_cost", "marginal_cost_storage"],
       Build: ["build_year", "lifetime"],
     },
-    keyFields: ["bus", "carrier", "e_nom", "e_nom_opt"],
     format: { e_nom: num, e_nom_opt: num },
   },
   ShuntImpedance: {
     name: "ShuntImpedance",
     label: "Shunt Impedances",
     icon: Omega,
-    markerShape: "diamond",
-    busRef: "bus",
     fieldGroups: {
       Identity: ["bus", "carrier"],
       Electrical: ["g", "b"],
     },
-    keyFields: ["bus", "g", "b"],
   },
   GlobalConstraint: {
     name: "GlobalConstraint",
     label: "Global Constraints",
     icon: Scale,
-    markerShape: null,
     fieldGroups: {
       Definition: ["type", "carrier_attribute", "sense", "constant", "investment_period"],
       Result: ["mu"],
     },
-    keyFields: ["type", "sense", "constant"],
   },
   Shape: {
     name: "Shape",
     label: "Shapes",
     icon: Hexagon,
-    markerShape: null,
     fieldGroups: {
       Identity: ["component", "idx", "type"],
     },
-    keyFields: ["component", "idx", "type"],
   },
   SubNetwork: {
     name: "SubNetwork",
     label: "Sub-Networks",
     icon: Network,
-    markerShape: null,
     fieldGroups: {
       Identity: ["carrier", "slack_bus"],
     },
-    keyFields: ["carrier", "slack_bus"],
   },
 }
 
@@ -233,9 +186,7 @@ export function getComponentSpec(name: string): ComponentSpec {
     name,
     label: name,
     icon: Globe,
-    markerShape: null,
     fieldGroups: {},
-    keyFields: [],
   }
 }
 

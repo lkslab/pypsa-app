@@ -6,7 +6,6 @@ from pypsa_app.backend.tasks.dispatch import (
 )
 from pypsa_app.backend.tasks.flows import (
     create_workspace_flow,
-    get_explore_flow,
     get_plot_flow,
     get_statistics_batch_flow,
     get_statistics_flow,
@@ -17,7 +16,6 @@ from pypsa_app.backend.tasks.flows import (
 
 __all__ = [
     "create_workspace_flow",
-    "get_explore_flow",
     "get_plot_flow",
     "get_statistics_batch_flow",
     "get_statistics_flow",

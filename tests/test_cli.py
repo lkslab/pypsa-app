@@ -59,7 +59,7 @@ def cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         ) as register_nc,
     ):
         register_dir.return_value = SimpleNamespace(name="proj")
-        register_nc.return_value = SimpleNamespace(network=SimpleNamespace(name="net"))
+        register_nc.return_value = SimpleNamespace(name="net")
         calls = SimpleNamespace(
             uvicorn=uvicorn_run,
             thread=thread,

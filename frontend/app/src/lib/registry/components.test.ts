@@ -20,9 +20,8 @@ describe("getComponentSpec", () => {
 
   it("falls back to a usable spec for a component this build has never heard of", () => {
     const spec = getComponentSpec("Flywheel")
-    expect(spec).toMatchObject({ name: "Flywheel", label: "Flywheel", markerShape: null })
+    expect(spec).toMatchObject({ name: "Flywheel", label: "Flywheel" })
     expect(spec.fieldGroups).toEqual({})
-    expect(spec.keyFields).toEqual([])
   })
 })
 

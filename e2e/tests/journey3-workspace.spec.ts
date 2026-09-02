@@ -44,7 +44,7 @@ interface TaskStatus {
 async function importFixtureNetwork(request: APIRequestContext): Promise<string> {
   const upload = await request.post("/api/v1/networks/", {
     multipart: {
-      // The route rejects anything not ending in .nc before it reads a byte.
+      // The route gates on the extension (.nc/.h5/.xlsx) before it reads a byte.
       file: {
         name: "e2e-network.nc",
         mimeType: "application/x-netcdf",

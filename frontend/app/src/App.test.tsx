@@ -20,11 +20,6 @@ vi.mock("sonner", () => ({
   Toaster: () => null,
 }))
 
-// The map is WebGL, which jsdom has no answer for.
-vi.mock("@/features/map/MapView", () => ({
-  default: ({ networkId }: { networkId: string }) => <div data-testid="map-view">{networkId}</div>,
-}))
-
 // The list pages scroll inside a Base UI scroll area, which asks its viewport
 // for running animations on a timer that outlives the test. jsdom has no Web
 // Animations, and the throw would surface as an unhandled error.
@@ -70,9 +65,14 @@ describe("AppRoutes", () => {
   })
 
   it("opens a network link on the standalone page, without redirecting away", async () => {
+    setup("/networks/n1")
+    expect(await screen.findByText(/no components/i, undefined, { timeout: 5000 })).toBeInTheDocument()
+    expect(location()).toBe("/networks/n1")
+  })
+
+  it("resolves a stale ?view=map param to the network tab instead of crashing", async () => {
     setup("/networks/n1?view=map")
-    expect(await screen.findByTestId("map-view", undefined, { timeout: 5000 })).toHaveTextContent("n1")
-    expect(location()).toBe("/networks/n1?view=map")
+    expect(await screen.findByText(/no components/i, undefined, { timeout: 5000 })).toBeInTheDocument()
   })
 
   it("mounts the workspace under a project", async () => {

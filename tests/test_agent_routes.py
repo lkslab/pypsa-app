@@ -131,7 +131,7 @@ def _add_network(
         project_id=project.id if project else None,
         name=name,
         filename=f"{name}.nc",
-        file_path=f"/tmp/{uuid.uuid4().hex}.nc",  # noqa: S108
+        record_path=f"/tmp/{uuid.uuid4().hex}",  # noqa: S108
     )
     db.add(network)
     db.commit()

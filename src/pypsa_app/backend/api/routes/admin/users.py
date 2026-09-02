@@ -124,7 +124,7 @@ def get_user_stats(
     net_row = db.execute(
         select(
             func.count(Network.id),
-            func.coalesce(func.sum(Network.file_size), 0),
+            func.coalesce(func.sum(Network.record_size), 0),
             func.max(Network.created_at),
         ).where(Network.user_id == user_id)
     ).one()

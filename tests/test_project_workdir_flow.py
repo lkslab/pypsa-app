@@ -424,9 +424,9 @@ def test_promote_creates_network_with_provenance(
     assert net["source_run_id"] == run_id
     assert net["project_id"] == project_id
 
-    # The promoted copy lives under the app-owned dir, out of the checkout.
+    # The promoted record lives under the app-owned dir, out of the checkout.
     networks_dir = provisioned_dir(project_id) / ".pypsa-app" / "networks"
-    assert list(networks_dir.glob("*.nc"))
+    assert [child for child in networks_dir.iterdir() if child.is_dir()]
 
     # The promoted network's component data is queryable through network routes.
     comp = local_app.get(f"{API}/networks/{net['id']}/components/Bus", headers=JSON)
@@ -434,7 +434,7 @@ def test_promote_creates_network_with_provenance(
     assert comp.json()["total"] == 1
 
 
-def test_promote_dedups_to_existing_network(
+def test_promoting_the_same_output_twice_makes_two_networks(
     local_app: TestClient, nc_file: Path
 ) -> None:
     project_id = _create_project_full(local_app)
@@ -446,7 +446,7 @@ def test_promote_dedups_to_existing_network(
     )
     assert first.status_code == 201, first.text
 
-    # The same bytes under a different name promote back to the same row.
+    # The same bytes under a different name are their own network, not a dedup.
     _write_workdir_file(project_id, "results/copy.nc", nc_file.read_bytes())
     second = local_app.post(
         f"{API}/projects/{project_id}/promote",
@@ -454,10 +454,10 @@ def test_promote_dedups_to_existing_network(
         json={"path": "results/copy.nc"},
     )
     assert second.status_code == 201, second.text
-    assert second.json()["id"] == first.json()["id"]
+    assert second.json()["id"] != first.json()["id"]
 
 
-def test_promote_non_nc_is_422(local_app: TestClient) -> None:
+def test_promote_of_an_unsupported_file_is_422(local_app: TestClient) -> None:
     project_id = _create_project_full(local_app)
     _write_workdir_file(project_id, "results/output.csv", b"x")
     res = local_app.post(

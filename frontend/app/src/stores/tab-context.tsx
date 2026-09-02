@@ -38,12 +38,9 @@ export function TabProvider({
 }
 
 /** The addressable fields a standalone page carries in its query string. */
-const ADDRESSABLE: AddressableField[] = ["view", "component", "row", "mode"]
+const ADDRESSABLE: AddressableField[] = ["component", "row", "mode"]
 
 const isAddressable = (k: string): k is AddressableField => (ADDRESSABLE as string[]).includes(k)
-
-/** The view a value resolves to once the page has applied its fallback. */
-const effectiveView = (v: unknown): string => (typeof v === "string" && v ? v : "map")
 
 /**
  * The same tab interface for a page with no tabs. Addressable state lives in the
@@ -68,11 +65,8 @@ export function StandaloneTabProvider({ desc, children }: { desc: TabDescriptor;
       const rest = Object.fromEntries(Object.entries(patch).filter(([k]) => !isAddressable(k)))
       if (Object.keys(rest).length > 0) setLocal((s) => ({ ...s, ...rest }))
       if (!Object.keys(patch).some(isAddressable)) return
-      // Landing on another view is a history entry like switching page, every
-      // other change refines the current one. A patch that names the view it is
-      // already on (an outline click within the tables) refines it too, which is
-      // the comparison UrlSync makes for the workspace.
-      const viewChanged = "view" in patch && effectiveView(patch.view) !== (params.get("view") || "map")
+      // Every addressable change on a standalone page refines the current one
+      // (selection, outline click), so it always replaces rather than pushes.
       setParams(
         (prev) => {
           const next = new URLSearchParams(prev)
@@ -84,10 +78,10 @@ export function StandaloneTabProvider({ desc, children }: { desc: TabDescriptor;
           }
           return next
         },
-        { replace: !viewChanged },
+        { replace: true },
       )
     },
-    [params, setParams],
+    [setParams],
   )
 
   const key = tabKey(desc)
@@ -117,7 +111,7 @@ const patchFocusedTab = (patch: Record<string, unknown>) =>
 
 /**
  * Non-addressable per-tab state, kept in one named slot (e.g. "tables:Bus").
- * Addressable state (view, selection, …) uses useTabField instead.
+ * Addressable state (selection, mode, …) uses useTabField instead.
  */
 export function useTabState<T extends Record<string, unknown>>(slot: string, initial: T) {
   const { entry, setState } = useTabEntry()
@@ -130,7 +124,7 @@ export function useTabState<T extends Record<string, unknown>>(slot: string, ini
   return [value, patch] as const
 }
 
-/** One addressable string field of this tab (view, subTab, resource). */
+/** One addressable string field of this tab (component, row, mode). */
 export function useTabField(field: AddressableField, fallback: string) {
   const { entry, setState } = useTabEntry()
   const raw = entry.state[field]

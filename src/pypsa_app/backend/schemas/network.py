@@ -31,10 +31,9 @@ class NetworkResponse(BaseModel):
     created_at: datetime
     update_history: list[Any] | None = None
     filename: str
-    file_size: int | None = None
-    file_hash: str | None = None
-    file_path: str | None = None
-    file_missing: bool = False
+    record_size: int | None = None
+    record_path: str | None = None
+    record_missing: bool = False
 
     # PyPSA Network metadata
     name: str | None = None
@@ -58,8 +57,8 @@ class NetworkResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     @model_validator(mode="after")
-    def _hide_internal_file_path(self) -> "NetworkResponse":
-        self.file_path = None
+    def _hide_internal_record_path(self) -> "NetworkResponse":
+        self.record_path = None
         return self
 
 
@@ -101,7 +100,7 @@ class NetworkAdminUpdate(_NetworkUpdateBase):
 
 
 class NetworkRegisterRequest(BaseModel):
-    """A `.nc` file on this machine to adopt in place. Local mode only."""
+    """A network file on this machine to adopt by path. Local mode only."""
 
     path: str
 

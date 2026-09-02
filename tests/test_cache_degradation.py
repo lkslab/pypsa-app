@@ -3,7 +3,7 @@
 The DummyCacheService fallback only covers a Redis that was already gone at
 construction. redis.from_url just builds a lazy pool, so a server that dies
 later leaves a live CacheService whose calls raise — and the @cache decorator
-does not catch, so run outputs, statistics, plots and explore all 500.
+does not catch, so run outputs, statistics and plots all 500.
 """
 
 from unittest.mock import Mock

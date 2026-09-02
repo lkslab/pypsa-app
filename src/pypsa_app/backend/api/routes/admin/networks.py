@@ -18,7 +18,7 @@ from pypsa_app.backend.schemas.network import (
     NetworkResponse,
 )
 from pypsa_app.backend.services.network import (
-    delete_network_and_file,
+    delete_network_and_record,
     list_networks_page,
 )
 
@@ -83,6 +83,6 @@ def delete_network_admin(
     if not network:
         raise HTTPException(404, "Network not found")
 
-    message = delete_network_and_file(network, db)
+    message = delete_network_and_record(network, db)
     logger.info("Network deleted by admin: %s by %s", network.filename, admin.username)
     return MessageResponse(message=message)

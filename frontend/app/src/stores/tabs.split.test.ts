@@ -35,14 +35,14 @@ describe("splitRight", () => {
   it("gives the copy its own state, so the two panes diverge", () => {
     store().open({ kind: "network", networkId: "n1" })
     const g0 = group(0).id
-    store().setTabState(g0, NET1, { view: "tables" })
+    store().setTabState(g0, NET1, { component: "Bus" })
     store().splitRight(g0, NET1)
 
-    store().setTabState(group(1).id, NET1, { view: "map" })
+    store().setTabState(group(1).id, NET1, { component: "Generator" })
 
     const stateIn = (i: number) => group(i).entries.find((e) => e.key === NET1)!.state
-    expect(stateIn(0).view).toBe("tables")
-    expect(stateIn(1).view).toBe("map")
+    expect(stateIn(0).component).toBe("Bus")
+    expect(stateIn(1).component).toBe("Generator")
   })
 
   it("activates the existing copy rather than adding a second one", () => {

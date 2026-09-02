@@ -5,7 +5,6 @@ The thing worth guarding is that a spec the network cannot answer comes back as
 an error under its own key instead of losing the other eleven results.
 """
 
-import shutil
 import uuid
 from pathlib import Path
 
@@ -28,22 +27,19 @@ def app(app_factory) -> FastAPI:
 
 
 @pytest.fixture
-def stored_nc(app: FastAPI, nc_file) -> Path:
-    """The sample network under the networks dir, which paths are validated against."""
-    target = settings.networks_path / nc_file.name
-    target.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy(nc_file, target)
-    return target
+def stored_record(app: FastAPI, make_record) -> Path:
+    """The sample network as a record under the dir paths are validated against."""
+    return make_record(settings.networks_path / "sample")
 
 
 @pytest.fixture
-def network(stored_nc: Path) -> Network:
+def network(stored_record: Path) -> Network:
     with new_session() as db:
         owner = db.scalar(select(User).where(User.username == "system"))
         network = Network(
             user_id=owner.id,
-            filename=stored_nc.name,
-            file_path=str(stored_nc),
+            filename="sample.nc",
+            record_path=str(stored_record),
         )
         db.add(network)
         db.commit()
@@ -51,9 +47,9 @@ def network(stored_nc: Path) -> Network:
         return network
 
 
-def test_one_bad_spec_does_not_lose_the_others(stored_nc: Path) -> None:
+def test_one_bad_spec_does_not_lose_the_others(stored_record: Path) -> None:
     results = get_statistics_batch(
-        [str(stored_nc)],
+        [str(stored_record)],
         [
             {"key": "good", "statistic": "installed_capacity", "parameters": {}},
             {"key": "bad", "statistic": "capex", "parameters": {"no_such_kwarg": 1}},
@@ -65,9 +61,9 @@ def test_one_bad_spec_does_not_lose_the_others(stored_nc: Path) -> None:
     assert "error" in results["bad"]
 
 
-def test_the_result_is_keyed_by_the_caller_s_keys(stored_nc: Path) -> None:
+def test_the_result_is_keyed_by_the_caller_s_keys(stored_record: Path) -> None:
     results = get_statistics_batch(
-        [str(stored_nc)],
+        [str(stored_record)],
         [
             {"key": "block-1", "statistic": "installed_capacity", "parameters": {}},
             {"key": "block-2", "statistic": "optimal_capacity", "parameters": {}},

@@ -15,15 +15,12 @@ import { isTabDragData, type TabDragData, type TailDropData } from "./use-tab-dr
 import { useEdgeDraggable } from "./use-edge-drag"
 import { useNetwork, useReport } from "@/lib/api/queries"
 import { ReportsMenu } from "@/features/reports/ReportsMenu"
-import { LensToggle } from "./LensToggle"
 import { requestCloseOthers, requestCloseTab } from "@/stores/close-guard"
 import {
   activeEntry,
   focusedGroupIdOf,
   groupsOf,
   useTabStore,
-  asWorkspaceView,
-  NETWORK_LENSES,
   type TabDescriptor,
   type TabEntry,
   type TabGroup,
@@ -206,17 +203,7 @@ export function TabStrip({ group }: { group: TabGroup }) {
           />
         ))}
       </div>
-      {active?.desc.kind === "network" && (
-        <>
-          <ReportsMenu networkId={active.desc.networkId} />
-          <LensToggle
-            className="mr-2"
-            options={NETWORK_LENSES}
-            value={asWorkspaceView(active.state.view)}
-            onChange={(v) => useTabStore.getState().setTabState(group.id, active.key, { view: v })}
-          />
-        </>
-      )}
+      {active?.desc.kind === "network" && <ReportsMenu networkId={active.desc.networkId} />}
     </div>
   )
 }

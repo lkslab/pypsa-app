@@ -1,7 +1,7 @@
 """Command-line interface for PyPSA App.
 
 One command, `pypsa-app [TARGET]`. TARGET, if given, is registered as a
-project (a directory) or a network (a `.nc` file) before the server starts.
+project (a directory) or a network (a network file) before the server starts.
 """
 
 import os
@@ -88,8 +88,9 @@ def main(
 ) -> None:
     """Start the PyPSA app, registering TARGET first if one is given.
 
-    TARGET is a workflow checkout to adopt as a project, or a `.nc` file to
-    register as a network. Local mode only, a server registers through its API.
+    TARGET is a workflow checkout to adopt as a project, or a network file
+    (.nc, .h5, .xlsx) to register as a network. Local mode only, a server
+    registers through its API.
     """
     if data_dir:
         os.environ["DATA_DIR"] = str(data_dir)
@@ -143,16 +144,20 @@ def _register(target: Path) -> None:
 
     Imports are local so `--version` and `--info` never pay for them.
     """
-    if not target.is_dir() and target.suffix != ".nc":
-        msg = f"TARGET must be a directory or a .nc file: {target}"
-        raise click.UsageError(msg)
-
     from pypsa_app.backend.alembic import run_migrations  # noqa: PLC0415
     from pypsa_app.backend.auth.authenticate import ensure_system_user  # noqa: PLC0415
     from pypsa_app.backend.database import new_session  # noqa: PLC0415
     from pypsa_app.backend.services import network, project_registry  # noqa: PLC0415
+    from pypsa_app.backend.services.record import (  # noqa: PLC0415
+        SUPPORTED_SOURCE_SUFFIXES,
+    )
     from pypsa_app.backend.settings import settings  # noqa: PLC0415
     from pypsa_app.backend.utils.validation import InvalidPathError  # noqa: PLC0415
+
+    if not target.is_dir() and target.suffix.lower() not in SUPPORTED_SOURCE_SUFFIXES:
+        accepted = ", ".join(sorted(SUPPORTED_SOURCE_SUFFIXES))
+        msg = f"TARGET must be a directory or one of {accepted}: {target}"
+        raise click.UsageError(msg)
 
     settings.networks_path.mkdir(parents=True, exist_ok=True)
     run_migrations()
@@ -165,7 +170,7 @@ def _register(target: Path) -> None:
                 click.echo(f"   Project: {project.name} ({target})")
             else:
                 imported = network.register_network_path(db, target, user)
-                click.echo(f"   Network: {imported.network.name} ({target})")
+                click.echo(f"   Network: {imported.name} ({target})")
         except (
             project_registry.RegistrationError,
             network.NetworkRegistrationError,

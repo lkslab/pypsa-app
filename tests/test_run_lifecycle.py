@@ -5,23 +5,19 @@ Snakedispatch call, so they run against a bare app. The submit and cancel happy
 paths need a client, so the registry is mocked rather than reaching a backend.
 """
 
-import shutil
 import uuid
-from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.deps import get_current_user_optional
 from pypsa_app.backend.api.routes.runs import router as runs_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
-    Network,
     Project,
     Run,
     RunStatus,
@@ -31,7 +27,6 @@ from pypsa_app.backend.models import (
     Visibility,
 )
 from pypsa_app.backend.services import backend_registry as registry_module
-from pypsa_app.backend.services.network import import_network_file, make_temp_path
 from pypsa_app.backend.services.snakedispatch import SnakedispatchError
 
 
@@ -254,42 +249,3 @@ def test_delete_other_users_private_run_is_404(app: FastAPI, db: Session) -> Non
 
     assert res.status_code == 404
 
-
-# --- schema: network dedup index ------------------------------------------
-
-
-def test_serial_reimport_of_the_same_file_yields_one_network(
-    app: FastAPI, db: Session, nc_file: Path
-) -> None:
-    """The existing dedup path still collapses two serial imports under the index."""
-    user = admin_user(db)
-
-    def upload() -> Path:
-        dest = make_temp_path(user.id)
-        shutil.copy(nc_file, dest)
-        return dest
-
-    first = import_network_file(upload(), "net.nc", user.id, db)
-    second = import_network_file(upload(), "net.nc", user.id, db)
-
-    assert second.network.id == first.network.id
-    assert db.scalars(select(Network)).all() == [first.network]
-
-
-def test_duplicate_user_file_hash_cannot_both_persist(
-    app: FastAPI, db: Session
-) -> None:
-    """A second row with the same (user_id, file_hash) violates the unique index."""
-    user = admin_user(db)
-    for i in range(2):
-        db.add(
-            Network(
-                user_id=user.id,
-                filename=f"n{i}.nc",
-                file_path=f"/data/n{i}.nc",  # distinct paths, never written
-                file_hash="deadbeef",
-            )
-        )
-
-    with pytest.raises(IntegrityError):
-        db.commit()

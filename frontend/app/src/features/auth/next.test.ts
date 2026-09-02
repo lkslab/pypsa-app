@@ -3,7 +3,7 @@ import { safeNext } from "./next"
 
 describe("safeNext", () => {
   it("keeps same-origin paths", () => {
-    expect(safeNext("/networks/abc?view=map")).toBe("/networks/abc?view=map")
+    expect(safeNext("/networks/abc?component=Bus")).toBe("/networks/abc?component=Bus")
   })
 
   it("keeps the hash", () => {
