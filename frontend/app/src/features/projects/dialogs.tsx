@@ -435,11 +435,17 @@ export function DeleteProjectDialog({
       title={registered ? "Unregister project?" : "Delete project?"}
       description={description}
       confirmLabel={registered ? "Unregister project" : "Delete project"}
+      cancelLabel="Keep project"
       // The name has to be typed out, because this takes more than the project.
       confirmPhrase={project?.name}
       // No project yet means no phrase to type, which would leave the gate open.
-      busy={remove.isPending || !project}
-      onConfirm={() => remove.mutate(projectId, { onSuccess: () => onOpenChange(false) })}
+      disabled={!project}
+      onConfirm={() =>
+        remove
+          .mutateAsync(projectId)
+          .then(() => onOpenChange(false))
+          .catch(() => {})
+      }
       onOpenChange={onOpenChange}
     />
   )

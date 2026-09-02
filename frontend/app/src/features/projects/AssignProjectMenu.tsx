@@ -103,7 +103,10 @@ export function AssignProjectMenu({
   const [pending, setPending] = useState<ProjectResponse | null>(null)
 
   const current = projectId ? lookup.get(projectId) : undefined
-  const move = (target: string | null) => assign.mutate({ kind, id: objectId, projectId: target })
+  // The hook reports its own failures, so the rejection is swallowed here and
+  // callers get a promise they can wait on.
+  const move = (target: string | null) =>
+    assign.mutateAsync({ kind, id: objectId, projectId: target }).catch(() => {})
 
   /**
    * The object states the reach it has now, so only a private one has something
@@ -161,8 +164,9 @@ export function AssignProjectMenu({
           title="Add to a public project?"
           description={`“${pending.name}” is public, so this ${kind} becomes public via the project and everyone signed in to this server will be able to open it.`}
           confirmLabel="Add to project"
+          cancelLabel="Keep private"
           destructive={false}
-          onConfirm={() => move(pending.id)}
+          onConfirm={() => move(pending.id).then(() => setPending(null))}
           onOpenChange={(open) => !open && setPending(null)}
         />
       )}

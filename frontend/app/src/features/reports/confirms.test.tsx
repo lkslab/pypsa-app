@@ -56,15 +56,16 @@ describe("DeleteReportConfirm", () => {
   })
 
   it("deletes only once confirmed", async () => {
-    setup()
-    await userEvent.click(screen.getByRole("button", { name: "Delete" }))
+    const { onOpenChange } = setup()
+    await userEvent.click(screen.getByRole("button", { name: "Delete report" }))
     await waitFor(() => expect(deleted()).toBeDefined())
     expect(deleted()?.path).toBe("/api/v1/reports/r1")
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
   })
 
   it("sends nothing on cancel", async () => {
     const { onOpenChange } = setup()
-    await userEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    await userEvent.click(screen.getByRole("button", { name: "Keep report" }))
     expect(deleted()).toBeUndefined()
     expect(onOpenChange.mock.calls[0]?.[0]).toBe(false)
   })
@@ -72,7 +73,7 @@ describe("DeleteReportConfirm", () => {
   it("closes the deleted report's tab", async () => {
     useTabStore.getState().open({ kind: "report", reportId: "r1" })
     setup()
-    await userEvent.click(screen.getByRole("button", { name: "Delete" }))
+    await userEvent.click(screen.getByRole("button", { name: "Delete report" }))
 
     await waitFor(() => {
       const open = groupsOf(useTabStore.getState()).flatMap((g) => g.entries.map((e) => e.key))
@@ -112,13 +113,14 @@ describe("DiscardEditsConfirm", () => {
 
   it("closes the tab and lets the held edits go once confirmed", async () => {
     const groupId = dirtyTab()
-    discard(groupId)
-    await userEvent.click(screen.getByRole("button", { name: "Discard and close" }))
+    const { onOpenChange } = discard(groupId)
+    await userEvent.click(screen.getByRole("button", { name: "Discard changes" }))
 
     expect(openKeys()).not.toContain(KEY)
     // Nothing left behind: a stale stash would resurface on the next open.
     expect(peekStash("r1")).toBeUndefined()
     expect(useDirtyStore.getState().keys[KEY]).toBeUndefined()
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
   })
 
   it("leaves the tab and the edits alone on cancel", async () => {

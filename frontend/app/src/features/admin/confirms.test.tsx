@@ -7,7 +7,7 @@ import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
-import { DeleteUserConfirm } from "./confirms"
+import { DeleteServiceAccountConfirm, DeleteUserConfirm } from "./confirms"
 
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
@@ -57,7 +57,7 @@ describe("DeleteUserConfirm", () => {
     setup({ networks_count: 3, runs_total: 0 })
     await screen.findByText(/3 networks/)
 
-    const confirm = screen.getByRole("button", { name: "Delete" })
+    const confirm = screen.getByRole("button", { name: "Delete user" })
     expect(confirm).toBeDisabled()
 
     await userEvent.type(screen.getByRole("textbox"), "maggie")
@@ -68,18 +68,55 @@ describe("DeleteUserConfirm", () => {
   })
 
   it("does not gate an account that owns nothing", async () => {
-    setup({})
+    const { onOpenChange } = setup({})
     expect(await screen.findByText(/owns no networks or runs/)).toBeInTheDocument()
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole("button", { name: "Delete" }))
+    await userEvent.click(screen.getByRole("button", { name: "Delete user" }))
     await waitFor(() => expect(deleted()?.path).toBe("/api/v1/admin/users/u1"))
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+  })
+
+  it("offers nothing to click while the blast radius is still unknown", () => {
+    // No stats yet means no cascade wording and, when it is owed, no phrase to type.
+    setup({})
+    expect(screen.getByRole("button", { name: "Delete user" })).toBeDisabled()
   })
 
   it("sends nothing on cancel", async () => {
     const { onOpenChange } = setup({ networks_count: 5 })
     await screen.findByText(/5 networks/)
-    await userEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    await userEvent.click(screen.getByRole("button", { name: "Keep user" }))
+    expect(deleted()).toBeUndefined()
+    expect(onOpenChange.mock.calls[0]?.[0]).toBe(false)
+  })
+})
+
+describe("DeleteServiceAccountConfirm", () => {
+  const renderDelete = () => {
+    const onOpenChange = vi.fn()
+    const Wrapper = wrapper(testQueryClient())
+    render(
+      <Wrapper>
+        <DeleteServiceAccountConfirm
+          request={{ kind: "deleteServiceAccount", id: "sa1", label: "ci-bot" }}
+          onOpenChange={onOpenChange}
+        />
+      </Wrapper>,
+    )
+    return { onOpenChange }
+  }
+
+  it("revokes the key only once confirmed, then closes", async () => {
+    const { onOpenChange } = renderDelete()
+    await userEvent.click(screen.getByRole("button", { name: "Delete service account" }))
+    await waitFor(() => expect(deleted()?.path).toBe("/api/v1/admin/service-accounts/sa1"))
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+  })
+
+  it("sends nothing on cancel", async () => {
+    const { onOpenChange } = renderDelete()
+    await userEvent.click(screen.getByRole("button", { name: "Keep account" }))
     expect(deleted()).toBeUndefined()
     expect(onOpenChange.mock.calls[0]?.[0]).toBe(false)
   })
