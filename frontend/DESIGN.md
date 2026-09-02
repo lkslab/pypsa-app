@@ -121,8 +121,9 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
   button, disable submit until valid, show `Loader2` in the submit while pending (`SettingsPage.tsx`).
 - Validation: field-scoped errors inline via `FieldError` + `aria-invalid`, expanding the section that
   holds the field. Everything else through `showApiError` (`src/lib/api/queries.ts`).
-- Success: creates and deletes `toast.success` from the mutation hook in `queries.ts`. In-place edits and
-  toggles do not toast. No toast for anything visible where the user is looking.
+- Success: `toast.success` from the mutation hook in `queries.ts` when nothing visible changes (create,
+  delete, password change) or the change affects who can see or do what (visibility, role). In-place
+  edits and toggles whose result is on screen (rename, assign, promote, settings saved) do not toast.
 - Confirms: consequence in one sentence, confirm button verb + noun ("Delete project"), cancel names the
   safe path ("Keep project"), dialog stays open in a loading state until the mutation settles
   (`ConfirmDialog.tsx`). Cascading deletes state the blast radius and require type-to-confirm.
@@ -163,7 +164,8 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
 ## 9. Forbidden
 
 - Gradients (except the `text-shimmer` keyframe in `src/index.css`), hero sections, heading-over-three-
-  cards, marketing layouts.
+  cards, marketing layouts. Exempt: `features/auth/*Page.tsx` keep the shadcn login split (brand panel
+  `lg:block`, `text-2xl font-bold` title, centered intro).
 - Decorative icons, decorative badges, sparkline squiggles, emoji.
 - Raw palette colors, hex or oklch in `className`, `dark:` raw colors, `text-white`.
 - Arbitrary pixel sizes, radii outside the token set, mixed radii on one surface, nesting that breaks
