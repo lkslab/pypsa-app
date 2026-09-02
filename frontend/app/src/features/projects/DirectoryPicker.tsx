@@ -1,7 +1,7 @@
 /**
- * Filesystem browser to pick a directory (project) or `.nc` file (network) to
- * register. Local mode only. In "dir" mode, entering a directory selects it.
- * In "nc" mode, only clicking a file selects it.
+ * Filesystem browser to pick a directory (project) or network file (`.nc`,
+ * `.h5`, `.xlsx`) to register. Local mode only. In "dir" mode, entering a
+ * directory selects it. In "nc" mode, only clicking a file selects it.
  */
 import { useEffect, useRef, useState } from "react"
 import { ChevronUp, FileText, Folder, GitBranch, Loader2 } from "lucide-react"
@@ -94,7 +94,7 @@ export function DirectoryPicker({
             )}
             {data?.entries.length === 0 && (
               <p className="px-3 py-8 text-center text-xs text-muted-foreground">
-                {mode === "nc" ? "No folders or .nc files here." : "No folders here."}
+                {mode === "nc" ? "No folders or network files here." : "No folders here."}
               </p>
             )}
           </>

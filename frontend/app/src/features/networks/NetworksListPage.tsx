@@ -1,5 +1,19 @@
 import { useRef, useState, type DragEvent } from "react"
-import { Eye, Folder, Globe, Loader2, Lock, MoreHorizontal, Pencil, Play, Plus, Trash2, User, X } from "lucide-react"
+import {
+  Download,
+  Eye,
+  Folder,
+  Globe,
+  Loader2,
+  Lock,
+  MoreHorizontal,
+  Pencil,
+  Play,
+  Plus,
+  Trash2,
+  User,
+  X,
+} from "lucide-react"
 import { toast } from "sonner"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -45,6 +59,8 @@ import { showDialog } from "@/stores/dialogs"
 
 const PAGE_SIZE = 25
 
+const ACCEPTED_UPLOAD_EXTENSIONS = /\.(nc|h5|xlsx)$/i
+
 const VISIBILITY_OPTIONS = [
   { value: "public", label: "Public" },
   { value: "private", label: "Private" },
@@ -68,8 +84,8 @@ const COLUMNS: ListColumn<NetworkResponse>[] = [
     value: "size",
     label: "Size",
     className: "hidden md:table-cell",
-    sortField: "file_size",
-    cell: (n) => formatBytes(n.file_size),
+    sortField: "record_size",
+    cell: (n) => formatBytes(n.record_size),
   },
   {
     value: "project",
@@ -152,8 +168,8 @@ export default function NetworksListPage() {
     setDragging(false)
     const file = e.dataTransfer.files[0]
     if (!file) return
-    if (!file.name.toLowerCase().endsWith(".nc")) {
-      toast.error("Only .nc network files can be uploaded")
+    if (!ACCEPTED_UPLOAD_EXTENSIONS.test(file.name)) {
+      toast.error("Only .nc, .h5 or .xlsx network files can be uploaded")
       return
     }
     showDialog({ kind: "uploadNetwork", file })
@@ -169,7 +185,7 @@ export default function NetworksListPage() {
       {dragging && (
         <div className="pointer-events-none absolute inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm">
           <div className="rounded-lg border-2 border-dashed border-primary px-8 py-6 text-sm font-medium">
-            Drop a .nc file to upload
+            Drop a .nc, .h5 or .xlsx file to upload
           </div>
         </div>
       )}
@@ -287,7 +303,7 @@ export default function NetworksListPage() {
                   <div className="truncate font-medium">{n.name || n.filename}</div>
                   {n.name && <div className="truncate text-xs text-muted-foreground">{n.filename}</div>}
                 </div>
-                {n.file_missing && <Badge variant="destructive">file missing</Badge>}
+                {n.record_missing && <Badge variant="destructive">file missing</Badge>}
               </div>
             )}
             rowMenu={(n) =>
@@ -311,6 +327,10 @@ export default function NetworksListPage() {
                       <MoreHorizontal className="size-4" />
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end">
+                      <DropdownMenuItem render={<a href={`/api/v1/networks/${n.id}/export`} download />}>
+                        <Download className="size-4" />
+                        Download .nc
+                      </DropdownMenuItem>
                       <DropdownMenuItem onClick={() => showDialog({ kind: "renameNetwork", network: n })}>
                         <Pencil className="size-4" />
                         Rename

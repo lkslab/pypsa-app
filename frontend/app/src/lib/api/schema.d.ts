@@ -615,7 +615,7 @@ export interface paths {
         put?: never;
         /**
          * Promote Agent Network
-         * @description Promote a produced .nc in the session's project into a saved network.
+         * @description Promote a produced network file in the session's project into a network.
          */
         post: operations["promote_agent_network_api_v1_agent_networks_promote_post"];
         delete?: never;
@@ -960,7 +960,7 @@ export interface paths {
         put?: never;
         /**
          * Upload Network
-         * @description Accept a .nc upload and enqueue import as a background task.
+         * @description Accept a network file upload and enqueue import as a background task.
          */
         post: operations["upload_network_api_v1_networks__post"];
         delete?: never;
@@ -1000,7 +1000,7 @@ export interface paths {
         put?: never;
         /**
          * Register Network
-         * @description Adopt a local `.nc` file as a network, referencing it where it lies.
+         * @description Adopt a network file on this machine, reading it where it lies.
          *
          *     Registering a path already known re-reads the file onto its existing row, so
          *     the same call both adds a network and picks up an edit to one.
@@ -1028,7 +1028,7 @@ export interface paths {
         post?: never;
         /**
          * Delete Network
-         * @description Delete a network and its file.
+         * @description Delete a network and its record.
          */
         delete: operations["delete_network_api_v1_networks__network_id__delete"];
         options?: never;
@@ -1047,7 +1047,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Component Data */
+        /**
+         * Get Component Data
+         * @description One page of a component's static table, read straight from the record.
+         *
+         *     No network is built for this: the record answers the page out of parquet.
+         */
         get: operations["get_component_data_api_v1_networks__network_id__components__component_name__get"];
         put?: never;
         post?: never;
@@ -1057,20 +1062,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/plots/explore": {
+    "/api/v1/networks/{network_id}/export": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
-        put?: never;
         /**
-         * Generate Explore
-         * @description Generate interactive map from PyPSA network using n.plot.explore()
+         * Export Network
+         * @description Build the network on demand and hand it back as netCDF.
+         *
+         *     Generated fresh into a temp file per request and unlinked once the
+         *     response has streamed: the LRU behind `load_network` caches the built
+         *     `pypsa.Network`, never these bytes, so nothing netcdf is stored.
          */
-        post: operations["generate_explore_api_v1_plots_explore_post"];
+        get: operations["export_network_api_v1_networks__network_id__export_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1132,8 +1141,8 @@ export interface paths {
          * Browse Directories
          * @description List the immediate children of a directory, for picking one in the UI.
          *
-         *     Directories always, plus .nc files when asked for them. Dot-prefixed names
-         *     stay hidden, the same rule the workdir listing applies.
+         *     Directories always, plus registerable network files when asked for them.
+         *     Dot-prefixed names stay hidden, the same rule the workdir listing applies.
          */
         get: operations["browse_directories_api_v1_projects_browse_get"];
         put?: never;
@@ -1300,7 +1309,7 @@ export interface paths {
         put?: never;
         /**
          * Promote Project Network
-         * @description Promote a produced .nc into a project-owned network, linking its run.
+         * @description Promote a produced network file into a project network, linking its run.
          */
         post: operations["promote_project_network_api_v1_projects__project_id__promote_post"];
         delete?: never;
@@ -2133,8 +2142,8 @@ export interface components {
         CachedNetworkEntry: {
             /** Cached At */
             cached_at: string;
-            /** File Path */
-            file_path: string;
+            /** Record Path */
+            record_path: string;
         };
         /**
          * ChangeCardPart
@@ -2340,28 +2349,6 @@ export interface components {
             /** Path */
             path: string;
         };
-        /**
-         * ExploreRequest
-         * @description Request schema for interactive map via n.plot.explore()
-         */
-        ExploreRequest: {
-            /**
-             * Branch Components
-             * @description Branch types to display (Line, Link, Transformer, Process)
-             */
-            branch_components?: string[] | null;
-            /**
-             * Geometry
-             * @description Use line geometries instead of straight lines
-             * @default false
-             */
-            geometry: boolean;
-            /**
-             * Network Id
-             * @description Network UUID
-             */
-            network_id: string;
-        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -2491,7 +2478,7 @@ export interface components {
         };
         /**
          * NetworkRegisterRequest
-         * @description A `.nc` file on this machine to adopt in place. Local mode only.
+         * @description A network file on this machine to adopt by path. Local mode only.
          */
         NetworkRegisterRequest: {
             /** Path */
@@ -2518,17 +2505,6 @@ export interface components {
             facets?: {
                 [key: string]: unknown;
             } | null;
-            /** File Hash */
-            file_hash?: string | null;
-            /**
-             * File Missing
-             * @default false
-             */
-            file_missing: boolean;
-            /** File Path */
-            file_path?: string | null;
-            /** File Size */
-            file_size?: number | null;
             /** Filename */
             filename: string;
             /**
@@ -2545,6 +2521,15 @@ export interface components {
             owner: components["schemas"]["UserPublicResponse"];
             /** Project Id */
             project_id?: string | null;
+            /**
+             * Record Missing
+             * @default false
+             */
+            record_missing: boolean;
+            /** Record Path */
+            record_path?: string | null;
+            /** Record Size */
+            record_size?: number | null;
             /** Source Run Id */
             source_run_id?: string | null;
             /** Tags */
@@ -5606,18 +5591,17 @@ export interface operations {
             };
         };
     };
-    generate_explore_api_v1_plots_explore_post: {
+    export_network_api_v1_networks__network_id__export_get: {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                /** @description Network UUID */
+                network_id: string;
+            };
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ExploreRequest"];
-            };
-        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -5625,7 +5609,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TaskQueuedResponse"];
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
@@ -5745,7 +5729,7 @@ export interface operations {
             query?: {
                 /** @description Absolute directory path, default the home dir */
                 path?: string | null;
-                /** @description 'nc' to include .nc files */
+                /** @description 'nc' to include network files */
                 files?: "nc" | null;
             };
             header?: never;

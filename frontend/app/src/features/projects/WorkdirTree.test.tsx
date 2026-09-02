@@ -4,7 +4,7 @@
  * nesting, that only network files offer Promote, that firing it sends the path
  * and the run it came from, that a live mount keeps polling, and the empty state.
  */
-import { render, screen, waitFor } from "@testing-library/react"
+import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
@@ -62,17 +62,21 @@ describe("WorkdirTree", () => {
     http.route(WORKDIR, {
       files: [
         { path: "results/base.nc", size: 2048 },
+        { path: "results/base.h5", size: 2048 },
+        { path: "results/base.xlsx", size: 2048 },
         { path: "config.yaml", size: 100 },
       ],
     })
     http.route(PROMOTE, { id: "net-1" })
     mount({ runId: RUN_ID })
 
-    // The yaml file has no Promote, the network file does.
+    // The yaml file has no Promote, the three network formats all do.
     const promotes = await screen.findAllByRole("button", { name: "Promote" })
-    expect(promotes).toHaveLength(1)
+    expect(promotes).toHaveLength(3)
 
-    await userEvent.click(promotes[0])
+    // Rows sort by basename, so base.nc's Promote sits between the others.
+    const row = screen.getByTitle("results/base.nc")
+    await userEvent.click(within(row).getByRole("button", { name: "Promote" }))
     await waitFor(() => {
       const post = http.requests.find((r) => r.method === "POST" && r.path === PROMOTE)
       expect(post?.body).toMatchObject({ path: "results/base.nc", run_id: RUN_ID })

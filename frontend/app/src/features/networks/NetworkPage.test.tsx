@@ -196,6 +196,28 @@ describe("NetworkPage", () => {
     expect(screen.queryByText(/private via/i)).not.toBeInTheDocument()
   })
 
+  it("sends sort_by=name, not the UI's internal 'index' key, when sorting by name", async () => {
+    setup({ search: "?component=Bus" })
+    await screen.findByText("bus-a")
+    await userEvent.click(screen.getByRole("button", { name: "name" }))
+
+    await waitFor(() => {
+      const req = http.requests
+        .filter((r) => r.path === `/api/v1/networks/${NETWORK_ID}/components/Bus`)
+        .at(-1)!
+      expect(new URL(req.url).searchParams.get("sort_by")).toBe("name")
+    })
+  })
+
+  it("links the download action to the export endpoint", async () => {
+    setup()
+    await screen.findByText("Base")
+    expect(screen.getByRole("link", { name: /download \.nc/i })).toHaveAttribute(
+      "href",
+      `/api/v1/networks/${NETWORK_ID}/export`,
+    )
+  })
+
   it("says so when the network is gone rather than spinning forever", async () => {
     setup({ status: 404 })
     expect(await screen.findByText(/unavailable/i)).toBeInTheDocument()

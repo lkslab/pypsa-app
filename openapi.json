@@ -872,13 +872,13 @@
       "title": "Cached At",
       "type": "string"
      },
-     "file_path": {
-      "title": "File Path",
+     "record_path": {
+      "title": "Record Path",
       "type": "string"
      }
     },
     "required": [
-     "file_path",
+     "record_path",
      "cached_at"
     ],
     "title": "CachedNetworkEntry",
@@ -1407,42 +1407,6 @@
     "title": "DirectoryListingResponse",
     "type": "object"
    },
-   "ExploreRequest": {
-    "description": "Request schema for interactive map via n.plot.explore()",
-    "properties": {
-     "branch_components": {
-      "anyOf": [
-       {
-        "items": {
-         "type": "string"
-        },
-        "type": "array"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "Branch types to display (Line, Link, Transformer, Process)",
-      "title": "Branch Components"
-     },
-     "geometry": {
-      "default": false,
-      "description": "Use line geometries instead of straight lines",
-      "title": "Geometry",
-      "type": "boolean"
-     },
-     "network_id": {
-      "description": "Network UUID",
-      "title": "Network Id",
-      "type": "string"
-     }
-    },
-    "required": [
-     "network_id"
-    ],
-    "title": "ExploreRequest",
-    "type": "object"
-   },
    "HTTPValidationError": {
     "properties": {
      "detail": {
@@ -1750,7 +1714,7 @@
     "type": "object"
    },
    "NetworkRegisterRequest": {
-    "description": "A `.nc` file on this machine to adopt in place. Local mode only.",
+    "description": "A network file on this machine to adopt by path. Local mode only.",
     "properties": {
      "path": {
       "title": "Path",
@@ -1811,44 +1775,6 @@
       ],
       "title": "Facets"
      },
-     "file_hash": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "File Hash"
-     },
-     "file_missing": {
-      "default": false,
-      "title": "File Missing",
-      "type": "boolean"
-     },
-     "file_path": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "File Path"
-     },
-     "file_size": {
-      "anyOf": [
-       {
-        "type": "integer"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "File Size"
-     },
      "filename": {
       "title": "Filename",
       "type": "string"
@@ -1895,6 +1821,33 @@
        }
       ],
       "title": "Project Id"
+     },
+     "record_missing": {
+      "default": false,
+      "title": "Record Missing",
+      "type": "boolean"
+     },
+     "record_path": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Record Path"
+     },
+     "record_size": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Record Size"
      },
      "source_run_id": {
       "anyOf": [
@@ -6320,7 +6273,7 @@
   },
   "/api/v1/agent/networks/promote": {
    "post": {
-    "description": "Promote a produced .nc in the session's project into a saved network.",
+    "description": "Promote a produced network file in the session's project into a network.",
     "operationId": "promote_agent_network_api_v1_agent_networks_promote_post",
     "parameters": [
      {
@@ -7311,7 +7264,7 @@
     ]
    },
    "post": {
-    "description": "Accept a .nc upload and enqueue import as a background task.",
+    "description": "Accept a network file upload and enqueue import as a background task.",
     "operationId": "upload_network_api_v1_networks__post",
     "requestBody": {
      "content": {
@@ -7395,7 +7348,7 @@
   },
   "/api/v1/networks/register": {
    "post": {
-    "description": "Adopt a local `.nc` file as a network, referencing it where it lies.\n\nRegistering a path already known re-reads the file onto its existing row, so\nthe same call both adds a network and picks up an edit to one.",
+    "description": "Adopt a network file on this machine, reading it where it lies.\n\nRegistering a path already known re-reads the file onto its existing row, so\nthe same call both adds a network and picks up an edit to one.",
     "operationId": "register_network_api_v1_networks_register_post",
     "requestBody": {
      "content": {
@@ -7437,7 +7390,7 @@
   },
   "/api/v1/networks/{network_id}": {
    "delete": {
-    "description": "Delete a network and its file.",
+    "description": "Delete a network and its record.",
     "operationId": "delete_network_api_v1_networks__network_id__delete",
     "parameters": [
      {
@@ -7581,6 +7534,7 @@
   },
   "/api/v1/networks/{network_id}/components/{component_name}": {
    "get": {
+    "description": "One page of a component's static table, read straight from the record.\n\nNo network is built for this: the record answers the page out of parquet.",
     "operationId": "get_component_data_api_v1_networks__network_id__components__component_name__get",
     "parameters": [
      {
@@ -7724,27 +7678,29 @@
     ]
    }
   },
-  "/api/v1/plots/explore": {
-   "post": {
-    "description": "Generate interactive map from PyPSA network using n.plot.explore()",
-    "operationId": "generate_explore_api_v1_plots_explore_post",
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/ExploreRequest"
-       }
+  "/api/v1/networks/{network_id}/export": {
+   "get": {
+    "description": "Build the network on demand and hand it back as netCDF.\n\nGenerated fresh into a temp file per request and unlinked once the\nresponse has streamed: the LRU behind `load_network` caches the built\n`pypsa.Network`, never these bytes, so nothing netcdf is stored.",
+    "operationId": "export_network_api_v1_networks__network_id__export_get",
+    "parameters": [
+     {
+      "description": "Network UUID",
+      "in": "path",
+      "name": "network_id",
+      "required": true,
+      "schema": {
+       "description": "Network UUID",
+       "format": "uuid",
+       "title": "Network Id",
+       "type": "string"
       }
-     },
-     "required": true
-    },
+     }
+    ],
     "responses": {
      "200": {
       "content": {
        "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/TaskQueuedResponse"
-        }
+        "schema": {}
        }
       },
       "description": "Successful Response"
@@ -7760,9 +7716,9 @@
       "description": "Validation Error"
      }
     },
-    "summary": "Generate Explore",
+    "summary": "Export Network",
     "tags": [
-     "plots"
+     "networks"
     ]
    }
   },
@@ -7959,7 +7915,7 @@
   },
   "/api/v1/projects/browse": {
    "get": {
-    "description": "List the immediate children of a directory, for picking one in the UI.\n\nDirectories always, plus .nc files when asked for them. Dot-prefixed names\nstay hidden, the same rule the workdir listing applies.",
+    "description": "List the immediate children of a directory, for picking one in the UI.\n\nDirectories always, plus registerable network files when asked for them.\nDot-prefixed names stay hidden, the same rule the workdir listing applies.",
     "operationId": "browse_directories_api_v1_projects_browse_get",
     "parameters": [
      {
@@ -7981,7 +7937,7 @@
       }
      },
      {
-      "description": "'nc' to include .nc files",
+      "description": "'nc' to include network files",
       "in": "query",
       "name": "files",
       "required": false,
@@ -7995,7 +7951,7 @@
          "type": "null"
         }
        ],
-       "description": "'nc' to include .nc files",
+       "description": "'nc' to include network files",
        "title": "Files"
       }
      }
@@ -8482,7 +8438,7 @@
   },
   "/api/v1/projects/{project_id}/promote": {
    "post": {
-    "description": "Promote a produced .nc into a project-owned network, linking its run.",
+    "description": "Promote a produced network file into a project network, linking its run.",
     "operationId": "promote_project_network_api_v1_projects__project_id__promote_post",
     "parameters": [
      {

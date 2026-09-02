@@ -6,7 +6,7 @@
  */
 import { lazy, Suspense, useMemo } from "react"
 import { Link, useParams } from "react-router"
-import { Unplug } from "lucide-react"
+import { Download, Unplug } from "lucide-react"
 import { IdentityBar } from "@/components/shell/IdentityBar"
 import { Button } from "@/components/ui/button"
 import {
@@ -68,6 +68,16 @@ function NetworkEditor({ networkId }: { networkId: string }) {
         className="print:hidden"
         actions={
           <>
+            {network && (
+              <Button
+                variant="ghost"
+                size="sm"
+                render={<a href={`/api/v1/networks/${networkId}/export`} download />}
+              >
+                <Download className="size-4" />
+                Download .nc
+              </Button>
+            )}
             {network && isOwner(network.owner.username) && (
               <AssignProjectMenu
                 kind="network"

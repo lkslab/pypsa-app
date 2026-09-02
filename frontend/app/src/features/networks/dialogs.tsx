@@ -72,8 +72,8 @@ export function UploadNetworkDialog({
           <DialogTitle>Add network</DialogTitle>
           <DialogDescription>
             {isLocal
-              ? "Use a NetCDF file where it lies on this machine, or import one from a URL."
-              : "Import a PyPSA network from a NetCDF file or a URL."}
+              ? "Use a network file (.nc, .h5, .xlsx) where it lies on this machine, or import one from a URL."
+              : "Import a PyPSA network from a .nc, .h5 or .xlsx file, or a URL."}
           </DialogDescription>
         </DialogHeader>
         <Tabs defaultValue={isLocal ? "local" : "file"}>
@@ -100,8 +100,8 @@ export function UploadNetworkDialog({
             <TabsContent value="file" className="mt-4">
               <form onSubmit={submitFile} className="flex flex-col gap-3">
                 <Field>
-                  <FieldLabel>NetCDF file (.nc)</FieldLabel>
-                  <Dropzone accept=".nc" onFiles={(files) => setFile(files[0] ?? null)} />
+                  <FieldLabel>Network file (.nc, .h5, .xlsx)</FieldLabel>
+                  <Dropzone accept=".nc,.h5,.xlsx" onFiles={(files) => setFile(files[0] ?? null)} />
                   {file && <FieldDescription>Selected {file.name}.</FieldDescription>}
                   <FieldDescription>Uploads are private until you share them.</FieldDescription>
                 </Field>
@@ -118,7 +118,7 @@ export function UploadNetworkDialog({
           <TabsContent value="url" className="mt-4">
             <form onSubmit={submitUrl} className="flex flex-col gap-3">
               <Field>
-                <FieldLabel htmlFor="nc-url">URL to .nc file</FieldLabel>
+                <FieldLabel htmlFor="nc-url">URL to network file</FieldLabel>
                 <Input
                   id="nc-url"
                   type="url"
@@ -142,7 +142,7 @@ export function UploadNetworkDialog({
             <TabsContent value="local" className="mt-4">
               <form onSubmit={submitLocal} className="flex flex-col gap-3">
                 <Field>
-                  <FieldLabel>NetCDF file on this machine</FieldLabel>
+                  <FieldLabel>Network file on this machine</FieldLabel>
                   <DirectoryPicker mode="nc" value={localPath} onChange={setLocalPath} />
                   <FieldDescription>
                     The file is read where it lies, never copied. Removing the network later
