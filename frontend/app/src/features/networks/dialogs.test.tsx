@@ -91,6 +91,22 @@ describe("UploadNetworkDialog", () => {
     )
   })
 
+  it("accepts an upload whose extension is uppercase", async () => {
+    const { onOpenChange } = setup()
+    const file = new File(["netcdf"], "BASE.NC", { type: "application/x-netcdf" })
+    fireEvent.change(fileInput(), { target: { files: [file] } })
+
+    await waitFor(() => expect(importButton()).toBeEnabled())
+    await userEvent.click(importButton())
+
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+    await waitFor(() =>
+      expect(
+        http.requests.some((r) => r.method === "POST" && r.path === "/api/v1/networks/"),
+      ).toBe(true),
+    )
+  })
+
   it("rejects an unsupported file with a toast and never uploads it", async () => {
     const { onOpenChange } = setup()
     const file = new File(["plain"], "notes.txt", { type: "text/plain" })

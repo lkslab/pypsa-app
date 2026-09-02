@@ -390,7 +390,8 @@ export default function NetworksListPage() {
                 <EmptyHeader>
                   <EmptyTitle>No networks yet</EmptyTitle>
                   <EmptyDescription>
-                    Import a PyPSA <code>.nc</code> file to explore it on the map, in tables and in charts.
+                    Import a network file (<code>.nc</code>, <code>.h5</code>, <code>.xlsx</code>) to browse it in
+                    tables and charts.
                   </EmptyDescription>
                 </EmptyHeader>
                 <EmptyContent>
