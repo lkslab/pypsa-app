@@ -123,7 +123,9 @@ jobs:
       # Only the postgres job points at the service. Unset, the db_engine fixture
       # skips its postgres parametrization, so the sqlite job also proves the
       # suite passes with no database server available.
-      TEST_POSTGRES_URL: ${{ matrix.backend == 'postgres' && 'postgresql+psycopg2://test:test@localhost:5432/test' || '' }}
+      # Host port 55432, not 5432: implement workers and preview stacks on the
+      # shared self-hosted runner hold 5432, and CI runs concurrently with them.
+      TEST_POSTGRES_URL: ${{ matrix.backend == 'postgres' && 'postgresql+psycopg2://test:test@localhost:55432/test' || '' }}
       # Unset on the private repo, where tokenless Codecov uploads are refused.
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
@@ -168,7 +170,7 @@ jobs:
       if: matrix.backend == 'postgres'
       run: |
         docker rm -f ci-postgres 2>/dev/null || true
-        docker run -d --name ci-postgres -p 5432:5432 \
+        docker run -d --name ci-postgres -p 55432:5432 \
           -e POSTGRES_USER=test -e POSTGRES_PASSWORD=test -e POSTGRES_DB=test postgres:18-alpine
         for i in $(seq 1 30); do docker exec ci-postgres pg_isready -U test -d test && exit 0; sleep 2; done
         docker logs ci-postgres; exit 1
