@@ -29,7 +29,9 @@ jobs:
   # deploys that PR's stack. The comment steps only apply to PRs.
   deploy:
     name: Deploy
-    if: github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.action != 'closed')
+    # dependabot force-pushes on rebase, which makes GitHub's paths filter
+    # fail open and deploy a preview no frontend-less dep bump ever needs.
+    if: github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.action != 'closed' && github.actor != 'dependabot[bot]')
     runs-on: self-hosted
     permissions:
       contents: read
@@ -91,8 +93,12 @@ jobs:
       - name: Tear down stacks of closed PRs
         run: |
           export PATH="/opt/homebrew/bin:$PATH"
-          docker compose ls -a --format json |
-            python3 -c "import json,sys; [print(p[\"Name\"][9:]) for p in json.load(sys.stdin) if p[\"Name\"].startswith(\"pypsa-pr-\")]" |
+          # Union live compose projects with leaked caddy routes: a teardown
+          # that missed the stack still leaves a pr-N.caddy the sweep must clear.
+          { docker compose ls -a --format json |
+              python3 -c "import json,sys; [print(p[\"Name\"][9:]) for p in json.load(sys.stdin) if p[\"Name\"].startswith(\"pypsa-pr-\")]"
+            ls "$HOME"/dev/previews/caddy/pr-*.caddy 2>/dev/null | sed -E 's#.*/pr-([0-9]+)\.caddy$#\1#'
+          } | sort -u |
           while read -r n; do
             state=$(gh pr view "$n" --repo "$GITHUB_REPOSITORY" --json state -q .state || echo UNKNOWN)
             # One failed teardown must not abort the rest of the sweep.
