@@ -14,12 +14,12 @@ const SCREENSHOT_PASSWORD = process.env.PYPSA_APP_SCREENSHOT_PASSWORD
 
 const OUTPUT_DIR = path.join(__dirname, "..", "..", "frontend", "screenshots")
 
-test("capture design reference screenshots", async ({ page }) => {
-  test.skip(
-    !SCREENSHOT_USER || !SCREENSHOT_PASSWORD,
-    "set PYPSA_APP_SCREENSHOT_USER and PYPSA_APP_SCREENSHOT_PASSWORD",
-  )
+test.skip(
+  !SCREENSHOT_USER || !SCREENSHOT_PASSWORD,
+  "set PYPSA_APP_SCREENSHOT_USER and PYPSA_APP_SCREENSHOT_PASSWORD",
+)
 
+test("capture design reference screenshots", async ({ page }) => {
   fs.mkdirSync(OUTPUT_DIR, { recursive: true })
 
   await page.addInitScript(() => {
