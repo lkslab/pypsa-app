@@ -1,0 +1,306 @@
+"""Artifact back-channel: report.md, tracker.yaml, bundle.yaml over turn tokens."""
+
+import uuid
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
+
+from pypsa_app.backend.api.routes.agent import router as agent_router
+from pypsa_app.backend.models import AgentMessage, AgentSession, Project, User, UserRole
+from pypsa_app.backend.services.project_workdir import project_dir, session_dir
+from pypsa_app.backend.settings import API_V1_PREFIX
+from pypsa_app.backend.utils.agent_token import mint_turn_token
+
+AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
+
+_BUNDLE_TEXT = """\
+schema_version: "1"
+problem: "test problem"
+model: pypsa-eur
+version_anchor:
+  ref: abc123
+  date: "2024-01-01"
+iterations:
+  - id: 1
+    trigger:
+      kind: initial
+    changes:
+      - kind: config
+        payload:
+          key: some.config.key
+          value: 5
+        justified_by:
+          book: generation_conversion
+          recipe: some-recipe
+          rung: L2
+"""
+
+
+def materialize(project: Project) -> None:
+    """What a clone leaves behind, as far as the store cares, a .git marker."""
+    (project_dir(project) / ".git").mkdir(parents=True, exist_ok=True)
+
+
+@pytest.fixture
+def app(app_factory) -> FastAPI:
+    return app_factory(
+        (agent_router, AGENT_PREFIX),
+        mode="server",
+        agent_service_url="http://agent:8000",
+        agent_service_secret="test-secret",
+    )
+
+
+@pytest.fixture
+def agent_client(app: FastAPI) -> TestClient:
+    return TestClient(app)
+
+
+def add_user(db: Session, role: UserRole = UserRole.USER) -> User:
+    user = User(username=f"u-{uuid.uuid4().hex[:8]}", role=role)
+    db.add(user)
+    db.commit()
+    return user
+
+
+def _add_project(db: Session, owner: User) -> Project:
+    project = Project(user_id=owner.id, name="p")
+    db.add(project)
+    db.commit()
+    return project
+
+
+def _mint_turn(
+    db: Session, user: User, project: Project | None = None
+) -> tuple[str, AgentSession]:
+    """A session (optionally in a project) with one turn, plus the turn's token."""
+    session = AgentSession(user_id=user.id, project_id=project.id if project else None)
+    db.add(session)
+    db.flush()
+    turn = AgentMessage(session_id=session.id, role="user", parts={})
+    db.add(turn)
+    db.commit()
+    return mint_turn_token(user.id, turn.id), session
+
+
+def _get(agent_client: TestClient, token: str, name: str):
+    return agent_client.get(
+        f"{AGENT_PREFIX}/artifacts/{name}",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+
+def _put(agent_client: TestClient, token: str, name: str, content: str):
+    return agent_client.put(
+        f"{AGENT_PREFIX}/artifacts/{name}",
+        json={"content": content},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+
+def _edit(
+    agent_client: TestClient, token: str, name: str, old_string: str, new_string: str
+):
+    return agent_client.post(
+        f"{AGENT_PREFIX}/artifacts/{name}/edit",
+        json={"old_string": old_string, "new_string": new_string},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+
+def test_get_report_scaffolds_and_creates_session_dir(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db)
+    project = _add_project(db, user)
+    materialize(project)
+    token, session = _mint_turn(db, user, project)
+
+    r = _get(agent_client, token, "report.md")
+
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["name"] == "report.md"
+    assert "# <what the study is about>" in body["content"]
+    assert (session_dir(project, session.id) / "report.md").is_file()
+
+
+def test_get_tracker_scaffolds_and_creates_session_dir(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db)
+    project = _add_project(db, user)
+    materialize(project)
+    token, session = _mint_turn(db, user, project)
+
+    r = _get(agent_client, token, "tracker.yaml")
+
+    assert r.status_code == 200, r.text
+    assert 'schema_version: "1"' in r.json()["content"]
+    assert (session_dir(project, session.id) / "tracker.yaml").is_file()
+
+
+def test_get_missing_bundle_is_422(agent_client: TestClient, db: Session) -> None:
+    user = add_user(db)
+    project = _add_project(db, user)
+    materialize(project)
+    token, _session = _mint_turn(db, user, project)
+
+    r = _get(agent_client, token, "bundle.yaml")
+
+    assert r.status_code == 422
+    assert "bundle.yaml" in r.json()["detail"]
+
+
+def test_get_unknown_artifact_name_is_422(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db)
+    project = _add_project(db, user)
+    materialize(project)
+    token, _session = _mint_turn(db, user, project)
+
+    r = _get(agent_client, token, "not-an-artifact.txt")
+
+    assert r.status_code == 422
+
+
+def test_put_corrupted_report_returns_failing_verdict_but_persists(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db)
+    project = _add_project(db, user)
+    materialize(project)
+    token, session = _mint_turn(db, user, project)
+
+    r = _put(agent_client, token, "report.md", "not a valid report at all")
+
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["name"] == "report.md"
+    findings = body["verdict"]["findings"]
+    assert any(f["level"] == "fail" for f in findings)
+    assert (
+        session_dir(project, session.id) / "report.md"
+    ).read_text() == "not a valid report at all"
+
+
+def test_put_valid_tracker_returns_zero_fails(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db)
+    project = _add_project(db, user)
+    materialize(project)
+    token, _session = _mint_turn(db, user, project)
+
+    r = _put(agent_client, token, "tracker.yaml", 'schema_version: "1"\nkeys: {}\n')
+
+    assert r.status_code == 200, r.text
+    findings = r.json()["verdict"]["findings"]
+    assert not any(f["level"] == "fail" for f in findings)
+
+
+def test_put_bundle_runs_bundle_and_config_static_checks(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db)
+    project = _add_project(db, user)
+    materialize(project)
+    token, _session = _mint_turn(db, user, project)
+
+    r = _put(agent_client, token, "bundle.yaml", _BUNDLE_TEXT)
+
+    assert r.status_code == 200, r.text
+    codes = {f["code"] for f in r.json()["verdict"]["findings"]}
+    # bundle.py: an L2 rung is not allowed for a 'config' change.
+    assert "kind-rung-mismatch" in codes
+    # config_static.py: the model checkout has no script/rule reading this key.
+    assert "dead-key" in codes
+
+
+def test_edit_ambiguous_old_string_is_422(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db)
+    project = _add_project(db, user)
+    materialize(project)
+    token, _session = _mint_turn(db, user, project)
+    content = "line one\nline one\n"
+    _put(agent_client, token, "report.md", content)
+
+    r = _edit(agent_client, token, "report.md", "line one", "line two")
+
+    assert r.status_code == 422
+    assert "not unique" in r.json()["detail"]
+
+
+def test_edit_not_found_old_string_is_422(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db)
+    project = _add_project(db, user)
+    materialize(project)
+    token, _session = _mint_turn(db, user, project)
+    _put(agent_client, token, "report.md", "hello\n")
+
+    r = _edit(agent_client, token, "report.md", "does-not-exist", "x")
+
+    assert r.status_code == 422
+    assert "not found" in r.json()["detail"]
+
+
+def test_edit_unique_old_string_persists_and_returns_verdict(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db)
+    project = _add_project(db, user)
+    materialize(project)
+    token, session = _mint_turn(db, user, project)
+    _put(agent_client, token, "report.md", "hello world\n")
+
+    r = _edit(agent_client, token, "report.md", "hello", "goodbye")
+
+    assert r.status_code == 200, r.text
+    assert (
+        session_dir(project, session.id) / "report.md"
+    ).read_text() == "goodbye world\n"
+
+
+def test_projectless_session_is_409(agent_client: TestClient, db: Session) -> None:
+    user = add_user(db)
+    token, _session = _mint_turn(db, user)
+
+    r = _get(agent_client, token, "report.md")
+
+    assert r.status_code == 409
+
+
+def test_unmaterialized_provisioned_project_is_409(
+    agent_client: TestClient, db: Session
+) -> None:
+    """The project exists but no clone has ever been materialized for it."""
+    user = add_user(db)
+    project = _add_project(db, user)
+    token, _session = _mint_turn(db, user, project)
+
+    r = _get(agent_client, token, "report.md")
+
+    assert r.status_code == 409
+
+
+def test_foreign_turn_token_is_rejected(agent_client: TestClient, db: Session) -> None:
+    """A token minted for a turn that belongs to a different user is invalid."""
+    user = add_user(db)
+    project = _add_project(db, user)
+    materialize(project)
+    _real_token, session = _mint_turn(db, user, project)
+    turn = session.messages[0]
+
+    stranger = add_user(db)
+    forged_token = mint_turn_token(stranger.id, turn.id)
+
+    r = _get(agent_client, forged_token, "report.md")
+
+    assert r.status_code == 401

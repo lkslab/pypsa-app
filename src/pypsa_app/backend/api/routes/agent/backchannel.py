@@ -37,7 +37,19 @@ from pypsa_app.backend.schemas.agent import (
     AgentWorkspaceCreate,
     AgentWorkspaceCreatedResponse,
 )
+from pypsa_app.backend.schemas.artifacts import (
+    ArtifactContent,
+    ArtifactEdit,
+    ArtifactVerdict,
+    ArtifactWrite,
+)
 from pypsa_app.backend.schemas.project import PromoteRequest, WorkspaceStatusResponse
+from pypsa_app.backend.services.agent_artifacts import (
+    ArtifactError,
+    edit_artifact,
+    read_artifact,
+    write_artifact,
+)
 from pypsa_app.backend.services.agent_figures import FIGURE_MEDIA, store_figure
 from pypsa_app.backend.services.agent_report import markdown_to_report_content
 from pypsa_app.backend.services.network import commit_imported_network
@@ -348,3 +360,62 @@ def get_agent_run(
         total_job_count=run.total_job_count,
         completed_at=run.completed_at,
     )
+
+
+@router.get("/artifacts/{name}")
+def get_agent_artifact(
+    name: str,
+    db: Annotated[Session, Depends(get_db)],
+    context: Annotated[TurnContext, Depends(get_turn_context)],
+) -> ArtifactContent:
+    """Read a session artifact, scaffolding report.md/tracker.yaml on first read."""
+    project = _session_project(db, context)
+    try:
+        content = read_artifact(project, context.turn.session.id, name)
+    except ArtifactError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except WorkspaceNotReadyError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return ArtifactContent(name=name, content=content)
+
+
+@router.put("/artifacts/{name}")
+def put_agent_artifact(
+    name: str,
+    body: ArtifactWrite,
+    db: Annotated[Session, Depends(get_db)],
+    context: Annotated[TurnContext, Depends(get_turn_context)],
+) -> ArtifactVerdict:
+    """Write a session artifact and run its referee check. Persists regardless."""
+    project = _session_project(db, context)
+    try:
+        verdict = write_artifact(project, context.turn.session.id, name, body.content)
+    except ArtifactError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except WorkspaceNotReadyError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return ArtifactVerdict(name=name, verdict=verdict)
+
+
+@router.post("/artifacts/{name}/edit")
+def edit_agent_artifact(
+    name: str,
+    body: ArtifactEdit,
+    db: Annotated[Session, Depends(get_db)],
+    context: Annotated[TurnContext, Depends(get_turn_context)],
+) -> ArtifactVerdict:
+    """Replace the unique occurrence of old_string, then run the referee check."""
+    project = _session_project(db, context)
+    try:
+        verdict = edit_artifact(
+            project,
+            context.turn.session.id,
+            name,
+            body.old_string,
+            body.new_string,
+        )
+    except ArtifactError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except WorkspaceNotReadyError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return ArtifactVerdict(name=name, verdict=verdict)
