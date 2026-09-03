@@ -969,6 +969,10 @@ export function useCreateRun() {
             }),
           ),
         )
+        // The project is now pinned, so a dialog still open on this project has to
+        // see it before any retry — otherwise a retry re-POSTs the workspace and
+        // the backend 409s on the now-existing pin.
+        invalidateProjectLists(qc)
       }
       return unwrap(await api.POST("/api/v1/runs/", { body }))
     },

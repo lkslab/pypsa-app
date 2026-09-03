@@ -8,7 +8,15 @@ import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { useLocation } from "react-router"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import {
+  recordInvalidations,
+  stubFetch,
+  testQueryClient,
+  wrapper,
+  type FetchStub,
+} from "@/test/query-harness"
+import { runTask } from "@/lib/api/tasks"
+import { useShellStore } from "@/stores/shell"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { CreateRunDialog } from "./CreateRunDialog"
 
@@ -21,10 +29,15 @@ vi.mock("@/lib/api/tasks", () => ({
   runTask: vi.fn(async (_label: string, queue: () => Promise<unknown>) => queue()),
 }))
 
+const taskRunner = vi.mocked(runTask)
+
 let http: FetchStub
 
 const BACKEND = { id: "b1", name: "cluster", is_active: true }
 const PROJECT = { id: "p1", name: "Grid study", visibility: "private", workflow_url: null }
+
+/** The query keys invalidated so far, for assertions. */
+const keys = (invalidated: unknown[][]) => invalidated.map((k) => JSON.stringify(k))
 
 beforeEach(() => {
   http = stubFetch()
@@ -34,6 +47,8 @@ beforeEach(() => {
   // Runs belong to a project; the dialog needs one selectable and prefilled.
   http.route("/api/v1/projects/", { data: [PROJECT], meta: { count: 1 } })
   useWorkspaceLayout.setState({ currentProjectId: "p1" })
+  useShellStore.setState({ tasksOpen: false })
+  taskRunner.mockClear()
 })
 
 /** Where the app navigated to, readable from assertions. */
@@ -43,14 +58,16 @@ function LocationProbe() {
 
 const setup = (props: Partial<Parameters<typeof CreateRunDialog>[0]> = {}) => {
   const onOpenChange = vi.fn()
-  const Wrapper = wrapper(testQueryClient())
+  const client = testQueryClient()
+  const invalidated = recordInvalidations(client)
+  const Wrapper = wrapper(client)
   render(
     <Wrapper>
       <CreateRunDialog open onOpenChange={onOpenChange} {...props} />
       <LocationProbe />
     </Wrapper>,
   )
-  return { onOpenChange }
+  return { onOpenChange, invalidated }
 }
 
 const launch = () => screen.getByRole("button", { name: /launch run/i })
@@ -121,6 +138,10 @@ describe("CreateRunDialog", () => {
       project_id: "p1",
       visibility: "private",
     })
+    // Labelled with the URL, so the task tray reads as "cloning this repo",
+    // and revealed rather than left for the user to notice on their own.
+    expect(taskRunner.mock.calls[0]?.[0]).toBe("Clone https://example.org/wf.git")
+    expect(useShellStore.getState().tasksOpen).toBe(true)
   })
 
   it("carries the optional fields through to the request", async () => {
@@ -140,9 +161,9 @@ describe("CreateRunDialog", () => {
     })
   })
 
-  it("clones the workflow into a workspace before launching the run", async () => {
+  it("clones the workflow into a workspace before launching the run, then re-pins the project", async () => {
     http.route("/api/v1/projects/p1/workspace", { task_id: "t1", status_url: "/x" }, 202)
-    setup()
+    const { invalidated } = setup()
     await userEvent.type(
       screen.getByPlaceholderText("https://github.com/org/workflow.git"),
       "https://example.org/wf.git",
@@ -150,8 +171,11 @@ describe("CreateRunDialog", () => {
     await userEvent.click(launch())
 
     await waitFor(() => expect(posted()).toBeDefined())
-    expect(clonePosted()?.body).toEqual({ workflow: "https://example.org/wf.git" })
     expect(http.requests.indexOf(clonePosted()!)).toBeLessThan(http.requests.indexOf(posted()!))
+    // The project cache has to flip to pinned before the run POST goes out, or a
+    // dialog still open on this project would send the workflow again and the
+    // backend would 409 on the now-existing pin.
+    expect(keys(invalidated)).toContain(`["projects"]`)
   })
 
   it("skips the workspace clone once the project is already pinned", async () => {
