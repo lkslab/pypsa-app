@@ -8,6 +8,7 @@
 import { useState } from "react"
 import { History, Sparkles } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { IconButton } from "@/components/icon-button"
 import { ChatPane } from "@/features/assistant/ChatPane"
 import { SessionHistory } from "@/features/assistant/SessionHistory"
 import { RunStatusDot } from "@/features/runs/status"
@@ -66,14 +67,9 @@ export default function ProjectAssistantPanel({ projectId }: { projectId: string
           </span>
           {active?.pending_run && <RunStatusDot status={active.pending_run.status as RunStatus} />}
         </div>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Session history"
-          onClick={() => setShowHistory(true)}
-        >
+        <IconButton label="Session history" onClick={() => setShowHistory(true)}>
           <History className="size-4" />
-        </Button>
+        </IconButton>
         <Button
           size="sm"
           onClick={() => createSession.mutate(undefined)}

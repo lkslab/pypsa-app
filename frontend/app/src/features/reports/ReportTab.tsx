@@ -1,13 +1,5 @@
-import { Unplug } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@/components/ui/empty"
+import { ErrorState } from "@/components/list-rows"
 import { useTabEntry } from "@/stores/tab-context"
 import { closeDeletedTab } from "@/stores/tabs"
 import ReportView from "./ReportView"
@@ -20,24 +12,19 @@ export default function ReportTab() {
   return (
     <ReportView
       reportId={reportId}
-      unavailable={(message) => (
-        <Empty className="h-full border-0">
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <Unplug />
-            </EmptyMedia>
-            <EmptyTitle>This report is unavailable</EmptyTitle>
-            <EmptyDescription>{message}</EmptyDescription>
-          </EmptyHeader>
-          <EmptyContent>
+      unavailable={(error, retry) => (
+        <div className="flex h-full flex-col gap-3 p-6">
+          <ErrorState error={error} onRetry={retry} className="rounded-lg border p-6" />
+          <div>
             <Button
               variant="outline"
+              size="sm"
               onClick={() => closeDeletedTab({ kind: "report", reportId })}
             >
               Close tab
             </Button>
-          </EmptyContent>
-        </Empty>
+          </div>
+        </div>
       )}
     />
   )

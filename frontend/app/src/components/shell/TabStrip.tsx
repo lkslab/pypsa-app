@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react"
 import { FileText, GitCompareArrows, X, type LucideIcon } from "lucide-react"
+import { IconButton } from "@/components/icon-button"
 import { PypsaIcon } from "@/components/PypsaIcon"
 import {
   ContextMenu,
@@ -134,19 +135,20 @@ function Tab({
           <span className="truncate">
             <Title desc={entry.desc} />
           </span>
-          <button
-            aria-label="Close tab"
+          <IconButton
+            label="Close tab"
+            size="icon-xs"
             onClick={(e) => {
               e.stopPropagation()
               closeTab()
             }}
             className={cn(
-              "ml-1 rounded-sm p-0.5 hover:bg-foreground/10",
+              "ml-1",
               active ? "opacity-60 hover:opacity-100" : "opacity-0 group-hover:opacity-60 hover:!opacity-100",
             )}
           >
             <X className="size-3.5" />
-          </button>
+          </IconButton>
       </ContextMenuTrigger>
       <ContextMenuContent>
         <ContextMenuItem onClick={closeTab}>Close</ContextMenuItem>

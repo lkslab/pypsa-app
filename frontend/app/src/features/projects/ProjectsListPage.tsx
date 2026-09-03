@@ -36,7 +36,7 @@ import {
   SearchInput,
   type ListColumn,
 } from "@/components/list-controls"
-import { TableSkeleton } from "@/components/skeletons"
+import { IconButton } from "@/components/icon-button"
 import type { ProjectResponse } from "@/lib/api/client"
 import { createAgentSession, showApiError, useCreateProject, useProjects } from "@/lib/api/queries"
 import { DateTime } from "@/components/date-time"
@@ -68,6 +68,7 @@ const COLUMNS: ListColumn<ProjectResponse>[] = [
   {
     value: "visibility",
     label: "Visibility",
+    hint: "Who can see the project",
     className: "hidden lg:table-cell",
     cellClassName: "text-sm",
     cell: (p) => (p.visibility === "public" ? "Public" : "Private"),
@@ -210,9 +211,6 @@ export default function ProjectsListPage() {
             </div>
           </div>
 
-          {isLoading ? (
-            <TableSkeleton columns={visibleColumns.length + 2} />
-          ) : (
           <ListTable
             columns={visibleColumns}
             rows={data?.data}
@@ -250,9 +248,7 @@ export default function ProjectsListPage() {
               mayWrite(p) && (
                 <DropdownMenu>
                   <DropdownMenuTrigger
-                    render={
-                      <Button variant="ghost" size="icon" className="size-7" aria-label="Project actions" />
-                    }
+                    render={<IconButton label="Project actions" size="icon" className="size-7" />}
                   >
                     <MoreHorizontal className="size-4" />
                   </DropdownMenuTrigger>
@@ -305,7 +301,6 @@ export default function ProjectsListPage() {
               </Empty>
             }
           />
-          )}
 
           <div className="flex items-center justify-between text-sm text-muted-foreground">
             <span>

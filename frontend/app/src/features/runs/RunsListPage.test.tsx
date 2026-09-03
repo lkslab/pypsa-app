@@ -100,4 +100,13 @@ describe("RunsListPage dirty marker", () => {
     await waitFor(() => expect(screen.getByText("abcdef12")).toBeInTheDocument())
     expect(screen.queryByText("edited")).not.toBeInTheDocument()
   })
+
+  it("names the row menu, which is icon-only", async () => {
+    // The menu only shows on a run the signed-in user may write to.
+    http.route("/api/v1/auth/me", { username: "alice", role: "user", permissions: [] })
+    setupRows([runRow()])
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Run actions" })).toBeInTheDocument(),
+    )
+  })
 })

@@ -11,8 +11,10 @@ import {
 } from "@/components/ui/empty"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { AppTable } from "@/components/data-table/app-table"
+import { IconButton } from "@/components/icon-button"
 import type { DataTableColumnDef } from "@/components/niko-table/types"
 import { Spinner } from "@/components/ui/spinner"
+import { TableSkeleton } from "@/components/skeletons"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import {
   FacetFilter,
@@ -21,6 +23,7 @@ import {
   SearchInput,
   type ListColumn,
 } from "@/components/list-controls"
+import { useDocumentTitle } from "@/lib/document-title"
 import { useAuth } from "@/stores/auth"
 import type {
   BackendResponse,
@@ -54,6 +57,9 @@ type Resource = (typeof RESOURCES)[number]
 
 /** Tab labels, where the slug does not read as a title on its own. */
 const RESOURCE_LABELS: Partial<Record<Resource, string>> = { "service-accounts": "Service accounts" }
+
+/** The same label capitalized in text rather than in CSS, for the tab title. */
+const resourceLabel = (r: Resource): string => RESOURCE_LABELS[r] ?? r[0].toUpperCase() + r.slice(1)
 
 const PAGE_SIZE = 25
 
@@ -251,7 +257,7 @@ function UsersTab() {
     [setUserRole, approveUser, deactivateUser],
   )
 
-  if (isLoading) return <Spinner className="py-8" />
+  if (isLoading) return <TableSkeleton rows={5} columns={5} />
 
   return (
     <>
@@ -348,7 +354,7 @@ const SERVICE_ACCOUNT_COLUMNS: DataTableColumnDef<ServiceAccountResponse>[] = [
 function ServiceAccountsTab() {
   const { data, isLoading } = useServiceAccounts()
 
-  if (isLoading) return <Spinner className="py-8" />
+  if (isLoading) return <TableSkeleton rows={5} columns={6} />
 
   return (
     <>
@@ -384,7 +390,7 @@ function NetworksTab() {
     { sortBy: "created_at", pageSize: PAGE_SIZE, facets: ["owner"] },
   )
   const { search, offset, sortBy, sortDir, owner } = list
-  const { data, isLoading, isFetching, error } = useAdminNetworks(params)
+  const { data, isLoading, isFetching, error, refetch } = useAdminNetworks(params)
 
   const total = data?.meta.total ?? 0
   useOffsetGuard(offset, total, isLoading, setList)
@@ -414,6 +420,7 @@ function NetworksTab() {
         isLoading={isLoading}
         error={error}
         errorLabel="networks"
+        onRetry={() => void refetch()}
         primaryHeader="Network"
         primarySortField="name"
         sortBy={sortBy}
@@ -430,17 +437,16 @@ function NetworksTab() {
           </button>
         )}
         rowMenu={(n) => (
-          <Button
-            variant="ghost"
+          <IconButton
+            label="Delete network"
             size="icon"
             className="size-7"
-            aria-label="Delete network"
             onClick={() =>
               showDialog({ kind: "deleteNetwork", id: n.id, label: n.name || n.filename, admin: true })
             }
           >
             <Trash2 className="size-4" />
-          </Button>
+          </IconButton>
         )}
         empty={
           <Empty className="border-0 py-0">
@@ -472,7 +478,7 @@ function RunsTab() {
     { sortBy: "created_at", pageSize: PAGE_SIZE, facets: ["status", "backend"] },
   )
   const { search, offset, sortBy, sortDir, status, backend } = list
-  const { data, isLoading, isFetching, error } = useAdminRuns(params)
+  const { data, isLoading, isFetching, error, refetch } = useAdminRuns(params)
 
   const total = data?.meta.total ?? 0
   useOffsetGuard(offset, total, isLoading, setList)
@@ -509,6 +515,7 @@ function RunsTab() {
         isLoading={isLoading}
         error={error}
         errorLabel="runs"
+        onRetry={() => void refetch()}
         primaryHeader="Workflow"
         primarySortField="workflow"
         sortBy={sortBy}
@@ -525,15 +532,14 @@ function RunsTab() {
           </button>
         )}
         rowMenu={(r) => (
-          <Button
-            variant="ghost"
+          <IconButton
+            label="Delete run"
             size="icon"
             className="size-7"
-            aria-label="Delete run"
             onClick={() => showDialog({ kind: "deleteRun", id: r.id, label: r.workflow, admin: true })}
           >
             <Trash2 className="size-4" />
-          </Button>
+          </IconButton>
         )}
         empty={
           <Empty className="border-0 py-0">
@@ -634,6 +640,11 @@ export default function AdminPage() {
   const { resource = "users" } = useParams()
   const navigate = useNavigate()
   const { canAdminister, mode } = useAuth()
+  const active = (RESOURCES as readonly string[]).includes(resource) ? (resource as Resource) : "users"
+
+  // Nothing to name for someone who is being turned away. The shell's Admin
+  // baseline stands over the access-denied state.
+  useDocumentTitle(canAdminister ? `Admin · ${resourceLabel(active)}` : undefined)
 
   if (mode === "loading") return null
   if (!canAdminister)
@@ -648,7 +659,6 @@ export default function AdminPage() {
         </EmptyHeader>
       </Empty>
     )
-  const active = (RESOURCES as readonly string[]).includes(resource) ? (resource as Resource) : "users"
 
   return (
     <div className="h-full overflow-y-auto">

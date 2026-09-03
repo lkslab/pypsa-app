@@ -29,6 +29,7 @@ let http: FetchStub
 
 beforeEach(() => {
   http = stubFetch()
+  document.title = "PyPSA App"
 })
 
 function LocationProbe() {
@@ -41,7 +42,15 @@ const setup = (path: string) => {
   http.route("/api/v1/auth/me", { username: "alice", role: "user", permissions: [] })
   http.route("/api/v1/networks/", { data: [], meta: { total: 0, owners: [] } })
   http.route("/api/v1/reports/", [])
-  http.route("/api/v1/networks/n1", { id: "n1", name: "", filename: "n1.nc" })
+  // The page reads the owner to decide what it may offer, so a network without
+  // one crashes the render before any assertion gets a chance.
+  http.route("/api/v1/networks/n1", {
+    id: "n1",
+    name: "",
+    filename: "n1.nc",
+    owner: { username: "alice" },
+  })
+  http.route("/api/v1/networks/n1/components/Carrier", { columns: [], index: [], data: [] })
   http.route("/api/v1/projects/", { data: [], meta: { total: 0, owners: [] } })
   http.route("/api/v1/projects/p1/contents", { networks: [], reports: [], runs: [] })
 
@@ -100,5 +109,20 @@ describe("AppRoutes", () => {
     setup("/nonsense")
     expect(await screen.findByText(/page not found/i)).toBeInTheDocument()
     expect(location()).toBe("/nonsense")
+  })
+
+  it("titles the tab from the section a page sits in", async () => {
+    setup("/networks")
+    await waitFor(() => expect(document.title).toBe("Networks · PyPSA App"), { timeout: 5000 })
+  })
+
+  it("lets a network name the tab once it has loaded", async () => {
+    setup("/networks/n1")
+    await waitFor(() => expect(document.title).toBe("n1.nc · PyPSA App"), { timeout: 5000 })
+  })
+
+  it("titles a path nothing matches", async () => {
+    setup("/nonsense")
+    await waitFor(() => expect(document.title).toBe("Not found · PyPSA App"))
   })
 })

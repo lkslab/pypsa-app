@@ -11,6 +11,7 @@ import { ChevronsUpDown, LogOut, Network, Play, Search, Settings, Shield } from 
 import { NavLink, Link, useLocation } from "react-router"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
+import { Kbd } from "@/components/ui/kbd"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import {
   DropdownMenu,
@@ -237,13 +238,12 @@ export function Sidebar() {
           <SidebarMenuItem>
             <SidebarMenuButton
               aria-label="Search commands"
-              title={`Search (${KEYS.palette})`}
-              tooltip="Search"
+              tooltip={{ children: <>Search <Kbd>{KEYS.palette}</Kbd></> }}
               onClick={() => openPalette(true)}
             >
               <Search className="size-4" />
               <span>Search</span>
-              <span className="ml-auto text-xs text-muted-foreground">{KEYS.palette}</span>
+              <Kbd className="ml-auto">{KEYS.palette}</Kbd>
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>

@@ -21,7 +21,7 @@ import {
   SearchInput,
   type ListColumn,
 } from "@/components/list-controls"
-import { TableSkeleton } from "@/components/skeletons"
+import { IconButton } from "@/components/icon-button"
 import { useAuth, useIsOwner, useMayWrite } from "@/stores/auth"
 import type { RunStatus, RunSummary } from "@/lib/api/client"
 import { isTerminalRun, useRuns } from "@/lib/api/queries"
@@ -44,12 +44,14 @@ const COLUMNS: ListColumn<RunSummary>[] = [
   {
     value: "progress",
     label: "Progress",
+    hint: "Finished rules over total rules",
     className: "hidden md:table-cell",
     cell: (r) => <RunProgress finished={r.jobs_finished} total={r.total_job_count} />,
   },
   {
     value: "backend",
     label: "Backend",
+    hint: "Where the run executes",
     className: "hidden lg:table-cell",
     cellClassName: "text-sm",
     cell: (r) => r.backend.name,
@@ -186,9 +188,6 @@ export default function RunsListPage() {
             </div>
           </div>
 
-          {isLoading ? (
-            <TableSkeleton columns={visibleColumns.length + 2} />
-          ) : (
           <ListTable
             columns={visibleColumns}
             rows={data?.data}
@@ -232,7 +231,9 @@ export default function RunsListPage() {
                     />
                   )}
                   <DropdownMenu>
-                    <DropdownMenuTrigger render={<Button variant="ghost" size="icon" className="size-7" />}>
+                    <DropdownMenuTrigger
+                      render={<IconButton label="Run actions" size="icon" className="size-7" />}
+                    >
                       <MoreHorizontal className="size-4" />
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end">
@@ -288,7 +289,6 @@ export default function RunsListPage() {
               </Empty>
             }
           />
-          )}
 
           <div className="flex items-center justify-between text-sm text-muted-foreground">
             <span>

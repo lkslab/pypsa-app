@@ -9,11 +9,13 @@
  */
 import { lazy, Suspense, useRef, useState, type ReactNode } from "react"
 import { Check, CloudOff, Loader2, MoreHorizontal, Pencil, Plus, Printer, Trash2, X } from "lucide-react"
+import { IconButton } from "@/components/icon-button"
 import { IdentityBar } from "@/components/shell/IdentityBar"
 import { LensToggle, type LensOption } from "@/components/shell/LensToggle"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogFooter,
   DialogHeader,
@@ -27,6 +29,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
+import { DetailSkeleton } from "@/components/skeletons"
 import { useNetwork, useReport } from "@/lib/api/queries"
 import { useMayWrite } from "@/stores/auth"
 import { showDialog } from "@/stores/dialogs"
@@ -56,9 +59,9 @@ export default function ReportView({
 }: {
   reportId: string
   /** What to render when the report is gone — close the tab, or link back to the list. */
-  unavailable: (message: string) => ReactNode
+  unavailable: (error: unknown, retry: () => void) => ReactNode
 }) {
-  const { data: fetched, isLoading, error } = useReport(reportId)
+  const { data: fetched, isLoading, error, refetch } = useReport(reportId)
   const mayWrite = useMayWrite()
   // The block the dialog is configuring, reached from a widget's toolbar. The
   // editor holds the text, so a save goes back through the fence it came from.
@@ -77,9 +80,9 @@ export default function ReportView({
   // A surface pointing at a report that is gone (deleted elsewhere, stale deep
   // link). Without this the document sits on its spinner forever.
   if (error || (!isLoading && !report)) {
-    return <>{unavailable(error instanceof Error ? error.message : "It may have been deleted.")}</>
+    return <>{unavailable(error ?? "It may have been deleted.", () => void refetch())}</>
   }
-  if (!report) return <Spinner />
+  if (!report) return <DetailSkeleton />
 
   // Reports are authored, not shared: only the owner edits.
   const editable = mayWrite(report.owner.username)
@@ -119,9 +122,7 @@ export default function ReportView({
         actions={
           <>
             <DropdownMenu>
-              <DropdownMenuTrigger
-                render={<Button variant="ghost" size="icon-xs" aria-label="Report actions" />}
-              >
+              <DropdownMenuTrigger render={<IconButton label="Report actions" size="icon-xs" />}>
                 <MoreHorizontal />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start">
@@ -256,13 +257,14 @@ function NetworkChip({ networkId, onDetach }: { networkId: string; onDetach?: ()
     <span className="flex h-6 shrink-0 items-center gap-1 rounded-md bg-surface-low pl-2 pr-0.5 text-xs">
       <span className="max-w-40 truncate">{network ? network.name || network.filename : "…"}</span>
       {onDetach && (
-        <button
-          aria-label="Detach network"
+        <IconButton
+          label="Detach network"
+          size="icon-xs"
+          className="size-5 opacity-60 hover:opacity-100"
           onClick={onDetach}
-          className="rounded-sm p-0.5 opacity-60 hover:opacity-100"
         >
           <X className="size-3" />
-        </button>
+        </IconButton>
       )}
     </span>
   )
@@ -298,7 +300,10 @@ function RenameDialog({
         >
           <Input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Report name" />
           <DialogFooter className="mt-4">
-            <Button type="submit" disabled={!name.trim()}>
+            <DialogClose render={<Button variant="outline" className="min-w-24" />}>
+              Cancel
+            </DialogClose>
+            <Button type="submit" className="min-w-24" disabled={!name.trim()}>
               Rename
             </Button>
           </DialogFooter>

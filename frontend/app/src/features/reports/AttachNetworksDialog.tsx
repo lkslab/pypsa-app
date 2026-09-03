@@ -3,7 +3,15 @@ import { Check } from "lucide-react"
 import { PypsaIcon } from "@/components/PypsaIcon"
 import { Empty, ErrorState, Row } from "@/components/list-rows"
 import { SearchInput } from "@/components/list-controls"
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Button } from "@/components/ui/button"
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { NETWORK_NAME_LOOKUP, useNetworks } from "@/lib/api/queries"
 
@@ -23,7 +31,7 @@ export function AttachNetworksDialog({
   onToggle: (networkId: string) => void
 }) {
   const [search, setSearch] = useState("")
-  const { data, isLoading, error } = useNetworks(NETWORK_NAME_LOOKUP)
+  const { data, isLoading, error, refetch } = useNetworks(NETWORK_NAME_LOOKUP)
   const term = search.trim().toLowerCase()
   const networks = (data?.data ?? []).filter((n) =>
     !term || `${n.name ?? ""} ${n.filename}`.toLowerCase().includes(term),
@@ -39,10 +47,11 @@ export function AttachNetworksDialog({
           placeholder="Search networks…"
           value={search}
           onChange={setSearch}
+          autoFocus
         />
         <ScrollArea className="-mx-6 h-72">
           {isLoading && <Empty>Loading…</Empty>}
-          {error && <ErrorState error={error} />}
+          {error && <ErrorState error={error} onRetry={() => void refetch()} />}
           {!isLoading && !error && !networks.length && <Empty>No networks match.</Empty>}
           {networks.map((n) => (
             <Row
@@ -55,6 +64,11 @@ export function AttachNetworksDialog({
             />
           ))}
         </ScrollArea>
+        <DialogFooter>
+          <DialogClose render={<Button variant="outline" className="min-w-24" />}>
+            Done
+          </DialogClose>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   )

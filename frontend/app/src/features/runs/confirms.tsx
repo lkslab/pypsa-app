@@ -20,7 +20,12 @@ export function CancelRunConfirm({
       description={`“${request.label}” will be stopped. Work already done is kept.`}
       confirmLabel="Cancel run"
       cancelLabel="Keep running"
-      onConfirm={() => cancelRun.mutate(request.id)}
+      onConfirm={() =>
+        cancelRun
+          .mutateAsync(request.id)
+          .then(() => onOpenChange(false))
+          .catch(() => {})
+      }
       onOpenChange={onOpenChange}
     />
   )
@@ -38,7 +43,14 @@ export function DeleteRunConfirm({
     <ConfirmDialog
       title="Delete run?"
       description={`“${request.label}”, its record and its outputs are removed permanently.`}
-      onConfirm={() => remove.mutate({ id: request.id, admin: request.admin })}
+      confirmLabel="Delete run"
+      cancelLabel="Keep run"
+      onConfirm={() =>
+        remove
+          .mutateAsync({ id: request.id, admin: request.admin })
+          .then(() => onOpenChange(false))
+          .catch(() => {})
+      }
       onOpenChange={onOpenChange}
     />
   )
@@ -58,8 +70,14 @@ export function PublishRunConfirm({
       title="Make run public?"
       description={`Everyone signed in to this server will be able to open “${request.label}”. You can make it private again at any time.`}
       confirmLabel="Make public"
+      cancelLabel="Keep private"
       destructive={false}
-      onConfirm={() => setVisibility.mutate({ id: request.id, visibility: "public" })}
+      onConfirm={() =>
+        setVisibility
+          .mutateAsync({ id: request.id, visibility: "public" })
+          .then(() => onOpenChange(false))
+          .catch(() => {})
+      }
       onOpenChange={onOpenChange}
     />
   )

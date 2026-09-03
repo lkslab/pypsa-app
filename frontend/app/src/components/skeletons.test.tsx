@@ -2,9 +2,9 @@
  * Loading placeholders for the routed pages. These only need to render the right
  * shape, so the tests check structure not styling.
  */
-import { render } from "@testing-library/react"
+import { render, screen } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
-import { DetailSkeleton, PageSkeleton, TableSkeleton } from "./skeletons"
+import { DetailSkeleton, PageSkeleton, SkeletonRows, TableSkeleton } from "./skeletons"
 
 describe("TableSkeleton", () => {
   it("renders the requested row count", () => {
@@ -23,6 +23,27 @@ describe("TableSkeleton", () => {
     for (const row of container.querySelectorAll("tbody tr")) {
       expect(row.querySelectorAll("td")).toHaveLength(4)
     }
+  })
+
+  it("draws the shape through a real table so it lines up with ListTable", () => {
+    render(<TableSkeleton rows={2} columns={3} />)
+    expect(screen.getByRole("table")).toBeInTheDocument()
+  })
+})
+
+describe("SkeletonRows", () => {
+  const inTable = (ui: React.ReactElement) =>
+    render(
+      <table>
+        <tbody>{ui}</tbody>
+      </table>,
+    )
+
+  it("renders one cell per column in every row", () => {
+    const { container } = inTable(<SkeletonRows rows={3} columns={2} />)
+    const rows = container.querySelectorAll("tbody tr")
+    expect(rows).toHaveLength(3)
+    for (const row of rows) expect(row.querySelectorAll("td")).toHaveLength(2)
   })
 })
 

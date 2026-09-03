@@ -14,8 +14,13 @@ import {
   BreadcrumbPage,
   BreadcrumbSeparator,
 } from "@/components/ui/breadcrumb"
+import { Kbd } from "@/components/ui/kbd"
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { IconButton } from "@/components/icon-button"
 import { PageSkeleton } from "@/components/skeletons"
+import { useBaselineTitle } from "@/lib/document-title"
+import { KEYS } from "@/lib/keys"
 import { useRunCompletionNotices } from "@/features/runs/use-run-notices"
 import { ChatToggle } from "@/features/workspace/WorkspaceFrame"
 import { useAuth } from "@/stores/auth"
@@ -51,13 +56,15 @@ function DevBanner() {
         </a>
         .
       </span>
-      <button
+      {/* The ghost hover greys disappear on the primary fill, so this one brings its own. */}
+      <IconButton
+        label="Dismiss"
         onClick={dismiss}
-        aria-label="Dismiss"
-        className="absolute right-2 rounded-sm p-0.5 hover:bg-primary-foreground/20"
+        size="icon-xs"
+        className="absolute right-2 hover:bg-primary-foreground/20 hover:text-primary-foreground dark:hover:bg-primary-foreground/20"
       >
         <X className="size-4" />
-      </button>
+      </IconButton>
     </div>
   )
 }
@@ -73,11 +80,14 @@ const SECTIONS: Record<string, string> = {
   admin: "Admin",
 }
 
+/** The section a pathname belongs to, the key into SECTIONS. */
+const sectionOf = (pathname: string): string => pathname.split("/").filter(Boolean)[0] ?? ""
+
 /** Header breadcrumbs, a pathname-derived root plus store-published tail. */
 export function ShellBreadcrumbs() {
   const { pathname } = useLocation()
   const trailing = useBreadcrumbSegments()
-  const first = pathname.split("/").filter(Boolean)[0] ?? ""
+  const first = sectionOf(pathname)
   const rootLabel = SECTIONS[first] ?? "Home"
   const rootHref = first in SECTIONS ? `/${first}` : "/"
 
@@ -107,7 +117,10 @@ export function ShellBreadcrumbs() {
 }
 
 export function AppShell() {
+  const { pathname } = useLocation()
   const { runsEnabled } = useAuth()
+  // The baseline title for every routed page. A detail page below overrides it.
+  useBaselineTitle(SECTIONS[sectionOf(pathname)])
   // A run outlives the user's attention, so finishing has to announce itself.
   useRunCompletionNotices(runsEnabled)
   // The layout store stays the source of truth. The provider mirrors it.
@@ -129,7 +142,12 @@ export function AppShell() {
           <Sidebar />
           <SidebarInset className="min-w-0 bg-editor">
             <div className="flex h-11 shrink-0 items-center gap-2 border-b border-chrome-border px-2">
-              <SidebarTrigger />
+              <Tooltip>
+                <TooltipTrigger render={<SidebarTrigger />} />
+                <TooltipContent side="bottom">
+                  Toggle sidebar <Kbd>{KEYS.sidebar}</Kbd>
+                </TooltipContent>
+              </Tooltip>
               <div className="h-4 w-px bg-border" />
               <ShellBreadcrumbs />
               {inWorkspace && (

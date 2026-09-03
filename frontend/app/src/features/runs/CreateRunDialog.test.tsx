@@ -193,6 +193,14 @@ describe("CreateRunDialog", () => {
     })
   })
 
+  it("closes via Cancel without launching anything", async () => {
+    const { onOpenChange } = setup()
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }))
+
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+    expect(posted()).toBeUndefined()
+  })
+
   it("closes and navigates to the new run once the launch succeeds", async () => {
     http.route("/api/v1/runs/", { id: "r7", status: "QUEUED" })
     const { onOpenChange } = setup()

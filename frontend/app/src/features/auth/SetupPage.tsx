@@ -6,6 +6,7 @@ import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field
 import { Input } from "@/components/ui/input"
 import { PypsaIcon } from "@/components/PypsaIcon"
 import { api, errorMessage, unwrap } from "@/lib/api/client"
+import { useDocumentTitle } from "@/lib/document-title"
 import { useAuth } from "@/stores/auth"
 
 export default function SetupPage() {
@@ -16,6 +17,8 @@ export default function SetupPage() {
   const [password, setPassword] = useState("")
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  useDocumentTitle("Set up")
 
   // Only reachable while the users table is empty; otherwise there is nothing to set up.
   if (!setupRequired) return <Navigate to="/" replace />

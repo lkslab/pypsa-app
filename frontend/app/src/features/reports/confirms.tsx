@@ -22,7 +22,14 @@ export function DeleteReportConfirm({
       // Charts and prose are authored here, so say what is lost. The attached
       // networks are only referenced and survive.
       description={`“${request.label}” and everything written in it will be permanently deleted. The networks it reads stay.`}
-      onConfirm={() => remove.mutate(request.id)}
+      confirmLabel="Delete report"
+      cancelLabel="Keep report"
+      onConfirm={() =>
+        remove
+          .mutateAsync(request.id)
+          .then(() => onOpenChange(false))
+          .catch(() => {})
+      }
       onOpenChange={onOpenChange}
     />
   )
@@ -69,13 +76,14 @@ export function DiscardEditsConfirm({
     const tabs = useTabStore.getState()
     if (request.mode === "close") tabs.close(request.groupId, request.key)
     else tabs.closeOthers(request.groupId, request.key)
+    onOpenChange(false)
   }
 
   return (
     <ConfirmDialog
       title={request.mode === "close" ? "Discard unsaved edits?" : "Discard unsaved edits in other tabs?"}
       description={description}
-      confirmLabel="Discard and close"
+      confirmLabel="Discard changes"
       cancelLabel="Keep editing"
       onConfirm={confirm}
       onOpenChange={onOpenChange}

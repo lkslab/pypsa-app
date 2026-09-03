@@ -15,8 +15,10 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
 import { Pagination, PaginationContent, PaginationItem } from "@/components/ui/pagination"
-import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { IconButton } from "@/components/icon-button"
+import { SkeletonRows } from "@/components/skeletons"
 import { errorMessage } from "@/lib/api/client"
 import { cn } from "@/lib/utils"
 
@@ -48,6 +50,8 @@ export interface ColumnOption {
 export interface ListColumn<T> {
   value: string
   label: string
+  /** Tooltip on the header, for labels a reader cannot decode from the word alone. */
+  hint?: string
   /** Responsive visibility, applied to header and cells together. */
   className?: string
   cellClassName?: string
@@ -62,12 +66,14 @@ export function SearchInput({
   placeholder,
   className,
   inputClassName,
+  autoFocus,
 }: {
   value: string
   onChange: (value: string) => void
   placeholder?: string
   className?: string
   inputClassName?: string
+  autoFocus?: boolean
 }) {
   return (
     <div className={cn("relative", className)}>
@@ -77,6 +83,7 @@ export function SearchInput({
         placeholder={placeholder}
         value={value}
         onChange={(e) => onChange(e.target.value)}
+        autoFocus={autoFocus}
       />
     </div>
   )
@@ -218,6 +225,24 @@ export function SortButton({
   )
 }
 
+/** Wraps a header label in a tooltip when the word alone does not carry it. */
+function HeaderHint({ hint, children }: { hint?: string; children: ReactNode }): ReactNode {
+  if (!hint) return children
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<span className="underline decoration-dotted underline-offset-4" />}>
+        {children}
+      </TooltipTrigger>
+      <TooltipContent>{hint}</TooltipContent>
+    </Tooltip>
+  )
+}
+
+// A pinned cell paints over its neighbours, so it carries its own opaque
+// background, plus the row hover tint the row can no longer show through it.
+const PINNED =
+  "sticky left-0 z-10 bg-card group-hover/row:bg-[color-mix(in_oklab,var(--muted)_50%,var(--card))]"
+
 /**
  * The table shell every list surface draws: sortable header, loading skeletons,
  * one error row, one empty state, then the rows. The caller owns what a row
@@ -231,6 +256,7 @@ export function ListTable<T>({
   errorLabel,
   onRetry,
   primaryHeader,
+  primaryHint,
   primarySortField,
   sortBy,
   sortDir,
@@ -251,6 +277,8 @@ export function ListTable<T>({
   /** Refetch, offered in the error row. */
   onRetry?: () => void
   primaryHeader: string
+  /** Tooltip on the primary header, same purpose as `ListColumn.hint`. */
+  primaryHint?: string
   primarySortField: string
   sortBy: string
   sortDir: "asc" | "desc"
@@ -270,38 +298,35 @@ export function ListTable<T>({
     <Card className="gap-0 py-0">
       <Table>
         <TableHeader>
-          <TableRow>
-            <TableHead>
-              <SortButton field={primarySortField} sortBy={sortBy} sortDir={sortDir} onSort={onSort}>
-                {primaryHeader}
-              </SortButton>
+          <TableRow className="group/row">
+            <TableHead className={cn("px-4 py-3", PINNED)}>
+              <HeaderHint hint={primaryHint}>
+                <SortButton field={primarySortField} sortBy={sortBy} sortDir={sortDir} onSort={onSort}>
+                  {primaryHeader}
+                </SortButton>
+              </HeaderHint>
             </TableHead>
             {columns.map((col) => (
-              <TableHead key={col.value} className={col.className}>
-                {col.sortField ? (
-                  <SortButton field={col.sortField} sortBy={sortBy} sortDir={sortDir} onSort={onSort}>
-                    {col.label}
-                  </SortButton>
-                ) : (
-                  col.label
-                )}
+              <TableHead key={col.value} className={cn("px-4 py-3", col.className)}>
+                <HeaderHint hint={col.hint}>
+                  {col.sortField ? (
+                    <SortButton field={col.sortField} sortBy={sortBy} sortDir={sortDir} onSort={onSort}>
+                      {col.label}
+                    </SortButton>
+                  ) : (
+                    col.label
+                  )}
+                </HeaderHint>
               </TableHead>
             ))}
-            <TableHead className="w-10" />
+            <TableHead className="w-10 px-4 py-3" />
           </TableRow>
         </TableHeader>
         <TableBody>
-          {isLoading &&
-            Array.from({ length: 5 }).map((_, i) => (
-              <TableRow key={i}>
-                <TableCell colSpan={span}>
-                  <Skeleton className="h-6 w-full" />
-                </TableCell>
-              </TableRow>
-            ))}
+          {isLoading && <SkeletonRows rows={5} columns={span} />}
           {!!error && (
             <TableRow className="hover:bg-transparent">
-              <TableCell colSpan={span} className="py-12 text-center">
+              <TableCell colSpan={span} className="px-4 py-12 text-center">
                 <p className="text-destructive">
                   Could not load {errorLabel}: {errorMessage(error)}
                 </p>
@@ -316,7 +341,7 @@ export function ListTable<T>({
           )}
           {!isLoading && !error && rows?.length === 0 && (
             <TableRow className="hover:bg-transparent">
-              <TableCell colSpan={span} className="py-12">
+              <TableCell colSpan={span} className="px-4 py-12">
                 {filteredEmpty ?? empty}
               </TableCell>
             </TableRow>
@@ -324,7 +349,7 @@ export function ListTable<T>({
           {rows?.map((row) => (
             <TableRow
               key={rowKey(row)}
-              className={onRowClick && "cursor-pointer"}
+              className={cn("group/row", onRowClick && "cursor-pointer")}
               // Opening a row was mouse-only; the row menu never carried "open".
               tabIndex={onRowClick ? 0 : undefined}
               role={onRowClick ? "button" : undefined}
@@ -339,13 +364,15 @@ export function ListTable<T>({
                 })
               }
             >
-              <TableCell>{renderPrimaryCell(row)}</TableCell>
+              <TableCell className={cn("px-4 py-3", PINNED)}>{renderPrimaryCell(row)}</TableCell>
               {columns.map((col) => (
-                <TableCell key={col.value} className={cn(col.className, col.cellClassName)}>
+                <TableCell key={col.value} className={cn("px-4 py-3", col.className, col.cellClassName)}>
                   {col.cell(row)}
                 </TableCell>
               ))}
-              <TableCell onClick={(e) => e.stopPropagation()}>{rowMenu(row)}</TableCell>
+              <TableCell className="w-10 px-4 py-2" onClick={(e) => e.stopPropagation()}>
+                {rowMenu(row)}
+              </TableCell>
             </TableRow>
           ))}
         </TableBody>
@@ -375,29 +402,29 @@ export function Pager({
     <Pagination className={cn("mx-0 w-auto justify-start", className)}>
       <PaginationContent className="gap-2">
         <PaginationItem>
-          <Button
+          <IconButton
+            label="Previous page"
             variant="outline"
             size="icon-xs"
-            aria-label="Previous page"
             disabled={offset === 0}
             onClick={() => onOffset(Math.max(0, offset - pageSize))}
           >
             <ChevronLeft />
-          </Button>
+          </IconButton>
         </PaginationItem>
         <PaginationItem className="px-1 text-xs tabular-nums text-muted-foreground">
           {page} / {pages}
         </PaginationItem>
         <PaginationItem>
-          <Button
+          <IconButton
+            label="Next page"
             variant="outline"
             size="icon-xs"
-            aria-label="Next page"
             disabled={offset + pageSize >= total}
             onClick={() => onOffset(offset + pageSize)}
           >
             <ChevronRight />
-          </Button>
+          </IconButton>
         </PaginationItem>
       </PaginationContent>
     </Pagination>

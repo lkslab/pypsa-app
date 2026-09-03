@@ -9,6 +9,7 @@ import { Shimmer } from "@/components/ai-elements/shimmer"
 import { ToolsUsed, type ToolCallView, type ToolState } from "@/components/ai-elements/tool"
 import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { IconButton } from "@/components/icon-button"
 import type { AgentUsage } from "@/lib/api/agent-stream"
 import type { FigurePart, MessagePart } from "@/lib/api/client"
 import { copyToClipboard } from "@/lib/clipboard"
@@ -193,14 +194,15 @@ function TurnActions({ view, isLast }: { view: TurnView; isLast?: boolean }) {
       }`}
     >
       {text && (
-        <button
+        <IconButton
+          label={copied ? "Copied" : "Copy"}
           type="button"
-          aria-label={copied ? "Copied" : "Copy"}
+          size="icon-xs"
           onClick={copy}
-          className="text-muted-foreground transition-colors hover:text-foreground"
+          className="text-muted-foreground"
         >
           {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-        </button>
+        </IconButton>
       )}
       {usage && isLast && (
         <Tooltip>

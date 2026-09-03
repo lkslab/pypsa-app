@@ -7,6 +7,8 @@
 import { useMemo, useRef, useState } from "react"
 import { ArrowLeft, Pencil, Search, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
+import { IconButton } from "@/components/icon-button"
 import { RunStatusDot } from "@/features/runs/status"
 import type { AgentSessionResponse, RunStatus } from "@/lib/api/client"
 import {
@@ -59,9 +61,9 @@ export function SessionHistory({
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex h-9 shrink-0 items-center gap-1 border-b border-chrome-border px-2">
-        <Button variant="ghost" size="icon-sm" aria-label="Back to chat" onClick={onBack}>
+        <IconButton label="Back to chat" onClick={onBack}>
           <ArrowLeft className="size-4" />
-        </Button>
+        </IconButton>
         <span className="min-w-0 flex-1 truncate text-panel font-medium">Chats</span>
         <Button size="sm" onClick={onNewChat} disabled={creating}>
           New chat
@@ -81,7 +83,11 @@ export function SessionHistory({
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto py-1" role="list">
         {groups.length === 0 ? (
-          <p className="px-3 py-6 text-center text-sm text-muted-foreground">No sessions found.</p>
+          <Empty className="border-0">
+            <EmptyHeader>
+              <EmptyTitle>No sessions found.</EmptyTitle>
+            </EmptyHeader>
+          </Empty>
         ) : (
           groups.map(([group, rows]) => (
             <div key={group}>
@@ -148,22 +154,24 @@ function SessionRow({
         <span className="text-xs text-muted-foreground">{formatRelative(session.updated_at)}</span>
       </button>
       {session.pending_run && <RunStatusDot status={session.pending_run.status as RunStatus} />}
-      <button
+      <IconButton
+        label={`Rename ${session.name}`}
         type="button"
-        aria-label={`Rename ${session.name}`}
-        className="rounded-sm p-1 opacity-0 hover:bg-muted focus-visible:opacity-100 group-hover/row:opacity-100"
+        size="icon-xs"
+        className="opacity-0 focus-visible:opacity-100 group-hover/row:opacity-100"
         onClick={() => setEditing(true)}
       >
         <Pencil className="size-3.5" />
-      </button>
-      <button
+      </IconButton>
+      <IconButton
+        label={`Delete ${session.name}`}
         type="button"
-        aria-label={`Delete ${session.name}`}
-        className="rounded-sm p-1 opacity-0 hover:bg-muted focus-visible:opacity-100 group-hover/row:opacity-100"
+        size="icon-xs"
+        className="opacity-0 focus-visible:opacity-100 group-hover/row:opacity-100"
         onClick={onDelete}
       >
         <Trash2 className="size-3.5" />
-      </button>
+      </IconButton>
     </div>
   )
 }

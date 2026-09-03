@@ -1,10 +1,11 @@
-import { useRef, useState, type FormEvent } from "react"
+import { useEffect, useRef, useState, type FormEvent } from "react"
 import { ChevronRight, Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { Combobox } from "@/components/ui/combobox"
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -45,8 +46,15 @@ export function CreateRunDialog({ open, initial, onOpenChange }: Props) {
   const [error, setError] = useState<{ field: RunFormField; message: string } | null>(null)
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const formRef = useRef<HTMLFormElement>(null)
+  const projectFieldRef = useRef<HTMLDivElement>(null)
   const createRun = useCreateRun()
   const busy = createRun.isPending
+
+  // Combobox has no autoFocus prop of its own, so the trigger button it
+  // renders is focused directly once the dialog has mounted.
+  useEffect(() => {
+    if (open) projectFieldRef.current?.querySelector<HTMLButtonElement>("button")?.focus()
+  }, [open])
 
   // The project pins the workflow on its first run, so an already-pinned URL is
   // shown read-only and the workflow is sent only while the project is unpinned.
@@ -123,14 +131,16 @@ export function CreateRunDialog({ open, initial, onOpenChange }: Props) {
           )}
           <Field>
             <FieldLabel>Project *</FieldLabel>
-            <Combobox
-              options={projects.map((p) => ({ value: p.id, label: p.name }))}
-              value={form.projectId || null}
-              onSelect={(v) => set("projectId", v)}
-              placeholder="Select a project"
-              emptyText="No projects yet."
-              aria-label="Project"
-            />
+            <div ref={projectFieldRef}>
+              <Combobox
+                options={projects.map((p) => ({ value: p.id, label: p.name }))}
+                value={form.projectId || null}
+                onSelect={(v) => set("projectId", v)}
+                placeholder="Select a project"
+                emptyText="No projects yet."
+                aria-label="Project"
+              />
+            </div>
             {fieldError("projectId")}
           </Field>
           {pinnedWorkflow ? (
@@ -204,7 +214,14 @@ export function CreateRunDialog({ open, initial, onOpenChange }: Props) {
           </Collapsible>
 
           <DialogFooter>
-            <Button type="submit" disabled={busy || noBackends || !form.projectId}>
+            <DialogClose render={<Button variant="outline" className="min-w-24" disabled={busy} />}>
+              Cancel
+            </DialogClose>
+            <Button
+              type="submit"
+              className="min-w-24"
+              disabled={busy || noBackends || !form.projectId}
+            >
               {busy && <Loader2 className="size-4 animate-spin" />}
               Launch run
             </Button>

@@ -179,6 +179,18 @@ describe("OpenLocalDialog", () => {
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
     expect(registerPost(http)).toBeUndefined()
   })
+
+  it("closes via Cancel without registering anything", async () => {
+    const http = localSetup()
+    const onOpenChange = vi.fn()
+    renderDialog(<OpenLocalDialog open onOpenChange={onOpenChange} />)
+
+    await userEvent.click(await screen.findByRole("button", { name: "Cancel" }))
+
+    expect(onOpenChange).toHaveBeenCalledWith(false, expect.anything())
+    expect(registerPost(http)).toBeUndefined()
+    expect(registerNetworkPost(http)).toBeUndefined()
+  })
 })
 
 describe("NewProjectDialog", () => {
@@ -279,6 +291,8 @@ describe("NewProjectDialog", () => {
 
 /** A registered project's directory belongs to the user, so the confirm must promise it forgets the project and leaves the directory untouched. */
 describe("DeleteProjectDialog on a registered project", () => {
+  let onDeleteOpenChange: ReturnType<typeof vi.fn<(open: boolean) => void>>
+
   const renderDelete = async (path: string | null) => {
     const http = stubFetch()
     http.route("/api/v1/version/", {
@@ -294,7 +308,8 @@ describe("DeleteProjectDialog on a registered project", () => {
       reports: [],
       sessions: [],
     })
-    renderDialog(<DeleteProjectDialog projectId={PROJECT_ID} onOpenChange={vi.fn()} />)
+    onDeleteOpenChange = vi.fn<(open: boolean) => void>()
+    renderDialog(<DeleteProjectDialog projectId={PROJECT_ID} onOpenChange={onDeleteOpenChange} />)
     return within(await screen.findByRole("alertdialog"))
   }
 
@@ -302,8 +317,26 @@ describe("DeleteProjectDialog on a registered project", () => {
     const dialog = await renderDelete(`${HOME}/wf`)
     expect(await dialog.findByText(/unregister project\?/i)).toBeInTheDocument()
     expect(dialog.getByRole("button", { name: /unregister project/i })).toBeInTheDocument()
+    expect(dialog.getByRole("button", { name: "Keep project" })).toBeInTheDocument()
     expect(dialog.getByText(new RegExp(`${HOME}/wf`))).toBeInTheDocument()
     expect(dialog.queryByText(/permanently deleted/i)).not.toBeInTheDocument()
+  })
+
+  it("stays open until the delete lands", async () => {
+    const dialog = await renderDelete(null)
+    await dialog.findByText(/delete project\?/i)
+    // The project is on screen, so from here every request is the delete itself.
+    stallFetch()
+    await userEvent.type(dialog.getByRole("textbox"), PROJECT.name)
+
+    const confirm = dialog.getByRole("button", { name: "Delete project" })
+    await waitFor(() => expect(confirm).toBeEnabled())
+    await userEvent.click(confirm)
+
+    // The DELETE never answers here, so the dialog has nothing to close on yet.
+    await waitFor(() => expect(confirm).toBeDisabled())
+    expect(dialog.getByRole("button", { name: "Keep project" })).toBeDisabled()
+    expect(onDeleteOpenChange).not.toHaveBeenCalled()
   })
 
   it("still threatens a provisioned project, which the app does own", async () => {

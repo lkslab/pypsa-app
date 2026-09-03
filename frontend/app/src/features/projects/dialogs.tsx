@@ -9,6 +9,7 @@ import { ConfirmDialog } from "@/components/ConfirmDialog"
 import { FileChooser, type ChooserPick } from "@/features/projects/FileChooser"
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -18,6 +19,7 @@ import {
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Spinner } from "@/components/ui/spinner"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import type { ProjectResponse } from "@/lib/api/client"
@@ -95,7 +97,10 @@ function ServerNewProjectDialog({ open, onOpenChange }: DialogProps) {
             />
           </Field>
           <DialogFooter>
-            <Button type="submit" disabled={!name.trim() || create.isPending}>
+            <DialogClose render={<Button variant="outline" className="min-w-24" />}>
+              Cancel
+            </DialogClose>
+            <Button type="submit" className="min-w-24" disabled={!name.trim() || create.isPending}>
               {create.isPending && <Loader2 className="size-4 animate-spin" />}
               Create project
             </Button>
@@ -184,7 +189,10 @@ function CloneProjectDialog({ open, onOpenChange }: DialogProps) {
             />
           </Field>
           <DialogFooter>
-            <Button type="submit" disabled={!target || !workflow.trim()}>
+            <DialogClose render={<Button variant="outline" className="min-w-24" />}>
+              Cancel
+            </DialogClose>
+            <Button type="submit" className="min-w-24" disabled={!target || !workflow.trim()}>
               Clone and register
             </Button>
           </DialogFooter>
@@ -220,7 +228,17 @@ export function OpenLocalDialog({ open, onOpenChange }: DialogProps) {
           </DialogDescription>
         </DialogHeader>
         <div className="min-h-0 flex-1 rounded-md border">
-          <FileChooser select="any" confirmLabel="Open" busy={busy} onConfirm={confirm} />
+          <FileChooser
+            select="any"
+            confirmLabel="Open"
+            busy={busy}
+            onConfirm={confirm}
+            footerStart={
+              <DialogClose render={<Button variant="outline" size="sm" className="min-w-24" />}>
+                Cancel
+              </DialogClose>
+            }
+          />
         </div>
       </DialogContent>
     </Dialog>
@@ -243,9 +261,7 @@ export function EditProjectDialog({ projectId, open, onOpenChange }: DialogProps
         {project ? (
           <EditProjectForm project={project} onOpenChange={onOpenChange} />
         ) : (
-          <div className="flex justify-center py-8">
-            <Loader2 className="size-4 animate-spin text-muted-foreground" />
-          </div>
+          <Spinner className="py-8" />
         )}
       </DialogContent>
     </Dialog>
@@ -347,7 +363,10 @@ function EditProjectForm({
         </div>
       )}
       <DialogFooter>
-        <Button type="submit" disabled={!form.name.trim() || update.isPending}>
+        <DialogClose render={<Button variant="outline" className="min-w-24" />}>
+          Cancel
+        </DialogClose>
+        <Button type="submit" className="min-w-24" disabled={!form.name.trim() || update.isPending}>
           {update.isPending && <Loader2 className="size-4 animate-spin" />}
           Save
         </Button>
@@ -435,11 +454,17 @@ export function DeleteProjectDialog({
       title={registered ? "Unregister project?" : "Delete project?"}
       description={description}
       confirmLabel={registered ? "Unregister project" : "Delete project"}
+      cancelLabel="Keep project"
       // The name has to be typed out, because this takes more than the project.
       confirmPhrase={project?.name}
       // No project yet means no phrase to type, which would leave the gate open.
-      busy={remove.isPending || !project}
-      onConfirm={() => remove.mutate(projectId, { onSuccess: () => onOpenChange(false) })}
+      disabled={!project}
+      onConfirm={() =>
+        remove
+          .mutateAsync(projectId)
+          .then(() => onOpenChange(false))
+          .catch(() => {})
+      }
       onOpenChange={onOpenChange}
     />
   )

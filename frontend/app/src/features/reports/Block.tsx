@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { Spinner } from "@/components/ui/spinner"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { ErrorState } from "@/components/list-rows"
 import { formatNumber } from "@/lib/format"
 import { useCarrierColors } from "@/lib/registry/carriers"
 import { cn } from "@/lib/utils"
@@ -141,9 +142,7 @@ function ChartContent({
       ) : active.isLoading ? (
         <Spinner />
       ) : active.error ? (
-        <p className="flex h-full items-center justify-center px-4 text-center text-xs text-destructive">
-          {active.error instanceof Error ? active.error.message : String(active.error)}
-        </p>
+        <ErrorState error={active.error} onRetry={() => void active.refetch()} />
       ) : isEmpty ? (
         <NoData />
       ) : !isEcharts && plot.data ? (

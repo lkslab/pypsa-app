@@ -10,7 +10,7 @@
 import { useMemo } from "react"
 import { ChevronDown, ChevronRight, FileText, Folder, FolderOpen } from "lucide-react"
 import { Link, matchPath, useLocation, useNavigate } from "react-router"
-import { Row } from "@/components/list-rows"
+import { Empty as PanelEmpty, Row } from "@/components/list-rows"
 import { PypsaIcon } from "@/components/PypsaIcon"
 import { SidebarGroup, SidebarGroupLabel } from "@/components/ui/sidebar"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
@@ -96,9 +96,7 @@ function ProjectTree({ projectId }: { projectId: string }) {
 
   return (
     <div className="pl-2">
-      {isEmpty && (
-        <div className="px-2 py-1 text-panel italic text-muted-foreground">No items yet</div>
-      )}
+      {isEmpty && <PanelEmpty>No items yet</PanelEmpty>}
       {networks.length > 0 && (
         <Category title="Networks" count={networks.length}>
           {networks.map((row) => {

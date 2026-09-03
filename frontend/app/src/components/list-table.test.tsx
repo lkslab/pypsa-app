@@ -3,11 +3,12 @@
  * refetch on focus, so the error row is the only way back from a blip — and the
  * rows are the only way into a network, run or report.
  */
-import { render, screen } from "@testing-library/react"
+import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
+import { TooltipProvider } from "@/components/ui/tooltip"
 import { ApiError } from "@/lib/api/client"
-import { ListTable } from "./list-controls"
+import { ListTable, type ListColumn } from "./list-controls"
 
 interface Row {
   id: string
@@ -19,25 +20,31 @@ const ROWS: Row[] = [
   { id: "n2", name: "belgium.nc" },
 ]
 
+const COLUMNS: ListColumn<Row>[] = [
+  { value: "snapshots", label: "Snapshots", hint: "Time steps in the network", cell: () => 8760 },
+]
+
 const setup = (props: Partial<Parameters<typeof ListTable<Row>>[0]> = {}) =>
   render(
-    <ListTable<Row>
-      columns={[]}
-      rows={ROWS}
-      isLoading={false}
-      error={null}
-      errorLabel="networks"
-      primaryHeader="Name"
-      primarySortField="name"
-      sortBy="name"
-      sortDir="asc"
-      onSort={vi.fn()}
-      rowKey={(r) => r.id}
-      renderPrimaryCell={(r) => r.name}
-      rowMenu={() => null}
-      empty={<span>No networks yet</span>}
-      {...props}
-    />,
+    <TooltipProvider>
+      <ListTable<Row>
+        columns={[]}
+        rows={ROWS}
+        isLoading={false}
+        error={null}
+        errorLabel="networks"
+        primaryHeader="Name"
+        primarySortField="name"
+        sortBy="name"
+        sortDir="asc"
+        onSort={vi.fn()}
+        rowKey={(r) => r.id}
+        renderPrimaryCell={(r) => r.name}
+        rowMenu={() => null}
+        empty={<span>No networks yet</span>}
+        {...props}
+      />
+    </TooltipProvider>,
   )
 
 describe("ListTable error row", () => {
@@ -91,5 +98,46 @@ describe("ListTable rows", () => {
   it("leaves rows unfocusable when there is nothing to open", () => {
     setup({ onRowClick: undefined })
     expect(rowFor("grid.nc")).not.toHaveAttribute("tabindex")
+  })
+})
+
+describe("ListTable header hints", () => {
+  /** The popup is portalled out of the render container, so go through the document. */
+  const tooltip = () => document.querySelector('[data-slot="tooltip-content"]')
+
+  it("explains an abstract column label on hover", async () => {
+    setup({ columns: COLUMNS })
+
+    await userEvent.hover(screen.getByText("Snapshots"))
+    await waitFor(() => expect(tooltip()).not.toBeNull())
+    expect(tooltip()).toHaveTextContent("Time steps in the network")
+  })
+
+  it("leaves a self-explanatory label without one", () => {
+    setup({ columns: [{ value: "owner", label: "Owner", cell: () => "ada" }] })
+
+    expect(screen.getByText("Owner").closest('[data-slot="tooltip-trigger"]')).toBeNull()
+  })
+
+  it("explains the primary column when primaryHint is set", async () => {
+    setup({ primaryHint: "The file backing the network" })
+
+    await userEvent.hover(screen.getByText("Name"))
+    await waitFor(() => expect(tooltip()).not.toBeNull())
+    expect(tooltip()).toHaveTextContent("The file backing the network")
+  })
+})
+
+describe("ListTable loading", () => {
+  it("draws skeleton rows under the real column headers", () => {
+    const { container } = setup({ rows: undefined, isLoading: true, columns: COLUMNS })
+
+    expect(screen.getByRole("columnheader", { name: "Name" })).toBeInTheDocument()
+    expect(screen.getByRole("columnheader", { name: "Snapshots" })).toBeInTheDocument()
+
+    const bodyRows = container.querySelectorAll("tbody tr")
+    expect(bodyRows).toHaveLength(5)
+    // Primary column + the optional one + the row-menu column.
+    for (const row of bodyRows) expect(row.querySelectorAll("td")).toHaveLength(3)
   })
 })

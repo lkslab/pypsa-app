@@ -1,5 +1,6 @@
 import type { LucideIcon } from "lucide-react"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { Button } from "@/components/ui/button"
 import { Item, ItemActions, ItemContent, ItemMedia } from "@/components/ui/item"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { errorMessage } from "@/lib/api/client"
@@ -82,7 +83,10 @@ export function Empty({ children }: { children: React.ReactNode }) {
   return <div className="px-5 py-2 text-panel text-muted-foreground">{children}</div>
 }
 
-/** A failed query, so a dead backend never reads as "nothing here yet". */
+/**
+ * A failed query, so a dead backend never reads as "nothing here yet". Padded
+ * for a panel, so a page caller passes `rounded-lg border p-6`.
+ */
 export function ErrorState({
   error,
   className,
@@ -101,13 +105,11 @@ export function ErrorState({
       {/* Queries retry once and do not refetch on focus, so without this a blip
           strands the view until the tab is closed and reopened. */}
       {onRetry && (
-        <AlertDescription>
-          <button
-            onClick={onRetry}
-            className="text-muted-foreground underline underline-offset-2 hover:text-foreground"
-          >
+        <AlertDescription className="mt-1.5">
+          {/* Retrying is not destructive, so it opts out of the alert's red descendants. */}
+          <Button variant="outline" size="sm" className="text-foreground" onClick={onRetry}>
             Try again
-          </button>
+          </Button>
         </AlertDescription>
       )}
     </Alert>

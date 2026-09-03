@@ -63,7 +63,7 @@ function ReportHarness({ reportId }: { reportId: string }) {
   if (!entry) return null
   return (
     <TabProvider groupId="g1" entry={entry} isFocused>
-      <ReportView reportId={reportId} unavailable={(m) => <div>unavailable {m}</div>} />
+      <ReportView reportId={reportId} unavailable={(error) => <div>unavailable {String(error)}</div>} />
     </TabProvider>
   )
 }
@@ -141,5 +141,18 @@ describe("ReportView", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Source" }))
     expect(await screen.findByRole("navigation", { name: "Report contents" })).toBeInTheDocument()
+  })
+
+  it("cancels the rename dialog without saving the new name", async () => {
+    setup()
+    await userEvent.click(await screen.findByRole("button", { name: "Report actions" }))
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Rename" }))
+    expect(await screen.findByRole("dialog", { name: "Rename report" })).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Rename report" })).not.toBeInTheDocument(),
+    )
+    expect(http.requests.some((r) => r.method === "PUT")).toBe(false)
   })
 })

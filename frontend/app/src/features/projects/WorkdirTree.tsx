@@ -7,10 +7,11 @@
  * page it passes the run id along, so the network records where it came from.
  */
 import { useMemo } from "react"
-import { ChevronRight, Download, FileText, Folder, GitCompareArrows, Loader2, Sparkles } from "lucide-react"
+import { ChevronRight, Download, FileText, Folder, GitCompareArrows, Sparkles } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
-import { ErrorState, Row } from "@/components/list-rows"
+import { Spinner } from "@/components/ui/spinner"
+import { Empty as PanelEmpty, ErrorState, Row } from "@/components/list-rows"
 import { formatBytes } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { usePromoteNetwork, useWorkdirDir } from "@/lib/api/queries"
@@ -138,12 +139,10 @@ function DirNode({
 }) {
   const { data, isLoading, error, refetch } = useWorkdirDir(projectId, path, live)
 
-  if (isLoading) return <Loader2 className="size-5 animate-spin text-muted-foreground" />
+  if (isLoading) return <Spinner className="py-2" />
   if (error) return <ErrorState error={error} onRetry={() => refetch()} />
   if (!data || data.entries.length === 0)
-    return (
-      <div className="px-5 py-2 text-panel text-muted-foreground">{path === "" ? "No files yet." : "Empty"}</div>
-    )
+    return <PanelEmpty>{path === "" ? "No files yet." : "Empty"}</PanelEmpty>
 
   return (
     <>
@@ -173,7 +172,7 @@ export function WorkdirTree({
   const promote = usePromoteNetwork(projectId ?? "")
   const actions = useMemo<TreeActions>(() => ({ promote, openDiff }), [promote, openDiff])
 
-  if (!projectId) return <div className="px-5 py-2 text-panel text-muted-foreground">No files yet.</div>
+  if (!projectId) return <PanelEmpty>No files yet.</PanelEmpty>
 
   return (
     <div className="flex flex-col">

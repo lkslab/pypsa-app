@@ -1,8 +1,9 @@
 import { lazy, Suspense } from "react"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router"
-import { CloudOff, Loader2 } from "lucide-react"
+import { CloudOff } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { Spinner } from "@/components/ui/spinner"
 import { Toaster } from "@/components/ui/sonner"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { AppShell } from "@/components/shell/AppShell"
@@ -22,14 +23,6 @@ const RunDetailPage = lazy(() => import("@/features/runs/RunDetailPage"))
 const WorkspaceShell = lazy(() => import("@/features/workspace/WorkspaceShell"))
 const SettingsPage = lazy(() => import("@/features/settings/SettingsPage"))
 const AdminPage = lazy(() => import("@/features/admin/AdminPage"))
-
-function Splash() {
-  return (
-    <div className="flex h-full items-center justify-center">
-      <Loader2 className="size-6 animate-spin text-muted-foreground" />
-    </div>
-  )
-}
 
 function Unreachable() {
   return (
@@ -55,7 +48,7 @@ function RootLayout() {
   const { mode, setupRequired } = useAuth()
   const { pathname, search } = useLocation()
 
-  if (mode === "loading") return <Splash />
+  if (mode === "loading") return <Spinner />
   if (mode === "error") return <Unreachable />
   // No admin exists yet, so nothing in the shell is reachable before setup.
   if (setupRequired) return <Navigate to="/setup" replace />
@@ -101,7 +94,7 @@ export default function App() {
       <AuthProvider>
         <TooltipProvider delay={300}>
           <BrowserRouter>
-            <Suspense fallback={<Splash />}>
+            <Suspense fallback={<Spinner />}>
               <AppRoutes />
             </Suspense>
           </BrowserRouter>

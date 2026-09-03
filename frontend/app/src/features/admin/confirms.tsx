@@ -35,10 +35,18 @@ export function DeleteUserConfirm({
     <ConfirmDialog
       title="Delete user?"
       description={consequence}
+      confirmLabel="Delete user"
+      cancelLabel="Keep user"
       // Gate the destructive case only; deleting an empty account is cheap.
       confirmPhrase={owned.length ? request.label : undefined}
-      busy={isLoading || remove.isPending}
-      onConfirm={() => remove.mutate(request.id)}
+      // Until the stats land there is no phrase to type, which would leave the gate open.
+      disabled={isLoading}
+      onConfirm={() =>
+        remove
+          .mutateAsync(request.id)
+          .then(() => onOpenChange(false))
+          .catch(() => {})
+      }
       onOpenChange={onOpenChange}
     />
   )
@@ -58,9 +66,14 @@ export function DeleteServiceAccountConfirm({
     <ConfirmDialog
       title="Delete service account?"
       description={`The API key for “${request.label}” stops working immediately. This cannot be undone.`}
-      confirmLabel="Delete"
-      busy={remove.isPending}
-      onConfirm={() => remove.mutate(request.id, { onSuccess: () => onOpenChange(false) })}
+      confirmLabel="Delete service account"
+      cancelLabel="Keep account"
+      onConfirm={() =>
+        remove
+          .mutateAsync(request.id)
+          .then(() => onOpenChange(false))
+          .catch(() => {})
+      }
       onOpenChange={onOpenChange}
     />
   )

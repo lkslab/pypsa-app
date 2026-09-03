@@ -17,7 +17,16 @@ export function DeleteNetworkConfirm({
     <ConfirmDialog
       title="Delete network?"
       description={`“${request.label}” and its stored file will be permanently deleted.`}
-      onConfirm={() => remove.mutate({ id: request.id, admin: request.admin })}
+      confirmLabel="Delete network"
+      cancelLabel="Keep network"
+      // The stored file goes too, so this takes more than the row it was raised from.
+      confirmPhrase={request.label}
+      onConfirm={() =>
+        remove
+          .mutateAsync({ id: request.id, admin: request.admin })
+          .then(() => onOpenChange(false))
+          .catch(() => {})
+      }
       onOpenChange={onOpenChange}
     />
   )
@@ -37,8 +46,14 @@ export function PublishNetworkConfirm({
       title="Make network public?"
       description={`Everyone signed in to this server will be able to open “${request.label}”. You can make it private again at any time.`}
       confirmLabel="Make public"
+      cancelLabel="Keep private"
       destructive={false}
-      onConfirm={() => update.mutate({ id: request.id, visibility: "public" })}
+      onConfirm={() =>
+        update
+          .mutateAsync({ id: request.id, visibility: "public" })
+          .then(() => onOpenChange(false))
+          .catch(() => {})
+      }
       onOpenChange={onOpenChange}
     />
   )
