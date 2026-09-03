@@ -51,7 +51,9 @@ export default function MapView({ networkId }: { networkId: string }) {
     selection: [] as string[],
     mode: "pan" as MapMode,
     hidden: [] as BranchKey[],
-    basemap: "light" as Basemap,
+    // "" means unset: the default tracks the app theme until the user picks
+    // one explicitly, at which point the real choice is persisted here.
+    basemap: "" as Basemap | "",
   })
   const { data: version } = useVersion()
   const { data: geo, isLoading, error } = useMapGeo(networkId, carrier)
@@ -62,18 +64,8 @@ export default function MapView({ networkId }: { networkId: string }) {
   const hidden = useMemo(() => new Set(mapState.hidden), [mapState.hidden])
   const mode = mapState.mode
 
-  // The stored basemap always defaults to "light" (the tab state's fixed
-  // default), so tracking the app theme until the user actually opens the
-  // layers menu needs its own unpersisted flag rather than the stored value.
-  const [basemapTouched, setBasemapTouched] = useState(false)
-  const basemap: Basemap = basemapTouched ? mapState.basemap : isDark ? "dark" : "light"
-  const setBasemap = useCallback(
-    (b: Basemap) => {
-      setBasemapTouched(true)
-      setMapState({ basemap: b })
-    },
-    [setMapState],
-  )
+  const basemap: Basemap = mapState.basemap || (isDark ? "dark" : "light")
+  const setBasemap = useCallback((b: Basemap) => setMapState({ basemap: b }), [setMapState])
 
   // Measuring the DOM is an effect, not a render computation; the lazy
   // initializer covers the first paint, the effect re-measures once the
@@ -89,6 +81,8 @@ export default function MapView({ networkId }: { networkId: string }) {
   const style = useMemo(() => basemapStyle(basemap, isDark, urls, ground), [basemap, isDark, urls, ground])
 
   const containerRef = useRef<HTMLDivElement>(null)
+  /** The map + lasso surface, made focusable so Escape can be scoped to it. */
+  const surfaceRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<MaplibreMap | null>(null)
   const overlayRef = useRef<MapboxOverlay | null>(null)
   const [mapReady, setMapReady] = useState(false)
@@ -100,11 +94,11 @@ export default function MapView({ networkId }: { networkId: string }) {
   const firstFit = useRef(false)
 
   // One map per mount. `version` gates creation since the style URLs it
-  // carries are needed up front; the guard on mapRef keeps a later `version`
-  // refetch (e.g. an admin settings save) from tearing the map down and
-  // rebuilding it.
+  // carries are needed up front; if `version` changes identity later (e.g. an
+  // admin settings save), this effect's cleanup removes the old map before
+  // the body below builds a new one.
   useEffect(() => {
-    if (!containerRef.current || !version || mapRef.current) return
+    if (!containerRef.current || !version) return
     const map = new MaplibreMap({
       container: containerRef.current,
       style,
@@ -209,15 +203,24 @@ export default function MapView({ networkId }: { networkId: string }) {
     }
   }, [geo, mapReady, fit])
 
+  // A carrier switch (or any refetch) swaps `geo` for a payload with its own
+  // index space; an open popover's `index` would otherwise point at whatever
+  // row now sits at that position in the new payload, right or wrong.
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return
-      setMapState({ selection: [] })
-      setPopover(null)
-    }
-    window.addEventListener("keydown", onKey)
-    return () => window.removeEventListener("keydown", onKey)
-  }, [setMapState])
+    setPopover(null)
+  }, [geo])
+
+  // Scoped to the map surface itself (focused on interaction below), not a
+  // window listener: an Escape that closes the search popover's input, a
+  // dialog elsewhere, or lands in another split-view MapView must not clear
+  // this one's selection, only an Escape actually aimed at this map.
+  const onSurfaceKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== "Escape") return
+    setMapState({ selection: [] })
+    setPopover(null)
+  }
+
+  const focusSurface = () => surfaceRef.current?.focus()
 
   const screenPoint = (e: { clientX: number; clientY: number }): [number, number] => {
     const rect = containerRef.current!.getBoundingClientRect()
@@ -233,6 +236,13 @@ export default function MapView({ networkId }: { networkId: string }) {
   const onLassoMove = (e: React.PointerEvent<SVGSVGElement>) => {
     if (!lassoDragging.current) return
     setLassoPoints((pts) => [...pts, screenPoint(e)])
+  }
+
+  /** A pointer lost mid-drag (touch scroll takeover, browser gesture) — reset
+   * the same as pointer-up, minus committing anything to the selection. */
+  const onLassoCancel = () => {
+    lassoDragging.current = false
+    setLassoPoints([])
   }
 
   const onLassoUp = (e: React.PointerEvent<SVGSVGElement>) => {
@@ -289,24 +299,33 @@ export default function MapView({ networkId }: { networkId: string }) {
 
   return (
     <div className="relative h-full w-full overflow-hidden">
-      <div ref={containerRef} className="absolute inset-0" />
+      <div
+        ref={surfaceRef}
+        tabIndex={-1}
+        className="absolute inset-0 outline-none"
+        onPointerDown={focusSurface}
+        onKeyDown={onSurfaceKeyDown}
+      >
+        <div ref={containerRef} className="absolute inset-0" />
 
-      {mode === "lasso" && (
-        <svg
-          className="absolute inset-0 h-full w-full cursor-crosshair touch-none"
-          onPointerDown={onLassoDown}
-          onPointerMove={onLassoMove}
-          onPointerUp={onLassoUp}
-        >
-          {lassoPoints.length > 1 && (
-            <polyline
-              points={lassoPoints.map(([x, y]) => `${x},${y}`).join(" ")}
-              className="fill-primary/15 stroke-primary"
-              strokeWidth={1.5}
-            />
-          )}
-        </svg>
-      )}
+        {mode === "lasso" && (
+          <svg
+            className="absolute inset-0 h-full w-full cursor-crosshair touch-none"
+            onPointerDown={onLassoDown}
+            onPointerMove={onLassoMove}
+            onPointerUp={onLassoUp}
+            onPointerCancel={onLassoCancel}
+          >
+            {lassoPoints.length > 1 && (
+              <polyline
+                points={lassoPoints.map(([x, y]) => `${x},${y}`).join(" ")}
+                className="fill-primary/15 stroke-primary"
+                strokeWidth={1.5}
+              />
+            )}
+          </svg>
+        )}
+      </div>
 
       {isLoading && (
         <div className="absolute inset-0 flex items-center justify-center bg-background/40">
