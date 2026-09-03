@@ -441,7 +441,8 @@ describe("RunDetailPage outputs tab", () => {
     expect(await screen.findByText("Promoted networks")).toBeInTheDocument()
     // The produced network file shows in the tree and offers to be promoted.
     expect(await screen.findByText("base.nc")).toBeInTheDocument()
-    expect(await screen.findByRole("button", { name: "Promote" })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole("button", { name: /actions for base\.nc/i }))
+    expect(await screen.findByRole("menuitem", { name: /promote to network/i })).toBeInTheDocument()
     // The tree mounted at the workdir root, not at some remembered directory.
     const workdirCalls = http.requests.filter((r) => r.path === "/api/v1/projects/proj-1/workdir")
     expect(workdirCalls.length).toBeGreaterThan(0)
