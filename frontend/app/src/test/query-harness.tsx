@@ -8,6 +8,36 @@ import type { ReactNode } from "react"
 import { MemoryRouter } from "react-router"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { vi } from "vitest"
+import type { MapGeoResponse } from "@/lib/api/client"
+
+/**
+ * A map response with nothing to draw, for tests that mount a network tab
+ * without exercising the map lens itself — the default view, so most of them
+ * do. Route it at `/api/v1/networks/{id}/map` to keep MapView's mount from
+ * falling through the fetch stub's generic `{}` and crashing on a shape it
+ * never expects.
+ */
+export const EMPTY_MAP_GEO: MapGeoResponse = {
+  carrier: null,
+  carriers: [],
+  conversions: {},
+  dropped: 0,
+  units: {},
+  locations: { name: [], bus: [], x: [], y: [], country: [], v_nom: [] },
+  edges: {
+    name: [],
+    component: [],
+    carrier: [],
+    loc0: [],
+    loc1: [],
+    x0: [],
+    y0: [],
+    x1: [],
+    y1: [],
+    capacity: [],
+    length: [],
+  },
+}
 
 export interface RecordedRequest {
   method: string

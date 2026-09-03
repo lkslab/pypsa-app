@@ -1,6 +1,7 @@
 @import "@fontsource-variable/jetbrains-mono";
 @import "tailwindcss";
 @import "tw-animate-css";
+@import "maplibre-gl/dist/maplibre-gl.css";
 
 /* Streamdown ships its markdown styling as utility classes inside its own dist,
    which Tailwind only sees if it scans there. */

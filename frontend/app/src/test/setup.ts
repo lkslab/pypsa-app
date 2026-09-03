@@ -26,6 +26,54 @@ globalThis.ResizeObserver ??= class {
 
 Element.prototype.scrollIntoView ??= () => {}
 
+// jsdom has no WebGL2 canvas, which both maplibre-gl and deck.gl's mapbox
+// overlay require to construct. MapView is the only caller and is explicitly
+// untested (see features/map's Seam notes), so every test that merely mounts
+// a network tab — not testing the map itself — gets an inert stand-in instead
+// of a GPUInitializationError.
+vi.mock("maplibre-gl", () => {
+  class FakeMap {
+    dragPan = { enable: () => {}, disable: () => {} }
+    on() {
+      return this
+    }
+    addControl() {
+      return this
+    }
+    setStyle() {
+      return this
+    }
+    resize() {
+      return this
+    }
+    remove() {}
+    fitBounds() {
+      return this
+    }
+    flyTo() {
+      return this
+    }
+    getZoom() {
+      return 0
+    }
+    unproject() {
+      return { lng: 0, lat: 0 }
+    }
+  }
+  return { Map: FakeMap }
+})
+
+vi.mock("@deck.gl/mapbox", () => {
+  class FakeMapboxOverlay {
+    setProps() {}
+    onAdd() {
+      return document.createElement("div")
+    }
+    onRemove() {}
+  }
+  return { MapboxOverlay: FakeMapboxOverlay }
+})
+
 // The api client builds same-origin relative URLs, which the browser resolves and
 // Node's Request refuses. Resolve them here so tests exercise the real client.
 const NodeRequest = globalThis.Request

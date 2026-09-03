@@ -3,10 +3,6 @@
  * standalone network page. The toggle and the body each read the "view" tab
  * field independently, so either can sit anywhere in the surface (the toggle
  * in the identity bar's actions, the body filling the rest).
- *
- * MapView arrives in Task 7. Until then the body renders a placeholder for
- * "map", already lazy-loading TablesView the same way it will lazy-load
- * MapView, so the later swap touches only the placeholder branch.
  */
 import { lazy, Suspense } from "react"
 import { Map, Table } from "lucide-react"
@@ -22,6 +18,7 @@ export const NETWORK_LENSES: LensOption<NetworkView>[] = [
 ]
 
 const TablesView = lazy(() => import("@/features/tables/TablesView"))
+const MapView = lazy(() => import("@/features/map/MapView"))
 
 /** Any value that is not "tables" reads as the map lens, including one from a stale link. */
 const asView = (raw: string): NetworkView => (raw === "tables" ? "tables" : "map")
@@ -38,9 +35,7 @@ export function NetworkLensBody({ networkId }: { networkId: string }) {
       {asView(rawView) === "tables" ? (
         <TablesView networkId={networkId} />
       ) : (
-        <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
-          Map view is coming soon.
-        </div>
+        <MapView networkId={networkId} />
       )}
     </Suspense>
   )

@@ -20,6 +20,12 @@ vi.mock("@/features/tables/TablesView", () => ({
   default: ({ networkId }: { networkId: string }) => <div data-testid="tables-view">tables:{networkId}</div>,
 }))
 
+// MapView is its own untested seam (real maplibre/deck.gl, no unit coverage
+// per the map lens plan); what belongs to this file is the toggle/body wiring.
+vi.mock("@/features/map/MapView", () => ({
+  default: ({ networkId }: { networkId: string }) => <div data-testid="map-view">map:{networkId}</div>,
+}))
+
 const entryOf = () => {
   const slice = useTabStore.getState().projects.p1
   return slice?.groups[0].entries.find((e) => e.key === KEY)
@@ -56,11 +62,11 @@ beforeEach(() => {
 })
 
 describe("NetworkLensToggle and NetworkLensBody", () => {
-  it("renders the Map and Tables options, defaulting to the map placeholder", () => {
+  it("renders the Map and Tables options, defaulting to the map lens", async () => {
     setup()
     expect(screen.getByRole("button", { name: "Map" })).toHaveAttribute("data-pressed")
     expect(screen.getByRole("button", { name: "Tables" })).not.toHaveAttribute("data-pressed")
-    expect(screen.getByText(/map view is coming soon/i)).toBeInTheDocument()
+    expect(await screen.findByTestId("map-view")).toHaveTextContent(`map:${NETWORK_ID}`)
     expect(screen.queryByTestId("tables-view")).not.toBeInTheDocument()
   })
 
@@ -81,7 +87,7 @@ describe("NetworkLensToggle and NetworkLensBody", () => {
 
   it("resolves an unrecognized view value to the map lens rather than crashing", () => {
     setup({ view: "bogus" })
-    expect(screen.getByText(/map view is coming soon/i)).toBeInTheDocument()
+    expect(screen.getByTestId("map-view")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Map" })).toHaveAttribute("data-pressed")
   })
 })

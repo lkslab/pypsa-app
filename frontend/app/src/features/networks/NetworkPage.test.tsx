@@ -10,7 +10,7 @@ import userEvent from "@testing-library/user-event"
 import { Route, Routes, useLocation, useNavigate } from "react-router"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { AuthProvider } from "@/stores/auth"
-import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import { EMPTY_MAP_GEO, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import NetworkPage from "./NetworkPage"
 // Warm the lazy chunks. On a loaded run vitest's on-demand transform of the
 // tables view alone can outlast the findBy budget.
@@ -104,6 +104,7 @@ const setup = ({
   http.route(`/api/v1/networks/${NETWORK_ID}/components/Carrier`, emptyTable)
   http.route(`/api/v1/networks/${NETWORK_ID}/components/Bus`, busTable)
   http.route(`/api/v1/networks/${NETWORK_ID}/components/Line`, emptyTable)
+  http.route(`/api/v1/networks/${NETWORK_ID}/map`, EMPTY_MAP_GEO)
 
   const Wrapper = wrapper(testQueryClient(), [`/networks/${NETWORK_ID}${search}`])
   render(
@@ -125,18 +126,18 @@ describe("NetworkPage", () => {
     expect(await screen.findByText("Base")).toBeInTheDocument()
   })
 
-  it("shows the Map/Tables switcher, defaulting to the map placeholder", async () => {
+  it("shows the Map/Tables switcher, defaulting to the map lens", async () => {
     setup()
     expect(await screen.findByRole("button", { name: "Map" })).toHaveAttribute("data-pressed")
     expect(screen.getByRole("button", { name: "Tables" })).not.toHaveAttribute("data-pressed")
-    expect(screen.getByText(/map view is coming soon/i)).toBeInTheDocument()
+    expect(await screen.findByRole("button", { name: "Select carrier" })).toBeInTheDocument()
     expect(screen.queryByText(/\d+ rows/)).not.toBeInTheDocument()
   })
 
-  it("renders the map placeholder for ?view=map without crashing", async () => {
+  it("renders the map lens for ?view=map without crashing", async () => {
     setup({ search: "?view=map" })
     await screen.findByText("Base")
-    expect(screen.getByText(/map view is coming soon/i)).toBeInTheDocument()
+    expect(await screen.findByRole("button", { name: "Select carrier" })).toBeInTheDocument()
   })
 
   it("shows the tables of the component the route names", async () => {
