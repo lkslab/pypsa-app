@@ -1,0 +1,140 @@
+/**
+ * The Tables lens for a network tab: one component's rows on `ui/table`, with a
+ * sticky name column and keyboard-activatable rows sharing the selection the map
+ * lens reads. What is pinned here is that headers and cells agree on the visible
+ * columns, and that click, Enter and Space all write the same selection.
+ */
+import { render, screen, waitFor } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { beforeEach, describe, expect, it } from "vitest"
+import { TabProvider } from "@/stores/tab-context"
+import { useTabStore, type TabEntry } from "@/stores/tabs"
+import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import TablesView from "./TablesView"
+
+const NETWORK_ID = "n1"
+const KEY = `network:${NETWORK_ID}`
+
+const generatorTable = {
+  columns: ["bus", "carrier", "p_nom"],
+  index: ["gen1", "gen2"],
+  data: [
+    ["bus1", "gas", 100],
+    ["bus2", "wind", 50],
+  ],
+  dtypes: { bus: "object", carrier: "object", p_nom: "float64" },
+  total: 2,
+}
+
+const emptyTable = { columns: [], index: [], data: [], dtypes: {}, total: 0 }
+
+let http: FetchStub
+
+const entryOf = () => {
+  const slice = useTabStore.getState().projects.p1
+  return slice?.groups[0].entries.find((e) => e.key === KEY)
+}
+
+function Harness() {
+  const entry = useTabStore((s) => s.projects.p1?.groups[0].entries.find((e) => e.key === KEY))
+  if (!entry) return null
+  return (
+    <TabProvider groupId="g1" entry={entry} isFocused>
+      <TablesView networkId={NETWORK_ID} />
+    </TabProvider>
+  )
+}
+
+const setup = (state: Record<string, unknown> = {}) => {
+  const entry: TabEntry = { key: KEY, desc: { kind: "network", networkId: NETWORK_ID }, state }
+  useTabStore.setState({
+    activeProjectId: "p1",
+    projects: { p1: { groups: [{ id: "g1", entries: [entry], activeKey: KEY }], focusedGroupId: "g1" } },
+  })
+
+  const Wrapper = wrapper(testQueryClient())
+  render(
+    <Wrapper>
+      <Harness />
+    </Wrapper>,
+  )
+}
+
+/** The <tr> for a row, which is what carries the keyboard affordance. */
+const rowFor = (name: string) => screen.getByText(name).closest("tr") as HTMLElement
+
+beforeEach(() => {
+  http = stubFetch()
+  useTabStore.setState({ projects: {}, activeProjectId: null })
+  http.route(`/api/v1/networks/${NETWORK_ID}`, {
+    id: NETWORK_ID,
+    components_count: { Generator: 2 },
+  })
+  http.route(`/api/v1/networks/${NETWORK_ID}/components/Carrier`, emptyTable)
+  http.route(`/api/v1/networks/${NETWORK_ID}/components/Generator`, generatorTable)
+})
+
+describe("TablesView", () => {
+  it("renders a header per visible column and a row per index", async () => {
+    setup()
+    expect(await screen.findByText("gen1")).toBeInTheDocument()
+
+    expect(screen.getByRole("columnheader", { name: "name" })).toBeInTheDocument()
+    expect(screen.getByRole("columnheader", { name: "bus" })).toBeInTheDocument()
+    expect(screen.getByRole("columnheader", { name: "carrier" })).toBeInTheDocument()
+    expect(screen.getByRole("columnheader", { name: "p_nom" })).toBeInTheDocument()
+
+    expect(screen.getByText("gen2")).toBeInTheDocument()
+    expect(screen.getByText("bus1")).toBeInTheDocument()
+    expect(screen.getByText("bus2")).toBeInTheDocument()
+  })
+
+  it("Enter on a focused row writes component and row into the tab state", async () => {
+    setup()
+    await screen.findByText("gen1")
+
+    const row = rowFor("gen1")
+    row.focus()
+    expect(row).toHaveFocus()
+    await userEvent.keyboard("{Enter}")
+
+    await waitFor(() => {
+      expect(entryOf()?.state.component).toBe("Generator")
+      expect(entryOf()?.state.row).toBe("gen1")
+    })
+  })
+
+  it("Space on a focused row selects it", async () => {
+    setup()
+    await screen.findByText("gen1")
+
+    rowFor("gen1").focus()
+    await userEvent.keyboard(" ")
+
+    await waitFor(() => {
+      expect(entryOf()?.state.component).toBe("Generator")
+      expect(entryOf()?.state.row).toBe("gen1")
+    })
+  })
+
+  it("click selects the row", async () => {
+    setup()
+    await screen.findByText("gen1")
+
+    await userEvent.click(screen.getByText("gen2"))
+
+    await waitFor(() => {
+      expect(entryOf()?.state.component).toBe("Generator")
+      expect(entryOf()?.state.row).toBe("gen2")
+    })
+  })
+
+  it("a hidden column is omitted from header and cells", async () => {
+    setup({ "tables:Generator": { hiddenCols: ["carrier"] } })
+    await screen.findByText("gen1")
+
+    expect(screen.queryByRole("columnheader", { name: "carrier" })).not.toBeInTheDocument()
+    expect(screen.queryByText("gas")).not.toBeInTheDocument()
+    expect(screen.getByRole("columnheader", { name: "bus" })).toBeInTheDocument()
+  })
+})

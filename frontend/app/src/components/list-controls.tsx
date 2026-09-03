@@ -243,7 +243,7 @@ function HeaderHint({ hint, children }: { hint?: string; children: ReactNode }):
 
 // A pinned cell paints over its neighbours, so it carries its own opaque
 // background, plus the row hover tint the row can no longer show through it.
-const PINNED =
+export const PINNED_CELL =
   "sticky left-0 z-10 bg-card group-hover/row:bg-[color-mix(in_oklab,var(--muted)_50%,var(--card))]"
 
 /**
@@ -302,7 +302,7 @@ export function ListTable<T>({
       <Table>
         <TableHeader>
           <TableRow className="group/row">
-            <TableHead className={cn("px-4 py-3", PINNED)}>
+            <TableHead className={cn("px-4 py-3", PINNED_CELL)}>
               <HeaderHint hint={primaryHint}>
                 <SortButton field={primarySortField} sortBy={sortBy} sortDir={sortDir} onSort={onSort}>
                   {primaryHeader}
@@ -367,7 +367,7 @@ export function ListTable<T>({
                 })
               }
             >
-              <TableCell className={cn("px-4 py-3", PINNED)}>{renderPrimaryCell(row)}</TableCell>
+              <TableCell className={cn("px-4 py-3", PINNED_CELL)}>{renderPrimaryCell(row)}</TableCell>
               {columns.map((col) => (
                 <TableCell key={col.value} className={cn("px-4 py-3", col.className, col.cellClassName)}>
                   {col.cell(row)}
