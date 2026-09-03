@@ -789,8 +789,8 @@ export default function RunDetailPage() {
                 Cancel
               </Button>
             )}
-            {/* Everything else — filing under a project (the owner's alone, admin
-                or not) and deleting — lives behind the overflow menu, pinned last. */}
+            {/* Filing under a project (the owner's alone) and deleting live behind
+                the overflow menu, pinned last. */}
             {(writable || isOwner(run.owner.username)) && (
               <DropdownMenu>
                 <DropdownMenuTrigger render={<IconButton label="More actions" />}>

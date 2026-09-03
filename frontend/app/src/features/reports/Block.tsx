@@ -203,10 +203,7 @@ function ChartContent({
   )
 }
 
-/**
- * A number and what it is: the DESIGN.md metric block, label above a large
- * tabular-nums value, left-aligned with no rule or context/delta line.
- */
+/** A single statistic, rendered as the DESIGN.md metric block. */
 function KpiTile({
   networkIds,
   block,

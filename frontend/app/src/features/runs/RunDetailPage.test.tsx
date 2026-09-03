@@ -176,7 +176,6 @@ describe("RunDetailPage", () => {
   })
 
   it("labels the progress metric with done/total and the percent as its context line", async () => {
-    // The progress metric lives on Overview, where a finished run lands.
     setup({ runOverrides: { status: "COMPLETED", jobs_finished: 1, total_job_count: 4 } })
     await screen.findByText("pypsa-eur")
     expect(await screen.findByText("1/4")).toBeInTheDocument()
@@ -215,7 +214,6 @@ describe("RunDetailPage", () => {
     setup()
     expect(await screen.findByRole("button", { name: /^cancel$/i })).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /run again/i })).not.toBeInTheDocument()
-    // Delete is not a visible header button, it's tucked behind the overflow menu.
     expect(screen.queryByRole("button", { name: /^delete$/i })).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole("button", { name: /more actions/i }))
     expect(await screen.findByRole("menuitem", { name: /delete/i })).toBeInTheDocument()
@@ -235,7 +233,6 @@ describe("RunDetailPage", () => {
     await userEvent.click(screen.getByRole("button", { name: /more actions/i }))
     await userEvent.click(await screen.findByRole("menuitem", { name: /delete/i }))
 
-    // The confirm flow still fires, unchanged by the move into the menu.
     expect(useDialogStore.getState().open).toMatchObject({ kind: "deleteRun", id: RUN_ID })
   })
 
