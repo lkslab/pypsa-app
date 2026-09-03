@@ -114,3 +114,59 @@ class ComponentDataResponse(BaseModel):
     total: int
     offset: int
     limit: int
+
+
+class MapCarrier(BaseModel):
+    name: str
+    buses: int
+    branches: int
+
+
+class MapLocations(BaseModel):
+    name: list[str]
+    bus: list[str]
+    x: list[float]
+    y: list[float]
+    country: list[str | None]
+    v_nom: list[float | None]
+
+
+class MapEdges(BaseModel):
+    name: list[str]
+    component: list[str]
+    carrier: list[str | None]
+    loc0: list[str]
+    loc1: list[str]
+    x0: list[float]
+    y0: list[float]
+    x1: list[float]
+    y1: list[float]
+    capacity: list[float | None]
+    length: list[float | None]
+
+
+class MapUnitGroup(BaseModel):
+    component: str
+    carrier: str
+    count: int
+    capacity: float | None
+
+
+class MapConversion(BaseModel):
+    name: str
+    carrier: str | None
+    from_carrier: str
+    to_carrier: str
+    capacity: float | None
+
+
+class MapGeoResponse(BaseModel):
+    """The map lens' payload for one bus carrier. See `services.map_geo.network_map`."""
+
+    carrier: str | None
+    carriers: list[MapCarrier]
+    dropped: int
+    locations: MapLocations
+    edges: MapEdges
+    units: dict[str, list[MapUnitGroup]]
+    conversions: dict[str, list[MapConversion]]
