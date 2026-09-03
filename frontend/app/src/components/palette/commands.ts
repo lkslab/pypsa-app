@@ -21,7 +21,7 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react"
-import { createProjectReport } from "@/features/reports/create"
+import { createProjectReport } from "@/lib/api/queries"
 import { KEYS } from "@/lib/keys"
 import { requestCloseTab } from "@/stores/close-guard"
 import { showDialog } from "@/stores/dialogs"

@@ -7,7 +7,8 @@ import { Field, FieldError, FieldGroup, FieldLabel, FieldSeparator } from "@/com
 import { Input } from "@/components/ui/input"
 import { IconButton } from "@/components/icon-button"
 import pypsaLogo from "@/assets/pypsa-logo.svg"
-import { api, ApiError, errorMessage, unwrap } from "@/lib/api/client"
+import { ApiError, errorMessage } from "@/lib/api/client"
+import { useLogin } from "@/lib/api/queries"
 import { useDocumentTitle } from "@/lib/document-title"
 import { useAuth } from "@/stores/auth"
 import { safeNext } from "./next"
@@ -20,8 +21,8 @@ export default function LoginPage() {
   const [identifier, setIdentifier] = useState("")
   const [password, setPassword] = useState("")
   const [showPassword, setShowPassword] = useState(false)
-  const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const login = useLogin()
 
   useDocumentTitle("Sign in")
 
@@ -30,10 +31,9 @@ export default function LoginPage() {
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
-    setSubmitting(true)
     setError(null)
     try {
-      unwrap(await api.POST("/api/v1/auth/login", { body: { identifier, password } }))
+      await login.mutateAsync({ identifier, password })
       window.location.assign(next)
     } catch (err) {
       // A correct password on an unapproved account comes back 403 "pending".
@@ -44,7 +44,6 @@ export default function LoginPage() {
       } else {
         setError(errorMessage(err))
       }
-      setSubmitting(false)
     }
   }
 
@@ -111,7 +110,7 @@ export default function LoginPage() {
                 </Field>
                 {error && <FieldError>{error}</FieldError>}
                 <Field>
-                  <Button type="submit" className="w-full" disabled={submitting}>
+                  <Button type="submit" className="w-full" disabled={login.isPending}>
                     Sign in
                   </Button>
                 </Field>

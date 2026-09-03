@@ -39,17 +39,20 @@ import {
   unwrapVoid,
   type AgentSessionCreate,
   type AgentSessionResponse,
+  type LoginRequest,
   type NetworkListResponse,
   type ProjectContentsResponse,
   type ProjectCreate,
   type ProjectListResponse,
   type ProjectRegisterRequest,
   type ProjectUpdate,
+  type RegisterRequest,
   type ReportResponse,
   type ReportUpdate,
   type RunCreate,
   type RunListResponse,
   type ServiceAccountCreate,
+  type SetupRequest,
   type TaskQueuedResponse,
   type UserCreate,
   type UserRole,
@@ -81,6 +84,32 @@ export function useVersion() {
     queryKey: ["version"],
     queryFn: async () => unwrap(await api.GET("/api/v1/version/")),
     staleTime: Infinity,
+  })
+}
+
+/**
+ * The three auth pages (login, register, setup) each render their own inline
+ * error — a pending account, a bad password, a validation message — and
+ * redirect themselves on success, so none of that belongs here. These hooks
+ * only give the pages a `mutateAsync` to await and an `isPending` to disable
+ * the submit button with; no toast, no `onError`.
+ */
+export function useLogin() {
+  return useMutation({
+    mutationFn: async (body: LoginRequest) => unwrap(await api.POST("/api/v1/auth/login", { body })),
+  })
+}
+
+export function useRegister() {
+  return useMutation({
+    mutationFn: async (body: RegisterRequest) =>
+      unwrap(await api.POST("/api/v1/auth/register", { body })),
+  })
+}
+
+export function useSetup() {
+  return useMutation({
+    mutationFn: async (body: SetupRequest) => unwrap(await api.POST("/api/v1/auth/setup", { body })),
   })
 }
 
@@ -153,11 +182,11 @@ export function useUpdateNetwork() {
           body,
         }),
       ),
-    onSuccess: (_data, { id, name, visibility }) => {
+    onSuccess: (_data, { id, visibility }) => {
       // Visibility is security-relevant and the only on-screen trace is a 14px
-      // icon in a row, so say what changed.
+      // icon in a row, so say what changed. A rename's result is already on
+      // screen — the row and the tab both show the new name — so it does not.
       if (visibility) toast.success(visibilityMessage("Network", visibility))
-      else if (name !== undefined) toast.success("Network renamed")
       qc.invalidateQueries({ queryKey: ["network", id] })
       invalidateNetworkLists(qc)
     },
@@ -366,13 +395,12 @@ export function useWorkdirDir(projectId: string | undefined, path: string, live 
 }
 
 /**
- * Promote a produced workdir file into a project-owned network. Mirrors
- * useImportNetwork: the new network joins the lists and the project contents, and
- * the success toast offers to open it rather than stealing focus.
+ * Promote a produced workdir file into a project-owned network. The new network
+ * joins the lists and the project contents, both on screen already, so there is
+ * nothing left for a toast to say.
  */
 export function usePromoteNetwork(projectId: string) {
   const qc = useQueryClient()
-  const navigate = useNavigate()
   return useMutation({
     mutationFn: async (body: { path: string; run_id?: string }) =>
       unwrap(
@@ -381,14 +409,11 @@ export function usePromoteNetwork(projectId: string) {
           body,
         }),
       ),
-    onSuccess: (network) => {
+    onSuccess: () => {
       invalidateNetworkLists(qc)
       qc.invalidateQueries({ queryKey: ["project", projectId, "contents"] })
       // The promoted .nc lands under networks/, so the tree it came from is now stale.
       qc.invalidateQueries({ queryKey: ["project", projectId, "workdir"] })
-      toast.success("Network promoted", {
-        action: { label: "Open network", onClick: () => navigate(`/networks/${network.id}`) },
-      })
     },
     onError: showApiError,
   })
@@ -532,8 +557,9 @@ export function useUpdateProject(id: string) {
       unwrap(await api.PATCH("/api/v1/projects/{project_id}", { params: { path: { project_id: id } }, body })),
     onSuccess: (_data, body) => {
       // Visibility reaches every object in the project, so it gets its own word.
+      // A rename or other field edit is already visible on the project page, so
+      // only the visibility change — invisible anywhere else — gets a toast.
       if (body.visibility) toast.success(visibilityMessage("Project", body.visibility))
-      else toast.success("Project updated")
       qc.invalidateQueries({ queryKey: ["project", id] })
       invalidateProjectLists(qc)
       // Members inherit the project's reach, so every list holding one is stale.
@@ -620,8 +646,9 @@ export function useAssignProject() {
         }),
       )
     },
-    onSuccess: (_data, { kind, id, projectId }) => {
-      toast.success(projectId ? "Moved to project" : "Removed from project")
+    onSuccess: (_data, { kind, id }) => {
+      // The object's row moves or disappears from the list right in front of the
+      // control that made the change, so a toast would only repeat it.
       // Sessions have no per-id key, so the list invalidation below is theirs.
       if (kind !== "session") qc.invalidateQueries({ queryKey: [kind, id] })
       invalidateNetworkLists(qc)
@@ -733,6 +760,46 @@ export function useDeleteReport() {
   })
 }
 
+/**
+ * Create a report in a project and return it. Imperative rather than a mutation
+ * hook, since the command palette creates one too and has no component to hang a
+ * hook on. The caller decides where the new report opens.
+ *
+ * A report is only ever reachable through a project, so the project is part of
+ * the create rather than a second write that could fail on its own. The
+ * project's contents are refetched before this resolves, so the caller's tab
+ * meets a contents list that already knows the report.
+ *
+ * A report over a network gets the server's default template, since there is
+ * something to fill it with. A detached one starts empty.
+ */
+export async function createProjectReport(
+  projectId: string,
+  networkIds: string[] = [],
+  name = "New report",
+): Promise<ReportResponse | undefined> {
+  try {
+    const report = unwrap(
+      await api.POST("/api/v1/reports/", {
+        body: {
+          name,
+          project_id: projectId,
+          network_ids: networkIds,
+          content: networkIds.length ? undefined : { sections: [] },
+        },
+      }),
+    )
+    queryClient.setQueryData(["report", report.id], report)
+    void queryClient.invalidateQueries({ queryKey: ["reports"] })
+    await queryClient.invalidateQueries({ queryKey: ["project", projectId, "contents"] })
+    toast.success("Report created")
+    return report
+  } catch (error) {
+    showApiError(error)
+    return undefined
+  }
+}
+
 // ---------- Runs ----------
 
 export interface RunListParams {
@@ -829,7 +896,7 @@ export function useCancelRun() {
     mutationFn: async (id: string) =>
       unwrap(await api.POST("/api/v1/runs/{run_id}/cancel", { params: { path: { run_id: id } } })),
     onSuccess: (_data, id) => {
-      toast.success("Cancellation requested")
+      // The run's status flips in the same view the cancel button lives in.
       invalidateRunLists(qc)
       qc.invalidateQueries({ queryKey: ["run", id] })
     },
@@ -875,6 +942,7 @@ export function useCreateRun() {
     onSuccess: (run) => {
       invalidateRunLists(qc)
       navigate(`/runs/${run.id}`)
+      toast.success("Run launched")
     },
     onError: showApiError,
   })
@@ -1099,14 +1167,18 @@ export function useServiceAccounts() {
 
 /**
  * The returned token is shown once and never again, so the caller reads it off
- * the mutation result rather than any list — no toast here, the dialog does it.
+ * the mutation result rather than any list — the dialog is what displays it,
+ * the toast here only confirms the account itself was created.
  */
 export function useCreateServiceAccount() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async (body: ServiceAccountCreate) =>
       unwrap(await api.POST("/api/v1/admin/service-accounts", { body })),
-    onSuccess: () => invalidateServiceAccounts(qc),
+    onSuccess: () => {
+      toast.success("Service account created")
+      invalidateServiceAccounts(qc)
+    },
     onError: showApiError,
   })
 }
@@ -1122,7 +1194,7 @@ export function useSetServiceAccountBackends() {
         }),
       ),
     onSuccess: () => {
-      toast.success("Backends updated")
+      // The dialog's own checkbox list already shows the new selection.
       invalidateServiceAccounts(qc)
     },
     onError: showApiError,
@@ -1194,6 +1266,7 @@ export function useCreateAgentSession({ projectId, onCreated }: CreateAgentSessi
     onSuccess: (session) => {
       qc.invalidateQueries({ queryKey: ["agent-sessions"] })
       onCreated(session)
+      toast.success("Chat started")
     },
     onError: showApiError,
   })
@@ -1247,6 +1320,7 @@ export function useDeleteAgentSession() {
         }),
       ),
     onSuccess: (_data, id) => {
+      toast.success("Chat deleted")
       qc.removeQueries({ queryKey: ["agent-messages", id] })
       qc.invalidateQueries({ queryKey: ["agent-sessions"] })
     },
@@ -1309,7 +1383,7 @@ export function useUpdateAgentLLMSettings() {
     mutationFn: async (body: AgentLLMSettingsUpdate) =>
       unwrap(await api.PUT("/api/v1/settings/agent-llm", { body })),
     onSuccess: () => {
-      toast.success("Assistant settings saved")
+      // The settings form itself reflects the saved values once it refetches.
       qc.invalidateQueries({ queryKey: ["settings", "agent-llm"] })
       qc.invalidateQueries({ queryKey: ["version"] })
     },
