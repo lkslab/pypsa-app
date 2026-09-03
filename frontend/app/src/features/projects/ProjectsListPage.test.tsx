@@ -140,7 +140,7 @@ describe("ProjectsListPage", () => {
   it("creates a project and reloads the list", async () => {
     setup()
     await screen.findByText("Nordics 2040")
-    await userEvent.click(screen.getByRole("button", { name: /new project/i }))
+    await userEvent.click(screen.getByRole("button", { name: /create project/i }))
 
     const dialog = await screen.findByRole("dialog")
     await userEvent.type(within(dialog).getByLabelText(/name/i), "Baltics")
@@ -163,15 +163,15 @@ describe("ProjectsListPage", () => {
 describe("ProjectsListPage in local mode", () => {
   const registered = { ...project, name: "wf", path: "/home/ada/wf", path_missing: false }
 
-  it("offers Open…, which server mode has no filesystem for", async () => {
+  it("offers Open from disk, which server mode has no filesystem for", async () => {
     setup({ mode: "local" })
-    expect(await screen.findByRole("button", { name: /^open…$/i })).toBeInTheDocument()
+    expect(await screen.findByRole("button", { name: /^open from disk$/i })).toBeInTheDocument()
   })
 
-  it("keeps Open… off a server", async () => {
+  it("keeps Open from disk off a server", async () => {
     setup()
     await screen.findByText("Nordics 2040")
-    expect(screen.queryByRole("button", { name: /^open…$/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /^open from disk$/i })).not.toBeInTheDocument()
   })
 
   it("names the directory a registered project runs in", async () => {
@@ -208,7 +208,7 @@ describe("ProjectsListPage new chat", () => {
 
     http.route("/api/v1/agent/sessions/", { id: "s9", name: "New session", project_id: NEW_ID })
     http.reply({ ...project, id: NEW_ID, name: "Untitled project" })
-    await userEvent.click(screen.getByRole("button", { name: /new chat/i }))
+    await userEvent.click(screen.getByRole("button", { name: /start chat/i }))
 
     await waitFor(() => expect(location()).toBe(`/projects/${NEW_ID}`))
     const posts = http.requests.filter((r) => r.method === "POST")
@@ -225,6 +225,6 @@ describe("ProjectsListPage new chat", () => {
   it("stays out of the way where the agent is not enabled", async () => {
     setup({ agentEnabled: false })
     await screen.findByText("Nordics 2040")
-    expect(screen.queryByRole("button", { name: /new chat/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /start chat/i })).not.toBeInTheDocument()
   })
 })

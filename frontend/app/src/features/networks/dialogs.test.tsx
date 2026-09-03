@@ -142,7 +142,7 @@ describe("UploadNetworkDialog", () => {
   })
 })
 
-/** Local mode has no upload or local tab now, Open… covers linking a file in place. */
+/** Local mode has no upload or local tab now, Open from disk covers linking a file in place. */
 describe("UploadNetworkDialog in local mode", () => {
   const setupLocal = () => {
     http.route("/api/v1/version/", {
@@ -163,14 +163,14 @@ describe("UploadNetworkDialog in local mode", () => {
     return { onOpenChange }
   }
 
-  it("renders no Local file tab, since Open… covers that now", async () => {
+  it("renders no Local file tab, since Open from disk covers that now", async () => {
     setupLocal()
     await screen.findByLabelText(/url to network file/i)
     expect(screen.queryByRole("tab", { name: /local file/i })).not.toBeInTheDocument()
     expect(screen.queryByRole("tab", { name: /upload file/i })).not.toBeInTheDocument()
   })
 
-  it("points at Open… for a file already on this machine", async () => {
+  it("points at Open from disk for a file already on this machine", async () => {
     setupLocal()
     expect(await screen.findByText(/for a file on this machine use open/i)).toBeInTheDocument()
   })

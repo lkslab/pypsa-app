@@ -5,7 +5,9 @@
  * form asks for a statistic and a chart shape and nothing about how it is drawn.
  */
 import { useEffect, useState } from "react"
+import { ChevronRight } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import {
   Dialog,
   DialogContent,
@@ -19,6 +21,8 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { cn } from "@/lib/utils"
+import { humanize } from "@/lib/format"
 import type { ChartBlock, KpiBlock, StatisticName, VizType } from "./blocks"
 import { newChartBlock, statisticLabel, STATISTICS, VIZ_TYPES } from "./blocks"
 
@@ -112,12 +116,16 @@ export function BlockDialog({ open, onOpenChange, block, onSubmit }: Props) {
   // The width field keeps the text as typed, so "0." on the way to 0.33 survives the
   // keystroke. Only a value in range reaches the form, which is what Save submits.
   const [widthText, setWidthText] = useState(() => String(base.width))
+  const [advancedOpen, setAdvancedOpen] = useState(false)
 
   // Opening is what loads the block; the fields are the user's while it stays open.
   useEffect(() => {
     if (open && block) {
       setForm(toForm(block))
       setWidthText(String(block.width))
+      // A new block starts with Advanced collapsed, rather than inheriting
+      // whatever the previous block in this same dialog instance left open.
+      setAdvancedOpen(false)
     }
   }, [open, block])
 
@@ -141,14 +149,14 @@ export function BlockDialog({ open, onOpenChange, block, onSubmit }: Props) {
           className="flex flex-col gap-4"
         >
           <Field>
-            <FieldLabel>Statistic</FieldLabel>
+            <FieldLabel htmlFor="block-statistic">Statistic</FieldLabel>
             <Select
               value={form.statistic}
               onValueChange={(v) => v && set("statistic", v as StatisticName)}
               // Without items the trigger shows the raw value instead of the label.
               items={STATISTICS.map((s) => ({ value: s, label: statisticLabel(s) }))}
             >
-              <SelectTrigger autoFocus>
+              <SelectTrigger id="block-statistic" autoFocus>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent className="max-h-72">
@@ -162,121 +170,134 @@ export function BlockDialog({ open, onOpenChange, block, onSubmit }: Props) {
           </Field>
 
           <Field>
-            <FieldLabel>Title{isKpi ? "" : " (optional)"}</FieldLabel>
+            <FieldLabel htmlFor="block-title">Title{isKpi ? "" : " (optional)"}</FieldLabel>
             <Input
+              id="block-title"
               value={form.title}
               onChange={(e) => set("title", e.target.value)}
               placeholder={statisticLabel(form.statistic)}
             />
           </Field>
 
-          {isKpi ? (
-            <div className="grid grid-cols-2 gap-4">
-              <Field>
-                <FieldLabel>Combine values by</FieldLabel>
-                <Select
-                  value={form.agg}
-                  onValueChange={(v) => v && set("agg", v as KpiBlock["agg"])}
-                  items={AGGS}
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {AGGS.map((a) => (
-                      <SelectItem key={a.value} value={a.value}>
-                        {a.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </Field>
-              <Field>
-                <FieldLabel>Unit</FieldLabel>
-                <Input
-                  value={form.unit}
-                  onChange={(e) => set("unit", e.target.value)}
-                  placeholder="MW"
-                />
-              </Field>
-            </div>
-          ) : (
+          {!isKpi && (
             <Field>
               <FieldLabel>Chart</FieldLabel>
               <ToggleGroup
+                aria-label="Chart"
                 variant="outline"
                 value={[form.viz]}
                 onValueChange={(v) => v[0] && set("viz", v[0] as VizType)}
                 className="flex-wrap justify-start"
               >
                 {VIZ_TYPES.map((viz) => (
-                  <ToggleGroupItem key={viz} value={viz} className="capitalize">
-                    {viz}
+                  <ToggleGroupItem key={viz} value={viz}>
+                    {humanize(viz)}
                   </ToggleGroupItem>
                 ))}
               </ToggleGroup>
             </Field>
           )}
 
-          {/* A fraction of the reading column, so a row is composed rather than picked. */}
-          <Field>
-            <FieldLabel htmlFor="block-width">Width</FieldLabel>
-            <Input
-              id="block-width"
-              type="number"
-              min={0.1}
-              max={1}
-              // Any fraction in range, matching the check below. A 0.05 step
-              // makes the browser reject values like 0.33 on submit.
-              step="any"
-              value={widthText}
-              onChange={(e) => {
-                setWidthText(e.target.value)
-                const w = Number(e.target.value)
-                if (w >= 0.1 && w <= 1) set("width", w)
-              }}
-              // Whatever was left half-typed or out of range reads back as the width in force.
-              onBlur={() => setWidthText(String(form.width))}
-            />
-          </Field>
+          <Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen}>
+            <CollapsibleTrigger className="group flex items-center gap-1 text-sm font-medium text-muted-foreground hover:text-foreground">
+              <ChevronRight
+                className={cn("size-4 transition-transform", advancedOpen && "rotate-90")}
+              />
+              Advanced
+            </CollapsibleTrigger>
+            <CollapsibleContent className="mt-3 flex flex-col gap-4">
+              {isKpi && (
+                <div className="grid grid-cols-2 gap-4">
+                  <Field>
+                    <FieldLabel>Combine values by</FieldLabel>
+                    <ToggleGroup
+                      aria-label="Combine values by"
+                      variant="outline"
+                      value={[form.agg]}
+                      onValueChange={(v) => v[0] && set("agg", v[0] as KpiBlock["agg"])}
+                    >
+                      {AGGS.map((a) => (
+                        <ToggleGroupItem key={a.value} value={a.value}>
+                          {a.label}
+                        </ToggleGroupItem>
+                      ))}
+                    </ToggleGroup>
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor="block-unit">Unit</FieldLabel>
+                    <Input
+                      id="block-unit"
+                      value={form.unit}
+                      onChange={(e) => set("unit", e.target.value)}
+                      placeholder="MW"
+                    />
+                  </Field>
+                </div>
+              )}
 
-          <div className="grid grid-cols-2 gap-4">
-            <Field>
-              <FieldLabel>Group by</FieldLabel>
-              <Input
-                value={form.groupby}
-                onChange={(e) => set("groupby", e.target.value)}
-                placeholder="carrier"
-              />
-            </Field>
-            <Field>
-              <FieldLabel>Bus carrier (optional)</FieldLabel>
-              <Input
-                value={form.busCarrier}
-                onChange={(e) => set("busCarrier", e.target.value)}
-                placeholder="AC"
-              />
-            </Field>
-          </div>
+              {/* A fraction of the reading column, so a row is composed rather than picked. */}
+              <Field>
+                <FieldLabel htmlFor="block-width">Width</FieldLabel>
+                <Input
+                  id="block-width"
+                  type="number"
+                  min={0.1}
+                  max={1}
+                  // Any fraction in range, matching the check below. A 0.05 step
+                  // makes the browser reject values like 0.33 on submit.
+                  step="any"
+                  value={widthText}
+                  onChange={(e) => {
+                    setWidthText(e.target.value)
+                    const w = Number(e.target.value)
+                    if (w >= 0.1 && w <= 1) set("width", w)
+                  }}
+                  // Whatever was left half-typed or out of range reads back as the width in force.
+                  onBlur={() => setWidthText(String(form.width))}
+                />
+              </Field>
 
-          {!isKpi && (
-            <div className="flex items-center justify-between">
-              <Label htmlFor="block-timeseries">Per snapshot</Label>
-              <Switch
-                id="block-timeseries"
-                checked={form.timeseries}
-                onCheckedChange={(v) => set("timeseries", v)}
-              />
-            </div>
-          )}
-          <div className="flex items-center justify-between">
-            <Label htmlFor="block-nice-names">Nice carrier names</Label>
-            <Switch
-              id="block-nice-names"
-              checked={form.niceNames}
-              onCheckedChange={(v) => set("niceNames", v)}
-            />
-          </div>
+              <div className="grid grid-cols-2 gap-4">
+                <Field>
+                  <FieldLabel htmlFor="block-groupby">Group by</FieldLabel>
+                  <Input
+                    id="block-groupby"
+                    value={form.groupby}
+                    onChange={(e) => set("groupby", e.target.value)}
+                    placeholder="carrier"
+                  />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="block-bus-carrier">Bus carrier (optional)</FieldLabel>
+                  <Input
+                    id="block-bus-carrier"
+                    value={form.busCarrier}
+                    onChange={(e) => set("busCarrier", e.target.value)}
+                    placeholder="AC"
+                  />
+                </Field>
+              </div>
+
+              {!isKpi && (
+                <div className="flex items-center justify-between">
+                  <Label htmlFor="block-timeseries">Per snapshot</Label>
+                  <Switch
+                    id="block-timeseries"
+                    checked={form.timeseries}
+                    onCheckedChange={(v) => set("timeseries", v)}
+                  />
+                </div>
+              )}
+              <div className="flex items-center justify-between">
+                <Label htmlFor="block-nice-names">Nice carrier names</Label>
+                <Switch
+                  id="block-nice-names"
+                  checked={form.niceNames}
+                  onCheckedChange={(v) => set("niceNames", v)}
+                />
+              </div>
+            </CollapsibleContent>
+          </Collapsible>
 
           <DialogFooter>
             <Button type="button" variant="outline" className="min-w-24" onClick={() => onOpenChange(false)}>

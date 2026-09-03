@@ -56,7 +56,7 @@ const posted = () => http.requests.find((r) => r.method === "POST" && r.path ===
 describe("CreateRunDialog", () => {
   it("shows the form", () => {
     setup()
-    expect(screen.getByText("New run")).toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: "Launch run" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: /launch run/i })).toBeInTheDocument()
   })
 

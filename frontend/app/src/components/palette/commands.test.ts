@@ -63,7 +63,7 @@ describe("groupedCommands", () => {
     expect(ids(groupedCommands({ navigate }))).toContain("nav.networks")
   })
 
-  it("offers Open… only in local mode, where the register endpoint exists", () => {
+  it("offers Open from disk only in local mode, where the register endpoint exists", () => {
     expect(ids(groupedCommands(FULL))).toContain("create.open")
     expect(ids(groupedCommands({ ...FULL, isLocal: false }))).not.toContain("create.open")
   })

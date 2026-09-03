@@ -1,8 +1,9 @@
 import { CheckCircle2, Loader2, Trash2, XCircle } from "lucide-react"
 import { Progress } from "@/components/ui/progress"
 import { ScrollArea } from "@/components/ui/scroll-area"
+import { DateTime } from "@/components/date-time"
 import { Empty as PanelEmpty, TitleAction } from "@/components/list-rows"
-import { formatRelative, percentOf } from "@/lib/format"
+import { percentOf } from "@/lib/format"
 import { isRunningTask, useTaskStore, type TaskEntry } from "@/stores/tasks"
 
 function TaskRow({ task }: { task: TaskEntry }) {
@@ -22,7 +23,7 @@ function TaskRow({ task }: { task: TaskEntry }) {
         <div className="flex items-baseline gap-2">
           <span className="truncate font-medium">{task.label}</span>
           <span className="text-xs text-muted-foreground">
-            {formatRelative(new Date(task.startedAt).toISOString())}
+            <DateTime value={new Date(task.startedAt).toISOString()} />
           </span>
         </div>
         {task.message && <div className="truncate text-xs text-muted-foreground">{task.message}</div>}

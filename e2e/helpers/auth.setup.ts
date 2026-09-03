@@ -19,7 +19,7 @@ setup("authenticate", async ({ page, request }) => {
   await page.goto("/login")
   await page.getByLabel("Username or email").fill(E2E_USER.username)
   await page.getByLabel("Password", { exact: true }).fill(E2E_USER.password)
-  await page.getByRole("button", { name: "Login", exact: true }).click()
+  await page.getByRole("button", { name: "Sign in", exact: true }).click()
 
   // The shell only renders for an authenticated session, so seeing it is what
   // proves the cookie about to be saved is good.

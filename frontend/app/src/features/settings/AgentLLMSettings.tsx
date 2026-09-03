@@ -2,6 +2,7 @@ import { useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { PasswordInput } from "@/components/password-input"
 import type { AgentLLMSettingsUpdate } from "@/lib/api/client"
 import { useAgentLLMSettings, useUpdateAgentLLMSettings } from "@/lib/api/queries"
 import { SettingsSection } from "./SettingsSection"
@@ -61,10 +62,10 @@ export function AgentLLMSettings() {
         </div>
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="agent-api-key">API key</Label>
-          <Input
+          <PasswordInput
             id="agent-api-key"
             value={apiKey}
-            onChange={(e) => setApiKey(e.target.value)}
+            onChange={setApiKey}
             placeholder="sk-…"
           />
         </div>

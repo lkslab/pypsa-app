@@ -17,14 +17,15 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
-import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
+import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { IconButton } from "@/components/icon-button"
+import { MIN_PASSWORD, PasswordInput } from "@/components/password-input"
 import type { ServiceAccountCreatedResponse, UserRole } from "@/lib/api/client"
 import { copyToClipboard } from "@/lib/clipboard"
+import { humanize } from "@/lib/format"
 import {
   USER_ROLES,
   useAdminBackends,
@@ -34,9 +35,6 @@ import {
   useSetServiceAccountBackends,
 } from "@/lib/api/queries"
 import type { DialogRequest } from "@/stores/dialogs"
-
-/** The server rejects a shorter password with a 422, so the form gates on it first. */
-const MIN_PASSWORD = 8
 
 interface DialogProps {
   open: boolean
@@ -86,35 +84,35 @@ export function CreateUserDialog({ open, onOpenChange }: DialogProps) {
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="Optional"
+              placeholder="user@example.org"
             />
           </Field>
           <Field>
             <FieldLabel htmlFor="create-user-password">Password</FieldLabel>
-            <Input
+            <PasswordInput
               id="create-user-password"
-              type="password"
               autoComplete="new-password"
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
+              onChange={setPassword}
               aria-invalid={tooShort}
             />
-            <FieldDescription>At least {MIN_PASSWORD} characters.</FieldDescription>
+            {tooShort && <FieldError>At least {MIN_PASSWORD} characters.</FieldError>}
           </Field>
           <Field>
-            <FieldLabel htmlFor="create-user-role">Role</FieldLabel>
-            <Select value={role} onValueChange={(r) => setRole(r as UserRole)}>
-              <SelectTrigger id="create-user-role" className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {USER_ROLES.map((r) => (
-                  <SelectItem key={r} value={r}>
-                    {r}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <FieldLabel>Role</FieldLabel>
+            <ToggleGroup
+              aria-label="Role"
+              variant="outline"
+              value={[role]}
+              onValueChange={(v) => v[0] && setRole(v[0] as UserRole)}
+              className="w-full"
+            >
+              {USER_ROLES.map((r) => (
+                <ToggleGroupItem key={r} value={r} className="flex-1">
+                  {humanize(r)}
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
           </Field>
           <DialogFooter>
             <DialogClose render={<Button variant="outline" className="min-w-24" />}>
@@ -163,16 +161,15 @@ export function ResetPasswordDialog({
         <form onSubmit={submit} className="flex flex-col gap-4">
           <Field>
             <FieldLabel htmlFor="reset-password">New password</FieldLabel>
-            <Input
+            <PasswordInput
               id="reset-password"
-              type="password"
               autoComplete="new-password"
               autoFocus
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
+              onChange={setPassword}
               aria-invalid={tooShort}
             />
-            <FieldDescription>At least {MIN_PASSWORD} characters.</FieldDescription>
+            {tooShort && <FieldError>At least {MIN_PASSWORD} characters.</FieldError>}
           </Field>
           <DialogFooter>
             <DialogClose render={<Button variant="outline" className="min-w-24" />}>
@@ -191,10 +188,13 @@ export function ResetPasswordDialog({
 
 /** Vertical toggle list of backends, for assigning a service account. */
 function BackendPicker({
+  ariaLabel,
   selected,
   onChange,
   autoFocusFirst,
 }: {
+  /** A ToggleGroup is a div[role="group"], not a labelable element, so it takes its name directly rather than through a <label for>. */
+  ariaLabel?: string
   selected: string[]
   onChange: (ids: string[]) => void
   /** Only the edit dialog wants this, since it has no other field to land focus on. */
@@ -214,6 +214,7 @@ function BackendPicker({
 
   return (
     <ToggleGroup
+      aria-label={ariaLabel}
       variant="outline"
       orientation="vertical"
       value={selected}
@@ -289,7 +290,7 @@ export function CreateServiceAccountDialog({ open, onOpenChange }: DialogProps) 
             </Field>
             <Field>
               <FieldLabel>Backends</FieldLabel>
-              <BackendPicker selected={backendIds} onChange={setBackendIds} />
+              <BackendPicker ariaLabel="Backends" selected={backendIds} onChange={setBackendIds} />
             </Field>
             <DialogFooter>
               <DialogClose render={<Button variant="outline" className="min-w-24" />}>
@@ -370,7 +371,7 @@ export function EditServiceAccountBackendsDialog({
           <DialogDescription>Which backends “{request.label}” may reach.</DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="flex flex-col gap-4">
-          <BackendPicker selected={backendIds} onChange={setBackendIds} autoFocusFirst />
+          <BackendPicker ariaLabel="Backends" selected={backendIds} onChange={setBackendIds} autoFocusFirst />
           <DialogFooter>
             <DialogClose render={<Button variant="outline" className="min-w-24" />}>
               Cancel

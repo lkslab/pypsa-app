@@ -110,10 +110,10 @@ export function CreateRunDialog({ open, initial, onOpenChange }: Props) {
     <Dialog open={open} onOpenChange={(o) => !busy && onOpenChange(o)}>
       <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>{initial ? "Run again" : "New run"}</DialogTitle>
+          <DialogTitle>{initial ? "Run again" : "Launch run"}</DialogTitle>
           <DialogDescription>
-            Run a Snakemake workflow — a reproducible pipeline defined in a git repository — on a
-            compute backend.
+            Run a workflow — a reproducible pipeline defined in a git repository — on a compute
+            backend.
           </DialogDescription>
         </DialogHeader>
 
@@ -136,7 +136,7 @@ export function CreateRunDialog({ open, initial, onOpenChange }: Props) {
                 options={projects.map((p) => ({ value: p.id, label: p.name }))}
                 value={form.projectId || null}
                 onSelect={(v) => set("projectId", v)}
-                placeholder="Select a project"
+                placeholder="Project"
                 emptyText="No projects yet."
                 aria-label="Project"
               />
@@ -164,15 +164,15 @@ export function CreateRunDialog({ open, initial, onOpenChange }: Props) {
           )}
           {activeBackends.length > 1 && (
             <Field>
-              <FieldLabel>Backend</FieldLabel>
+              <FieldLabel htmlFor="run-backend">Backend</FieldLabel>
               <Select
                 value={form.backendId}
                 onValueChange={(v) => v && set("backendId", v)}
                 // Without items the trigger shows the backend id instead of its name.
                 items={activeBackends.map((b) => ({ value: b.id, label: b.name }))}
               >
-                <SelectTrigger>
-                  <SelectValue placeholder="Select backend" />
+                <SelectTrigger id="run-backend">
+                  <SelectValue placeholder="Backend" />
                 </SelectTrigger>
                 <SelectContent>
                   {activeBackends.map((b) => (

@@ -266,7 +266,7 @@ function ConfigLens({ projectId }: { projectId: string }) {
           options={options}
           value={configfile}
           onSelect={(v) => setState({ configfile: v })}
-          placeholder="Pick a config file…"
+          placeholder="config/config.yaml"
           emptyText="No config files."
           className="h-7 w-72 text-xs"
           aria-label="Config file to compare"

@@ -255,14 +255,14 @@ describe("RunDetailPage", () => {
     setup({ username: "bob" })
     await screen.findByText("pypsa-eur")
     expect(screen.queryByRole("button", { name: /private/i })).not.toBeInTheDocument()
-    expect(screen.getByText("private")).toBeInTheDocument()
+    expect(screen.getByText("Private")).toBeInTheDocument()
   })
 
   it("shows no visibility at all in local mode, which has no one to share with", async () => {
     setup({ mode: "local" })
     await screen.findByText("pypsa-eur")
     expect(screen.queryByRole("button", { name: /private/i })).not.toBeInTheDocument()
-    expect(screen.queryByText("private")).not.toBeInTheDocument()
+    expect(screen.queryByText("Private")).not.toBeInTheDocument()
   })
 
   it("lets an admin act on a run they do not own", async () => {

@@ -4,8 +4,10 @@ import { ShieldCheck } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { MIN_PASSWORD, PasswordInput } from "@/components/password-input"
 import { PypsaIcon } from "@/components/PypsaIcon"
-import { api, errorMessage, unwrap } from "@/lib/api/client"
+import { errorMessage } from "@/lib/api/client"
+import { useSetup } from "@/lib/api/queries"
 import { useDocumentTitle } from "@/lib/document-title"
 import { useAuth } from "@/stores/auth"
 
@@ -15,25 +17,27 @@ export default function SetupPage() {
   const [username, setUsername] = useState("")
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
-  const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const setup = useSetup()
 
   useDocumentTitle("Set up")
 
   // Only reachable while the users table is empty; otherwise there is nothing to set up.
   if (!setupRequired) return <Navigate to="/" replace />
 
+  const tooShort = password.length > 0 && password.length < MIN_PASSWORD
+  const valid = username.trim() && email.trim() && password.length >= MIN_PASSWORD
+
   const submit = async (e: FormEvent) => {
     e.preventDefault()
-    setSubmitting(true)
+    if (!valid) return
     setError(null)
     try {
-      unwrap(await api.POST("/api/v1/auth/setup", { body: { username, email, password } }))
+      await setup.mutateAsync({ username, email, password })
       // The setup response sets the session cookie, so the new admin lands signed in.
       window.location.assign("/")
     } catch (err) {
       setError(errorMessage(err))
-      setSubmitting(false)
     }
   }
 
@@ -81,18 +85,18 @@ export default function SetupPage() {
                 </Field>
                 <Field>
                   <FieldLabel htmlFor="password">Password</FieldLabel>
-                  <Input
+                  <PasswordInput
                     id="password"
-                    type="password"
                     autoComplete="new-password"
-                    required
                     value={password}
-                    onChange={(e) => setPassword(e.target.value)}
+                    onChange={setPassword}
+                    aria-invalid={tooShort}
                   />
+                  {tooShort && <FieldError>At least {MIN_PASSWORD} characters.</FieldError>}
                 </Field>
                 {error && <FieldError>{error}</FieldError>}
                 <Field>
-                  <Button type="submit" disabled={submitting}>
+                  <Button type="submit" disabled={setup.isPending || setup.isSuccess || !valid}>
                     <ShieldCheck className="size-4" />
                     Create admin account
                   </Button>

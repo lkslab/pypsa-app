@@ -138,7 +138,10 @@ describe("ProjectAssistantPanel", () => {
     routes({ sessions: [] })
     renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
 
-    await userEvent.click(await screen.findByRole("button", { name: "New chat" }))
+    // With no active session both the header and the empty-state CTA read
+    // "Start chat" and do the same thing, so either one will do.
+    const [startChat] = await screen.findAllByRole("button", { name: "Start chat" })
+    await userEvent.click(startChat)
 
     await waitFor(() =>
       expect(http.requests.find((r) => r.method === "POST" && r.path === SESSIONS_PATH)?.body).toEqual(
@@ -187,7 +190,7 @@ describe("ProjectAssistantPanel", () => {
     await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
 
     http.reply(session("s2", "Cost curve", ALPHA))
-    await userEvent.click(screen.getByRole("button", { name: "New chat" }))
+    await userEvent.click(screen.getByRole("button", { name: "Start chat" }))
 
     await waitFor(() => expect(openSessionName()).toBe("Cost curve"))
   })
@@ -214,7 +217,8 @@ describe("ProjectAssistantPanel", () => {
     routes({ sessions: [] })
     renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
 
-    expect(await screen.findByRole("button", { name: "Start a session" })).toBeInTheDocument()
+    // The header keeps its own "Start chat" button too, so both read the same.
+    expect(await screen.findAllByRole("button", { name: "Start chat" })).toHaveLength(2)
     await waitFor(() => expect(openSessionName()).toBe("No session"))
   })
 
@@ -236,7 +240,7 @@ describe("ProjectAssistantPanel", () => {
     routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
     renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
 
-    await screen.findByRole("button", { name: "New chat" })
+    await screen.findByRole("button", { name: "Start chat" })
     expect(screen.queryByRole("button", { name: /hide chat/i })).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /show chat/i })).not.toBeInTheDocument()
   })
@@ -248,7 +252,7 @@ describe("ProjectAssistantPanel", () => {
     await waitFor(() =>
       expect(http.requests.some((r) => r.path === "/api/v1/version/")).toBe(true),
     )
-    expect(screen.queryByRole("button", { name: "New chat" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Start chat" })).not.toBeInTheDocument()
     expect(http.requests.some((r) => r.path === SESSIONS_PATH)).toBe(false)
   })
 })
@@ -289,13 +293,13 @@ describe("shell header chat toggle", () => {
     routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
     renderShell(`/projects/${ALPHA}`)
 
-    await screen.findByRole("button", { name: "New chat" })
+    await screen.findByRole("button", { name: "Start chat" })
     const toggle = await screen.findByRole("button", { name: /hide chat/i })
     expect(toggles()).toHaveLength(1)
     expect(toggle).toHaveAttribute("aria-pressed", "true")
 
     await userEvent.click(toggle)
-    expect(screen.queryByRole("button", { name: "New chat" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Start chat" })).not.toBeInTheDocument()
   })
 
   it("survives the closed panel and reopens it", async () => {
@@ -306,10 +310,10 @@ describe("shell header chat toggle", () => {
     await screen.findByText("editor area")
     const toggle = await screen.findByRole("button", { name: /show chat/i })
     expect(toggle).toHaveAttribute("aria-pressed", "false")
-    expect(screen.queryByRole("button", { name: "New chat" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Start chat" })).not.toBeInTheDocument()
 
     await userEvent.click(toggle)
-    expect(await screen.findByRole("button", { name: "New chat" })).toBeInTheDocument()
+    expect(await screen.findByRole("button", { name: "Start chat" })).toBeInTheDocument()
   })
 
   it("stays off non-workspace routes", async () => {

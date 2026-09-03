@@ -1,17 +1,15 @@
 import { useState, type FormEvent } from "react"
 import { Loader2, Monitor, Moon, Sun } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
+import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { MIN_PASSWORD, PasswordInput } from "@/components/password-input"
 import { useChangePassword } from "@/lib/api/queries"
+import { humanize } from "@/lib/format"
 import { useAuth } from "@/stores/auth"
 import { useThemeStore, type Theme } from "@/stores/theme"
 import { AgentLLMSettings } from "./AgentLLMSettings"
 import { SettingsSection } from "./SettingsSection"
-
-/** The server rejects a shorter password with a 422, so the form gates on it first. */
-const MIN_PASSWORD = 8
 
 /** Only shown when a real session exists, since single-user mode has no password. */
 function ChangePasswordSection() {
@@ -44,34 +42,31 @@ function ChangePasswordSection() {
       <form onSubmit={submit} className="flex max-w-sm flex-col gap-4">
         <Field>
           <FieldLabel htmlFor="current-password">Current password</FieldLabel>
-          <Input
+          <PasswordInput
             id="current-password"
-            type="password"
             autoComplete="current-password"
             value={current}
-            onChange={(e) => setCurrent(e.target.value)}
+            onChange={setCurrent}
           />
         </Field>
         <Field>
           <FieldLabel htmlFor="new-password">New password</FieldLabel>
-          <Input
+          <PasswordInput
             id="new-password"
-            type="password"
             autoComplete="new-password"
             value={next}
-            onChange={(e) => setNext(e.target.value)}
+            onChange={setNext}
             aria-invalid={tooShort}
           />
-          <FieldDescription>At least {MIN_PASSWORD} characters.</FieldDescription>
+          {tooShort && <FieldError>At least {MIN_PASSWORD} characters.</FieldError>}
         </Field>
         <Field>
           <FieldLabel htmlFor="confirm-password">Confirm new password</FieldLabel>
-          <Input
+          <PasswordInput
             id="confirm-password"
-            type="password"
             autoComplete="new-password"
             value={confirm}
-            onChange={(e) => setConfirm(e.target.value)}
+            onChange={setConfirm}
             aria-invalid={mismatch}
           />
           {mismatch && <FieldError>Passwords do not match.</FieldError>}
@@ -130,14 +125,14 @@ export default function SettingsPage() {
               <dt className="text-muted-foreground">PyPSA version</dt>
               <dd>{version?.pypsa_version ?? "–"}</dd>
               <dt className="text-muted-foreground">Mode</dt>
-              <dd>{version?.mode ?? "–"}</dd>
+              <dd>{version?.mode ? humanize(version.mode) : "–"}</dd>
               <dt className="text-muted-foreground">Runs enabled</dt>
               <dd>{version?.runs_enabled ? "yes" : "no"}</dd>
               <dt className="text-muted-foreground">Session</dt>
               <dd>
                 {mode === "single-user"
                   ? "single-user mode (authentication disabled)"
-                  : (user ? `${user.username} (${user.role})` : mode)}
+                  : (user ? `${user.username} (${humanize(user.role)})` : mode)}
               </dd>
             </dl>
           </SettingsSection>

@@ -67,6 +67,7 @@ export function SearchInput({
   className,
   inputClassName,
   autoFocus,
+  "aria-label": ariaLabel,
 }: {
   value: string
   onChange: (value: string) => void
@@ -74,6 +75,7 @@ export function SearchInput({
   className?: string
   inputClassName?: string
   autoFocus?: boolean
+  "aria-label"?: string
 }) {
   return (
     <div className={cn("relative", className)}>
@@ -84,6 +86,7 @@ export function SearchInput({
         value={value}
         onChange={(e) => onChange(e.target.value)}
         autoFocus={autoFocus}
+        aria-label={ariaLabel ?? placeholder}
       />
     </div>
   )

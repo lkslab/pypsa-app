@@ -70,7 +70,7 @@ function ServerNewProjectDialog({ open, onOpenChange }: DialogProps) {
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>New project</DialogTitle>
+          <DialogTitle>Create project</DialogTitle>
           <DialogDescription>
             A project groups networks, runs, reports and chats, and shares one visibility.
           </DialogDescription>
@@ -93,7 +93,7 @@ function ServerNewProjectDialog({ open, onOpenChange }: DialogProps) {
               rows={2}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="What this project is for"
+              placeholder="Grid study for the Nordics"
             />
           </Field>
           <DialogFooter>
@@ -147,7 +147,7 @@ function CloneProjectDialog({ open, onOpenChange }: DialogProps) {
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-2xl h-[70vh] flex flex-col">
         <DialogHeader>
-          <DialogTitle>New project</DialogTitle>
+          <DialogTitle>Create project</DialogTitle>
           <DialogDescription>
             Clone a workflow into a folder on this machine. The folder becomes the project.
           </DialogDescription>

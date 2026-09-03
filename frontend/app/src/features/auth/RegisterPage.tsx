@@ -4,8 +4,10 @@ import { CheckCircle2, UserPlus } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { MIN_PASSWORD, PasswordInput } from "@/components/password-input"
 import { PypsaIcon } from "@/components/PypsaIcon"
-import { api, errorMessage, unwrap } from "@/lib/api/client"
+import { errorMessage } from "@/lib/api/client"
+import { useRegister } from "@/lib/api/queries"
 import { useDocumentTitle } from "@/lib/document-title"
 import { useAuth } from "@/stores/auth"
 
@@ -15,9 +17,9 @@ export default function RegisterPage() {
   const [username, setUsername] = useState("")
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
-  const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState(false)
+  const register = useRegister()
 
   useDocumentTitle("Register")
 
@@ -26,16 +28,18 @@ export default function RegisterPage() {
   // Registration can be off even when auth is on; the route stays, the form does not.
   if (!registrationEnabled) return <Navigate to="/login" replace />
 
+  const tooShort = password.length > 0 && password.length < MIN_PASSWORD
+  const valid = username.trim() && email.trim() && password.length >= MIN_PASSWORD
+
   const submit = async (e: FormEvent) => {
     e.preventDefault()
-    setSubmitting(true)
+    if (!valid) return
     setError(null)
     try {
-      unwrap(await api.POST("/api/v1/auth/register", { body: { username, email, password } }))
+      await register.mutateAsync({ username, email, password })
       setDone(true)
     } catch (err) {
       setError(errorMessage(err))
-      setSubmitting(false)
     }
   }
 
@@ -95,18 +99,18 @@ export default function RegisterPage() {
                   </Field>
                   <Field>
                     <FieldLabel htmlFor="password">Password</FieldLabel>
-                    <Input
+                    <PasswordInput
                       id="password"
-                      type="password"
                       autoComplete="new-password"
-                      required
                       value={password}
-                      onChange={(e) => setPassword(e.target.value)}
+                      onChange={setPassword}
+                      aria-invalid={tooShort}
                     />
+                    {tooShort && <FieldError>At least {MIN_PASSWORD} characters.</FieldError>}
                   </Field>
                   {error && <FieldError>{error}</FieldError>}
                   <Field>
-                    <Button type="submit" disabled={submitting}>
+                    <Button type="submit" disabled={register.isPending || register.isSuccess || !valid}>
                       <UserPlus className="size-4" />
                       Create account
                     </Button>

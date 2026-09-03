@@ -298,7 +298,7 @@ function RenameDialog({
             onOpenChange(false)
           }}
         >
-          <Input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Report name" />
+          <Input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Capacity overview" />
           <DialogFooter className="mt-4">
             <DialogClose render={<Button variant="outline" className="min-w-24" />}>
               Cancel

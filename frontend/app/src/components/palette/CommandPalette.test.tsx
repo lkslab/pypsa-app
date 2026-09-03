@@ -51,7 +51,7 @@ describe("CommandPalette", () => {
     await user.keyboard("{Control>}k{/Control}")
     expect(screen.getByRole("option", { name: "Networks" })).toBeInTheDocument()
     await user.type(screen.getByPlaceholderText(/type a command/i), "thm lgh")
-    expect(screen.getByRole("option", { name: "Theme: Light" })).toBeInTheDocument()
+    expect(screen.getByRole("option", { name: "Theme: light" })).toBeInTheDocument()
     expect(screen.queryByRole("option", { name: "Networks" })).not.toBeInTheDocument()
   })
 

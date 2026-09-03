@@ -8,9 +8,8 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { IconButton } from "@/components/icon-button"
 import { useOpenInProject } from "@/features/workspace/open"
-import { useNetwork, useNetworkReports } from "@/lib/api/queries"
+import { createProjectReport, useNetwork, useNetworkReports } from "@/lib/api/queries"
 import { openTab, useTabStore } from "@/stores/tabs"
-import { createProjectReport } from "./create"
 
 /**
  * The reports about the network in the active tab. Reports live in tabs of their
@@ -50,7 +49,7 @@ export function ReportsMenu({ networkId }: { networkId: string }) {
         {reports?.length ? <DropdownMenuSeparator /> : null}
         <DropdownMenuItem disabled={!projectId} onClick={() => void newReport()}>
           <Plus />
-          New report for this network
+          Create report for this network
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

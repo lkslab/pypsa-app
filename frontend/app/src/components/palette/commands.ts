@@ -23,7 +23,7 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react"
-import { createProjectReport } from "@/features/reports/create"
+import { createProjectReport } from "@/lib/api/queries"
 import { KEYS } from "@/lib/keys"
 import { requestCloseTab } from "@/stores/close-guard"
 import { showDialog } from "@/stores/dialogs"
@@ -48,7 +48,7 @@ export interface CommandCtx {
   canAdminister?: boolean
   /** Whether the workspace route is on screen — gates the Editor and View commands. */
   inWorkspace?: boolean
-  /** True in local mode, gates commands that need a real filesystem (e.g. Open…). */
+  /** True in local mode, gates commands that need a real filesystem (e.g. Open from disk). */
   isLocal?: boolean
   /** Route navigation, supplied by the palette (commands have no hook scope). */
   navigate: (to: string) => void
@@ -90,14 +90,14 @@ const inWorkspace = (ctx: CommandCtx) => !!ctx.inWorkspace
 export const commands: Command[] = [
   {
     id: "create.network",
-    label: "Add network",
+    label: "Import network",
     group: "Create",
     icon: Plus,
     run: () => showDialog({ kind: "uploadNetwork" }),
   },
   {
     id: "create.run",
-    label: "New run",
+    label: "Launch run",
     group: "Create",
     icon: Play,
     enabled: (c) => !!c.runsEnabled,
@@ -106,7 +106,7 @@ export const commands: Command[] = [
 
   {
     id: "create.project",
-    label: "New project",
+    label: "Create project",
     group: "Create",
     icon: FolderPlus,
     run: () => showDialog({ kind: "new-project" }),
@@ -114,7 +114,7 @@ export const commands: Command[] = [
 
   {
     id: "create.open",
-    label: "Open…",
+    label: "Open from disk",
     group: "Create",
     icon: FolderOpen,
     // The register endpoint only exists in local mode.
@@ -124,7 +124,7 @@ export const commands: Command[] = [
 
   {
     id: "create.report",
-    label: "New report",
+    label: "Create report",
     group: "Create",
     icon: FileText,
     // A report lives inside a project, so outside a workspace there is nothing
@@ -196,7 +196,7 @@ export const commands: Command[] = [
   },
   {
     id: "editor.close",
-    label: "Close Editor",
+    label: "Close editor",
     group: "Editor",
     icon: X,
     enabled: (c) => inWorkspace(c) && !!focusedTab().entry,
@@ -207,7 +207,7 @@ export const commands: Command[] = [
   },
   {
     id: "editor.moveLeft",
-    label: "Move Editor Left",
+    label: "Move editor left",
     group: "Editor",
     icon: ArrowLeftToLine,
     enabled: (c) => {
@@ -219,7 +219,7 @@ export const commands: Command[] = [
   },
   {
     id: "editor.moveRight",
-    label: "Move Editor Right",
+    label: "Move editor right",
     group: "Editor",
     icon: ArrowRightToLine,
     enabled: (c) => {
@@ -231,7 +231,7 @@ export const commands: Command[] = [
   },
   {
     id: "editor.splitRight",
-    label: "Split Editor Right",
+    label: "Split editor right",
     group: "Editor",
     icon: Columns2,
     enabled: (c) => inWorkspace(c) && !!focusedTab().entry,
@@ -242,7 +242,7 @@ export const commands: Command[] = [
   },
   {
     id: "editor.moveToOtherGroup",
-    label: "Move Editor to Other Group",
+    label: "Move editor to other group",
     group: "Editor",
     icon: ArrowRightLeft,
     enabled: (c) => {
@@ -257,7 +257,7 @@ export const commands: Command[] = [
   },
   {
     id: "editor.focusOtherGroup",
-    label: "Focus Other Editor Group",
+    label: "Focus other editor group",
     group: "Editor",
     icon: Columns2,
     enabled: (c) => inWorkspace(c) && groupsOf(useTabStore.getState()).length > 1,
@@ -298,21 +298,21 @@ export const commands: Command[] = [
   },
   {
     id: "theme.light",
-    label: "Theme: Light",
+    label: "Theme: light",
     group: "Theme",
     icon: Sun,
     run: () => useThemeStore.getState().setTheme("light"),
   },
   {
     id: "theme.dark",
-    label: "Theme: Dark",
+    label: "Theme: dark",
     group: "Theme",
     icon: Moon,
     run: () => useThemeStore.getState().setTheme("dark"),
   },
   {
     id: "theme.system",
-    label: "Theme: System",
+    label: "Theme: system",
     group: "Theme",
     icon: Monitor,
     run: () => useThemeStore.getState().setTheme("system"),

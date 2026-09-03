@@ -47,13 +47,16 @@ test("a run launched from a new project reaches completed", async ({ page }) => 
   const projectName = `e2e-run-${randomUUID().slice(0, 8)}`
 
   await page.goto("/projects")
-  // Two New project buttons exist while the list is empty (the header one and
+  // Two Create project buttons exist while the list is empty (the header one and
   // the one in the empty state), and a cold stack has an empty list.
-  await page.getByRole("button", { name: "New project" }).first().click()
+  await page.getByRole("button", { name: "Create project" }).first().click()
 
-  await expect(page.getByRole("heading", { name: "New project" })).toBeVisible()
+  // The trigger buttons behind the dialog share its "Create project" title and
+  // submit label, so the submit click is scoped to the dialog itself.
+  const createProjectDialog = page.getByRole("dialog")
+  await expect(createProjectDialog.getByRole("heading", { name: "Create project" })).toBeVisible()
   await page.getByLabel("Name", { exact: true }).fill(projectName)
-  await page.getByRole("button", { name: "Create project" }).click()
+  await createProjectDialog.getByRole("button", { name: "Create project" }).click()
 
   // The project is real once the list it was added to shows it. No count is
   // asserted, because a warm stack holds other people's projects too.
@@ -61,9 +64,12 @@ test("a run launched from a new project reaches completed", async ({ page }) => 
 
   await page.getByRole("link", { name: "Runs" }).click()
   await expect(page).toHaveURL(/\/runs$/)
-  await page.getByRole("button", { name: "New run" }).first().click()
+  await page.getByRole("button", { name: "Launch run" }).first().click()
 
-  await expect(page.getByRole("heading", { name: "New run" })).toBeVisible()
+  // The trigger button behind the dialog shares its "Launch run" title and
+  // submit label, so the submit click is scoped to the dialog itself.
+  const launchRunDialog = page.getByRole("dialog")
+  await expect(launchRunDialog.getByRole("heading", { name: "Launch run" })).toBeVisible()
 
   // The project picker is a combobox with its own search box, so the project is
   // found by name rather than by position in a list a warm stack shares.
@@ -80,7 +86,7 @@ test("a run launched from a new project reaches completed", async ({ page }) => 
   // with more than one would render a Backend select here instead.
   await expect(page.getByText("Runs on local.")).toBeVisible()
 
-  await page.getByRole("button", { name: "Launch run" }).click()
+  await launchRunDialog.getByRole("button", { name: "Launch run" }).click()
 
   // Submitting waits on snakedispatch accepting the job, which is slower than a
   // plain write, so this gets more than the default assertion budget.

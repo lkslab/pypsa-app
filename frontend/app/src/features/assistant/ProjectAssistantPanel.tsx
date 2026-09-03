@@ -75,7 +75,7 @@ export default function ProjectAssistantPanel({ projectId }: { projectId: string
           onClick={() => createSession.mutate(undefined)}
           disabled={createSession.isPending}
         >
-          New chat
+          Start chat
         </Button>
       </div>
       {active ? (
@@ -87,7 +87,7 @@ export default function ProjectAssistantPanel({ projectId }: { projectId: string
             Ask about this project's networks, or have a report written.
           </p>
           <Button size="sm" onClick={() => createSession.mutate(undefined)}>
-            Start a session
+            Start chat
           </Button>
         </div>
       )}
