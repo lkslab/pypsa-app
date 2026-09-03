@@ -10,21 +10,23 @@ exist in the model's default config, the new value's type must match the
 default's, and the key must have a live consumer (grepped, never invented --
 the worst silent failure is a dead key that lets the run succeed while
 quietly ignoring the change). `justified_by` is resolved through
-agent.knowledge, the one shared citation resolver; the cited recipe's config
-keys must cover the changed key (WARN only -- a recipe key may record a
-parent path). method_payload changes are citation-checked the same way
+agent.knowledge, the one shared citation resolver; the cited recipe's
+`levers` must cover the changed key (WARN only -- a recipe key may record a
+parent path) and the cited rung must sit on the recipe's `boundary` ladder
+for this model (FAIL if the ladder omits it, WARN if the recipe carries no
+ladder at all). method_payload changes are citation-checked the same way
 through load_method; their payload materialization and patch application
 (zygon shells out to `patch`) are deferred to phase 4, so each emits a SKIP
 finding naming that.
 
 Ported from zygon's referee/check_config.py and referee/common.py
-(type_compatible, grep_consumers, lever_covers, citation_check, find_recipe,
-fold). Not ported: payload_patched_config and grep_payload_consumers (method
-payload materialization, deferred), check_anchor_drift (submodule SHA check,
-out of scope for a pure function over explicit roots), and the CLI/--json
-surface. `lever_covers` is adapted from a `levers` list of `{key: ...}` dicts
-to this app's simplified recipe schema, a flat `config_keys` list of dotted
-strings.
+(type_compatible, grep_consumers, lever_covers, the boundary-ladder half of
+citation_check, find_recipe, fold). Not ported: the kind-rung matrix half of
+citation_check (already enforced bundle-wide in bundle.py's
+kind-rung-mismatch check), payload_patched_config and
+grep_payload_consumers (method payload materialization, deferred),
+check_anchor_drift (submodule SHA check, out of scope for a pure function
+over explicit roots), and the CLI/--json surface.
 """
 
 import re
@@ -75,15 +77,16 @@ def type_compatible(default: Any, value: Any) -> bool:
     return type(default) is type(value)
 
 
-def lever_covers(config_keys: list[str], key: str) -> str | None:
-    """Which of a recipe section's config_keys covers `key`, or None.
+def lever_covers(levers: list[dict[str, Any]], key: str) -> str | None:
+    """Which of a recipe section's levers covers `key`, or None.
 
     A cover is an exact match or a prefix relation in either direction (a
-    recipe may record a parent path). Ported from zygon's
-    common.lever_covers, adapted from a `levers` list of `{key: ...}` dicts
-    to this app's flat `config_keys` list of dotted strings.
+    lever may record a parent path). Ported verbatim from zygon's
+    common.lever_covers, over the real recipe schema's `levers` list of
+    `{key, effect, default, provenance}` dicts.
     """
-    for lk in config_keys:
+    for lever in levers:
+        lk: str = lever.get("key", "")
         if key == lk or key.startswith(lk + ".") or lk.startswith(key + "."):
             return lk
     return None
@@ -187,7 +190,10 @@ def _resolve_recipe_section(
     knowledge_root: Path,
     verdict: Verdict,
 ) -> dict[str, Any] | None:
-    """find_recipe, a thin wrapper over load_recipe + model_section."""
+    """find_recipe, a thin wrapper over load_recipe + model_section, plus the
+    boundary-ladder half of zygon's citation_check (the kind-rung matrix half
+    is already enforced bundle-wide by bundle.py's kind-rung-mismatch check).
+    """
     if jb.book not in _RECIPE_BOOKS:
         verdict.fail(
             "book-not-citable",
@@ -197,10 +203,25 @@ def _resolve_recipe_section(
         return None
     try:
         recipe = load_recipe(knowledge_root, model, jb.book, jb.recipe)
-        return model_section(recipe, model)
+        section = model_section(recipe, model)
     except KnowledgeError as e:
         verdict.fail("citation-unresolvable", f"{addr}: {e}")
         return None
+
+    ladder = {entry.get("rung") for entry in section.get("boundary") or []}
+    if not ladder:
+        verdict.warn(
+            "ladder-missing",
+            f"{addr}: recipe '{jb.recipe}' carries no boundary ladder for "
+            f"{model} -- rung {jb.rung} is unverifiable",
+        )
+    elif jb.rung not in ladder:
+        verdict.fail(
+            "rung-not-on-ladder",
+            f"{addr}: cites {jb.rung} but the recipe's boundary ladder for "
+            f"{model} only has {sorted(r for r in ladder if r)}",
+        )
+    return section
 
 
 def _resolve_method_section(
@@ -317,15 +338,15 @@ def _check_config_change(
     )
     if section is None:
         return
-    config_keys = section.get("config_keys") or []
-    lk = lever_covers(config_keys, key)
+    levers = section.get("levers") or []
+    lk = lever_covers(levers, key)
     if lk:
-        verdict.ok("lever-match", f"{addr}: '{key}' covered by recipe key '{lk}'")
+        verdict.ok("lever-match", f"{addr}: '{key}' covered by recipe lever '{lk}'")
     else:
         verdict.warn(
             "not-in-levers",
-            f"{addr}: '{key}' not among the cited recipe's config keys -- "
-            "either the recipe is incomplete or the citation is loose",
+            f"{addr}: '{key}' not among the cited recipe's levers -- either "
+            "the recipe is incomplete or the citation is loose",
         )
 
 

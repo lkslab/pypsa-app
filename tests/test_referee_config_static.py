@@ -1,9 +1,12 @@
 """check_config_static: does a bundle's config surface exist and get read?
 
 Citations resolve against the existing tests/fixtures/knowledge/ tree (the
-same fixture root test_agent_knowledge_tools.py uses): wind.yaml's pypsa-eur
-section lists `renewable.onwind.capacity_per_sqkm` as a config key, and
-flat.yaml is a verified v2 method.
+same fixture root test_agent_knowledge_tools.py uses), shaped like the real
+zygon-knowledge cards: wind.yaml's pypsa-eur section carries a `levers` list
+(`renewable.onwind.capacity_per_sqkm`, `renewable.onwind.potential`) and a
+`boundary` ladder with only L1 on it; hydro.yaml carries levers but no
+boundary ladder at all (an incomplete real-world card). flat.yaml is a
+verified v2 method.
 """
 
 from pathlib import Path
@@ -161,6 +164,86 @@ def test_method_payload_change_defers_to_phase_4(model_root: Path) -> None:
 
     assert verdict.failed is False
     assert "payload-deferred" in [f.code for f in verdict.findings if f.level == "skip"]
+
+
+def test_lever_match_on_real_shaped_card_passes(model_root: Path) -> None:
+    """wind.yaml's pypsa-eur section carries a real `levers: [{key: ...}]`
+    list, not a flat list of strings -- lever_covers must read it."""
+    bundle = _bundle([_config_change(CONSUMED_KEY, 4.0, rung="L1")])
+
+    verdict = check_config_static(bundle, model_root, KNOWLEDGE_ROOT)
+
+    assert verdict.failed is False
+    assert "lever-match" in [f.code for f in verdict.findings if f.level == "pass"]
+
+
+def test_key_not_in_levers_warns_not_fails(model_root: Path) -> None:
+    """Zygon semantics: an uncovered key WARNs, it never FAILs -- a lever may
+    record a parent path, or the recipe may simply be incomplete."""
+    (model_root / "config" / "config.default.yaml").write_text(
+        "renewable:\n  onwind:\n    capacity_per_sqkm: 3.0\n    clip_p_max_pu: 0.01\n"
+    )
+    (model_root / "scripts" / "build_renewable_profiles.py").write_text(
+        "cap = cfg['renewable']['onwind']['capacity_per_sqkm']\n"
+        "clip = cfg['renewable']['onwind']['clip_p_max_pu']\n"
+    )
+    bundle = _bundle(
+        [_config_change("renewable.onwind.clip_p_max_pu", 0.02, rung="L1")]
+    )
+
+    verdict = check_config_static(bundle, model_root, KNOWLEDGE_ROOT)
+
+    assert verdict.failed is False
+    assert "not-in-levers" in [f.code for f in verdict.findings if f.level == "warn"]
+    assert "not-in-levers" not in _fail_codes(verdict)
+
+
+def test_rung_on_boundary_ladder_passes(model_root: Path) -> None:
+    bundle = _bundle([_config_change(CONSUMED_KEY, 4.0, rung="L1")])
+
+    verdict = check_config_static(bundle, model_root, KNOWLEDGE_ROOT)
+
+    assert "rung-not-on-ladder" not in _fail_codes(verdict)
+
+
+def test_rung_off_boundary_ladder_fails(model_root: Path) -> None:
+    """wind.yaml's pypsa-eur boundary ladder only carries L1; L0 is a legal
+    config rung (bundle.py's kind-rung matrix), but not on this ladder."""
+    bundle = _bundle([_config_change(CONSUMED_KEY, 4.0, rung="L0")])
+
+    verdict = check_config_static(bundle, model_root, KNOWLEDGE_ROOT)
+
+    assert "rung-not-on-ladder" in _fail_codes(verdict)
+
+
+def test_card_without_boundary_warns_ladder_missing(model_root: Path) -> None:
+    """hydro.yaml carries levers but no boundary ladder at all."""
+    (model_root / "config" / "config.default.yaml").write_text(
+        "renewable:\n"
+        "  onwind:\n"
+        "    capacity_per_sqkm: 3.0\n"
+        "  hydro:\n"
+        "    carriers: ['ror', 'PHS', 'hydro']\n"
+    )
+    (model_root / "scripts" / "add_electricity.py").write_text(
+        "carriers = cfg['renewable']['hydro']['carriers']\n"
+    )
+    bundle = _bundle(
+        [
+            _config_change(
+                "renewable.hydro.carriers",
+                ["ror", "PHS"],
+                book="generation_conversion",
+                recipe="hydro",
+                rung="L1",
+            )
+        ]
+    )
+
+    verdict = check_config_static(bundle, model_root, KNOWLEDGE_ROOT)
+
+    assert verdict.failed is False
+    assert "ladder-missing" in [f.code for f in verdict.findings if f.level == "warn"]
 
 
 def test_no_config_or_method_changes_is_a_skip(model_root: Path) -> None:
