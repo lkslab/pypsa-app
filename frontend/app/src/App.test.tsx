@@ -74,14 +74,14 @@ describe("AppRoutes", () => {
   })
 
   it("opens a network link on the standalone page, without redirecting away", async () => {
-    setup("/networks/n1")
+    setup("/networks/n1?view=tables")
     expect(await screen.findByText(/no components/i, undefined, { timeout: 5000 })).toBeInTheDocument()
-    expect(location()).toBe("/networks/n1")
+    expect(location()).toBe("/networks/n1?view=tables")
   })
 
-  it("resolves a stale ?view=map param to the network tab instead of crashing", async () => {
+  it("renders the map placeholder for ?view=map instead of crashing", async () => {
     setup("/networks/n1?view=map")
-    expect(await screen.findByText(/no components/i, undefined, { timeout: 5000 })).toBeInTheDocument()
+    expect(await screen.findByText(/map view is coming soon/i, undefined, { timeout: 5000 })).toBeInTheDocument()
   })
 
   it("mounts the workspace under a project", async () => {

@@ -8,6 +8,7 @@ import {
   FolderOpen,
   FolderPlus,
   GitCompareArrows,
+  Map as MapIcon,
   Monitor,
   Moon,
   Network,
@@ -18,6 +19,7 @@ import {
   Settings,
   Shield,
   Sun,
+  Table,
   X,
   type LucideIcon,
 } from "lucide-react"
@@ -31,6 +33,7 @@ import {
   focusedGroupIdOf,
   groupsOf,
   openTab,
+  setFocusedTabState,
   useTabStore,
 } from "@/stores/tabs"
 import { useThemeStore } from "@/stores/theme"
@@ -173,6 +176,23 @@ export const commands: Command[] = [
     run: () => {
       if (useTabStore.getState().activeProjectId) openTab({ kind: "changes" })
     },
+  },
+  {
+    id: "view.map",
+    label: "View: Map",
+    group: "View",
+    icon: MapIcon,
+    // Nothing to draw a map of outside a focused network tab.
+    enabled: (c) => !!c.networkId,
+    run: () => setFocusedTabState({ view: "map" }),
+  },
+  {
+    id: "view.tables",
+    label: "View: Tables",
+    group: "View",
+    icon: Table,
+    enabled: (c) => !!c.networkId,
+    run: () => setFocusedTabState({ view: "tables" }),
   },
   {
     id: "editor.close",

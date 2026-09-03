@@ -125,38 +125,40 @@ describe("NetworkPage", () => {
     expect(await screen.findByText("Base")).toBeInTheDocument()
   })
 
-  it("renders the tables directly, with no view switcher", async () => {
+  it("shows the Map/Tables switcher, defaulting to the map placeholder", async () => {
     setup()
-    expect(await screen.findByText(/\d+ rows/)).toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Map" })).not.toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Tables" })).not.toBeInTheDocument()
+    expect(await screen.findByRole("button", { name: "Map" })).toHaveAttribute("data-pressed")
+    expect(screen.getByRole("button", { name: "Tables" })).not.toHaveAttribute("data-pressed")
+    expect(screen.getByText(/map view is coming soon/i)).toBeInTheDocument()
+    expect(screen.queryByText(/\d+ rows/)).not.toBeInTheDocument()
   })
 
-  it("resolves a stale ?view=map param to the tables rather than crashing", async () => {
+  it("renders the map placeholder for ?view=map without crashing", async () => {
     setup({ search: "?view=map" })
-    expect(await screen.findByText(/\d+ rows/)).toBeInTheDocument()
+    await screen.findByText("Base")
+    expect(screen.getByText(/map view is coming soon/i)).toBeInTheDocument()
   })
 
   it("shows the tables of the component the route names", async () => {
-    setup({ search: "?component=Bus" })
+    setup({ search: "?view=tables&component=Bus" })
     expect(await screen.findByText("bus-a")).toBeInTheDocument()
   })
 
   it("writes a table row click into the URL", async () => {
-    setup({ search: "?component=Bus" })
+    setup({ search: "?view=tables&component=Bus" })
     await userEvent.click(await screen.findByText("bus-a"))
     await waitFor(() => expect(location()).toContain("row=bus-a"))
     expect(location()).toContain("component=Bus")
   })
 
   it("summons no detail column when a row is selected", async () => {
-    setup({ search: "?component=Bus&row=bus-a" })
+    setup({ search: "?view=tables&component=Bus&row=bus-a" })
     await screen.findByText("bus-a")
     expect(screen.queryByRole("button", { name: /close selection/i })).not.toBeInTheDocument()
   })
 
   it("replaces rather than stacks history when selecting a row", async () => {
-    setup({ search: "?component=Bus" })
+    setup({ search: "?view=tables&component=Bus" })
     await userEvent.click(await screen.findByText("bus-a"))
     await waitFor(() => expect(location()).toContain("row=bus-a"))
 
@@ -197,7 +199,7 @@ describe("NetworkPage", () => {
   })
 
   it("sends sort_by=name, not the UI's internal 'index' key, when sorting by name", async () => {
-    setup({ search: "?component=Bus" })
+    setup({ search: "?view=tables&component=Bus" })
     await screen.findByText("bus-a")
     await userEvent.click(screen.getByRole("button", { name: "name" }))
 
