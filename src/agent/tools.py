@@ -17,6 +17,7 @@ from pydantic_ai import Agent, ModelRetry, RunContext
 from pydantic_ai.tools import ToolDefinition
 
 from agent.artifact_tools import artifact_toolset
+from agent.baseline_tools import baseline_toolset
 from agent.deps import TurnDeps
 from agent.deps import headers as _headers
 from agent.executor import ExecResult
@@ -68,7 +69,7 @@ geographies outside Europe. Retrieval discipline:
 agent: Agent[TurnDeps, str] = Agent(
     deps_type=TurnDeps,
     instructions=INSTRUCTIONS,
-    toolsets=[knowledge_toolset, artifact_toolset],
+    toolsets=[knowledge_toolset, artifact_toolset, baseline_toolset],
 )
 
 
@@ -125,6 +126,22 @@ def artifact_instructions(ctx: RunContext[TurnDeps]) -> str:
         ".pypsa-app/ directly. Each write or edit returns a verdict of "
         "pass/warn/fail/skip findings; any finding at level fail ([FAIL]) must "
         "be fixed before moving on, warn findings are advisory."
+    )
+
+
+@agent.instructions
+def baseline_instructions(ctx: RunContext[TurnDeps]) -> str:
+    """Tell the model when and how to use the session's baseline run."""
+    if ctx.deps.project is None:
+        return ""
+    return (
+        "The baseline is the status quo every figure in this study compares "
+        "against: one solved run per model and config variant. Call "
+        "ensure_baseline once per study, before the validation figures, and "
+        "reuse its result rather than calling it again. A baseline that is "
+        "not ready yet is still running; report that to the user as running "
+        "and end the turn, the session resumes automatically once it "
+        "settles. Never poll it in a loop."
     )
 
 
