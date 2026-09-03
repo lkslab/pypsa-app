@@ -836,7 +836,7 @@ export default function RunDetailPage() {
             </Badge>
           )}
           {/* Status stays in the bar so it reads on every section. */}
-          <div className="hidden items-center gap-1.5 text-xs text-muted-foreground sm:flex">
+          <div className="hidden items-center gap-1.5 text-xs text-muted-foreground md:flex">
             <span className="flex items-center gap-1">
               <GitBranch className="size-3.5" />
               {run.git_sha?.slice(0, 8) ?? run.git_ref ?? "default"}

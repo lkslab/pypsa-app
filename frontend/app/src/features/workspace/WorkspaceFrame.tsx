@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/resizable"
 import { Spinner } from "@/components/ui/spinner"
 import { IconButton } from "@/components/icon-button"
+import { useIsMobile } from "@/hooks/use-mobile"
 import { isMac, KEYS } from "@/lib/keys"
 import { cn } from "@/lib/utils"
 import { useAuth } from "@/stores/auth"
@@ -23,12 +24,13 @@ import { useWorkspaceLayout } from "@/stores/workspace-layout"
 /** The frame's key in the layout store's per-surface sizes. */
 const SURFACE = "workspace"
 
-/** The one chat toggle, at home in the shell header. Renders nothing where the agent is disabled. */
+/** The one chat toggle, at home in the shell header. Renders nothing where the agent is disabled or below `md`. */
 export function ChatToggle() {
   const open = useWorkspaceLayout((s) => s.chat)
   const toggle = useWorkspaceLayout((s) => s.toggle)
   const { agentEnabled } = useAuth()
-  if (!agentEnabled) return null
+  const isMobile = useIsMobile()
+  if (!agentEnabled || isMobile) return null
   const label = open ? "Hide chat" : "Show chat"
   return (
     <IconButton
@@ -55,6 +57,7 @@ export function WorkspaceFrame({
   // Only meaningful as the initial layout, so read the store once per mount.
   const [layout] = useState(() => useWorkspaceLayout.getState().sizes[SURFACE] as Layout | undefined)
   const chatOpen = useWorkspaceLayout((s) => s.chat)
+  const isMobile = useIsMobile()
 
   // mod+alt+B toggles the chat, mirroring VS Code. The sidebar owns mod+B.
   useEffect(() => {
@@ -78,7 +81,7 @@ export function WorkspaceFrame({
       <ResizablePanel id="editor-area" minSize="30%">
         {children}
       </ResizablePanel>
-      {chat && chatOpen && (
+      {chat && chatOpen && !isMobile && (
         <>
           <ResizableHandle withHandle />
           <ResizablePanel id="chat" defaultSize="320px" minSize="220px" maxSize="45%" collapsible>

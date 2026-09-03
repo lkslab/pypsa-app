@@ -6,17 +6,24 @@
 import { act, render, screen } from "@testing-library/react"
 import { MemoryRouter } from "react-router"
 import { QueryClientProvider } from "@tanstack/react-query"
-import { beforeEach, describe, expect, it } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import { EditorArea } from "@/components/shell/EditorArea"
 import { AuthProvider, useAuth } from "@/stores/auth"
 import { stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
 import { useTabStore } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
-import { WorkspaceFrame } from "./WorkspaceFrame"
+import { WorkspaceFrame, ChatToggle } from "./WorkspaceFrame"
+
+let isMobile = false
+
+vi.mock("@/hooks/use-mobile", () => ({
+  useIsMobile: () => isMobile,
+}))
 
 let fetchStub: FetchStub
 
 beforeEach(() => {
+  isMobile = false
   fetchStub = stubFetch()
   fetchStub.route("/api/v1/projects/A", { id: "A", name: "Alpha" })
   fetchStub.route("/api/v1/projects/", { data: [], meta: { total: 0, offset: 0, limit: 100, count: 0 } })
@@ -145,5 +152,32 @@ describe("WorkspaceFrame", () => {
 
     press(true)
     expect(chat()).not.toBeInTheDocument()
+  })
+
+  it("chat column is absent below md even when the store says open", async () => {
+    isMobile = true
+    renderFrame()
+    await screen.findByText(/no editor open/i)
+
+    expect(chat()).not.toBeInTheDocument()
+    expect(useWorkspaceLayout.getState().chat).toBe(true)
+  })
+
+  it("chat toggle is not rendered below md", async () => {
+    isMobile = true
+    render(
+      <MemoryRouter initialEntries={["/projects/A"]}>
+        <QueryClientProvider client={testQueryClient()}>
+          <AuthProvider>
+            <AgentProbe />
+            <ChatToggle />
+          </AuthProvider>
+        </QueryClientProvider>
+      </MemoryRouter>,
+    )
+    await screen.findByTestId("agent-on")
+
+    expect(screen.queryByRole("button", { name: /show chat/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /hide chat/i })).not.toBeInTheDocument()
   })
 })
