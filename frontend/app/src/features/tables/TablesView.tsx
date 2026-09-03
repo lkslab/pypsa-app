@@ -161,9 +161,9 @@ export default function TablesView({ networkId }: { networkId: string }) {
           </div>
         ) : (
           <TableComponent className="tabular-nums">
-            <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_0_0_var(--border)]">
+            <TableHeader className="sticky top-0 z-20 bg-card shadow-[0_1px_0_0_var(--border)]">
               <TableRow className="group/row">
-                <TableHead className={cn(PINNED_CELL, "z-20")}>
+                <TableHead className={cn(PINNED_CELL, "z-30")}>
                   <SortButton field="index" sortBy={sortBy} sortDir={sortDir} onSort={toggleSort}>
                     name
                   </SortButton>
@@ -183,7 +183,7 @@ export default function TablesView({ networkId }: { networkId: string }) {
                         </SortButton>
                       </TooltipTrigger>
                       <TooltipContent>
-                        {columnGroupOf.get(col) ?? "Other"} · {data?.dtypes[col]}
+                        {columnGroupOf.get(col)} · {data?.dtypes[col]}
                       </TooltipContent>
                     </Tooltip>
                   </TableHead>
@@ -213,7 +213,15 @@ export default function TablesView({ networkId }: { networkId: string }) {
                     }}
                     className={cn("group/row cursor-pointer", selected && "bg-accent")}
                   >
-                    <TableCell className={cn(PINNED_CELL, "font-medium")}>{rowId}</TableCell>
+                    <TableCell
+                      className={cn(
+                        PINNED_CELL,
+                        "bg-background font-medium group-hover/row:bg-muted/50",
+                        selected && "bg-accent group-hover/row:bg-accent",
+                      )}
+                    >
+                      {rowId}
+                    </TableCell>
                     {visibleColumns.map(([col, ci]) => (
                       <TableCell key={col}>
                         <ComponentValue
