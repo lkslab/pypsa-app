@@ -1,0 +1,260 @@
+"""The bundle contract: typed Python spec for zygon's contracts/BUNDLE.schema.yaml.
+
+`check_bundle` is the pure seam: bundle YAML text in, a parsed Bundle (or None
+on failure) plus a Verdict out. Structural shape comes from the pydantic
+models below. The cross-field checks that a type system can't express
+(iteration id ordering, supersedes resolution, rung-per-kind) are ported from
+zygon's referee/common.py validate_bundle. Anchor drift (shells to git) and
+the invocation block (consumed only by later-phase workspace code) are out
+of scope here.
+"""
+
+import re
+from typing import Annotated, Any, Literal
+
+import yaml
+from pydantic import BaseModel, Field, ValidationError
+from pydantic_core import ErrorDetails
+
+from pypsa_app.backend.referee.verdict import Verdict
+
+Rung = Literal["L0", "L1", "L2", "L3", "L4", "L5"]
+ModelName = Literal["pypsa-eur", "pypsa-earth"]
+
+# Which boundary-ladder rungs legitimately justify which change kind. Ported
+# verbatim from zygon referee/common.py KIND_RUNGS (there a dict of sets).
+KIND_RUNGS: dict[str, tuple[Rung, ...]] = {
+    "config": ("L0", "L1"),
+    "code": ("L2", "L4", "L5"),
+    "rule": ("L4",),
+    "data": ("L3",),
+    "method_payload": ("L4", "L5"),
+}
+
+
+class Justification(BaseModel):
+    """The cookbook grounding: which recipe and rung justify a change."""
+
+    book: str = Field(min_length=1)
+    recipe: str = Field(min_length=1)
+    rung: Rung
+
+
+class VersionAnchor(BaseModel):
+    """The model submodule commit the bundle was authored against."""
+
+    ref: str = Field(min_length=1)
+    date: str = Field(min_length=1)
+
+
+class ConfigPayload(BaseModel):
+    key: str
+    value: Any
+    old_value: Any = None
+
+
+class CodePayload(BaseModel):
+    file: str
+    anchor: str | None = None
+    content: str
+
+
+class RulePayload(BaseModel):
+    file: str
+    rule_name: str
+    content: str
+
+
+class DataPayload(BaseModel):
+    target: str
+    source: str
+
+
+class MethodPayloadPayload(BaseModel):
+    method: str
+
+
+class ConfigChange(BaseModel):
+    kind: Literal["config"]
+    payload: ConfigPayload
+    justified_by: Justification
+    supersedes: str | None = None
+
+
+class CodeChange(BaseModel):
+    kind: Literal["code"]
+    payload: CodePayload
+    justified_by: Justification
+    supersedes: str | None = None
+
+
+class RuleChange(BaseModel):
+    kind: Literal["rule"]
+    payload: RulePayload
+    justified_by: Justification
+    supersedes: str | None = None
+
+
+class DataChange(BaseModel):
+    kind: Literal["data"]
+    payload: DataPayload
+    justified_by: Justification
+    supersedes: str | None = None
+
+
+class MethodPayloadChange(BaseModel):
+    kind: Literal["method_payload"]
+    payload: MethodPayloadPayload
+    justified_by: Justification
+    supersedes: str | None = None
+
+
+Change = Annotated[
+    ConfigChange | CodeChange | RuleChange | DataChange | MethodPayloadChange,
+    Field(discriminator="kind"),
+]
+
+
+class Trigger(BaseModel):
+    """What prompted an iteration. 'initial' for iteration 1."""
+
+    kind: Literal["initial", "result-observation", "user-request"]
+    observed: str | None = None
+    source: str | None = None
+
+
+class ExtractionOutput(BaseModel):
+    path: str
+    contract: str
+
+
+class ExtractionCitation(BaseModel):
+    book: str = Field(min_length=1)
+    metric: str = Field(min_length=1)
+
+
+class Extraction(BaseModel):
+    script: str
+    outputs: list[ExtractionOutput] = Field(default_factory=list)
+    justified_by: ExtractionCitation
+
+
+class RunRecord(BaseModel):
+    """Filled after execution, the only post-hoc mutation on an iteration."""
+
+    path: str
+    status: Literal["pending", "ok", "failed"] | None = None
+    note: str | None = None
+
+
+class Iteration(BaseModel):
+    id: int
+    trigger: Trigger
+    changes: list[Change] = Field(default_factory=list)
+    extraction: list[Extraction] = Field(default_factory=list)
+    run: RunRecord | None = None
+
+
+class Bundle(BaseModel):
+    schema_version: str
+    problem: str
+    model: ModelName
+    version_anchor: VersionAnchor
+    # Optional, additive workflow-head overrides. Consumed only by the
+    # (not yet ported) workspace apply step. The referee never inspects it.
+    invocation: dict[str, Any] | None = None
+    iterations: list[Iteration] = Field(min_length=1)
+
+
+def _loc_path(error: ErrorDetails) -> str:
+    return ".".join(str(part) for part in error["loc"])
+
+
+def _check_trigger(iteration: Iteration, verdict: Verdict) -> None:
+    trigger = iteration.trigger
+    if iteration.id == 1 and trigger.kind != "initial":
+        verdict.fail("trigger-initial", "iteration 1 trigger must be 'initial'")
+    elif iteration.id != 1 and trigger.kind == "initial":
+        verdict.fail(
+            "trigger-initial",
+            f"iteration {iteration.id}: only iteration 1 may be 'initial'",
+        )
+    if trigger.kind == "result-observation" and not trigger.source:
+        verdict.fail(
+            "trigger-source",
+            f"iteration {iteration.id}: result-observation must cite a source artifact",
+        )
+
+
+def _check_cross_field(bundle: Bundle, verdict: Verdict) -> None:
+    """Checks a type system can't express, ported from common.validate_bundle."""
+    ids = [iteration.id for iteration in bundle.iterations]
+    if ids != list(range(1, len(ids) + 1)):
+        verdict.fail("iteration-ids", f"ids must be 1..N append-only, got {ids}")
+
+    addresses: set[str] = set()
+    # file -> addresses of code/rule changes that have touched it so far.
+    file_history: dict[str, list[str]] = {}
+    for iteration in bundle.iterations:
+        _check_trigger(iteration, verdict)
+
+        for idx, change in enumerate(iteration.changes):
+            addr = f"{iteration.id}/{idx}"
+            sup = change.supersedes
+            if sup is not None:
+                if not re.fullmatch(r"\d+/\d+", sup):
+                    verdict.fail(
+                        "supersedes-format",
+                        f"{addr}: supersedes must look like "
+                        f"'<iteration>/<index>', got {sup!r}",
+                    )
+                elif sup not in addresses:
+                    verdict.fail(
+                        "supersedes-target",
+                        f"{addr}: supersedes {sup} which does not precede it",
+                    )
+
+            allowed = KIND_RUNGS.get(change.kind, ())
+            if change.justified_by.rung not in allowed:
+                verdict.fail(
+                    "kind-rung-mismatch",
+                    f"{addr}: a '{change.kind}' change cannot be justified by "
+                    f"{change.justified_by.rung} (allowed: {list(allowed)})",
+                )
+
+            if isinstance(change, (CodeChange, RuleChange)):
+                touched = change.payload.file
+                prior = file_history.get(touched, [])
+                if prior and sup not in prior:
+                    verdict.fail(
+                        "unsuperseded-revision",
+                        f"{addr}: touches {touched} already changed by "
+                        f"{prior[-1]} without superseding it. code/rule "
+                        "revisions replace wholesale, never merge",
+                    )
+                file_history.setdefault(touched, []).append(addr)
+
+            addresses.add(addr)
+
+
+def check_bundle(text: str) -> tuple[Bundle | None, Verdict]:
+    """Parse and structurally validate a bundle. Pure: text in, verdict out."""
+    verdict = Verdict(checker="bundle")
+
+    try:
+        raw = yaml.safe_load(text)
+    except yaml.YAMLError as e:
+        verdict.fail("schema", f"invalid yaml: {e}")
+        return None, verdict
+
+    try:
+        bundle = Bundle.model_validate(raw)
+    except ValidationError as e:
+        for error in e.errors():
+            loc = _loc_path(error)
+            msg = f"{loc}: {error['msg']}" if loc else error["msg"]
+            verdict.fail("schema", msg)
+        return None, verdict
+
+    _check_cross_field(bundle, verdict)
+    return bundle, verdict

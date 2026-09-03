@@ -581,6 +581,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agent/artifacts/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Agent Artifact
+         * @description Read a session artifact, scaffolding report.md/tracker.yaml on first read.
+         */
+        get: operations["get_agent_artifact_api_v1_agent_artifacts__name__get"];
+        /**
+         * Put Agent Artifact
+         * @description Write a session artifact and run its referee check. Persists regardless.
+         */
+        put: operations["put_agent_artifact_api_v1_agent_artifacts__name__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/artifacts/{name}/edit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Edit Agent Artifact
+         * @description Replace the unique occurrence of old_string, then run the referee check.
+         */
+        post: operations["edit_agent_artifact_api_v1_agent_artifacts__name__edit_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agent/figures": {
         parameters: {
             query?: never;
@@ -2137,6 +2181,31 @@ export interface components {
             name: string;
             owner: components["schemas"]["UserPublicResponse"];
         };
+        /** ArtifactContent */
+        ArtifactContent: {
+            /** Content */
+            content: string;
+            /** Name */
+            name: string;
+        };
+        /** ArtifactEdit */
+        ArtifactEdit: {
+            /** New String */
+            new_string: string;
+            /** Old String */
+            old_string: string;
+        };
+        /** ArtifactVerdict */
+        ArtifactVerdict: {
+            /** Name */
+            name: string;
+            verdict: components["schemas"]["Verdict"];
+        };
+        /** ArtifactWrite */
+        ArtifactWrite: {
+            /** Content */
+            content: string;
+        };
         /**
          * AuthCapabilities
          * @description What the auth system offers, so the client knows which screens to show.
@@ -2476,6 +2545,21 @@ export interface components {
              * @enum {string}
              */
             type: "figure";
+        };
+        /**
+         * Finding
+         * @description One reported line: a level, a stable code, and a human message.
+         */
+        Finding: {
+            /** Code */
+            code: string;
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "pass" | "warn" | "fail" | "skip";
+            /** Msg */
+            msg: string;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -3769,6 +3853,16 @@ export interface components {
             /** Error Type */
             type: string;
         };
+        /**
+         * Verdict
+         * @description One checker's findings. FAIL-level findings are what fails the run.
+         */
+        Verdict: {
+            /** Checker */
+            checker: string;
+            /** Findings */
+            findings?: components["schemas"]["Finding"][];
+        };
         /** VersionResponse */
         VersionResponse: {
             /** Agent Enabled */
@@ -4872,6 +4966,113 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserStatsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_agent_artifact_api_v1_agent_artifacts__name__get: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArtifactContent"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_agent_artifact_api_v1_agent_artifacts__name__put: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ArtifactWrite"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArtifactVerdict"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    edit_agent_artifact_api_v1_agent_artifacts__name__edit_post: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ArtifactEdit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArtifactVerdict"];
                 };
             };
             /** @description Validation Error */

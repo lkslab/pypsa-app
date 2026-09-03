@@ -765,6 +765,76 @@
     "title": "ApiKeyResponse",
     "type": "object"
    },
+   "ArtifactContent": {
+    "properties": {
+     "content": {
+      "title": "Content",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "name",
+     "content"
+    ],
+    "title": "ArtifactContent",
+    "type": "object"
+   },
+   "ArtifactEdit": {
+    "properties": {
+     "new_string": {
+      "maxLength": 200000,
+      "title": "New String",
+      "type": "string"
+     },
+     "old_string": {
+      "maxLength": 200000,
+      "minLength": 1,
+      "title": "Old String",
+      "type": "string"
+     }
+    },
+    "required": [
+     "old_string",
+     "new_string"
+    ],
+    "title": "ArtifactEdit",
+    "type": "object"
+   },
+   "ArtifactVerdict": {
+    "properties": {
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "verdict": {
+      "$ref": "#/components/schemas/Verdict"
+     }
+    },
+    "required": [
+     "name",
+     "verdict"
+    ],
+    "title": "ArtifactVerdict",
+    "type": "object"
+   },
+   "ArtifactWrite": {
+    "properties": {
+     "content": {
+      "maxLength": 200000,
+      "title": "Content",
+      "type": "string"
+     }
+    },
+    "required": [
+     "content"
+    ],
+    "title": "ArtifactWrite",
+    "type": "object"
+   },
    "AuthCapabilities": {
     "description": "What the auth system offers, so the client knows which screens to show.",
     "properties": {
@@ -1556,6 +1626,36 @@
      "media_type"
     ],
     "title": "FigurePart",
+    "type": "object"
+   },
+   "Finding": {
+    "description": "One reported line: a level, a stable code, and a human message.",
+    "properties": {
+     "code": {
+      "title": "Code",
+      "type": "string"
+     },
+     "level": {
+      "enum": [
+       "pass",
+       "warn",
+       "fail",
+       "skip"
+      ],
+      "title": "Level",
+      "type": "string"
+     },
+     "msg": {
+      "title": "Msg",
+      "type": "string"
+     }
+    },
+    "required": [
+     "level",
+     "code",
+     "msg"
+    ],
+    "title": "Finding",
     "type": "object"
    },
    "HTTPValidationError": {
@@ -4934,6 +5034,27 @@
     "title": "ValidationError",
     "type": "object"
    },
+   "Verdict": {
+    "description": "One checker's findings. FAIL-level findings are what fails the run.",
+    "properties": {
+     "checker": {
+      "title": "Checker",
+      "type": "string"
+     },
+     "findings": {
+      "items": {
+       "$ref": "#/components/schemas/Finding"
+      },
+      "title": "Findings",
+      "type": "array"
+     }
+    },
+    "required": [
+     "checker"
+    ],
+    "title": "Verdict",
+    "type": "object"
+   },
    "VersionResponse": {
     "properties": {
      "agent_enabled": {
@@ -6762,6 +6883,180 @@
     "summary": "Get User Stats",
     "tags": [
      "admin"
+    ]
+   }
+  },
+  "/api/v1/agent/artifacts/{name}": {
+   "get": {
+    "description": "Read a session artifact, scaffolding report.md/tracker.yaml on first read.",
+    "operationId": "get_agent_artifact_api_v1_agent_artifacts__name__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "name",
+      "required": true,
+      "schema": {
+       "title": "Name",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ArtifactContent"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Agent Artifact",
+    "tags": [
+     "agent"
+    ]
+   },
+   "put": {
+    "description": "Write a session artifact and run its referee check. Persists regardless.",
+    "operationId": "put_agent_artifact_api_v1_agent_artifacts__name__put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "name",
+      "required": true,
+      "schema": {
+       "title": "Name",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ArtifactWrite"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ArtifactVerdict"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Put Agent Artifact",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
+  "/api/v1/agent/artifacts/{name}/edit": {
+   "post": {
+    "description": "Replace the unique occurrence of old_string, then run the referee check.",
+    "operationId": "edit_agent_artifact_api_v1_agent_artifacts__name__edit_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "name",
+      "required": true,
+      "schema": {
+       "title": "Name",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ArtifactEdit"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ArtifactVerdict"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Edit Agent Artifact",
+    "tags": [
+     "agent"
     ]
    }
   },
