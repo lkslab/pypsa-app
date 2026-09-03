@@ -1,9 +1,4 @@
-/**
- * A password field that stays masked until the user asks to see it. Every
- * password input in the app goes through this rather than a bare
- * `type="password"` Input, so the reveal toggle and the length rule live in
- * one place instead of being re-invented per form.
- */
+/** A masked password field, used everywhere instead of a bare `type="password"` Input so the reveal toggle and length rule live in one place. */
 import { useState } from "react"
 import { Eye, EyeOff } from "lucide-react"
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group"

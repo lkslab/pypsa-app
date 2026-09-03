@@ -88,11 +88,9 @@ export function useVersion() {
 }
 
 /**
- * The three auth pages (login, register, setup) each render their own inline
- * error — a pending account, a bad password, a validation message — and
- * redirect themselves on success, so none of that belongs here. These hooks
- * only give the pages a `mutateAsync` to await and an `isPending` to disable
- * the submit button with; no toast, no `onError`.
+ * The three auth pages (login, register, setup) render their own inline error and
+ * redirect themselves on success, so these hooks add no toast and no `onError`,
+ * just `mutateAsync` to await and `isPending` to disable the submit button.
  */
 export function useLogin() {
   return useMutation({
@@ -184,8 +182,8 @@ export function useUpdateNetwork() {
       ),
     onSuccess: (_data, { id, visibility }) => {
       // Visibility is security-relevant and the only on-screen trace is a 14px
-      // icon in a row, so say what changed. A rename's result is already on
-      // screen — the row and the tab both show the new name — so it does not.
+      // icon in a row, so say what changed. A rename already shows in the row
+      // and the tab, so it does not.
       if (visibility) toast.success(visibilityMessage("Network", visibility))
       qc.invalidateQueries({ queryKey: ["network", id] })
       invalidateNetworkLists(qc)
@@ -558,7 +556,7 @@ export function useUpdateProject(id: string) {
     onSuccess: (_data, body) => {
       // Visibility reaches every object in the project, so it gets its own word.
       // A rename or other field edit is already visible on the project page, so
-      // only the visibility change — invisible anywhere else — gets a toast.
+      // only the visibility change, invisible anywhere else, gets a toast.
       if (body.visibility) toast.success(visibilityMessage("Project", body.visibility))
       qc.invalidateQueries({ queryKey: ["project", id] })
       invalidateProjectLists(qc)
@@ -1166,9 +1164,9 @@ export function useServiceAccounts() {
 }
 
 /**
- * The returned token is shown once and never again, so the caller reads it off
- * the mutation result rather than any list — the dialog is what displays it,
- * the toast here only confirms the account itself was created.
+ * The returned token is shown once and never again, so the caller reads it off the
+ * mutation result rather than any list. The dialog displays the token itself, and
+ * the toast here only confirms the account was created.
  */
 export function useCreateServiceAccount() {
   const qc = useQueryClient()

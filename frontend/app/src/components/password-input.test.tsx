@@ -1,8 +1,4 @@
-/**
- * A masked input is only safe if the mask actually holds by default and the
- * reveal toggle is reachable by name, not just by shape — hence the
- * aria-label assertion rather than a class or icon check.
- */
+/** The reveal toggle must be reachable by name, not just by shape, so this asserts its aria-label rather than a class or icon. */
 import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
