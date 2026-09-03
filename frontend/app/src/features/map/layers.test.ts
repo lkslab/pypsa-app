@@ -3,12 +3,12 @@ import { describe, expect, it } from "vitest"
 import type { MapGeoResponse } from "@/lib/api/client"
 import { branchColor, branchKeys, buildLayers, type LayerOptions } from "./layers"
 
-/** A layer's props, untyped: the test fixtures reach into accessors `Layer`'s own type erases. */
+/** A layer's props, untyped, since the test fixtures reach into accessors `Layer`'s own type erases. */
 const props = (layer: Layer): Record<string, unknown> => layer.props as unknown as Record<string, unknown>
 
 /**
  * A square of four locations (A, B, C, D) joined by one edge of each branch
- * kind: a Line, a Transformer, a carrier-carrying Link and a DC Link.
+ * kind, a Line, a Transformer, a carrier-carrying Link and a DC Link.
  */
 const geo: MapGeoResponse = {
   carrier: "AC",

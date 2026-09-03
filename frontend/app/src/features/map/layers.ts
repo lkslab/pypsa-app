@@ -1,6 +1,6 @@
 /**
  * The map lens' deck.gl layers, built from a `MapGeoResponse` and the current
- * selection, hidden branch keys and theme. Pure: same inputs, same layers, so
+ * selection, hidden branch keys and theme. Pure, same inputs give same layers, so
  * MapView can rebuild them in a memo without deck.gl re-diffing for nothing.
  */
 
@@ -32,7 +32,7 @@ export function branchKeys(
   return [...byKey.entries()].map(([key, v]) => ({ key, ...v }))
 }
 
-/** A branch's line colour: fixed per component, except a carrier-carrying Link uses its carrier's colour. */
+/** A branch's line colour, fixed per component, except a carrier-carrying Link uses its carrier's colour. */
 export function branchColor(
   component: string,
   carrier: string | null,
@@ -110,7 +110,7 @@ function cssColor(input: string): [number, number, number] {
 }
 
 /**
- * The map lens' three layers: edges, locations and a ring around the selected
+ * The map lens' three layers, edges, locations and a ring around the selected
  * locations. Row objects carry the payload index `i`, so a pick result can
  * look the rest of the record up in `geo` without deck.gl having copied it.
  */

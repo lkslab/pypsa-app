@@ -20,8 +20,8 @@ vi.mock("@/features/tables/TablesView", () => ({
   default: ({ networkId }: { networkId: string }) => <div data-testid="tables-view">tables:{networkId}</div>,
 }))
 
-// MapView is its own untested seam (real maplibre/deck.gl, no unit coverage
-// per the map lens plan); what belongs to this file is the toggle/body wiring.
+// MapView uses real maplibre/deck.gl and is untested on its own, this file
+// only covers the toggle/body wiring.
 vi.mock("@/features/map/MapView", () => ({
   default: ({ networkId }: { networkId: string }) => <div data-testid="map-view">map:{networkId}</div>,
 }))

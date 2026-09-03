@@ -1,6 +1,6 @@
 /**
  * CarrierChip and SelectionChip hold the only logic in the map chrome
- * components: which carrier is picked and whether a selection counter shows
+ * components, which carrier is picked and whether a selection counter shows
  * at all. Both are pure presentational otherwise, so nothing else here is
  * worth a render test.
  */

@@ -1,14 +1,13 @@
-"""The map lens' payload: one bus carrier's locations, branches, units and conversions.
+"""The map lens' payload, one bus carrier's locations, branches, units and conversions.
 
 Pure pandas over the two frame readers `services.record` exposes
 (`static_table`, `connection_table`). Never builds a `pypsa.Network` and never
 touches the network cache, so a map read stays cheap next to the component
 table endpoints it sits beside.
 
-Coordinates fold: an attached bus (a hydrogen bus riding on an electricity
-bus' site, say) shares its `location`'s canonical coordinates rather than
-carrying its own, which is usually unset. See `network_map` for the full
-resolution rule.
+An attached bus, such as a hydrogen bus riding on an electricity bus' site,
+shares its `location`'s canonical coordinates rather than carrying its own.
+See `network_map` for the full resolution rule.
 """
 
 from __future__ import annotations
@@ -272,7 +271,7 @@ def _carrier_table(buses: pd.DataFrame, branch_ends: pd.DataFrame) -> list[MapCa
 
 
 def _pair_ports(conns: pd.DataFrame) -> pd.DataFrame:
-    """One row per name: its `role == "input"` bus and first `role == "output"` bus.
+    """One row per name, its `role == "input"` bus and first `role == "output"` bus.
 
     "First" by `order_key`, which mirrors datarecord's own port order, so a
     multi-port link's `bus2` onward never displaces `bus1`.
@@ -303,7 +302,7 @@ _BRANCH_END_COLUMNS = [
 
 
 def _branch_ends(record_path: Path) -> pd.DataFrame:
-    """Every branch as one row: its two ends, own carrier, capacity and length."""
+    """Every branch as one row, its two ends, own carrier, capacity and length."""
     frames = []
     for component in BRANCH_COMPONENTS:
         conns = connection_table(record_path, component)

@@ -1,5 +1,5 @@
 /**
- * `capped` is the only pure logic in the popovers module; the components
+ * `capped` is the only pure logic in the popovers module. The components
  * themselves just format fields off a `MapGeoResponse` row, which is not
  * worth a render test.
  */

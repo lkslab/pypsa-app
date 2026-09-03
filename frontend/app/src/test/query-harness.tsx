@@ -12,7 +12,7 @@ import type { MapGeoResponse } from "@/lib/api/client"
 
 /**
  * A map response with nothing to draw, for tests that mount a network tab
- * without exercising the map lens itself — the default view, so most of them
+ * without exercising the map lens itself, the default view, so most of them
  * do. Route it at `/api/v1/networks/{id}/map` to keep MapView's mount from
  * falling through the fetch stub's generic `{}` and crashing on a shape it
  * never expects.

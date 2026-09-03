@@ -1,5 +1,5 @@
 /**
- * Plane geometry for the lasso tool: point-in-polygon and the payload's bounds.
+ * Plane geometry for the lasso tool, point-in-polygon and the payload's bounds.
  * Works in the map's lng/lat plane, not screen pixels, so it composes with
  * whatever projection MapView applies before calling in.
  */

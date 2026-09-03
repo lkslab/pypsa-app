@@ -1,5 +1,5 @@
 /**
- * The map lens' floating tool palette: mode switch, search, layer visibility
+ * The map lens' floating tool palette, mode switch, search, layer visibility
  * and basemap, fit-to-network. One bottom-centre pill so the chrome never
  * competes with the drawing for space.
  */

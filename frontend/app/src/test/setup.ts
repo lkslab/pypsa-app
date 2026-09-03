@@ -27,10 +27,9 @@ globalThis.ResizeObserver ??= class {
 Element.prototype.scrollIntoView ??= () => {}
 
 // jsdom has no WebGL2 canvas, which both maplibre-gl and deck.gl's mapbox
-// overlay require to construct. MapView is the only caller and is explicitly
-// untested (see features/map's Seam notes), so every test that merely mounts
-// a network tab — not testing the map itself — gets an inert stand-in instead
-// of a GPUInitializationError.
+// overlay require to construct. Every test that merely mounts a network tab,
+// not testing the map itself, gets an inert stand-in instead of a
+// GPUInitializationError.
 vi.mock("maplibre-gl", () => {
   class FakeMap {
     dragPan = { enable: () => {}, disable: () => {} }

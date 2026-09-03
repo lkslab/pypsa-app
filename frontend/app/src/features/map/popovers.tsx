@@ -1,5 +1,5 @@
 /**
- * The map lens' two click popovers: a location's buses, units, conversions
+ * The map lens' two click popovers, a location's buses, units, conversions
  * and touching branches, and a single branch's own fields. Both read straight
  * off the `MapGeoResponse` column arrays by index, the same row shape the
  * deck.gl pick handlers hand back, so the parent never rebuilds a lookup.

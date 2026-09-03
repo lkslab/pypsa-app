@@ -1,8 +1,8 @@
 /**
- * The map lens: one maplibre-gl basemap with a deck.gl overlay drawing one bus
+ * The map lens, one maplibre-gl basemap with a deck.gl overlay drawing one bus
  * carrier's locations and branches. Everything interactive (click, lasso,
  * search, popovers) is driven imperatively off the map and overlay refs, since
- * neither library is a React citizen; the pure pieces it calls into
+ * neither library is a React citizen. The pure pieces it calls into
  * (selection, geometry, layers) stay unit tested even though this file is not.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
@@ -51,7 +51,7 @@ export default function MapView({ networkId }: { networkId: string }) {
     selection: [] as string[],
     mode: "pan" as MapMode,
     hidden: [] as BranchKey[],
-    // "" means unset: the default tracks the app theme until the user picks
+    // "" means unset, the default tracks the app theme until the user picks
     // one explicitly, at which point the real choice is persisted here.
     basemap: "" as Basemap | "",
   })
@@ -67,7 +67,7 @@ export default function MapView({ networkId }: { networkId: string }) {
   const basemap: Basemap = mapState.basemap || (isDark ? "dark" : "light")
   const setBasemap = useCallback((b: Basemap) => setMapState({ basemap: b }), [setMapState])
 
-  // Measuring the DOM is an effect, not a render computation; the lazy
+  // Measuring the DOM is an effect, not a render computation. The lazy
   // initializer covers the first paint, the effect re-measures once the
   // `.dark` class the theme store toggles has actually landed.
   const [ground, setGround] = useState(() => resolveThemeColor("--canvas"))
@@ -94,7 +94,7 @@ export default function MapView({ networkId }: { networkId: string }) {
   const firstFit = useRef(false)
 
   // One map per mount. `version` gates creation since the style URLs it
-  // carries are needed up front; if `version` changes identity later (e.g. an
+  // carries are needed up front. If `version` changes identity later (e.g. an
   // admin settings save), this effect's cleanup removes the old map before
   // the body below builds a new one.
   useEffect(() => {
@@ -104,7 +104,7 @@ export default function MapView({ networkId }: { networkId: string }) {
       style,
       attributionControl: { compact: true },
     })
-    // Swallowed: an offline user still gets the network drawn on the ground
+    // Swallowed, an offline user still gets the network drawn on the ground
     // colour, tiles or no tiles.
     map.on("error", () => {})
     const overlay = new MapboxOverlay({ interleaved: false, layers: [] })
@@ -204,14 +204,14 @@ export default function MapView({ networkId }: { networkId: string }) {
   }, [geo, mapReady, fit])
 
   // A carrier switch (or any refetch) swaps `geo` for a payload with its own
-  // index space; an open popover's `index` would otherwise point at whatever
+  // index space. An open popover's `index` would otherwise point at whatever
   // row now sits at that position in the new payload, right or wrong.
   useEffect(() => {
     setPopover(null)
   }, [geo])
 
   // Scoped to the map surface itself (focused on interaction below), not a
-  // window listener: an Escape that closes the search popover's input, a
+  // window listener. An Escape that closes the search popover's input, a
   // dialog elsewhere, or lands in another split-view MapView must not clear
   // this one's selection, only an Escape actually aimed at this map.
   const onSurfaceKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
@@ -238,7 +238,7 @@ export default function MapView({ networkId }: { networkId: string }) {
     setLassoPoints((pts) => [...pts, screenPoint(e)])
   }
 
-  /** A pointer lost mid-drag (touch scroll takeover, browser gesture) — reset
+  /** A pointer lost mid-drag (touch scroll takeover, browser gesture), reset
    * the same as pointer-up, minus committing anything to the selection. */
   const onLassoCancel = () => {
     lassoDragging.current = false

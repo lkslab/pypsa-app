@@ -290,9 +290,9 @@ export function useComponentData(networkId: string | undefined, component: strin
 
 /**
  * One bus carrier's locations and branches for the map lens. Cached forever
- * per carrier, like useRunConfig: the record behind it never changes shape
- * mid-session, so a stale cache is never wrong, only refetched by carrier
- * switches and cache eviction.
+ * per carrier, like useRunConfig, since the record behind it never changes
+ * shape mid-session, so a stale cache is never wrong, only refetched by
+ * carrier switches and cache eviction.
  */
 export function useMapGeo(networkId: string | undefined, carrier: string | undefined) {
   return useQuery({

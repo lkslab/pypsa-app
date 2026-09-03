@@ -1,5 +1,5 @@
 /**
- * The map lens' two chrome chips: the carrier switcher that drives which bus
+ * The map lens' two chrome chips, the carrier switcher that drives which bus
  * carrier the payload draws, and the selection counter that shows what a
  * click, shift-click or lasso has caught so far.
  */

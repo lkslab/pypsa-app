@@ -9,7 +9,7 @@ export type Selection = ReadonlySet<string>
 
 export const EMPTY: Selection = new Set()
 
-/** A plain click replaces the selection; a shift-click toggles one location. */
+/** A plain click replaces the selection, a shift-click toggles one location. */
 export function click(sel: Selection, loc: string, shift: boolean): Selection {
   if (!shift) return new Set([loc])
   const next = new Set(sel)
@@ -18,7 +18,7 @@ export function click(sel: Selection, loc: string, shift: boolean): Selection {
   return next
 }
 
-/** A lasso adds its catch to the selection; a shift-lasso removes it instead. */
+/** A lasso adds its catch to the selection, a shift-lasso removes it instead. */
 export function lasso(sel: Selection, locs: Iterable<string>, shift: boolean): Selection {
   const next = new Set(sel)
   for (const loc of locs) {

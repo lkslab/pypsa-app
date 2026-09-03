@@ -1,6 +1,6 @@
-"""The map endpoint: one bus carrier's locations and branches, read off the record.
+"""The map endpoint, one bus carrier's locations and branches, read off the record.
 
-Asserted through HTTP, in the style of `tests/test_component_tables.py`: a
+Asserted through HTTP, in the style of `tests/test_component_tables.py`. A
 hand-built network is written as a record directly rather than uploaded, so a
 slow import flow does not sit between the assertion and what it is about.
 """
@@ -35,7 +35,7 @@ def app(app_factory) -> FastAPI:
 def _sited_network() -> pypsa.Network:
     """AC buses a0..a2 with an H2 twin at each site, plus two drawing edge cases.
 
-    `nowhere` (AC) has an invalid `x`; `far` (H2) has an out-of-range `x` and an
+    `nowhere` (AC) has an invalid `x`. `far` (H2) has an out-of-range `x` and an
     empty `location`, so it folds onto itself rather than any AC site.
     """
     n = pypsa.Network()

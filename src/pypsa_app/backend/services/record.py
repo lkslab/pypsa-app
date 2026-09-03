@@ -249,7 +249,7 @@ def static_table(record_path: Path, component: str) -> pd.DataFrame | None:
 
 
 def connection_table(record_path: Path, component: str) -> pd.DataFrame | None:
-    """`component`'s connection rows: `name`, `bus`, `role`, `order_key`.
+    """`component`'s connection rows, with `name`, `bus`, `role` and `order_key`.
 
     One row per port a member has, `role` is `"input"`/`"output"` for a
     two-ended type and `"attached"` for a one-ported one, `order_key` is the
