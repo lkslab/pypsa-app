@@ -106,6 +106,7 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 "pypsa_app.backend" = ["static/**/*"]
+"pypsa_app.plots" = ["INDEX.md"]
 
 [tool.setuptools_scm]
 version_scheme = "no-guess-dev"
