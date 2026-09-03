@@ -16,7 +16,7 @@ jobs:
   build:
     name: Package
     # build-and-inspect-python-package needs setup-python, which has no builds for Debian.
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     steps:
     - name: Checkout repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -210,7 +210,7 @@ jobs:
     # Pinned to ubuntu-latest instead of ${{ vars.CI_RUNNER }}, because this job
     # boots the compose stack and the self-hosted runner is not guaranteed to have
     # a Docker daemon. The other jobs only need Python/Node, so they can keep floating.
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     # A cold stack builds the app image; the fixture ships a pixi.lock so its
     # first Snakemake run installs from the lock instead of a full conda solve.
     timeout-minutes: 45
@@ -256,7 +256,7 @@ jobs:
   e2e:
     name: E2E
     # Pinned for the same reason as the integration job, it needs a Docker daemon.
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     # As above, plus the Chromium download and one Playwright retry.
     timeout-minutes: 60
     steps:
