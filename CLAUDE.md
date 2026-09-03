@@ -117,6 +117,7 @@ lint changed files instead.
 - **`backend/tasks/`** — Background flows (Prefect): definitions in `flows.py`, serving in `serving.py`, submission/status in `dispatch.py`. Local mode serves in-process (ephemeral Prefect under data_dir); server mode serves from `python -m pypsa_app.worker`
 - **`backend/schemas/`** — Pydantic request/response schemas
 - **`backend/auth/`** — Session, API key, and password auth (server mode)
+- **`backend/referee/`** — Pure contracts and checks for the assistant's session artifacts (`report.md`, `tracker.yaml`, `bundle.yaml`), ported from zygon (github.com/lkslab/zygon is the porting reference for later phases). Path/text in → `Verdict` out, no app machinery. The artifact service (`services/agent_artifacts.py`) and the agent's artifact tools run the matching check on every write and hand the model the verdict; findings are model- and client-facing (session-relative paths only). Exception to layering: `referee/config_static.py` imports `agent.knowledge` loaders — the one sanctioned backend→agent import, so citations resolve through the same code as retrieval
 
 The assistant's knowledge base (`src/agent/knowledge.py`) is a clone of the private
 `lkslab/zygon-knowledge` repo, pinned by `KNOWLEDGE_REV` in that module — bump the pin to ship new
