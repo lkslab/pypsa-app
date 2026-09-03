@@ -409,8 +409,8 @@ def _build_conversions(
         loc1 = loc_of_bus.get(rec["bus1"])
         if loc0 is None or loc1 is None or loc0 != loc1:
             continue
-        from_carrier = carrier_of_bus.get(rec["bus0"])
-        to_carrier = carrier_of_bus.get(rec["bus1"])
+        from_carrier = carrier_of_bus.get(rec["bus0"], "")
+        to_carrier = carrier_of_bus.get(rec["bus1"], "")
         if resolved not in (from_carrier, to_carrier):
             continue
         result.setdefault(loc0, []).append(

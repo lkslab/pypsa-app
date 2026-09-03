@@ -12,9 +12,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { AuthProvider } from "@/stores/auth"
 import { EMPTY_MAP_GEO, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import NetworkPage from "./NetworkPage"
-// Warm the lazy chunks. On a loaded run vitest's on-demand transform of the
-// tables view alone can outlast the findBy budget.
+// Warm the lazy chunks. On a loaded run vitest's on-demand transform of a lens
+// view alone can outlast the findBy budget; the map chunk (maplibre + deck.gl)
+// is the heaviest, and it is the default lens.
 import "@/features/tables/TablesView"
+import "@/features/map/MapView"
 
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
