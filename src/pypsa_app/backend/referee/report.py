@@ -13,8 +13,10 @@ with the SECTIONS spec below and the print-based Report with Verdict.
 
 Not ported from zygon: the registry-jargon/registry-uncited citation checks
 (zygon-specific vocabulary tied to its own data registry; real citation
-resolution is a separate future task per the epic) and the --init/--repair
-CLI (callers own writing report_scaffold()'s output to disk).
+resolution is a separate future task per the epic), the source-unlinked WARN
+(check_report.py:552-558 -- a filled cites: slot without a markdown source
+link, deliberately deferred to that same citation-resolution phase), and the
+--init/--repair CLI (callers own writing report_scaffold()'s output to disk).
 """
 
 import json
@@ -289,7 +291,7 @@ def report_scaffold(title: str | None = None) -> str:
                 out += _comment(todo)
             out.append("")
         if slots:
-            out.pop()  # the trailing blank; sections are separated above
+            out.pop()  # the trailing blank -- sections are separated above
     return "\n".join(out).rstrip() + "\n"
 
 
@@ -404,7 +406,14 @@ def _slot_span(
 
 # ── figure checks ────────────────────────────────────────────────────────────
 def _embeds_in(lines: list[str], sdir: Path) -> list[tuple[str, dict[str, Any] | None]]:
-    """[(src, meta_or_None)] for every markdown image embed in these lines."""
+    """[(src, meta_or_None)] for every markdown image embed in these lines.
+
+    A src that resolves outside sdir (`../` traversal, an absolute path) is
+    never read: it comes back as unsatisfied (None) rather than echoing
+    session-external content -- or an absolute path -- into a model-facing
+    verdict message.
+    """
+    sdir_resolved = sdir.resolve()
     out: list[tuple[str, dict[str, Any] | None]] = []
     for line in _strip_comments(lines):
         for src in _EMBED_RE.findall(line):
@@ -412,6 +421,9 @@ def _embeds_in(lines: list[str], sdir: Path) -> list[tuple[str, dict[str, Any] |
                 out.append((src, None))
                 continue
             path = (sdir / src).resolve()
+            if not path.is_relative_to(sdir_resolved):
+                out.append((src, None))
+                continue
             meta_path = path.parent / "meta.json"
             try:
                 out.append((src, json.loads(meta_path.read_text())))

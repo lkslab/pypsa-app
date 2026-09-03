@@ -182,8 +182,7 @@ def _check_trigger(iteration: Iteration, verdict: Verdict) -> None:
     if trigger.kind == "result-observation" and not trigger.source:
         verdict.fail(
             "trigger-source",
-            f"iteration {iteration.id}: result-observation must cite a "
-            "source artifact",
+            f"iteration {iteration.id}: result-observation must cite a source artifact",
         )
 
 

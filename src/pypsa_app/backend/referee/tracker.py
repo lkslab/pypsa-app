@@ -12,8 +12,10 @@ schema with the KEYS spec below and the print-based Report with Verdict.
 Not ported: the fixtures/recipes/baseline-* variant-existence WARN and the
 runs id pattern WARN (both encode zygon's own runspace conventions; runs
 wiring is a later phase here), the baseline-unwritten FAIL (the consistency
-check here only compares against baseline.txt when the file exists), and the
---init/--repair CLI (callers own writing tracker_scaffold()'s output to disk).
+check here only compares against baseline.txt when the file exists -- the
+reverse direction, baseline.txt content with no settled resolution_variant,
+is a WARN, ported), and the --init/--repair CLI (callers own writing
+tracker_scaffold()'s output to disk).
 """
 
 import re
@@ -281,7 +283,9 @@ def _parse_top_level(doc: dict[Any, Any], verdict: Verdict) -> dict[Any, Any] | 
             f"{_SCHEMA_VERSION!r}",
         )
 
-    raw_keys = doc.get("keys") or {}
+    raw_keys = doc.get("keys")
+    if raw_keys is None:
+        raw_keys = {}
     if not isinstance(raw_keys, dict):
         verdict.fail("tracker-shape", "keys: must be a mapping of <id>: {value, why}")
         return None
@@ -366,19 +370,29 @@ def _check_baseline(sdir: Path, entries: dict[str, Any], verdict: Verdict) -> No
     """resolution_variant vs baseline.txt, the file the driver reads.
 
     Only checked when baseline.txt exists; nothing to compare against
-    otherwise.
+    otherwise. An empty baseline.txt line is consistent with a "default"
+    resolution_variant (nothing written yet is not yet a mismatch), and
+    content with no settled resolution_variant WARNs rather than FAILs --
+    the file exists ahead of the tracker catching up.
     """
     variant = entries.get("resolution_variant")
     baseline_path = sdir / "baseline.txt"
     if not baseline_path.is_file():
         return
     line = baseline_path.read_text().strip()
-    if variant is not None and line != variant:
-        verdict.fail(
+    if variant is not None:
+        if line != variant and not (variant == "default" and not line):
+            verdict.fail(
+                "baseline-mismatch",
+                f"tracker resolution_variant is {variant!r} but baseline.txt "
+                f"says {line!r} -- the driver reads baseline.txt; keep the two "
+                f"identical",
+            )
+    elif line:
+        verdict.warn(
             "baseline-mismatch",
-            f"tracker resolution_variant is {variant!r} but baseline.txt "
-            f"says {line!r} -- the driver reads baseline.txt; keep the two "
-            f"identical",
+            f"baseline.txt says {line!r} but the tracker has no "
+            f"resolution_variant -- record the agreed variant",
         )
 
 

@@ -202,10 +202,47 @@ def test_report_missing_fails(tmp_path: Path) -> None:
 
     assert verdict.failed is True
     assert verdict.findings[0].code == "report-missing"
-    assert (
-        "/" not in verdict.findings[0].msg
-        or str(tmp_path) not in verdict.findings[0].msg
+    assert str(tmp_path) not in verdict.findings[0].msg
+
+
+def test_embed_escaping_session_dir_is_unsatisfied_and_leaks_no_path(
+    tmp_path: Path,
+) -> None:
+    sdir = tmp_path / "session"
+    sdir.mkdir()
+    outside = tmp_path / "secret"
+    outside.mkdir()
+    (outside / "meta.json").write_text(
+        json.dumps({"plot_id": "assumptions", "params": {}})
     )
+    (outside / "figure.png").write_bytes(b"")
+
+    text = report_scaffold(title="Battery sizing for GB 2035")
+    text = text.replace(
+        "<!-- z:problem-statement -->\n",
+        _filled_bullets("<!-- z:problem-statement -->", 3, "problem"),
+    )
+    text = text.replace(
+        "<!-- z:modelling-ansatz -->\n",
+        _filled_bullets("<!-- z:modelling-ansatz -->", 4, "ansatz"),
+    )
+    text = text.replace(
+        "<!-- z:policy-context -->\n",
+        _filled_bullets("<!-- z:policy-context -->", 3, "policy"),
+    )
+    text = text.replace(
+        "<!-- z:fig-assumptions -->\n",
+        "<!-- z:fig-assumptions -->\n![x](../secret/figure.png)\n",
+    )
+    _write(sdir, text)
+
+    verdict = check_report(sdir, "pre-bundle")
+
+    ok_codes = [f.code for f in verdict.findings if f.level == "pass"]
+    assert "figure-assumptions" not in ok_codes
+    for finding in verdict.findings:
+        assert str(tmp_path) not in finding.msg
+        assert str(outside) not in finding.msg
 
 
 def test_results_prose_ahead_of_incomplete_earlier_section_fails_fill_order(

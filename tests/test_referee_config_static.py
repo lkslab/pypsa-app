@@ -246,6 +246,33 @@ def test_card_without_boundary_warns_ladder_missing(model_root: Path) -> None:
     assert "ladder-missing" in [f.code for f in verdict.findings if f.level == "warn"]
 
 
+def test_method_payload_mismatched_recipe_fails(model_root: Path) -> None:
+    change = MethodPayloadChange(
+        kind="method_payload",
+        payload=MethodPayloadPayload(method="flat"),
+        justified_by=Justification(book="methods", recipe="other-method", rung="L4"),
+    )
+    bundle = _bundle([change])
+
+    verdict = check_config_static(bundle, model_root, KNOWLEDGE_ROOT)
+
+    assert "payload-method-mismatch" in _fail_codes(verdict)
+
+
+def test_non_mapping_default_config_warns_and_skips_key_checks(
+    model_root: Path,
+) -> None:
+    (model_root / "config" / "config.default.yaml").write_text("- a\n- b\n")
+    bundle = _bundle([_config_change(CONSUMED_KEY, 4.0)])
+
+    verdict = check_config_static(bundle, model_root, KNOWLEDGE_ROOT)
+
+    warn_codes = [f.code for f in verdict.findings if f.level == "warn"]
+    assert "config-default-shape" in warn_codes
+    assert "key-not-in-schema" not in _fail_codes(verdict)
+    assert "key-exists" not in [f.code for f in verdict.findings if f.level == "pass"]
+
+
 def test_no_config_or_method_changes_is_a_skip(model_root: Path) -> None:
     from pypsa_app.backend.referee.bundle import CodeChange, CodePayload
 

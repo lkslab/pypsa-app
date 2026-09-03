@@ -31,7 +31,7 @@ over explicit roots), and the CLI/--json surface.
 
 import re
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, cast, get_args
 
 import yaml
 
@@ -52,7 +52,7 @@ from pypsa_app.backend.referee.bundle import (
 )
 from pypsa_app.backend.referee.verdict import Verdict
 
-_RECIPE_BOOKS: tuple[RecipeBook, ...] = ("generation_conversion", "demand")
+_RECIPE_BOOKS: tuple[RecipeBook, ...] = get_args(RecipeBook)
 _METHODS_BOOK = "methods"
 _GREP_CAP = 25
 _MISSING = object()
@@ -133,7 +133,13 @@ def _load_default_config(model_root: Path, verdict: Verdict) -> dict[str, Any] |
         except yaml.YAMLError as e:
             verdict.fail("config-default-unparseable", f"{rel}: {e}")
             return None
-        return doc if isinstance(doc, dict) else None
+        if not isinstance(doc, dict):
+            verdict.warn(
+                "config-default-shape",
+                f"{rel}: top level is not a mapping -- key checks skipped",
+            )
+            return None
+        return doc
     verdict.warn(
         "config-default-missing",
         "no config.default.yaml in the model checkout -- is it checked out?",
@@ -357,6 +363,13 @@ def _check_method_payload_change(
     knowledge_root: Path | None,
     verdict: Verdict,
 ) -> None:
+    if change.payload.method != change.justified_by.recipe:
+        verdict.fail(
+            "payload-method-mismatch",
+            f"{addr}: method_payload materializes '{change.payload.method}' but "
+            f"cites '{change.justified_by.recipe}' -- they must be the same spec",
+        )
+
     if not _knowledge_available(knowledge_root):
         verdict.skip(
             "citation-skip",

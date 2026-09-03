@@ -31,7 +31,7 @@ if TYPE_CHECKING:
 ARTIFACT_NAMES: frozenset[str] = frozenset({"report.md", "tracker.yaml", "bundle.yaml"})
 
 # The referee stage these back-channel checks run at. Later phases add
-# pre-bundle/post-oracle callers; this service only ever writes during scoping.
+# pre-bundle/post-oracle callers -- this service only ever writes during scoping.
 _STAGE: Stage = "scoping"
 
 
