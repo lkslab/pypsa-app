@@ -88,8 +88,8 @@ Runs are exercised against a fixture Snakemake workflow in `tests/integration/fi
 `scripts/build_fixture_repo.sh` packs it into a bare repo under `data/fixture-repo/`, which the
 `gitserver` container in `compose/compose.test.yaml` serves over dumb HTTP as
 `http://gitserver/workflow.git` — a real https-free git URL that the app's http(s)-only workflow
-check accepts, so no test-only seam exists in production code. The fixture ships no `pixi.lock`, so
-the first run on a fresh stack pays a full conda solve.
+check accepts, so no test-only seam exists in production code. The fixture ships a committed
+`pixi.lock`, so runs install the conda env from it instead of paying a full solve.
 
 Both suites must stay re-runnable against a stack that is never reset: unique names everywhere, no
 assertions on list length or emptiness.

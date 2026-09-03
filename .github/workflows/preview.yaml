@@ -1,5 +1,6 @@
 # Full-stack preview deployments on the mbp devbox (see scripts/preview_deploy.sh).
-# Every open PR gets https://pypsa-app-pr-<n>.home.lkstrp.de, main gets
+# Only PRs that touch frontend/** get a preview (deploy is for manual visual
+# verification), at https://pypsa-app-pr-<n>.home.lkstrp.de; main gets
 # https://pypsa-app-main.home.lkstrp.de. Capped at 3 concurrent PR stacks.
 # A cap-exceeded deploy fails the check and a later synchronize retries.
 name: Preview
@@ -7,6 +8,10 @@ name: Preview
 on:
   pull_request:
     types: [opened, reopened, synchronize, closed]
+    # Only frontend changes are worth a manual-verification preview. The filter
+    # uses the PR's base..head diff, so deploy (opened/synchronize) and teardown
+    # (closed) fire on exactly the same set -- backend-only PRs get neither.
+    paths: ['frontend/**']
   push:
     branches: [main]
   schedule:
