@@ -12,7 +12,7 @@ Ported from zygon's referee/check_report.py, replacing the loaded YAML dict
 with the SECTIONS spec below and the print-based Report with Verdict.
 
 Not ported from zygon: the registry-jargon/registry-uncited citation checks
-(zygon-specific vocabulary tied to its own data registry; real citation
+(zygon-specific vocabulary tied to its own data registry, real citation
 resolution is a separate future task per the epic), the source-unlinked WARN
 (check_report.py:552-558 -- a filled cites: slot without a markdown source
 link, deliberately deferred to that same citation-resolution phase), and the
@@ -62,7 +62,7 @@ class BulletLimits(BaseModel):
 class SlotSpec(BaseModel):
     """One checked bullets slot: a section's own prose, or one paragraph.
 
-    `id`/`anchor` are set for paragraphs (a section may carry several); a
+    `id`/`anchor` are set for paragraphs (a section may carry several). A
     section's own prose slot instead reuses the enclosing SectionSpec's id
     and anchor, exactly as zygon's schema nests it.
     """
@@ -961,7 +961,7 @@ def _find_anchor_line(
 def _insert_anchor(
     lines: list[str], span: tuple[int, int], want: list[str], k: int
 ) -> str | None:
-    """Insert want[k] into its slot; return the anchor if placement was guessed."""
+    """Insert want[k] into its slot, return the anchor if placement was guessed."""
     anchor = want[k]
     if not any(_find_anchor_line(lines, span, a) is not None for a in want):
         # the section's only slot: it heads the section's content

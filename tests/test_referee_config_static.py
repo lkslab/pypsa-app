@@ -4,7 +4,7 @@ Citations resolve against the existing tests/fixtures/knowledge/ tree (the
 same fixture root test_agent_knowledge_tools.py uses), shaped like the real
 zygon-knowledge cards: wind.yaml's pypsa-eur section carries a `levers` list
 (`renewable.onwind.capacity_per_sqkm`, `renewable.onwind.potential`) and a
-`boundary` ladder with only L1 on it; hydro.yaml carries levers but no
+`boundary` ladder with only L1 on it. hydro.yaml carries levers but no
 boundary ladder at all (an incomplete real-world card). flat.yaml is a
 verified v2 method.
 """
@@ -207,7 +207,7 @@ def test_rung_on_boundary_ladder_passes(model_root: Path) -> None:
 
 
 def test_rung_off_boundary_ladder_fails(model_root: Path) -> None:
-    """wind.yaml's pypsa-eur boundary ladder only carries L1; L0 is a legal
+    """wind.yaml's pypsa-eur boundary ladder only carries L1. L0 is a legal
     config rung (bundle.py's kind-rung matrix), but not on this ladder."""
     bundle = _bundle([_config_change(CONSUMED_KEY, 4.0, rung="L0")])
 

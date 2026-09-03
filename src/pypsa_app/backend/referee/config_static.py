@@ -10,12 +10,12 @@ exist in the model's default config, the new value's type must match the
 default's, and the key must have a live consumer (grepped, never invented --
 the worst silent failure is a dead key that lets the run succeed while
 quietly ignoring the change). `justified_by` is resolved through
-agent.knowledge, the one shared citation resolver; the cited recipe's
+agent.knowledge, the one shared citation resolver. The cited recipe's
 `levers` must cover the changed key (WARN only -- a recipe key may record a
 parent path) and the cited rung must sit on the recipe's `boundary` ladder
 for this model (FAIL if the ladder omits it, WARN if the recipe carries no
 ladder at all). method_payload changes are citation-checked the same way
-through load_method; their payload materialization and patch application
+through load_method. Their payload materialization and patch application
 (zygon shells out to `patch`) are deferred to phase 4, so each emits a SKIP
 finding naming that.
 
@@ -93,8 +93,8 @@ def lever_covers(levers: list[dict[str, Any]], key: str) -> str | None:
 
 
 def _dict_key(node: dict[Any, Any], part: str) -> Any:
-    """YAML parses unquoted numeric keys as ints; a dotted path segment is a
-    string. Resolve the string part to the int key when that is what the
+    """YAML parses unquoted numeric keys as ints, but a dotted path segment is
+    a string. Resolve the string part to the int key when that is what the
     default config actually holds. Ported from zygon's common._dict_key."""
     if part in node:
         return part

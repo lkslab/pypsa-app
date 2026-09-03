@@ -1,9 +1,9 @@
 """Tools over the artifact back-channel: report.md, tracker.yaml, bundle.yaml.
 
 Thin wrappers over the three artifact routes (task 5). A write or edit call
-returns the referee's verdict for the file the model just changed: a list of
+returns the referee's verdict for the file the model just changed, a list of
 pass/warn/fail/skip findings. Any finding at level fail ([FAIL]) must be
-fixed before the artifact is considered done; warn findings are advisory.
+fixed before the artifact is considered done. Warn findings are advisory.
 
 Visible whenever the turn has a project, independent of exec being enabled,
 so artifacts work in server mode with code execution off.
@@ -98,7 +98,7 @@ async def edit_artifact_impl(
 async def read_artifact(ctx: RunContext[TurnDeps], name: str) -> str:
     """Read a tracked artifact: report.md, tracker.yaml or bundle.yaml.
 
-    report.md and tracker.yaml scaffold themselves on first read; bundle.yaml
+    report.md and tracker.yaml scaffold themselves on first read. bundle.yaml
     does not exist until the first write_artifact call.
     """
     return await read_artifact_impl(ctx.deps, name)

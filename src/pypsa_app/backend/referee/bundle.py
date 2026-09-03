@@ -2,7 +2,7 @@
 
 `check_bundle` is the pure seam: bundle YAML text in, a parsed Bundle (or None
 on failure) plus a Verdict out. Structural shape comes from the pydantic
-models below; the cross-field checks that a type system can't express
+models below. The cross-field checks that a type system can't express
 (iteration id ordering, supersedes resolution, rung-per-kind) are ported from
 zygon's referee/common.py validate_bundle. Anchor drift (shells to git) and
 the invocation block (consumed only by later-phase workspace code) are out

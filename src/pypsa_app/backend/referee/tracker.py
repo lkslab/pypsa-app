@@ -10,7 +10,7 @@ Ported from zygon's referee/check_tracker.py, replacing the loaded YAML dict
 schema with the KEYS spec below and the print-based Report with Verdict.
 
 Not ported: the fixtures/recipes/baseline-* variant-existence WARN and the
-runs id pattern WARN (both encode zygon's own runspace conventions; runs
+runs id pattern WARN (both encode zygon's own runspace conventions, and runs
 wiring is a later phase here), the baseline-unwritten FAIL (the consistency
 check here only compares against baseline.txt when the file exists -- the
 reverse direction, baseline.txt content with no settled resolution_variant,
@@ -369,7 +369,7 @@ def _check_stage_requirements(
 def _check_baseline(sdir: Path, entries: dict[str, Any], verdict: Verdict) -> None:
     """resolution_variant vs baseline.txt, the file the driver reads.
 
-    Only checked when baseline.txt exists; nothing to compare against
+    Only checked when baseline.txt exists, nothing to compare against
     otherwise. An empty baseline.txt line is consistent with a "default"
     resolution_variant (nothing written yet is not yet a mismatch), and
     content with no settled resolution_variant WARNs rather than FAILs --
