@@ -134,14 +134,12 @@ describe("WorkdirTree", () => {
     mount({ runId: RUN_ID })
     await screen.findByText("base.nc")
 
-    // The yaml file's menu has no Promote to network item.
     const yamlRow = screen.getByTitle("config.yaml")
     await userEvent.click(within(yamlRow).getByRole("button", { name: /actions/i }))
     expect(await screen.findByRole("menu")).toBeInTheDocument()
     expect(screen.queryByRole("menuitem", { name: /promote to network/i })).not.toBeInTheDocument()
     await userEvent.keyboard("{Escape}")
 
-    // The three network formats all offer it.
     for (const name of ["base.nc", "base.h5", "base.xlsx"]) {
       const row = screen.getByTitle(name)
       await userEvent.click(within(row).getByRole("button", { name: /actions/i }))

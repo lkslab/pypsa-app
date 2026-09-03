@@ -6,8 +6,8 @@
  *
  * A project decides the reach of what it holds, so handing a private object to
  * a public project is a publish. That one path confirms first, through the
- * dialog host rather than state here: a row menu's content unmounts on close,
- * so a confirm nested inside it would vanish with the menu.
+ * dialog host rather than state here, since a row menu's content unmounts on
+ * close and a confirm nested inside it would vanish with the menu.
  *
  * `AssignProjectMenu` is the header-button variant for page headers.
  * `AssignProjectItems` is the submenu variant for row and overflow menus.
@@ -202,7 +202,7 @@ export function AssignProjectMenu({
   )
 }
 
-/** The submenu variant, for row and overflow menus: a `DropdownMenuSub` inside their `DropdownMenuContent`. */
+/** The submenu variant for row and overflow menus, a `DropdownMenuSub` inside their `DropdownMenuContent`. */
 export function AssignProjectItems({ kind, objectId, projectId, effectiveVisibility }: AssignTarget) {
   const lookup = useProjectLookup()
   const { choose, detach } = useAssignActions({ kind, objectId, projectId, effectiveVisibility })

@@ -200,10 +200,8 @@ export default function TablesView({ networkId }: { networkId: string }) {
                     role="button"
                     tabIndex={0}
                     aria-current={selected ? "true" : undefined}
-                    // While the rows are the previous component's, a click would pair
-                    // this component with a row id that belongs to that one.
-                    // guard only — scoping keepPreviousData to paging is
-                    // the real fix, which the per-component query key cannot express.
+                    // Skips selection while isPlaceholderData is true, since keepPreviousData can
+                    // still be showing the previous component's rows under the new component.
                     onClick={activate}
                     onKeyDown={(e) => {
                       if (e.target !== e.currentTarget) return

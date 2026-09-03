@@ -1,8 +1,8 @@
 /**
- * The Tables lens for a network tab: one component's rows on `ui/table`, with a
+ * The Tables lens for a network tab, one component's rows on `ui/table` with a
  * sticky name column and keyboard-activatable rows sharing the selection the map
- * lens reads. What is pinned here is that headers and cells agree on the visible
- * columns, and that click, Enter and Space all write the same selection.
+ * lens reads. Pins down that headers and cells agree on the visible columns, and
+ * that click, Enter, and Space all write the same selection.
  */
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"

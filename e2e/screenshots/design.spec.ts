@@ -1,9 +1,8 @@
 /**
  * Captures the reference screenshots for DESIGN.md section 10 from a real
- * deploy. Not part of `make test-e2e` or CI: it needs its own account (a
- * shared stack may not hold the runs data a reference screenshot wants) and
- * skips outright unless that account is handed in through env vars. Run by
- * hand as described in Task 8.
+ * deploy. Not part of `make test-e2e` or CI, since it needs its own account
+ * (a shared stack may not hold the runs data a reference screenshot wants)
+ * and skips outright unless that account is handed in through env vars.
  */
 import fs from "node:fs"
 import path from "node:path"

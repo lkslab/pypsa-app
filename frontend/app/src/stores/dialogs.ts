@@ -37,7 +37,7 @@ export type DialogRequest =
   /** The project is read by id, so a rename elsewhere cannot leave stale words here. */
   | { kind: "edit-project"; projectId: string }
   | { kind: "delete-project"; projectId: string }
-  /** The one attach that hands a private object to a public project; it confirms first. */
+  /** The one attach that hands a private object to a public project, it confirms first. */
   | { kind: "assignToPublicProject"; memberKind: ProjectMemberKind; objectId: string; project: ProjectResponse }
 
 interface DialogStore {
