@@ -110,7 +110,7 @@ export default function LoginPage() {
                 </Field>
                 {error && <FieldError>{error}</FieldError>}
                 <Field>
-                  <Button type="submit" className="w-full" disabled={login.isPending}>
+                  <Button type="submit" className="w-full" disabled={login.isPending || login.isSuccess}>
                     Sign in
                   </Button>
                 </Field>

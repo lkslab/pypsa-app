@@ -96,7 +96,7 @@ export default function SetupPage() {
                 </Field>
                 {error && <FieldError>{error}</FieldError>}
                 <Field>
-                  <Button type="submit" disabled={setup.isPending || !valid}>
+                  <Button type="submit" disabled={setup.isPending || setup.isSuccess || !valid}>
                     <ShieldCheck className="size-4" />
                     Create admin account
                   </Button>

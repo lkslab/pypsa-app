@@ -110,7 +110,7 @@ export default function RegisterPage() {
                   </Field>
                   {error && <FieldError>{error}</FieldError>}
                   <Field>
-                    <Button type="submit" disabled={register.isPending || !valid}>
+                    <Button type="submit" disabled={register.isPending || register.isSuccess || !valid}>
                       <UserPlus className="size-4" />
                       Create account
                     </Button>
