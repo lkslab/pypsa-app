@@ -306,7 +306,9 @@ export default function MapView({ networkId }: { networkId: string }) {
         onPointerDown={focusSurface}
         onKeyDown={onSurfaceKeyDown}
       >
-        <div ref={containerRef} className="absolute inset-0" />
+        {/* maplibre's stylesheet forces position relative on its container,
+            which beats the absolute class, so size it explicitly. */}
+        <div ref={containerRef} className="h-full w-full" />
 
         {mode === "lasso" && (
           <svg
