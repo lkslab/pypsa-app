@@ -130,7 +130,7 @@ def _model_block(
     return {"model": resolved_model, "api_key": api_key, "base_url": base_url}
 
 
-def _build_payload(  # noqa: PLR0913 aggregates the full turn context into one payload
+def _build_payload(  # noqa: PLR0913, PLR0917 aggregates the full turn context into one payload
     session_id: uuid.UUID,
     message_id: uuid.UUID,
     user_id: uuid.UUID,

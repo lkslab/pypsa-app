@@ -144,7 +144,7 @@ function VersionBadge() {
         }
       />
       <TooltipContent side="right">
-        <div className="flex flex-col gap-0.5 text-center">
+        <div className="flex flex-col gap-0.5">
           <span>App {version.version}</span>
           <span>PyPSA {version.pypsa_version}</span>
         </div>
