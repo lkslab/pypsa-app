@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import shutil
 import signal as signal_module
 import subprocess
 import threading
@@ -137,21 +138,22 @@ def add_local_backend(db: Session) -> SnakedispatchBackend:
 # --- workdir preparation ---------------------------------------------------
 
 
-def test_prepare_workdir_clones_the_workflow(db: Session, origin_repo: Path) -> None:
+def test_prepare_workdir_without_a_clone_fails_loudly(
+    db: Session, origin_repo: Path
+) -> None:
+    """The workspace task is the only clone-maker now: a run flow that finds
+    no clone fails preparation rather than cloning one itself."""
     project = _project(db)
 
-    info = run_flows._prepare_workdir(_spec(project, str(origin_repo), None))
-
-    assert info.path == project_dir(project)
-    assert (info.path / "Snakefile").is_file()
-    assert info.sha == _head_sha(origin_repo)
-    assert info.dirty is False
+    with pytest.raises(run_flows.PreparationError, match="has no workflow clone"):
+        run_flows._prepare_workdir(_spec(project, str(origin_repo), None))
 
 
 def test_prepare_workdir_reuses_an_existing_clone(
     db: Session, origin_repo: Path
 ) -> None:
     project = _project(db)
+    _materialize_clone(project, origin_repo)
     first = run_flows._prepare_workdir(_spec(project, str(origin_repo), None))
     (first.path / "results").mkdir()
     (first.path / "results" / "out.csv").write_text("kept\n")
@@ -159,42 +161,8 @@ def test_prepare_workdir_reuses_an_existing_clone(
     second = run_flows._prepare_workdir(_spec(project, str(origin_repo), None))
 
     assert second.path == first.path
+    assert second.sha == _head_sha(origin_repo)
     assert (second.path / "results" / "out.csv").read_text() == "kept\n"
-
-
-def test_prepare_workdir_refuses_a_clone_bound_to_another_origin(
-    db: Session, origin_repo: Path, tmp_path: Path
-) -> None:
-    project = _project(db)
-    run_flows._prepare_workdir(_spec(project, str(origin_repo), None))
-
-    with pytest.raises(run_flows.PreparationError, match="bound to origin"):
-        run_flows._prepare_workdir(_spec(project, str(tmp_path / "elsewhere"), None))
-
-
-def test_prepare_workdir_rejects_a_dirty_tree_on_ref_switch(
-    db: Session, origin_repo: Path
-) -> None:
-    project = _project(db)
-    clone = run_flows._prepare_workdir(_spec(project, str(origin_repo), None)).path
-    (clone / "Snakefile").write_text("rule all:\n    shell: 'false'\n")
-
-    with pytest.raises(run_flows.PreparationError, match="local changes"):
-        run_flows._prepare_workdir(_spec(project, str(origin_repo), "main"))
-
-
-def test_prepare_workdir_checks_out_the_requested_ref(
-    db: Session, origin_repo: Path
-) -> None:
-    project = _project(db)
-    run_flows._prepare_workdir(_spec(project, str(origin_repo), None))
-    (origin_repo / "Snakefile").write_text("rule all:\n    shell: 'echo two'\n")
-    _git(origin_repo, "commit", "-am", "second")
-
-    info = run_flows._prepare_workdir(_spec(project, str(origin_repo), "main"))
-
-    assert info.sha == _head_sha(origin_repo)
-    assert "echo two" in (info.path / "Snakefile").read_text()
 
 
 def test_prepare_workdir_runs_a_registered_directory_in_place(
@@ -209,7 +177,6 @@ def test_prepare_workdir_runs_a_registered_directory_in_place(
     assert info.path == origin_repo
     assert info.sha == _head_sha(origin_repo)
     assert info.dirty is True
-    assert info.ref is None
     assert "edited" in (origin_repo / "Snakefile").read_text()
     exclude = origin_repo / ".git" / "info" / "exclude"
     assert ".pypsa-app/" in exclude.read_text().splitlines()
@@ -337,6 +304,7 @@ def test_completed_run_records_exit_code_counts_and_pin(
         "SHIM_SNKMT_SRC", str(_canned_snkmt_db(tmp_path / "canned.db", 7, 7))
     )
     project = _project(db)
+    _materialize_clone(project, origin_repo)
     run = _queued_run(db, project, str(origin_repo), configfile="config/test.yaml")
 
     _execute(run)
@@ -390,6 +358,7 @@ def test_completion_fires_the_run_callback_once(
     _finalize is the flow's only terminal-status writer, and it never told
     anyone."""
     project = _project(db)
+    _materialize_clone(project, origin_repo)
     run = _queued_run(
         db, project, str(origin_repo), callback_url="http://listener.invalid/hook"
     )
@@ -414,14 +383,17 @@ def test_a_run_that_fails_before_execution_does_not_inherit_the_previous_runs_co
         "SHIM_SNKMT_SRC", str(_canned_snkmt_db(tmp_path / "canned.db", 7, 7))
     )
     project = _project(db)
+    _materialize_clone(project, origin_repo)
     first = _queued_run(db, project, str(origin_repo))
     _execute(first)
     db.expire_all()
     assert db.get(Run, first.id).total_job_count == 7  # sanity: real counts landed
 
-    # A second run whose workflow doesn't match the already-cloned origin:
-    # _prepare_workdir raises before _reset_snkmt_db ever touches db_path.
-    second = _queued_run(db, project, str(tmp_path / "elsewhere"))
+    # The clone vanishes before the second run: _prepare_workdir raises
+    # before _reset_snkmt_db ever touches db_path, which still holds the
+    # first run's real counts.
+    shutil.rmtree(project_dir(project) / ".git")
+    second = _queued_run(db, project, str(origin_repo))
     with pytest.raises(run_flows.PreparationError):
         _execute(second)
 
@@ -437,6 +409,7 @@ def test_nonzero_exit_fails_the_row_and_the_flow_run(
 ) -> None:
     monkeypatch.setenv("SHIM_EXIT", "2")
     project = _project(db)
+    _materialize_clone(project, origin_repo)
     run = _queued_run(db, project, str(origin_repo))
 
     with pytest.raises(run_flows.WorkflowFailedError):
@@ -457,6 +430,7 @@ def test_pre_terminal_row_aborts_before_launching_snakemake(
     resurrected into RUNNING with snakemake then actually launched on top of
     whatever it already settled as."""
     project = _project(db)
+    _materialize_clone(project, origin_repo)
     run = _queued_run(db, project, str(origin_repo))
     run.status = RunStatus.CANCELLED
     db.commit()
@@ -491,6 +465,7 @@ def test_cancellation_kills_the_process_group_and_cancels_the_row(
     # TerminationSignal raised inside the flow.
     monkeypatch.setenv("SHIM_SIGNAL_PARENT", "TERM")
     project = _project(db)
+    _materialize_clone(project, origin_repo)
     run = _queued_run(db, project, str(origin_repo))
 
     # Prefect re-delivers the signal to the previous handler on its way out,
@@ -523,6 +498,7 @@ def test_completed_run_gets_at_least_one_heartbeat_bump(
     db: Session, origin_repo: Path, pixi: _Pixi
 ) -> None:
     project = _project(db)
+    _materialize_clone(project, origin_repo)
     run = _queued_run(db, project, str(origin_repo))
 
     _execute(run)
