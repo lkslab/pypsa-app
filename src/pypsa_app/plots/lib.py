@@ -298,6 +298,7 @@ def parse_args(
         args.source_b = _load_source(args.source_b, "--source-b")
 
     args.p = _params(args.params, schema, plot_id)
+    args.outdir = Path(args.outdir)
     if args.basemaps:
         house_style.set_basemap_dir(Path(args.basemaps))
     return args
@@ -333,6 +334,7 @@ def parse_multi_args(
     ap.add_argument("--outdir", required=True)
     args = ap.parse_args()
     args.p = _params(args.params, schema, plot_id)
+    args.outdir = Path(args.outdir)
     if args.basemaps:
         house_style.set_basemap_dir(Path(args.basemaps))
 

@@ -88,71 +88,168 @@ def build() -> pypsa.Network:
     for bus, (x, y) in BUSES.items():
         n.add("Bus", bus, carrier="AC", x=x, y=y, v_nom=380.0, country="GB")
 
-    n.add("Line", "GB0 0 -- GB0 1", bus0="GB0 0", bus1="GB0 1", x=0.1, r=0.01, s_nom=1000.0)
-    n.add("Line", "GB0 1 -- GB0 2", bus0="GB0 1", bus1="GB0 2", x=0.1, r=0.01, s_nom=1000.0)
     n.add(
-        "Link", "GB0 0 -- GB0 2 DC", bus0="GB0 0", bus1="GB0 2", carrier="DC",
-        p_nom=500.0, p_min_pu=-1.0, efficiency=1.0,
+        "Line",
+        "GB0 0 -- GB0 1",
+        bus0="GB0 0",
+        bus1="GB0 1",
+        x=0.1,
+        r=0.01,
+        s_nom=1000.0,
+    )
+    n.add(
+        "Line",
+        "GB0 1 -- GB0 2",
+        bus0="GB0 1",
+        bus1="GB0 2",
+        x=0.1,
+        r=0.01,
+        s_nom=1000.0,
+    )
+    n.add(
+        "Link",
+        "GB0 0 -- GB0 2 DC",
+        bus0="GB0 0",
+        bus1="GB0 2",
+        carrier="DC",
+        p_nom=500.0,
+        p_min_pu=-1.0,
+        efficiency=1.0,
     )
 
     # p_nom_min on the extendable techs guarantees each carrier a positive
     # optimised capacity regardless of relative cost, so capacity_gw's
     # pinned numbers exercise every carrier this fixture claims to have
     n.add(
-        "Generator", "GB0 0 onwind", bus="GB0 0", carrier="onwind",
-        p_nom_extendable=True, p_nom_min=20.0, capital_cost=4e4, marginal_cost=0.02,
+        "Generator",
+        "GB0 0 onwind",
+        bus="GB0 0",
+        carrier="onwind",
+        p_nom_extendable=True,
+        p_nom_min=20.0,
+        capital_cost=4e4,
+        marginal_cost=0.02,
         p_max_pu=_profile(rng, 0.35, 0.2),
     )
     n.add(
-        "Generator", "GB0 0 CCGT", bus="GB0 0", carrier="CCGT", p_nom=100.0,
-        efficiency=0.5, marginal_cost=40.0,
+        "Generator",
+        "GB0 0 CCGT",
+        bus="GB0 0",
+        carrier="CCGT",
+        p_nom=100.0,
+        efficiency=0.5,
+        marginal_cost=40.0,
     )
     n.add(
-        "Generator", "GB0 1 offwind-ac", bus="GB0 1", carrier="offwind-ac",
-        p_nom_extendable=True, p_nom_min=20.0, capital_cost=6e4, marginal_cost=0.02,
+        "Generator",
+        "GB0 1 offwind-ac",
+        bus="GB0 1",
+        carrier="offwind-ac",
+        p_nom_extendable=True,
+        p_nom_min=20.0,
+        capital_cost=6e4,
+        marginal_cost=0.02,
         p_max_pu=_profile(rng, 0.45, 0.15),
     )
     n.add(
-        "Generator", "GB0 1 nuclear", bus="GB0 1", carrier="nuclear", p_nom=120.0,
-        efficiency=0.33, marginal_cost=5.0,
+        "Generator",
+        "GB0 1 nuclear",
+        bus="GB0 1",
+        carrier="nuclear",
+        p_nom=120.0,
+        efficiency=0.33,
+        marginal_cost=5.0,
     )
     n.add(
-        "Generator", "GB0 1 OCGT", bus="GB0 1", carrier="OCGT", p_nom=60.0,
-        efficiency=0.35, marginal_cost=90.0,
+        "Generator",
+        "GB0 1 OCGT",
+        bus="GB0 1",
+        carrier="OCGT",
+        p_nom=60.0,
+        efficiency=0.35,
+        marginal_cost=90.0,
     )
     n.add(
-        "Generator", "GB0 2 solar", bus="GB0 2", carrier="solar",
-        p_nom_extendable=True, p_nom_min=20.0, capital_cost=2.5e4, marginal_cost=0.01,
+        "Generator",
+        "GB0 2 solar",
+        bus="GB0 2",
+        carrier="solar",
+        p_nom_extendable=True,
+        p_nom_min=20.0,
+        capital_cost=2.5e4,
+        marginal_cost=0.01,
         p_max_pu=_profile(rng, 0.25, 0.25),
     )
     n.add(
-        "Generator", "GB0 2 ror", bus="GB0 2", carrier="ror", p_nom=40.0,
-        marginal_cost=1.0, p_max_pu=_profile(rng, 0.5, 0.1),
+        "Generator",
+        "GB0 2 ror",
+        bus="GB0 2",
+        carrier="ror",
+        p_nom=40.0,
+        marginal_cost=1.0,
+        p_max_pu=_profile(rng, 0.5, 0.1),
     )
 
     # battery: Store + charger/discharger Links, never a StorageUnit --
     # capacity_gw only reads generators/storage_units, so this deliberately
     # stays out of the capacity_mix reading, matching real pypsa-eur models
-    n.add("Bus", "GB0 0 battery", carrier="battery", x=BUSES["GB0 0"][0], y=BUSES["GB0 0"][1])
-    n.add("Store", "GB0 0 battery", bus="GB0 0 battery", carrier="battery", e_nom=100.0, e_cyclic=True)
     n.add(
-        "Link", "GB0 0 battery charger", bus0="GB0 0", bus1="GB0 0 battery",
-        carrier="battery charger", p_nom=50.0, efficiency=0.95,
+        "Bus",
+        "GB0 0 battery",
+        carrier="battery",
+        x=BUSES["GB0 0"][0],
+        y=BUSES["GB0 0"][1],
     )
     n.add(
-        "Link", "GB0 0 battery discharger", bus0="GB0 0 battery", bus1="GB0 0",
-        carrier="battery discharger", p_nom=50.0, efficiency=0.95,
+        "Store",
+        "GB0 0 battery",
+        bus="GB0 0 battery",
+        carrier="battery",
+        e_nom=100.0,
+        e_cyclic=True,
+    )
+    n.add(
+        "Link",
+        "GB0 0 battery charger",
+        bus0="GB0 0",
+        bus1="GB0 0 battery",
+        carrier="battery charger",
+        p_nom=50.0,
+        efficiency=0.95,
+    )
+    n.add(
+        "Link",
+        "GB0 0 battery discharger",
+        bus0="GB0 0 battery",
+        bus1="GB0 0",
+        carrier="battery discharger",
+        p_nom=50.0,
+        efficiency=0.95,
     )
 
     # H2: Electrolysis + Fuel Cell links (extendable) plus a fixed H2 Store
     n.add("Bus", "H2", carrier="H2", x=BUSES["GB0 1"][0], y=BUSES["GB0 1"][1])
     n.add(
-        "Link", "H2 Electrolysis", bus0="GB0 1", bus1="H2", carrier="H2 Electrolysis",
-        p_nom_extendable=True, p_nom_min=10.0, capital_cost=1e5, efficiency=0.7,
+        "Link",
+        "H2 Electrolysis",
+        bus0="GB0 1",
+        bus1="H2",
+        carrier="H2 Electrolysis",
+        p_nom_extendable=True,
+        p_nom_min=10.0,
+        capital_cost=1e5,
+        efficiency=0.7,
     )
     n.add(
-        "Link", "H2 Fuel Cell", bus0="H2", bus1="GB0 1", carrier="H2 Fuel Cell",
-        p_nom_extendable=True, p_nom_min=10.0, capital_cost=1.5e5, efficiency=0.5,
+        "Link",
+        "H2 Fuel Cell",
+        bus0="H2",
+        bus1="GB0 1",
+        carrier="H2 Fuel Cell",
+        p_nom_extendable=True,
+        p_nom_min=10.0,
+        capital_cost=1.5e5,
+        efficiency=0.5,
     )
     n.add("Store", "H2 Store", bus="H2", carrier="H2 Store", e_nom=200.0, e_cyclic=True)
 
@@ -172,12 +269,16 @@ def add_co2_limit(n: pypsa.Network, factor: float = 0.8) -> None:
     gas = n.generators[n.generators.carrier.isin(["CCGT", "OCGT"])]
     emissions = 0.0
     for name, row in gas.iterrows():
-        co2 = n.carriers.at[row["carrier"], "co2_emissions"]
+        co2 = n.carriers.loc[row["carrier"], "co2_emissions"]
         fuel = n.generators_t.p[name] / row["efficiency"]
         emissions += float((fuel * n.snapshot_weightings.objective).sum()) * co2
     n.add(
-        "GlobalConstraint", "CO2Limit", type="primary_energy",
-        carrier_attribute="co2_emissions", sense="<=", constant=emissions * factor,
+        "GlobalConstraint",
+        "CO2Limit",
+        type="primary_energy",
+        carrier_attribute="co2_emissions",
+        sense="<=",
+        constant=emissions * factor,
     )
 
 
@@ -188,13 +289,19 @@ def build_regions() -> dict[str, Any]:
     for bus, (x, y) in BUSES.items():
         d = 0.3
         ring = [
-            [x - d, y - d], [x + d, y - d], [x + d, y + d], [x - d, y + d], [x - d, y - d],
+            [x - d, y - d],
+            [x + d, y - d],
+            [x + d, y + d],
+            [x - d, y + d],
+            [x - d, y - d],
         ]
-        features.append({
-            "type": "Feature",
-            "properties": {"name": bus},
-            "geometry": {"type": "Polygon", "coordinates": [ring]},
-        })
+        features.append(
+            {
+                "type": "Feature",
+                "properties": {"name": bus},
+                "geometry": {"type": "Polygon", "coordinates": [ring]},
+            }
+        )
     return {"type": "FeatureCollection", "features": features}
 
 
