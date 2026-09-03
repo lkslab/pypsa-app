@@ -1,7 +1,7 @@
 # Conda environment for the fixture workflow. Snakedispatch launches workflows via
 # `pixi run snakemake`, so this file is what makes the fixture runnable at all.
-# No pixi.lock on purpose, because pixi solves in the container on first run and
-# a lock would have to be regenerated for every platform the stack is built on.
+# pixi.lock is committed so the first run installs from it instead of paying a
+# full conda solve. Regenerate with `pixi lock` here after changing dependencies.
 
 [workspace]
 name = "fixture-workflow"
