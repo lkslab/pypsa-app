@@ -258,7 +258,7 @@ class HasProjectId(Protocol):
 
 def resolve_project_assignment(
     db: Session, user: User, owner_id: UUID, body: HasProjectId
-) -> UUID | None | Unset:
+) -> UUID | Unset | None:
     """The project a resource update should move to. UNSET when left untouched.
 
     An absent ``project_id`` means the caller said nothing about attachment, an

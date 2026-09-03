@@ -92,7 +92,7 @@ def delete_run_and_remote(run: Run, db: Session) -> str:
     if run.status not in TERMINAL_STATUSES:
         try:
             _cancel_prefect_run_blocking(run.id)
-        except Exception:  # noqa: BLE001 remote cleanup is best-effort, row still goes
+        except Exception:
             logger.warning("Prefect cancel failed for run %s", run.id, exc_info=True)
 
     if run.snakedispatch_job_id is not None:
@@ -100,7 +100,7 @@ def delete_run_and_remote(run: Run, db: Session) -> str:
         if client:
             try:
                 client.delete_job(str(run.snakedispatch_job_id))
-            except Exception:  # noqa: BLE001 remote cleanup is best-effort, row still goes
+            except Exception:
                 logger.warning(
                     "Remote cleanup failed for run %s", run.id, exc_info=True
                 )

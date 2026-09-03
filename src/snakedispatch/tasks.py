@@ -77,7 +77,7 @@ async def _try_sync_snkmt(
         await _sync_snkmt_counts(
             backend, job_id, record.work_dir, snkmt_db_path, record
         )
-    except Exception:  # noqa: BLE001 non-fatal sync, swallow and log
+    except Exception:
         logger.warning("snkmt sync failed for %s", job_id, exc_info=True)
 
 
@@ -119,7 +119,7 @@ async def _try_cache_workflow_files(
     """List workflow files from the backend, swallowing errors."""
     try:
         return await backend.list_workflow_files(job_id, work_dir)
-    except Exception:  # noqa: BLE001 caching is optional, swallow and log
+    except Exception:
         logger.warning("Failed to cache workflow files for %s", job_id, exc_info=True)
         return None
 
@@ -132,7 +132,7 @@ async def try_cleanup_job(
     """Run backend cleanup on an ephemeral job's workdir, swallowing errors."""
     try:
         await backend.cleanup(job_id, work_dir)
-    except Exception:  # noqa: BLE001 cleanup is best-effort, swallow and log
+    except Exception:
         logger.warning("Background cleanup failed for job %s", job_id, exc_info=True)
 
 
@@ -165,7 +165,7 @@ async def try_cleanup_keyed_job(
         async with lock:
             await backend.remove_control_files(job_id, work_dir)
         logger.info("Cleaned up keyed job %s at %s (dir kept)", job_id, work_dir)
-    except Exception:  # noqa: BLE001 cleanup is best-effort, swallow and log
+    except Exception:
         logger.warning("Keyed cleanup failed for job %s", job_id, exc_info=True)
 
 
@@ -311,7 +311,7 @@ async def sync_job_data_loop(
                     if record.task and not record.task.done():
                         record.task.cancel()
                     continue
-            except Exception:  # noqa: BLE001 one job's check failure must not stop the loop
+            except Exception:
                 logger.warning(
                     "Failed to check job %s",
                     job_id,

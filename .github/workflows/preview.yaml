@@ -29,7 +29,9 @@ jobs:
   # deploys that PR's stack. The comment steps only apply to PRs.
   deploy:
     name: Deploy
-    if: github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.action != 'closed')
+    # dependabot force-pushes on rebase, which makes GitHub's paths filter
+    # fail open and deploy a preview no frontend-less dep bump ever needs.
+    if: github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.action != 'closed' && github.actor != 'dependabot[bot]')
     runs-on: self-hosted
     permissions:
       contents: read
@@ -37,7 +39,7 @@ jobs:
     env:
       PR: ${{ github.event.pull_request.number }}
     steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6.0.3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           # Full history + tags: the deploy computes the version via setuptools-scm.
           fetch-depth: 0
@@ -73,7 +75,7 @@ jobs:
     if: github.event_name == 'pull_request' && github.event.action == 'closed'
     runs-on: self-hosted
     steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6.0.3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           # The merge ref is gone once a PR closes; the head sha survives.
           ref: ${{ github.event.pull_request.head.sha }}
@@ -87,12 +89,16 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6.0.3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Tear down stacks of closed PRs
         run: |
           export PATH="/opt/homebrew/bin:$PATH"
-          docker compose ls -a --format json |
-            python3 -c "import json,sys; [print(p[\"Name\"][9:]) for p in json.load(sys.stdin) if p[\"Name\"].startswith(\"pypsa-pr-\")]" |
+          # Union live compose projects with leaked caddy routes: a teardown
+          # that missed the stack still leaves a pr-N.caddy the sweep must clear.
+          { docker compose ls -a --format json |
+              python3 -c "import json,sys; [print(p[\"Name\"][9:]) for p in json.load(sys.stdin) if p[\"Name\"].startswith(\"pypsa-pr-\")]"
+            ls "$HOME"/dev/previews/caddy/pr-*.caddy 2>/dev/null | sed -E 's#.*/pr-([0-9]+)\.caddy$#\1#'
+          } | sort -u |
           while read -r n; do
             state=$(gh pr view "$n" --repo "$GITHUB_REPOSITORY" --json state -q .state || echo UNKNOWN)
             # One failed teardown must not abort the rest of the sweep.

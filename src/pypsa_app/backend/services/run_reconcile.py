@@ -227,7 +227,7 @@ async def run_reconcile_loop(interval: float = 10.0) -> None:
             resume_ids = await asyncio.to_thread(find_pending_resumes)
             for run_id in resume_ids:
                 _track(asyncio.create_task(start_resume_turn(run_id)))
-        except Exception:  # noqa: BLE001 loop must survive any one iteration's failure
+        except Exception:
             logger.warning("Background run reconcile failed", exc_info=True)
 
 
