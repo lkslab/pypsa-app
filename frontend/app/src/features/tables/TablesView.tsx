@@ -216,7 +216,7 @@ export default function TablesView({ networkId }: { networkId: string }) {
                     <TableCell
                       className={cn(
                         PINNED_CELL,
-                        "bg-background font-medium group-hover/row:bg-muted/50",
+                        "bg-background font-medium group-hover/row:bg-[color-mix(in_oklab,var(--muted)_50%,var(--background))]",
                         selected && "bg-accent group-hover/row:bg-accent",
                       )}
                     >

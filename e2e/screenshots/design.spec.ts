@@ -36,7 +36,7 @@ test("capture design reference screenshots", async ({ page }) => {
     headers: { Accept: "application/json" },
   })
   const runs = await runsResponse.json()
-  const runId: string | undefined = runs.data[0]?.id
+  const runId: string | undefined = Array.isArray(runs?.data) ? runs.data[0]?.id : undefined
 
   const routes: { route: string; stem: string }[] = [{ route: "/projects", stem: "projects" }]
   if (runId) {
