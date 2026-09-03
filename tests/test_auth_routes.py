@@ -460,7 +460,7 @@ def test_me_without_a_session_is_401(build_app: Callable[..., FastAPI]) -> None:
 def test_me_with_only_a_bearer_header_is_401(
     build_app: Callable[..., FastAPI],
 ) -> None:
-    """Machine auth is gone: a Bearer header alone resolves to anonymous."""
+    """Machine auth is gone, so a Bearer header alone resolves to anonymous."""
     app = build_app()
 
     res = TestClient(app).get(
@@ -628,7 +628,7 @@ def test_admin_bot_management_route_is_gone(
     build_app: Callable[..., FastAPI],
     fake_session_store,
 ) -> None:
-    """Machine auth is gone: no admin routes for it exist to reach."""
+    """Machine auth is gone, so no admin routes for it exist to reach."""
     app = build_app()
     app.include_router(admin_router, prefix="/admin")
     admin_id = _seed_user("admin", role=UserRole.ADMIN, email="admin@example.com")

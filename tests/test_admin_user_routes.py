@@ -167,7 +167,7 @@ def test_admin_cannot_delete_themselves(app: FastAPI, db: Session) -> None:
 
 
 def test_creating_a_bot_user_is_422(app: FastAPI) -> None:
-    """Bot is no longer a role: it is not even a valid enum value anymore."""
+    """Bot is no longer a role, so it is not even a valid enum value."""
     res = TestClient(app).post(
         "/admin/users",
         json={"username": "ci-bot", "role": "bot", "password": GOOD_PASSWORD},
