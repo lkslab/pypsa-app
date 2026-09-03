@@ -958,7 +958,20 @@ export function useCreateRun() {
   const qc = useQueryClient()
   const navigate = useNavigate()
   return useMutation({
-    mutationFn: async (body: RunCreate) => unwrap(await api.POST("/api/v1/runs/", { body })),
+    mutationFn: async ({ body, workflow }: { body: RunCreate; workflow: string | null }) => {
+      if (workflow) {
+        revealTasks()
+        await runTask<unknown>(`Clone ${workflow}`, async () =>
+          unwrap(
+            await api.POST("/api/v1/projects/{project_id}/workspace", {
+              params: { path: { project_id: body.project_id } },
+              body: { workflow },
+            }),
+          ),
+        )
+      }
+      return unwrap(await api.POST("/api/v1/runs/", { body }))
+    },
     onSuccess: (run) => {
       invalidateRunLists(qc)
       navigate(`/runs/${run.id}`)

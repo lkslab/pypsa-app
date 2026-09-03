@@ -3503,18 +3503,6 @@
       "description": "Files written into the working directory before execution. Keys are repo-relative paths, values are file contents.",
       "title": "Extra Files"
      },
-     "git_ref": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "Git branch, tag, or commit SHA to check out. Defaults to the repository's default branch.",
-      "title": "Git Ref"
-     },
      "project_id": {
       "description": "Project the run belongs to and executes inside.",
       "format": "uuid",
@@ -3540,18 +3528,6 @@
       "$ref": "#/components/schemas/Visibility",
       "default": "private",
       "description": "Who can see this run. Public runs are visible to all logged-in users. Private runs only to you."
-     },
-     "workflow": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "Git URL of the Snakemake workflow to run. Required on a project's first run to pin it, then optional and must match the pin.",
-      "title": "Workflow"
      }
     },
     "required": [
@@ -10132,7 +10108,7 @@
     ]
    },
    "post": {
-    "description": "Submit a new run inside its project's workdir.\n\nA provisioned project runs a keyed clone of its pinned workflow, a\nregistered one the user's own checkout in place. One creation path for\nevery backend: ``dispatch_run`` picks the flow that executes it\n(in-process for local, through Snakedispatch for anything else).",
+    "description": "Submit a new run inside its project's workdir.\n\nA provisioned project runs its pinned workflow, a registered one the\nuser's own checkout in place. One creation path for every backend:\n``dispatch_run`` picks the flow that executes it (in-process for local,\nthrough Snakedispatch for anything else).",
     "operationId": "create_run_api_v1_runs__post",
     "requestBody": {
      "content": {

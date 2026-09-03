@@ -1584,10 +1584,10 @@ export interface paths {
          * Create Run
          * @description Submit a new run inside its project's workdir.
          *
-         *     A provisioned project runs a keyed clone of its pinned workflow, a
-         *     registered one the user's own checkout in place. One creation path for
-         *     every backend: ``dispatch_run`` picks the flow that executes it
-         *     (in-process for local, through Snakedispatch for anything else).
+         *     A provisioned project runs its pinned workflow, a registered one the
+         *     user's own checkout in place. One creation path for every backend:
+         *     ``dispatch_run`` picks the flow that executes it (in-process for local,
+         *     through Snakedispatch for anything else).
          */
         post: operations["create_run_api_v1_runs__post"];
         delete?: never;
@@ -3257,11 +3257,6 @@ export interface components {
                 [key: string]: string;
             } | null;
             /**
-             * Git Ref
-             * @description Git branch, tag, or commit SHA to check out. Defaults to the repository's default branch.
-             */
-            git_ref?: string | null;
-            /**
              * Project Id
              * Format: uuid
              * @description Project the run belongs to and executes inside.
@@ -3277,11 +3272,6 @@ export interface components {
              * @default private
              */
             visibility: components["schemas"]["Visibility"];
-            /**
-             * Workflow
-             * @description Git URL of the Snakemake workflow to run. Required on a project's first run to pin it, then optional and must match the pin.
-             */
-            workflow?: string | null;
         };
         /**
          * RunListMeta
