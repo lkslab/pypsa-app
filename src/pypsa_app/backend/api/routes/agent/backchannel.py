@@ -438,9 +438,13 @@ def get_agent_baseline(
     if run is None:
         raise HTTPException(404, "No baseline run for this variant")
     try:
-        state = baseline_state(project, run, model)
-    except ProfileError as exc:
+        state = baseline_state(project, run, model=model)
+    except (BaselineError, ProfileError) as exc:
         raise HTTPException(422, str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(
+            409, "Baseline overlay is missing from the workdir"
+        ) from exc
     return AgentBaselineResponse(
         run_id=state.run_id,
         status=state.status,
@@ -491,11 +495,15 @@ async def create_agent_baseline(
             model=body.model,
             variant=body.variant,
         )
-        state = baseline_state(project, run, body.model)
+        state = baseline_state(project, run, model=body.model)
     except (BaselineError, ProfileError) as exc:
         raise HTTPException(422, str(exc)) from exc
     except WorkspaceNotReadyError as exc:
         raise HTTPException(409, str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(
+            409, "Baseline overlay is missing from the workdir"
+        ) from exc
 
     logger.info(
         "Agent baseline %s",

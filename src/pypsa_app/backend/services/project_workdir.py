@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, NamedTuple
@@ -114,10 +115,25 @@ def ensure_session_dir(project: Project, session_id: uuid.UUID) -> Path:
 
 BASELINES_DIR = "baselines"
 
+# Shaped like baseline_profile.VARIANT_RE, kept as its own copy rather than an
+# import: this module owns workdir path safety on its own terms, not on
+# whatever a caller upstream already checked.
+_BASELINE_VARIANT_RE = re.compile(r"^config(\.[a-z0-9]+)?\.yaml$")
+
 
 def baseline_config_relpath(variant: str) -> str:
     """The workdir-relative path a baseline variant overlay writes to."""
     return f"{APP_DIR_NAME}/{BASELINES_DIR}/{variant}"
+
+
+def _validate_variant_name(variant: str) -> None:
+    """Refuse a variant that isn't a plain config file name.
+
+    No separators, no `..`: a variant rides straight into a path under the
+    app-owned tree, so this is the escape guard for it.
+    """
+    if not _BASELINE_VARIANT_RE.match(variant):
+        raise InvalidPathError(422, f"invalid baseline variant name: {variant}")
 
 
 def write_baseline_config(project: Project, variant: str, text: str) -> str:
@@ -126,6 +142,7 @@ def write_baseline_config(project: Project, variant: str, text: str) -> str:
     Gated on the checkout the same way `ensure_session_dir` is: a provisioned
     project needs its clone first, a registered directory never does.
     """
+    _validate_variant_name(variant)
     if project.path is None and not has_workflow_clone(project):
         msg = "workspace not ready"
         raise WorkspaceNotReadyError(msg)
@@ -141,6 +158,7 @@ def read_baseline_config(project: Project, variant: str) -> str:
     The app dir is dot-hidden from `resolve_workdir_file`, which is for the
     visible repo tree, so a baseline overlay needs its own read path here.
     """
+    _validate_variant_name(variant)
     return (app_dir(project) / BASELINES_DIR / variant).read_text()
 
 

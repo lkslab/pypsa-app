@@ -11,10 +11,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from fastapi import HTTPException
 from sqlalchemy import select
 
-from pypsa_app.backend.api.routes.runs import guard_in_place
 from pypsa_app.backend.models import Run, RunStatus
 from pypsa_app.backend.services.backend_registry import LOCAL_BACKEND_URL
 from pypsa_app.backend.services.baseline_profile import (
@@ -26,6 +24,7 @@ from pypsa_app.backend.services.baseline_profile import (
 )
 from pypsa_app.backend.services.project_workdir import (
     baseline_config_relpath,
+    has_workflow_clone,
     project_dir,
     read_baseline_config,
     resolve_workdir_file,
@@ -74,7 +73,7 @@ def _solved_exists(project: Project, solved_path: str) -> bool:
     return True
 
 
-def baseline_state(project: Project, run: Run, model: ModelName) -> BaselineState:
+def baseline_state(project: Project, run: Run, *, model: ModelName) -> BaselineState:
     """One baseline run's state, its solved path rendered from its own overlay.
 
     Reads the overlay back from the workdir rather than trusting a caller's
@@ -119,7 +118,7 @@ def find_baseline(db: Session, project: Project, variant: str) -> Run | None:
 
 
 def ready_baseline(
-    db: Session, project: Project, model: ModelName, variant: str | None = None
+    db: Session, project: Project, *, model: ModelName, variant: str | None = None
 ) -> Run | None:
     """The newest completed baseline whose solved network exists.
 
@@ -134,7 +133,7 @@ def ready_baseline(
         query = query.where(Run.configfile == baseline_config_relpath(variant))
     query = query.order_by(Run.created_at.desc())
     for run in db.scalars(query):
-        if baseline_state(project, run, model).ready:
+        if baseline_state(project, run, model=model).ready:
             return run
     return None
 
@@ -151,9 +150,8 @@ async def ensure_baseline(
 ) -> tuple[Run, bool]:
     """Find the project's baseline run for ``model``/``variant``, or dispatch one.
 
-    Mirrors `create_agent_run`'s workflow and `guard_in_place` handling: a
-    registered project runs in place, a provisioned one runs its pinned
-    workflow.
+    Mirrors `create_agent_run`'s workflow handling: a registered project runs
+    in place, a provisioned one runs its pinned workflow.
     """
     if backend.url != LOCAL_BACKEND_URL:
         msg = "Baseline runs execute on the local backend only in this phase"
@@ -170,14 +168,15 @@ async def ensure_baseline(
     targets = render_templates(profile.targets, cfg)
 
     if project.path is not None:
-        guard_in_place(project, backend)
+        if not has_workflow_clone(project):
+            msg = f"project directory unavailable: {project.path}"
+            raise BaselineError(msg)
         workflow = project.path
     elif project.workflow_url:
         workflow = project.workflow_url
     else:
-        raise HTTPException(
-            409, "Project has no workflow pinned; call create_workspace first"
-        )
+        msg = "Project has no workflow pinned; call create_workspace first"
+        raise BaselineError(msg)
 
     params = RunCreateParams(
         workflow=workflow,

@@ -32,6 +32,7 @@ from pypsa_app.backend.services.project_workdir import (
     list_workdir,
     project_dir,
     promote_network,
+    read_baseline_config,
     resolve_workdir_file,
     session_dir,
     write_baseline_config,
@@ -338,6 +339,32 @@ def test_write_baseline_config_refuses_a_checkout_less_provisioned_project(
             write_baseline_config(project, "config.yaml", "run: {}\n")
 
         assert not project_dir(project).exists()
+
+
+@pytest.mark.parametrize(
+    "variant",
+    [
+        "../evil.yaml",
+        "sub/config.yaml",
+        "..",
+        "config.yaml/../../etc",
+        "notconfig.yaml",
+    ],
+)
+def test_write_baseline_config_rejects_a_malformed_variant_name(
+    store_env, variant: str
+) -> None:
+    _db, _user, project = store_env
+
+    with pytest.raises(InvalidPathError):
+        write_baseline_config(project, variant, "run: {}\n")
+
+
+def test_read_baseline_config_rejects_a_malformed_variant_name(store_env) -> None:
+    _db, _user, project = store_env
+
+    with pytest.raises(InvalidPathError):
+        read_baseline_config(project, "../../etc/passwd")
 
 
 # --- listing --------------------------------------------------------------

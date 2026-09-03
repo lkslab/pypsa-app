@@ -1,7 +1,7 @@
 """agent_baseline: finding, dispatching and reading a project's baseline run.
 
 The pure functions (`find_baseline`, `ready_baseline`, `baseline_state`) are
-exercised directly over ORM rows against the fixture knowledge base; the
+exercised directly over ORM rows against the fixture knowledge base. The
 routes are exercised through the back-channel with a minted turn token, the
 `_eager_flow_runs` seam and a fake `pixi` shim so a local dispatch actually
 completes, same as `tests/test_local_runs.py`.
@@ -155,7 +155,7 @@ def test_baseline_state_renders_solved_path_and_variant(project_env) -> None:
     db, project = project_env
     run = _baseline_run(db, project, DEFAULT_VARIANT, RunStatus.COMPLETED)
 
-    state = baseline_state(project, run, MODEL)
+    state = baseline_state(project, run, model=MODEL)
 
     assert state.run_id == run.id
     assert state.status == RunStatus.COMPLETED
@@ -167,13 +167,13 @@ def test_baseline_state_ready_only_once_the_solved_file_exists(project_env) -> N
     db, project = project_env
     run = _baseline_run(db, project, DEFAULT_VARIANT, RunStatus.COMPLETED)
 
-    assert baseline_state(project, run, MODEL).ready is False
+    assert baseline_state(project, run, model=MODEL).ready is False
 
     solved = project_dir(project) / SOLVED_PATH
     solved.parent.mkdir(parents=True)
     solved.write_bytes(b"x")
 
-    assert baseline_state(project, run, MODEL).ready is True
+    assert baseline_state(project, run, model=MODEL).ready is True
 
 
 def test_baseline_state_not_ready_when_status_is_not_completed(project_env) -> None:
@@ -183,14 +183,14 @@ def test_baseline_state_not_ready_when_status_is_not_completed(project_env) -> N
     solved.parent.mkdir(parents=True)
     solved.write_bytes(b"x")
 
-    assert baseline_state(project, run, MODEL).ready is False
+    assert baseline_state(project, run, model=MODEL).ready is False
 
 
 def test_ready_baseline_returns_none_without_a_ready_run(project_env) -> None:
     db, project = project_env
     _baseline_run(db, project, DEFAULT_VARIANT, RunStatus.COMPLETED)
 
-    assert ready_baseline(db, project, MODEL) is None
+    assert ready_baseline(db, project, model=MODEL) is None
 
 
 # The `config.de.yaml` overlay only carries `run.name`/`countries`: like the
@@ -206,15 +206,15 @@ def test_ready_baseline_finds_the_ready_run_across_variants(project_env) -> None
     _install_gb_config(project)
     _baseline_run(db, project, DEFAULT_VARIANT, RunStatus.COMPLETED)
     de_run = _baseline_run(db, project, "config.de.yaml", RunStatus.COMPLETED)
-    de_state = baseline_state(project, de_run, MODEL)
+    de_state = baseline_state(project, de_run, model=MODEL)
     de_solved = project_dir(project) / de_state.solved_path
     de_solved.parent.mkdir(parents=True)
     de_solved.write_bytes(b"x")
 
-    assert ready_baseline(db, project, MODEL) is not None
-    assert ready_baseline(db, project, MODEL).id == de_run.id
+    assert ready_baseline(db, project, model=MODEL) is not None
+    assert ready_baseline(db, project, model=MODEL).id == de_run.id
     # Scoped to the variant whose file was never written, it stays absent.
-    assert ready_baseline(db, project, MODEL, variant=DEFAULT_VARIANT) is None
+    assert ready_baseline(db, project, model=MODEL, variant=DEFAULT_VARIANT) is None
 
 
 # --- ensure_baseline (service level) ----------------------------------------
