@@ -55,20 +55,11 @@ const DeleteProjectDialog = lazy(() =>
 const DeleteUserConfirm = lazy(() =>
   import("@/features/admin/confirms").then((m) => ({ default: m.DeleteUserConfirm })),
 )
-const DeleteServiceAccountConfirm = lazy(() =>
-  import("@/features/admin/confirms").then((m) => ({ default: m.DeleteServiceAccountConfirm })),
-)
 const CreateUserDialog = lazy(() =>
   import("@/features/admin/dialogs").then((m) => ({ default: m.CreateUserDialog })),
 )
 const ResetPasswordDialog = lazy(() =>
   import("@/features/admin/dialogs").then((m) => ({ default: m.ResetPasswordDialog })),
-)
-const CreateServiceAccountDialog = lazy(() =>
-  import("@/features/admin/dialogs").then((m) => ({ default: m.CreateServiceAccountDialog })),
-)
-const EditServiceAccountBackendsDialog = lazy(() =>
-  import("@/features/admin/dialogs").then((m) => ({ default: m.EditServiceAccountBackendsDialog })),
 )
 
 /** Every app dialog and confirm, mounted once. */
@@ -107,15 +98,6 @@ export function AppDialogs() {
       {open?.kind === "createUser" && <CreateUserDialog open onOpenChange={onOpenChange} />}
       {open?.kind === "resetPassword" && (
         <ResetPasswordDialog request={open} open onOpenChange={onOpenChange} />
-      )}
-      {open?.kind === "createServiceAccount" && (
-        <CreateServiceAccountDialog open onOpenChange={onOpenChange} />
-      )}
-      {open?.kind === "editServiceAccountBackends" && (
-        <EditServiceAccountBackendsDialog request={open} open onOpenChange={onOpenChange} />
-      )}
-      {open?.kind === "deleteServiceAccount" && (
-        <DeleteServiceAccountConfirm request={open} onOpenChange={onOpenChange} />
       )}
       {open?.kind === "new-project" && <NewProjectDialog open onOpenChange={onOpenChange} />}
       {open?.kind === "open-local" && <OpenLocalDialog open onOpenChange={onOpenChange} />}

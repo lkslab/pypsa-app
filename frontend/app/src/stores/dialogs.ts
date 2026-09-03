@@ -26,10 +26,6 @@ export type DialogRequest =
   | { kind: "deleteUser"; id: string; label: string }
   | { kind: "createUser" }
   | { kind: "resetPassword"; id: string; label: string }
-  | { kind: "createServiceAccount" }
-  /** Prefilled with the account's current assignment so the control opens on it. */
-  | { kind: "editServiceAccountBackends"; id: string; label: string; backendIds: string[] }
-  | { kind: "deleteServiceAccount"; id: string; label: string }
   | { kind: "new-project" }
   /** Adopt a checkout or a `.nc` file on this machine. Local mode only. */
   | { kind: "open-local" }
