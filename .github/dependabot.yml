@@ -9,7 +9,6 @@ updates:
   groups:
     github-actions:
       patterns: ["*"]
-      update-types: ["minor", "patch"]
 
 - package-ecosystem: "uv"
   directory: "/"
@@ -21,7 +20,6 @@ updates:
   groups:
     python:
       patterns: ["*"]
-      update-types: ["minor", "patch"]
 
 - package-ecosystem: "docker"
   directory: "/"
@@ -32,7 +30,6 @@ updates:
   groups:
     docker:
       patterns: ["*"]
-      update-types: ["minor", "patch"]
 
 - package-ecosystem: "npm"
   directory: "/frontend/app"
@@ -43,7 +40,6 @@ updates:
   groups:
     frontend:
       patterns: ["*"]
-      update-types: ["minor", "patch"]
 
 - package-ecosystem: "npm"
   directory: "/e2e"
@@ -54,4 +50,3 @@ updates:
   groups:
     e2e:
       patterns: ["*"]
-      update-types: ["minor", "patch"]
