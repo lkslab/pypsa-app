@@ -56,6 +56,8 @@ server = [
 
 agent = [
     "pydantic-ai-slim[anthropic,openai]>=2,<3",
+    # The knowledge base's cookbook cards are YAML.
+    "pyyaml>=6,<7",
 ]
 
 # Vendored snakedispatch service (src/snakedispatch). asyncssh powers the

@@ -1,0 +1,28 @@
+schema_version: 2
+id: wind
+title: Onshore and offshore wind generators
+summary: >-
+  Where wind generators come from, which config keys size them, and how to
+  read their capacity factors.
+when_to_use: >-
+  The user asks how wind capacity is built, limited, or costed in a solved
+  network.
+models:
+- model: pypsa-eur
+  component: Generator
+  carriers:
+  - onwind
+  - offwind-ac
+  - offwind-dc
+  config_keys:
+  - renewable.onwind.capacity_per_sqkm
+  - renewable.onwind.potential
+  notes: Land eligibility is computed by the build_renewable_profiles rule.
+- model: pypsa-earth
+  component: Generator
+  carriers:
+  - onwind
+  - offwind
+  config_keys:
+  - renewable.onwind.capacity_per_sqkm
+  notes: Offshore AC and DC are not split; a single offwind carrier is used.

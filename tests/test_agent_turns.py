@@ -161,6 +161,17 @@ def test_build_payload_instructions_forwarded(
     assert payload["instructions"] == "Answer in French."
 
 
+def test_build_payload_knowledge_root_and_token(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
+    payload = turns._build_payload(uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), [])
+    assert payload["knowledge"] == {
+        "root": str(turns.settings.knowledge_path),
+        "token": None,
+    }
+
+
 def test_accumulator_folds_run_created_into_run_ref() -> None:
     acc = turns._PartsAccumulator()
     acc.take(TurnEvent("run-created", {"run_id": "r1", "name": "run-x"}))

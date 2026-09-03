@@ -1,0 +1,12 @@
+rank: 2
+id: beta
+title: Hydrogen network build-out
+coverage: partial
+gap_assessment: >-
+  Only the pipeline retrofit assumptions are written up; no executable
+  recipe exists yet.
+notes: >-
+  Hydrogen pipelines appear only when the sector-coupled workflow runs with
+  H2 network expansion enabled.
+sources:
+- config/config.default.yaml

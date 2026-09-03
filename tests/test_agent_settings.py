@@ -1,5 +1,9 @@
 """Agent settings resolution."""
 
+from pathlib import Path
+
+import pytest
+
 from pypsa_app.backend.settings import Settings
 
 # Agent env fields are server-mode only, so shapes that set them run in server
@@ -50,3 +54,18 @@ def test_agent_app_url_falls_back_to_base_url() -> None:
 def test_agent_app_url_overrides_base_url() -> None:
     s = server(base_url="http://localhost:5173", agent_app_url="http://api:8000")
     assert (s.agent_app_url or s.base_url) == "http://api:8000"
+
+
+def test_knowledge_path_defaults_under_data_dir() -> None:
+    s = Settings(data_dir="/data")
+    assert s.knowledge_path == Path("/data/knowledge")
+
+
+def test_knowledge_path_honours_explicit_knowledge_dir() -> None:
+    s = Settings(data_dir="/data", knowledge_dir="/other/knowledge")
+    assert s.knowledge_path == Path("/other/knowledge")
+
+
+def test_knowledge_repo_token_is_rejected_in_local_mode() -> None:
+    with pytest.raises(ValueError, match=r"KNOWLEDGE_REPO_TOKEN.*MODE=local"):
+        Settings(knowledge_repo_token="tok")

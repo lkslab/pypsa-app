@@ -6997,7 +6997,7 @@
   },
   "/api/v1/agent/sessions/{session_id}/figures/{figure_id}": {
    "get": {
-    "description": "Serve a figure a turn stored under this session, readable like its messages.\n\nThe CSP sandbox keeps agent-authored HTML and SVG on an opaque origin so a\n`<script>` in either cannot read the app's cookies or DOM. SVG needs it as\nmuch as HTML: opened directly (not just embedded in an `<img>`, which never\nexecutes scripts) a browser runs script content inside it same as HTML.",
+    "description": "Serve a figure a turn stored under this session, readable like its messages.\n\nSandboxed on an opaque origin so an agent-authored `<script>` in the HTML\nor SVG cannot read the app's cookies or DOM. SVG needs the same sandbox\nas HTML since a directly opened SVG runs its scripts too.",
     "operationId": "get_agent_figure_api_v1_agent_sessions__session_id__figures__figure_id__get",
     "parameters": [
      {

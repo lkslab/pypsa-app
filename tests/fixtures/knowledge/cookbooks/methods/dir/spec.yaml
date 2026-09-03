@@ -1,0 +1,14 @@
+schema_version: 2
+id: dir
+title: Curtailment share by carrier
+family: diagnostic
+what: >-
+  Divides curtailed energy by available energy per carrier over the full
+  horizon.
+when_to_use: The user asks how much renewable output is spilled.
+status: draft
+models:
+- model: pypsa-eur
+  statistic: curtailment
+  groupby:
+  - carrier

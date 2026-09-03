@@ -118,6 +118,12 @@ lint changed files instead.
 - **`backend/schemas/`** — Pydantic request/response schemas
 - **`backend/auth/`** — Session, API key, and password auth (server mode)
 
+The assistant's knowledge base (`src/agent/knowledge.py`) is a clone of the private
+`lkslab/zygon-knowledge` repo, pinned by `KNOWLEDGE_REV` in that module — bump the pin to ship new
+cookbook content. It is fetched in place into `settings.knowledge_path` on first tool use
+(`KNOWLEDGE_REPO_TOKEN` in server mode); the retrieval toolset (`src/agent/knowledge_tools.py`) is
+hidden when the turn carries no knowledge config.
+
 ### Frontend (`frontend/app/`)
 
 - Vite 7 + React 19 + TypeScript SPA (builds to static files served by FastAPI at `/`)
