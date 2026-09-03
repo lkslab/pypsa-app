@@ -175,11 +175,12 @@ describe("RunDetailPage", () => {
     expect(screen.getByText("cluster")).toBeInTheDocument()
   })
 
-  it("labels the progress bar with done, total and percent", async () => {
-    // The progress bar lives on Overview, where a finished run lands.
+  it("labels the progress metric with done/total and the percent as its context line", async () => {
+    // The progress metric lives on Overview, where a finished run lands.
     setup({ runOverrides: { status: "COMPLETED", jobs_finished: 1, total_job_count: 4 } })
     await screen.findByText("pypsa-eur")
-    expect(await screen.findByText("1/4 · 25%")).toBeInTheDocument()
+    expect(await screen.findByText("1/4")).toBeInTheDocument()
+    expect(screen.getByText("25%")).toBeInTheDocument()
   })
 
   it("pushes the run title into the breadcrumb once loaded", async () => {
@@ -209,23 +210,48 @@ describe("RunDetailPage", () => {
     expect(screen.queryByRole("button", { name: /dispatched from chat/i })).not.toBeInTheDocument()
   })
 
-  it("offers cancel and delete to the owner of a running run", async () => {
+  it("shows Cancel visible while running, keeping Delete behind the overflow menu", async () => {
+    const { default: userEvent } = await import("@testing-library/user-event")
     setup()
-    expect(await screen.findByRole("button", { name: /cancel/i })).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: /delete/i })).toBeInTheDocument()
+    expect(await screen.findByRole("button", { name: /^cancel$/i })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /run again/i })).not.toBeInTheDocument()
+    // Delete is not a visible header button, it's tucked behind the overflow menu.
+    expect(screen.queryByRole("button", { name: /^delete$/i })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole("button", { name: /more actions/i }))
+    expect(await screen.findByRole("menuitem", { name: /delete/i })).toBeInTheDocument()
   })
 
-  it("drops cancel once the run has finished, keeping delete", async () => {
+  it("shows Run again instead of Cancel once the run is terminal", async () => {
     setup({ runOverrides: { status: "COMPLETED" } })
-    expect(await screen.findByRole("button", { name: /delete/i })).toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: /cancel/i })).not.toBeInTheDocument()
+    await screen.findByText("pypsa-eur")
+    expect(await screen.findByRole("button", { name: /run again/i })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /^cancel$/i })).not.toBeInTheDocument()
   })
 
-  it("offers neither to someone who does not own the run", async () => {
+  it("Delete run reachable via the header overflow menu", async () => {
+    const { default: userEvent } = await import("@testing-library/user-event")
+    setup({ runOverrides: { status: "COMPLETED" } })
+    await screen.findByText("pypsa-eur")
+    await userEvent.click(screen.getByRole("button", { name: /more actions/i }))
+    await userEvent.click(await screen.findByRole("menuitem", { name: /delete/i }))
+
+    // The confirm flow still fires, unchanged by the move into the menu.
+    expect(useDialogStore.getState().open).toMatchObject({ kind: "deleteRun", id: RUN_ID })
+  })
+
+  it("AssignProjectMenu reachable via the header overflow menu", async () => {
+    const { default: userEvent } = await import("@testing-library/user-event")
+    setup({ runOverrides: { status: "COMPLETED" } })
+    await screen.findByText("pypsa-eur")
+    await userEvent.click(screen.getByRole("button", { name: /more actions/i }))
+    expect(await screen.findByRole("button", { name: /move to project/i })).toBeInTheDocument()
+  })
+
+  it("offers neither cancel nor the overflow menu to someone who does not own the run", async () => {
     setup({ username: "bob" })
     await screen.findByText("pypsa-eur")
     expect(screen.queryByRole("button", { name: /cancel/i })).not.toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: /delete/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /more actions/i })).not.toBeInTheDocument()
   })
 
   it("shows a non-owner the visibility as text rather than a toggle", async () => {
@@ -243,11 +269,13 @@ describe("RunDetailPage", () => {
   })
 
   it("lets an admin act on a run they do not own", async () => {
+    const { default: userEvent } = await import("@testing-library/user-event")
     setup({
       username: "bob",
       permissions: ["networks:manage_all", "runs:manage_all"],
     })
-    expect(await screen.findByRole("button", { name: /delete/i })).toBeInTheDocument()
+    await userEvent.click(await screen.findByRole("button", { name: /more actions/i }))
+    expect(await screen.findByRole("menuitem", { name: /delete/i })).toBeInTheDocument()
   })
 
   it("offers the way back to the list for a run that is gone, instead of spinning", async () => {

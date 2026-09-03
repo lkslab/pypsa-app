@@ -12,6 +12,7 @@ import {
   Globe,
   Lock,
   MessageSquare,
+  MoreHorizontal,
   RefreshCw,
   RotateCcw,
   Server,
@@ -20,7 +21,6 @@ import {
 import { useQueryClient } from "@tanstack/react-query"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card } from "@/components/ui/card"
 import {
   Empty,
   EmptyDescription,
@@ -32,13 +32,22 @@ import { Input } from "@/components/ui/input"
 import { ErrorState } from "@/components/list-rows"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Switch } from "@/components/ui/switch"
+import { Progress } from "@/components/ui/progress"
 import { AppTable } from "@/components/data-table/app-table"
 import type { DataTableColumnDef } from "@/components/niko-table/types"
+import { IconButton } from "@/components/icon-button"
 import { IdentityBar } from "@/components/shell/IdentityBar"
 import { SectionTabs, type SectionDef } from "@/components/shell/SectionTabs"
 import { LensToggle, type LensOption } from "@/components/shell/LensToggle"
 import { Spinner } from "@/components/ui/spinner"
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { File, FileDiff } from "@pierre/diffs/react"
 import { parseDiffFromFile } from "@pierre/diffs"
 import { diffOptions } from "@/lib/diff-theme"
@@ -60,7 +69,7 @@ import {
 } from "@/lib/api/queries"
 import { Link, useNavigate, useParams } from "react-router"
 import { useUrlField } from "@/stores/use-url-field"
-import { formatDuration } from "@/lib/format"
+import { formatDuration, percentOf } from "@/lib/format"
 import { DateTime } from "@/components/date-time"
 import { DetailSkeleton, TableSkeleton } from "@/components/skeletons"
 import { useBreadcrumb } from "@/stores/breadcrumb"
@@ -72,7 +81,7 @@ import {
   useProjectLookup,
   reachLabel,
 } from "@/features/projects/AssignProjectMenu"
-import { RunProgress, RunStatusBadge } from "./status"
+import { RunStatusBadge } from "./status"
 import { ruleColumns } from "./workflow-table"
 import { WorkdirTree } from "@/features/projects/WorkdirTree"
 import { ConfigDeviations } from "@/features/changes/ConfigDeviations"
@@ -376,9 +385,7 @@ function OutputsTab({
         )}
         <div>
           <div className="mb-2 text-sm font-medium">Workdir files</div>
-          <Card className="gap-0 py-1">
-            <WorkdirTree projectId={projectId} live={live} runId={runId} />
-          </Card>
+          <WorkdirTree projectId={projectId} live={live} runId={runId} />
         </div>
       </div>
     </ScrollArea>
@@ -560,9 +567,21 @@ function OverviewTab({
             onOpenLogs={() => onOpenSection("logs")}
           />
         )}
-        <div>
-          <div className="mb-2 text-sm font-medium">Progress</div>
-          <RunProgress finished={run.jobs_finished} total={run.total_job_count} />
+        <div className="flex flex-col items-start gap-1.5">
+          <span className="text-xs text-muted-foreground">Progress</span>
+          {run.total_job_count ? (
+            <>
+              <span className="text-2xl font-semibold tabular-nums">
+                {run.jobs_finished ?? 0}/{run.total_job_count}
+              </span>
+              <Progress value={percentOf(run.jobs_finished, run.total_job_count)} className="w-48" />
+              <span className="text-xs text-muted-foreground tabular-nums">
+                {percentOf(run.jobs_finished, run.total_job_count)}%
+              </span>
+            </>
+          ) : (
+            <span className="text-2xl font-semibold tabular-nums">–</span>
+          )}
         </div>
         {run.networks.length > 0 && (
           <div>
@@ -750,46 +769,56 @@ export default function RunDetailPage() {
                   {run.visibility}
                 </span>
               ))}
-            {/* Filing under a project is the owner's alone, admin or not. */}
-            {isOwner(run.owner.username) && (
-              <AssignProjectMenu
-                kind="run"
-                objectId={id}
-                projectId={run.project_id}
-                effectiveVisibility={run.effective_visibility}
-              />
+            {writable && terminal && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => showDialog({ kind: "newRun", initial: runToForm(run) })}
+              >
+                <RotateCcw className="size-4" />
+                Run again
+              </Button>
             )}
-            {writable && (
-              <>
-                {terminal && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => showDialog({ kind: "newRun", initial: runToForm(run) })}
-                  >
-                    <RotateCcw className="size-4" />
-                    Run again
-                  </Button>
-                )}
-                {!terminal && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => showDialog({ kind: "cancelRun", id, label })}
-                  >
-                    <Ban className="size-4" />
-                    Cancel
-                  </Button>
-                )}
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => showDialog({ kind: "deleteRun", id, label })}
-                >
-                  <Trash2 className="size-4" />
-                  Delete
-                </Button>
-              </>
+            {writable && !terminal && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => showDialog({ kind: "cancelRun", id, label })}
+              >
+                <Ban className="size-4" />
+                Cancel
+              </Button>
+            )}
+            {/* Everything else — filing under a project (the owner's alone, admin
+                or not) and deleting — lives behind the overflow menu, pinned last. */}
+            {(writable || isOwner(run.owner.username)) && (
+              <DropdownMenu>
+                <DropdownMenuTrigger render={<IconButton label="More actions" />}>
+                  <MoreHorizontal className="size-4" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  {isOwner(run.owner.username) && (
+                    <AssignProjectMenu
+                      kind="run"
+                      objectId={id}
+                      projectId={run.project_id}
+                      effectiveVisibility={run.effective_visibility}
+                      showLabel
+                      className="w-full justify-start"
+                    />
+                  )}
+                  {isOwner(run.owner.username) && writable && <DropdownMenuSeparator />}
+                  {writable && (
+                    <DropdownMenuItem
+                      variant="destructive"
+                      onClick={() => showDialog({ kind: "deleteRun", id, label })}
+                    >
+                      <Trash2 className="size-4" />
+                      Delete
+                    </DropdownMenuItem>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
             )}
           </>
         }
@@ -807,22 +836,27 @@ export default function RunDetailPage() {
             </Badge>
           )}
           {/* Status stays in the bar so it reads on every section. */}
-          <div className="hidden items-center gap-3 text-xs text-muted-foreground sm:flex">
+          <div className="hidden items-center gap-1.5 text-xs text-muted-foreground sm:flex">
             <span className="flex items-center gap-1">
               <GitBranch className="size-3.5" />
               {run.git_sha?.slice(0, 8) ?? run.git_ref ?? "default"}
             </span>
             {run.started_at && (
-              <DurationChip
-                startedAt={run.started_at}
-                completedAt={run.completed_at}
-                terminal={terminal}
-              />
+              <>
+                <span>·</span>
+                <DurationChip
+                  startedAt={run.started_at}
+                  completedAt={run.completed_at}
+                  terminal={terminal}
+                />
+              </>
             )}
+            <span>·</span>
             <span className="flex items-center gap-1">
               <Calendar className="size-3.5" />
               <DateTime value={run.created_at} variant="absolute" />
             </span>
+            <span>·</span>
             <span className="flex items-center gap-1">
               <Server className="size-3.5" />
               {run.backend.name}
