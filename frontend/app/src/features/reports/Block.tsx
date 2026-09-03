@@ -204,8 +204,8 @@ function ChartContent({
 }
 
 /**
- * A number and what it is. Mono, tabular, and large, because a metric tile is
- * where the report states a magnitude outright rather than narrating it.
+ * A number and what it is: the DESIGN.md metric block, label above a large
+ * tabular-nums value, left-aligned with no rule or context/delta line.
  */
 function KpiTile({
   networkIds,
@@ -217,11 +217,9 @@ function KpiTile({
   const value = data ? aggregate(data, block.agg) : null
 
   return (
-    <div className="group/block flex flex-col gap-1 border-l border-border pl-4" data-block={block.id}>
+    <div className="group/block flex flex-col gap-1" data-block={block.id}>
       <div className="flex items-start gap-1">
-        <span className="min-w-0 flex-1 truncate font-mono text-2xs text-muted-foreground">
-          {block.title}
-        </span>
+        <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{block.title}</span>
         <BlockToolbar>
           {onEdit && (
             <ToolbarButton label="Edit metric" onClick={onEdit}>
@@ -236,12 +234,10 @@ function KpiTile({
         </BlockToolbar>
       </div>
       <div className="flex items-baseline gap-1.5">
-        <span className="font-mono text-2xl leading-tight tabular-nums">
+        <span className="text-2xl font-semibold leading-tight tabular-nums">
           {!networkIds.length ? "—" : isLoading ? "…" : error ? "—" : formatNumber(value)}
         </span>
-        {block.unit && !error && (
-          <span className="font-mono text-xs text-muted-foreground">{block.unit}</span>
-        )}
+        {block.unit && !error && <span className="text-xs text-muted-foreground">{block.unit}</span>}
       </div>
       {error && (
         <span className="text-2xs text-destructive">
