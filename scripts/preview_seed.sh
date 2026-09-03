@@ -52,6 +52,17 @@ dl=$(api GET "/runs/$rid/outputs/$ncpath" -o "$NC" -w "%{http_code}")
 [[ "$dl" == 200 ]] || { echo "network download returned $dl" >&2; exit 1; }
 api POST /networks/ -F "file=@$NC;filename=network.nc" -o /dev/null
 
+# A realistic pypsa-eur network for reviewers to browse. Cached on the mbp
+# devbox once (survives the per-stack rsync --delete); delete the file to refresh.
+EUR="$HOME/dev/previews/eur-validation-run.nc"
+if [[ ! -s "$EUR" ]]; then
+  mkdir -p "$(dirname "$EUR")"
+  curl -sfL --max-time 120 -u "PWwyPZL3nGQ2q9n:" \
+    "https://tubcloud.tu-berlin.de/public.php/webdav/eur-validation-run.nc" -o "$EUR.tmp" \
+    && mv "$EUR.tmp" "$EUR" || { rm -f "$EUR.tmp"; echo "eur validation network download failed, skipping" >&2; }
+fi
+[[ -s "$EUR" ]] && api POST /networks/ -F "file=@$EUR;filename=eur-validation-run.nc" -o /dev/null
+
 # The import is a queued task. Confirm it landed before calling the seed good.
 for _ in $(seq 1 12); do
   [[ $(api GET "/networks/" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["data"]))') -gt 0 ]] && { echo "seeded project, run, and its network output"; exit 0; }
