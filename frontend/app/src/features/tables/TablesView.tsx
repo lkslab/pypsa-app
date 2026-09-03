@@ -147,7 +147,7 @@ export default function TablesView({ networkId }: { networkId: string }) {
             hidden={table.hiddenCols}
             onChange={(v) => setTable({ hiddenCols: v })}
           />
-          <span className="text-xs text-muted-foreground">{total} rows</span>
+          <span className="whitespace-nowrap text-xs text-muted-foreground">{total} rows</span>
           <Pager offset={offset} pageSize={PAGE_SIZE} total={total} onOffset={(o) => setTable({ offset: o })} />
         </div>
       </div>

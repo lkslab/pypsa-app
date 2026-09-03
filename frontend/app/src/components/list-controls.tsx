@@ -415,7 +415,7 @@ export function Pager({
             <ChevronLeft />
           </IconButton>
         </PaginationItem>
-        <PaginationItem className="px-1 text-xs tabular-nums text-muted-foreground">
+        <PaginationItem className="whitespace-nowrap px-1 text-xs tabular-nums text-muted-foreground">
           {page} / {pages}
         </PaginationItem>
         <PaginationItem>

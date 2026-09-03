@@ -693,8 +693,8 @@ export default function AdminPage() {
           <Tabs value={active} onValueChange={(r) => navigate(`/admin/${r}`)}>
             <TabsList>
               {RESOURCES.map((r) => (
-                <TabsTrigger key={r} value={r} className="capitalize">
-                  {RESOURCE_LABELS[r] ?? r}
+                <TabsTrigger key={r} value={r}>
+                  {resourceLabel(r)}
                 </TabsTrigger>
               ))}
             </TabsList>
