@@ -27,8 +27,8 @@ jobs:
 
   frontend:
     name: Frontend
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
-    # Cap self-hosted jobs so a wedged run can't hold the single runner for hours.
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    # Cap the job so a wedged run can't burn the full 6h default.
     timeout-minutes: 20
     defaults:
       run:
@@ -85,7 +85,7 @@ jobs:
 
   lint:
     name: Lint + Mypy
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 20
     steps:
     - name: Checkout repository
@@ -114,7 +114,7 @@ jobs:
   pytest:
     name: Pytest (${{ matrix.backend }})
     needs: [build]
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 30
 
     strategy:
@@ -166,13 +166,9 @@ jobs:
     # The whole suite, not `-k <backend>`: only the migration tests carry a
     # backend in their node ids, so filtering by it dropped every other test
     # from both jobs. The dialects are covered by the db_engine fixture instead.
-    # A plain container, not `services:`, which GitHub only supports on Linux
-    # runners and the self-hosted one is a Mac.
     - name: Start postgres
       if: matrix.backend == 'postgres'
-      # Unique name + ephemeral host port: implement workers, preview stacks and
-      # other CI jobs run concurrently on the shared self-hosted runner, so a fixed
-      # name or port collides. Docker picks a free host port; read it back for the URL.
+      # Ephemeral host port so Docker picks a free one; read it back for the URL.
       run: |
         CID="ci-postgres-${{ github.run_id }}-${{ github.run_attempt }}"
         echo "CI_PG_NAME=$CID" >> "$GITHUB_ENV"
@@ -207,9 +203,7 @@ jobs:
       run: docker rm -f "$CI_PG_NAME" 2>/dev/null || true
   integration:
     name: Integration
-    # Pinned to ubuntu-latest instead of ${{ vars.CI_RUNNER }}, because this job
-    # boots the compose stack and the self-hosted runner is not guaranteed to have
-    # a Docker daemon. The other jobs only need Python/Node, so they can keep floating.
+    # This job boots the compose stack, so it needs a runner with a Docker daemon.
     runs-on: blacksmith-2vcpu-ubuntu-2404
     # A cold stack builds the app image; the fixture ships a pixi.lock so its
     # first Snakemake run installs from the lock instead of a full conda solve.
@@ -255,7 +249,7 @@ jobs:
 
   e2e:
     name: E2E
-    # Pinned for the same reason as the integration job, it needs a Docker daemon.
+    # Needs a Docker daemon, same as the integration job.
     runs-on: blacksmith-2vcpu-ubuntu-2404
     # As above, plus the Chromium download and one Playwright retry.
     timeout-minutes: 60

@@ -513,7 +513,7 @@ def cancel_run(
     # skip marking the row and firing its callback.
     try:
         asyncio.run(cancel_prefect_run(run.id))
-    except Exception:  # noqa: BLE001 remote cancel is best-effort, the row still settles
+    except Exception:
         logger.warning("Prefect cancel failed for run %s", run.id, exc_info=True)
     if run.status not in TERMINAL_STATUSES:
         run.status = RunStatus.CANCELLED

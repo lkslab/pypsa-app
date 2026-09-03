@@ -214,7 +214,7 @@ def _bump_heartbeat(run_id: uuid.UUID) -> None:
             if run is not None:
                 run.heartbeat_at = _now()
                 db.commit()
-    except Exception:  # noqa: BLE001 a bump failure must never affect the run
+    except Exception:
         logger.warning("Failed to bump heartbeat for run %s", run_id, exc_info=True)
 
 
