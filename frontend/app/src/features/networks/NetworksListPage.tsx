@@ -21,6 +21,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import {
@@ -48,7 +49,7 @@ import { componentCounts } from "@/lib/registry/components"
 import { useNavigate } from "react-router"
 import { useOpenStandalone } from "@/features/workspace/open"
 import {
-  AssignProjectMenu,
+  AssignProjectItems,
   ProjectCell,
   useProjectFacetOptions,
   useProjectLookup,
@@ -309,65 +310,65 @@ export default function NetworksListPage() {
             )}
             rowMenu={(n) =>
               mayWrite(n.owner.username) && (
-                <div className="flex items-center justify-end gap-0.5">
-                  {isOwner(n.owner.username) && (
-                    <AssignProjectMenu
-                      kind="network"
-                      objectId={n.id}
-                      projectId={n.project_id}
-                      effectiveVisibility={n.effective_visibility}
-                      showLabel={false}
-                    />
-                  )}
-                  <DropdownMenu>
-                    <DropdownMenuTrigger
-                      render={<IconButton label="Network actions" size="icon" className="size-7" />}
-                    >
-                      <MoreHorizontal className="size-4" />
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                      <DropdownMenuItem render={<a href={`/api/v1/networks/${n.id}/export`} download />}>
-                        <Download className="size-4" />
-                        Download .nc
-                      </DropdownMenuItem>
-                      <DropdownMenuItem onClick={() => showDialog({ kind: "renameNetwork", network: n })}>
-                        <Pencil className="size-4" />
-                        Rename
-                      </DropdownMenuItem>
-                      {/* While attached the project owns the reach, so there is nothing to set here. */}
-                      {!isLocal && !projectOf(n) && (
-                        <DropdownMenuItem
-                          onClick={() =>
-                            // Taking access away needs no confirm, handing it out does.
-                            n.visibility === "public"
-                              ? updateNetwork.mutate({ id: n.id, visibility: "private" })
-                              : showDialog({
-                                  kind: "publishNetwork",
-                                  id: n.id,
-                                  label: n.name || n.filename,
-                                })
-                          }
-                        >
-                          {n.visibility === "public" ? (
-                            <Lock className="size-4" />
-                          ) : (
-                            <Globe className="size-4" />
-                          )}
-                          Make {n.visibility === "public" ? "private" : "public"}
-                        </DropdownMenuItem>
-                      )}
+                <DropdownMenu>
+                  <DropdownMenuTrigger
+                    render={<IconButton label="Network actions" size="icon" className="size-7" />}
+                  >
+                    <MoreHorizontal className="size-4" />
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem render={<a href={`/api/v1/networks/${n.id}/export`} download />}>
+                      <Download className="size-4" />
+                      Download .nc
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => showDialog({ kind: "renameNetwork", network: n })}>
+                      <Pencil className="size-4" />
+                      Rename
+                    </DropdownMenuItem>
+                    {isOwner(n.owner.username) && (
+                      <>
+                        <AssignProjectItems
+                          kind="network"
+                          objectId={n.id}
+                          projectId={n.project_id}
+                          effectiveVisibility={n.effective_visibility}
+                        />
+                        <DropdownMenuSeparator />
+                      </>
+                    )}
+                    {/* While attached the project owns the reach, so there is nothing to set here. */}
+                    {!isLocal && !projectOf(n) && (
                       <DropdownMenuItem
-                        variant="destructive"
                         onClick={() =>
-                          showDialog({ kind: "deleteNetwork", id: n.id, label: n.name || n.filename })
+                          // Taking access away needs no confirm, handing it out does.
+                          n.visibility === "public"
+                            ? updateNetwork.mutate({ id: n.id, visibility: "private" })
+                            : showDialog({
+                                kind: "publishNetwork",
+                                id: n.id,
+                                label: n.name || n.filename,
+                              })
                         }
                       >
-                        <Trash2 className="size-4" />
-                        Delete
+                        {n.visibility === "public" ? (
+                          <Lock className="size-4" />
+                        ) : (
+                          <Globe className="size-4" />
+                        )}
+                        Make {n.visibility === "public" ? "private" : "public"}
                       </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                </div>
+                    )}
+                    <DropdownMenuItem
+                      variant="destructive"
+                      onClick={() =>
+                        showDialog({ kind: "deleteNetwork", id: n.id, label: n.name || n.filename })
+                      }
+                    >
+                      <Trash2 className="size-4" />
+                      Delete
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
               )
             }
             filteredEmpty={

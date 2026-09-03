@@ -4,6 +4,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import {
@@ -32,7 +33,7 @@ import { showDialog } from "@/stores/dialogs"
 import { RunProgress, RunStatusBadge, RUN_STATUS_LABEL } from "./status"
 import { useRerun } from "./use-rerun"
 import {
-  AssignProjectMenu,
+  AssignProjectItems,
   ProjectCell,
   useProjectFacetOptions,
 } from "@/features/projects/AssignProjectMenu"
@@ -225,47 +226,47 @@ export default function RunsListPage() {
             )}
             rowMenu={(r) =>
               mayWrite(r.owner.username) && (
-                <div className="flex items-center justify-end gap-0.5">
-                  {isOwner(r.owner.username) && (
-                    <AssignProjectMenu
-                      kind="run"
-                      objectId={r.id}
-                      projectId={r.project_id}
-                      effectiveVisibility={r.effective_visibility}
-                      showLabel={false}
-                    />
-                  )}
-                  <DropdownMenu>
-                    <DropdownMenuTrigger
-                      render={<IconButton label="Run actions" size="icon" className="size-7" />}
-                    >
-                      <MoreHorizontal className="size-4" />
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                      {isTerminalRun(r.status) && (
-                        <DropdownMenuItem onClick={() => rerun(r.id)}>
-                          <RotateCcw className="size-4" />
-                          Run again
-                        </DropdownMenuItem>
-                      )}
-                      {!isTerminalRun(r.status) && (
-                        <DropdownMenuItem
-                          onClick={() => showDialog({ kind: "cancelRun", id: r.id, label: r.workflow })}
-                        >
-                          <Ban className="size-4" />
-                          Cancel
-                        </DropdownMenuItem>
-                      )}
-                      <DropdownMenuItem
-                        variant="destructive"
-                        onClick={() => showDialog({ kind: "deleteRun", id: r.id, label: r.workflow })}
-                      >
-                        <Trash2 className="size-4" />
-                        Delete
+                <DropdownMenu>
+                  <DropdownMenuTrigger
+                    render={<IconButton label="Run actions" size="icon" className="size-7" />}
+                  >
+                    <MoreHorizontal className="size-4" />
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    {isTerminalRun(r.status) && (
+                      <DropdownMenuItem onClick={() => rerun(r.id)}>
+                        <RotateCcw className="size-4" />
+                        Run again
                       </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                </div>
+                    )}
+                    {!isTerminalRun(r.status) && (
+                      <DropdownMenuItem
+                        onClick={() => showDialog({ kind: "cancelRun", id: r.id, label: r.workflow })}
+                      >
+                        <Ban className="size-4" />
+                        Cancel
+                      </DropdownMenuItem>
+                    )}
+                    {isOwner(r.owner.username) && (
+                      <>
+                        <AssignProjectItems
+                          kind="run"
+                          objectId={r.id}
+                          projectId={r.project_id}
+                          effectiveVisibility={r.effective_visibility}
+                        />
+                        <DropdownMenuSeparator />
+                      </>
+                    )}
+                    <DropdownMenuItem
+                      variant="destructive"
+                      onClick={() => showDialog({ kind: "deleteRun", id: r.id, label: r.workflow })}
+                    >
+                      <Trash2 className="size-4" />
+                      Delete
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
               )
             }
             filteredEmpty={

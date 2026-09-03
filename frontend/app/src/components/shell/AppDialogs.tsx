@@ -52,6 +52,9 @@ const EditProjectDialog = lazy(() =>
 const DeleteProjectDialog = lazy(() =>
   import("@/features/projects/dialogs").then((m) => ({ default: m.DeleteProjectDialog })),
 )
+const AssignToPublicProjectConfirm = lazy(() =>
+  import("@/features/projects/confirms").then((m) => ({ default: m.AssignToPublicProjectConfirm })),
+)
 const DeleteUserConfirm = lazy(() =>
   import("@/features/admin/confirms").then((m) => ({ default: m.DeleteUserConfirm })),
 )
@@ -124,6 +127,9 @@ export function AppDialogs() {
       )}
       {open?.kind === "delete-project" && (
         <DeleteProjectDialog projectId={open.projectId} onOpenChange={onOpenChange} />
+      )}
+      {open?.kind === "assignToPublicProject" && (
+        <AssignToPublicProjectConfirm request={open} onOpenChange={onOpenChange} />
       )}
     </Suspense>
   )

@@ -236,12 +236,12 @@ describe("RunDetailPage", () => {
     expect(useDialogStore.getState().open).toMatchObject({ kind: "deleteRun", id: RUN_ID })
   })
 
-  it("AssignProjectMenu reachable via the header overflow menu", async () => {
+  it("AssignProjectItems reachable via the header overflow menu", async () => {
     const { default: userEvent } = await import("@testing-library/user-event")
     setup({ runOverrides: { status: "COMPLETED" } })
     await screen.findByText("pypsa-eur")
     await userEvent.click(screen.getByRole("button", { name: /more actions/i }))
-    expect(await screen.findByRole("button", { name: /move to project/i })).toBeInTheDocument()
+    expect(await screen.findByRole("menuitem", { name: /move to project/i })).toBeInTheDocument()
   })
 
   it("offers neither cancel nor the overflow menu to someone who does not own the run", async () => {
