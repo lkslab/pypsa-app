@@ -739,7 +739,9 @@ export default function RunDetailPage() {
       id: "workflow",
       label: "Workflow",
       // The at-a-glance failure signal, now that the banner lives in Overview.
-      indicator: failed ? <span className="ml-1.5 size-1.5 rounded-full bg-destructive" /> : undefined,
+      indicator: failed ? (
+        <CircleAlert role="img" aria-label="Run failed" className="ml-1.5 size-3 text-destructive" />
+      ) : undefined,
     },
     { id: "outputs", label: "Outputs" },
     { id: "config", label: "Config" },

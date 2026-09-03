@@ -29,9 +29,9 @@ export function ComponentValue({
   }
   if (typeof value === "boolean" || dtype === "bool") {
     return value ? (
-      <Check className="size-3.5 text-success" />
+      <Check role="img" aria-label="true" className="size-3.5 text-success" />
     ) : (
-      <X className="size-3.5 text-muted-foreground/50" />
+      <X role="img" aria-label="false" className="size-3.5 text-muted-foreground/50" />
     )
   }
   if (column === "carrier" && typeof value === "string") {

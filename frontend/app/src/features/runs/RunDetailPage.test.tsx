@@ -370,13 +370,13 @@ describe("RunDetailPage sections", () => {
     expect(await screen.findByTestId("config-file")).toBeInTheDocument()
   })
 
-  it("promotes a failed run to a failure alert on Overview and a red dot on Workflow", async () => {
+  it("promotes a failed run to a failure alert on Overview and a failure glyph on Workflow", async () => {
     setup({ runOverrides: { status: "FAILED" }, workflow: { rules: [], errors: ["boom in rule x"] } })
     await screen.findByText("pypsa-eur")
     // A failed run lands on Overview, where the failure now lives.
     expect(await screen.findByText("boom in rule x")).toBeInTheDocument()
-    // The Workflow tab carries the at-a-glance failure dot.
-    expect(screen.getByRole("tab", { name: /workflow/i }).querySelector(".bg-destructive")).toBeTruthy()
+    // The Workflow tab carries the at-a-glance failure glyph.
+    expect(screen.getByRole("img", { name: "Run failed" })).toBeInTheDocument()
   })
 
   it("holds the workflow tab with a table skeleton while its rules load", async () => {
