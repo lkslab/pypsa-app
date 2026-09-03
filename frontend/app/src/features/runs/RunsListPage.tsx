@@ -212,7 +212,12 @@ export default function RunsListPage() {
                   {r.git_dirty && (
                     <>
                       {" · "}
-                      <span title="this run executed against a modified tree">edited</span>
+                      <span
+                        className="text-warning"
+                        title="this run executed against a modified tree"
+                      >
+                        edited
+                      </span>
                     </>
                   )}
                 </div>
