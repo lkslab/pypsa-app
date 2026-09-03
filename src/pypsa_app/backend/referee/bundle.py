@@ -161,13 +161,30 @@ class Bundle(BaseModel):
     model: ModelName
     version_anchor: VersionAnchor
     # Optional, additive workflow-head overrides. Consumed only by the
-    # (not yet ported) workspace apply step; the referee never inspects it.
+    # (not yet ported) workspace apply step. The referee never inspects it.
     invocation: dict[str, Any] | None = None
     iterations: list[Iteration] = Field(min_length=1)
 
 
 def _loc_path(error: ErrorDetails) -> str:
     return ".".join(str(part) for part in error["loc"])
+
+
+def _check_trigger(iteration: Iteration, verdict: Verdict) -> None:
+    trigger = iteration.trigger
+    if iteration.id == 1 and trigger.kind != "initial":
+        verdict.fail("trigger-initial", "iteration 1 trigger must be 'initial'")
+    elif iteration.id != 1 and trigger.kind == "initial":
+        verdict.fail(
+            "trigger-initial",
+            f"iteration {iteration.id}: only iteration 1 may be 'initial'",
+        )
+    if trigger.kind == "result-observation" and not trigger.source:
+        verdict.fail(
+            "trigger-source",
+            f"iteration {iteration.id}: result-observation must cite a "
+            "source artifact",
+        )
 
 
 def _check_cross_field(bundle: Bundle, verdict: Verdict) -> None:
@@ -177,7 +194,11 @@ def _check_cross_field(bundle: Bundle, verdict: Verdict) -> None:
         verdict.fail("iteration-ids", f"ids must be 1..N append-only, got {ids}")
 
     addresses: set[str] = set()
+    # file -> addresses of code/rule changes that have touched it so far.
+    file_history: dict[str, list[str]] = {}
     for iteration in bundle.iterations:
+        _check_trigger(iteration, verdict)
+
         for idx, change in enumerate(iteration.changes):
             addr = f"{iteration.id}/{idx}"
             sup = change.supersedes
@@ -201,6 +222,19 @@ def _check_cross_field(bundle: Bundle, verdict: Verdict) -> None:
                     f"{addr}: a '{change.kind}' change cannot be justified by "
                     f"{change.justified_by.rung} (allowed: {list(allowed)})",
                 )
+
+            if isinstance(change, (CodeChange, RuleChange)):
+                touched = change.payload.file
+                prior = file_history.get(touched, [])
+                if prior and sup not in prior:
+                    verdict.fail(
+                        "unsuperseded-revision",
+                        f"{addr}: touches {touched} already changed by "
+                        f"{prior[-1]} without superseding it. code/rule "
+                        "revisions replace wholesale, never merge",
+                    )
+                file_history.setdefault(touched, []).append(addr)
+
             addresses.add(addr)
 
 

@@ -139,3 +139,97 @@ def test_fail_lines_renders_zygon_format() -> None:
 
     assert "[FAIL] iteration-ids:" in rendered
     assert rendered.splitlines()[-1].startswith("-- bundle: ")
+
+
+def test_iteration_one_trigger_must_be_initial() -> None:
+    text = VALID_BUNDLE.replace("      kind: initial\n", "      kind: user-request\n")
+
+    bundle, verdict = check_bundle(text)
+
+    assert bundle is not None
+    fail_codes = [f.code for f in verdict.findings if f.level == "fail"]
+    assert "trigger-initial" in fail_codes
+
+
+def test_only_iteration_one_may_be_initial() -> None:
+    text = VALID_BUNDLE.replace(
+        "      kind: result-observation\n", "      kind: initial\n"
+    )
+
+    bundle, verdict = check_bundle(text)
+
+    assert bundle is not None
+    fail_codes = [f.code for f in verdict.findings if f.level == "fail"]
+    assert "trigger-initial" in fail_codes
+
+
+def test_result_observation_without_source_fails() -> None:
+    text = VALID_BUNDLE.replace('      source: "runs/001/heat_summary.csv"\n', "")
+
+    bundle, verdict = check_bundle(text)
+
+    assert bundle is not None
+    fail_codes = [f.code for f in verdict.findings if f.level == "fail"]
+    assert "trigger-source" in fail_codes
+
+
+CODE_BUNDLE = """
+schema_version: "1"
+problem: "test"
+model: pypsa-eur
+version_anchor:
+  ref: "abc123"
+  date: "2026-08-01"
+iterations:
+  - id: 1
+    trigger:
+      kind: initial
+    changes:
+      - kind: code
+        payload:
+          file: "scripts/build_something.py"
+          content: "print('v1')"
+        justified_by:
+          book: generation_conversion
+          recipe: heat-pumps
+          rung: L2
+    extraction: []
+    run: null
+  - id: 2
+    trigger:
+      kind: result-observation
+      observed: "bug found"
+      source: "runs/001/log.txt"
+    changes:
+      - kind: code
+        payload:
+          file: "scripts/build_something.py"
+          content: "print('v2')"
+        justified_by:
+          book: generation_conversion
+          recipe: heat-pumps
+          rung: L2
+    extraction: []
+    run: null
+"""
+
+
+def test_unsuperseded_code_revision_fails() -> None:
+    bundle, verdict = check_bundle(CODE_BUNDLE)
+
+    assert bundle is not None
+    fail_codes = [f.code for f in verdict.findings if f.level == "fail"]
+    assert "unsuperseded-revision" in fail_codes
+
+
+def test_superseding_code_revision_passes() -> None:
+    text = CODE_BUNDLE.replace(
+        '          content: "print(\'v2\')"\n',
+        '          content: "print(\'v2\')"\n        supersedes: "1/0"\n',
+    )
+
+    bundle, verdict = check_bundle(text)
+
+    assert bundle is not None
+    fail_codes = [f.code for f in verdict.findings if f.level == "fail"]
+    assert "unsuperseded-revision" not in fail_codes
