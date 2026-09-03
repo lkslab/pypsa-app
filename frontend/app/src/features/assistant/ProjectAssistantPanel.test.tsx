@@ -210,7 +210,7 @@ describe("ProjectAssistantPanel", () => {
     expect(within(row).getByRole("img", { name: "Running" })).toBeInTheDocument()
   })
 
-  it("keeps the centered start CTA when the project has no sessions", async () => {
+  it("shows the start CTA when the project has no sessions", async () => {
     routes({ sessions: [] })
     renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
 
