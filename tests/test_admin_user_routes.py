@@ -166,15 +166,14 @@ def test_admin_cannot_delete_themselves(app: FastAPI, db: Session) -> None:
     assert res.status_code == 400
 
 
-def test_admin_cannot_create_a_bot_user(app: FastAPI) -> None:
-    """Bots are service accounts; they belong to a different endpoint."""
+def test_creating_a_bot_user_is_422(app: FastAPI) -> None:
+    """Bot is no longer a role: it is not even a valid enum value anymore."""
     res = TestClient(app).post(
         "/admin/users",
         json={"username": "ci-bot", "role": "bot", "password": GOOD_PASSWORD},
     )
 
-    assert res.status_code == 400
-    assert "service-accounts" in res.json()["detail"]
+    assert res.status_code == 422
 
 
 def test_admin_cannot_create_a_pending_user(app: FastAPI) -> None:

@@ -80,7 +80,6 @@ class UserRole(enum.StrEnum):
 
     ADMIN = "admin"
     USER = "user"
-    BOT = "bot"
     PENDING = "pending"
 
 
@@ -169,36 +168,9 @@ class User(Base):
         secondary=user_backends, back_populates="users"
     )
 
-    # Cascade in the ORM so deleting a user removes its keys regardless of
-    # backend. SQLite does not enforce the DB-level ondelete without a pragma.
-    api_keys: Mapped[list["ApiKey"]] = relationship(
-        back_populates="owner", cascade="all, delete-orphan"
-    )
-
     def update_last_login(self) -> None:
         """Update last login timestamp to current time"""
         self.last_login = datetime.now(UTC)
-
-
-class ApiKey(Base):
-    """API key linked to a user for programmatic access (e.g. CI/CD)."""
-
-    __tablename__ = "api_keys"
-
-    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    name: Mapped[str] = mapped_column(String(255))
-    key_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
-    key_prefix: Mapped[str] = mapped_column(String(8))
-    user_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE"),
-        index=True,
-    )
-    owner: Mapped["User"] = relationship(back_populates="api_keys")
-    created_at: Mapped[datetime | None] = mapped_column(
-        TIMESTAMP, server_default=func.now()
-    )
-    last_used_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
-    expires_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
 
 
 class Network(Base, ProjectScoped):

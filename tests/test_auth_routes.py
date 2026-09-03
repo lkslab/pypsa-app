@@ -16,6 +16,7 @@ from limits.aio.storage import MemoryStorage
 import pypsa_app.backend.auth.authenticate as authenticate_module
 import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.alembic import run_migrations
+from pypsa_app.backend.api.routes.admin import router as admin_router
 from pypsa_app.backend.api.routes.auth import router as auth_router
 from pypsa_app.backend.api.routes.version import router as version_router
 from pypsa_app.backend.auth.password import hash_password
@@ -456,6 +457,19 @@ def test_me_without_a_session_is_401(build_app: Callable[..., FastAPI]) -> None:
     assert res.status_code == 401
 
 
+def test_me_with_only_a_bearer_header_is_401(
+    build_app: Callable[..., FastAPI],
+) -> None:
+    """Machine auth is gone: a Bearer header alone resolves to anonymous."""
+    app = build_app()
+
+    res = TestClient(app).get(
+        "/auth/me", headers={"Authorization": "Bearer some-random-token"}
+    )
+
+    assert res.status_code == 401
+
+
 # --- password change --------------------------------------------------------
 
 
@@ -608,6 +622,23 @@ def test_version_setup_not_required_once_a_user_exists(
     auth = res.json()["auth"]
     assert auth["enabled"] is True
     assert auth["setup_required"] is False
+
+
+def test_admin_bot_management_route_is_gone(
+    build_app: Callable[..., FastAPI],
+    fake_session_store,
+) -> None:
+    """Machine auth is gone: no admin routes for it exist to reach."""
+    app = build_app()
+    app.include_router(admin_router, prefix="/admin")
+    admin_id = _seed_user("admin", role=UserRole.ADMIN, email="admin@example.com")
+    session_id = fake_session_store.create_session(admin_id)
+
+    res = TestClient(app, cookies={SESSION_COOKIE_NAME: session_id}).get(
+        "/admin/service-accounts"
+    )
+
+    assert res.status_code == 404
 
 
 # --- router mounting (main.py wiring) ---------------------------------------

@@ -119,12 +119,6 @@ def test_admin_may_touch_anyone_s(make, visibility, owner, admin) -> None:
     assert can_modify(admin, resource)
 
 
-def test_bot_is_a_normal_user_for_ownership(owner) -> None:
-    bot = user(UserRole.BOT)
-    assert not can_access(bot, network(owner, Visibility.PRIVATE))
-    assert can_access(bot, network(owner, Visibility.PUBLIC))
-
-
 def test_pending_user_holds_no_permissions() -> None:
     pending = user(UserRole.PENDING)
 
