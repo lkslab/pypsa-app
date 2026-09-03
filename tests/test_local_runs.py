@@ -92,6 +92,16 @@ def _project(db: Session, **kwargs) -> Project:
     return project
 
 
+def _materialize_clone(project: Project, origin: Path) -> None:
+    """Clone ``origin`` into the project's workdir, standing in for the
+    workspace-creation step a real run now requires before submission."""
+    workdir = project_dir(project)
+    workdir.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(
+        ["git", "clone", str(origin), str(workdir)], check=True, capture_output=True
+    )
+
+
 def _spec(
     project: Project, workflow_url: str, git_ref: str | None = None
 ) -> run_flows.RunSpec:
@@ -583,6 +593,7 @@ def test_local_run_completes_end_to_end_through_the_api(
         "SHIM_SNKMT_SRC", str(_canned_snkmt_db(tmp_path / "canned.db", 3, 3))
     )
     project = _project(db, workflow_url=str(origin_repo))
+    _materialize_clone(project, origin_repo)
     add_local_backend(db)
     client = TestClient(app)
 
@@ -674,6 +685,7 @@ def test_local_run_cancel_kills_the_workflow_subprocess_through_the_real_serve_l
     monkeypatch.setenv("SHIM_SLEEP_PIDFILE", str(pidfile))
 
     project = _project(db, workflow_url=str(origin_repo))
+    _materialize_clone(project, origin_repo)
     add_local_backend(db)
 
     start_local_prefect()

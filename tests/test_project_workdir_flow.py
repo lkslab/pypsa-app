@@ -94,14 +94,28 @@ def _wait_for_submit_calls(mock: Mock, count: int, timeout: float = 5.0) -> None
         time.sleep(0.02)
 
 
+def _pin_and_clone(project_id: str, workflow_url: str) -> None:
+    """Pin the project directly and drop a marker clone on disk.
+
+    Only ``has_workflow_clone``'s presence check needs satisfying here: these
+    tests dispatch through a mocked Snakedispatch client, which never touches
+    the local tree.
+    """
+    with new_session() as session:
+        project = session.get(Project, uuid.UUID(project_id))
+        project.workflow_url = workflow_url
+        session.commit()
+    (provisioned_dir(project_id) / ".git").mkdir(parents=True, exist_ok=True)
+
+
 def test_missing_project_id_is_422(app: FastAPI, db: Session) -> None:
     add_backend(db)
-    res = TestClient(app).post("/runs/", json={"workflow": WORKFLOW})
+    res = TestClient(app).post("/runs/", json={})
 
     assert res.status_code == 422
 
 
-def test_unpinned_project_without_workflow_is_422(
+def test_unpinned_project_without_a_workspace_is_409(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     add_backend(db)
@@ -111,25 +125,40 @@ def test_unpinned_project_without_workflow_is_422(
 
     res = client.post("/runs/", json={"project_id": project_id})
 
-    assert res.status_code == 422
-    assert "no workflow yet" in res.json()["detail"]
+    assert res.status_code == 409
+    assert res.json()["detail"] == "project has no workflow; create a workspace first"
 
 
-def test_first_run_pins_the_workflow_and_carries_keyed_payload(
+def test_pinned_project_without_a_clone_on_disk_is_409(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    add_backend(db)
+    _mock_client(monkeypatch)
+    client = TestClient(app)
+    project_id = _create_project(client)
+    with new_session() as session:
+        project = session.get(Project, uuid.UUID(project_id))
+        project.workflow_url = WORKFLOW
+        session.commit()
+
+    res = client.post("/runs/", json={"project_id": project_id})
+
+    assert res.status_code == 409
+    assert res.json()["detail"] == "project workspace is missing on disk"
+
+
+def test_pinned_project_with_a_clone_dispatches_the_pinned_workflow(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     add_backend(db)
     mock = _mock_client(monkeypatch)
     client = TestClient(app)
     project_id = _create_project(client)
+    _pin_and_clone(project_id, WORKFLOW)
 
-    res = client.post("/runs/", json={"project_id": project_id, "workflow": WORKFLOW})
+    res = client.post("/runs/", json={"project_id": project_id})
+
     assert res.status_code == 201, res.text
-
-    # The workflow is now pinned and visible on the project.
-    project = client.get(f"/projects/{project_id}")
-    assert project.json()["workflow_url"] == WORKFLOW
-
     # Submission happens inside the flow, in the background.
     _wait_for_submit_calls(mock, 1)
     payload = mock.submit_job.call_args[0][0]
@@ -140,51 +169,30 @@ def test_first_run_pins_the_workflow_and_carries_keyed_payload(
         assert gone not in payload
 
 
-def test_second_run_with_a_conflicting_workflow_is_409(
+def test_a_body_still_carrying_workflow_or_git_ref_changes_nothing(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    add_backend(db)
-    _mock_client(monkeypatch)
-    client = TestClient(app)
-    project_id = _create_project(client)
-
-    client.post("/runs/", json={"project_id": project_id, "workflow": WORKFLOW})
-    res = client.post(
-        "/runs/", json={"project_id": project_id, "workflow": OTHER_WORKFLOW}
-    )
-
-    assert res.status_code == 409
-
-
-def test_pinned_project_dispatches_with_workflow_omitted(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
+    """``workflow`` and ``git_ref`` are gone from ``RunCreate``: an older
+    client's body still carrying them is ignored, and a pinned project
+    dispatches its own pinned workflow regardless of what the body claims."""
     add_backend(db)
     mock = _mock_client(monkeypatch)
     client = TestClient(app)
     project_id = _create_project(client)
-
-    client.post("/runs/", json={"project_id": project_id, "workflow": WORKFLOW})
-    res = client.post("/runs/", json={"project_id": project_id})
-
-    assert res.status_code == 201
-    _wait_for_submit_calls(mock, 2)
-    assert mock.submit_job.call_args[0][0]["workflow"] == WORKFLOW
-
-
-def test_non_url_workflow_is_422(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    add_backend(db)
-    _mock_client(monkeypatch)
-    client = TestClient(app)
-    project_id = _create_project(client)
+    _pin_and_clone(project_id, WORKFLOW)
 
     res = client.post(
-        "/runs/", json={"project_id": project_id, "workflow": "pypsa-eur"}
+        "/runs/",
+        json={
+            "project_id": project_id,
+            "workflow": OTHER_WORKFLOW,
+            "git_ref": "some-branch",
+        },
     )
 
-    assert res.status_code == 422
+    assert res.status_code == 201, res.text
+    _wait_for_submit_calls(mock, 1)
+    assert mock.submit_job.call_args[0][0]["workflow"] == WORKFLOW
 
 
 # --- full lifecycle, against a real run-workflow-local flow ---------------
@@ -238,11 +246,27 @@ def _local_git_origin() -> str:
 
 
 def _submit(client: TestClient, project_id: str) -> str:
-    """Pin the project to a fresh local git remote on its first run, then submit."""
+    """Pin the project to a fresh local git remote, clone it into the workdir
+    (standing in for the workspace step this task still leaves to the run
+    flow, see Task 3), then submit."""
     with new_session() as db:
         project = db.get(Project, uuid.UUID(project_id))
         if project.workflow_url is None:
-            project.workflow_url = _local_git_origin()
+            origin = _local_git_origin()
+            clone = provisioned_dir(project_id)
+            clone.parent.mkdir(parents=True, exist_ok=True)
+            subprocess.run(
+                ["git", "clone", origin, str(clone)], check=True, capture_output=True
+            )
+            head_sha = subprocess.run(
+                ["git", "rev-parse", "HEAD"],
+                cwd=clone,
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout.strip()
+            project.workflow_url = origin
+            project.workflow_sha = head_sha
             db.commit()
     res = client.post(f"{API}/runs/", headers=JSON, json={"project_id": project_id})
     assert res.status_code == 201, res.text

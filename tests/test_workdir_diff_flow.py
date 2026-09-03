@@ -1,9 +1,11 @@
-"""Ground-truth pinning, ref guard, and lazy repair, end to end.
+"""Ground-truth pinning and lazy repair, end to end.
 
-The pin fills from the first run's git_sha and never moves, the run route
-rejects a ref that does not match the pin, and ensure_ground_truth repairs a
-missing pin off the clone HEAD. The full lifecycle runs through the ASGI-mounted
-snakedispatch with the ComputeBackend stubbed so no real snakemake executes.
+The pin fills from the first run's git_sha and never moves, a run always
+executes whatever the project is pinned to (per-run ref switching was
+removed along with ``git_ref`` on ``RunCreate``), and ensure_ground_truth
+repairs a missing pin off the clone HEAD. The full lifecycle runs through the
+ASGI-mounted snakedispatch with the ComputeBackend stubbed so no real
+snakemake executes.
 """
 
 from __future__ import annotations
@@ -46,7 +48,7 @@ JSON = {"Accept": "application/json"}
 WORKFLOW = "https://github.com/PyPSA/pypsa-eur"
 
 
-# --- ref guard and payload, against a mocked client ----------------------
+# --- workspace requirement and payload, against a mocked client ----------
 
 
 @pytest.fixture
@@ -102,107 +104,51 @@ def _pin_project(project_id: str, sha: str, ref: str | None = None) -> None:
         db.commit()
 
 
-def test_run_with_matching_ref_dispatches_without_git_ref(
+def test_a_ground_truth_pin_without_a_workflow_url_still_needs_a_workspace(
     app: FastAPI, db, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Per-run ref switching was removed along with ``git_ref`` on
+    ``RunCreate``: a run always executes whatever the project is pinned to.
+    A ``workflow_sha``/``workflow_ref`` pin alone (no ``workflow_url``, the
+    shape a repaired-but-never-cloned project can be in) still fails the
+    resolver's workspace check, same as an entirely unpinned project."""
+    add_backend(db)
+    _mock_client(monkeypatch)
+    client = TestClient(app)
+    project_id = _create_project(client)
+    _pin_project(project_id, "abc123", ref="main")
+
+    res = client.post("/runs/", json={"project_id": project_id})
+
+    assert res.status_code == 409, res.text
+    assert res.json()["detail"] == "project has no workflow; create a workspace first"
+
+
+def test_run_ignores_a_git_ref_in_the_body_and_dispatches_the_pin(
+    app: FastAPI, db, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``git_ref`` is gone from ``RunCreate``: a body still carrying one (an
+    older client, or one naming a ref that would have conflicted with the
+    pin under the old guard) is ignored outright."""
     add_backend(db)
     mock = _mock_client(monkeypatch)
     client = TestClient(app)
     project_id = _create_project(client)
     _pin_project(project_id, "abc123", ref="main")
+    with new_session() as db_session:
+        project = db_session.get(Project, uuid.UUID(project_id))
+        project.workflow_url = WORKFLOW
+        db_session.commit()
+    (provisioned_dir(project_id) / ".git").mkdir(parents=True, exist_ok=True)
 
     res = client.post(
         "/runs/",
-        json={"project_id": project_id, "workflow": WORKFLOW, "git_ref": "main"},
+        json={"project_id": project_id, "git_ref": "feature"},
     )
-    assert res.status_code == 201, res.text
 
-    _wait_for_submit_calls(mock, 1)
-    payload = mock.submit_job.call_args[0][0]
-    assert "git_ref" not in payload
-
-
-def test_run_without_ref_dispatches_without_git_ref(
-    app: FastAPI, db, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    add_backend(db)
-    mock = _mock_client(monkeypatch)
-    client = TestClient(app)
-    project_id = _create_project(client)
-    _pin_project(project_id, "abc123", ref="main")
-
-    res = client.post("/runs/", json={"project_id": project_id, "workflow": WORKFLOW})
     assert res.status_code == 201, res.text
     _wait_for_submit_calls(mock, 1)
-    assert "git_ref" not in mock.submit_job.call_args[0][0]
-
-
-def test_run_with_mismatching_ref_is_409_with_pin(
-    app: FastAPI, db, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    add_backend(db)
-    _mock_client(monkeypatch)
-    client = TestClient(app)
-    project_id = _create_project(client)
-    _pin_project(project_id, "abc123", ref="main")
-
-    res = client.post(
-        "/runs/",
-        json={"project_id": project_id, "workflow": WORKFLOW, "git_ref": "feature"},
-    )
-    assert res.status_code == 409, res.text
-    assert "main" in res.json()["detail"]
-
-
-def test_run_with_ref_equal_to_sha_is_accepted(
-    app: FastAPI, db, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    add_backend(db)
-    _mock_client(monkeypatch)
-    client = TestClient(app)
-    project_id = _create_project(client)
-    _pin_project(project_id, "abc123", ref=None)
-
-    res = client.post(
-        "/runs/",
-        json={"project_id": project_id, "workflow": WORKFLOW, "git_ref": "abc123"},
-    )
-    assert res.status_code == 201, res.text
-
-
-def test_mismatch_message_falls_back_to_sha_when_no_ref(
-    app: FastAPI, db, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    add_backend(db)
-    _mock_client(monkeypatch)
-    client = TestClient(app)
-    project_id = _create_project(client)
-    _pin_project(project_id, "abc123", ref=None)
-
-    res = client.post(
-        "/runs/",
-        json={"project_id": project_id, "workflow": WORKFLOW, "git_ref": "feature"},
-    )
-    assert res.status_code == 409, res.text
-    assert "abc123" in res.json()["detail"]
-
-
-def test_run_with_ref_on_unpinned_project_is_409_without_none(
-    app: FastAPI, db, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    add_backend(db)
-    _mock_client(monkeypatch)
-    client = TestClient(app)
-    project_id = _create_project(client)
-
-    res = client.post(
-        "/runs/",
-        json={"project_id": project_id, "workflow": WORKFLOW, "git_ref": "feature"},
-    )
-    assert res.status_code == 409, res.text
-    detail = res.json()["detail"]
-    assert "None" not in detail
-    assert "no ground truth pinned" in detail
+    assert mock.submit_job.call_args[0][0]["workflow"] == WORKFLOW
 
 
 # --- ensure_ground_truth, against a stubbed clone ------------------------
@@ -1023,11 +969,22 @@ def _local_git_origin() -> str:
 
 
 def _submit(client: TestClient, project_id: str) -> str:
-    """Pin the project to a fresh local git remote on its first run, then submit."""
+    """Pin the project's URL to a fresh local git remote and clone it into the
+    workdir (standing in for the workspace step this task still leaves to the
+    run flow, see Task 3), then submit. ``workflow_sha`` is deliberately left
+    unset: pinning it is exactly what the run flow's completion is supposed to
+    do, and the lifecycle tests below check that it did.
+    """
     with new_session() as db:
         project = db.get(Project, uuid.UUID(project_id))
         if project.workflow_url is None:
-            project.workflow_url = _local_git_origin()
+            origin = _local_git_origin()
+            clone = provisioned_dir(project_id)
+            clone.parent.mkdir(parents=True, exist_ok=True)
+            subprocess.run(
+                ["git", "clone", origin, str(clone)], check=True, capture_output=True
+            )
+            project.workflow_url = origin
             db.commit()
     res = client.post(f"{API}/runs/", headers=JSON, json={"project_id": project_id})
     assert res.status_code == 201, res.text

@@ -17,7 +17,6 @@ from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.deps import get_db, load_run
 from pypsa_app.backend.api.routes.projects import resolve_workspace_workflow
-from pypsa_app.backend.api.routes.runs import _get_user_backends, guard_in_place
 from pypsa_app.backend.models import (
     AgentMessage,
     Network,
@@ -52,12 +51,18 @@ from pypsa_app.backend.services.agent_artifacts import (
 )
 from pypsa_app.backend.services.agent_figures import FIGURE_MEDIA, store_figure
 from pypsa_app.backend.services.agent_report import markdown_to_report_content
+from pypsa_app.backend.services.backend_registry import LOCAL_BACKEND_NAME
 from pypsa_app.backend.services.network import commit_imported_network
 from pypsa_app.backend.services.project_workdir import (
     WorkspaceNotReadyError,
+    has_workflow_clone,
     promote_network,
 )
-from pypsa_app.backend.services.run_dispatch import RunCreateParams, dispatch_run
+from pypsa_app.backend.services.run_dispatch import (
+    RunCreateParams,
+    dispatch_run,
+    get_user_backends,
+)
 from pypsa_app.backend.services.workdir_git import GitReadError
 from pypsa_app.backend.services.workspace import ensure_ground_truth, workspace_status
 from pypsa_app.backend.settings import settings
@@ -291,7 +296,7 @@ async def create_agent_run(
     if project is None:
         raise HTTPException(409, "Session has no project to run against")
 
-    available = _get_user_backends(user, db)
+    available = get_user_backends(user, db)
     if not available:
         raise HTTPException(503, "No execution backends available")
     if body.backend_id is not None:
@@ -308,7 +313,12 @@ async def create_agent_run(
     # Snakedispatch has no targets field, so targets ride the tail of snakemake_args.
     snakemake_args = (body.snakemake_args or []) + (body.targets or []) or None
     if project.path is not None:
-        guard_in_place(project, backend)
+        if backend.name != LOCAL_BACKEND_NAME:
+            raise HTTPException(
+                422, "registered projects can only run on the local backend"
+            )
+        if not has_workflow_clone(project):
+            raise HTTPException(409, f"project directory unavailable: {project.path}")
         workflow = project.path
     elif project.workflow_url:
         workflow = project.workflow_url

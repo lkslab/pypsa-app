@@ -32,20 +32,6 @@ class RunCreate(BaseModel):
         ...,
         description="Project the run belongs to and executes inside.",
     )
-    workflow: str | None = Field(
-        default=None,
-        description=(
-            "Git URL of the Snakemake workflow to run. Required on a project's "
-            "first run to pin it, then optional and must match the pin."
-        ),
-    )
-    git_ref: str | None = Field(
-        default=None,
-        description=(
-            "Git branch, tag, or commit SHA to check out. "
-            "Defaults to the repository's default branch."
-        ),
-    )
     configfile: str | None = Field(
         default=None,
         description="Path to a Snakemake config file in the workflow repo.",
