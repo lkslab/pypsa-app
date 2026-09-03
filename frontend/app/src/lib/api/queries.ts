@@ -286,6 +286,28 @@ export function useComponentData(networkId: string | undefined, component: strin
   })
 }
 
+// ---------- Map ----------
+
+/**
+ * One bus carrier's locations and branches for the map lens. Cached forever
+ * per carrier, like useRunConfig, since the record behind it never changes
+ * shape mid-session, so a stale cache is never wrong, only refetched by
+ * carrier switches and cache eviction.
+ */
+export function useMapGeo(networkId: string | undefined, carrier: string | undefined) {
+  return useQuery({
+    queryKey: ["map-geo", networkId, carrier ?? ""],
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/networks/{network_id}/map", {
+          params: { path: { network_id: networkId! }, query: { carrier: carrier || undefined } },
+        }),
+      ),
+    enabled: !!networkId,
+    staleTime: Infinity,
+  })
+}
+
 // ---------- Projects ----------
 
 export interface ProjectListParams {

@@ -1802,6 +1802,362 @@
     "title": "LoginRequest",
     "type": "object"
    },
+   "MapCarrier": {
+    "properties": {
+     "branches": {
+      "title": "Branches",
+      "type": "integer"
+     },
+     "buses": {
+      "title": "Buses",
+      "type": "integer"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "name",
+     "buses",
+     "branches"
+    ],
+    "title": "MapCarrier",
+    "type": "object"
+   },
+   "MapConversion": {
+    "properties": {
+     "capacity": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Capacity"
+     },
+     "carrier": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Carrier"
+     },
+     "from_carrier": {
+      "title": "From Carrier",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "to_carrier": {
+      "title": "To Carrier",
+      "type": "string"
+     }
+    },
+    "required": [
+     "name",
+     "carrier",
+     "from_carrier",
+     "to_carrier",
+     "capacity"
+    ],
+    "title": "MapConversion",
+    "type": "object"
+   },
+   "MapEdges": {
+    "properties": {
+     "capacity": {
+      "items": {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "title": "Capacity",
+      "type": "array"
+     },
+     "carrier": {
+      "items": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "title": "Carrier",
+      "type": "array"
+     },
+     "component": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Component",
+      "type": "array"
+     },
+     "length": {
+      "items": {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "title": "Length",
+      "type": "array"
+     },
+     "loc0": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Loc0",
+      "type": "array"
+     },
+     "loc1": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Loc1",
+      "type": "array"
+     },
+     "name": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Name",
+      "type": "array"
+     },
+     "x0": {
+      "items": {
+       "type": "number"
+      },
+      "title": "X0",
+      "type": "array"
+     },
+     "x1": {
+      "items": {
+       "type": "number"
+      },
+      "title": "X1",
+      "type": "array"
+     },
+     "y0": {
+      "items": {
+       "type": "number"
+      },
+      "title": "Y0",
+      "type": "array"
+     },
+     "y1": {
+      "items": {
+       "type": "number"
+      },
+      "title": "Y1",
+      "type": "array"
+     }
+    },
+    "required": [
+     "name",
+     "component",
+     "carrier",
+     "loc0",
+     "loc1",
+     "x0",
+     "y0",
+     "x1",
+     "y1",
+     "capacity",
+     "length"
+    ],
+    "title": "MapEdges",
+    "type": "object"
+   },
+   "MapGeoResponse": {
+    "description": "The map lens' payload for one bus carrier. See `services.map_geo.network_map`.",
+    "properties": {
+     "carrier": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Carrier"
+     },
+     "carriers": {
+      "items": {
+       "$ref": "#/components/schemas/MapCarrier"
+      },
+      "title": "Carriers",
+      "type": "array"
+     },
+     "conversions": {
+      "additionalProperties": {
+       "items": {
+        "$ref": "#/components/schemas/MapConversion"
+       },
+       "type": "array"
+      },
+      "title": "Conversions",
+      "type": "object"
+     },
+     "dropped": {
+      "title": "Dropped",
+      "type": "integer"
+     },
+     "edges": {
+      "$ref": "#/components/schemas/MapEdges"
+     },
+     "locations": {
+      "$ref": "#/components/schemas/MapLocations"
+     },
+     "units": {
+      "additionalProperties": {
+       "items": {
+        "$ref": "#/components/schemas/MapUnitGroup"
+       },
+       "type": "array"
+      },
+      "title": "Units",
+      "type": "object"
+     }
+    },
+    "required": [
+     "carrier",
+     "carriers",
+     "dropped",
+     "locations",
+     "edges",
+     "units",
+     "conversions"
+    ],
+    "title": "MapGeoResponse",
+    "type": "object"
+   },
+   "MapLocations": {
+    "properties": {
+     "bus": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Bus",
+      "type": "array"
+     },
+     "country": {
+      "items": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "title": "Country",
+      "type": "array"
+     },
+     "name": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Name",
+      "type": "array"
+     },
+     "v_nom": {
+      "items": {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "title": "V Nom",
+      "type": "array"
+     },
+     "x": {
+      "items": {
+       "type": "number"
+      },
+      "title": "X",
+      "type": "array"
+     },
+     "y": {
+      "items": {
+       "type": "number"
+      },
+      "title": "Y",
+      "type": "array"
+     }
+    },
+    "required": [
+     "name",
+     "bus",
+     "x",
+     "y",
+     "country",
+     "v_nom"
+    ],
+    "title": "MapLocations",
+    "type": "object"
+   },
+   "MapUnitGroup": {
+    "properties": {
+     "capacity": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Capacity"
+     },
+     "carrier": {
+      "title": "Carrier",
+      "type": "string"
+     },
+     "component": {
+      "title": "Component",
+      "type": "string"
+     },
+     "count": {
+      "title": "Count",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "component",
+     "carrier",
+     "count",
+     "capacity"
+    ],
+    "title": "MapUnitGroup",
+    "type": "object"
+   },
    "MessageResponse": {
     "properties": {
      "message": {
@@ -4719,6 +5075,14 @@
       "title": "Auth Enabled",
       "type": "boolean"
      },
+     "map_style_url": {
+      "title": "Map Style Url",
+      "type": "string"
+     },
+     "map_style_url_dark": {
+      "title": "Map Style Url Dark",
+      "type": "string"
+     },
      "mode": {
       "enum": [
        "local",
@@ -4748,7 +5112,9 @@
      "runs_enabled",
      "agent_enabled",
      "agent_models",
-     "auth"
+     "auth",
+     "map_style_url",
+     "map_style_url_dark"
     ],
     "title": "VersionResponse",
     "type": "object"
@@ -8294,6 +8660,68 @@
      }
     },
     "summary": "Export Network",
+    "tags": [
+     "networks"
+    ]
+   }
+  },
+  "/api/v1/networks/{network_id}/map": {
+   "get": {
+    "description": "One bus carrier's locations and branches, read straight from the record.\n\nNo network is built for this either, and nothing here is cached server-side.",
+    "operationId": "get_network_map_api_v1_networks__network_id__map_get",
+    "parameters": [
+     {
+      "description": "Network UUID",
+      "in": "path",
+      "name": "network_id",
+      "required": true,
+      "schema": {
+       "description": "Network UUID",
+       "format": "uuid",
+       "title": "Network Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "carrier",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Carrier"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/MapGeoResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Network Map",
     "tags": [
      "networks"
     ]

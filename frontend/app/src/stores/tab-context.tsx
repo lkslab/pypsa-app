@@ -38,7 +38,7 @@ export function TabProvider({
 }
 
 /** The addressable fields a standalone page carries in its query string. */
-const ADDRESSABLE: AddressableField[] = ["component", "row", "mode"]
+const ADDRESSABLE: AddressableField[] = ["component", "row", "mode", "view", "carrier"]
 
 const isAddressable = (k: string): k is AddressableField => (ADDRESSABLE as string[]).includes(k)
 

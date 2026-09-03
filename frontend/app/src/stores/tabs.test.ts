@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest"
 import {
   focusedGroup,
   groupsOf,
+  historyKey,
   mergePersistedGroups,
   projectLocation,
   resolveTab,
@@ -62,13 +63,30 @@ describe("tabPath / resolveTab round trip", () => {
     const r = roundTrip(e)
     expect(r.projectId).toBe("p1")
     expect(r.desc).toEqual({ kind: "network", networkId: "n1" })
-    expect(r.addressable).toEqual({ component: "Generator", row: "coal 1" })
+    expect(r.addressable).toEqual({ component: "Generator", row: "coal 1", view: null, carrier: null })
   })
 
   it("network defaults to nothing selected", () => {
     const r = roundTrip(entry({ kind: "network", networkId: "n1" }))
-    expect(r.addressable).toEqual({ component: null, row: null })
+    expect(r.addressable).toEqual({ component: null, row: null, view: null, carrier: null })
     expect(tabPath("p1", entry({ kind: "network", networkId: "n1" }))).toBe("/projects/p1/networks/n1")
+  })
+
+  it("network keeps view and carrier", () => {
+    const e = entry({ kind: "network", networkId: "n1" }, { view: "tables", carrier: "H2" })
+    expect(tabPath("p1", e)).toBe("/projects/p1/networks/n1?view=tables&carrier=H2")
+    const r = roundTrip(e)
+    expect(r.desc).toEqual({ kind: "network", networkId: "n1" })
+    expect(r.addressable).toEqual({ component: null, row: null, view: "tables", carrier: "H2" })
+  })
+
+  it("network omits the default map view", () => {
+    expect(tabPath("p1", entry({ kind: "network", networkId: "n1" }, { view: "map" }))).toBe(
+      "/projects/p1/networks/n1",
+    )
+    expect(tabPath("p1", entry({ kind: "network", networkId: "n1" }, { view: "map", carrier: "H2" }))).toBe(
+      "/projects/p1/networks/n1?carrier=H2",
+    )
   })
 
   it("carries the project id through", () => {
@@ -91,11 +109,39 @@ describe("resolveTab", () => {
     expect(resolveTab("/login")).toBeNull()
   })
 
-  it("resolves a stale ?view=map URL to the network tab, ignoring the unknown param", () => {
+  it("resolves an explicit ?view=map URL to the network tab", () => {
     const r = resolveTab("/projects/p1/networks/n1", "?view=map")
     expect(r).not.toBeNull()
     expect(r!.desc).toEqual({ kind: "network", networkId: "n1" })
-    expect(r!.addressable).toEqual({ component: null, row: null })
+    expect(r!.addressable).toEqual({ component: null, row: null, view: "map", carrier: null })
+  })
+})
+
+describe("view and carrier history semantics", () => {
+  const store = () => useTabStore.getState()
+
+  beforeEach(() => {
+    useTabStore.setState({
+      projects: {
+        p1: {
+          groups: [{ id: "g1", entries: [entry({ kind: "network", networkId: "n0" })], activeKey: "network:n0" }],
+          focusedGroupId: "g1",
+        },
+      },
+      activeProjectId: "p1",
+    })
+  })
+
+  it("switching view produces a push history key", () => {
+    const before = historyKey(store())
+    store().setTabState("g1", "network:n0", { view: "map" })
+    expect(historyKey(store())).not.toBe(before)
+  })
+
+  it("switching carrier produces a replace (no history key change)", () => {
+    const before = historyKey(store())
+    store().setTabState("g1", "network:n0", { carrier: "H2" })
+    expect(historyKey(store())).toBe(before)
   })
 })
 

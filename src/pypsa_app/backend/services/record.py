@@ -39,6 +39,7 @@ from pypsa_app.backend.utils.serializers import is_nonfinite_float
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
+    import pandas as pd
     from duckdb import DuckDBPyRelation
 
 # Ingest formats accepted anywhere in the app. Compared against a lowercased
@@ -231,6 +232,37 @@ def component_page(  # noqa: PLR0913
         "offset": offset,
         "limit": limit,
     }
+
+
+def static_table(record_path: Path, component: str) -> pd.DataFrame | None:
+    """`component`'s static frame, read straight out of the record at `record_path`.
+
+    `name` is a column, not an index. `None` when the record holds no such
+    component, rather than a `KeyError`, so a caller checking several
+    component types in a row does not need one `try` per type.
+    """
+    try:
+        frame = _component_frame(open_record(record_path), component)
+    except KeyError:
+        return None
+    return cast("pd.DataFrame", frame.collect().to_pandas())
+
+
+def connection_table(record_path: Path, component: str) -> pd.DataFrame | None:
+    """`component`'s connection rows, with `name`, `bus`, `role` and `order_key`.
+
+    One row per port a member has, `role` is `"input"`/`"output"` for a
+    two-ended type and `"attached"` for a one-ported one, `order_key` is the
+    port order pypsa wrote them in. `None` when the record holds no such
+    component.
+    """
+    record = open_record(record_path)
+    if component not in record.connections:
+        return None
+    frame = cast("nw.LazyFrame[Any]", record.connections[component])
+    names = frame.collect_schema().names()
+    columns = [c for c in ("name", "bus", "role", "order_key") if c in names]
+    return cast("pd.DataFrame", frame.select(*columns).collect().to_pandas())
 
 
 def _component_frame(record: DirectoryRecord, component: str) -> nw.LazyFrame[Any]:

@@ -4,12 +4,11 @@
  * selected component and the selected row live in the query string instead of
  * the tab store.
  */
-import { lazy, Suspense, useMemo } from "react"
+import { useMemo } from "react"
 import { Link, useParams } from "react-router"
 import { Download } from "lucide-react"
 import { IdentityBar } from "@/components/shell/IdentityBar"
 import { Button } from "@/components/ui/button"
-import { Spinner } from "@/components/ui/spinner"
 import { ErrorState } from "@/components/list-rows"
 import { useDocumentTitle } from "@/lib/document-title"
 import { useNetwork } from "@/lib/api/queries"
@@ -20,10 +19,9 @@ import {
   useProjectLookup,
   reachLabel,
 } from "@/features/projects/AssignProjectMenu"
+import { NetworkLensBody, NetworkLensToggle } from "@/features/networks/NetworkLens"
 import { StandaloneTabProvider } from "@/stores/tab-context"
 import type { TabDescriptor } from "@/stores/tabs"
-
-const TablesView = lazy(() => import("@/features/tables/TablesView"))
 
 function NetworkEditor({ networkId }: { networkId: string }) {
   const { data: network, error, refetch } = useNetwork(networkId)
@@ -56,6 +54,7 @@ function NetworkEditor({ networkId }: { networkId: string }) {
         className="print:hidden"
         actions={
           <>
+            <NetworkLensToggle />
             {network && (
               <Button
                 variant="ghost"
@@ -89,9 +88,7 @@ function NetworkEditor({ networkId }: { networkId: string }) {
       </IdentityBar>
       <div className="flex min-h-0 flex-1">
         <div className="min-w-0 flex-1">
-          <Suspense fallback={<Spinner />}>
-            <TablesView networkId={networkId} />
-          </Suspense>
+          <NetworkLensBody networkId={networkId} />
         </div>
       </div>
     </div>

@@ -33,11 +33,13 @@ from pypsa_app.backend.ratelimit import rate_limit_expensive
 from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.schemas.network import (
     ComponentDataResponse,
+    MapGeoResponse,
     NetworkListResponse,
     NetworkRegisterRequest,
     NetworkResponse,
     NetworkUpdate,
 )
+from pypsa_app.backend.services.map_geo import UnknownBusCarrierError, network_map
 from pypsa_app.backend.services.network import (
     NetworkRegistrationError,
     delete_network_and_record,
@@ -160,6 +162,24 @@ def get_component_data(
         raise HTTPException(404, f"Component '{component_name}' not found") from exc
 
     return ComponentDataResponse(**page)
+
+
+@router.get("/{network_id}/map")
+def get_network_map(
+    auth: Annotated[Authorized[Network], Depends(require_network("read"))],
+    carrier: Annotated[str | None, Query()] = None,
+) -> MapGeoResponse:
+    """One bus carrier's locations and branches, read straight from the record.
+
+    No network is built for this either, and nothing here is cached server-side.
+    """
+    if auth.model.record_missing:
+        raise HTTPException(404, "Network record not found")
+    try:
+        payload = network_map(Path(auth.model.record_path), carrier)
+    except UnknownBusCarrierError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    return MapGeoResponse(**payload)
 
 
 def _export_filename(name: str | None) -> str:

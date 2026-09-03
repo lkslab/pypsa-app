@@ -6,7 +6,7 @@ import { render, screen, waitFor } from "@testing-library/react"
 import { useLocation } from "react-router"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { AuthProvider } from "@/stores/auth"
-import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import { EMPTY_MAP_GEO, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import { AppRoutes } from "./App"
 // Warm the lazy page chunks: a redirect only commits once its target chunk has
 // loaded, and vitest's on-demand transform would blow the waitFor budget.
@@ -51,6 +51,7 @@ const setup = (path: string) => {
     owner: { username: "alice" },
   })
   http.route("/api/v1/networks/n1/components/Carrier", { columns: [], index: [], data: [] })
+  http.route("/api/v1/networks/n1/map", EMPTY_MAP_GEO)
   http.route("/api/v1/projects/", { data: [], meta: { total: 0, owners: [] } })
   http.route("/api/v1/projects/p1/contents", { networks: [], reports: [], runs: [] })
 
@@ -74,14 +75,16 @@ describe("AppRoutes", () => {
   })
 
   it("opens a network link on the standalone page, without redirecting away", async () => {
-    setup("/networks/n1")
+    setup("/networks/n1?view=tables")
     expect(await screen.findByText(/no components/i, undefined, { timeout: 5000 })).toBeInTheDocument()
-    expect(location()).toBe("/networks/n1")
+    expect(location()).toBe("/networks/n1?view=tables")
   })
 
-  it("resolves a stale ?view=map param to the network tab instead of crashing", async () => {
+  it("renders the map lens for ?view=map instead of crashing", async () => {
     setup("/networks/n1?view=map")
-    expect(await screen.findByText(/no components/i, undefined, { timeout: 5000 })).toBeInTheDocument()
+    expect(
+      await screen.findByRole("button", { name: "Select carrier" }, { timeout: 5000 }),
+    ).toBeInTheDocument()
   })
 
   it("mounts the workspace under a project", async () => {

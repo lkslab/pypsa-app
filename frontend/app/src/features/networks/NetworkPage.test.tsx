@@ -10,11 +10,13 @@ import userEvent from "@testing-library/user-event"
 import { Route, Routes, useLocation, useNavigate } from "react-router"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { AuthProvider } from "@/stores/auth"
-import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import { EMPTY_MAP_GEO, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import NetworkPage from "./NetworkPage"
-// Warm the lazy chunks. On a loaded run vitest's on-demand transform of the
-// tables view alone can outlast the findBy budget.
+// Warm the lazy chunks. On a loaded run vitest's on-demand transform of a lens
+// view alone can outlast the findBy budget; the map chunk (maplibre + deck.gl)
+// is the heaviest, and it is the default lens.
 import "@/features/tables/TablesView"
+import "@/features/map/MapView"
 
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
@@ -104,6 +106,7 @@ const setup = ({
   http.route(`/api/v1/networks/${NETWORK_ID}/components/Carrier`, emptyTable)
   http.route(`/api/v1/networks/${NETWORK_ID}/components/Bus`, busTable)
   http.route(`/api/v1/networks/${NETWORK_ID}/components/Line`, emptyTable)
+  http.route(`/api/v1/networks/${NETWORK_ID}/map`, EMPTY_MAP_GEO)
 
   const Wrapper = wrapper(testQueryClient(), [`/networks/${NETWORK_ID}${search}`])
   render(
@@ -125,38 +128,40 @@ describe("NetworkPage", () => {
     expect(await screen.findByText("Base")).toBeInTheDocument()
   })
 
-  it("renders the tables directly, with no view switcher", async () => {
+  it("shows the Map/Tables switcher, defaulting to the map lens", async () => {
     setup()
-    expect(await screen.findByText(/\d+ rows/)).toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Map" })).not.toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Tables" })).not.toBeInTheDocument()
+    expect(await screen.findByRole("button", { name: "Map" })).toHaveAttribute("data-pressed")
+    expect(screen.getByRole("button", { name: "Tables" })).not.toHaveAttribute("data-pressed")
+    expect(await screen.findByRole("button", { name: "Select carrier" })).toBeInTheDocument()
+    expect(screen.queryByText(/\d+ rows/)).not.toBeInTheDocument()
   })
 
-  it("resolves a stale ?view=map param to the tables rather than crashing", async () => {
+  it("renders the map lens for ?view=map without crashing", async () => {
     setup({ search: "?view=map" })
-    expect(await screen.findByText(/\d+ rows/)).toBeInTheDocument()
+    await screen.findByText("Base")
+    expect(await screen.findByRole("button", { name: "Select carrier" })).toBeInTheDocument()
   })
 
   it("shows the tables of the component the route names", async () => {
-    setup({ search: "?component=Bus" })
+    setup({ search: "?view=tables&component=Bus" })
     expect(await screen.findByText("bus-a")).toBeInTheDocument()
   })
 
   it("writes a table row click into the URL", async () => {
-    setup({ search: "?component=Bus" })
+    setup({ search: "?view=tables&component=Bus" })
     await userEvent.click(await screen.findByText("bus-a"))
     await waitFor(() => expect(location()).toContain("row=bus-a"))
     expect(location()).toContain("component=Bus")
   })
 
   it("summons no detail column when a row is selected", async () => {
-    setup({ search: "?component=Bus&row=bus-a" })
+    setup({ search: "?view=tables&component=Bus&row=bus-a" })
     await screen.findByText("bus-a")
     expect(screen.queryByRole("button", { name: /close selection/i })).not.toBeInTheDocument()
   })
 
   it("replaces rather than stacks history when selecting a row", async () => {
-    setup({ search: "?component=Bus" })
+    setup({ search: "?view=tables&component=Bus" })
     await userEvent.click(await screen.findByText("bus-a"))
     await waitFor(() => expect(location()).toContain("row=bus-a"))
 
@@ -197,7 +202,7 @@ describe("NetworkPage", () => {
   })
 
   it("sends sort_by=name, not the UI's internal 'index' key, when sorting by name", async () => {
-    setup({ search: "?component=Bus" })
+    setup({ search: "?view=tables&component=Bus" })
     await screen.findByText("bus-a")
     await userEvent.click(screen.getByRole("button", { name: "name" }))
 

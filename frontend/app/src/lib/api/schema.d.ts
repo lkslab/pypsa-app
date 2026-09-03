@@ -1177,6 +1177,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/networks/{network_id}/map": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Network Map
+         * @description One bus carrier's locations and branches, read straight from the record.
+         *
+         *     No network is built for this either, and nothing here is cached server-side.
+         */
+        get: operations["get_network_map_api_v1_networks__network_id__map_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/plots/generate": {
         parameters: {
             query?: never;
@@ -2608,6 +2630,101 @@ export interface components {
             /** Password */
             password: string;
         };
+        /** MapCarrier */
+        MapCarrier: {
+            /** Branches */
+            branches: number;
+            /** Buses */
+            buses: number;
+            /** Name */
+            name: string;
+        };
+        /** MapConversion */
+        MapConversion: {
+            /** Capacity */
+            capacity: number | null;
+            /** Carrier */
+            carrier: string | null;
+            /** From Carrier */
+            from_carrier: string;
+            /** Name */
+            name: string;
+            /** To Carrier */
+            to_carrier: string;
+        };
+        /** MapEdges */
+        MapEdges: {
+            /** Capacity */
+            capacity: (number | null)[];
+            /** Carrier */
+            carrier: (string | null)[];
+            /** Component */
+            component: string[];
+            /** Length */
+            length: (number | null)[];
+            /** Loc0 */
+            loc0: string[];
+            /** Loc1 */
+            loc1: string[];
+            /** Name */
+            name: string[];
+            /** X0 */
+            x0: number[];
+            /** X1 */
+            x1: number[];
+            /** Y0 */
+            y0: number[];
+            /** Y1 */
+            y1: number[];
+        };
+        /**
+         * MapGeoResponse
+         * @description The map lens' payload for one bus carrier. See `services.map_geo.network_map`.
+         */
+        MapGeoResponse: {
+            /** Carrier */
+            carrier: string | null;
+            /** Carriers */
+            carriers: components["schemas"]["MapCarrier"][];
+            /** Conversions */
+            conversions: {
+                [key: string]: components["schemas"]["MapConversion"][];
+            };
+            /** Dropped */
+            dropped: number;
+            edges: components["schemas"]["MapEdges"];
+            locations: components["schemas"]["MapLocations"];
+            /** Units */
+            units: {
+                [key: string]: components["schemas"]["MapUnitGroup"][];
+            };
+        };
+        /** MapLocations */
+        MapLocations: {
+            /** Bus */
+            bus: string[];
+            /** Country */
+            country: (string | null)[];
+            /** Name */
+            name: string[];
+            /** V Nom */
+            v_nom: (number | null)[];
+            /** X */
+            x: number[];
+            /** Y */
+            y: number[];
+        };
+        /** MapUnitGroup */
+        MapUnitGroup: {
+            /** Capacity */
+            capacity: number | null;
+            /** Carrier */
+            carrier: string;
+            /** Component */
+            component: string;
+            /** Count */
+            count: number;
+        };
         /** MessageResponse */
         MessageResponse: {
             /** Message */
@@ -3755,6 +3872,10 @@ export interface components {
             auth: components["schemas"]["AuthCapabilities"];
             /** Auth Enabled */
             auth_enabled: boolean;
+            /** Map Style Url */
+            map_style_url: string;
+            /** Map Style Url Dark */
+            map_style_url_dark: string;
             /**
              * Mode
              * @enum {string}
@@ -5991,6 +6112,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_network_map_api_v1_networks__network_id__map_get: {
+        parameters: {
+            query?: {
+                carrier?: string | null;
+            };
+            header?: never;
+            path: {
+                /** @description Network UUID */
+                network_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapGeoResponse"];
                 };
             };
             /** @description Validation Error */
