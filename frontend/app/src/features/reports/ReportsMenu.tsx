@@ -50,7 +50,7 @@ export function ReportsMenu({ networkId }: { networkId: string }) {
         {reports?.length ? <DropdownMenuSeparator /> : null}
         <DropdownMenuItem disabled={!projectId} onClick={() => void newReport()}>
           <Plus />
-          New report for this network
+          Create report for this network
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

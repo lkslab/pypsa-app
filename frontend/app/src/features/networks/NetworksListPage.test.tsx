@@ -67,10 +67,10 @@ const dropFile = (name = "grid.nc") =>
   })
 
 describe("NetworksListPage on a server", () => {
-  it("offers Add network, the visibility facet and the publish toggle", async () => {
+  it("offers Import network, the visibility facet and the publish toggle", async () => {
     setup()
     expect(await screen.findByText("Base")).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Add network" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Import network" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: /visibility/i })).toBeInTheDocument()
 
     await userEvent.click(screen.getByRole("button", { name: /network actions/i }))

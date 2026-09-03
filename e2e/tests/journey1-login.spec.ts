@@ -16,11 +16,11 @@ test("logging in from the landing page lands on the networks list", async ({ pag
   // Anonymous, the shell's auth gate sends the root route to the login form.
   await page.goto("/")
   await expect(page).toHaveURL(/\/login/)
-  await expect(page.getByRole("heading", { name: "Login to your account" })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Sign in to your account" })).toBeVisible()
 
   await page.getByLabel("Username or email").fill(E2E_USER.username)
   await page.getByLabel("Password", { exact: true }).fill(E2E_USER.password)
-  await page.getByRole("button", { name: "Login", exact: true }).click()
+  await page.getByRole("button", { name: "Sign in", exact: true }).click()
 
   // `next` was "/", which the route table redirects to the projects list.
   await expect(page).toHaveURL(/\/projects$/)

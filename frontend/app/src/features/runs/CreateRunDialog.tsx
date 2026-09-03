@@ -110,7 +110,7 @@ export function CreateRunDialog({ open, initial, onOpenChange }: Props) {
     <Dialog open={open} onOpenChange={(o) => !busy && onOpenChange(o)}>
       <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>{initial ? "Run again" : "New run"}</DialogTitle>
+          <DialogTitle>{initial ? "Run again" : "Launch run"}</DialogTitle>
           <DialogDescription>
             Run a Snakemake workflow — a reproducible pipeline defined in a git repository — on a
             compute backend.

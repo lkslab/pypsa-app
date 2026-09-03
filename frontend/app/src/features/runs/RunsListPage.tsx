@@ -78,7 +78,7 @@ const openNewRun = () => showDialog({ kind: "newRun" })
 const newRunButtonContent = (
   <>
     <Play className="size-4" />
-    New run
+    Launch run
   </>
 )
 

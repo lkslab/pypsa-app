@@ -118,7 +118,7 @@ function NewChatLauncher() {
   return (
     <Button disabled={starting} onClick={() => void start()}>
       {starting ? <Loader2 className="size-4 animate-spin" /> : <Sparkles className="size-4" />}
-      New chat
+      Start chat
     </Button>
   )
 }
@@ -160,12 +160,12 @@ export default function ProjectsListPage() {
           {deploymentMode === "local" && (
             <Button variant="outline" onClick={() => showDialog({ kind: "open-local" })}>
               <FolderOpen className="size-4" />
-              Open…
+              Open from disk
             </Button>
           )}
           <Button variant="outline" onClick={() => showDialog({ kind: "new-project" })}>
             <FolderPlus className="size-4" />
-            New project
+            Create project
           </Button>
           {agentEnabled && <NewChatLauncher />}
         </div>
@@ -295,7 +295,7 @@ export default function ProjectsListPage() {
                 <EmptyContent>
                   <Button variant="outline" onClick={() => showDialog({ kind: "new-project" })}>
                     <FolderPlus className="size-4" />
-                    New project
+                    Create project
                   </Button>
                 </EmptyContent>
               </Empty>

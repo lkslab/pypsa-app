@@ -42,14 +42,14 @@ describe("LoginPage", () => {
     setup()
     expect(screen.getByLabelText("Username or email")).toBeInTheDocument()
     expect(screen.getByLabelText("Password")).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Login" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeInTheDocument()
   })
 
   it("posts the credentials to /auth/login", async () => {
     setup()
     await userEvent.type(screen.getByLabelText("Username or email"), "ada")
     await userEvent.type(screen.getByLabelText("Password"), "hunter2")
-    await userEvent.click(screen.getByRole("button", { name: "Login" }))
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }))
 
     await waitFor(() => {
       const req = http.requests.find((r) => r.path === "/api/v1/auth/login")
@@ -64,7 +64,7 @@ describe("LoginPage", () => {
     setup()
     await userEvent.type(screen.getByLabelText("Username or email"), "ada")
     await userEvent.type(screen.getByLabelText("Password"), "hunter2")
-    await userEvent.click(screen.getByRole("button", { name: "Login" }))
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }))
 
     expect(await screen.findByText(/awaiting approval/i)).toBeInTheDocument()
     expect(screen.getByLabelText("Password")).toBeInTheDocument()
@@ -75,7 +75,7 @@ describe("LoginPage", () => {
     setup()
     await userEvent.type(screen.getByLabelText("Username or email"), "ada")
     await userEvent.type(screen.getByLabelText("Password"), "nope")
-    await userEvent.click(screen.getByRole("button", { name: "Login" }))
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }))
 
     expect(await screen.findByText(/incorrect username or password/i)).toBeInTheDocument()
   })

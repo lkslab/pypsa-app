@@ -1,6 +1,6 @@
 /**
  * Full session history for the project assistant panel, in place of the old
- * flyout. A back-and-title header carries the New chat action, a search box
+ * flyout. A back-and-title header carries the Start chat action, a search box
  * narrows the project's sessions, and the rest group by age. Rows rename
  * inline or delete in place.
  */
@@ -66,7 +66,7 @@ export function SessionHistory({
         </IconButton>
         <span className="min-w-0 flex-1 truncate text-panel font-medium">Chats</span>
         <Button size="sm" onClick={onNewChat} disabled={creating}>
-          New chat
+          Start chat
         </Button>
       </div>
       <div className="shrink-0 border-b border-chrome-border px-2 py-1.5">

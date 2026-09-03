@@ -87,10 +87,10 @@ export function UploadNetworkDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Add network</DialogTitle>
+          <DialogTitle>Import network</DialogTitle>
           <DialogDescription>
             {isLocal
-              ? "Import a network from a URL. For a file on this machine use Open…"
+              ? "Import a network from a URL. For a file on this machine use Open from disk."
               : "Import a PyPSA network from a .nc, .h5 or .xlsx file, or a URL."}
           </DialogDescription>
         </DialogHeader>
