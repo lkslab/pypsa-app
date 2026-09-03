@@ -9,7 +9,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { AppTable } from "@/components/data-table/app-table"
 import { IconButton } from "@/components/icon-button"
 import type { DataTableColumnDef } from "@/components/niko-table/types"
@@ -165,21 +165,21 @@ function UsersTab() {
         id: "role",
         header: "Role",
         cell: ({ row }) => (
-          <Select
-            value={row.original.role}
-            onValueChange={(role) => setUserRole.mutate({ userId: row.original.id, role: role as UserRole })}
+          <ToggleGroup
+            variant="outline"
+            size="sm"
+            value={[row.original.role]}
+            onValueChange={(v) =>
+              v[0] && setUserRole.mutate({ userId: row.original.id, role: v[0] as UserRole })
+            }
+            aria-label={`Role for ${row.original.username}`}
           >
-            <SelectTrigger size="sm" className="w-28">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {USER_ROLES.map((r) => (
-                <SelectItem key={r} value={r}>
-                  {humanize(r)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+            {USER_ROLES.map((r) => (
+              <ToggleGroupItem key={r} value={r}>
+                {humanize(r)}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
         ),
       },
       {

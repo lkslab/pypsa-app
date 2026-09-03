@@ -164,14 +164,14 @@ export function CreateRunDialog({ open, initial, onOpenChange }: Props) {
           )}
           {activeBackends.length > 1 && (
             <Field>
-              <FieldLabel>Backend</FieldLabel>
+              <FieldLabel htmlFor="run-backend">Backend</FieldLabel>
               <Select
                 value={form.backendId}
                 onValueChange={(v) => v && set("backendId", v)}
                 // Without items the trigger shows the backend id instead of its name.
                 items={activeBackends.map((b) => ({ value: b.id, label: b.name }))}
               >
-                <SelectTrigger>
+                <SelectTrigger id="run-backend">
                   <SelectValue placeholder="Backend" />
                 </SelectTrigger>
                 <SelectContent>

@@ -24,7 +24,13 @@ const chart: ChartBlock = {
 
 const open = (onSubmit = vi.fn()) => {
   render(<BlockDialog open onOpenChange={vi.fn()} block={chart} onSubmit={onSubmit} />)
-  return { onSubmit, width: screen.getByLabelText("Width") }
+  return { onSubmit }
+}
+
+/** Width lives under the collapsed Advanced section, so the field-level tests open it first. */
+const openAdvanced = async (user: ReturnType<typeof userEvent.setup>) => {
+  await user.click(screen.getByText("Advanced"))
+  return screen.getByLabelText("Width")
 }
 
 const save = (user: ReturnType<typeof userEvent.setup>) =>
@@ -50,7 +56,8 @@ describe("block dialog", () => {
 describe("block dialog width", () => {
   it("takes a fraction typed a character at a time", async () => {
     const user = userEvent.setup()
-    const { onSubmit, width } = open()
+    const { onSubmit } = open()
+    const width = await openAdvanced(user)
 
     // "0" and "0." are both out of range, and both have to stay on screen.
     fireEvent.change(width, { target: { value: "0" } })
@@ -64,7 +71,8 @@ describe("block dialog width", () => {
 
   it("keeps the width in force when the field is left out of range", async () => {
     const user = userEvent.setup()
-    const { onSubmit, width } = open()
+    const { onSubmit } = open()
+    const width = await openAdvanced(user)
 
     fireEvent.change(width, { target: { value: "5" } })
     fireEvent.blur(width)
