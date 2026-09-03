@@ -371,7 +371,7 @@ export function EditServiceAccountBackendsDialog({
           <DialogDescription>Which backends “{request.label}” may reach.</DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="flex flex-col gap-4">
-          <BackendPicker selected={backendIds} onChange={setBackendIds} autoFocusFirst />
+          <BackendPicker ariaLabel="Backends" selected={backendIds} onChange={setBackendIds} autoFocusFirst />
           <DialogFooter>
             <DialogClose render={<Button variant="outline" className="min-w-24" />}>
               Cancel
