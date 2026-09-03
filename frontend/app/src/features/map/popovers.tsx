@@ -114,7 +114,7 @@ export function LocationPopover({
   return (
     <div
       className={cn(
-        "absolute flex w-64 flex-col gap-3 rounded-lg border border-border bg-popover p-3 text-popover-foreground shadow-md",
+        "absolute flex w-64 flex-col gap-3 rounded-lg border border-border bg-popover p-3 text-popover-foreground shadow-sm ring-1 ring-foreground/10",
         className,
       )}
       style={style}
@@ -186,7 +186,7 @@ export function EdgePopover({
   return (
     <div
       className={cn(
-        "absolute flex w-56 flex-col gap-1.5 rounded-lg border border-border bg-popover p-3 text-popover-foreground shadow-md",
+        "absolute flex w-56 flex-col gap-1.5 rounded-lg border border-border bg-popover p-3 text-popover-foreground shadow-sm ring-1 ring-foreground/10",
         className,
       )}
       style={style}

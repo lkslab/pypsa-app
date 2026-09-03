@@ -42,6 +42,6 @@ rule "text-base/lg/xl outside reports" '\btext-(base|lg|xl)\b' 'features/reports
 rule "text-3xl and up" '\btext-[3-9]xl\b'
 rule "rounded-xl and up in feature code" '\brounded-(xl|[2-9]xl)\b'
 rule "bare rounded" "[\"' ]rounded[\"' ]"
-# phase 5: rule "sm/xl/2xl breakpoint" '\b(sm|xl|2xl):[a-z-]'
+rule "sm/xl/2xl breakpoint" '\b(sm|xl|2xl):[a-z-]'
 
 exit $fail
