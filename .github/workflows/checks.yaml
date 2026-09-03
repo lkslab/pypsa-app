@@ -116,7 +116,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        backend: [sqlite, postgres]
+        # postgres only on main; PRs already hit it via Integration + E2E.
+        backend: ${{ github.event_name == 'push' && fromJSON('["sqlite","postgres"]') || fromJSON('["sqlite"]') }}
 
 
     env:
@@ -206,8 +207,8 @@ jobs:
     # boots the compose stack and the self-hosted runner is not guaranteed to have
     # a Docker daemon. The other jobs only need Python/Node, so they can keep floating.
     runs-on: ubuntu-latest
-    # A cold stack builds the app image, and the fixture workflow ships no
-    # pixi.lock, so its first Snakemake run pays a full conda solve.
+    # A cold stack builds the app image; the fixture ships a pixi.lock so its
+    # first Snakemake run installs from the lock instead of a full conda solve.
     timeout-minutes: 45
     steps:
     - name: Checkout repository
@@ -283,8 +284,7 @@ jobs:
 
     # Before the stack, not just before the browser. Playwright transpiles the
     # specs without checking them, so a type error would otherwise surface
-    # mid-journey, after a cold compose build and a conda solve. Neither step
-    # needs the stack.
+    # mid-journey, after a cold compose build. Neither step needs the stack.
     - name: Type-check
       working-directory: e2e
       run: npm run typecheck
