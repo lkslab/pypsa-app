@@ -51,7 +51,7 @@ dependencies = [
 # Server mode backend: PostgreSQL and Redis (sessions + cache).
 server = [
     "psycopg2-binary>=2.9,<3",
-    "redis>=6.4,<7",
+    "redis>=6.4,<9",
 ]
 
 agent = [
