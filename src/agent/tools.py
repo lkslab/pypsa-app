@@ -16,6 +16,7 @@ import httpx
 from pydantic_ai import Agent, ModelRetry, RunContext
 from pydantic_ai.tools import ToolDefinition
 
+from agent.artifact_tools import artifact_toolset
 from agent.deps import TurnDeps
 from agent.deps import headers as _headers
 from agent.executor import ExecResult
@@ -65,7 +66,9 @@ geographies outside Europe. Retrieval discipline:
 
 
 agent: Agent[TurnDeps, str] = Agent(
-    deps_type=TurnDeps, instructions=INSTRUCTIONS, toolsets=[knowledge_toolset]
+    deps_type=TurnDeps,
+    instructions=INSTRUCTIONS,
+    toolsets=[knowledge_toolset, artifact_toolset],
 )
 
 
@@ -99,12 +102,29 @@ def project_instructions(ctx: RunContext[TurnDeps]) -> str:
     return (
         f"This session works in {root}, a checkout of {workflow}; tool paths "
         "are relative to it. .pypsa-app/ inside it is app state, not workflow "
-        "content; promote networks instead of writing there. If the directory "
+        "content; report.md, tracker.yaml and bundle.yaml there are managed "
+        "through the artifact tools, direct writes under .pypsa-app/ remain "
+        "off limits. If the directory "
         "is empty, call create_workspace, tell the user the clone is "
         "materializing in the background, and end the turn. Otherwise edit the "
         "config, dispatch with the snakemake tool, read outputs in place, and "
         "promote a solved network with promote_network. Check `git status` and "
         "`git diff` first; the tree may carry edits from earlier turns."
+    )
+
+
+@agent.instructions
+def artifact_instructions(ctx: RunContext[TurnDeps]) -> str:
+    """Tell the model about the session's tracked artifacts and their discipline."""
+    if ctx.deps.project is None:
+        return ""
+    return (
+        "report.md, tracker.yaml and bundle.yaml are the session's tracked "
+        "artifacts; read, write and edit them only through the artifact tools "
+        "(read_artifact, write_artifact, edit_artifact), never by writing into "
+        ".pypsa-app/ directly. Each write or edit returns a verdict of "
+        "pass/warn/fail/skip findings; any finding at level fail ([FAIL]) must "
+        "be fixed before moving on, warn findings are advisory."
     )
 
 
