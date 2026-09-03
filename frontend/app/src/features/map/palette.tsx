@@ -10,6 +10,7 @@ import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
@@ -123,7 +124,10 @@ export function MapPalette(props: {
             </DropdownMenuCheckboxItem>
           ))}
           <DropdownMenuSeparator />
-          <DropdownMenuLabel>Basemap</DropdownMenuLabel>
+          {/* GroupLabel must sit inside a Group or Base UI throws (error #31). */}
+          <DropdownMenuGroup>
+            <DropdownMenuLabel>Basemap</DropdownMenuLabel>
+          </DropdownMenuGroup>
           <DropdownMenuRadioGroup
             value={layers.basemap}
             onValueChange={(v) => layers.onBasemap(v as Basemap)}
