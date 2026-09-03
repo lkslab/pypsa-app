@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""capacity_mix -- installed capacity by carrier (GW), one network.
+"""capacity_mix: installed capacity by carrier (GW), one network.
 
 The baseline anchor for "here is your system today", or a run's optimized
 build-out. Generators + storage units; p_nom_opt when solved. A network
@@ -87,4 +87,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    lib.run_card(main)

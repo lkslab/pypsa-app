@@ -190,7 +190,7 @@ def rect_segments(b: Rect) -> list[Segment]:
 def seg_candidates(seg: Segment, area: float) -> list[Rect]:
     """Rectangles of the given area seated flush on a boundary segment.
     Seated widths: squarest, both ratio extremes, and the segment length
-    itself (clamped) -- the last one closes notches exactly."""
+    itself (clamped). The last one closes notches exactly."""
     (p1, p2, nx, ny) = seg
     length = abs(p2[0] - p1[0]) + abs(p2[1] - p1[1])
     w_lo, w_hi = math.sqrt(area / RATIO), math.sqrt(area * RATIO)
@@ -286,7 +286,7 @@ def pack(  # noqa: PLR0912 (ported verbatim from zygon's packing algorithm; spli
 def pack_safe(areas: list[float], refine_passes: int = 2) -> list[Rect]:
     """pack() with a never-fails fallback: if the greedy packer finds no
     admissible flush position (rare degenerate area lists), fall back to a
-    plain column of squares stacked downward from the anchor -- ugly but
+    plain column of squares stacked downward from the anchor. Ugly but
     valid, and the map still renders."""
     try:
         return pack(areas, refine_passes=refine_passes)

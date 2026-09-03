@@ -14,7 +14,7 @@ project workdir layout).
 
 Deterministic: renewable and load profiles come from a fixed-seed RNG, so
 re-running this script reproduces the same committed file byte-for-byte
-(module the solver's own float rounding).
+(modulo the solver's own float rounding).
 """
 
 import json

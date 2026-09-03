@@ -102,6 +102,53 @@ def test_reference_note_when_snapshots_differ(
     assert note in capsys.readouterr().err
 
 
+def test_params_at_file_missing_exits_with_schema_error(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit) as exc:
+        lib._params("@/no/such/params.json", SCHEMA, "capacity_mix")  # noqa: SLF001
+    assert exc.value.code == 2
+    assert "not readable" in capsys.readouterr().err
+
+
+def test_run_card_turns_an_unexpected_exception_into_one_stderr_line(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def boom() -> None:
+        msg = "boom"
+        raise RuntimeError(msg)
+
+    with pytest.raises(SystemExit) as exc:
+        lib.run_card(boom)
+
+    assert exc.value.code == 1
+    err = capsys.readouterr().err
+    assert err.count("\n") == 1
+    assert "boom" in err
+
+
+def test_run_card_lets_a_schema_error_systemexit_through() -> None:
+    def calls_fail() -> None:
+        lib.validate_params({"nope": 1}, SCHEMA, "capacity_mix")
+
+    with pytest.raises(SystemExit) as exc:
+        lib.run_card(calls_fail)
+
+    assert exc.value.code == 2
+
+
+def test_onshore_regions_finds_the_fixture_geojson() -> None:
+    n = lib.load_network(NETWORK)
+
+    regions = lib.onshore_regions(NETWORK, n)
+
+    assert regions is not None
+    assert set(regions) == {"GB0 0", "GB0 1", "GB0 2"}
+    for rings in regions.values():
+        assert rings
+        assert all(len(ring) >= 4 for ring in rings)
+
+
 def test_draw_basemap_with_no_dir_draws_nothing_and_notes(
     capsys: pytest.CaptureFixture[str],
 ) -> None:

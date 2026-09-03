@@ -5,12 +5,12 @@ Ported from zygon's plots/zygon_style.py verbatim in computation and look,
 fully typed. The FAM table carries pypsa-earth nice-name carriers and a
 keyword fallback so unknown carriers land in the right semantic family.
 
-Cards get all of this through lib.py; import this module directly only for
+Cards get all of this through lib.py. Import this module directly only for
 the knobs (THEME, color_for) or the map marks.
 
 Basemap ground (draw_basemap) reads its cached land/border json from a
 directory set through set_basemap_dir, replacing zygon's
-Path(__file__)-relative cache -- the caller passes --basemaps DIR.
+Path(__file__)-relative cache. The caller passes --basemaps DIR.
 """
 
 from __future__ import annotations
@@ -52,7 +52,7 @@ THEME: dict[str, Any] = {
     "baseline": "#54595d",  # baseline marker color (bullet tick)
     "delta": "#a3542f",  # color for signed delta labels
     "ref": "#c1272d",  # validation reference overlay (dashed line +
-    # source text) -- a clear red, unmissable over any carrier fill
+    # source text): a clear red, unmissable over any carrier fill
     "land": "#eef0f1",
     "coast": "#b4babe",
     "ocean": "#ffffff",
@@ -207,8 +207,8 @@ _TINT = [0, 0.22, 0.42, 0.58, 0.70, 0.78, 0.84, 0.89]  # per-family whitening
 # Raw pypsa carrier names never surface in a figure: every label/legend/tick
 # goes through label_for(). Seeded from pypsa-eur's plotting nice_names
 # (config/plotting.default.yaml:nice_names) and extended for the sector
-# carriers; meta.json numbers ALWAYS keep the raw names -- the mapping is
-# display-only, so pins never move. Extend NICE like FAM; carriers without
+# carriers. meta.json numbers ALWAYS keep the raw names: the mapping is
+# display-only, so pins never move. Extend NICE like FAM. Carriers without
 # an entry fall through the substring rules, then pass unchanged.
 NICE: dict[str, str] = {
     "onwind": "Onshore Wind",
@@ -351,7 +351,7 @@ def color_for(carrier: str) -> str:
 
 def horizon_shades(k: int) -> list[str]:
     """k shades of the electricity navy, light (early horizon) to full
-    (latest) -- the pathway card's per-horizon coding."""
+    (latest): the pathway card's per-horizon coding."""
     if k <= 1:
         return [BASES["elec"]]
     return [shade(BASES["elec"], 0.55 * (k - 1 - j) / (k - 1)) for j in range(k)]
@@ -489,7 +489,7 @@ def stacked_bars(  # noqa: PLR0913, PLR0917 (matches the interface's fixed stack
     totals  headline number annotated over each bar (default: the stack sum);
             the signed delta vs the FIRST label is labelled from these.
     marks   per-bar reference level (a CO2 cap, a target) drawn in the
-            baseline color across the bar -- the bullet tick's sibling; None
+            baseline color across the bar, the bullet tick's sibling. None
             entries are skipped.
 
     Positive segments stack up from zero, negative segments down, so an
@@ -499,7 +499,7 @@ def stacked_bars(  # noqa: PLR0913, PLR0917 (matches the interface's fixed stack
     if totals is None:
         totals = [sum(series[lab].get(c, 0.0) for c in order) for lab in labels]
     # the tallest half-stack sets every threshold (a balance sums to ~0, so
-    # the stack extent -- not the total -- is what the reader sees)
+    # the stack extent, not the total, is what the reader sees)
     extent = max(
         [
             abs(sum(v for v in (series[lab].get(c, 0.0) for c in order) if v > 0))
@@ -585,7 +585,7 @@ def stacked_bars(  # noqa: PLR0913, PLR0917 (matches the interface's fixed stack
                 zorder=4,
             )
 
-    # network names are free text -- wrap them to the room each bar has
+    # network names are free text, wrap them to the room each bar has
     fig = cast("Figure", ax.figure)
     avail = label_width_in or (
         fig.get_size_inches()[0] * ax.get_position().width / len(labels)
@@ -621,7 +621,7 @@ def ref_lines(
 ) -> None:
     """External validation data points drawn over the bars: for each item a
     dashed line at its value plus its source text ("IEA 2023: 28.0"). NOT a
-    comparison mark (never a legend entry) -- the inline source text IS the
+    comparison mark (never a legend entry): the inline source text IS the
     identification.
 
     items   [{"value": float, "label": str, "pos": row/bar index | None}];
@@ -715,7 +715,7 @@ def node_blocks(  # noqa: PLR0913, PLR0917 (matches the interface's fixed node_b
     squashes y so squares render square on a lat/lon axes. insets (optional,
     parallel to parts) are area fractions [0, 1]: each draws a low-alpha
     grey rectangle flush in its part's lower-left corner covering that
-    fraction of the part's area -- the already-built share, the colored
+    fraction of the part's area: the already-built share, the colored
     remainder reading as expansion. Returns the footprint's y-extents
     (above, below) in squashed data units, for label placement."""
     tr = Affine2D().scale(1.0, 1.0 / aspect).translate(x, y) + ax.transData
@@ -838,7 +838,7 @@ def flow_arrows(  # noqa: PLR0913, PLR0917 (matches the interface's fixed flow_a
     each offset to the right of its own travel direction (the two-way-
     traffic reading), tail width proportional to value/wmax. The offset is
     computed in display space, so the lat/lon aspect correction needs no
-    manual math. A direction below min_frac*wmax draws no arrow -- an idle
+    manual math. A direction below min_frac*wmax draws no arrow: an idle
     direction stays invisible, an idle corridor is just its base line."""
     if wmax <= 0:
         return
@@ -921,7 +921,7 @@ def map_flow_legend(
 
 def region_cmap(base_hex: str) -> LinearSegmentedColormap:
     """Sequential choropleth ramp inside ONE semantic family: near-white
-    tint of the base up to a slightly darkened base -- an electricity map
+    tint of the base up to a slightly darkened base. An electricity map
     reads navy, an H2 map plum, without leaving the house palette."""
     # start at a clearly-tinted light shade, not white: the palest cell must
     # still read as a cell against the neutral land fill
@@ -969,7 +969,7 @@ def draw_model_regions(
     ax: Axes, rings: Sequence[Sequence[tuple[float, float]]], zorder: float = 0.8
 ) -> None:
     """The regions the MODEL actually sees (per-bus onshore Voronoi cells)
-    as thin dashed outlines over the geographic ground -- the reader can
+    as thin dashed outlines over the geographic ground, so the reader can
     tell model resolution from geography at a glance. rings = list of
     lon/lat coordinate rings (see lib.onshore_regions)."""
     if not rings:
@@ -987,7 +987,7 @@ def draw_model_regions(
 
 # ── basemap: real coastline ground for network maps ─────────────────────────
 # Cache files (_land50m.json, _admin1_10m.json, _admin0_50m.json) come from
-# --basemaps DIR, set through set_basemap_dir -- replaces zygon's
+# --basemaps DIR, set through set_basemap_dir. Replaces zygon's
 # Path(__file__)-relative repo cache. Missing directory or file degrades to
 # no ground at all (one stderr note), rather than zygon's graticule-only
 # fallback: the caller chose not to pass basemaps, so the figure says so.
@@ -1095,7 +1095,7 @@ def draw_basemap(
             )
         )
     # admin boundaries: regional (admin-1) faint and thin under country
-    # (admin-0) darker and thick -- both world-wide caches, bbox-clipped here
+    # (admin-0) darker and thick, both world-wide caches, bbox-clipped here
     for fname, color, lw, z in (
         ("_admin1_10m.json", t["border_soft"], 0.45, 0.6),
         ("_admin0_50m.json", t["border"], 1.0, 0.7),

@@ -33,7 +33,7 @@ with one stderr line on any other failure.
 
 Outputs (the artifact triple):
     figure.png    always (matplotlib, house style)
-    figure.html   always -- interactive plotly when the card provides one,
+    figure.html   always: interactive plotly when the card provides one,
                   else a self-contained base64 embed of the png
     meta.json     always: plot_id, effective params, source (copied from
                   --source verbatim), headline numbers, caption, created.
@@ -56,7 +56,7 @@ import pandas as pd
 from pypsa_app.plots import style as house_style
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping, Sequence
+    from collections.abc import Callable, Iterable, Mapping, Sequence
     from types import ModuleType
 
     import pypsa
@@ -67,7 +67,7 @@ Params = dict[str, Any]
 
 class Source(TypedDict, total=False):
     """Provenance the caller composes and every card copies into meta.json
-    verbatim -- never inferred, never given an absolute path."""
+    verbatim. Never inferred, never given an absolute path."""
 
     kind: str
     path: str
@@ -84,11 +84,25 @@ def _fail(message: str, code: int = 1) -> NoReturn:
 
 class _ArgParser(argparse.ArgumentParser):
     """argparse.ArgumentParser whose usage errors follow the card contract:
-    one stderr line, exit 1 -- never argparse's default two-line usage
-    dump at exit 2 (exit 2 is reserved for a --params schema error)."""
+    one stderr line, exit 1. Never argparse's default two-line usage dump
+    at exit 2 (exit 2 is reserved for a --params schema error)."""
 
     def error(self, message: str) -> NoReturn:
         _fail(f"error: {message}")
+
+
+def run_card(main: Callable[[], None]) -> None:
+    """The entry point every card's `if __name__ == "__main__":` block
+    calls instead of main() directly. A schema error (_fail) or a usage
+    error (_ArgParser.error) already exits clean, but any other exception
+    would otherwise print a full traceback: this turns it into the
+    contract's one stderr line and exit 1 instead."""
+    try:
+        main()
+    except SystemExit:
+        raise
+    except Exception as e:  # noqa: BLE001 (the contract's catch-all: one stderr line, exit 1, never a traceback)
+        _fail(f"error: {e}")
 
 
 # ── params ───────────────────────────────────────────────────────────────────
@@ -121,8 +135,8 @@ def check_refs(
     refs: list[Any], plot_id: str, scope_key: str = "carrier"
 ) -> list[dict[str, Any]]:
     """Shape-check the `refs` validation-overlay param (validate_params only
-    checks it is a list). Returns the normalized list. Row RESOLUTION --
-    whether the named carrier/network actually shows -- happens later,
+    checks it is a list). Returns the normalized list. Row RESOLUTION,
+    whether the named carrier/network actually shows, happens later,
     inside barh_vs/stacked_vs, where the final shown row set exists."""
     shape = f'{{"value": <number>, "label": "<source text>"[, "{scope_key}": <str>]}}'
     if len(refs) > _MAX_REFS:
@@ -171,7 +185,7 @@ def check_refs(
 
 def validate_params(raw: Any, schema: Mapping[str, Any], plot_id: str) -> Params:
     """Schema: {key: {"type": t, "default": d, "help": str[, "choices": [...]]}}.
-    Errors name the illegal key and list what IS legal -- the agent's
+    Errors name the illegal key and list what IS legal: the agent's
     self-correction surface."""
     if raw is not None and not isinstance(raw, dict):
         _fail(
@@ -211,7 +225,10 @@ def validate_params(raw: Any, schema: Mapping[str, Any], plot_id: str) -> Params
 def _params(raw: str, schema: Mapping[str, Any], plot_id: str) -> Params:
     """--params JSON (or @file) -> validated params dict."""
     if raw.startswith("@"):
-        raw = Path(raw[1:]).read_text()
+        try:
+            raw = Path(raw[1:]).read_text()
+        except OSError as e:
+            _fail(f"error: --params file not readable: {e}", code=2)
     try:
         data = json.loads(raw)
     except json.JSONDecodeError as e:
@@ -428,7 +445,7 @@ def reference_note(n: pypsa.Network, ref: pypsa.Network) -> str | None:
 # ── house style + output ─────────────────────────────────────────────────────
 # All looks live in style.py (vendored design handoff): rcParams, the
 # semantic carrier palette, the bullet comparison mark, the map ground.
-# Cards stay about DATA -- a card that styles by hand is off-house.
+# Cards stay about DATA. A card that styles by hand is off-house.
 
 
 def style() -> ModuleType:
@@ -760,13 +777,13 @@ def stacked_vs(  # noqa: PLR0912, PLR0913, PLR0917 (matches the documented stack
 ) -> tuple[Figure, Any | None, list[float], dict[str, dict[str, float]]]:
     """The house N-network figure: ONE stacked bar per network, carriers as
     the segments (the comparative series). Carriers are ordered by their
-    largest magnitude anywhere in the set -- biggest at the bottom of every
-    stack, so the eye compares like with like -- and everything past `top`
+    largest magnitude anywhere in the set, biggest at the bottom of every
+    stack, so the eye compares like with like, and everything past `top`
     folds into 'other'. Deltas are measured against labels[0].
 
     refs (see check_refs) overlays validation references: dashed segment
-    over the named network's bar (scope key "network" = a label), full-
-    width dashed line when unscoped -- the cap `marks` system's dashed
+    over the named network's bar (scope key "network" = a label), a full-
+    width dashed line when unscoped, the cap `marks` system's dashed
     sibling.
 
     series: {label: {carrier: value}}. Returns
@@ -965,7 +982,7 @@ def transmission_nodes(n: pypsa.Network) -> tuple[pd.DataFrame, dict[str, str]]:
 
 
 # load-shedding pseudo-generators: fictional capacity the solver may buy at
-# absurd cost, not fleet -- NEVER surfaces in a figure (capacity, energy,
+# absurd cost, not fleet. NEVER surfaces in a figure (capacity, energy,
 # assumptions alike)
 PSEUDO_CARRIERS = ("load", "load shedding")
 
