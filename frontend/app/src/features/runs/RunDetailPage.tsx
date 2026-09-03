@@ -69,7 +69,7 @@ import {
 } from "@/lib/api/queries"
 import { Link, useNavigate, useParams } from "react-router"
 import { useUrlField } from "@/stores/use-url-field"
-import { formatDuration, percentOf } from "@/lib/format"
+import { formatDuration, humanize, percentOf } from "@/lib/format"
 import { DateTime } from "@/components/date-time"
 import { DetailSkeleton, TableSkeleton } from "@/components/skeletons"
 import { useBreadcrumb } from "@/stores/breadcrumb"
@@ -497,7 +497,7 @@ function ConfigTab({ runId }: { runId: string }) {
                 options={compareOptions}
                 value={compareId}
                 onSelect={setCompareId}
-                placeholder="Compare with run…"
+                placeholder="Run to compare"
                 emptyText="No matching runs."
                 className="h-7 w-64 text-xs"
                 aria-label="Compare with another run"
@@ -761,12 +761,12 @@ export default function RunDetailPage() {
               ) : writable ? (
                 <Button variant="ghost" size="sm" onClick={toggleVisibility}>
                   <VisibilityIcon visibility={run.visibility} className="size-4" />
-                  {run.visibility}
+                  {humanize(run.visibility)}
                 </Button>
               ) : (
                 <span className="flex items-center gap-1 px-2 text-xs text-muted-foreground">
                   <VisibilityIcon visibility={run.visibility} className="size-3.5" />
-                  {run.visibility}
+                  {humanize(run.visibility)}
                 </span>
               ))}
             {writable && terminal && (

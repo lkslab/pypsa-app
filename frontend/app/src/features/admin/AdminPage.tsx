@@ -46,7 +46,7 @@ import {
   useSetUserRole,
 } from "@/lib/api/queries"
 import { useNavigate, useParams } from "react-router"
-import { formatBytes, formatDate } from "@/lib/format"
+import { formatBytes, humanize } from "@/lib/format"
 import { DateTime } from "@/components/date-time"
 import { useListState, useOffsetGuard } from "@/stores/use-list-state"
 import { showDialog } from "@/stores/dialogs"
@@ -68,7 +68,7 @@ const NETWORK_COLUMNS: ListColumn<NetworkResponse>[] = [
   {
     value: "visibility",
     label: "Visibility",
-    cell: (n) => <Badge variant="secondary">{n.visibility}</Badge>,
+    cell: (n) => <Badge variant="secondary">{humanize(n.visibility)}</Badge>,
   },
   { value: "size", label: "Size", sortField: "record_size", cell: (n) => formatBytes(n.record_size) },
   {
@@ -175,7 +175,7 @@ function UsersTab() {
             <SelectContent>
               {USER_ROLES.map((r) => (
                 <SelectItem key={r} value={r}>
-                  {r}
+                  {humanize(r)}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -298,11 +298,14 @@ const SERVICE_ACCOUNT_COLUMNS: DataTableColumnDef<ServiceAccountResponse>[] = [
     id: "expires",
     accessorKey: "expires_at",
     header: "Expires",
-    cell: ({ row }) => (
-      <span className="text-sm text-muted-foreground">
-        {row.original.expires_at ? formatDate(row.original.expires_at) : "never"}
-      </span>
-    ),
+    cell: ({ row }) =>
+      row.original.expires_at ? (
+        <span className="text-sm text-muted-foreground">
+          <DateTime value={row.original.expires_at} variant="absolute" />
+        </span>
+      ) : (
+        <span className="text-sm text-muted-foreground">never</span>
+      ),
   },
   {
     id: "backends",
@@ -482,7 +485,7 @@ function RunsTab() {
 
   const total = data?.meta.total ?? 0
   useOffsetGuard(offset, total, isLoading, setList)
-  const statusOptions = (data?.meta.statuses ?? []).map((s) => ({ value: s, label: s }))
+  const statusOptions = (data?.meta.statuses ?? []).map((s) => ({ value: s, label: humanize(s) }))
   const backendOptions = (data?.meta.backends ?? []).map((b) => ({ value: b.id, label: b.name }))
 
   return (
@@ -609,7 +612,9 @@ const BACKEND_COLUMNS: DataTableColumnDef<BackendResponse>[] = [
     accessorKey: "created_at",
     header: "Created",
     cell: ({ row }) => (
-      <span className="text-sm text-muted-foreground">{formatDate(row.original.created_at)}</span>
+      <span className="text-sm text-muted-foreground">
+        <DateTime value={row.original.created_at} variant="absolute" />
+      </span>
     ),
   },
 ]
@@ -627,7 +632,7 @@ function BackendsTab() {
         <Empty className="border-0 py-0">
           <EmptyHeader>
             <EmptyDescription>
-              No backends configured. Set SNAKEDISPATCH_BACKENDS on the server.
+              No backends configured. Add one in the server configuration.
             </EmptyDescription>
           </EmptyHeader>
         </Empty>

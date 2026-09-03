@@ -112,8 +112,8 @@ export function CreateRunDialog({ open, initial, onOpenChange }: Props) {
         <DialogHeader>
           <DialogTitle>{initial ? "Run again" : "Launch run"}</DialogTitle>
           <DialogDescription>
-            Run a Snakemake workflow — a reproducible pipeline defined in a git repository — on a
-            compute backend.
+            Run a workflow — a reproducible pipeline defined in a git repository — on a compute
+            backend.
           </DialogDescription>
         </DialogHeader>
 
@@ -136,7 +136,7 @@ export function CreateRunDialog({ open, initial, onOpenChange }: Props) {
                 options={projects.map((p) => ({ value: p.id, label: p.name }))}
                 value={form.projectId || null}
                 onSelect={(v) => set("projectId", v)}
-                placeholder="Select a project"
+                placeholder="Project"
                 emptyText="No projects yet."
                 aria-label="Project"
               />
@@ -172,7 +172,7 @@ export function CreateRunDialog({ open, initial, onOpenChange }: Props) {
                 items={activeBackends.map((b) => ({ value: b.id, label: b.name }))}
               >
                 <SelectTrigger>
-                  <SelectValue placeholder="Select backend" />
+                  <SelectValue placeholder="Backend" />
                 </SelectTrigger>
                 <SelectContent>
                   {activeBackends.map((b) => (

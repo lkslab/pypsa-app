@@ -93,7 +93,7 @@ function ServerNewProjectDialog({ open, onOpenChange }: DialogProps) {
               rows={2}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="What this project is for"
+              placeholder="Grid study for the Nordics"
             />
           </Field>
           <DialogFooter>

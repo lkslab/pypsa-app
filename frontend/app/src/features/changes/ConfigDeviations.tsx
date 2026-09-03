@@ -26,7 +26,7 @@ export function ConfigDeviations({
         <GitCompareArrows className="size-3.5" />
         <span className="font-mono">{baseSha.slice(0, 8)}</span>
         <span>
-          {deviations.length}{" "}
+          <span className="tabular-nums">{deviations.length}</span>{" "}
           {deviations.length === 1 ? "deviation" : "deviations"} from defaults
         </span>
       </div>

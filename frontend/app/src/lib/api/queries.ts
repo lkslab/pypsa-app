@@ -28,6 +28,7 @@ import { clearDirty } from "@/stores/dirty"
 import { useNavigate } from "react-router"
 import { revealTasks } from "@/stores/shell"
 import { closeDeletedTab, removeProjectTabs, tabKey } from "@/stores/tabs"
+import { humanize } from "@/lib/format"
 import { queryClient } from "./query-client"
 import { runTask } from "./tasks"
 import {
@@ -996,7 +997,9 @@ export function useSetUserRole() {
     onSuccess: (_data, { role }) => {
       // Its siblings toast; without one the select just closes and the admin
       // cannot tell whether a privilege change took.
-      toast.success(role === "pending" ? "Access revoked, user set to pending" : `Role set to ${role}`)
+      toast.success(
+        role === "pending" ? "Access revoked, user set to pending" : `Role set to ${humanize(role)}`,
+      )
       invalidateUsers(qc)
     },
     onError: showApiError,

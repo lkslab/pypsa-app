@@ -19,6 +19,7 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { humanize } from "@/lib/format"
 import type { ChartBlock, KpiBlock, StatisticName, VizType } from "./blocks"
 import { newChartBlock, statisticLabel, STATISTICS, VIZ_TYPES } from "./blocks"
 
@@ -210,8 +211,8 @@ export function BlockDialog({ open, onOpenChange, block, onSubmit }: Props) {
                 className="flex-wrap justify-start"
               >
                 {VIZ_TYPES.map((viz) => (
-                  <ToggleGroupItem key={viz} value={viz} className="capitalize">
-                    {viz}
+                  <ToggleGroupItem key={viz} value={viz}>
+                    {humanize(viz)}
                   </ToggleGroupItem>
                 ))}
               </ToggleGroup>

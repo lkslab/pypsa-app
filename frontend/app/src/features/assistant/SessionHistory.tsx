@@ -9,6 +9,7 @@ import { ArrowLeft, Pencil, Search, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { IconButton } from "@/components/icon-button"
+import { DateTime } from "@/components/date-time"
 import { RunStatusDot } from "@/features/runs/status"
 import type { AgentSessionResponse, RunStatus } from "@/lib/api/client"
 import {
@@ -17,7 +18,7 @@ import {
   useDeleteAgentSession,
   useUpdateAgentSession,
 } from "@/lib/api/queries"
-import { formatRelative, relativeDateGroup, type DateGroup } from "@/lib/format"
+import { relativeDateGroup, type DateGroup } from "@/lib/format"
 
 const GROUP_ORDER: DateGroup[] = ["Today", "Yesterday", "Previous 7 days", "Older"]
 
@@ -151,7 +152,9 @@ function SessionRow({
         className="flex min-w-0 flex-1 flex-col items-start text-left"
       >
         <span className="w-full truncate text-sm">{session.name}</span>
-        <span className="text-xs text-muted-foreground">{formatRelative(session.updated_at)}</span>
+        <span className="text-xs text-muted-foreground">
+          <DateTime value={session.updated_at} />
+        </span>
       </button>
       {session.pending_run && <RunStatusDot status={session.pending_run.status as RunStatus} />}
       <IconButton

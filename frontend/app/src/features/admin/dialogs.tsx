@@ -25,6 +25,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { IconButton } from "@/components/icon-button"
 import type { ServiceAccountCreatedResponse, UserRole } from "@/lib/api/client"
 import { copyToClipboard } from "@/lib/clipboard"
+import { humanize } from "@/lib/format"
 import {
   USER_ROLES,
   useAdminBackends,
@@ -86,7 +87,7 @@ export function CreateUserDialog({ open, onOpenChange }: DialogProps) {
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="Optional"
+              placeholder="user@example.org"
             />
           </Field>
           <Field>
@@ -110,7 +111,7 @@ export function CreateUserDialog({ open, onOpenChange }: DialogProps) {
               <SelectContent>
                 {USER_ROLES.map((r) => (
                   <SelectItem key={r} value={r}>
-                    {r}
+                    {humanize(r)}
                   </SelectItem>
                 ))}
               </SelectContent>

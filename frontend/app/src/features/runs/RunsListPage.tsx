@@ -139,7 +139,7 @@ export default function RunsListPage() {
         <div className="flex flex-wrap items-end gap-4">
           <div className="min-w-0 flex-1">
             <h1 className="text-2xl font-semibold tracking-tight">Runs</h1>
-            <p className="text-sm text-muted-foreground">Snakemake workflows launched on a backend.</p>
+            <p className="text-sm text-muted-foreground">Workflow runs executed on a compute backend.</p>
           </div>
           <Button onClick={openNewRun}>{newRunButtonContent}</Button>
         </div>
@@ -287,7 +287,7 @@ export default function RunsListPage() {
                 <EmptyHeader>
                   <EmptyTitle>No runs yet</EmptyTitle>
                   <EmptyDescription>
-                    Launch a Snakemake workflow to solve networks on a backend.
+                    Launch a workflow to build and solve networks on a backend.
                   </EmptyDescription>
                 </EmptyHeader>
                 <EmptyContent>

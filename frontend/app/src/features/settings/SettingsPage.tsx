@@ -5,6 +5,7 @@ import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui
 import { Input } from "@/components/ui/input"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { useChangePassword } from "@/lib/api/queries"
+import { humanize } from "@/lib/format"
 import { useAuth } from "@/stores/auth"
 import { useThemeStore, type Theme } from "@/stores/theme"
 import { AgentLLMSettings } from "./AgentLLMSettings"
@@ -130,14 +131,14 @@ export default function SettingsPage() {
               <dt className="text-muted-foreground">PyPSA version</dt>
               <dd>{version?.pypsa_version ?? "–"}</dd>
               <dt className="text-muted-foreground">Mode</dt>
-              <dd>{version?.mode ?? "–"}</dd>
+              <dd>{version?.mode ? humanize(version.mode) : "–"}</dd>
               <dt className="text-muted-foreground">Runs enabled</dt>
               <dd>{version?.runs_enabled ? "yes" : "no"}</dd>
               <dt className="text-muted-foreground">Session</dt>
               <dd>
                 {mode === "single-user"
                   ? "single-user mode (authentication disabled)"
-                  : (user ? `${user.username} (${user.role})` : mode)}
+                  : (user ? `${user.username} (${humanize(user.role)})` : mode)}
               </dd>
             </dl>
           </SettingsSection>
