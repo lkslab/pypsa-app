@@ -51,7 +51,7 @@ dependencies = [
 # Server mode backend: PostgreSQL and Redis (sessions + cache).
 server = [
     "psycopg2-binary>=2.9,<3",
-    "redis>=6.4,<7",
+    "redis>=6.4,<9",
 ]
 
 agent = [
@@ -71,7 +71,7 @@ runs = [
 dev = [
     # Pinned to the .pre-commit-config.yaml rev so `make check` and the hook
     # cannot disagree about what is a lint error. Bump both together.
-    "ruff==0.15.9",
+    "ruff==0.16.4",
     "mypy>=1.19,<3",
     "types-PyYAML>=6",
     "pytest>=9.1.1,<10",

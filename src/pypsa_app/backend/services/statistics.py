@@ -65,7 +65,7 @@ def get_statistics_batch(
                     parameters=spec.get("parameters") or {},
                 )
             }
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             logger.warning(
                 "Batch statistic failed",
                 exc_info=True,

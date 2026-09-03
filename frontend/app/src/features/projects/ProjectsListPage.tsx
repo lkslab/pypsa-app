@@ -293,7 +293,7 @@ export default function ProjectsListPage() {
                   </EmptyDescription>
                 </EmptyHeader>
                 <EmptyContent>
-                  <Button onClick={() => showDialog({ kind: "new-project" })}>
+                  <Button variant="outline" onClick={() => showDialog({ kind: "new-project" })}>
                     <FolderPlus className="size-4" />
                     New project
                   </Button>

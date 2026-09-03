@@ -79,7 +79,7 @@ class SnakedispatchClient:
                     jobs_by_rule.setdefault(j.get("rule", ""), []).append(j)
                 for rule in result["rules"]:
                     rule["jobs"] = jobs_by_rule.get(rule["name"], [])
-            except Exception:  # noqa: BLE001
+            except Exception:
                 logger.debug("Failed to enrich job with workflow data", exc_info=True)
         return cast("dict[str, Any]", result)
 
