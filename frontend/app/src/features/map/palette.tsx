@@ -53,13 +53,13 @@ export function MapPalette(props: {
   const hits = search.hits.slice(0, HIT_CAP)
 
   return (
-    <div className="absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-0.5 rounded-full border border-border bg-popover p-1 text-popover-foreground shadow-md">
+    <div className="absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-0.5 rounded-full border border-border bg-popover p-1 text-popover-foreground shadow-md max-md:bottom-9">
       <IconButton
         label="Pan"
         aria-pressed={mode === "pan"}
         variant={mode === "pan" ? "secondary" : "ghost"}
         size="icon-sm"
-        className="rounded-full"
+        className="rounded-full max-md:size-11"
         onClick={() => onMode("pan")}
       >
         <Hand />
@@ -69,7 +69,7 @@ export function MapPalette(props: {
         aria-pressed={mode === "lasso"}
         variant={mode === "lasso" ? "secondary" : "ghost"}
         size="icon-sm"
-        className="rounded-full"
+        className="rounded-full max-md:size-11"
         onClick={() => onMode("lasso")}
       >
         <Lasso />
@@ -77,7 +77,7 @@ export function MapPalette(props: {
 
       <Popover>
         <PopoverTrigger
-          render={<IconButton label="Search buses" variant="ghost" size="icon-sm" className="rounded-full" />}
+          render={<IconButton label="Search buses" variant="ghost" size="icon-sm" className="rounded-full max-md:size-11" />}
         >
           <Search />
         </PopoverTrigger>
@@ -107,7 +107,7 @@ export function MapPalette(props: {
 
       <DropdownMenu>
         <DropdownMenuTrigger
-          render={<IconButton label="Layers" variant="ghost" size="icon-sm" className="rounded-full" />}
+          render={<IconButton label="Layers" variant="ghost" size="icon-sm" className="rounded-full max-md:size-11" />}
         >
           <Layers />
         </DropdownMenuTrigger>
@@ -145,7 +145,7 @@ export function MapPalette(props: {
         label="Fit to network"
         variant="ghost"
         size="icon-sm"
-        className="rounded-full"
+        className="rounded-full max-md:size-11"
         onClick={onFit}
       >
         <Maximize />

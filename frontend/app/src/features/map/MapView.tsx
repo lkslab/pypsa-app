@@ -335,7 +335,7 @@ export default function MapView({ networkId }: { networkId: string }) {
         </div>
       )}
 
-      <div className="pointer-events-none absolute inset-0">
+      <div className="pointer-events-none absolute inset-0 z-10">
         {geo && (
           <div className="pointer-events-auto absolute top-2 left-2 flex items-center gap-2">
             <CarrierChip carriers={geo.carriers} value={geo.carrier ?? ""} onChange={setCarrier} />
