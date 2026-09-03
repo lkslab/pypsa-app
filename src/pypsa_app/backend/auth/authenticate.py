@@ -1,18 +1,16 @@
-"""Identity resolution: API key validation, session lookup, auth-disabled mode."""
+"""Identity resolution: session lookup and auth-disabled mode."""
 
 import logging
-from datetime import UTC, datetime, timedelta
 from functools import lru_cache
 from uuid import UUID
 
 from fastapi import HTTPException, Request
-from sqlalchemy import select, update
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.auth.service_accounts import hash_api_key
 from pypsa_app.backend.auth.session import STORE_TRANSIENT_ERRORS, get_session_store
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import ApiKey, User, UserRole
+from pypsa_app.backend.models import User, UserRole
 from pypsa_app.backend.settings import SESSION_COOKIE_NAME, settings
 
 logger = logging.getLogger(__name__)
@@ -82,38 +80,6 @@ def ensure_system_user(db: Session) -> User:
     return system_user
 
 
-def _as_utc(dt: datetime) -> datetime:
-    """Treat a naive timestamp as UTC. SQLite returns datetimes without tzinfo."""
-    return dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt
-
-
-def _authenticate_api_key(token: str, db: Session) -> User | None:
-    """Authenticate a Bearer token and return the linked user, or None."""
-    key_hash = hash_api_key(token)
-    api_key = db.scalars(select(ApiKey).where(ApiKey.key_hash == key_hash)).first()
-    if not api_key:
-        return None
-
-    now = datetime.now(UTC)
-
-    if api_key.expires_at is not None and _as_utc(api_key.expires_at) < now:
-        return None
-
-    # Debounce last_used_at to avoid a write on every request. Persist it on a
-    # dedicated short-lived session. This is identity resolution, not the
-    # request's own work, so it must not commit whatever else the caller's
-    # session holds, and a flush on that session never lands (it rolls back).
-    last_used = api_key.last_used_at
-    if not last_used or (now - _as_utc(last_used)) > timedelta(minutes=5):
-        with new_session() as write_db:
-            write_db.execute(
-                update(ApiKey).where(ApiKey.id == api_key.id).values(last_used_at=now)
-            )
-            write_db.commit()
-
-    return api_key.owner
-
-
 def resolve_current_user(request: Request, db: Session) -> User | None:
     """Return the authenticated user, or None when there is no valid identity.
 
@@ -136,7 +102,7 @@ def resolve_current_user(request: Request, db: Session) -> User | None:
 
 
 def _resolve_identity(request: Request, db: Session) -> User | None:
-    """Resolve identity from the auth-disabled user, a session cookie, or a key."""
+    """Resolve identity from the auth-disabled user or a session cookie."""
     disabled_user = get_auth_disabled_user()
     if disabled_user is not None:
         return disabled_user
@@ -171,13 +137,5 @@ def _resolve_identity(request: Request, db: Session) -> User | None:
                 detail="Authentication service temporarily unavailable."
                 " Please try again.",
             ) from e
-
-    # No valid session, try API key via Bearer token
-    auth_header = request.headers.get("authorization")
-    if auth_header and auth_header.lower().startswith("bearer "):
-        token = auth_header[7:]
-        user = _authenticate_api_key(token, db)
-        if user is not None:
-            return user
 
     return None

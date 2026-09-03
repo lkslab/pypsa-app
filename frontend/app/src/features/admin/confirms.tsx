@@ -1,5 +1,5 @@
 import { ConfirmDialog } from "@/components/ConfirmDialog"
-import { useAdminUserStats, useDeleteServiceAccount, useDeleteUser } from "@/lib/api/queries"
+import { useAdminUserStats, useDeleteUser } from "@/lib/api/queries"
 import { formatBytes } from "@/lib/format"
 import type { DialogRequest } from "@/stores/dialogs"
 
@@ -41,33 +41,6 @@ export function DeleteUserConfirm({
       confirmPhrase={owned.length ? request.label : undefined}
       // Until the stats land there is no phrase to type, which would leave the gate open.
       disabled={isLoading}
-      onConfirm={() =>
-        remove
-          .mutateAsync(request.id)
-          .then(() => onOpenChange(false))
-          .catch(() => {})
-      }
-      onOpenChange={onOpenChange}
-    />
-  )
-}
-
-type DeleteServiceAccountRequest = Extract<DialogRequest, { kind: "deleteServiceAccount" }>
-
-export function DeleteServiceAccountConfirm({
-  request,
-  onOpenChange,
-}: {
-  request: DeleteServiceAccountRequest
-  onOpenChange: (open: boolean) => void
-}) {
-  const remove = useDeleteServiceAccount()
-  return (
-    <ConfirmDialog
-      title="Delete service account?"
-      description={`The API key for “${request.label}” stops working immediately. This cannot be undone.`}
-      confirmLabel="Delete service account"
-      cancelLabel="Keep account"
       onConfirm={() =>
         remove
           .mutateAsync(request.id)

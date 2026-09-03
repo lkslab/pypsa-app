@@ -299,70 +299,6 @@ export interface paths {
         patch: operations["update_run_admin_api_v1_admin_runs__run_id__patch"];
         trace?: never;
     };
-    "/api/v1/admin/service-accounts": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Service Accounts
-         * @description List service accounts. Never returns a token.
-         */
-        get: operations["list_service_accounts_api_v1_admin_service_accounts_get"];
-        put?: never;
-        /**
-         * Create Service Account Route
-         * @description Create a service account and return its token, shown only here.
-         */
-        post: operations["create_service_account_route_api_v1_admin_service_accounts_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/admin/service-accounts/{account_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /**
-         * Delete Service Account
-         * @description Delete a service account. The API key cascades via the FK.
-         */
-        delete: operations["delete_service_account_api_v1_admin_service_accounts__account_id__delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/admin/service-accounts/{account_id}/backends": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Replace Service Account Backends
-         * @description Replace a service account's backend assignment. 204 on success.
-         */
-        put: operations["replace_service_account_backends_api_v1_admin_service_accounts__account_id__backends_put"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/admin/users": {
         parameters: {
             query?: never;
@@ -406,30 +342,6 @@ export interface paths {
          * @description Delete a user
          */
         delete: operations["delete_user_api_v1_admin_users__user_id__delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/admin/users/{user_id}/api-keys": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List User Api Keys
-         * @description List API keys owned by a user.
-         *
-         *     users:manage, like everything else about a user. The backend-assignment
-         *     routes below are system:manage instead, because a backend is infrastructure
-         *     and both directions of that relationship agree on it.
-         */
-        get: operations["list_user_api_keys_api_v1_admin_users__user_id__api_keys_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2157,30 +2069,6 @@ export interface components {
             /** Task Id */
             task_id: string;
         };
-        /** ApiKeyResponse */
-        ApiKeyResponse: {
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            /** Expires At */
-            expires_at: string | null;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Key */
-            key?: string | null;
-            /** Key Prefix */
-            key_prefix: string;
-            /** Last Used At */
-            last_used_at: string | null;
-            /** Name */
-            name: string;
-            owner: components["schemas"]["UserPublicResponse"];
-        };
         /** ArtifactContent */
         ArtifactContent: {
             /** Content */
@@ -3493,71 +3381,6 @@ export interface components {
             title: string;
         };
         /**
-         * ServiceAccountBackends
-         * @description Request body for replacing a service account's backend assignment.
-         */
-        ServiceAccountBackends: {
-            /** Backend Ids */
-            backend_ids?: string[];
-        };
-        /**
-         * ServiceAccountCreate
-         * @description Request body for creating a service account.
-         */
-        ServiceAccountCreate: {
-            /** Backend Ids */
-            backend_ids?: string[];
-            /** Expires At */
-            expires_at?: string | null;
-            /** Name */
-            name: string;
-        };
-        /**
-         * ServiceAccountCreatedResponse
-         * @description Returned once on creation. Carries the raw token, shown only here.
-         *
-         *     `id` is the bot user's id.
-         */
-        ServiceAccountCreatedResponse: {
-            /** Expires At */
-            expires_at: string | null;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Key Prefix */
-            key_prefix: string;
-            /** Name */
-            name: string;
-            /** Token */
-            token: string;
-        };
-        /**
-         * ServiceAccountResponse
-         * @description A service account in the list. Never carries the token.
-         *
-         *     `id` is the bot user's id; `key_prefix`, `last_used_at` and `expires_at`
-         *     come from its single API key.
-         */
-        ServiceAccountResponse: {
-            /** Backends */
-            backends: components["schemas"]["BackendResponse"][];
-            /** Expires At */
-            expires_at: string | null;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Key Prefix */
-            key_prefix: string;
-            /** Last Used At */
-            last_used_at: string | null;
-            /** Name */
-            name: string;
-        };
-        /**
          * SetupRequest
          * @description Body for the first-run admin bootstrap.
          */
@@ -3810,7 +3633,7 @@ export interface components {
          * @description User roles for access control
          * @enum {string}
          */
-        UserRole: "admin" | "user" | "bot" | "pending";
+        UserRole: "admin" | "user" | "pending";
         /**
          * UserRoleUpdate
          * @description Request body for role update
@@ -4433,123 +4256,6 @@ export interface operations {
             };
         };
     };
-    list_service_accounts_api_v1_admin_service_accounts_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ServiceAccountResponse"][];
-                };
-            };
-        };
-    };
-    create_service_account_route_api_v1_admin_service_accounts_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ServiceAccountCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ServiceAccountCreatedResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    delete_service_account_api_v1_admin_service_accounts__account_id__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                account_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MessageResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    replace_service_account_backends_api_v1_admin_service_accounts__account_id__backends_put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                account_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ServiceAccountBackends"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     list_users_api_v1_admin_users_get: {
         parameters: {
             query?: {
@@ -4669,38 +4375,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MessageResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_user_api_keys_api_v1_admin_users__user_id__api_keys_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description User UUID */
-                user_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiKeyResponse"][];
                 };
             };
             /** @description Validation Error */

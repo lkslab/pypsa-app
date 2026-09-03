@@ -42,14 +42,6 @@ _ROLE_PERMISSIONS: dict[UserRole, set[Permission]] = {
         Permission.PROJECTS_VIEW,
         Permission.PROJECTS_MODIFY,
     },
-    UserRole.BOT: {
-        Permission.NETWORKS_VIEW,
-        Permission.NETWORKS_MODIFY,
-        Permission.RUNS_VIEW,
-        Permission.RUNS_MODIFY,
-        Permission.PROJECTS_VIEW,
-        Permission.PROJECTS_MODIFY,
-    },
     UserRole.PENDING: set(),
 }
 

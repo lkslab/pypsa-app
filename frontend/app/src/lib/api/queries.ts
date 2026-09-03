@@ -51,7 +51,6 @@ import {
   type ReportUpdate,
   type RunCreate,
   type RunListResponse,
-  type ServiceAccountCreate,
   type SetupRequest,
   type TaskQueuedResponse,
   type UserCreate,
@@ -1064,7 +1063,7 @@ export function useAdminUserStats(userId: string | undefined) {
  * members to the generated union, and the sentinel below fails to compile if the
  * schema grows a role this list forgets.
  */
-export const USER_ROLES = ["admin", "user", "bot", "pending"] as const satisfies readonly UserRole[]
+export const USER_ROLES = ["admin", "user", "pending"] as const satisfies readonly UserRole[]
 type _EveryRoleListed = Exclude<UserRole, (typeof USER_ROLES)[number]> extends never ? true : never
 const _everyRoleListed: _EveryRoleListed = true
 void _everyRoleListed
@@ -1169,71 +1168,6 @@ export function useChangePassword() {
     mutationFn: async (body: { current_password: string; new_password: string }) =>
       unwrapVoid(await api.PUT("/api/v1/auth/password", { body })),
     onSuccess: () => toast.success("Password changed"),
-    onError: showApiError,
-  })
-}
-
-// ---------- Admin service accounts ----------
-
-const invalidateServiceAccounts = (qc: ReturnType<typeof useQueryClient>) =>
-  qc.invalidateQueries({ queryKey: ["admin", "service-accounts"] })
-
-export function useServiceAccounts() {
-  return useQuery({
-    queryKey: ["admin", "service-accounts"],
-    queryFn: async () => unwrap(await api.GET("/api/v1/admin/service-accounts")),
-  })
-}
-
-/**
- * The returned token is shown once and never again, so the caller reads it off the
- * mutation result rather than any list. The dialog displays the token itself, and
- * the toast here only confirms the account was created.
- */
-export function useCreateServiceAccount() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: async (body: ServiceAccountCreate) =>
-      unwrap(await api.POST("/api/v1/admin/service-accounts", { body })),
-    onSuccess: () => {
-      toast.success("Service account created")
-      invalidateServiceAccounts(qc)
-    },
-    onError: showApiError,
-  })
-}
-
-export function useSetServiceAccountBackends() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: async ({ id, backendIds }: { id: string; backendIds: string[] }) =>
-      unwrapVoid(
-        await api.PUT("/api/v1/admin/service-accounts/{account_id}/backends", {
-          params: { path: { account_id: id } },
-          body: { backend_ids: backendIds },
-        }),
-      ),
-    onSuccess: () => {
-      // The dialog's own checkbox list already shows the new selection.
-      invalidateServiceAccounts(qc)
-    },
-    onError: showApiError,
-  })
-}
-
-export function useDeleteServiceAccount() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: async (id: string) =>
-      unwrapVoid(
-        await api.DELETE("/api/v1/admin/service-accounts/{account_id}", {
-          params: { path: { account_id: id } },
-        }),
-      ),
-    onSuccess: () => {
-      toast.success("Service account deleted")
-      invalidateServiceAccounts(qc)
-    },
     onError: showApiError,
   })
 }
