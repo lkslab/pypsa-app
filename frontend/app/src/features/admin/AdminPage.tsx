@@ -1,4 +1,17 @@
-import { Ban, Check, KeyRound, Loader2, Plus, Server, ShieldOff, Sliders, Trash2, User, X } from "lucide-react"
+import {
+  Ban,
+  Check,
+  KeyRound,
+  Loader2,
+  MoreHorizontal,
+  Plus,
+  Server,
+  ShieldOff,
+  Sliders,
+  Trash2,
+  User,
+  X,
+} from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
@@ -12,6 +25,13 @@ import {
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { AppTable } from "@/components/data-table/app-table"
 import { IconButton } from "@/components/icon-button"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import type { DataTableColumnDef } from "@/components/niko-table/types"
 import { Spinner } from "@/components/ui/spinner"
 import { TableSkeleton } from "@/components/skeletons"
@@ -198,57 +218,47 @@ function UsersTab() {
         cell: ({ row }) => {
           const u = row.original
           return (
-            <div className="flex items-center justify-end gap-1">
-              {u.role === "pending" ? (
-                <>
-                  <Button
-                    variant="outline"
-                    size="icon"
-                    className="size-7"
-                    aria-label="Approve user"
-                    onClick={() => approveUser.mutate(u.id)}
-                  >
-                    <Check className="size-4" />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="size-7"
-                    aria-label="Reject user"
-                    onClick={() => deactivateUser.mutate(u.id)}
-                  >
-                    <X className="size-4" />
-                  </Button>
-                </>
-              ) : (
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="size-7"
-                  aria-label="Deactivate user"
-                  onClick={() => deactivateUser.mutate(u.id)}
+            <div className="flex justify-end">
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={<IconButton label="User actions" size="icon" className="size-7" />}
                 >
-                  <Ban className="size-4" />
-                </Button>
-              )}
-              <Button
-                variant="ghost"
-                size="icon"
-                className="size-7"
-                aria-label="Reset password"
-                onClick={() => showDialog({ kind: "resetPassword", id: u.id, label: u.username })}
-              >
-                <KeyRound className="size-4" />
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="size-7"
-                aria-label="Delete user"
-                onClick={() => showDialog({ kind: "deleteUser", id: u.id, label: u.username })}
-              >
-                <Trash2 className="size-4" />
-              </Button>
+                  <MoreHorizontal className="size-4" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  {u.role === "pending" ? (
+                    <>
+                      <DropdownMenuItem onClick={() => approveUser.mutate(u.id)}>
+                        <Check className="size-4" />
+                        Approve
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onClick={() => deactivateUser.mutate(u.id)}>
+                        <X className="size-4" />
+                        Reject
+                      </DropdownMenuItem>
+                    </>
+                  ) : (
+                    <DropdownMenuItem onClick={() => deactivateUser.mutate(u.id)}>
+                      <Ban className="size-4" />
+                      Deactivate
+                    </DropdownMenuItem>
+                  )}
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    onClick={() => showDialog({ kind: "resetPassword", id: u.id, label: u.username })}
+                  >
+                    <KeyRound className="size-4" />
+                    Reset password
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    variant="destructive"
+                    onClick={() => showDialog({ kind: "deleteUser", id: u.id, label: u.username })}
+                  >
+                    <Trash2 className="size-4" />
+                    Delete user
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             </div>
           )
         },
@@ -322,32 +332,36 @@ const SERVICE_ACCOUNT_COLUMNS: DataTableColumnDef<ServiceAccountResponse>[] = [
     cell: ({ row }) => {
       const a = row.original
       return (
-        <div className="flex items-center justify-end gap-1">
-          <Button
-            variant="ghost"
-            size="icon"
-            className="size-7"
-            aria-label="Edit backends"
-            onClick={() =>
-              showDialog({
-                kind: "editServiceAccountBackends",
-                id: a.id,
-                label: a.name,
-                backendIds: a.backends.map((b) => b.id),
-              })
-            }
-          >
-            <Sliders className="size-4" />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="size-7"
-            aria-label="Delete service account"
-            onClick={() => showDialog({ kind: "deleteServiceAccount", id: a.id, label: a.name })}
-          >
-            <Trash2 className="size-4" />
-          </Button>
+        <div className="flex justify-end">
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={<IconButton label="Service account actions" size="icon" className="size-7" />}
+            >
+              <MoreHorizontal className="size-4" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem
+                onClick={() =>
+                  showDialog({
+                    kind: "editServiceAccountBackends",
+                    id: a.id,
+                    label: a.name,
+                    backendIds: a.backends.map((b) => b.id),
+                  })
+                }
+              >
+                <Sliders className="size-4" />
+                Edit backends
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                variant="destructive"
+                onClick={() => showDialog({ kind: "deleteServiceAccount", id: a.id, label: a.name })}
+              >
+                <Trash2 className="size-4" />
+                Delete service account
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       )
     },
