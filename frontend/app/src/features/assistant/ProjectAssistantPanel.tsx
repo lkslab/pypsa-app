@@ -81,7 +81,7 @@ export default function ProjectAssistantPanel({ projectId }: { projectId: string
       {active ? (
         <ChatPane key={active.id} sessionId={active.id} projectId={projectId} />
       ) : (
-        <div className="flex flex-1 flex-col items-center justify-center gap-3 px-4 text-center">
+        <div className="flex flex-1 flex-col justify-center gap-3 px-4">
           <Sparkles className="size-6 text-muted-foreground" />
           <p className="text-panel text-muted-foreground">
             Ask about this project's networks, or have a report written.

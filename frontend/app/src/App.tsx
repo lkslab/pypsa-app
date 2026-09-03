@@ -27,7 +27,7 @@ const AdminPage = lazy(() => import("@/features/admin/AdminPage"))
 function Unreachable() {
   return (
     <div className="flex h-full items-center justify-center p-8">
-      <div className="flex max-w-sm flex-col items-center gap-4 text-center">
+      <div className="flex max-w-sm flex-col gap-4">
         <CloudOff className="size-8 text-muted-foreground" />
         <div>
           <p className="font-medium">Cannot reach the server</p>
