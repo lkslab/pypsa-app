@@ -116,18 +116,21 @@ export function BlockDialog({ open, onOpenChange, block, onSubmit }: Props) {
   // The width field keeps the text as typed, so "0." on the way to 0.33 survives the
   // keystroke. Only a value in range reaches the form, which is what Save submits.
   const [widthText, setWidthText] = useState(() => String(base.width))
+  const [advancedOpen, setAdvancedOpen] = useState(false)
 
   // Opening is what loads the block; the fields are the user's while it stays open.
   useEffect(() => {
     if (open && block) {
       setForm(toForm(block))
       setWidthText(String(block.width))
+      // A new block starts with Advanced collapsed, rather than inheriting
+      // whatever the previous block in this same dialog instance left open.
+      setAdvancedOpen(false)
     }
   }, [open, block])
 
   const isKpi = base.type === "kpi"
   const valid = !!form.statistic
-  const [advancedOpen, setAdvancedOpen] = useState(false)
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -178,9 +181,9 @@ export function BlockDialog({ open, onOpenChange, block, onSubmit }: Props) {
 
           {!isKpi && (
             <Field>
-              <FieldLabel htmlFor="block-viz">Chart</FieldLabel>
+              <FieldLabel>Chart</FieldLabel>
               <ToggleGroup
-                id="block-viz"
+                aria-label="Chart"
                 variant="outline"
                 value={[form.viz]}
                 onValueChange={(v) => v[0] && set("viz", v[0] as VizType)}
@@ -206,9 +209,9 @@ export function BlockDialog({ open, onOpenChange, block, onSubmit }: Props) {
               {isKpi && (
                 <div className="grid grid-cols-2 gap-4">
                   <Field>
-                    <FieldLabel htmlFor="block-agg">Combine values by</FieldLabel>
+                    <FieldLabel>Combine values by</FieldLabel>
                     <ToggleGroup
-                      id="block-agg"
+                      aria-label="Combine values by"
                       variant="outline"
                       value={[form.agg]}
                       onValueChange={(v) => v[0] && set("agg", v[0] as KpiBlock["agg"])}

@@ -99,9 +99,9 @@ export function CreateUserDialog({ open, onOpenChange }: DialogProps) {
             {tooShort && <FieldError>At least {MIN_PASSWORD} characters.</FieldError>}
           </Field>
           <Field>
-            <FieldLabel htmlFor="create-user-role">Role</FieldLabel>
+            <FieldLabel>Role</FieldLabel>
             <ToggleGroup
-              id="create-user-role"
+              aria-label="Role"
               variant="outline"
               value={[role]}
               onValueChange={(v) => v[0] && setRole(v[0] as UserRole)}
@@ -188,12 +188,13 @@ export function ResetPasswordDialog({
 
 /** Vertical toggle list of backends, for assigning a service account. */
 function BackendPicker({
-  id,
+  ariaLabel,
   selected,
   onChange,
   autoFocusFirst,
 }: {
-  id?: string
+  /** A ToggleGroup is a div[role="group"], not a labelable element, so it takes its name directly rather than through a <label for>. */
+  ariaLabel?: string
   selected: string[]
   onChange: (ids: string[]) => void
   /** Only the edit dialog wants this, since it has no other field to land focus on. */
@@ -213,7 +214,7 @@ function BackendPicker({
 
   return (
     <ToggleGroup
-      id={id}
+      aria-label={ariaLabel}
       variant="outline"
       orientation="vertical"
       value={selected}
@@ -288,8 +289,8 @@ export function CreateServiceAccountDialog({ open, onOpenChange }: DialogProps) 
               <FieldDescription>Leave empty for a key that never expires.</FieldDescription>
             </Field>
             <Field>
-              <FieldLabel htmlFor="sa-backends">Backends</FieldLabel>
-              <BackendPicker id="sa-backends" selected={backendIds} onChange={setBackendIds} />
+              <FieldLabel>Backends</FieldLabel>
+              <BackendPicker ariaLabel="Backends" selected={backendIds} onChange={setBackendIds} />
             </Field>
             <DialogFooter>
               <DialogClose render={<Button variant="outline" className="min-w-24" />}>
