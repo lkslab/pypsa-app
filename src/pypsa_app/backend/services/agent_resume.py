@@ -117,7 +117,7 @@ def _log_tail(run: Run) -> str:
     if run.snakedispatch_job_id is None:
         try:
             text = asyncio.run(prefect_log_text(run.id))
-        except Exception:  # noqa: BLE001 log tail is best-effort, never blocks resume
+        except Exception:
             logger.warning("Log fetch failed for run %s", run.id, exc_info=True)
             return _LOGS_UNAVAILABLE
         return _truncate_tail(text) or _LOGS_UNAVAILABLE
@@ -136,7 +136,7 @@ def _log_tail(run: Run) -> str:
             while window and size - len(window[0]) >= _LOG_READ_WINDOW:
                 size -= len(window.popleft())
         text = b"".join(window).decode("utf-8", errors="replace")
-    except Exception:  # noqa: BLE001 log tail is best-effort, never blocks resume
+    except Exception:
         logger.warning("Log fetch failed for run %s", run.id, exc_info=True)
         return _LOGS_UNAVAILABLE
     return _truncate_tail(text) or _LOGS_UNAVAILABLE
@@ -219,12 +219,12 @@ async def start_resume_turn(run_id: uuid.UUID) -> None:
     """Resume the run's session on the loop, contained so it cannot kill reconcile."""
     try:
         kwargs = await asyncio.to_thread(_prepare_resume, run_id)
-    except Exception:  # noqa: BLE001 must not kill the reconcile loop that spawned it
+    except Exception:
         logger.warning("Resume preparation failed for run %s", run_id, exc_info=True)
         return
     if kwargs is None:
         return
     try:
         start_turn(**kwargs)
-    except Exception:  # noqa: BLE001 must not kill the reconcile loop that spawned it
+    except Exception:
         logger.warning("Resume turn start failed for run %s", run_id, exc_info=True)
