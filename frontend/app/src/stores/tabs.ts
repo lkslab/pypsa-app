@@ -23,7 +23,7 @@ export type TabDescriptor =
   | { kind: "changes" }
 
 /** Per-tab state keys that mirror the URL, as opposed to the store-only rest. */
-export type AddressableField = "component" | "row" | "mode"
+export type AddressableField = "component" | "row" | "mode" | "view" | "carrier"
 
 export interface TabEntry {
   key: string
@@ -59,7 +59,7 @@ export const tabKey = (d: TabDescriptor): string =>
  * as opposed to a refinement of the current one (like selecting a row).
  */
 const PUSH_FIELDS: Record<TabDescriptor["kind"], AddressableField[]> = {
-  network: [],
+  network: ["view"],
   report: ["mode"],
   changes: [],
 }
@@ -89,8 +89,12 @@ export function tabPath(projectId: string, entry: TabEntry): string {
   const params = new URLSearchParams()
   const component = str(state.component)
   const row = str(state.row)
+  const view = str(state.view)
+  const carrier = str(state.carrier)
   if (component) params.set("component", component)
   if (row) params.set("row", row)
+  if (view && view !== "map") params.set("view", view)
+  if (carrier) params.set("carrier", carrier)
   const query = params.toString()
   return query ? `${base}/networks/${desc.networkId}?${query}` : `${base}/networks/${desc.networkId}`
 }
@@ -127,6 +131,8 @@ export function resolveTab(pathname: string, search = ""): ResolvedTab | null {
       addressable: {
         component: q.get("component"),
         row: q.get("row"),
+        view: q.get("view"),
+        carrier: q.get("carrier"),
       },
     }
   }
