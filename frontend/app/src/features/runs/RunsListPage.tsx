@@ -73,11 +73,13 @@ const COLUMNS: ListColumn<RunSummary>[] = [
   },
 ]
 
-const newRunButton = (
-  <Button onClick={() => showDialog({ kind: "newRun" })}>
+const openNewRun = () => showDialog({ kind: "newRun" })
+
+const newRunButtonContent = (
+  <>
     <Play className="size-4" />
     New run
-  </Button>
+  </>
 )
 
 /** The runs manager. Every run, with everything you can do to one. */
@@ -139,7 +141,7 @@ export default function RunsListPage() {
             <h1 className="text-2xl font-semibold tracking-tight">Runs</h1>
             <p className="text-sm text-muted-foreground">Snakemake workflows launched on a backend.</p>
           </div>
-          {newRunButton}
+          <Button onClick={openNewRun}>{newRunButtonContent}</Button>
         </div>
 
         <div className="flex flex-col gap-3">
@@ -208,12 +210,10 @@ export default function RunsListPage() {
                 <div className="truncate text-xs text-muted-foreground">
                   {r.git_sha?.slice(0, 8) ?? r.git_ref ?? "default"}
                   {r.git_dirty && (
-                    <span
-                      className="ml-1.5 text-warning"
-                      title="this run executed against a modified tree"
-                    >
-                      edited
-                    </span>
+                    <>
+                      {" · "}
+                      <span title="this run executed against a modified tree">edited</span>
+                    </>
                   )}
                 </div>
               </>
@@ -285,7 +285,11 @@ export default function RunsListPage() {
                     Launch a Snakemake workflow to solve networks on a backend.
                   </EmptyDescription>
                 </EmptyHeader>
-                <EmptyContent>{newRunButton}</EmptyContent>
+                <EmptyContent>
+                  <Button variant="outline" onClick={openNewRun}>
+                    {newRunButtonContent}
+                  </Button>
+                </EmptyContent>
               </Empty>
             }
           />
