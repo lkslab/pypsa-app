@@ -46,4 +46,6 @@ def get_version(
         agent_enabled=agent.enabled,
         agent_models=agent.models,
         auth=_auth_capabilities(db),
+        map_style_url=settings.map_style_url,
+        map_style_url_dark=settings.map_style_url_dark,
     )

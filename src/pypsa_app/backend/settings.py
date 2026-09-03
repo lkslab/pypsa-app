@@ -93,6 +93,17 @@ class Settings(BaseSettings):
         json_schema_extra={"category": "Application"},
     )
 
+    map_style_url: str = Field(
+        default="https://tiles.openfreemap.org/styles/positron",
+        description="MapLibre style URL used for the map lens in light mode",
+        json_schema_extra={"category": "Application"},
+    )
+    map_style_url_dark: str = Field(
+        default="https://tiles.openfreemap.org/styles/dark",
+        description="MapLibre style URL used for the map lens in dark mode",
+        json_schema_extra={"category": "Application"},
+    )
+
     @property
     def data_dir_path(self) -> Path:
         """Computed absolute path to data directory"""

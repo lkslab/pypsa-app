@@ -4598,6 +4598,14 @@
       "title": "Auth Enabled",
       "type": "boolean"
      },
+     "map_style_url": {
+      "title": "Map Style Url",
+      "type": "string"
+     },
+     "map_style_url_dark": {
+      "title": "Map Style Url Dark",
+      "type": "string"
+     },
      "mode": {
       "enum": [
        "local",
@@ -4627,7 +4635,9 @@
      "runs_enabled",
      "agent_enabled",
      "agent_models",
-     "auth"
+     "auth",
+     "map_style_url",
+     "map_style_url_dark"
     ],
     "title": "VersionResponse",
     "type": "object"

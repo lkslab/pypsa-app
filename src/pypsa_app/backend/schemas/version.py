@@ -24,3 +24,5 @@ class VersionResponse(BaseModel):
     # Models users may pick for the assistant. The first entry is the default.
     agent_models: list[str]
     auth: AuthCapabilities
+    map_style_url: str
+    map_style_url_dark: str
