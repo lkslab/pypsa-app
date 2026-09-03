@@ -394,7 +394,7 @@ export default function NetworksListPage() {
                   </EmptyDescription>
                 </EmptyHeader>
                 <EmptyContent>
-                  <Button onClick={openAddNetwork}>
+                  <Button variant="outline" onClick={openAddNetwork}>
                     <Plus className="size-4" />
                     Add network
                   </Button>
