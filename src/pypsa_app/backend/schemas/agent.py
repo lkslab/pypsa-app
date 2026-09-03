@@ -6,7 +6,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from pypsa_app.backend.models import DEFAULT_SESSION_NAME
+from pypsa_app.backend.models import DEFAULT_SESSION_NAME, RunStatus
+from pypsa_app.backend.referee.bundle import ModelName
 
 
 class TextPart(BaseModel):
@@ -207,3 +208,25 @@ class AgentFigureCreatedResponse(BaseModel):
     name: str
     caption: str
     media_type: str
+
+
+class AgentBaselineRequest(BaseModel):
+    """Ensure the session project's baseline run for a model and variant."""
+
+    model: ModelName = "pypsa-eur"
+    variant: str = "config.yaml"
+    backend_id: UUID | None = None
+
+
+class AgentBaselineResponse(BaseModel):
+    run_id: UUID
+    status: RunStatus
+    variant: str
+    solved_path: str
+    ready: bool
+    created: bool
+
+
+class AgentBaselineVariants(BaseModel):
+    model: ModelName
+    variants: list[str]

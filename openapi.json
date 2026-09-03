@@ -1,6 +1,102 @@
 {
  "components": {
   "schemas": {
+   "AgentBaselineRequest": {
+    "description": "Ensure the session project's baseline run for a model and variant.",
+    "properties": {
+     "backend_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Backend Id"
+     },
+     "model": {
+      "default": "pypsa-eur",
+      "enum": [
+       "pypsa-eur",
+       "pypsa-earth"
+      ],
+      "title": "Model",
+      "type": "string"
+     },
+     "variant": {
+      "default": "config.yaml",
+      "title": "Variant",
+      "type": "string"
+     }
+    },
+    "title": "AgentBaselineRequest",
+    "type": "object"
+   },
+   "AgentBaselineResponse": {
+    "properties": {
+     "created": {
+      "title": "Created",
+      "type": "boolean"
+     },
+     "ready": {
+      "title": "Ready",
+      "type": "boolean"
+     },
+     "run_id": {
+      "format": "uuid",
+      "title": "Run Id",
+      "type": "string"
+     },
+     "solved_path": {
+      "title": "Solved Path",
+      "type": "string"
+     },
+     "status": {
+      "$ref": "#/components/schemas/RunStatus"
+     },
+     "variant": {
+      "title": "Variant",
+      "type": "string"
+     }
+    },
+    "required": [
+     "run_id",
+     "status",
+     "variant",
+     "solved_path",
+     "ready",
+     "created"
+    ],
+    "title": "AgentBaselineResponse",
+    "type": "object"
+   },
+   "AgentBaselineVariants": {
+    "properties": {
+     "model": {
+      "enum": [
+       "pypsa-eur",
+       "pypsa-earth"
+      ],
+      "title": "Model",
+      "type": "string"
+     },
+     "variants": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Variants",
+      "type": "array"
+     }
+    },
+    "required": [
+     "model",
+     "variants"
+    ],
+    "title": "AgentBaselineVariants",
+    "type": "object"
+   },
    "AgentFigureCreatedResponse": {
     "properties": {
      "caption": {
@@ -3900,6 +3996,15 @@
       ],
       "title": "Jobs Finished"
      },
+     "kind": {
+      "default": "study",
+      "enum": [
+       "study",
+       "baseline"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
      "networks": {
       "default": [],
       "items": {
@@ -4110,6 +4215,15 @@
        }
       ],
       "title": "Jobs Finished"
+     },
+     "kind": {
+      "default": "study",
+      "enum": [
+       "study",
+       "baseline"
+      ],
+      "title": "Kind",
+      "type": "string"
      },
      "owner": {
       "$ref": "#/components/schemas/UserPublicResponse"
@@ -7055,6 +7169,181 @@
      }
     },
     "summary": "Edit Agent Artifact",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
+  "/api/v1/agent/baseline": {
+   "get": {
+    "description": "The session project's baseline run for ``variant``, or 404 without one.",
+    "operationId": "get_agent_baseline_api_v1_agent_baseline_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "model",
+      "required": false,
+      "schema": {
+       "default": "pypsa-eur",
+       "enum": [
+        "pypsa-eur",
+        "pypsa-earth"
+       ],
+       "title": "Model",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "variant",
+      "required": false,
+      "schema": {
+       "default": "config.yaml",
+       "title": "Variant",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentBaselineResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Agent Baseline",
+    "tags": [
+     "agent"
+    ]
+   },
+   "post": {
+    "description": "Find or dispatch the session project's baseline run.\n\nBackend selection mirrors `create_agent_run`: the caller picks one only\nwhen more than one is available, `ensure_baseline` then refuses anything\nbut the local backend.",
+    "operationId": "create_agent_baseline_api_v1_agent_baseline_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AgentBaselineRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentBaselineResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Create Agent Baseline",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
+  "/api/v1/agent/baseline/variants": {
+   "get": {
+    "description": "The model's config variant names, default variant first.\n\nA pure knowledge-base lookup, unscoped to the session's project. Still\nturn-token gated, like every other back-channel route.",
+    "operationId": "get_agent_baseline_variants_api_v1_agent_baseline_variants_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "model",
+      "required": false,
+      "schema": {
+       "default": "pypsa-eur",
+       "enum": [
+        "pypsa-eur",
+        "pypsa-earth"
+       ],
+       "title": "Model",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentBaselineVariants"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Agent Baseline Variants",
     "tags": [
      "agent"
     ]

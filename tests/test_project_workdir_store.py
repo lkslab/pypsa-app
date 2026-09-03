@@ -21,9 +21,11 @@ from pypsa_app.backend.models import Project, Run, User, Visibility
 from pypsa_app.backend.services.network import delete_network_and_record
 from pypsa_app.backend.services.project import delete_project_cascade
 from pypsa_app.backend.services.project_workdir import (
+    BASELINES_DIR,
     WorkdirEntry,
     WorkspaceNotReadyError,
     app_dir,
+    baseline_config_relpath,
     delete_project_dir,
     ensure_app_dir,
     ensure_session_dir,
@@ -32,6 +34,7 @@ from pypsa_app.backend.services.project_workdir import (
     promote_network,
     resolve_workdir_file,
     session_dir,
+    write_baseline_config,
     write_workdir_file,
 )
 from pypsa_app.backend.settings import settings
@@ -289,6 +292,52 @@ def test_ensure_session_dir_works_on_a_registered_directory(registered_env) -> N
 
     assert path == Path(project.path) / ".pypsa-app" / "sessions" / str(sid)
     assert path.is_dir()
+
+
+# --- baseline configs -------------------------------------------------------
+
+
+def test_baseline_config_relpath_is_posix_under_baselines() -> None:
+    assert baseline_config_relpath("config.yaml") == ".pypsa-app/baselines/config.yaml"
+
+
+def test_write_baseline_config_lands_under_the_app_dir(store_env) -> None:
+    _db, _user, project = store_env
+
+    relpath = write_baseline_config(project, "config.yaml", "run:\n  name: baseline\n")
+
+    assert relpath == ".pypsa-app/baselines/config.yaml"
+    written = app_dir(project) / BASELINES_DIR / "config.yaml"
+    assert written.read_text() == "run:\n  name: baseline\n"
+
+
+def test_write_baseline_config_lands_in_a_registered_directory(
+    registered_env,
+) -> None:
+    _db, _user, project = registered_env
+
+    relpath = write_baseline_config(project, "config.de.yaml", "countries: [DE]\n")
+
+    assert relpath == ".pypsa-app/baselines/config.de.yaml"
+    written = Path(project.path) / ".pypsa-app" / "baselines" / "config.de.yaml"
+    assert written.read_text() == "countries: [DE]\n"
+
+
+def test_write_baseline_config_refuses_a_checkout_less_provisioned_project(
+    app_factory,
+) -> None:
+    app_factory()
+    with new_session() as db:
+        user = db.scalars(sa.select(User)).one()
+        project = Project(user_id=user.id, name="p", visibility=Visibility.PRIVATE)
+        db.add(project)
+        db.commit()
+        db.refresh(project)
+
+        with pytest.raises(WorkspaceNotReadyError):
+            write_baseline_config(project, "config.yaml", "run: {}\n")
+
+        assert not project_dir(project).exists()
 
 
 # --- listing --------------------------------------------------------------

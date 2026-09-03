@@ -112,6 +112,38 @@ def ensure_session_dir(project: Project, session_id: uuid.UUID) -> Path:
     return path
 
 
+BASELINES_DIR = "baselines"
+
+
+def baseline_config_relpath(variant: str) -> str:
+    """The workdir-relative path a baseline variant overlay writes to."""
+    return f"{APP_DIR_NAME}/{BASELINES_DIR}/{variant}"
+
+
+def write_baseline_config(project: Project, variant: str, text: str) -> str:
+    """Write a baseline config overlay under the app-owned tree.
+
+    Gated on the checkout the same way `ensure_session_dir` is: a provisioned
+    project needs its clone first, a registered directory never does.
+    """
+    if project.path is None and not has_workflow_clone(project):
+        msg = "workspace not ready"
+        raise WorkspaceNotReadyError(msg)
+    path = ensure_app_dir(project) / BASELINES_DIR / variant
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    return baseline_config_relpath(variant)
+
+
+def read_baseline_config(project: Project, variant: str) -> str:
+    """Read a baseline variant overlay back from the app-owned tree.
+
+    The app dir is dot-hidden from `resolve_workdir_file`, which is for the
+    visible repo tree, so a baseline overlay needs its own read path here.
+    """
+    return (app_dir(project) / BASELINES_DIR / variant).read_text()
+
+
 def delete_project_dir(project: Project) -> None:
     """Remove the workdir tree, tolerating one that never existed.
 

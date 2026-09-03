@@ -2,7 +2,7 @@
 
 import uuid
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
@@ -12,6 +12,9 @@ from pypsa_app.backend.schemas.auth import UserPublicResponse
 from pypsa_app.backend.schemas.backend import BackendPublicResponse
 from pypsa_app.backend.schemas.common import ListMeta
 from pypsa_app.backend.settings import settings
+
+# A plain study run, or a project's baseline reference run.
+RunKind = Literal["study", "baseline"]
 
 
 class RunNetworkSummary(BaseModel):
@@ -118,6 +121,7 @@ class RunSummary(BaseModel):
 
     id: uuid.UUID
     status: RunStatus
+    kind: RunKind = "study"
     owner: UserPublicResponse
     visibility: Visibility = Visibility.PRIVATE
     # What the run's reach actually is, which the project overrides while
