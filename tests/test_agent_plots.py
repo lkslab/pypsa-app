@@ -217,6 +217,39 @@ def test_render_network_source_with_baseline_auto_reference(
     assert "solve different planning horizons" not in meta["caption"]
 
 
+def test_render_network_source_with_run_id_stamps_it_into_meta_source(
+    client: TestClient, db: Session
+) -> None:
+    """A bundle run's figures pass their run id through so the post-oracle's
+    `run_prefix` match (phase 5) can find the run that produced the network."""
+    user = add_user(db, UserRole.ADMIN)
+    project = _new_project(db, user)
+    other = project_dir(project) / "results" / "run" / "networks" / "net.nc"
+    other.parent.mkdir(parents=True)
+    shutil.copy(QA_NETWORK, other)
+    token, session = _mint_turn(db, user, project)
+    run_id = str(uuid.uuid4())
+
+    r = _render(
+        client,
+        token,
+        source={
+            "kind": "network",
+            "path": "results/run/networks/net.nc",
+            "run_id": run_id,
+        },
+        reference="none",
+    )
+
+    assert r.status_code == 201, r.text
+    meta = _meta(project, session, "1-capacity_mix")
+    assert meta["source"] == {
+        "kind": "network",
+        "path": "results/run/networks/net.nc",
+        "run_id": run_id,
+    }
+
+
 def test_deleted_baseline_overlay_skips_the_reference_instead_of_500(
     client: TestClient, db: Session
 ) -> None:

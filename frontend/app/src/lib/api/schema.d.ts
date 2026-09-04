@@ -2705,6 +2705,8 @@ export interface components {
             model: "pypsa-eur" | "pypsa-earth";
             /** Path */
             path?: string | null;
+            /** Run Id */
+            run_id?: string | null;
             /**
              * Variant
              * @default config.yaml

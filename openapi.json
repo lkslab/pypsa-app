@@ -1856,6 +1856,17 @@
       ],
       "title": "Path"
      },
+     "run_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Run Id"
+     },
      "variant": {
       "default": "config.yaml",
       "title": "Variant",

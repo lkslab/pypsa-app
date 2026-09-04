@@ -31,12 +31,19 @@ async def _plot_enabled(
 
 
 def _figure_source(
-    source: str, network_path: str | None, model: str, variant: str
+    source: str,
+    network_path: str | None,
+    model: str,
+    variant: str,
+    run_id: str | None,
 ) -> dict[str, Any]:
     """The `FigureSource` dict the render back-channel expects."""
     if source == "baseline":
         return {"kind": "baseline", "model": model, "variant": variant}
-    return {"kind": "network", "path": network_path}
+    figure_source: dict[str, Any] = {"kind": "network", "path": network_path}
+    if run_id is not None:
+        figure_source["run_id"] = run_id
+    return figure_source
 
 
 async def plot_impl(  # noqa: PLR0913 the tool's full parameter set
@@ -50,6 +57,7 @@ async def plot_impl(  # noqa: PLR0913 the tool's full parameter set
     reference: str,
     nearest_card: str | None,
     usage: RunUsage,
+    run_id: str | None = None,
 ) -> dict[str, Any]:
     """Dispatch the plotter for one figure, returning its outcome as a dict."""
     if deps.model is None:
@@ -58,7 +66,7 @@ async def plot_impl(  # noqa: PLR0913 the tool's full parameter set
         return {"error": "network_path is required when source is 'network'."}
     if deps.knowledge is not None:
         await ensure_root(deps)
-    figure_source = _figure_source(source, network_path, model, variant)
+    figure_source = _figure_source(source, network_path, model, variant, run_id)
     outcome = await run_plotter(
         deps,
         request=request,
@@ -85,6 +93,7 @@ async def plot(  # noqa: PLR0913, PLR0917 the tool's full parameter set, exposed
     variant: str = "config.yaml",
     reference: Literal["auto", "none"] = "auto",
     nearest_card: str | None = None,
+    run_id: str | None = None,
 ) -> dict[str, Any]:
     """Render one figure from the plot card library. One call, one figure.
 
@@ -93,7 +102,9 @@ async def plot(  # noqa: PLR0913, PLR0917 the tool's full parameter set, exposed
     file at `network_path`. `reference` adds the baseline as a comparison
     when the source is a network. Pass "none" to disable it. Pass
     `nearest_card` only when a prior dispatch already named one and this
-    call is retrying the same request.
+    call is retrying the same request. Pass `run_id` from a run's
+    settlement message when plotting that run's own results, so the figure
+    records which run produced it.
 
     Returns a PlotOutcome-shaped dict (figure_id, interactive_id, caption,
     numbers, params) on success, or {"error": ...} when no card fit.
@@ -108,4 +119,5 @@ async def plot(  # noqa: PLR0913, PLR0917 the tool's full parameter set, exposed
         reference=reference,
         nearest_card=nearest_card,
         usage=ctx.usage,
+        run_id=run_id,
     )

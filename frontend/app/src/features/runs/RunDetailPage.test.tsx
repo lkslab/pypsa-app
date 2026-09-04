@@ -353,6 +353,18 @@ describe("RunDetailPage sections", () => {
     expect(screen.queryByText("Baseline")).not.toBeInTheDocument()
   })
 
+  it("shows a Bundle badge for a bundle run", async () => {
+    setup({ runOverrides: { kind: "bundle" } })
+    await screen.findByText("pypsa-eur")
+    expect(screen.getByText("Bundle")).toBeInTheDocument()
+  })
+
+  it("shows no Bundle badge for a study run", async () => {
+    setup({ runOverrides: { kind: "study" } })
+    await screen.findByText("pypsa-eur")
+    expect(screen.queryByText("Bundle")).not.toBeInTheDocument()
+  })
+
   it("renders the five section tabs", async () => {
     setup()
     await screen.findByText("pypsa-eur")

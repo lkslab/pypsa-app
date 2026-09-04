@@ -837,6 +837,11 @@ export default function RunDetailPage() {
               Baseline
             </Badge>
           )}
+          {run.kind === "bundle" && (
+            <Badge variant="outline" className="shrink-0 whitespace-nowrap">
+              Bundle
+            </Badge>
+          )}
           {run.git_dirty && (
             <Badge
               variant="outline"

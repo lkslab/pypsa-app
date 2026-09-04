@@ -5,6 +5,8 @@ calls (list_cards, render_card) against a respx-stubbed figures
 back-channel, `run_plotter` wires it to the outer turn's model and usage.
 """
 
+import json
+
 import httpx
 import pytest
 import respx
@@ -422,6 +424,68 @@ async def test_plot_impl_success_dict_carries_media_type_and_name(
     assert "error" not in result
     assert result["media_type"] == "image/png"
     assert result["name"]
+
+
+@respx.mock
+async def test_plot_impl_forwards_run_id_into_the_render_source(
+    deps: TurnDeps,
+) -> None:
+    """A bundle run's settlement message hands the model a run id to plot.
+    plot_impl must fold it into the render request's source dict so the
+    card's meta.json carries it (phase 5's post-oracle reads it back)."""
+    deps.model = object()  # type: ignore[assignment] # forced by the override below
+    render_route = respx.post(RENDER_URL).mock(
+        return_value=httpx.Response(201, json=_rendered_figure())
+    )
+
+    def model_fn(messages, info: AgentInfo) -> ModelResponse:
+        for message in messages:
+            for part in getattr(message, "parts", []):
+                if isinstance(part, ToolReturnPart) and part.tool_name == "render_card":
+                    rendered = part.content
+                    return _final_call(
+                        info,
+                        "PlotOutcome",
+                        {
+                            "card_used": rendered["plot_id"],
+                            "plot_id": rendered["plot_id"],
+                            "figure_id": rendered["figure_id"],
+                            "interactive_id": rendered["interactive_id"],
+                            "caption": rendered["caption"],
+                            "params": rendered["params"],
+                            "numbers": rendered["numbers"],
+                        },
+                    )
+        return ModelResponse(
+            parts=[
+                ToolCallPart(
+                    tool_name="render_card",
+                    args={"plot_id": "assumptions", "params": {}, "slug": None},
+                )
+            ]
+        )
+
+    with plotter_agent.override(model=FunctionModel(model_fn)):
+        result = await plot_tools.plot_impl(
+            deps,
+            request="show me the fleet dispatch for this run",
+            source="network",
+            network_path="results/run/networks/net.nc",
+            model="pypsa-eur",
+            variant="config.yaml",
+            reference="none",
+            nearest_card=None,
+            usage=RunUsage(),
+            run_id="11111111-1111-1111-1111-111111111111",
+        )
+
+    assert "error" not in result
+    sent = json.loads(render_route.calls.last.request.content)
+    assert sent["source"] == {
+        "kind": "network",
+        "path": "results/run/networks/net.nc",
+        "run_id": "11111111-1111-1111-1111-111111111111",
+    }
 
 
 # --- visibility gate -------------------------------------------------------------
