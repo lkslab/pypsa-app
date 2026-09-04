@@ -35,6 +35,7 @@ import {
 } from "@/components/ui/sidebar"
 import { useActiveRunCount } from "@/lib/api/queries"
 import { isMac, KEYS } from "@/lib/keys"
+import { readJson, writeJson } from "@/lib/storage"
 import { logout, useAuth } from "@/stores/auth"
 import { usePaletteStore } from "@/stores/palette"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
@@ -105,17 +106,13 @@ interface CachedVersion {
   pypsa_version: string
 }
 
-function readCachedVersion(): CachedVersion | null {
-  try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(VERSION_CACHE_KEY) ?? "null")
-    if (!parsed || typeof parsed !== "object") return null
-    const { version, pypsa_version } = parsed as Partial<CachedVersion>
-    if (typeof version !== "string" || typeof pypsa_version !== "string") return null
-    return { version, pypsa_version }
-  } catch {
-    return null
-  }
-}
+const isCachedVersion = (v: unknown): v is CachedVersion =>
+  !!v &&
+  typeof v === "object" &&
+  typeof (v as Partial<CachedVersion>).version === "string" &&
+  typeof (v as Partial<CachedVersion>).pypsa_version === "string"
+
+const readCachedVersion = (): CachedVersion | null => readJson(VERSION_CACHE_KEY, isCachedVersion)
 
 /**
  * Version chip beside the brand. Shows the app version, hovering reveals the
@@ -128,7 +125,7 @@ function VersionBadge() {
   useEffect(() => {
     if (!freshVersion) return
     const { version: v, pypsa_version } = freshVersion
-    localStorage.setItem(VERSION_CACHE_KEY, JSON.stringify({ version: v, pypsa_version }))
+    writeJson(VERSION_CACHE_KEY, { version: v, pypsa_version })
   }, [freshVersion])
 
   if (!version) return null
