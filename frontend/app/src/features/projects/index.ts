@@ -1,7 +1,9 @@
 /**
  * The projects domain's public surface: the routed list page, the assign-project
- * pieces other domains embed, the workdir tree, the project data hooks, and the
- * shell's project dialogs/confirms.
+ * pieces other domains embed, the workdir tree, and the project data hooks. The
+ * project dialogs and the shell's project confirm are only ever reached through
+ * the shell's own dynamic import() (AppDialogs.tsx) and stay off this barrel so
+ * that lazy chunk keeps splitting.
  */
 export { default as ProjectsListPage } from "./ProjectsListPage"
 export { AssignProjectMenu, AssignProjectItems, ProjectCell } from "./AssignProjectMenu"
@@ -13,10 +15,3 @@ export {
   useProjectFacetOptions,
   reachLabel,
 } from "./data"
-export {
-  NewProjectDialog,
-  OpenLocalDialog,
-  EditProjectDialog,
-  DeleteProjectDialog,
-} from "./dialogs"
-export { AssignToPublicProjectConfirm } from "./confirms"

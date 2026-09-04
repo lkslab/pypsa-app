@@ -104,9 +104,9 @@ npx openapi-typescript ../../openapi.json -o src/lib/api/schema.d.ts
   `stores/auth-provider.tsx` (the `AuthProvider` component) live here rather than under
   `features/auth/` because shell chrome reads session state the same way it reads tabs and panels.
 - `src/lib/` — leaf utilities; nothing under `lib/` imports from `features/`, and only
-  `lib/api/queries/` and `lib/api/tasks.ts` import from `stores/` — deliberately, since a write's
-  consequences reach past the cache (deleting a network closes the tab pointing at it; a
-  background task reports its own progress).
+  `lib/api/queries/`, `lib/api/tasks.ts`, and `lib/open.ts` import from `stores/` — deliberately,
+  since a write's consequences reach past the cache (deleting a network closes the tab pointing at
+  it; a background task reports its own progress).
   - `lib/api/`: `client.ts` (openapi-fetch) is the HTTP boundary; `queries/` is the cached
     reads/writes — one file per domain plus `keys.ts` for cache-key factories — re-exported
     through the `queries/index.ts` barrel, which is what everything outside `lib/api/` imports
@@ -117,9 +117,9 @@ npx openapi-typescript ../../openapi.json -o src/lib/api/schema.d.ts
     one `/statistics/batch` call). `lib/api/tasks.ts`, the polling transport the task-backed
     mutations are built on, is not among the exceptions — it lives inside `lib/api/`.
   - `lib/storage.ts` is the one sanctioned direct-`localStorage` path (`readString`/`writeString`/
-    `readJson`/`writeJson`, all failure-safe: a private window or a full quota throws instead of
-    returning `undefined`). zustand's `persist` middleware is the other sanctioned path; nothing
-    else touches `localStorage` directly.
+    `readJson`/`writeJson`): raw `localStorage` throws in a private window or on a full quota, so
+    these helpers catch that and degrade to `null` / a no-op. zustand's `persist` middleware is the
+    other sanctioned path; nothing else touches `localStorage` directly.
   - `lib/open.ts` — artifact navigation and project-membership logic (which tab an artifact opens
     into, whether one already exists for it); shared by six features plus the shell and the
     command palette, so it sits under `lib/`, not a single feature.

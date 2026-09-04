@@ -16,10 +16,10 @@
  *     are built on.
  * Anything else that talks to the backend belongs under this directory.
  *
- * This directory and ../tasks.ts import from stores/ — the only place under lib/
- * that does, and deliberately: a write's consequences reach past the cache, so
- * deleting a network closes the tab pointing at it and a background task
- * reports its progress. The rest of lib/ is a leaf.
+ * This directory, ../tasks.ts, and ../../open.ts import from stores/ — the only
+ * places under lib/ that do, and deliberately: a write's consequences reach past
+ * the cache, so deleting a network closes the tab pointing at it and a
+ * background task reports its progress. The rest of lib/ is a leaf.
  *
  * One file per domain (auth, networks, projects, reports, runs, admin, agent,
  * settings), keys.ts for the cache-key factories every hook and mutation draws

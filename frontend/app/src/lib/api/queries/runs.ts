@@ -173,7 +173,6 @@ export function useCreateRun() {
   })
 }
 
-/** Hooks with no id take a named flag, so the callsite says what it is gating on. */
 /**
  * Fetch a run's full record outside the hook lifecycle, for callers (the
  * rerun form) that need it once rather than subscribed. Seeded under the
@@ -187,6 +186,7 @@ export function fetchRun(qc: QueryClient, runId: string): Promise<RunResponse> {
   })
 }
 
+/** Hooks with no id take a named flag, so the callsite says what it is gating on. */
 export function useUserBackends({ enabled = true } = {}) {
   return useQuery({
     queryKey: keys.backends(),
