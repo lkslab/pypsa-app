@@ -148,6 +148,40 @@ def test_flow_map_h2_without_pipelines_errors(tmp_path: Path) -> None:
     assert "elec" in proc.stderr
 
 
+def test_compare_scenarios_duplicate_labels_errors(tmp_path: Path) -> None:
+    """--labels must be unique (lib.parse_multi_args' own check): a
+    duplicate is ambiguous as a deltas reference and as a stacked-bar key,
+    so compare_scenarios exits non-zero naming the duplicate rather than
+    silently picking one."""
+    outdir = tmp_path / "out"
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pypsa_app.plots.cards.compare_scenarios",
+            "--networks",
+            f"{conftest.NETWORK},{conftest.NETWORK}",
+            "--sources",
+            json.dumps(
+                [
+                    {"kind": "network", "path": "eur_mini.nc"},
+                    {"kind": "network", "path": "eur_mini.nc"},
+                ]
+            ),
+            "--labels",
+            "dup,dup",
+            "--outdir",
+            str(outdir),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert proc.returncode != 0
+    assert "dup" in proc.stderr
+    assert "not unique" in proc.stderr
+
+
 def test_plot_bless_rewrites_pin(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

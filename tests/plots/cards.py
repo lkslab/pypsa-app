@@ -140,4 +140,5 @@ CARDS: list[CardCase] = [
     CardCase(
         card="compare_emissions", suffix="", params={"min_mt": 0.0005}, mode="multi"
     ),
+    CardCase(card="compare_scenarios", suffix="", mode="multi"),
 ]
