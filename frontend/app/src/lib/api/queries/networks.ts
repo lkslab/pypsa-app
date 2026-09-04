@@ -1,0 +1,213 @@
+/**
+ * Networks, their components, and the map lens geometry.
+ */
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { toast } from "sonner"
+import { useNavigate } from "react-router"
+import { closeDeletedTab } from "@/stores/tabs"
+import { runTask } from "../tasks"
+import { api, unwrap, type NetworkListResponse } from "../client"
+import { invalidateNetworkLists, keys } from "./keys"
+import { showApiError, visibilityMessage } from "./shared"
+
+export interface NetworkListParams {
+  offset?: number
+  limit?: number
+  sort_by?: string
+  sort_dir?: "asc" | "desc"
+  filter_q?: string
+}
+
+/** Params for consumers that just need names (tab strip, palette) — one shared cache entry. */
+export const NETWORK_NAME_LOOKUP: NetworkListParams = {
+  limit: 100,
+  sort_by: "created_at",
+  sort_dir: "desc",
+}
+
+export function useNetworks(params: NetworkListParams, enabled = true) {
+  return useQuery<NetworkListResponse>({
+    queryKey: keys.networksList(params),
+    queryFn: async () => unwrap(await api.GET("/api/v1/networks/", { params: { query: params } })),
+    enabled,
+    placeholderData: keepPreviousData,
+    staleTime: 60_000,
+  })
+}
+
+export function useNetwork(id: string | undefined) {
+  return useQuery({
+    queryKey: keys.network(id),
+    queryFn: async () =>
+      unwrap(await api.GET("/api/v1/networks/{network_id}", { params: { path: { network_id: id! } } })),
+    enabled: !!id,
+    staleTime: 60_000,
+  })
+}
+
+export function useUpdateNetwork() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({
+      id,
+      ...body
+    }: {
+      id: string
+      name?: string | null
+      visibility?: "public" | "private" | null
+    }) =>
+      unwrap(
+        await api.PATCH("/api/v1/networks/{network_id}", {
+          params: { path: { network_id: id } },
+          body,
+        }),
+      ),
+    onSuccess: (_data, { id, visibility }) => {
+      // Visibility is security-relevant and the only on-screen trace is a 14px
+      // icon in a row, so say what changed. A rename already shows in the row
+      // and the tab, so it does not.
+      if (visibility) toast.success(visibilityMessage("Network", visibility))
+      qc.invalidateQueries({ queryKey: keys.network(id) })
+      invalidateNetworkLists(qc)
+    },
+    onError: showApiError,
+  })
+}
+
+/**
+ * Delete a network from either the owner or the admin surface. Both lists show
+ * the same network and its tab now points at nothing, so the invalidations and
+ * the tab close live here rather than at each call site.
+ */
+export function useDeleteNetwork() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ id, admin }: { id: string; admin?: boolean }) =>
+      admin
+        ? unwrap(
+            await api.DELETE("/api/v1/admin/networks/{network_id}", {
+              params: { path: { network_id: id } },
+            }),
+          )
+        : unwrap(
+            await api.DELETE("/api/v1/networks/{network_id}", { params: { path: { network_id: id } } }),
+          ),
+    onSuccess: (_data, { id }) => {
+      toast.success("Network deleted")
+      invalidateNetworkLists(qc)
+      closeDeletedTab({ kind: "network", networkId: id })
+    },
+    onError: showApiError,
+  })
+}
+
+/** What an import task reports back. The id is what lets us open the network. */
+type ImportResult = { data?: { network_id?: string } } | null
+
+/**
+ * A file and a URL are two sources for one operation: both run as background
+ * tasks and both end in the same invalidation. An import can take half an hour,
+ * so the caller fires and forgets — these callbacks live on the hook rather than
+ * the mutate call, which is what lets them outlive the dialog that started them.
+ */
+export function useImportNetwork() {
+  const qc = useQueryClient()
+  const navigate = useNavigate()
+  return useMutation({
+    mutationFn: async (source: { file: File } | { url: string }) => {
+      if ("file" in source) {
+        const form = new FormData()
+        form.append("file", source.file)
+        return runTask<ImportResult>(`Upload ${source.file.name}`, async () =>
+          unwrap(
+            // The generated type describes the multipart field, not the FormData
+            // carrying it; openapi-fetch passes a FormData body through untouched.
+            await api.POST("/api/v1/networks/", { body: form as unknown as { file: string } }),
+          ),
+        )
+      }
+      return runTask<ImportResult>("Import from URL", async () =>
+        unwrap(await api.POST("/api/v1/networks/from-url", { body: { url: source.url } })),
+      )
+    },
+    onSuccess: (result) => {
+      invalidateNetworkLists(qc)
+      const id = result?.data?.network_id
+      // Offered, not forced: the import finishes long after the user moved on,
+      // so stealing focus with a navigation would interrupt whatever they do now.
+      toast.success(
+        "Network imported",
+        id
+          ? { action: { label: "Open network", onClick: () => navigate(`/networks/${id}`) } }
+          : undefined,
+      )
+    },
+    onError: showApiError,
+  })
+}
+
+/** Adopts a `.nc` file where it lies, local mode only. No copy, no task, resolves with the network itself. */
+export function useRegisterNetwork() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (path: string) =>
+      unwrap(await api.POST("/api/v1/networks/register", { body: { path } })),
+    onSuccess: () => {
+      toast.success("Network registered")
+      invalidateNetworkLists(qc)
+    },
+    onError: showApiError,
+  })
+}
+
+// ---------- Components ----------
+
+export interface ComponentParams {
+  offset?: number
+  limit?: number
+  sort_by?: string
+  sort_dir?: "asc" | "desc"
+  search?: string
+  /** Exact index match, for looking up one known element. */
+  name_eq?: string
+}
+
+export function useComponentData(networkId: string | undefined, component: string | undefined, params: ComponentParams) {
+  return useQuery({
+    queryKey: keys.components(networkId, component, params),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/networks/{network_id}/components/{component_name}", {
+          params: {
+            path: { network_id: networkId!, component_name: component! },
+            query: params,
+          },
+        }),
+      ),
+    enabled: !!networkId && !!component,
+    placeholderData: keepPreviousData,
+    staleTime: 60_000,
+  })
+}
+
+// ---------- Map ----------
+
+/**
+ * One bus carrier's locations and branches for the map lens. Cached forever
+ * per carrier, like useRunConfig, since the record behind it never changes
+ * shape mid-session, so a stale cache is never wrong, only refetched by
+ * carrier switches and cache eviction.
+ */
+export function useMapGeo(networkId: string | undefined, carrier: string | undefined) {
+  return useQuery({
+    queryKey: keys.mapGeo(networkId, carrier),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/networks/{network_id}/map", {
+          params: { path: { network_id: networkId! }, query: { carrier: carrier || undefined } },
+        }),
+      ),
+    enabled: !!networkId,
+    staleTime: Infinity,
+  })
+}

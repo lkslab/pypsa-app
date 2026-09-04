@@ -2,8 +2,8 @@ import { ConfirmDialog } from "@/components/ConfirmDialog"
 import { useDeleteReport, useReport } from "@/lib/api/queries"
 import type { DialogRequest } from "@/stores/dialogs"
 import { clearDirty, isDirtyKey } from "@/stores/dirty"
+import { clearStash } from "@/stores/report-drafts"
 import { groupsOf, useTabStore } from "@/stores/tabs"
-import { clearStash } from "./draft-stash"
 
 type DeleteRequest = Extract<DialogRequest, { kind: "deleteReport" }>
 type DiscardRequest = Extract<DialogRequest, { kind: "discardTab" }>

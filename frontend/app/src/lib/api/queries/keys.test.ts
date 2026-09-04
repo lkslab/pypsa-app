@@ -1,0 +1,79 @@
+/**
+ * Every factory's output pinned to the literal array queries.ts used to write
+ * inline. A key's shape changing silently breaks invalidation elsewhere, so
+ * each shape is asserted once, in one place.
+ */
+import { describe, expect, it } from "vitest"
+import { keys } from "./keys"
+
+describe("keys", () => {
+  it("matches the literal array each factory replaces", () => {
+    expect(keys.version()).toEqual(["version"])
+
+    expect(keys.networks()).toEqual(["networks"])
+    expect(keys.networksList({ limit: 10 })).toEqual(["networks", { limit: 10 }])
+    expect(keys.network("n1")).toEqual(["network", "n1"])
+    expect(keys.components("n1", "generators", { limit: 10 })).toEqual([
+      "components",
+      "n1",
+      "generators",
+      { limit: 10 },
+    ])
+    expect(keys.mapGeo("n1", "AC")).toEqual(["map-geo", "n1", "AC"])
+    expect(keys.mapGeo("n1", undefined)).toEqual(["map-geo", "n1", ""])
+
+    expect(keys.projects()).toEqual(["projects"])
+    expect(keys.projectsList({ limit: 10 })).toEqual(["projects", { limit: 10 }])
+    expect(keys.project("p1")).toEqual(["project", "p1"])
+    expect(keys.projectRoot()).toEqual(["project"])
+    expect(keys.projectContents("p1")).toEqual(["project", "p1", "contents"])
+    expect(keys.projectWorkdir("p1", "a/b")).toEqual(["project", "p1", "workdir", "a/b"])
+    expect(keys.projectWorkdirRoot("p1")).toEqual(["project", "p1", "workdir"])
+    expect(keys.projectDiff("p1")).toEqual(["project", "p1", "diff"])
+    expect(keys.projectDiffFile("p1", "a.yaml", "h1", "h2")).toEqual([
+      "project",
+      "p1",
+      "diff-file",
+      "a.yaml",
+      "h1",
+      "h2",
+    ])
+    expect(keys.projectConfigDeviations("p1", "config.yaml")).toEqual([
+      "project",
+      "p1",
+      "config-deviations",
+      "config.yaml",
+    ])
+
+    expect(keys.fsBrowse("/tmp")).toEqual(["fs-browse", "/tmp"])
+
+    expect(keys.reports()).toEqual(["reports"])
+    expect(keys.networkReports("n1")).toEqual(["reports", "n1"])
+    expect(keys.allReports("q")).toEqual(["reports", "all", "q"])
+    expect(keys.allReports(undefined)).toEqual(["reports", "all", null])
+    expect(keys.report("r1")).toEqual(["report", "r1"])
+
+    expect(keys.runs()).toEqual(["runs"])
+    expect(keys.runsList({ limit: 10 })).toEqual(["runs", { limit: 10 }])
+    expect(keys.run("r1")).toEqual(["run", "r1"])
+    expect(keys.runConfig("r1")).toEqual(["run-config", "r1"])
+    expect(keys.runConfigDeviations("r1")).toEqual(["run", "r1", "config-deviations"])
+    expect(keys.runWorkflow("r1")).toEqual(["run-workflow", "r1"])
+    expect(keys.backends()).toEqual(["backends"])
+
+    expect(keys.adminNetworks()).toEqual(["admin", "networks"])
+    expect(keys.adminNetworksList({ limit: 10 })).toEqual(["admin", "networks", { limit: 10 }])
+    expect(keys.adminRuns()).toEqual(["admin", "runs"])
+    expect(keys.adminRunsList({ limit: 10 })).toEqual(["admin", "runs", { limit: 10 }])
+    expect(keys.adminUsers()).toEqual(["admin", "users"])
+    expect(keys.adminBackends()).toEqual(["admin", "backends"])
+    expect(keys.adminUserStats("u1")).toEqual(["admin", "user-stats", "u1"])
+
+    expect(keys.agentSessions()).toEqual(["agent-sessions"])
+    expect(keys.agentSessionsList("q")).toEqual(["agent-sessions", "q"])
+    expect(keys.agentSessionsList(undefined)).toEqual(["agent-sessions", null])
+    expect(keys.agentMessages("s1")).toEqual(["agent-messages", "s1"])
+
+    expect(keys.agentLLMSettings()).toEqual(["settings", "agent-llm"])
+  })
+})

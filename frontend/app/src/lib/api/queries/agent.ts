@@ -1,0 +1,150 @@
+/**
+ * The assistant's sessions and messages.
+ */
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { toast } from "sonner"
+import { queryClient } from "../query-client"
+import { api, unwrap, type AgentSessionCreate, type AgentSessionResponse } from "../client"
+import { keys } from "./keys"
+import { showApiError } from "./shared"
+
+/** The session list, optionally narrowed by a filter AST (the project facet). */
+export function useAgentSessions(filterQ?: string, enabled = true) {
+  return useQuery({
+    queryKey: keys.agentSessionsList(filterQ),
+    queryFn: async () =>
+      unwrap(await api.GET("/api/v1/agent/sessions/", { params: { query: { filter_q: filterQ } } })),
+    enabled,
+    staleTime: 5000,
+  })
+}
+
+export function useAgentMessages(sessionId: string | undefined) {
+  return useQuery({
+    queryKey: keys.agentMessages(sessionId),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/agent/sessions/{session_id}/messages", {
+          params: { path: { session_id: sessionId! } },
+        }),
+      ),
+    enabled: !!sessionId,
+    staleTime: 5000,
+  })
+}
+
+export interface CreateAgentSessionOptions {
+  /** Files the new session under a project, scoping what the agent can reach. */
+  projectId: string
+  /** Where the caller opens the session. The assistant has no page of its own. */
+  onCreated: (session: AgentSessionResponse) => void
+}
+
+export function useCreateAgentSession({ projectId, onCreated }: CreateAgentSessionOptions) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (name?: string) =>
+      // An omitted name takes the server's default. The generated type marks
+      // fields with a default as required, so the partial body needs the cast.
+      unwrap(
+        await api.POST("/api/v1/agent/sessions/", {
+          body: { ...(name ? { name } : {}), project_id: projectId } as AgentSessionCreate,
+        }),
+      ),
+    onSuccess: (session) => {
+      qc.invalidateQueries({ queryKey: keys.agentSessions() })
+      onCreated(session)
+      toast.success("Chat started")
+    },
+    onError: showApiError,
+  })
+}
+
+/**
+ * Create a session imperatively. The new-chat launcher only learns the project
+ * id once the project exists, so it cannot hand one to the hook above. Errors
+ * reach the caller, which decides what to do with a project it cannot fill.
+ */
+export async function createAgentSession(projectId: string): Promise<AgentSessionResponse> {
+  const session = unwrap(
+    await api.POST("/api/v1/agent/sessions/", {
+      body: { project_id: projectId } as AgentSessionCreate,
+    }),
+  )
+  void queryClient.invalidateQueries({ queryKey: keys.agentSessions() })
+  return session
+}
+
+/** Partial session patch. `name` takes no null, a rename cannot clear it. */
+export interface AgentSessionPatch {
+  model?: string | null
+  name?: string
+}
+
+export function useUpdateAgentSession(sessionId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (patch: AgentSessionPatch) =>
+      unwrap(
+        await api.PATCH("/api/v1/agent/sessions/{session_id}", {
+          params: { path: { session_id: sessionId } },
+          body: patch,
+        }),
+      ),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: keys.agentSessions() })
+    },
+    onError: showApiError,
+  })
+}
+
+export function useDeleteAgentSession() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (id: string) =>
+      unwrap(
+        await api.DELETE("/api/v1/agent/sessions/{session_id}", {
+          params: { path: { session_id: id } },
+        }),
+      ),
+    onSuccess: (_data, id) => {
+      toast.success("Chat deleted")
+      qc.removeQueries({ queryKey: keys.agentMessages(id) })
+      qc.invalidateQueries({ queryKey: keys.agentSessions() })
+    },
+    onError: showApiError,
+  })
+}
+
+export function useSendAgentMessage(sessionId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (content: string) =>
+      unwrap(
+        await api.POST("/api/v1/agent/sessions/{session_id}/messages", {
+          params: { path: { session_id: sessionId } },
+          body: { content },
+        }),
+      ),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: keys.agentMessages(sessionId) })
+    },
+    onError: showApiError,
+  })
+}
+
+export function useCancelAgentSession(sessionId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async () =>
+      unwrap(
+        await api.POST("/api/v1/agent/sessions/{session_id}/cancel", {
+          params: { path: { session_id: sessionId } },
+        }),
+      ),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: keys.agentMessages(sessionId) })
+    },
+    onError: showApiError,
+  })
+}

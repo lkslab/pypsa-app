@@ -7,7 +7,7 @@
  * keeps the module docstring's promise in use-report.ts that no stale layout can
  * resurface in one browser and nowhere else. A refresh does lose it.
  */
-import type { ReportResponse } from "./blocks"
+import type { ReportResponse } from "@/lib/api/client"
 
 interface StashedDraft {
   report: ReportResponse
