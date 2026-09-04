@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { useSearchParams } from "react-router"
-import { buildFilterQ } from "@/lib/api/queries/shared"
+import { buildFilterQ } from "@/lib/api/queries"
 import { useDebounced } from "@/lib/use-debounced"
 
 interface BaseListState {

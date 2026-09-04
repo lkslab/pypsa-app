@@ -1,4 +1,7 @@
 /**
+ * Sanctioned raw-client transport (see queries/index.ts) — a composite
+ * reader's batching layer, not a cached read or write.
+ *
  * One task per tick instead of one per block.
  *
  * A report mounting a dozen blocks would otherwise queue a dozen background
