@@ -97,11 +97,18 @@ const COLUMNS: ListColumn<NetworkResponse>[] = [
     cellClassName: "text-sm text-muted-foreground",
     cell: (n) => <ProjectCell projectId={n.project_id} />,
   },
-  { value: "owner", label: "Owner", cellClassName: "text-sm", cell: (n) => n.owner.username },
+  {
+    value: "owner",
+    label: "Owner",
+    className: "hidden md:table-cell",
+    cellClassName: "text-sm",
+    cell: (n) => n.owner.username,
+  },
   {
     value: "created",
     label: "Created",
     sortField: "created_at",
+    className: "hidden md:table-cell",
     cellClassName: "text-sm text-muted-foreground",
     cell: (n) => <DateTime value={n.created_at} />,
   },
@@ -196,7 +203,8 @@ export default function NetworksListPage() {
       )}
       <div className="mx-auto flex max-w-5xl flex-col gap-8 px-6 py-10">
         <div className="flex flex-wrap items-end gap-4">
-          <div className="min-w-0 flex-1">
+          {/* basis-64 makes the two action buttons wrap below the text on narrow screens. */}
+          <div className="min-w-0 flex-1 basis-64">
             <h1 className="text-2xl font-semibold tracking-tight">Networks</h1>
             <p className="text-sm text-muted-foreground">Browse, inspect and solve energy system networks.</p>
           </div>

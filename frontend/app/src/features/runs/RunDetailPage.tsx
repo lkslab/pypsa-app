@@ -756,7 +756,8 @@ export default function RunDetailPage() {
                 set here. Local mode has no visibility concept at all. */}
             {deploymentMode !== "local" &&
               (project ? (
-                <span className="flex items-center gap-1 px-2 text-xs text-muted-foreground">
+                /* Below md the h-9 bar cannot fit wrapped text, so the label hides. */
+                <span className="hidden items-center gap-1 px-2 text-xs text-muted-foreground md:flex">
                   <VisibilityIcon visibility={run.effective_visibility} className="size-3.5" />
                   {reachLabel(run.effective_visibility, project.name)}
                 </span>
@@ -766,7 +767,7 @@ export default function RunDetailPage() {
                   {humanize(run.visibility)}
                 </Button>
               ) : (
-                <span className="flex items-center gap-1 px-2 text-xs text-muted-foreground">
+                <span className="hidden items-center gap-1 px-2 text-xs text-muted-foreground md:flex">
                   <VisibilityIcon visibility={run.visibility} className="size-3.5" />
                   {humanize(run.visibility)}
                 </span>

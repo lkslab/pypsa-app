@@ -25,6 +25,7 @@ import {
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { AppTable } from "@/components/data-table/app-table"
 import { IconButton } from "@/components/icon-button"
+import { useIsMobile } from "@/hooks/use-mobile"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -164,8 +165,11 @@ function UsersTab() {
   const setUserRole = useSetUserRole()
   const approveUser = useApproveUser()
   const deactivateUser = useDeactivateUser()
+  // Secondary columns hide below md (DESIGN.md §8); AppTable has no per-column
+  // responsive classes, so the columns themselves drop out.
+  const isMobile = useIsMobile()
 
-  const columns = useMemo<DataTableColumnDef<UserResponse>[]>(
+  const allColumns = useMemo<DataTableColumnDef<UserResponse>[]>(
     () => [
       {
         id: "user",
@@ -266,6 +270,9 @@ function UsersTab() {
     ],
     [setUserRole, approveUser, deactivateUser],
   )
+  const columns = isMobile
+    ? allColumns.filter((c) => c.id !== "email" && c.id !== "last_login")
+    : allColumns
 
   if (isLoading) return <TableSkeleton rows={5} columns={5} />
 
@@ -690,7 +697,11 @@ export default function AdminPage() {
         </div>
 
         <div className="flex flex-col gap-3">
-          <Tabs value={active} onValueChange={(r) => navigate(`/admin/${r}`)}>
+          <Tabs
+            value={active}
+            onValueChange={(r) => navigate(`/admin/${r}`)}
+            className="overflow-x-auto"
+          >
             <TabsList>
               {RESOURCES.map((r) => (
                 <TabsTrigger key={r} value={r}>
