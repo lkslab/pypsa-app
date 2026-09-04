@@ -257,6 +257,26 @@ def test_second_render_gets_index_two(client: TestClient, db: Session) -> None:
     assert second.json()["figure_id"] == "2-capacity_mix/figure.png"
 
 
+def test_render_retries_the_index_when_its_dir_is_already_claimed(
+    client: TestClient, db: Session
+) -> None:
+    """Two concurrent renders can compute the same next index before either
+    creates its dir. Pre-creating the computed dir stands in for that race:
+    the render must claim the next free index instead of overwriting it."""
+    user = add_user(db, UserRole.ADMIN)
+    project = _new_project(db, user)
+    _baseline_run(db, project, RunStatus.COMPLETED)
+    token, session = _mint_turn(db, user, project)
+
+    contested = session_dir(project, session.id) / "figures" / "1-capacity_mix"
+    contested.mkdir(parents=True)
+
+    r = _render(client, token)
+
+    assert r.status_code == 201, r.text
+    assert r.json()["figure_id"] == "2-capacity_mix/figure.png"
+
+
 # --- errors ---------------------------------------------------------------
 
 

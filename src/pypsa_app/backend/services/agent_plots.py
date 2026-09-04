@@ -175,6 +175,32 @@ def _strip_workdir_prefix(message: str, root: Path) -> str:
     return message.replace(root_str + os.sep, "").replace(root_str, "")
 
 
+_MAX_INDEX_CLAIM_ATTEMPTS = 50
+
+
+def _claim_figure_dir(
+    project: Project, session_id: uuid.UUID, dir_name: str
+) -> tuple[int, Path]:
+    """Reserve a fresh `<index>-<dir_name>` dir under the session's figures.
+
+    Two concurrent renders can read the same next index before either one
+    creates its dir. `exist_ok=False` turns that race into a retry against a
+    freshly computed index instead of two renders sharing, and overwriting,
+    one dir.
+    """
+    figures_dir = ensure_session_dir(project, session_id) / "figures"
+    for _ in range(_MAX_INDEX_CLAIM_ATTEMPTS):
+        index = next_figure_index(project, session_id)
+        outdir = figures_dir / f"{index}-{dir_name}"
+        try:
+            outdir.mkdir(parents=True, exist_ok=False)
+        except FileExistsError:
+            continue
+        return index, outdir
+    msg = "could not claim a figure output directory, too much contention"
+    raise PlotError(msg)
+
+
 def render_figure(  # noqa: PLR0913 (the render call's full parameter set)
     db: Session,
     project: Project,
@@ -207,9 +233,7 @@ def render_figure(  # noqa: PLR0913 (the render call's full parameter set)
     )
 
     dir_name = slug or plot_id
-    index = next_figure_index(project, session_id)
-    outdir = ensure_session_dir(project, session_id) / "figures" / f"{index}-{dir_name}"
-    outdir.mkdir(parents=True, exist_ok=True)
+    index, outdir = _claim_figure_dir(project, session_id, dir_name)
 
     root = project_dir(project)
     cmd = [
