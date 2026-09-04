@@ -2,7 +2,7 @@ import { ExternalLink } from "lucide-react"
 import { Link } from "react-router"
 import { Button } from "@/components/ui/button"
 import { ScrollArea } from "@/components/ui/scroll-area"
-import { WorkdirTree } from "@/features/projects/WorkdirTree"
+import { WorkdirTree } from "@/features/projects"
 
 export function OutputsTab({
   projectId,

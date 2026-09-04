@@ -14,8 +14,8 @@ import type { AgentUsage } from "@/lib/api/agent-stream"
 import type { FigurePart, MessagePart } from "@/lib/api/client"
 import { copyToClipboard } from "@/lib/clipboard"
 import { projectPath } from "@/lib/open"
-import { ChangeCard } from "@/features/changes/ChangeCard"
-import { RunChip } from "@/features/runs/RunChip"
+import { ChangeCard } from "@/features/changes"
+import { RunChip } from "@/features/runs"
 import { useTabStore } from "@/stores/tabs"
 
 /**

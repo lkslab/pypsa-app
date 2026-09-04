@@ -15,7 +15,7 @@ import { autoScrollForElements } from "@atlaskit/pragmatic-drag-and-drop-auto-sc
 import { isTabDragData, type TabDragData, type TailDropData } from "./use-tab-drop"
 import { useEdgeDraggable } from "./use-edge-drag"
 import { useNetwork, useReport } from "@/lib/api/queries"
-import { ReportsMenu } from "@/features/reports/ReportsMenu"
+import { ReportsMenu } from "@/features/reports"
 import { requestCloseOthers, requestCloseTab } from "@/stores/close-guard"
 import {
   activeEntry,

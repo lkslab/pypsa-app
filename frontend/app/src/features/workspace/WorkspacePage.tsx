@@ -4,7 +4,7 @@ import { IdentityBar } from "@/components/shell/IdentityBar"
 import { useNetwork } from "@/lib/api/queries"
 import { useTabEntry } from "@/stores/tab-context"
 import { closeDeletedTab, networkIdOf } from "@/stores/tabs"
-import { NetworkLensBody, NetworkLensToggle } from "@/features/networks/NetworkLens"
+import { NetworkLensBody, NetworkLensToggle } from "@/features/networks"
 
 /** The editor for a network. Workspace chrome (tabs, panels) lives in the editor group. */
 export default function WorkspacePage() {

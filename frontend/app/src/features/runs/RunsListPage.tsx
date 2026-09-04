@@ -28,8 +28,7 @@ import { showDialog } from "@/stores/dialogs"
 import { RunProgress, RunStatusBadge } from "@/components/run-status"
 import { RUN_STATUS_LABEL } from "@/lib/run-status"
 import { useRerun } from "./use-rerun"
-import { AssignProjectItems, ProjectCell } from "@/features/projects/AssignProjectMenu"
-import { useProjectFacetOptions } from "@/features/projects/data"
+import { AssignProjectItems, ProjectCell, useProjectFacetOptions } from "@/features/projects"
 
 const COLUMNS: ListColumn<RunSummary>[] = [
   { value: "status", label: "Status", cell: (r) => <RunStatusBadge status={r.status} /> },

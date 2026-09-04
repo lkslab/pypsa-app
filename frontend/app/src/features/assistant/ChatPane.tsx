@@ -3,7 +3,7 @@ import { Loader2 } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { Conversation, ConversationContent } from "@/components/ai-elements/conversation"
 import { PromptInput } from "@/components/ai-elements/prompt-input"
-import { RunChip } from "@/features/runs/RunChip"
+import { RunChip } from "@/features/runs"
 import {
   Select,
   SelectContent,
@@ -11,8 +11,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { ChatMessage, partsText, type TurnView } from "@/features/assistant/ChatMessage"
-import { SUGGESTIONS } from "@/features/assistant/suggestions"
+import { ChatMessage, partsText, type TurnView } from "./ChatMessage"
+import { SUGGESTIONS } from "./suggestions"
 import { type AgentTurnStatus, useAgentTurn } from "@/lib/api/agent-stream"
 import type { AgentMessageResponse } from "@/lib/api/client"
 import {

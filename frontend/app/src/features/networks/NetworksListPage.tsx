@@ -41,8 +41,13 @@ import { DateTime } from "@/components/date-time"
 import { componentCounts } from "@/lib/registry/components"
 import { useNavigate } from "react-router"
 import { useOpenStandalone } from "@/lib/open"
-import { AssignProjectItems, ProjectCell } from "@/features/projects/AssignProjectMenu"
-import { useProjectFacetOptions, useProjectLookup, reachLabel } from "@/features/projects/data"
+import {
+  AssignProjectItems,
+  ProjectCell,
+  useProjectFacetOptions,
+  useProjectLookup,
+  reachLabel,
+} from "@/features/projects"
 import { useListState, useOffsetGuard } from "@/stores/use-list-state"
 import { showDialog } from "@/stores/dialogs"
 

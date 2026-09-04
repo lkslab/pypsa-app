@@ -30,8 +30,7 @@ import { useBreadcrumb } from "@/stores/breadcrumb"
 import { showDialog } from "@/stores/dialogs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { runToForm } from "./run-form"
-import { AssignProjectItems } from "@/features/projects/AssignProjectMenu"
-import { useProjectLookup, reachLabel } from "@/features/projects/data"
+import { AssignProjectItems, useProjectLookup, reachLabel } from "@/features/projects"
 import { RunStatusBadge } from "@/components/run-status"
 import {
   DropdownMenu,
