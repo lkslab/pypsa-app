@@ -754,7 +754,7 @@ export default function RunDetailPage() {
                 set here. Local mode has no visibility concept at all. */}
             {deploymentMode !== "local" &&
               (project ? (
-                <span className="flex items-center gap-1 px-2 text-xs text-muted-foreground">
+                <span className="flex shrink-0 items-center gap-1 whitespace-nowrap px-2 text-xs text-muted-foreground">
                   <VisibilityIcon visibility={run.effective_visibility} className="size-3.5" />
                   {reachLabel(run.effective_visibility, project.name)}
                 </span>
@@ -764,7 +764,7 @@ export default function RunDetailPage() {
                   {humanize(run.visibility)}
                 </Button>
               ) : (
-                <span className="flex items-center gap-1 px-2 text-xs text-muted-foreground">
+                <span className="flex shrink-0 items-center gap-1 whitespace-nowrap px-2 text-xs text-muted-foreground">
                   <VisibilityIcon visibility={run.visibility} className="size-3.5" />
                   {humanize(run.visibility)}
                 </span>
@@ -824,9 +824,13 @@ export default function RunDetailPage() {
         }
       >
         <div className="flex min-w-0 items-center gap-2">
-          <span className="truncate text-sm font-medium">{run.workflow}</span>
+          <span className="min-w-0 truncate text-sm font-medium">{run.workflow}</span>
           <RunStatusBadge status={run.status} />
-          {run.kind === "baseline" && <Badge variant="outline">Baseline</Badge>}
+          {run.kind === "baseline" && (
+            <Badge variant="outline" className="shrink-0 whitespace-nowrap">
+              Baseline
+            </Badge>
+          )}
           {run.git_dirty && (
             <Badge
               variant="outline"
@@ -836,8 +840,9 @@ export default function RunDetailPage() {
               edited inputs
             </Badge>
           )}
-          {/* Status stays in the bar so it reads on every section. */}
-          <div className="hidden items-center gap-1.5 text-xs text-muted-foreground sm:flex">
+          {/* Status stays in the bar so it reads on every section. Below md this
+              secondary metadata hides rather than wrapping to a second line. */}
+          <div className="hidden items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground md:flex">
             <span className="flex items-center gap-1">
               <GitBranch className="size-3.5" />
               {run.git_sha?.slice(0, 8) ?? run.git_ref ?? "default"}
