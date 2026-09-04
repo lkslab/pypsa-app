@@ -114,4 +114,10 @@ CARDS: list[CardCase] = [
         mode="single",
     ),
     CardCase(card="compare_runs", suffix="", mode="compare_runs"),
+    CardCase(
+        card="pathway_expansion",
+        suffix="",
+        params={"horizons": [2030, 2050]},
+        mode="multi",
+    ),
 ]
