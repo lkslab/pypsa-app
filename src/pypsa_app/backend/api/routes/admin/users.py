@@ -1,11 +1,10 @@
 """Admin user management routes.
 
-Includes CRUD, activity stats, user-scoped api-keys, and user-side mirrors
-of the user↔backend many-to-many relationship.
+Includes CRUD, activity stats, and user-side mirrors of the user↔backend
+many-to-many relationship.
 """
 
 import logging
-from collections.abc import Sequence
 from typing import Annotated
 from uuid import UUID
 
@@ -34,7 +33,6 @@ from pypsa_app.backend.filters import (
     enum_coercer,
 )
 from pypsa_app.backend.models import (
-    ApiKey,
     Network,
     Permission,
     Run,
@@ -42,7 +40,6 @@ from pypsa_app.backend.models import (
     User,
     UserRole,
 )
-from pypsa_app.backend.schemas.api_key import ApiKeyResponse
 from pypsa_app.backend.schemas.auth import (
     PasswordResetRequest,
     UserCreate,
@@ -154,15 +151,10 @@ def get_user_stats(
         select(func.max(Run.created_at)).where(Run.user_id == user_id)
     )
 
-    max_api_key_used = db.scalar(
-        select(func.max(ApiKey.last_used_at)).where(ApiKey.user_id == user_id)
-    )
-
     candidates = [
         user.last_login,
         max_network_created,
         max_run_created,
-        max_api_key_used,
     ]
     last_activity = max((c for c in candidates if c is not None), default=None)
 
@@ -183,10 +175,6 @@ def create_user(
     db: Annotated[Session, Depends(get_db)],
 ) -> User:
     """Create an active user with a password. USER or ADMIN only."""
-    if body.role == UserRole.BOT:
-        raise HTTPException(
-            400, "Use POST /admin/service-accounts to create service accounts"
-        )
     if body.role not in (UserRole.USER, UserRole.ADMIN):
         raise HTTPException(400, f"Cannot create a user with role '{body.role.value}'")
 
@@ -338,7 +326,7 @@ def delete_user(
     return MessageResponse(message=f"User {username} deleted successfully")
 
 
-# --- User-side many-to-many mirrors and user-scoped api-keys ---
+# --- User-side many-to-many mirrors ---
 
 
 @router.get("/users/{user_id}/backends", response_model=list[BackendResponse])
@@ -394,21 +382,3 @@ def unassign_backend_from_user(
     return MessageResponse(
         message=f"Backend {backend.name} removed from user {user.username}"
     )
-
-
-@router.get("/users/{user_id}/api-keys", response_model=list[ApiKeyResponse])
-def list_user_api_keys(
-    user: Annotated[User, Depends(get_user(Permission.USERS_MANAGE))],
-    db: Annotated[Session, Depends(get_db)],
-) -> Sequence[ApiKey]:
-    """List API keys owned by a user.
-
-    users:manage, like everything else about a user. The backend-assignment
-    routes below are system:manage instead, because a backend is infrastructure
-    and both directions of that relationship agree on it.
-    """
-    return db.scalars(
-        select(ApiKey)
-        .where(ApiKey.user_id == user.id)
-        .order_by(ApiKey.created_at.desc())
-    ).all()

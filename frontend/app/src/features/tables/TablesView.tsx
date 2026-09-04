@@ -1,10 +1,19 @@
 import { useMemo } from "react"
-import { Loader2 } from "lucide-react"
 import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Spinner } from "@/components/ui/spinner"
+import {
+  TableBody,
+  TableCell,
+  TableComponent,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { ErrorState } from "@/components/list-rows"
 import { TableSkeleton } from "@/components/skeletons"
-import { ColumnsMenu, Pager, SearchInput, SortButton } from "@/components/list-controls"
+import { ColumnsMenu, Pager, PINNED_CELL, SearchInput, SortButton } from "@/components/list-controls"
 import { ComponentValue } from "@/components/ComponentValue"
 import { useNetwork, useComponentData } from "@/lib/api/queries"
 import { useCarrierColors } from "@/lib/registry/carriers"
@@ -60,6 +69,12 @@ export default function TablesView({ networkId }: { networkId: string }) {
     [data, spec],
   )
 
+  const columnGroupOf = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const [group, fields] of columnGroups) for (const field of fields) map.set(field, group)
+    return map
+  }, [columnGroups])
+
   const columnOptions = useMemo(
     () =>
       columnGroups.flatMap(([group, fields]) =>
@@ -97,7 +112,7 @@ export default function TablesView({ networkId }: { networkId: string }) {
 
   return (
     <div className="flex h-full flex-col">
-      <div className="flex shrink-0 items-center gap-2 border-b bg-background px-3 py-2">
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b bg-background px-3 py-2">
         <Select
           value={component}
           onValueChange={(name) => name && select(name, null)}
@@ -125,14 +140,14 @@ export default function TablesView({ networkId }: { networkId: string }) {
           value={search}
           onChange={(v) => setTable({ search: v, offset: 0 })}
         />
-        {isFetching && <Loader2 className="size-4 animate-spin text-muted-foreground" />}
+        {isFetching && <Spinner className="h-auto" />}
         <div className="ml-auto flex items-center gap-2">
           <ColumnsMenu
             columns={columnOptions}
             hidden={table.hiddenCols}
             onChange={(v) => setTable({ hiddenCols: v })}
           />
-          <span className="text-xs text-muted-foreground">{total} rows</span>
+          <span className="whitespace-nowrap text-xs text-muted-foreground">{total} rows</span>
           <Pager offset={offset} pageSize={PAGE_SIZE} total={total} onOffset={(o) => setTable({ offset: o })} />
         </div>
       </div>
@@ -145,68 +160,90 @@ export default function TablesView({ networkId }: { networkId: string }) {
             <ErrorState error={error} onRetry={() => void refetch()} className="rounded-lg border p-6" />
           </div>
         ) : (
-          <table className="w-full border-collapse text-sm">
-            <thead className="sticky top-0 z-10 bg-card shadow-[0_1px_0_0_var(--border)]">
-              <tr>
-                <th className="whitespace-nowrap px-3 py-1.5 text-left font-medium">
+          <TableComponent className="tabular-nums">
+            <TableHeader className="sticky top-0 z-20 bg-card shadow-[0_1px_0_0_var(--border)]">
+              <TableRow className="group/row">
+                <TableHead className={cn(PINNED_CELL, "z-30")}>
                   <SortButton field="index" sortBy={sortBy} sortDir={sortDir} onSort={toggleSort}>
                     name
                   </SortButton>
-                </th>
+                </TableHead>
                 {visibleColumns.map(([col]) => (
-                  <th key={col} className="whitespace-nowrap px-3 py-1.5 text-left font-medium">
-                    <SortButton
-                      field={col}
-                      sortBy={sortBy}
-                      sortDir={sortDir}
-                      onSort={toggleSort}
-                      className="font-mono text-xs"
-                    >
-                      {col}
-                    </SortButton>
-                  </th>
+                  <TableHead key={col}>
+                    <Tooltip>
+                      <TooltipTrigger render={<span className="inline-flex" />}>
+                        <SortButton
+                          field={col}
+                          sortBy={sortBy}
+                          sortDir={sortDir}
+                          onSort={toggleSort}
+                          className="font-mono text-xs"
+                        >
+                          {col}
+                        </SortButton>
+                      </TooltipTrigger>
+                      <TooltipContent>
+                        {columnGroupOf.get(col)} · {data?.dtypes[col]}
+                      </TooltipContent>
+                    </Tooltip>
+                  </TableHead>
                 ))}
-              </tr>
-            </thead>
-            <tbody>
-              {data?.index.map((rowId, i) => (
-                <tr
-                  key={rowId}
-                  // While the rows are the previous component's, a click would pair
-                  // this component with a row id that belongs to that one.
-                  // guard only — scoping keepPreviousData to paging is
-                  // the real fix, which the per-component query key cannot express.
-                  onClick={() => !isPlaceholderData && select(component, rowId)}
-                  className={cn(
-                    "cursor-pointer border-b border-border/50 hover:bg-list-item-hover",
-                    selection?.component === component && selection.id === rowId && "bg-accent",
-                  )}
-                >
-                  <td className="whitespace-nowrap px-3 py-1 font-medium">{rowId}</td>
-                  {visibleColumns.map(([col, ci]) => (
-                    <td key={col} className="whitespace-nowrap px-3 py-1">
-                      <ComponentValue
-                        value={data.data[i][ci]}
-                        dtype={data.dtypes[col]}
-                        column={col}
-                        colorFor={colorFor}
-                      />
-                    </td>
-                  ))}
-                </tr>
-              ))}
-              {data && data.index.length === 0 && (
-                <tr>
-                  <td
-                    colSpan={visibleColumns.length + 1}
-                    className="px-3 py-10 text-center text-muted-foreground"
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {data?.index.map((rowId, i) => {
+                const selected = selection?.component === component && selection.id === rowId
+                const activate = () => !isPlaceholderData && select(component, rowId)
+                return (
+                  <TableRow
+                    key={rowId}
+                    role="button"
+                    tabIndex={0}
+                    aria-current={selected ? "true" : undefined}
+                    // Skips selection while isPlaceholderData is true, since keepPreviousData can
+                    // still be showing the previous component's rows under the new component.
+                    onClick={activate}
+                    onKeyDown={(e) => {
+                      if (e.target !== e.currentTarget) return
+                      if (e.key !== "Enter" && e.key !== " ") return
+                      e.preventDefault()
+                      activate()
+                    }}
+                    className={cn("group/row cursor-pointer", selected && "bg-accent")}
                   >
-                    No rows match.
-                  </td>
-                </tr>
+                    <TableCell
+                      className={cn(
+                        PINNED_CELL,
+                        "bg-background font-medium group-hover/row:bg-[color-mix(in_oklab,var(--muted)_50%,var(--background))]",
+                        selected && "bg-accent group-hover/row:bg-accent",
+                      )}
+                    >
+                      {rowId}
+                    </TableCell>
+                    {visibleColumns.map(([col, ci]) => (
+                      <TableCell key={col}>
+                        <ComponentValue
+                          value={data.data[i][ci]}
+                          dtype={data.dtypes[col]}
+                          column={col}
+                          colorFor={colorFor}
+                        />
+                      </TableCell>
+                    ))}
+                  </TableRow>
+                )
+              })}
+              {data && data.index.length === 0 && (
+                <TableRow className="hover:bg-transparent">
+                  <TableCell colSpan={visibleColumns.length + 1} className="py-10">
+                    <Empty className="border-0 py-0">
+                      <EmptyTitle>No rows match.</EmptyTitle>
+                    </Empty>
+                  </TableCell>
+                </TableRow>
               )}
-            </tbody>
-          </table>
+            </TableBody>
+          </TableComponent>
         )}
       </div>
     </div>

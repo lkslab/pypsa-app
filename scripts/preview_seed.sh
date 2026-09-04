@@ -3,11 +3,14 @@
 # fixture workflow's network target, then import the run's network output.
 # The app's network therefore comes from a real run with real logs.
 # Idempotent, a stack that already has a project is left alone.
-# Run from the deployed checkout root. Usage: preview_seed.sh <port>
+# Run from the deployed checkout root. Usage: preview_seed.sh <base-url>
+#   <base-url>  app root, e.g. https://pr-7.dev.pypsa.org (a bare port is
+#               treated as http://127.0.0.1:<port> for local runs).
 set -euo pipefail
 
-PORT=${1:?usage: preview_seed.sh <port>}
-API="http://127.0.0.1:$PORT/api/v1"
+BASE=${1:?usage: preview_seed.sh <base-url>}
+[[ "$BASE" =~ ^[0-9]+$ ]] && BASE="http://127.0.0.1:$BASE"
+API="${BASE%/}/api/v1"
 JAR=$(mktemp)
 NC=$(mktemp)
 trap 'rm -f "$JAR" "$NC"' EXIT
@@ -28,8 +31,22 @@ if [[ $(api GET "/projects/" | python3 -c 'import json,sys; print(len(json.load(
 fi
 
 pid=$(api POST /projects/ -H 'Content-Type: application/json' -d '{"name":"seed"}' | field id)
+
+# A project needs a materialized workspace before its first run: it pins the
+# workflow the run used to carry inline. Creation queues a background clone, so
+# poll the workspace until it is ready before submitting the run.
+api POST "/projects/$pid/workspace" -H 'Content-Type: application/json' \
+  -d '{"workflow":"http://gitserver/workflow.git"}' -o /dev/null
+wsstatus=""
+for _ in $(seq 1 30); do
+  wsstatus=$(api GET "/projects/$pid/workspace" | field status)
+  [[ "$wsstatus" == ready ]] && break
+  sleep 2
+done
+[[ "$wsstatus" == ready ]] || { echo "seed workspace stuck in $wsstatus" >&2; exit 1; }
+
 rid=$(api POST /runs/ -H 'Content-Type: application/json' \
-  -d "{\"project_id\":\"$pid\",\"workflow\":\"http://gitserver/workflow.git\",\"configfile\":\"config/network.yaml\"}" | field id)
+  -d "{\"project_id\":\"$pid\",\"configfile\":\"config/network.yaml\"}" | field id)
 
 # The workflow has no dependencies, so the run finishes in seconds.
 status=PENDING
@@ -37,7 +54,7 @@ for _ in $(seq 1 60); do
   status=$(api GET "/runs/$rid" | field status)
   case "$status" in
     COMPLETED) break ;;
-    FAILED|ERROR|CANCELLED) echo "seed run ended $status" >&2; exit 1 ;;
+    FAILED|ERROR|CANCELLED|CRASHED) echo "seed run ended $status" >&2; exit 1 ;;
   esac
   sleep 5
 done

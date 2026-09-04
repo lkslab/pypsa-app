@@ -1,9 +1,10 @@
 """The Prefect flow a local-mode run executes as.
 
 One flow run is one app run: the flow-run id *is* ``Run.id``, so the flow takes
-no parameters and loads its own row. It prepares the project's workflow clone,
-runs snakemake as a subprocess under pixi, streams its output into the Prefect
-run logger, and writes the terminal snapshot back onto the row.
+no parameters and loads its own row. It validates the project's existing
+workflow clone, runs snakemake as a subprocess under pixi, streams its
+output into the Prefect run logger, and writes the terminal snapshot back
+onto the row.
 
 Run logs are never persisted in the app database. They live in Prefect, which
 is what the log routes read.
@@ -85,7 +86,6 @@ class Workdir:
     path: Path
     sha: str
     dirty: bool
-    ref: str | None
 
 
 @dataclass(frozen=True)
@@ -146,13 +146,12 @@ def _exclude_app_files(clone_dir: Path) -> None:
 
 
 def _prepare_workdir(spec: RunSpec) -> Workdir:
-    """Clone or reuse the project's workflow checkout and report what it holds.
+    """Reuse the project's workflow checkout and report what it holds.
 
     A registered project's directory runs as-is: no clone, no checkout, HEAD
-    recorded and nothing in the tree touched. A provisioned clone is bound to
-    the URL it came from: a project whose workflow moved is a preparation
-    failure, not a silent re-clone over someone's work tree. Checking out a
-    ref refuses to run over local modifications.
+    recorded and nothing in the tree touched. A provisioned project's clone is
+    made by the workspace task, never by a run: a missing clone here is a
+    preparation failure, not something this flow fixes by cloning one itself.
     """
     clone_dir = spec.workdir
 
@@ -160,40 +159,17 @@ def _prepare_workdir(spec: RunSpec) -> Workdir:
         if not (clone_dir / ".git").is_dir():
             msg = f"project directory is not a git repository: {clone_dir}"
             raise PreparationError(msg)
-        _exclude_app_files(clone_dir)
-        sha = _git(clone_dir, "rev-parse", "HEAD").strip()
-        dirty = _user_dirty(_git(clone_dir, "status", "--porcelain"))
-        return Workdir(path=clone_dir, sha=sha, dirty=dirty, ref=None)
-
-    clone_dir.parent.mkdir(parents=True, exist_ok=True)
-    if not (clone_dir / ".git").is_dir():
-        if clone_dir.is_dir() and any(clone_dir.iterdir()):
-            msg = f"project workdir {clone_dir} exists but is not a git repository"
-            raise PreparationError(msg)
-        logger.info("Cloning %s into %s", spec.workflow_url, clone_dir)
-        _git(clone_dir.parent, "clone", spec.workflow_url, str(clone_dir))
-    else:
-        origin = _git(clone_dir, "remote", "get-url", "origin").strip()
-        if origin != spec.workflow_url:
-            msg = (
-                f"project workdir is bound to origin {origin}, "
-                f"cannot run {spec.workflow_url}"
-            )
-            raise PreparationError(msg)
+    elif not (clone_dir / ".git").is_dir():
+        msg = (
+            f"project workdir {clone_dir} has no workflow clone; "
+            "create a workspace first"
+        )
+        raise PreparationError(msg)
 
     _exclude_app_files(clone_dir)
-
-    git_ref = spec.git_ref
-    if git_ref is not None:
-        if _user_dirty(_git(clone_dir, "status", "--porcelain")):
-            msg = f"workdir has local changes; cannot check out '{git_ref}'"
-            raise PreparationError(msg)
-        _git(clone_dir, "fetch", "origin", git_ref)
-        _git(clone_dir, "checkout", "--detach", "FETCH_HEAD")
-
     sha = _git(clone_dir, "rev-parse", "HEAD").strip()
     dirty = _user_dirty(_git(clone_dir, "status", "--porcelain"))
-    return Workdir(path=clone_dir, sha=sha, dirty=dirty, ref=git_ref)
+    return Workdir(path=clone_dir, sha=sha, dirty=dirty)
 
 
 def _now() -> datetime:
@@ -255,10 +231,9 @@ def _spec_from(db: Session, run: Run) -> RunSpec:
         in_place=in_place,
         snkmt_db=snkmt_db_path(project),
         workflow_url=run.workflow,
-        # A run executes the tree as the project pinned it; the row's own ref
-        # only ever repeats that pin. A registered directory runs as-is, so
-        # its registration ref is never checked out.
-        git_ref=None if in_place else (run.git_ref or project.workflow_ref),
+        # A run executes the tree as the project pinned it. A registered
+        # directory runs as-is, so its registration ref is never checked out.
+        git_ref=None if in_place else project.workflow_ref,
         configfile=run.configfile,
         snakemake_args=list(run.snakemake_args or []),
         extra_files=dict(run.extra_files or {}),
@@ -482,8 +457,7 @@ def run_workflow_local_flow() -> None:
     tell the same story.
     """
     spec = _load_spec(_flow_run_id())
-    # First write after the row loads: a clone that takes minutes, or a row
-    # that sat QUEUED past the worker's own pickup, must not read as
+    # A row that sat QUEUED past the worker's own pickup must not read as
     # heartbeat-less to the reconcile poller before this flow ever reaches
     # _mark_running.
     _bump_heartbeat(spec.run_id)
@@ -498,7 +472,7 @@ def run_workflow_local_flow() -> None:
     # db_path hold this run's own data rather than its predecessor's.
     counts_valid = False
 
-    # Started here, before _prepare_workdir, so a slow clone is covered too —
+    # Started here, before _prepare_workdir, so preparation is covered too —
     # not just execution. The row already got its first bump above; this
     # thread keeps it fresh for everything from here on.
     heartbeat_stop = threading.Event()

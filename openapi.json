@@ -857,77 +857,6 @@
     "title": "AgentWorkspaceCreatedResponse",
     "type": "object"
    },
-   "ApiKeyResponse": {
-    "properties": {
-     "created_at": {
-      "format": "date-time",
-      "title": "Created At",
-      "type": "string"
-     },
-     "expires_at": {
-      "anyOf": [
-       {
-        "format": "date-time",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Expires At"
-     },
-     "id": {
-      "format": "uuid",
-      "title": "Id",
-      "type": "string"
-     },
-     "key": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Key"
-     },
-     "key_prefix": {
-      "title": "Key Prefix",
-      "type": "string"
-     },
-     "last_used_at": {
-      "anyOf": [
-       {
-        "format": "date-time",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Last Used At"
-     },
-     "name": {
-      "title": "Name",
-      "type": "string"
-     },
-     "owner": {
-      "$ref": "#/components/schemas/UserPublicResponse"
-     }
-    },
-    "required": [
-     "id",
-     "name",
-     "key_prefix",
-     "owner",
-     "created_at",
-     "last_used_at",
-     "expires_at"
-    ],
-    "title": "ApiKeyResponse",
-    "type": "object"
-   },
    "ArtifactContent": {
     "properties": {
      "content": {
@@ -3758,18 +3687,6 @@
       "description": "Files written into the working directory before execution. Keys are repo-relative paths, values are file contents.",
       "title": "Extra Files"
      },
-     "git_ref": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "Git branch, tag, or commit SHA to check out. Defaults to the repository's default branch.",
-      "title": "Git Ref"
-     },
      "project_id": {
       "description": "Project the run belongs to and executes inside.",
       "format": "uuid",
@@ -3795,18 +3712,6 @@
       "$ref": "#/components/schemas/Visibility",
       "default": "private",
       "description": "Who can see this run. Public runs are visible to all logged-in users. Private runs only to you."
-     },
-     "workflow": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "Git URL of the Snakemake workflow to run. Required on a project's first run to pin it, then optional and must match the pin.",
-      "title": "Workflow"
      }
     },
     "required": [
@@ -4517,159 +4422,6 @@
     "title": "Section",
     "type": "object"
    },
-   "ServiceAccountBackends": {
-    "description": "Request body for replacing a service account's backend assignment.",
-    "properties": {
-     "backend_ids": {
-      "items": {
-       "format": "uuid",
-       "type": "string"
-      },
-      "title": "Backend Ids",
-      "type": "array"
-     }
-    },
-    "title": "ServiceAccountBackends",
-    "type": "object"
-   },
-   "ServiceAccountCreate": {
-    "description": "Request body for creating a service account.",
-    "properties": {
-     "backend_ids": {
-      "items": {
-       "format": "uuid",
-       "type": "string"
-      },
-      "title": "Backend Ids",
-      "type": "array"
-     },
-     "expires_at": {
-      "anyOf": [
-       {
-        "format": "date-time",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Expires At"
-     },
-     "name": {
-      "maxLength": 255,
-      "minLength": 1,
-      "title": "Name",
-      "type": "string"
-     }
-    },
-    "required": [
-     "name"
-    ],
-    "title": "ServiceAccountCreate",
-    "type": "object"
-   },
-   "ServiceAccountCreatedResponse": {
-    "description": "Returned once on creation. Carries the raw token, shown only here.\n\n`id` is the bot user's id.",
-    "properties": {
-     "expires_at": {
-      "anyOf": [
-       {
-        "format": "date-time",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Expires At"
-     },
-     "id": {
-      "format": "uuid",
-      "title": "Id",
-      "type": "string"
-     },
-     "key_prefix": {
-      "title": "Key Prefix",
-      "type": "string"
-     },
-     "name": {
-      "title": "Name",
-      "type": "string"
-     },
-     "token": {
-      "title": "Token",
-      "type": "string"
-     }
-    },
-    "required": [
-     "id",
-     "name",
-     "token",
-     "key_prefix",
-     "expires_at"
-    ],
-    "title": "ServiceAccountCreatedResponse",
-    "type": "object"
-   },
-   "ServiceAccountResponse": {
-    "description": "A service account in the list. Never carries the token.\n\n`id` is the bot user's id; `key_prefix`, `last_used_at` and `expires_at`\ncome from its single API key.",
-    "properties": {
-     "backends": {
-      "items": {
-       "$ref": "#/components/schemas/BackendResponse"
-      },
-      "title": "Backends",
-      "type": "array"
-     },
-     "expires_at": {
-      "anyOf": [
-       {
-        "format": "date-time",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Expires At"
-     },
-     "id": {
-      "format": "uuid",
-      "title": "Id",
-      "type": "string"
-     },
-     "key_prefix": {
-      "title": "Key Prefix",
-      "type": "string"
-     },
-     "last_used_at": {
-      "anyOf": [
-       {
-        "format": "date-time",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Last Used At"
-     },
-     "name": {
-      "title": "Name",
-      "type": "string"
-     }
-    },
-    "required": [
-     "id",
-     "name",
-     "key_prefix",
-     "last_used_at",
-     "expires_at",
-     "backends"
-    ],
-    "title": "ServiceAccountResponse",
-    "type": "object"
-   },
    "SetupRequest": {
     "description": "Body for the first-run admin bootstrap.",
     "properties": {
@@ -5195,7 +4947,6 @@
     "enum": [
      "admin",
      "user",
-     "bot",
      "pending"
     ],
     "title": "UserRole",
@@ -6317,163 +6068,6 @@
     ]
    }
   },
-  "/api/v1/admin/service-accounts": {
-   "get": {
-    "description": "List service accounts. Never returns a token.",
-    "operationId": "list_service_accounts_api_v1_admin_service_accounts_get",
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "items": {
-          "$ref": "#/components/schemas/ServiceAccountResponse"
-         },
-         "title": "Response List Service Accounts Api V1 Admin Service Accounts Get",
-         "type": "array"
-        }
-       }
-      },
-      "description": "Successful Response"
-     }
-    },
-    "summary": "List Service Accounts",
-    "tags": [
-     "admin"
-    ]
-   },
-   "post": {
-    "description": "Create a service account and return its token, shown only here.",
-    "operationId": "create_service_account_route_api_v1_admin_service_accounts_post",
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/ServiceAccountCreate"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "201": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/ServiceAccountCreatedResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Create Service Account Route",
-    "tags": [
-     "admin"
-    ]
-   }
-  },
-  "/api/v1/admin/service-accounts/{account_id}": {
-   "delete": {
-    "description": "Delete a service account. The API key cascades via the FK.",
-    "operationId": "delete_service_account_api_v1_admin_service_accounts__account_id__delete",
-    "parameters": [
-     {
-      "in": "path",
-      "name": "account_id",
-      "required": true,
-      "schema": {
-       "format": "uuid",
-       "title": "Account Id",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/MessageResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Delete Service Account",
-    "tags": [
-     "admin"
-    ]
-   }
-  },
-  "/api/v1/admin/service-accounts/{account_id}/backends": {
-   "put": {
-    "description": "Replace a service account's backend assignment. 204 on success.",
-    "operationId": "replace_service_account_backends_api_v1_admin_service_accounts__account_id__backends_put",
-    "parameters": [
-     {
-      "in": "path",
-      "name": "account_id",
-      "required": true,
-      "schema": {
-       "format": "uuid",
-       "title": "Account Id",
-       "type": "string"
-      }
-     }
-    ],
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/ServiceAccountBackends"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "204": {
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Replace Service Account Backends",
-    "tags": [
-     "admin"
-    ]
-   }
-  },
   "/api/v1/admin/users": {
    "get": {
     "description": "List all users",
@@ -6708,56 +6302,6 @@
      }
     },
     "summary": "Get User Detail",
-    "tags": [
-     "admin"
-    ]
-   }
-  },
-  "/api/v1/admin/users/{user_id}/api-keys": {
-   "get": {
-    "description": "List API keys owned by a user.\n\nusers:manage, like everything else about a user. The backend-assignment\nroutes below are system:manage instead, because a backend is infrastructure\nand both directions of that relationship agree on it.",
-    "operationId": "list_user_api_keys_api_v1_admin_users__user_id__api_keys_get",
-    "parameters": [
-     {
-      "description": "User UUID",
-      "in": "path",
-      "name": "user_id",
-      "required": true,
-      "schema": {
-       "description": "User UUID",
-       "format": "uuid",
-       "title": "User Id",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "items": {
-          "$ref": "#/components/schemas/ApiKeyResponse"
-         },
-         "title": "Response List User Api Keys Api V1 Admin Users  User Id  Api Keys Get",
-         "type": "array"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "List User Api Keys",
     "tags": [
      "admin"
     ]
@@ -10678,7 +10222,7 @@
     ]
    },
    "post": {
-    "description": "Submit a new run inside its project's workdir.\n\nA provisioned project runs a keyed clone of its pinned workflow, a\nregistered one the user's own checkout in place. One creation path for\nevery backend: ``dispatch_run`` picks the flow that executes it\n(in-process for local, through Snakedispatch for anything else).",
+    "description": "Submit a new run inside its project's workdir.\n\nA provisioned project runs its pinned workflow, a registered one the\nuser's own checkout in place. One creation path for every backend:\n``dispatch_run`` picks the flow that executes it (in-process for local,\nthrough Snakedispatch for anything else).",
     "operationId": "create_run_api_v1_runs__post",
     "requestBody": {
      "content": {

@@ -2,12 +2,22 @@ name: Release
 
 on:
   workflow_dispatch:
+  # Publish a per-SHA image the VM preview reconciler pulls (see scripts/preview_deploy.sh).
+  # Frontend paths only, matching the preview trigger.
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, reopened, synchronize]
+    paths: ['frontend/**']
 
 permissions: {}
 
 env:
   REGISTRY: ghcr.io
-  FULL_IMAGE_NAME: ghcr.io/pypsa/pypsa-app
+  # This lab repo pushes to its own ghcr namespace (the Actions token has no
+  # write access to the upstream pypsa org). dev.pypsa.org and PR previews pull
+  # from here; prod pulls the upstream pypsa/pypsa-app release.
+  FULL_IMAGE_NAME: ghcr.io/lkslab/pypsa-app
 
 jobs:
   push-image:

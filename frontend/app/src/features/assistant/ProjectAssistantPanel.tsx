@@ -72,6 +72,7 @@ export default function ProjectAssistantPanel({ projectId }: { projectId: string
         </IconButton>
         <Button
           size="sm"
+          variant="outline"
           onClick={() => createSession.mutate(undefined)}
           disabled={createSession.isPending}
         >

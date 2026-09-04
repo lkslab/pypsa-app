@@ -1,11 +1,8 @@
 /**
- * The admin form dialogs: creating a user, resetting a user's password, and
- * creating or re-scoping a service account. A service account's token is shown
- * once on creation and never again, so that dialog holds the returned token
- * rather than reading it back from any list.
+ * The admin form dialogs: creating a user and resetting a user's password.
  */
 import { useState, type FormEvent } from "react"
-import { Check, Copy, Loader2 } from "lucide-react"
+import { Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -16,24 +13,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
-import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field"
+import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { Spinner } from "@/components/ui/spinner"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
-import { IconButton } from "@/components/icon-button"
 import { MIN_PASSWORD, PasswordInput } from "@/components/password-input"
-import type { ServiceAccountCreatedResponse, UserRole } from "@/lib/api/client"
-import { copyToClipboard } from "@/lib/clipboard"
+import type { UserRole } from "@/lib/api/client"
 import { humanize } from "@/lib/format"
-import {
-  USER_ROLES,
-  useAdminBackends,
-  useCreateServiceAccount,
-  useCreateUser,
-  useResetUserPassword,
-  useSetServiceAccountBackends,
-} from "@/lib/api/queries"
+import { USER_ROLES, useCreateUser, useResetUserPassword } from "@/lib/api/queries"
 import type { DialogRequest } from "@/stores/dialogs"
 
 interface DialogProps {
@@ -186,203 +172,3 @@ export function ResetPasswordDialog({
   )
 }
 
-/** Vertical toggle list of backends, for assigning a service account. */
-function BackendPicker({
-  ariaLabel,
-  selected,
-  onChange,
-  autoFocusFirst,
-}: {
-  /** A ToggleGroup is a div[role="group"], not a labelable element, so it takes its name directly rather than through a <label for>. */
-  ariaLabel?: string
-  selected: string[]
-  onChange: (ids: string[]) => void
-  /** Only the edit dialog wants this, since it has no other field to land focus on. */
-  autoFocusFirst?: boolean
-}) {
-  const { data: backends, isLoading } = useAdminBackends()
-
-  if (isLoading) return <Spinner className="py-4" />
-  if (!backends?.length)
-    return (
-      <Empty className="border-0 py-2">
-        <EmptyHeader>
-          <EmptyTitle>No backends configured.</EmptyTitle>
-        </EmptyHeader>
-      </Empty>
-    )
-
-  return (
-    <ToggleGroup
-      aria-label={ariaLabel}
-      variant="outline"
-      orientation="vertical"
-      value={selected}
-      onValueChange={onChange}
-      className="w-full"
-    >
-      {backends.map((b, i) => (
-        <ToggleGroupItem
-          key={b.id}
-          value={b.id}
-          autoFocus={autoFocusFirst && i === 0}
-          className="justify-start"
-        >
-          {b.name}
-        </ToggleGroupItem>
-      ))}
-    </ToggleGroup>
-  )
-}
-
-export function CreateServiceAccountDialog({ open, onOpenChange }: DialogProps) {
-  const [name, setName] = useState("")
-  const [expiresAt, setExpiresAt] = useState("")
-  const [backendIds, setBackendIds] = useState<string[]>([])
-  const [created, setCreated] = useState<ServiceAccountCreatedResponse | null>(null)
-  const create = useCreateServiceAccount()
-
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
-    if (!name.trim()) return
-    create.mutate(
-      {
-        name: name.trim(),
-        expires_at: expiresAt ? new Date(expiresAt).toISOString() : null,
-        backend_ids: backendIds,
-      },
-      { onSuccess: setCreated },
-    )
-  }
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Create service account</DialogTitle>
-          <DialogDescription>
-            A bot account with an API key, for scripts and other services.
-          </DialogDescription>
-        </DialogHeader>
-        {created ? (
-          <TokenReveal token={created.token} onDone={() => onOpenChange(false)} />
-        ) : (
-          <form onSubmit={submit} className="flex flex-col gap-4">
-            <Field>
-              <FieldLabel htmlFor="sa-name">Name</FieldLabel>
-              <Input
-                id="sa-name"
-                autoFocus
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="ci-runner"
-              />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="sa-expires">Expires</FieldLabel>
-              <Input
-                id="sa-expires"
-                type="date"
-                value={expiresAt}
-                onChange={(e) => setExpiresAt(e.target.value)}
-              />
-              <FieldDescription>Leave empty for a key that never expires.</FieldDescription>
-            </Field>
-            <Field>
-              <FieldLabel>Backends</FieldLabel>
-              <BackendPicker ariaLabel="Backends" selected={backendIds} onChange={setBackendIds} />
-            </Field>
-            <DialogFooter>
-              <DialogClose render={<Button variant="outline" className="min-w-24" />}>
-                Cancel
-              </DialogClose>
-              <Button type="submit" className="min-w-24" disabled={!name.trim() || create.isPending}>
-                {create.isPending && <Loader2 className="size-4 animate-spin" />}
-                Create
-              </Button>
-            </DialogFooter>
-          </form>
-        )}
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-/** The one place the raw token appears. Once this closes it is gone for good. */
-function TokenReveal({ token, onDone }: { token: string; onDone: () => void }) {
-  const [copied, setCopied] = useState(false)
-
-  const copy = async () => {
-    if (await copyToClipboard(token, null)) {
-      setCopied(true)
-      setTimeout(() => setCopied(false), 1500)
-    }
-  }
-
-  return (
-    <div className="flex flex-col gap-3">
-      <p className="text-xs font-medium">
-        Copy this token now. You will not be able to see it again.
-      </p>
-      <div className="flex items-center gap-2">
-        <Input readOnly value={token} className="font-mono" />
-        <IconButton label="Copy token" type="button" variant="outline" onClick={copy}>
-          {copied ? <Check className="size-4" /> : <Copy className="size-4" />}
-        </IconButton>
-      </div>
-      <DialogFooter>
-        <Button type="button" className="min-w-24" onClick={onDone}>
-          Done
-        </Button>
-      </DialogFooter>
-    </div>
-  )
-}
-
-type EditBackendsRequest = Extract<DialogRequest, { kind: "editServiceAccountBackends" }>
-
-/** Order-independent, since what matters is which backends are picked, not the click order. */
-const sameSelection = (a: string[], b: string[]) =>
-  a.length === b.length && a.every((id) => b.includes(id))
-
-export function EditServiceAccountBackendsDialog({
-  request,
-  open,
-  onOpenChange,
-}: DialogProps & { request: EditBackendsRequest }) {
-  const [backendIds, setBackendIds] = useState<string[]>(request.backendIds)
-  const save = useSetServiceAccountBackends()
-  const unchanged = sameSelection(backendIds, request.backendIds)
-
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
-    if (unchanged) return
-    save.mutate(
-      { id: request.id, backendIds },
-      { onSuccess: () => onOpenChange(false) },
-    )
-  }
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Backends</DialogTitle>
-          <DialogDescription>Which backends “{request.label}” may reach.</DialogDescription>
-        </DialogHeader>
-        <form onSubmit={submit} className="flex flex-col gap-4">
-          <BackendPicker ariaLabel="Backends" selected={backendIds} onChange={setBackendIds} autoFocusFirst />
-          <DialogFooter>
-            <DialogClose render={<Button variant="outline" className="min-w-24" />}>
-              Cancel
-            </DialogClose>
-            <Button type="submit" className="min-w-24" disabled={unchanged || save.isPending}>
-              {save.isPending && <Loader2 className="size-4 animate-spin" />}
-              Save
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  )
-}

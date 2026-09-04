@@ -77,7 +77,7 @@ import { showDialog } from "@/stores/dialogs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { runToForm } from "./run-form"
 import {
-  AssignProjectMenu,
+  AssignProjectItems,
   useProjectLookup,
   reachLabel,
 } from "@/features/projects/AssignProjectMenu"
@@ -739,7 +739,9 @@ export default function RunDetailPage() {
       id: "workflow",
       label: "Workflow",
       // The at-a-glance failure signal, now that the banner lives in Overview.
-      indicator: failed ? <span className="ml-1.5 size-1.5 rounded-full bg-destructive" /> : undefined,
+      indicator: failed ? (
+        <CircleAlert role="img" aria-label="Run failed" className="ml-1.5 size-3 text-destructive" />
+      ) : undefined,
     },
     { id: "outputs", label: "Outputs" },
     { id: "config", label: "Config" },
@@ -754,6 +756,7 @@ export default function RunDetailPage() {
                 set here. Local mode has no visibility concept at all. */}
             {deploymentMode !== "local" &&
               (project ? (
+                /* Below md the h-9 bar cannot fit wrapped text, so the label hides. */
                 <span className="hidden shrink-0 items-center gap-1 whitespace-nowrap px-2 text-xs text-muted-foreground md:flex">
                   <VisibilityIcon visibility={run.effective_visibility} className="size-3.5" />
                   {reachLabel(run.effective_visibility, project.name)}
@@ -803,13 +806,11 @@ export default function RunDetailPage() {
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
                   {isOwner(run.owner.username) && (
-                    <AssignProjectMenu
+                    <AssignProjectItems
                       kind="run"
                       objectId={id}
                       projectId={run.project_id}
                       effectiveVisibility={run.effective_visibility}
-                      showLabel
-                      className="w-full justify-start"
                     />
                   )}
                   {isOwner(run.owner.username) && writable && <DropdownMenuSeparator />}

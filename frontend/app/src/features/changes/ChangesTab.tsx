@@ -15,6 +15,7 @@ import { DetailSkeleton } from "@/components/skeletons"
 import { LensToggle, type LensOption } from "@/components/shell/LensToggle"
 import { cn } from "@/lib/utils"
 import { diffOptions } from "@/lib/diff-theme"
+import { humanize } from "@/lib/format"
 import { ApiError } from "@/lib/api/client"
 import type { DiffFileEntry } from "@/lib/api/client"
 import {
@@ -165,7 +166,12 @@ function FilesLens({ projectId }: { projectId: string }) {
                 <ChevronRight
                   className={cn("size-3 shrink-0 text-muted-foreground transition-transform", expanded && "rotate-90")}
                 />
-                <span className={cn("w-3 shrink-0 text-center font-mono font-medium", STATUS_COLOR[file.status])}>
+                <span
+                  role="img"
+                  aria-label={humanize(file.status)}
+                  title={humanize(file.status)}
+                  className={cn("w-3 shrink-0 text-center font-mono font-medium", STATUS_COLOR[file.status])}
+                >
                   {STATUS_LABEL[file.status]}
                 </span>
                 <span className="truncate font-mono">{filePath(file)}</span>

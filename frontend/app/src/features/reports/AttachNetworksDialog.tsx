@@ -39,7 +39,7 @@ export function AttachNetworksDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="md:max-w-md">
         <DialogHeader>
           <DialogTitle>Networks in this report</DialogTitle>
         </DialogHeader>

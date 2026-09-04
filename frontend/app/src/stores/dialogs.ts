@@ -1,5 +1,6 @@
 import { create } from "zustand"
-import type { NetworkResponse } from "@/lib/api/client"
+import type { NetworkResponse, ProjectResponse } from "@/lib/api/client"
+import type { ProjectMemberKind } from "@/lib/api/queries"
 import type { RunForm } from "@/features/runs/run-form"
 
 /**
@@ -26,16 +27,14 @@ export type DialogRequest =
   | { kind: "deleteUser"; id: string; label: string }
   | { kind: "createUser" }
   | { kind: "resetPassword"; id: string; label: string }
-  | { kind: "createServiceAccount" }
-  /** Prefilled with the account's current assignment so the control opens on it. */
-  | { kind: "editServiceAccountBackends"; id: string; label: string; backendIds: string[] }
-  | { kind: "deleteServiceAccount"; id: string; label: string }
   | { kind: "new-project" }
   /** Adopt a checkout or a `.nc` file on this machine. Local mode only. */
   | { kind: "open-local" }
   /** The project is read by id, so a rename elsewhere cannot leave stale words here. */
   | { kind: "edit-project"; projectId: string }
   | { kind: "delete-project"; projectId: string }
+  /** The one attach that hands a private object to a public project, it confirms first. */
+  | { kind: "assignToPublicProject"; memberKind: ProjectMemberKind; objectId: string; project: ProjectResponse }
 
 interface DialogStore {
   open: DialogRequest | null

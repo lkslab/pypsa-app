@@ -12,5 +12,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["playwright.config.ts", "helpers", "tests"]
+  "include": ["playwright.config.ts", "helpers", "tests", "screenshots"]
 }
