@@ -28,7 +28,8 @@ export function ListShell({
     <div className="h-full overflow-y-auto">
       <div className="mx-auto flex max-w-5xl flex-col gap-8 px-6 py-10">
         <div className="flex flex-wrap items-end gap-4">
-          <div className="min-w-0 flex-1">
+          {/* basis-64 makes the actions row wrap below the text on narrow screens */}
+          <div className="min-w-0 flex-1 basis-64">
             <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
             {description && <p className="text-sm text-muted-foreground">{description}</p>}
           </div>
