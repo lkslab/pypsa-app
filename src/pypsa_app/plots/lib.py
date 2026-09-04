@@ -998,7 +998,7 @@ _FLEET_LINK_EXCLUDE_SUBSTR = (
 )
 
 
-def _fleet_link_excluded(carrier: str) -> bool:
+def fleet_link_excluded(carrier: str) -> bool:
     if carrier == "DC":
         return True
     low = str(carrier).lower()
@@ -1046,7 +1046,7 @@ def fleet_gw_by_node(
         ports = [c[3:] for c in lk.columns if c.startswith("bus") and c != "bus0"]
         for _name, row in lk.iterrows():
             carrier = row.get("carrier") or "link"
-            if _fleet_link_excluded(carrier):
+            if fleet_link_excluded(carrier):
                 continue
             for i in ports:
                 bus = row.get(f"bus{i}")

@@ -50,6 +50,22 @@ def test_card_renders(case: CardCase, tmp_path: Path) -> None:
     assert mismatch is None, mismatch
 
 
+def test_network_map_fleet_param_lands_in_meta(tmp_path: Path) -> None:
+    """params.layer == "fleet" must land in meta.json verbatim -- this is
+    exactly what referee.report._figure_matches compares a FigureSpec's
+    required params against for the Validation section's `network_map
+    {layer: fleet}` slot."""
+    case = next(
+        c for c in CARDS if c.card == "network_map" and c.params.get("layer") == "fleet"
+    )
+    outdir = tmp_path / "out"
+    proc = conftest.render_card(case, outdir)
+    assert proc.returncode == 0, proc.stderr
+
+    meta = json.loads((outdir / "meta.json").read_text())
+    assert meta["params"]["layer"] == "fleet"
+
+
 def test_plot_bless_rewrites_pin(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
