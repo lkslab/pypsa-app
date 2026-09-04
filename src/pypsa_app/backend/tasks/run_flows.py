@@ -1,9 +1,10 @@
 """The Prefect flow a local-mode run executes as.
 
 One flow run is one app run: the flow-run id *is* ``Run.id``, so the flow takes
-no parameters and loads its own row. It prepares the project's workflow clone,
-runs snakemake as a subprocess under pixi, streams its output into the Prefect
-run logger, and writes the terminal snapshot back onto the row.
+no parameters and loads its own row. It validates the project's existing
+workflow clone, runs snakemake as a subprocess under pixi, streams its
+output into the Prefect run logger, and writes the terminal snapshot back
+onto the row.
 
 Run logs are never persisted in the app database. They live in Prefect, which
 is what the log routes read.
@@ -456,8 +457,7 @@ def run_workflow_local_flow() -> None:
     tell the same story.
     """
     spec = _load_spec(_flow_run_id())
-    # First write after the row loads: a clone that takes minutes, or a row
-    # that sat QUEUED past the worker's own pickup, must not read as
+    # A row that sat QUEUED past the worker's own pickup must not read as
     # heartbeat-less to the reconcile poller before this flow ever reaches
     # _mark_running.
     _bump_heartbeat(spec.run_id)
@@ -472,7 +472,7 @@ def run_workflow_local_flow() -> None:
     # db_path hold this run's own data rather than its predecessor's.
     counts_valid = False
 
-    # Started here, before _prepare_workdir, so a slow clone is covered too —
+    # Started here, before _prepare_workdir, so preparation is covered too —
     # not just execution. The row already got its first bump above; this
     # thread keeps it fresh for everything from here on.
     heartbeat_stop = threading.Event()

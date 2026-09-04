@@ -172,9 +172,8 @@ describe("CreateRunDialog", () => {
 
     await waitFor(() => expect(posted()).toBeDefined())
     expect(http.requests.indexOf(clonePosted()!)).toBeLessThan(http.requests.indexOf(posted()!))
-    // The project cache has to flip to pinned before the run POST goes out, or a
-    // dialog still open on this project would send the workflow again and the
-    // backend would 409 on the now-existing pin.
+    // Invalidates project lists so a dialog still open on this project
+    // refetches the now-pinned project before it could retry the clone.
     expect(keys(invalidated)).toContain(`["projects"]`)
   })
 

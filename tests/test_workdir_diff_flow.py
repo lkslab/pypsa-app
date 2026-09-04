@@ -970,10 +970,10 @@ def _local_git_origin() -> str:
 
 def _submit(client: TestClient, project_id: str) -> str:
     """Pin the project's URL to a fresh local git remote and clone it into the
-    workdir (standing in for the workspace step this task still leaves to the
-    run flow, see Task 3), then submit. ``workflow_sha`` is deliberately left
-    unset: pinning it is exactly what the run flow's completion is supposed to
-    do, and the lifecycle tests below check that it did.
+    workdir directly, standing in for the workspace endpoint this suite
+    doesn't exercise, then submit. ``workflow_sha`` is deliberately left
+    unset, since pinning it is exactly what the run flow's completion is
+    supposed to do, and the lifecycle tests below check that it did.
     """
     with new_session() as db:
         project = db.get(Project, uuid.UUID(project_id))

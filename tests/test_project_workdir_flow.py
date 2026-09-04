@@ -246,9 +246,9 @@ def _local_git_origin() -> str:
 
 
 def _submit(client: TestClient, project_id: str) -> str:
-    """Pin the project to a fresh local git remote, clone it into the workdir
-    (standing in for the workspace step this task still leaves to the run
-    flow, see Task 3), then submit."""
+    """Pin the project to a fresh local git remote and clone it into the
+    workdir directly, standing in for the workspace endpoint these tests
+    don't exercise, then submit."""
     with new_session() as db:
         project = db.get(Project, uuid.UUID(project_id))
         if project.workflow_url is None:
