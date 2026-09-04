@@ -264,13 +264,13 @@ def _figure_todo(fig: FigureSpec) -> str:
     if fig.plot_id == "*":
         call = "a library card of the run's solved network"
     else:
-        call = f"plots/{fig.plot_id}.py"
+        call = f"card {fig.plot_id}"
         if fig.params:
-            call += " --params '" + json.dumps(fig.params) + "'"
+            call += " with params " + json.dumps(fig.params)
     return (
-        f"TODO({fig.id}): {fig.shows} -- render {call}, embed figure.png "
-        f"here with markdown image syntax, and follow it with one italic "
-        f"caption line."
+        f"TODO({fig.id}): {fig.shows} -- render with the plot tool: {call}, "
+        f"embed the figure here with markdown image syntax using the "
+        f"figure_id it returns, and follow it with one italic caption line."
     )
 
 

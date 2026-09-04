@@ -38,6 +38,13 @@ def test_scaffold_has_all_contract_headings_and_anchors() -> None:
             assert para.anchor in text
 
 
+def test_scaffold_directs_figures_to_the_plot_tool_not_a_plots_path() -> None:
+    text = report_scaffold()
+
+    assert "plot tool" in text
+    assert "plots/" not in text
+
+
 def test_deleted_heading_fails(tmp_path: Path) -> None:
     text = report_scaffold().replace("## Policy Context\n", "")
     _write(tmp_path, text)
