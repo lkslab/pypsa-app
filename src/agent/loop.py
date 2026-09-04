@@ -34,6 +34,7 @@ _REF_EVENTS: dict[str, tuple[str, str]] = {
     "snakemake": ("run-created", "run_id"),
     "ensure_baseline": ("run-created", "run_id"),
     "attach_figure": ("figure", "figure_id"),
+    "plot": ("figure", "figure_id"),
 }
 
 
@@ -80,6 +81,7 @@ async def turn_events(request: TurnRequest) -> AsyncIterator[str]:
         )
         try:
             model = build_model(request.model)
+            deps.model = model
             history = _to_history(request.history)
             async with agent.iter(
                 request.prompt, deps=deps, model=model, message_history=history

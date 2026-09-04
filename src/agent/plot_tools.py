@@ -1,0 +1,106 @@
+"""The plot tool: the turn's only way to produce a figure.
+
+One tool, `plot`, dispatches the nested plotter agent (`agent.plotter`) on
+one request and hands back its outcome. Visible whenever the turn has a
+project, same gate as the other project-scoped toolsets. When the turn also
+carries a knowledge config, the call fetches the knowledge checkout first,
+since the backend's baseline resolution reads config variants off the same
+shared volume.
+"""
+
+from typing import Any, Literal
+
+from pydantic_ai import RunContext
+from pydantic_ai.tools import ToolDefinition
+from pydantic_ai.toolsets import FunctionToolset
+from pydantic_ai.usage import RunUsage
+
+from agent.deps import TurnDeps
+from agent.knowledge import Model as ModelName
+from agent.knowledge_tools import ensure_root
+from agent.plotter import PlotFailure, run_plotter
+
+plot_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
+
+
+async def _plot_enabled(
+    ctx: RunContext[TurnDeps], tool_def: ToolDefinition
+) -> ToolDefinition | None:
+    """Hide the plot tool unless the turn has a project."""
+    return tool_def if ctx.deps.project is not None else None
+
+
+def _figure_source(
+    source: str, network_path: str | None, model: str, variant: str
+) -> dict[str, Any]:
+    """The `FigureSource` dict the render back-channel expects."""
+    if source == "baseline":
+        return {"kind": "baseline", "model": model, "variant": variant}
+    return {"kind": "network", "path": network_path}
+
+
+async def plot_impl(  # noqa: PLR0913 the tool's full parameter set
+    deps: TurnDeps,
+    *,
+    request: str,
+    source: str,
+    network_path: str | None,
+    model: str,
+    variant: str,
+    reference: str,
+    nearest_card: str | None,
+    usage: RunUsage,
+) -> dict[str, Any]:
+    """Dispatch the plotter for one figure, returning its outcome as a dict."""
+    if deps.model is None:
+        return {"error": "No model is configured for this turn's plotter."}
+    if deps.knowledge is not None:
+        await ensure_root(deps)
+    figure_source = _figure_source(source, network_path, model, variant)
+    outcome = await run_plotter(
+        deps,
+        request=request,
+        source=figure_source,
+        reference=reference,
+        nearest_card=nearest_card,
+        usage=usage,
+    )
+    if isinstance(outcome, PlotFailure):
+        return {"error": outcome.error}
+    return outcome.model_dump()
+
+
+@plot_toolset.tool(prepare=_plot_enabled)
+async def plot(  # noqa: PLR0913, PLR0917 the tool's full parameter set, exposed to the model
+    ctx: RunContext[TurnDeps],
+    request: str,
+    source: Literal["baseline", "network"] = "baseline",
+    network_path: str | None = None,
+    model: ModelName = "pypsa-eur",
+    variant: str = "config.yaml",
+    reference: Literal["auto", "none"] = "auto",
+    nearest_card: str | None = None,
+) -> dict[str, Any]:
+    """Render one figure from the plot card library. One call, one figure.
+
+    Describe the figure in your own words in `request`. `source` picks what
+    network it renders: the project's baseline run (default) or a network
+    file at `network_path`. `reference` adds the baseline as a comparison
+    when the source is a network. Pass "none" to disable it. Pass
+    `nearest_card` only when a prior dispatch already named one and this
+    call is retrying the same request.
+
+    Returns a PlotOutcome-shaped dict (figure_id, interactive_id, caption,
+    numbers, params) on success, or {"error": ...} when no card fit.
+    """
+    return await plot_impl(
+        ctx.deps,
+        request=request,
+        source=source,
+        network_path=network_path,
+        model=model,
+        variant=variant,
+        reference=reference,
+        nearest_card=nearest_card,
+        usage=ctx.usage,
+    )

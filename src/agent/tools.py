@@ -22,6 +22,7 @@ from agent.deps import TurnDeps
 from agent.deps import headers as _headers
 from agent.executor import ExecResult
 from agent.knowledge_tools import knowledge_toolset
+from agent.plot_tools import plot_toolset
 from agent.schemas import ExecConfig, ProjectDirInfo
 
 logger = logging.getLogger(__name__)
@@ -69,7 +70,7 @@ geographies outside Europe. Retrieval discipline:
 agent: Agent[TurnDeps, str] = Agent(
     deps_type=TurnDeps,
     instructions=INSTRUCTIONS,
-    toolsets=[knowledge_toolset, artifact_toolset, baseline_toolset],
+    toolsets=[knowledge_toolset, artifact_toolset, baseline_toolset, plot_toolset],
 )
 
 
@@ -142,6 +143,22 @@ def baseline_instructions(ctx: RunContext[TurnDeps]) -> str:
         "not ready yet is still running; report that to the user as running "
         "and end the turn, the session resumes automatically once it "
         "settles. Never poll it in a loop."
+    )
+
+
+@agent.instructions
+def figure_instructions(ctx: RunContext[TurnDeps]) -> str:
+    """Tell the model how figures reach the report, when a project is active."""
+    if ctx.deps.project is None:
+        return ""
+    return (
+        "Figures come only from the plot tool, one per call. The four "
+        "Validation figures are assumptions, network_map with layer fleet, "
+        "network_map with layer grid, and demand_validation, all on the "
+        "baseline. Embed a figure in report.md as "
+        "`![<what it shows>](<figure_id>)` followed by one italic caption "
+        "line, using the exact figure_id the tool returned. Never reuse a "
+        "figure index across figures."
     )
 
 
