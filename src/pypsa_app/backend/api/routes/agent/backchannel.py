@@ -70,7 +70,7 @@ from pypsa_app.backend.services.agent_plots import (
 )
 from pypsa_app.backend.services.agent_report import markdown_to_report_content
 from pypsa_app.backend.services.baseline_profile import ProfileError, list_variants
-from pypsa_app.backend.services.network import commit_imported_network
+from pypsa_app.backend.services.network_import import commit_imported_network
 from pypsa_app.backend.services.project_workdir import (
     WorkspaceNotReadyError,
     promote_network,

@@ -12,7 +12,7 @@ import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from pypsa_app.backend.services.network import stream_to_file_with_limit
+from pypsa_app.backend.services.network_import import stream_to_file_with_limit
 from pypsa_app.backend.services.project_workdir import ensure_session_dir, session_dir
 
 if TYPE_CHECKING:

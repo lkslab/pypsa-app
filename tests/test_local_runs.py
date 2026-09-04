@@ -1,7 +1,7 @@
 """How a run executes in local mode.
 
 Two layers, both real. The lower layer drives the Prefect flow directly
-(``run_flows.py``) under the session's Prefect harness, against a real
+(``run_local.py``) under the session's Prefect harness, against a real
 (local-path) git remote and a fake ``pixi`` on PATH: workdir preparation,
 subprocess handling, and row bookkeeping are all genuine, with only snakemake
 itself faked. The upper layer is the path a user actually takes, through
@@ -44,7 +44,7 @@ from pypsa_app.backend.services.backend_registry import LOCAL_BACKEND_URL
 from pypsa_app.backend.services.project_workdir import project_dir, snkmt_db_path
 from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
 from pypsa_app.backend.settings import settings
-from pypsa_app.backend.tasks import run_flows
+from pypsa_app.backend.tasks import run_local
 
 API = "/runs"
 JSON = {"Accept": "application/json"}
@@ -105,9 +105,9 @@ def _materialize_clone(project: Project, origin: Path) -> None:
 
 def _spec(
     project: Project, workflow_url: str, git_ref: str | None = None
-) -> run_flows.RunSpec:
+) -> run_local.RunSpec:
     """A RunSpec for ``project``, the way ``_spec_from`` would build it."""
-    return run_flows.RunSpec(
+    return run_local.RunSpec(
         run_id=uuid.uuid4(),
         project_id=project.id,
         workdir=project_dir(project),
@@ -145,8 +145,8 @@ def test_prepare_workdir_without_a_clone_fails_loudly(
     no clone fails preparation rather than cloning one itself."""
     project = _project(db)
 
-    with pytest.raises(run_flows.PreparationError, match="has no workflow clone"):
-        run_flows._prepare_workdir(_spec(project, str(origin_repo), None))
+    with pytest.raises(run_local.PreparationError, match="has no workflow clone"):
+        run_local._prepare_workdir(_spec(project, str(origin_repo), None))
 
 
 def test_prepare_workdir_reuses_an_existing_clone(
@@ -154,11 +154,11 @@ def test_prepare_workdir_reuses_an_existing_clone(
 ) -> None:
     project = _project(db)
     _materialize_clone(project, origin_repo)
-    first = run_flows._prepare_workdir(_spec(project, str(origin_repo), None))
+    first = run_local._prepare_workdir(_spec(project, str(origin_repo), None))
     (first.path / "results").mkdir()
     (first.path / "results" / "out.csv").write_text("kept\n")
 
-    second = run_flows._prepare_workdir(_spec(project, str(origin_repo), None))
+    second = run_local._prepare_workdir(_spec(project, str(origin_repo), None))
 
     assert second.path == first.path
     assert second.sha == _head_sha(origin_repo)
@@ -172,7 +172,7 @@ def test_prepare_workdir_runs_a_registered_directory_in_place(
     project = _project(db, path=str(origin_repo))
     (origin_repo / "Snakefile").write_text("rule all:\n    shell: 'edited'\n")
 
-    info = run_flows._prepare_workdir(_spec(project, str(origin_repo), "main"))
+    info = run_local._prepare_workdir(_spec(project, str(origin_repo), "main"))
 
     assert info.path == origin_repo
     assert info.sha == _head_sha(origin_repo)
@@ -189,8 +189,8 @@ def test_prepare_workdir_refuses_a_registered_directory_without_git(
     plain.mkdir()
     project = _project(db, path=str(plain))
 
-    with pytest.raises(run_flows.PreparationError, match="not a git repository"):
-        run_flows._prepare_workdir(_spec(project, str(plain)))
+    with pytest.raises(run_local.PreparationError, match="not a git repository"):
+        run_local._prepare_workdir(_spec(project, str(plain)))
 
 
 # --- a fake pixi on PATH, driving the flow for real -------------------------
@@ -270,7 +270,7 @@ def _new_flow_run():
     from prefect.client.orchestration import get_client
 
     with get_client(sync_client=True) as client:
-        return client.create_flow_run(run_flows.run_workflow_local_flow)
+        return client.create_flow_run(run_local.run_workflow_local_flow)
 
 
 def _queued_run(db: Session, project: Project, workflow: str, **kwargs) -> Run:
@@ -294,7 +294,7 @@ def _queued_run(db: Session, project: Project, workflow: str, **kwargs) -> Run:
 def _execute(run: Run):
     from prefect.flow_engine import run_flow
 
-    return run_flow(run_flows.run_workflow_local_flow, flow_run=run.flow_run)
+    return run_flow(run_local.run_workflow_local_flow, flow_run=run.flow_run)
 
 
 def test_completed_run_records_exit_code_counts_and_pin(
@@ -364,7 +364,7 @@ def test_completion_fires_the_run_callback_once(
     )
     calls: list[tuple[str, str]] = []
     monkeypatch.setattr(
-        run_flows,
+        run_local,
         "send_pending",
         lambda p: calls.append((p.payload["run_id"], p.payload["status"])),
     )
@@ -394,7 +394,7 @@ def test_a_run_that_fails_before_execution_does_not_inherit_the_previous_runs_co
     # first run's real counts.
     shutil.rmtree(project_dir(project) / ".git")
     second = _queued_run(db, project, str(origin_repo))
-    with pytest.raises(run_flows.PreparationError):
+    with pytest.raises(run_local.PreparationError):
         _execute(second)
 
     db.expire_all()
@@ -412,7 +412,7 @@ def test_nonzero_exit_fails_the_row_and_the_flow_run(
     _materialize_clone(project, origin_repo)
     run = _queued_run(db, project, str(origin_repo))
 
-    with pytest.raises(run_flows.WorkflowFailedError):
+    with pytest.raises(run_local.WorkflowFailedError):
         _execute(run)
 
     db.expire_all()
@@ -510,7 +510,7 @@ def test_completed_run_gets_at_least_one_heartbeat_bump(
 def test_heartbeat_loop_bumps_the_row_until_stopped(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(run_flows, "_LOCAL_HEARTBEAT_INTERVAL", 0.05)
+    monkeypatch.setattr(run_local, "_LOCAL_HEARTBEAT_INTERVAL", 0.05)
     project = _project(db)
     user = db.scalar(select(User).where(User.username == "system"))
     run = Run(
@@ -524,7 +524,7 @@ def test_heartbeat_loop_bumps_the_row_until_stopped(
     db.commit()
 
     stop = threading.Event()
-    thread = threading.Thread(target=run_flows._heartbeat_loop, args=(run.id, stop))
+    thread = threading.Thread(target=run_local._heartbeat_loop, args=(run.id, stop))
     thread.start()
     time.sleep(0.2)
     stop.set()

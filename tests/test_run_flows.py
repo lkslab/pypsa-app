@@ -26,9 +26,10 @@ from pypsa_app.backend.models import (
     SnakedispatchBackend,
     User,
 )
+from pypsa_app.backend.services import run_status
 from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
 from pypsa_app.backend.services.snakedispatch import SnakedispatchError
-from pypsa_app.backend.tasks import run_flows
+from pypsa_app.backend.tasks import run_hpc
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -45,7 +46,7 @@ def app(app_factory):
 @pytest.fixture(autouse=True)
 def _fast_poll(monkeypatch: pytest.MonkeyPatch) -> None:
     """Never actually sleep between polls."""
-    monkeypatch.setattr(run_flows, "_HPC_POLL_INTERVAL", 0.0)
+    monkeypatch.setattr(run_hpc, "_HPC_POLL_INTERVAL", 0.0)
 
 
 def _project(db: Session, **kwargs: Any) -> Project:
@@ -72,7 +73,7 @@ def _new_flow_run():
     from prefect.client.orchestration import get_client
 
     with get_client(sync_client=True) as client:
-        return client.create_flow_run(run_flows.run_workflow_snakedispatch_flow)
+        return client.create_flow_run(run_hpc.run_workflow_snakedispatch_flow)
 
 
 def _queued_run(
@@ -98,7 +99,7 @@ def _queued_run(
 def _execute(run: Run):
     from prefect.flow_engine import run_flow
 
-    return run_flow(run_flows.run_workflow_snakedispatch_flow, flow_run=run.flow_run)
+    return run_flow(run_hpc.run_workflow_snakedispatch_flow, flow_run=run.flow_run)
 
 
 class _StubClient:
@@ -183,7 +184,7 @@ class _CancellingClient(_StubClient):
 
 
 def _stub(monkeypatch: pytest.MonkeyPatch, client: _StubClient) -> None:
-    monkeypatch.setattr(run_flows, "client_for_backend", lambda _backend: client)
+    monkeypatch.setattr(run_hpc, "client_for_backend", lambda _backend: client)
 
 
 def test_walks_pending_running_completed_and_the_row_follows(
@@ -221,7 +222,7 @@ def test_failed_status_raises_and_marks_the_row(
     client = _StubClient(uuid.uuid4(), ["PENDING", "FAILED"])
     _stub(monkeypatch, client)
 
-    with pytest.raises(run_flows.WorkflowFailedError):
+    with pytest.raises(run_hpc.WorkflowFailedError):
         _execute(run)
 
     db.expire_all()
@@ -238,7 +239,7 @@ def test_error_status_raises_and_marks_the_row_crashed(
     client = _StubClient(uuid.uuid4(), ["PENDING", "ERROR"])
     _stub(monkeypatch, client)
 
-    with pytest.raises(run_flows.WorkflowFailedError):
+    with pytest.raises(run_hpc.WorkflowFailedError):
         _execute(run)
 
     db.expire_all()
@@ -390,7 +391,7 @@ def test_job_not_found_mid_poll_marks_row_crashed(
     client = _StubClient(job_id, ["PENDING", SnakedispatchError(404, "gone")])
     _stub(monkeypatch, client)
 
-    with pytest.raises(run_flows.WorkflowFailedError):
+    with pytest.raises(run_hpc.WorkflowFailedError):
         _execute(run)
 
     assert client.cancelled_job_id is None
@@ -403,7 +404,7 @@ def test_consecutive_transient_errors_past_the_threshold_mark_row_crashed(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A backend that never recovers is eventually given up on, not polled forever."""
-    monkeypatch.setattr(run_flows, "_MAX_CONSECUTIVE_POLL_ERRORS", 3)
+    monkeypatch.setattr(run_hpc, "_MAX_CONSECUTIVE_POLL_ERRORS", 3)
     project = _project(db)
     backend = _backend(db)
     run = _queued_run(db, project, backend)
@@ -414,7 +415,7 @@ def test_consecutive_transient_errors_past_the_threshold_mark_row_crashed(
     )
     _stub(monkeypatch, client)
 
-    with pytest.raises(run_flows.WorkflowFailedError):
+    with pytest.raises(run_hpc.WorkflowFailedError):
         _execute(run)
 
     assert client.cancelled_job_id is None
@@ -440,7 +441,7 @@ def test_fresh_terminal_fires_the_run_callback_once(
     _stub(monkeypatch, client)
     calls: list[tuple[str, str]] = []
     monkeypatch.setattr(
-        run_flows,
+        run_hpc,
         "send_pending",
         lambda p: calls.append((p.payload["run_id"], p.payload["status"])),
     )
@@ -467,7 +468,7 @@ def test_cancelled_via_route_does_not_double_fire_from_the_flow(
     _stub(monkeypatch, client)
     calls: list[str] = []
     monkeypatch.setattr(
-        run_flows, "send_pending", lambda p: calls.append(p.payload["run_id"])
+        run_hpc, "send_pending", lambda p: calls.append(p.payload["run_id"])
     )
 
     with pytest.raises(SnakedispatchError):
@@ -493,16 +494,16 @@ def test_poll_job_bumps_heartbeat_across_successive_polls(db: Session) -> None:
     run = _queued_run(db, project, backend)
     run.status = RunStatus.RUNNING
     db.commit()
-    spec = run_flows._hpc_spec_from(run)
+    spec = run_hpc._hpc_spec_from(run)
     job_id = uuid.uuid4()
     client = _StubClient(job_id, ["RUNNING", "RUNNING", "RUNNING"])
 
-    run_flows._poll_job(spec, client, job_id)
+    run_hpc._poll_job(spec, client, job_id)
     db.expire_all()
     first = db.get(Run, run.id).heartbeat_at
     assert first is not None
 
-    run_flows._poll_job(spec, client, job_id)
+    run_hpc._poll_job(spec, client, job_id)
     db.expire_all()
     second = db.get(Run, run.id).heartbeat_at
 
@@ -517,11 +518,11 @@ def test_poll_job_bumps_heartbeat_even_on_a_transient_error(db: Session) -> None
     run = _queued_run(db, project, backend)
     run.status = RunStatus.RUNNING
     db.commit()
-    spec = run_flows._hpc_spec_from(run)
+    spec = run_hpc._hpc_spec_from(run)
     job_id = uuid.uuid4()
     client = _StubClient(job_id, ["PENDING", SnakedispatchError(503, "down")])
 
-    polled = run_flows._poll_job(spec, client, job_id)
+    polled = run_hpc._poll_job(spec, client, job_id)
 
     assert polled is None
     db.expire_all()
@@ -540,6 +541,6 @@ def test_bump_heartbeat_never_raises_on_a_db_failure(
         msg = "db unreachable"
         raise RuntimeError(msg)
 
-    monkeypatch.setattr(run_flows, "new_session", _boom)
+    monkeypatch.setattr(run_status, "new_session", _boom)
 
-    run_flows._bump_heartbeat(uuid.uuid4())  # must not raise
+    run_status.bump_heartbeat(uuid.uuid4())  # must not raise

@@ -18,7 +18,7 @@ import shutil
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
-from pypsa_app.backend.services.network import (
+from pypsa_app.backend.services.network_import import (
     check_source_suffix,
     import_network_file,
     make_temp_path,

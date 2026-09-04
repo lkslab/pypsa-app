@@ -244,7 +244,7 @@ class Network(Base, ProjectScoped):
         return not Path(self.record_path).exists()
 
 
-def _utcnow() -> datetime:
+def utcnow() -> datetime:
     """Naive UTC, matching the TIMESTAMP WITHOUT TIME ZONE columns.
 
     Stamped in Python rather than by the server, because a report's updated_at is
@@ -290,12 +290,12 @@ class Project(Base):
     )
 
     created_at: Mapped[datetime] = mapped_column(
-        TIMESTAMP, default=_utcnow, server_default=func.now(), nullable=False
+        TIMESTAMP, default=utcnow, server_default=func.now(), nullable=False
     )
     updated_at: Mapped[datetime] = mapped_column(
         TIMESTAMP,
-        default=_utcnow,
-        onupdate=_utcnow,
+        default=utcnow,
+        onupdate=utcnow,
         server_default=func.now(),
         nullable=False,
     )
@@ -349,12 +349,12 @@ class Report(Base):
     content: Mapped[Any] = mapped_column(JSON, default=dict)
 
     created_at: Mapped[datetime] = mapped_column(
-        TIMESTAMP, default=_utcnow, server_default=func.now(), nullable=False
+        TIMESTAMP, default=utcnow, server_default=func.now(), nullable=False
     )
     updated_at: Mapped[datetime] = mapped_column(
         TIMESTAMP,
-        default=_utcnow,
-        onupdate=_utcnow,
+        default=utcnow,
+        onupdate=utcnow,
         server_default=func.now(),
         nullable=False,
     )
@@ -396,12 +396,12 @@ class AgentSession(Base):
     instructions: Mapped[str | None] = mapped_column(Text, default=None)
 
     created_at: Mapped[datetime] = mapped_column(
-        TIMESTAMP, default=_utcnow, server_default=func.now(), nullable=False
+        TIMESTAMP, default=utcnow, server_default=func.now(), nullable=False
     )
     updated_at: Mapped[datetime] = mapped_column(
         TIMESTAMP,
-        default=_utcnow,
-        onupdate=_utcnow,
+        default=utcnow,
+        onupdate=utcnow,
         server_default=func.now(),
         nullable=False,
     )
@@ -444,7 +444,7 @@ class AgentMessage(Base):
     cache_write_tokens: Mapped[int | None] = mapped_column(Integer, default=None)
 
     created_at: Mapped[datetime] = mapped_column(
-        TIMESTAMP, default=_utcnow, server_default=func.now(), nullable=False
+        TIMESTAMP, default=utcnow, server_default=func.now(), nullable=False
     )
 
 
@@ -474,7 +474,8 @@ class Run(Base, ProjectScoped):
     __tablename__ = "runs"
 
     # The app's own identity for the run, used in URLs and callback payloads.
-    # Also the id of the Prefect flow run executing it (tasks/run_flows.py):
+    # Also the id of the Prefect flow run executing it (tasks/run_local.py,
+    # tasks/run_hpc.py):
     # one flow run is one run, local or HPC, so the row and its flow run
     # always share an id rather than the row tracking one separately.
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
@@ -594,8 +595,8 @@ class RuntimeSetting(Base):
     value: Mapped[str] = mapped_column(Text, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         TIMESTAMP,
-        default=_utcnow,
-        onupdate=_utcnow,
+        default=utcnow,
+        onupdate=utcnow,
         server_default=func.now(),
         nullable=False,
     )
@@ -617,8 +618,8 @@ class UserSetting(Base):
     value: Mapped[str] = mapped_column(Text, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         TIMESTAMP,
-        default=_utcnow,
-        onupdate=_utcnow,
+        default=utcnow,
+        onupdate=utcnow,
         server_default=func.now(),
         nullable=False,
     )

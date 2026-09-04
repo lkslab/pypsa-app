@@ -17,7 +17,7 @@ from pypsa_app.backend.schemas.network import (
     NetworkListResponse,
     NetworkResponse,
 )
-from pypsa_app.backend.services.network import (
+from pypsa_app.backend.services.network_queries import (
     delete_network_and_record,
     list_networks_page,
 )

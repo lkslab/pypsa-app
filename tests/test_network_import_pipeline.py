@@ -15,15 +15,17 @@ import sqlalchemy as sa
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Network, Project, User, Visibility
-from pypsa_app.backend.services.network import (
-    NetworkCollectionService,
-    NetworkService,
+from pypsa_app.backend.services.network_import import (
     check_source_suffix,
     commit_imported_network,
-    extract_network_info,
     import_network_file,
     make_temp_path,
     stream_to_file_with_limit,
+)
+from pypsa_app.backend.services.network_info import extract_network_info
+from pypsa_app.backend.services.network_load import (
+    NetworkCollectionService,
+    NetworkService,
 )
 from pypsa_app.backend.settings import settings
 
@@ -287,7 +289,7 @@ def test_a_failed_row_build_takes_the_record_back_down(
         raise ValueError(msg)
 
     monkeypatch.setattr(
-        "pypsa_app.backend.services.network.extract_network_info", _boom
+        "pypsa_app.backend.services.network_import.extract_network_info", _boom
     )
 
     with pytest.raises(ValueError, match="metadata parse failed"):

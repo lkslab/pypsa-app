@@ -35,7 +35,7 @@ from pypsa_app.backend.models import Project, SnakedispatchBackend
 from pypsa_app.backend.services import project_workdir, workdir_git
 from pypsa_app.backend.services.project_workdir import project_dir
 from pypsa_app.backend.services.workspace import clone_workspace, ensure_ground_truth
-from pypsa_app.backend.tasks import run_flows
+from pypsa_app.backend.tasks import run_hpc
 
 
 def provisioned_dir(project_id) -> Path:
@@ -76,7 +76,7 @@ def _mock_client(monkeypatch: pytest.MonkeyPatch) -> Mock:
         "job_id": str(uuid.uuid4()),
         "status": "COMPLETED",
     }
-    monkeypatch.setattr(run_flows, "client_for_backend", lambda _backend: client)
+    monkeypatch.setattr(run_hpc, "client_for_backend", lambda _backend: client)
     return client
 
 

@@ -3,11 +3,12 @@
 Every run executes as a Prefect flow run whose id is ``Run.id`` (local
 in-process, HPC through the Snakedispatch wrapper flow), and both flows write
 their own terminal snapshot and fire their own callback on a fresh terminal
-transition (``tasks/run_flows.py``). So on a healthy day this poller finds
-nothing to do: its job is the failure a flow cannot report about itself — the
-worker got SIGKILLed, the flow died between the row's insert and its own
-first write, or Prefect lost the flow run outright. It never mirrors logs or
-task-level state, only the row's coarse status, and only forward: a row is
+transition (``tasks/run_local.py``, ``tasks/run_hpc.py``). So on a healthy
+day this poller finds nothing to do: its job is the failure a flow cannot
+report about itself — the worker got SIGKILLed, the flow died between the
+row's insert and its own first write, or Prefect lost the flow run outright.
+It never mirrors logs or task-level state, only the row's coarse status, and
+only forward: a row is
 never moved back to an earlier non-terminal stage, and a terminal row is
 never revisited (it is excluded from the query that feeds this in the first
 place).
@@ -36,7 +37,7 @@ if TYPE_CHECKING:
     from prefect.client.schemas.objects import FlowRun
 
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import Run, RunStatus, _utcnow
+from pypsa_app.backend.models import Run, RunStatus, utcnow
 from pypsa_app.backend.services.callback import (
     PendingCallback,
     pending_callback,
@@ -94,7 +95,7 @@ def _coarse_status(run: Run, flow_run: FlowRun | None) -> RunStatus | None:
     state at all yet.
     """
     if flow_run is None:
-        age = _utcnow() - (run.created_at or _utcnow())
+        age = utcnow() - (run.created_at or utcnow())
         if age < _SUBMIT_VISIBILITY_LAG:
             return None
         return RunStatus.CRASHED
@@ -110,8 +111,8 @@ def _heartbeat_stale(run: Run) -> bool:
     only just reached RUNNING and has not had a chance to bump the heartbeat
     yet, same as ``_coarse_status``'s own fallback for a missing flow run.
     """
-    last_seen = run.heartbeat_at or run.started_at or run.created_at or _utcnow()
-    return _utcnow() - last_seen > _HEARTBEAT_STALE
+    last_seen = run.heartbeat_at or run.started_at or run.created_at or utcnow()
+    return utcnow() - last_seen > _HEARTBEAT_STALE
 
 
 def _reconcile_row(run: Run, flow_run: FlowRun | None) -> bool:
@@ -134,7 +135,7 @@ def _reconcile_row(run: Run, flow_run: FlowRun | None) -> bool:
     run.status = new_status
     fresh_terminal = new_status in TERMINAL_STATUSES
     if fresh_terminal and run.completed_at is None:
-        run.completed_at = _utcnow()
+        run.completed_at = utcnow()
     return fresh_terminal
 
 

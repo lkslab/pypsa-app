@@ -37,7 +37,7 @@ from pypsa_app.backend.schemas.project import (
     ProjectResponse,
 )
 from pypsa_app.backend.services.agent_session import delete_agent_session
-from pypsa_app.backend.services.network import delete_network_and_record
+from pypsa_app.backend.services.network_queries import delete_network_and_record
 from pypsa_app.backend.services.project_workdir import delete_project_dir
 from pypsa_app.backend.services.run_queries import delete_run_and_remote
 

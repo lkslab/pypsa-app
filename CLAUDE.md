@@ -115,7 +115,7 @@ lint changed files instead.
 - **`backend/models.py`** — SQLAlchemy 2.0 ORM models
 - **`backend/alembic/`** — Migrations (config in root `alembic.ini`, tested by `tests/test_migrations.py`)
 - **`backend/api/routes/`** — Endpoints under `/api/v1`, incl. `agent/` (assistant chat) and `admin/`
-- **`backend/services/`** — Business logic (network, project, runs/snakedispatch, agent_*, statistics, sync). Networks are stored as datarecord parquet directories, `services/record.py` is the only module allowed to import datarecord, and its `RecordError` messages are client-facing (keep them path-free)
+- **`backend/services/`** — Business logic (network_info/load/import/queries, project, runs/snakedispatch, agent_*, statistics, sync). Networks are stored as datarecord parquet directories, `services/record.py` is the only module allowed to import datarecord, and its `RecordError` messages are client-facing (keep them path-free)
 - **`backend/tasks/`** — Background flows (Prefect): definitions in `flows.py`, serving in `serving.py`, submission/status in `dispatch.py`. Local mode serves in-process (ephemeral Prefect under data_dir); server mode serves from `python -m pypsa_app.worker`
 - **`backend/schemas/`** — Pydantic request/response schemas
 - **`backend/auth/`** — Session and password auth (server mode)
@@ -133,7 +133,7 @@ hidden when the turn carries no knowledge config.
 - Vite 7 + React 19 + TypeScript SPA (builds to static files served by FastAPI at `/`)
 - react-router v7 (route table in `src/App.tsx`), TanStack Query (server state), zustand (client state in `src/stores/`)
 - shadcn/ui on Base UI + TailwindCSS 4 + Lucide icons; charts ECharts, tables TanStack Table
-- `src/lib/api/`: `client.ts` (openapi-fetch) is the HTTP boundary, `queries.ts` the cached reads/writes, `schema.d.ts` generated (never edit)
+- `src/lib/api/`: `client.ts` (openapi-fetch) is the HTTP boundary, `queries/` the cached reads/writes (barrel `index.ts`, one file per domain, cache-key factories in `keys.ts`), `schema.d.ts` generated (never edit)
 - One feature domain per `src/features/<domain>/` (networks, projects, runs, reports, workspace, tables, assistant, admin, …); app chrome in `src/components/shell/` (AppShell, tab strip, URL sync, dialog host)
 - `features/tables` renders a network tab's component tables (the former map view is gone; a datarecord-based rebuild is a future feature)
 - The README's Frontend section documents the full layout and conventions (persisted stores, dialog host, error surfacing) — read it before larger frontend work
@@ -156,8 +156,9 @@ control files snakedispatch writes). Listings and file resolution hide every dot
 ### Execution flow
 
 Client → FastAPI → Prefect flows (tasks + run wrappers) → local snakemake / Snakedispatch.
-Every run — local or HPC — is one Prefect flow run (`tasks/run_flows.py`): the local flow
-executes snakemake under pixi directly, the HPC flow only submits to and polls Snakedispatch.
+Every run — local or HPC — is one Prefect flow run: the local flow (`tasks/run_local.py`)
+executes snakemake under pixi directly, the HPC flow (`tasks/run_hpc.py`) only submits to and
+polls Snakedispatch; `tasks/run_flows.py` keeps their shared base (exceptions, load constants).
 A reconcile poller (`run_sync_interval`) is the crash net for both.
 
 ## Config

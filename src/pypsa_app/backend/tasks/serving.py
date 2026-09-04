@@ -31,10 +31,8 @@ from pypsa_app.backend.tasks.flows import (
     import_network_from_url_flow,
     register_cloned_workflow_flow,
 )
-from pypsa_app.backend.tasks.run_flows import (
-    run_workflow_local_flow,
-    run_workflow_snakedispatch_flow,
-)
+from pypsa_app.backend.tasks.run_hpc import run_workflow_snakedispatch_flow
+from pypsa_app.backend.tasks.run_local import run_workflow_local_flow
 
 logger = logging.getLogger(__name__)
 

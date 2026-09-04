@@ -12,11 +12,11 @@ import { QueryClientProvider } from "@tanstack/react-query"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { AuthProvider } from "@/stores/auth"
 import { useDirtyStore } from "@/stores/dirty"
+import { clearStash } from "@/stores/report-drafts"
 import { TabProvider } from "@/stores/tab-context"
 import { useTabStore, type TabEntry } from "@/stores/tabs"
 import { stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
 import type { ReportResponse } from "./blocks"
-import { clearStash } from "./draft-stash"
 import ReportView from "./ReportView"
 
 vi.mock("sonner", () => ({

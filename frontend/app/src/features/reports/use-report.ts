@@ -14,8 +14,8 @@
  * A report whose save is refused still edits, in memory, and says so. There
  * is no browser-local copy, a stale layout resurfacing
  * in one browser and nowhere else was worse than not saving. Edits whose save
- * failed are the one exception, held in memory by draft-stash.ts so switching
- * tabs away and back does not discard them.
+ * failed are the one exception, held in memory by stores/report-drafts.ts so
+ * switching tabs away and back does not discard them.
  */
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router"
@@ -24,9 +24,9 @@ import { errorMessage } from "@/lib/api/client"
 import { ReportConflictError, useSaveReport } from "@/lib/api/queries"
 import { projectPath } from "@/features/workspace/open"
 import { clearDirty, markDirty } from "@/stores/dirty"
+import { clearStash, peekStash, stashDraft } from "@/stores/report-drafts"
 import { tabKey } from "@/stores/tabs"
 import type { ReportContent, ReportResponse } from "./blocks"
-import { clearStash, peekStash, stashDraft } from "./draft-stash"
 
 const SAVE_DEBOUNCE_MS = 800
 
