@@ -393,6 +393,39 @@ async def test_ensure_baseline_reuse_emits_no_run_created() -> None:
 
 
 @respx.mock
+async def test_submit_bundle_emits_run_created() -> None:
+    run_id = "8a3a2e6e-0000-0000-0000-000000000000"
+    respx.post("http://app:8000/api/v1/agent/bundle/submit").mock(
+        return_value=httpx.Response(
+            201,
+            json={
+                "run_id": run_id,
+                "name": "bundle-run-1",
+                "status": "queued",
+                "model": "pypsa-eur",
+                "variant": "config.yaml",
+                "configfile": ".pypsa-app/sessions/s1/runs/1/config.yaml",
+                "targets": ["results/networks/base_s.nc"],
+                "manifest_path": ".pypsa-app/sessions/s1/runs/1/manifest.json",
+            },
+        )
+    )
+
+    async def stream_model(messages, info: AgentInfo):
+        if len(messages) == 1:
+            yield {0: DeltaToolCall(name="submit_bundle", json_args="{}")}
+        else:
+            yield "Bundle dispatched."
+
+    with agent.override(model=FunctionModel(stream_function=stream_model)):
+        events = _parse([e async for e in turn_events(_exec_request())])
+
+    created = next(d for n, d in events if n == "run-created")
+    assert created["run_id"] == run_id
+    assert created["name"] == "bundle-run-1"
+
+
+@respx.mock
 async def test_snakemake_dry_run_emits_no_run_created() -> None:
     project = ProjectDirInfo(
         project_id="dead0000-0000-0000-0000-000000000000",
