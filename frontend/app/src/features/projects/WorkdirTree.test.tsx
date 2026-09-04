@@ -132,13 +132,24 @@ describe("WorkdirTree", () => {
     })
     http.route(PROMOTE, { id: "net-1" })
     mount({ runId: RUN_ID })
+    await screen.findByText("base.nc")
 
-    // The yaml file has no Promote, the three network formats all do.
-    const promotes = await screen.findAllByRole("button", { name: "Promote" })
-    expect(promotes).toHaveLength(3)
+    const yamlRow = screen.getByTitle("config.yaml")
+    await userEvent.click(within(yamlRow).getByRole("button", { name: /actions/i }))
+    expect(await screen.findByRole("menu")).toBeInTheDocument()
+    expect(screen.queryByRole("menuitem", { name: /promote to network/i })).not.toBeInTheDocument()
+    await userEvent.keyboard("{Escape}")
+
+    for (const name of ["base.nc", "base.h5", "base.xlsx"]) {
+      const row = screen.getByTitle(name)
+      await userEvent.click(within(row).getByRole("button", { name: /actions/i }))
+      expect(await screen.findByRole("menuitem", { name: /promote to network/i })).toBeInTheDocument()
+      await userEvent.keyboard("{Escape}")
+    }
 
     const row = screen.getByTitle("base.nc")
-    await userEvent.click(within(row).getByRole("button", { name: "Promote" }))
+    await userEvent.click(within(row).getByRole("button", { name: /actions/i }))
+    await userEvent.click(await screen.findByRole("menuitem", { name: /promote to network/i }))
     await waitFor(() => {
       const post = http.requests.find((r) => r.method === "POST" && r.path === PROMOTE)
       expect(post?.body).toMatchObject({ path: "base.nc", run_id: RUN_ID })
@@ -150,7 +161,8 @@ describe("WorkdirTree", () => {
     http.route(PROMOTE, { id: "net-1" })
     mount()
 
-    await userEvent.click(await screen.findByRole("button", { name: "Promote" }))
+    await userEvent.click(await screen.findByRole("button", { name: /actions for base\.nc/i }))
+    await userEvent.click(await screen.findByRole("menuitem", { name: /promote to network/i }))
     await waitFor(() => {
       const post = http.requests.find((r) => r.method === "POST" && r.path === PROMOTE)
       expect(post?.body).toEqual({ path: "base.nc" })
@@ -180,11 +192,16 @@ describe("WorkdirTree", () => {
     })
     const openDiff = vi.fn()
     mount({ openDiff })
+    await screen.findByText("config.yaml")
 
-    const diffs = await screen.findAllByRole("button", { name: /^Diff / })
-    expect(diffs).toHaveLength(2)
+    const netRow = screen.getByTitle("base.nc")
+    await userEvent.click(within(netRow).getByRole("button", { name: /actions/i }))
+    expect(await screen.findByRole("menuitem", { name: /open diff/i })).toBeInTheDocument()
+    await userEvent.keyboard("{Escape}")
 
-    await userEvent.click(diffs[0])
+    const row = screen.getByTitle("config.yaml")
+    await userEvent.click(within(row).getByRole("button", { name: /actions/i }))
+    await userEvent.click(await screen.findByRole("menuitem", { name: /open diff/i }))
     expect(openDiff).toHaveBeenCalledWith("config.yaml")
   })
 

@@ -345,7 +345,7 @@ export default function MapView({ networkId }: { networkId: string }) {
 
         {(error || (geo && geo.dropped > 0)) && (
           <div className="pointer-events-auto absolute top-2 right-2 max-w-xs">
-            <Alert variant={error ? "destructive" : "default"} className="bg-popover shadow-md">
+            <Alert variant={error ? "destructive" : "default"} className="bg-popover shadow-sm ring-1 ring-foreground/10">
               <AlertDescription>
                 {error ? errorMessage(error) : `${geo!.dropped} buses without coordinates are not on the map`}
               </AlertDescription>

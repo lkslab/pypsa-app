@@ -59,10 +59,11 @@ function NetworkEditor({ networkId }: { networkId: string }) {
               <Button
                 variant="ghost"
                 size="sm"
+                aria-label="Download .nc"
                 render={<a href={`/api/v1/networks/${networkId}/export`} download />}
               >
                 <Download className="size-4" />
-                Download .nc
+                <span className="hidden md:inline">Download .nc</span>
               </Button>
             )}
             {network && isOwner(network.owner.username) && (
@@ -77,11 +78,11 @@ function NetworkEditor({ networkId }: { networkId: string }) {
           </>
         }
       >
-        <span className="truncate text-panel font-medium">{network ? network.name || network.filename : "…"}</span>
+        <span className="min-w-0 truncate text-panel font-medium">{network ? network.name || network.filename : "…"}</span>
         {/* Attached, the project decides the reach, so it is what the header
             states. Local mode has no reach to speak of. */}
         {network && project && deploymentMode !== "local" && (
-          <span className="shrink-0 text-xs text-muted-foreground">
+          <span className="hidden shrink-0 text-xs text-muted-foreground md:inline">
             {reachLabel(network.effective_visibility, project.name)}
           </span>
         )}

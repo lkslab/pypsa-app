@@ -32,8 +32,10 @@ vi.mock("@/stores/auth", () => ({
   logout: () => {},
 }))
 
+let activeRunCount = { active: 0, failed: false }
+
 vi.mock("@/lib/api/queries", () => ({
-  useActiveRunCount: () => ({ active: 0, failed: false }),
+  useActiveRunCount: () => activeRunCount,
   useProjects: () => ({ data: undefined }),
   useProjectContents: () => ({ data: undefined }),
   PROJECT_NAME_LOOKUP: {},
@@ -49,6 +51,7 @@ vi.mock("@/features/tasks/TasksTool", () => ({
 
 beforeEach(() => {
   authState = { mode: "single-user", user: null, version: null, runsEnabled: true, canAdminister: true, isDark: false }
+  activeRunCount = { active: 0, failed: false }
   taskCount = 0
   localStorage.removeItem("pypsa-version-cache")
   useShellStore.setState({ tasksOpen: false })
@@ -196,6 +199,14 @@ describe("Sidebar collapsed rail", () => {
     for (const name of [/search/i, "Networks", "Runs", "Tasks", "Settings", "Sidebar rail"]) {
       expect(present(name)).toBeInTheDocument()
     }
+  })
+})
+
+describe("Sidebar runs badge", () => {
+  it("mentions the failed run in the badge's accessible name", () => {
+    activeRunCount = { active: 2, failed: true }
+    renderSidebar()
+    expect(screen.getByRole("status", { name: "2 active run(s), latest run failed" })).toBeInTheDocument()
   })
 })
 

@@ -236,12 +236,12 @@ describe("RunDetailPage", () => {
     expect(useDialogStore.getState().open).toMatchObject({ kind: "deleteRun", id: RUN_ID })
   })
 
-  it("AssignProjectMenu reachable via the header overflow menu", async () => {
+  it("AssignProjectItems reachable via the header overflow menu", async () => {
     const { default: userEvent } = await import("@testing-library/user-event")
     setup({ runOverrides: { status: "COMPLETED" } })
     await screen.findByText("pypsa-eur")
     await userEvent.click(screen.getByRole("button", { name: /more actions/i }))
-    expect(await screen.findByRole("button", { name: /move to project/i })).toBeInTheDocument()
+    expect(await screen.findByRole("menuitem", { name: /move to project/i })).toBeInTheDocument()
   })
 
   it("offers neither cancel nor the overflow menu to someone who does not own the run", async () => {
@@ -370,13 +370,13 @@ describe("RunDetailPage sections", () => {
     expect(await screen.findByTestId("config-file")).toBeInTheDocument()
   })
 
-  it("promotes a failed run to a failure alert on Overview and a red dot on Workflow", async () => {
+  it("promotes a failed run to a failure alert on Overview and a failure glyph on Workflow", async () => {
     setup({ runOverrides: { status: "FAILED" }, workflow: { rules: [], errors: ["boom in rule x"] } })
     await screen.findByText("pypsa-eur")
     // A failed run lands on Overview, where the failure now lives.
     expect(await screen.findByText("boom in rule x")).toBeInTheDocument()
-    // The Workflow tab carries the at-a-glance failure dot.
-    expect(screen.getByRole("tab", { name: /workflow/i }).querySelector(".bg-destructive")).toBeTruthy()
+    // The Workflow tab carries the at-a-glance failure glyph.
+    expect(screen.getByRole("img", { name: "Run failed" })).toBeInTheDocument()
   })
 
   it("holds the workflow tab with a table skeleton while its rules load", async () => {
@@ -441,7 +441,8 @@ describe("RunDetailPage outputs tab", () => {
     expect(await screen.findByText("Promoted networks")).toBeInTheDocument()
     // The produced network file shows in the tree and offers to be promoted.
     expect(await screen.findByText("base.nc")).toBeInTheDocument()
-    expect(await screen.findByRole("button", { name: "Promote" })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole("button", { name: /actions for base\.nc/i }))
+    expect(await screen.findByRole("menuitem", { name: /promote to network/i })).toBeInTheDocument()
     // The tree mounted at the workdir root, not at some remembered directory.
     const workdirCalls = http.requests.filter((r) => r.path === "/api/v1/projects/proj-1/workdir")
     expect(workdirCalls.length).toBeGreaterThan(0)

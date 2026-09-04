@@ -30,7 +30,7 @@ export function SectionTabs({
     <Tabs
       value={value}
       onValueChange={(next) => onChange(next as string)}
-      className={cn("shrink-0", className)}
+      className={cn("shrink-0 overflow-x-auto", className)}
     >
       <TabsList variant="line" className="m-2 shrink-0">
         {sections.map((section) => (

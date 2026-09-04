@@ -82,8 +82,11 @@ function RunsBadge() {
   const { runsEnabled } = useAuth()
   const runs = useActiveRunCount({ enabled: runsEnabled })
   if (runs.active === 0 && !runs.failed) return null
+  const label = `${runs.active} active run(s)${runs.failed ? ", latest run failed" : ""}`
   return (
     <span
+      role="status"
+      aria-label={label}
       className={cn(
         "pointer-events-none absolute right-1.5 top-1 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-2xs font-medium tabular-nums",
         runs.failed ? "bg-destructive text-destructive-foreground" : "bg-primary text-primary-foreground",

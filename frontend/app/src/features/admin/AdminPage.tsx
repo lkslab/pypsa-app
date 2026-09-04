@@ -1,4 +1,16 @@
-import { Ban, Check, KeyRound, Loader2, Plus, Server, ShieldOff, Trash2, User, X } from "lucide-react"
+import {
+  Ban,
+  Check,
+  KeyRound,
+  Loader2,
+  MoreHorizontal,
+  Plus,
+  Server,
+  ShieldOff,
+  Trash2,
+  User,
+  X,
+} from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
@@ -12,6 +24,14 @@ import {
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { AppTable } from "@/components/data-table/app-table"
 import { IconButton } from "@/components/icon-button"
+import { useIsMobile } from "@/hooks/use-mobile"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import type { DataTableColumnDef } from "@/components/niko-table/types"
 import { Spinner } from "@/components/ui/spinner"
 import { TableSkeleton } from "@/components/skeletons"
@@ -139,8 +159,11 @@ function UsersTab() {
   const setUserRole = useSetUserRole()
   const approveUser = useApproveUser()
   const deactivateUser = useDeactivateUser()
+  // Secondary columns hide below md (DESIGN.md §8); AppTable has no per-column
+  // responsive classes, so the columns themselves drop out.
+  const isMobile = useIsMobile()
 
-  const columns = useMemo<DataTableColumnDef<UserResponse>[]>(
+  const allColumns = useMemo<DataTableColumnDef<UserResponse>[]>(
     () => [
       {
         id: "user",
@@ -193,57 +216,47 @@ function UsersTab() {
         cell: ({ row }) => {
           const u = row.original
           return (
-            <div className="flex items-center justify-end gap-1">
-              {u.role === "pending" ? (
-                <>
-                  <Button
-                    variant="outline"
-                    size="icon"
-                    className="size-7"
-                    aria-label="Approve user"
-                    onClick={() => approveUser.mutate(u.id)}
-                  >
-                    <Check className="size-4" />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="size-7"
-                    aria-label="Reject user"
-                    onClick={() => deactivateUser.mutate(u.id)}
-                  >
-                    <X className="size-4" />
-                  </Button>
-                </>
-              ) : (
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="size-7"
-                  aria-label="Deactivate user"
-                  onClick={() => deactivateUser.mutate(u.id)}
+            <div className="flex justify-end">
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={<IconButton label="User actions" size="icon" className="size-7" />}
                 >
-                  <Ban className="size-4" />
-                </Button>
-              )}
-              <Button
-                variant="ghost"
-                size="icon"
-                className="size-7"
-                aria-label="Reset password"
-                onClick={() => showDialog({ kind: "resetPassword", id: u.id, label: u.username })}
-              >
-                <KeyRound className="size-4" />
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="size-7"
-                aria-label="Delete user"
-                onClick={() => showDialog({ kind: "deleteUser", id: u.id, label: u.username })}
-              >
-                <Trash2 className="size-4" />
-              </Button>
+                  <MoreHorizontal className="size-4" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  {u.role === "pending" ? (
+                    <>
+                      <DropdownMenuItem onClick={() => approveUser.mutate(u.id)}>
+                        <Check className="size-4" />
+                        Approve
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onClick={() => deactivateUser.mutate(u.id)}>
+                        <X className="size-4" />
+                        Reject
+                      </DropdownMenuItem>
+                    </>
+                  ) : (
+                    <DropdownMenuItem onClick={() => deactivateUser.mutate(u.id)}>
+                      <Ban className="size-4" />
+                      Deactivate
+                    </DropdownMenuItem>
+                  )}
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    onClick={() => showDialog({ kind: "resetPassword", id: u.id, label: u.username })}
+                  >
+                    <KeyRound className="size-4" />
+                    Reset password
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    variant="destructive"
+                    onClick={() => showDialog({ kind: "deleteUser", id: u.id, label: u.username })}
+                  >
+                    <Trash2 className="size-4" />
+                    Delete user
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             </div>
           )
         },
@@ -251,6 +264,9 @@ function UsersTab() {
     ],
     [setUserRole, approveUser, deactivateUser],
   )
+  const columns = isMobile
+    ? allColumns.filter((c) => c.id !== "email" && c.id !== "last_login")
+    : allColumns
 
   if (isLoading) return <TableSkeleton rows={5} columns={5} />
 
@@ -561,11 +577,15 @@ export default function AdminPage() {
         </div>
 
         <div className="flex flex-col gap-3">
-          <Tabs value={active} onValueChange={(r) => navigate(`/admin/${r}`)}>
-            <TabsList>
+          <Tabs
+            value={active}
+            onValueChange={(r) => navigate(`/admin/${r}`)}
+            className="overflow-x-auto"
+          >
+            <TabsList variant="line">
               {RESOURCES.map((r) => (
-                <TabsTrigger key={r} value={r} className="capitalize">
-                  {r}
+                <TabsTrigger key={r} value={r}>
+                  {resourceLabel(r)}
                 </TabsTrigger>
               ))}
             </TabsList>

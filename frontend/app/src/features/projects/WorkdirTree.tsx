@@ -7,9 +7,15 @@
  * page it passes the run id along, so the network records where it came from.
  */
 import { useMemo } from "react"
-import { ChevronRight, Download, FileText, Folder, GitCompareArrows, Sparkles } from "lucide-react"
-import { Button } from "@/components/ui/button"
+import { ChevronRight, Download, FileText, Folder, GitCompareArrows, MoreHorizontal, Sparkles } from "lucide-react"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import { IconButton } from "@/components/icon-button"
 import { Spinner } from "@/components/ui/spinner"
 import { Empty as PanelEmpty, ErrorState, Row } from "@/components/list-rows"
 import { formatBytes } from "@/lib/format"
@@ -56,38 +62,34 @@ function FileRow({
       trailing={
         <div className="flex items-center gap-1">
           <span className="shrink-0 text-2xs text-muted-foreground">{formatBytes(file.size ?? 0)}</span>
-          {isNetwork && (
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-6 text-xs"
-              disabled={promote.isPending}
-              onClick={() => promote.mutate({ path: file.path, ...(runId ? { run_id: runId } : {}) })}
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={<IconButton label={`Actions for ${file.name}`} size="icon" className="size-6" />}
             >
-              <Sparkles className="size-3" />
-              Promote
-            </Button>
-          )}
-          {openDiff && (
-            <Button
-              variant="ghost"
-              size="icon"
-              className="size-6"
-              aria-label={`Diff ${file.name}`}
-              onClick={() => openDiff(file.path)}
-            >
-              <GitCompareArrows className="size-3.5" />
-            </Button>
-          )}
-          <Button
-            variant="ghost"
-            size="icon"
-            className="size-6"
-            aria-label={`Download ${file.name}`}
-            render={<a href={downloadHref(projectId, file.path)} download />}
-          >
-            <Download className="size-3.5" />
-          </Button>
+              <MoreHorizontal className="size-3.5" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              {isNetwork && (
+                <DropdownMenuItem
+                  disabled={promote.isPending}
+                  onClick={() => promote.mutate({ path: file.path, ...(runId ? { run_id: runId } : {}) })}
+                >
+                  <Sparkles className="size-4" />
+                  Promote to network
+                </DropdownMenuItem>
+              )}
+              {openDiff && (
+                <DropdownMenuItem onClick={() => openDiff(file.path)}>
+                  <GitCompareArrows className="size-4" />
+                  Open diff
+                </DropdownMenuItem>
+              )}
+              <DropdownMenuItem render={<a href={downloadHref(projectId, file.path)} download />}>
+                <Download className="size-4" />
+                Download
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       }
     />

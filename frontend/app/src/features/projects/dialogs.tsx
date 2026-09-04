@@ -145,7 +145,7 @@ function CloneProjectDialog({ open, onOpenChange }: DialogProps) {
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-2xl h-[70vh] flex flex-col">
+      <DialogContent className="md:max-w-2xl h-[70vh] flex flex-col">
         <DialogHeader>
           <DialogTitle>Create project</DialogTitle>
           <DialogDescription>
@@ -219,7 +219,7 @@ export function OpenLocalDialog({ open, onOpenChange }: DialogProps) {
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-2xl h-[70vh] flex flex-col">
+      <DialogContent className="md:max-w-2xl h-[70vh] flex flex-col">
         <DialogHeader>
           <DialogTitle>Open</DialogTitle>
           <DialogDescription>

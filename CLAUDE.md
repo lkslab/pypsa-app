@@ -89,7 +89,10 @@ Runs are exercised against a fixture Snakemake workflow in `tests/integration/fi
 `gitserver` container in `compose/compose.test.yaml` serves over dumb HTTP as
 `http://gitserver/workflow.git` — a real https-free git URL that the app's http(s)-only workflow
 check accepts, so no test-only seam exists in production code. The fixture ships a committed
-`pixi.lock`, so runs install the conda env from it instead of paying a full solve.
+`pixi.lock`, so runs install the conda env from it instead of paying a full solve. If a fixture run
+CRASHES with `repository 'http://gitserver/workflow.git/' not found`, the gitserver container is
+bind-mounted to a `data/fixture-repo/` inode that `build_fixture_repo.sh` has since replaced —
+`docker restart` the gitserver container.
 
 Both suites must stay re-runnable against a stack that is never reset: unique names everywhere, no
 assertions on list length or emptiness.

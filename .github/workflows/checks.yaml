@@ -51,6 +51,10 @@ jobs:
     - name: Lint
       run: npm run lint
 
+    - name: Design lint
+      working-directory: ${{ github.workspace }}
+      run: bash scripts/design-lint.sh
+
     # `npm run build` chains these three. Split apart so the test leg can emit
     # coverage without the other two running under --coverage.
     - name: Type-check

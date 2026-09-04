@@ -9,10 +9,13 @@ import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { Route, Routes, useLocation } from "react-router"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { AppDialogs } from "@/components/shell/AppDialogs"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { AuthProvider } from "@/stores/auth"
+import { useDialogStore } from "@/stores/dialogs"
 import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import NetworksListPage from "@/features/networks/NetworksListPage"
-import { AssignProjectMenu } from "./AssignProjectMenu"
+import { AssignProjectItems, AssignProjectMenu } from "./AssignProjectMenu"
 
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
@@ -54,6 +57,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   http = stubFetch()
   localStorage.clear()
+  useDialogStore.setState({ open: null })
   http.route("/api/v1/version/", { version: "1.0.0", mode: "server", auth_enabled: true, runs_enabled: false })
   http.route("/api/v1/auth/me", { id: ME, username: "alice", role: "user", permissions: [] })
   http.route("/api/v1/projects/", PROJECTS)
@@ -70,6 +74,7 @@ const renderUi = (ui: React.ReactNode, path = "/") => {
     <Wrapper>
       <AuthProvider>
         {ui}
+        <AppDialogs />
         <LocationProbe />
       </AuthProvider>
     </Wrapper>,
@@ -268,5 +273,30 @@ describe("AssignProjectMenu", () => {
         `/projects/${ALPHA}/networks/${NETWORK_ID}`,
       ),
     )
+  })
+})
+
+describe("AssignProjectItems", () => {
+  const renderInParentMenu = (projectId: string | null) =>
+    renderUi(
+      <DropdownMenu defaultOpen>
+        <DropdownMenuTrigger render={<button>Network actions</button>} />
+        <DropdownMenuContent>
+          <AssignProjectItems kind="network" objectId={NETWORK_ID} projectId={projectId} />
+        </DropdownMenuContent>
+      </DropdownMenu>,
+    )
+
+  it("lists the projects inside the parent menu and attaches on click", async () => {
+    renderInParentMenu(null)
+
+    await userEvent.click(await screen.findByRole("menuitem", { name: /move to project/i }))
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Alpha" }))
+
+    await waitFor(() => expect(http.last()?.method).toBe("PATCH"))
+    expect(http.last()).toMatchObject({
+      path: `/api/v1/networks/${NETWORK_ID}`,
+      body: { project_id: ALPHA },
+    })
   })
 })
