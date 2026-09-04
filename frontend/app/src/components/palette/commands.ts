@@ -38,7 +38,7 @@ import {
 } from "@/stores/tabs"
 import { useThemeStore } from "@/stores/theme"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
-import { standalonePath } from "@/features/workspace/open"
+import { standalonePath } from "@/lib/open"
 
 export interface CommandCtx {
   /** Set when the focused workspace tab is a network. */

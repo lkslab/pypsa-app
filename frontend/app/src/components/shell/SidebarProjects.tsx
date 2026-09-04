@@ -17,7 +17,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { RunStatusDot } from "@/features/runs/status"
 import { PROJECT_NAME_LOOKUP, useProjectContents, useProjects, useWorkdirDir } from "@/lib/api/queries"
 import { WorkdirTree } from "@/features/projects/WorkdirTree"
-import { useOpenInProject } from "@/features/workspace/open"
+import { useOpenInProject } from "@/lib/open"
 import { groupsOf, tabKey, useTabStore, type TabDescriptor } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { cn } from "@/lib/utils"

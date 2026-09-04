@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from "react"
 import { useLocation, useNavigate, useParams } from "react-router"
-import { standalonePath, type MemberCheck } from "@/features/workspace/open"
+import { standalonePath, type MemberCheck } from "@/lib/open"
 import { historyKey, projectLocation, resolveTab, tabKey, useTabStore } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 

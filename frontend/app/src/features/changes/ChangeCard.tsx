@@ -1,7 +1,7 @@
 import { FileDiff } from "lucide-react"
 import { Link } from "react-router"
 import type { ChangeCardPart } from "@/lib/api/client"
-import { projectPath } from "@/features/workspace/open"
+import { projectPath } from "@/lib/open"
 import { useTabStore } from "@/stores/tabs"
 
 /** At most this many file rows show, the rest fold into a "+N more" line. */

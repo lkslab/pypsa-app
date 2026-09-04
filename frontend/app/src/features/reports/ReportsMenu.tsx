@@ -7,7 +7,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { IconButton } from "@/components/icon-button"
-import { useOpenInProject } from "@/features/workspace/open"
+import { useOpenInProject } from "@/lib/open"
 import { createProjectReport, useNetwork, useNetworkReports } from "@/lib/api/queries"
 import { openTab, useTabStore } from "@/stores/tabs"
 

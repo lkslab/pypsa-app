@@ -28,7 +28,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import type { ProjectResponse, Visibility } from "@/lib/api/client"
 import { useAssignProject, useProjects, type ProjectMemberKind } from "@/lib/api/queries"
-import { projectPath } from "@/features/workspace/open"
+import { projectPath } from "@/lib/open"
 import { useAuth } from "@/stores/auth"
 import { useNavigate } from "react-router"
 import { showDialog } from "@/stores/dialogs"
