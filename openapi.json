@@ -40,6 +40,10 @@
       "title": "Created",
       "type": "boolean"
      },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
      "ready": {
       "title": "Ready",
       "type": "boolean"
@@ -63,6 +67,7 @@
     },
     "required": [
      "run_id",
+     "name",
      "status",
      "variant",
      "solved_path",

@@ -27,14 +27,18 @@ from agent.tools import agent
 
 logger = logging.getLogger(__name__)
 
-# Tool name -> (SSE event name, the result-dict key that must be present to fire it).
-# The whole tool result dict rides as the event's data.
-_REF_EVENTS: dict[str, tuple[str, str]] = {
-    "save_report": ("report-created", "report_id"),
-    "snakemake": ("run-created", "run_id"),
-    "ensure_baseline": ("run-created", "run_id"),
-    "attach_figure": ("figure", "figure_id"),
-    "plot": ("figure", "figure_id"),
+# Tool name -> (SSE event name, the result-dict key that must be present to
+# fire it, an optional gate key that must also be truthy). The whole tool
+# result dict rides as the event's data either way, so the model still sees
+# every field regardless of whether the gate suppresses the chip.
+_REF_EVENTS: dict[str, tuple[str, str, str | None]] = {
+    "save_report": ("report-created", "report_id", None),
+    "snakemake": ("run-created", "run_id", None),
+    # A reused baseline still returns run_id, but only a freshly dispatched
+    # one should surface a new run chip.
+    "ensure_baseline": ("run-created", "run_id", "created"),
+    "attach_figure": ("figure", "figure_id", None),
+    "plot": ("figure", "figure_id", None),
 }
 
 
@@ -132,6 +136,10 @@ async def turn_events(request: TurnRequest) -> AsyncIterator[str]:
                                         ref is not None
                                         and isinstance(result.content, dict)
                                         and ref[1] in result.content
+                                        and (
+                                            ref[2] is None
+                                            or result.content.get(ref[2])
+                                        )
                                     ):
                                         yield _sse(ref[0], result.content)
             usage = run.usage

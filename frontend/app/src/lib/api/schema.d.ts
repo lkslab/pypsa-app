@@ -2038,6 +2038,8 @@ export interface components {
         AgentBaselineResponse: {
             /** Created */
             created: boolean;
+            /** Name */
+            name: string;
             /** Ready */
             ready: boolean;
             /**

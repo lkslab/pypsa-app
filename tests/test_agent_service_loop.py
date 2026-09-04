@@ -333,6 +333,7 @@ async def test_ensure_baseline_emits_run_created() -> None:
             201,
             json={
                 "run_id": run_id,
+                "name": "config.yaml",
                 "status": "queued",
                 "variant": "config.yaml",
                 "solved_path": "results/networks/base.nc",
@@ -354,6 +355,41 @@ async def test_ensure_baseline_emits_run_created() -> None:
 
     created = next(d for n, d in events if n == "run-created")
     assert created["run_id"] == run_id
+    assert created["name"]
+
+
+@respx.mock
+async def test_ensure_baseline_reuse_emits_no_run_created() -> None:
+    """A reused baseline (created=False) must not surface a duplicate chip."""
+    run_id = "8a3a2e6e-0000-0000-0000-000000000000"
+    respx.post("http://app:8000/api/v1/agent/baseline").mock(
+        return_value=httpx.Response(
+            201,
+            json={
+                "run_id": run_id,
+                "name": "config.yaml",
+                "status": "completed",
+                "variant": "config.yaml",
+                "solved_path": "results/networks/base.nc",
+                "ready": True,
+                "created": False,
+            },
+        )
+    )
+
+    async def stream_model(messages, info: AgentInfo):
+        if len(messages) == 1:
+            args = json.dumps({"model": "pypsa-eur", "variant": "config.yaml"})
+            yield {0: DeltaToolCall(name="ensure_baseline", json_args=args)}
+        else:
+            yield "The baseline is ready."
+
+    with agent.override(model=FunctionModel(stream_function=stream_model)):
+        events = _parse([e async for e in turn_events(_exec_request())])
+
+    names = [n for n, _ in events]
+    assert "tool-result" in names
+    assert "run-created" not in names
 
 
 @respx.mock

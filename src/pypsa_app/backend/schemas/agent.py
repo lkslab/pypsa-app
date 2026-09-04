@@ -239,6 +239,7 @@ class AgentBaselineRequest(BaseModel):
 
 class AgentBaselineResponse(BaseModel):
     run_id: UUID
+    name: str
     status: RunStatus
     variant: str
     solved_path: str

@@ -489,6 +489,7 @@ def get_agent_baseline(
         ) from exc
     return AgentBaselineResponse(
         run_id=state.run_id,
+        name=state.variant,
         status=state.status,
         variant=state.variant,
         solved_path=state.solved_path,
@@ -554,6 +555,7 @@ async def create_agent_baseline(
     )
     return AgentBaselineResponse(
         run_id=state.run_id,
+        name=state.variant,
         status=state.status,
         variant=state.variant,
         solved_path=state.solved_path,
