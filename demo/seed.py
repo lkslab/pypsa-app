@@ -271,7 +271,9 @@ def main(source_dir: Path, reset: bool) -> None:
         UserRole,
         Visibility,
     )
-    from pypsa_app.backend.services.network import import_network_file  # noqa: PLC0415
+    from pypsa_app.backend.services.network_import import (  # noqa: PLC0415
+        import_network_file,
+    )
     from pypsa_app.backend.settings import settings  # noqa: PLC0415
 
     settings.networks_path.mkdir(parents=True, exist_ok=True)

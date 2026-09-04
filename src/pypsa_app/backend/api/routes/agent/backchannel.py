@@ -52,7 +52,7 @@ from pypsa_app.backend.services.agent_artifacts import (
 )
 from pypsa_app.backend.services.agent_figures import FIGURE_MEDIA, store_figure
 from pypsa_app.backend.services.agent_report import markdown_to_report_content
-from pypsa_app.backend.services.network import commit_imported_network
+from pypsa_app.backend.services.network_import import commit_imported_network
 from pypsa_app.backend.services.project_workdir import (
     WorkspaceNotReadyError,
     promote_network,

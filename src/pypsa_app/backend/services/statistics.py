@@ -5,9 +5,7 @@ import logging
 from typing import Any, NotRequired, TypedDict, cast
 
 from pypsa_app.backend.cache import cache
-from pypsa_app.backend.services.network import (
-    load_network_service,
-)
+from pypsa_app.backend.services.network_load import load_network_service
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.errors import sanitize_task_error
 from pypsa_app.backend.utils.serializers import SerializedDataFrame, serialize_df

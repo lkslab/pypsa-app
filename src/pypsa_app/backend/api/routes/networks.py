@@ -40,12 +40,14 @@ from pypsa_app.backend.schemas.network import (
     NetworkUpdate,
 )
 from pypsa_app.backend.services.map_geo import UnknownBusCarrierError, network_map
-from pypsa_app.backend.services.network import (
+from pypsa_app.backend.services.network_import import (
     NetworkRegistrationError,
+    register_network_path,
+)
+from pypsa_app.backend.services.network_load import load_network
+from pypsa_app.backend.services.network_queries import (
     delete_network_and_record,
     list_networks_page,
-    load_network,
-    register_network_path,
 )
 from pypsa_app.backend.services.record import component_page
 from pypsa_app.backend.utils.validation import InvalidPathError

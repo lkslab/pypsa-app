@@ -46,6 +46,9 @@ if TYPE_CHECKING:
 # suffix, so matching stays case-insensitive.
 SUPPORTED_SOURCE_SUFFIXES: frozenset[str] = frozenset({".nc", ".h5", ".xlsx"})
 
+# Listed in error messages, so the user is told what the app does accept.
+ACCEPTED_SOURCE_SUFFIXES = ", ".join(sorted(SUPPORTED_SOURCE_SUFFIXES))
+
 # `.nc` and `.h5` sources are HDF5-backed and the local-mode task queue runs
 # imports on a thread pool, and HDF5 is not thread-safe. Held only around the
 # `pypsa.Network(source)` call below, reads of an already-written record are
