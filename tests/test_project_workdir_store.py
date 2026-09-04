@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient
 from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Project, Run, User, Visibility
-from pypsa_app.backend.services.network import delete_network_and_record
+from pypsa_app.backend.services.network_queries import delete_network_and_record
 from pypsa_app.backend.services.project import delete_project_cascade
 from pypsa_app.backend.services.project_workdir import (
     BASELINES_DIR,

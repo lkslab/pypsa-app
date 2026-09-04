@@ -50,7 +50,7 @@ from pypsa_app.backend.schemas.project import (
 from pypsa_app.backend.schemas.run import ConfigDeviationsResponse
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
 from pypsa_app.backend.services.config_deviations import compute_deviations
-from pypsa_app.backend.services.network import commit_imported_network
+from pypsa_app.backend.services.network_import import commit_imported_network
 from pypsa_app.backend.services.project import (
     delete_project_cascade,
     list_projects_page,

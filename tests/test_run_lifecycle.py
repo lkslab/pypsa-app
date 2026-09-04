@@ -30,7 +30,7 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.services import backend_registry as registry_module
 from pypsa_app.backend.services.project_workdir import project_dir
 from pypsa_app.backend.services.snakedispatch import SnakedispatchError
-from pypsa_app.backend.tasks import run_flows
+from pypsa_app.backend.tasks import run_hpc
 
 
 @pytest.fixture
@@ -158,7 +158,7 @@ def test_create_submits_through_the_mocked_client(
     job_id = uuid.uuid4()
     client = Mock()
     client.submit_job.return_value = {"job_id": str(job_id), "status": "COMPLETED"}
-    monkeypatch.setattr(run_flows, "client_for_backend", lambda _backend: client)
+    monkeypatch.setattr(run_hpc, "client_for_backend", lambda _backend: client)
 
     res = TestClient(app).post(
         "/runs/",

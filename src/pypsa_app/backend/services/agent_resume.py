@@ -25,7 +25,7 @@ from pypsa_app.backend.models import (
     AgentMessage,
     Run,
     RunStatus,
-    _utcnow,
+    utcnow,
 )
 from pypsa_app.backend.services.agent_bundle import settle_bundle_run
 from pypsa_app.backend.services.agent_history import build_history
@@ -201,7 +201,7 @@ def _prepare_resume(run_id: uuid.UUID) -> dict[str, Any] | None:
             session_id=session.id, role="assistant", parts={}, status="streaming"
         )
         db.add_all([user_message, assistant_message])
-        session.updated_at = _utcnow()
+        session.updated_at = utcnow()
         db.commit()
         db.refresh(session)
 

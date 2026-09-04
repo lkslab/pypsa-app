@@ -11,7 +11,7 @@ import { AuthProvider } from "@/stores/auth"
 import { useBreadcrumbStore } from "@/stores/breadcrumb"
 import { useDialogStore } from "@/stores/dialogs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
-import { recordInvalidations, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import { LIST_META, ME, RUN, VERSION, recordInvalidations, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import { useRunConfig, useRunConfigDeviations } from "@/lib/api/queries"
 import { ApiError } from "@/lib/api/client"
 import type { ConfigDeviationsResponse } from "@/lib/api/client"
@@ -73,18 +73,15 @@ const noDeviations = () =>
 
 const RUN_ID = "11111111-1111-1111-1111-111111111111"
 
-const run = (overrides: Record<string, unknown> = {}) => ({
+const run = (overrides: Partial<typeof RUN> = {}) => ({
+  ...RUN,
   id: RUN_ID,
   workflow: "pypsa-eur",
-  status: "RUNNING",
-  visibility: "private",
-  created_at: "2026-01-01T00:00:00Z",
+  status: "RUNNING" as const,
   started_at: "2026-01-01T00:00:00Z",
   git_ref: "main",
   git_sha: "abcdef1234",
-  backend: { id: "b1", name: "cluster" },
-  owner: { username: "alice" },
-  networks: [],
+  backend: { id: "b1", name: "cluster", is_active: true },
   jobs_finished: 1,
   total_job_count: 4,
   ...overrides,
@@ -120,22 +117,22 @@ const setup = ({
   username = "alice",
   runsEnabled = true,
   permissions = [] as string[],
-  runOverrides = {},
+  runOverrides = {} as Partial<typeof RUN>,
   runMissing = false,
-  runsList = [] as Record<string, unknown>[],
+  runsList = [] as Partial<typeof RUN>[],
   path = `/runs/${RUN_ID}`,
   workflow = { rules: [] } as Record<string, unknown>,
-  mode = "server",
+  mode = "server" as "server" | "local",
 } = {}) => {
-  http.route("/api/v1/version/", { version: "1.0.0", mode, auth_enabled: true, runs_enabled: runsEnabled })
-  http.route("/api/v1/auth/me", { username, role: "user", permissions })
+  http.route("/api/v1/version/", { ...VERSION, mode, runs_enabled: runsEnabled })
+  http.route("/api/v1/auth/me", { ...ME, username, permissions })
   if (runMissing) {
     http.route(`/api/v1/runs/${RUN_ID}`, { detail: "Run not found" }, 404)
   } else {
     http.route(`/api/v1/runs/${RUN_ID}`, run(runOverrides))
   }
   http.route(`/api/v1/runs/${RUN_ID}/workflow`, workflow)
-  http.route("/api/v1/runs/", { data: runsList, meta: {} })
+  http.route("/api/v1/runs/", { data: runsList.map((r) => ({ ...RUN, ...r })), meta: LIST_META })
 
   const client = testQueryClient()
   const Wrapper = wrapper(client, [path])
@@ -428,11 +425,11 @@ describe("RunDetailPage sections", () => {
 
 const OTHER_ID = "22222222-2222-2222-2222-222222222222"
 
-const summary = (over: Record<string, unknown> = {}) => ({
+const summary = (over: Partial<typeof RUN> = {}) => ({
   id: OTHER_ID,
   workflow: "pypsa-eur",
   has_config_snapshot: true,
-  owner: { username: "alice" },
+  owner: { id: "u1", username: "alice" },
   ...over,
 })
 
@@ -567,7 +564,7 @@ describe("RunDetailPage config tab", () => {
         summary({ id: RUN_ID }), // the current run, offered to nobody
         summary({ id: OTHER_ID }), // the one candidate
         summary({ id: "33333333-3333-3333-3333-333333333333", has_config_snapshot: false }),
-        summary({ id: "44444444-4444-4444-4444-444444444444", owner: { username: "bob" } }),
+        summary({ id: "44444444-4444-4444-4444-444444444444", owner: { id: "u2", username: "bob" } }),
       ],
     })
     const userEvent = await openConfigTab()

@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 from pypsa_app.backend.api.routes.networks import local_router
 from pypsa_app.backend.api.routes.networks import router as networks_router
 from pypsa_app.backend.models import Network, User
-from pypsa_app.backend.services.network import (
+from pypsa_app.backend.services.network_import import (
     NetworkRegistrationError,
     register_network_path,
 )
@@ -257,7 +257,7 @@ def test_a_refresh_that_fails_after_writing_leaves_no_orphan_record(
         raise ValueError(msg)
 
     monkeypatch.setattr(
-        "pypsa_app.backend.services.network.extract_network_info", _boom
+        "pypsa_app.backend.services.network_import.extract_network_info", _boom
     )
 
     with pytest.raises(ValueError, match="metadata parse failed"):

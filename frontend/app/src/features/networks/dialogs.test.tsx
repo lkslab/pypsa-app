@@ -8,7 +8,7 @@ import userEvent from "@testing-library/user-event"
 import { toast } from "sonner"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { AuthProvider } from "@/stores/auth"
-import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import { VERSION, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import { UploadNetworkDialog } from "./dialogs"
 
 vi.mock("sonner", () => ({
@@ -145,12 +145,7 @@ describe("UploadNetworkDialog", () => {
 /** Local mode has no upload or local tab now, Open from disk covers linking a file in place. */
 describe("UploadNetworkDialog in local mode", () => {
   const setupLocal = () => {
-    http.route("/api/v1/version/", {
-      version: "1.0.0",
-      mode: "local",
-      auth_enabled: false,
-      runs_enabled: true,
-    })
+    http.route("/api/v1/version/", { ...VERSION, mode: "local", auth_enabled: false, runs_enabled: true })
     const onOpenChange = vi.fn()
     const Wrapper = wrapper(testQueryClient())
     render(

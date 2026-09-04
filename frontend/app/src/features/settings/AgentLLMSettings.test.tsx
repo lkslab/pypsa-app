@@ -11,6 +11,7 @@ import {
   recordInvalidations,
   stubFetch,
   testQueryClient,
+  VERSION,
   wrapper,
   type FetchStub,
 } from "@/test/query-harness"
@@ -55,7 +56,7 @@ const keys = (invalidated: unknown[][]) => invalidated.map((k) => JSON.stringify
 describe("AgentLLMSettings", () => {
   it("stays hidden in server mode", async () => {
     // auth_enabled off keeps the /auth/me probe from firing, so only version loads.
-    http.route("/api/v1/version/", { version: "1.0.0", mode: "server", auth_enabled: false })
+    http.route("/api/v1/version/", { ...VERSION, auth_enabled: false })
     const Wrapper = wrapper(testQueryClient(), ["/settings"])
     render(
       <Wrapper>

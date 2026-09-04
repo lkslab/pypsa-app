@@ -1,0 +1,100 @@
+/**
+ * Query-key factories, one per cache-key shape used across lib/api/queries/*.
+ * Every hook and mutation gets its key from here instead of writing the array
+ * inline, so a key's shape is defined exactly once and a typo cannot silently
+ * split a cache entry in two.
+ *
+ * The owner-facing and admin lists show the same networks and runs, so a write to
+ * one is a write to both — invalidateNetworkLists and invalidateRunLists live
+ * here too, rather than at each call site, where the admin one kept being the
+ * one left out.
+ */
+import type { QueryClient } from "@tanstack/react-query"
+import type { ComponentParams, NetworkListParams } from "./networks"
+import type { ProjectListParams } from "./projects"
+import type { RunListParams } from "./runs"
+
+export const keys = {
+  version: () => ["version"],
+
+  networks: () => ["networks"],
+  networksList: (params: NetworkListParams) => ["networks", params],
+  network: (id: string | undefined) => ["network", id],
+  components: (networkId: string | undefined, component: string | undefined, params: ComponentParams) => [
+    "components",
+    networkId,
+    component,
+    params,
+  ],
+  mapGeo: (networkId: string | undefined, carrier: string | undefined) => [
+    "map-geo",
+    networkId,
+    carrier ?? "",
+  ],
+
+  projects: () => ["projects"],
+  projectsList: (params: ProjectListParams) => ["projects", params],
+  project: (id: string | undefined) => ["project", id],
+  /** Every per-project query, across every id — the assign menu's blast radius. */
+  projectRoot: () => ["project"],
+  projectContents: (id: string | undefined) => ["project", id, "contents"],
+  projectWorkdir: (projectId: string | undefined, path: string) => ["project", projectId, "workdir", path],
+  /** The whole workdir tree of one project, every directory at once. */
+  projectWorkdirRoot: (projectId: string) => ["project", projectId, "workdir"],
+  projectDiff: (projectId: string | undefined) => ["project", projectId, "diff"],
+  projectDiffFile: (
+    projectId: string | undefined,
+    path: string | undefined,
+    from: string | undefined,
+    to: string | undefined,
+  ) => ["project", projectId, "diff-file", path, from, to],
+  projectConfigDeviations: (projectId: string | undefined, configfile: string | undefined) => [
+    "project",
+    projectId,
+    "config-deviations",
+    configfile,
+  ],
+
+  fsBrowse: (path: string | undefined) => ["fs-browse", path],
+
+  reports: () => ["reports"],
+  networkReports: (networkId: string | undefined) => ["reports", networkId],
+  allReports: (filterQ: string | undefined) => ["reports", "all", filterQ ?? null],
+  report: (reportId: string | undefined) => ["report", reportId],
+
+  runs: () => ["runs"],
+  runsList: (params: RunListParams) => ["runs", params],
+  run: (id: string | undefined) => ["run", id],
+  runConfig: (id: string | undefined) => ["run-config", id],
+  runConfigDeviations: (id: string | undefined) => ["run", id, "config-deviations"],
+  runWorkflow: (id: string | undefined) => ["run-workflow", id],
+  backends: () => ["backends"],
+
+  adminNetworks: () => ["admin", "networks"],
+  adminNetworksList: (params: NetworkListParams) => ["admin", "networks", params],
+  adminRuns: () => ["admin", "runs"],
+  adminRunsList: (params: RunListParams) => ["admin", "runs", params],
+  adminUsers: () => ["admin", "users"],
+  adminBackends: () => ["admin", "backends"],
+  adminUserStats: (userId: string | undefined) => ["admin", "user-stats", userId],
+
+  agentSessions: () => ["agent-sessions"],
+  agentSessionsList: (filterQ: string | undefined) => ["agent-sessions", filterQ ?? null],
+  agentMessages: (sessionId: string | undefined) => ["agent-messages", sessionId],
+
+  agentLLMSettings: () => ["settings", "agent-llm"],
+}
+
+export const invalidateNetworkLists = (qc: QueryClient) => {
+  qc.invalidateQueries({ queryKey: keys.networks() })
+  qc.invalidateQueries({ queryKey: keys.adminNetworks() })
+}
+
+export const invalidateRunLists = (qc: QueryClient) => {
+  qc.invalidateQueries({ queryKey: keys.runs() })
+  qc.invalidateQueries({ queryKey: keys.adminRuns() })
+}
+
+export const invalidateProjectLists = (qc: QueryClient) => {
+  qc.invalidateQueries({ queryKey: keys.projects() })
+}

@@ -7,10 +7,10 @@ import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { markDirty, useDirtyStore } from "@/stores/dirty"
+import { peekStash, stashDraft } from "@/stores/report-drafts"
 import { groupsOf, openTab, tabKey, useTabStore } from "@/stores/tabs"
 import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import { DeleteReportConfirm, DiscardEditsConfirm } from "./confirms"
-import { peekStash, stashDraft } from "./draft-stash"
 import type { ReportResponse } from "./blocks"
 
 vi.mock("sonner", () => ({

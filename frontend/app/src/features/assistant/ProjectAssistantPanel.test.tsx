@@ -12,7 +12,7 @@ import { AppShell } from "@/components/shell/AppShell"
 import { WorkspaceFrame } from "@/features/workspace/WorkspaceFrame"
 import { AuthProvider } from "@/stores/auth"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
-import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import { LIST_META, VERSION, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import ProjectAssistantPanel from "./ProjectAssistantPanel"
 
 vi.mock("sonner", () => ({
@@ -30,7 +30,8 @@ const project = (id: string, name: string) => ({
   user_id: ME,
   name,
   description: null,
-  visibility: "private",
+  visibility: "private" as const,
+  path_missing: false,
   created_at: "2025-01-01T00:00:00Z",
   updated_at: "2025-01-01T00:00:00Z",
 })
@@ -66,25 +67,25 @@ afterEach(() => {
 
 interface SetupOptions {
   agentEnabled?: boolean
-  sessions?: unknown[]
+  sessions?: ReturnType<typeof session>[]
 }
 
 const routes = ({ agentEnabled = true, sessions = [] }: SetupOptions = {}) => {
-  http.route("/api/v1/version/", {
-    version: "1.0.0",
-    mode: "server",
-    auth_enabled: true,
-    runs_enabled: false,
-    agent_enabled: agentEnabled,
+  http.route("/api/v1/version/", { ...VERSION, agent_enabled: agentEnabled })
+  http.route("/api/v1/auth/me", {
+    id: ME,
+    username: "alice",
+    role: "user",
+    permissions: [],
+    created_at: "2025-01-01T00:00:00Z",
   })
-  http.route("/api/v1/auth/me", { id: ME, username: "alice", role: "user", permissions: [] })
   http.route("/api/v1/projects/", {
     data: [project(ALPHA, "Alpha"), project(BETA, "Beta")],
-    meta: { total: 2 },
+    meta: { ...LIST_META, total: 2, count: 2 },
   })
-  http.route("/api/v1/runs/", { data: [], meta: {} })
+  http.route("/api/v1/runs/", { data: [], meta: LIST_META })
   http.route(`/api/v1/projects/${ALPHA}`, project(ALPHA, "Alpha"))
-  http.route(`/api/v1/projects/${ALPHA}/contents`, { networks: [], reports: [], runs: [] })
+  http.route(`/api/v1/projects/${ALPHA}/contents`, { networks: [], reports: [], runs: [], sessions: [] })
   http.route(SESSIONS_PATH, sessions)
   http.route("/api/v1/agent/sessions/s1/messages", [])
   http.route("/api/v1/agent/sessions/s2/messages", [])
@@ -334,4 +335,3 @@ describe("shell header chat toggle", () => {
     expect(toggles()).toHaveLength(0)
   })
 })
-

@@ -6,9 +6,9 @@
 import { act, renderHook, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { useDirtyStore } from "@/stores/dirty"
+import { clearStash } from "@/stores/report-drafts"
 import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import type { ReportResponse } from "./blocks"
-import { clearStash } from "./draft-stash"
 import { useReportDraft } from "./use-report"
 
 vi.mock("sonner", () => ({

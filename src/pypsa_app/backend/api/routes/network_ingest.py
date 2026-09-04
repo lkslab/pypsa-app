@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from pypsa_app.backend.api.deps import get_db, require_permission
 from pypsa_app.backend.models import Permission, User
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
-from pypsa_app.backend.services.network import (
+from pypsa_app.backend.services.network_import import (
     check_source_suffix,
     make_temp_path,
     stream_to_file_with_limit,

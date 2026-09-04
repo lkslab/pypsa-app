@@ -12,11 +12,11 @@ import { QueryClientProvider } from "@tanstack/react-query"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { AuthProvider } from "@/stores/auth"
 import { useDirtyStore } from "@/stores/dirty"
+import { clearStash } from "@/stores/report-drafts"
 import { TabProvider } from "@/stores/tab-context"
 import { useTabStore, type TabEntry } from "@/stores/tabs"
-import { stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
+import { ME, VERSION, stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
 import type { ReportResponse } from "./blocks"
-import { clearStash } from "./draft-stash"
 import ReportView from "./ReportView"
 
 vi.mock("sonner", () => ({
@@ -73,13 +73,8 @@ const setup = ({
   me = "ada",
   state = {} as Record<string, unknown>,
 } = {}) => {
-  http.route("/api/v1/version/", {
-    version: "1.0.0",
-    mode: "server",
-    auth_enabled: true,
-    runs_enabled: false,
-  })
-  http.route("/api/v1/auth/me", { username: me, role: "user", permissions: [] })
+  http.route("/api/v1/version/", VERSION)
+  http.route("/api/v1/auth/me", { ...ME, username: me })
   http.route("/api/v1/reports/r1", report({ owner: { id: "o1", username: owner } }))
 
   const entry: TabEntry = { key: "report:r1", desc: { kind: "report", reportId: "r1" }, state }

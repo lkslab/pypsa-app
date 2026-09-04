@@ -14,7 +14,7 @@ from prefect.context import FlowRunContext, get_run_context
 from pypsa_app.backend.cache import cache
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.schemas.task import TaskResult, TaskResultResponse
-from pypsa_app.backend.services.network import (
+from pypsa_app.backend.services.network_import import (
     check_source_suffix,
     commit_imported_network,
     import_network_file,

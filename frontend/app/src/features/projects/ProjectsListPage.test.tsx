@@ -11,7 +11,7 @@ import { AppDialogs } from "@/components/shell/AppDialogs"
 import { AuthProvider } from "@/stores/auth"
 import { useDialogStore } from "@/stores/dialogs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
-import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import { ME, VERSION, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import ProjectsListPage from "./ProjectsListPage"
 
 vi.mock("sonner", () => ({
@@ -25,7 +25,7 @@ const project = {
   user_id: "33333333-3333-3333-3333-333333333333",
   name: "Nordics 2040",
   description: "Scenario sweep for the Nordic zone",
-  visibility: "private",
+  visibility: "private" as const,
   created_at: "2026-01-01T00:00:00Z",
   updated_at: "2026-01-01T00:00:00Z",
   // A provisioned project has no path to show, the app owns its workdir.
@@ -35,7 +35,7 @@ const project = {
 
 const contents = {
   networks: [{ id: "n1", name: "base.nc" }],
-  runs: [{ id: "r1", workflow: "pypsa-eur" }],
+  runs: [{ id: "r1", workflow: "pypsa-eur", status: "COMPLETED" as const }],
   reports: [{ id: "p1", name: "Summary" }],
   sessions: [{ id: "s1", name: "Chat about costs" }],
 }
@@ -53,20 +53,9 @@ function LocationProbe() {
   return <div data-testid="location">{pathname}</div>
 }
 
-const setup = ({ projects = [project], agentEnabled = false, mode = "server" } = {}) => {
-  http.route("/api/v1/version/", {
-    version: "1.0.0",
-    mode,
-    auth_enabled: true,
-    runs_enabled: false,
-    agent_enabled: agentEnabled,
-  })
-  http.route("/api/v1/auth/me", {
-    id: project.user_id,
-    username: "alice",
-    role: "user",
-    permissions: [],
-  })
+const setup = ({ projects = [project], agentEnabled = false, mode = "server" as "server" | "local" } = {}) => {
+  http.route("/api/v1/version/", { ...VERSION, mode, agent_enabled: agentEnabled })
+  http.route("/api/v1/auth/me", { ...ME, id: project.user_id })
   http.route("/api/v1/projects/", {
     data: projects,
     meta: { total: projects.length, offset: 0, limit: 25, count: projects.length },
@@ -206,7 +195,8 @@ describe("ProjectsListPage new chat", () => {
     setup({ agentEnabled: true })
     await screen.findByText("Nordics 2040")
 
-    http.route("/api/v1/agent/sessions/", { id: "s9", name: "New session", project_id: NEW_ID })
+    // The standing body answers the POST that creates the session, off the GET schema.
+    http.route("/api/v1/agent/sessions/", { id: "s9", name: "New session", project_id: NEW_ID }, 200)
     http.reply({ ...project, id: NEW_ID, name: "Untitled project" })
     await userEvent.click(screen.getByRole("button", { name: /start chat/i }))
 

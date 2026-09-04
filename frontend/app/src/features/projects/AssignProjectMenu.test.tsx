@@ -13,7 +13,7 @@ import { AppDialogs } from "@/components/shell/AppDialogs"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { AuthProvider } from "@/stores/auth"
 import { useDialogStore } from "@/stores/dialogs"
-import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import { LIST_META, VERSION, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import NetworksListPage from "@/features/networks/NetworksListPage"
 import { AssignProjectItems, AssignProjectMenu } from "./AssignProjectMenu"
 
@@ -29,12 +29,13 @@ const NETWORK_ID = "11111111-1111-1111-1111-111111111111"
 
 const ME = "u1"
 
-const project = (id: string, name: string, visibility: string, user_id = ME) => ({
+const project = (id: string, name: string, visibility: "public" | "private", user_id = ME) => ({
   id,
   user_id,
   name,
   description: null,
   visibility,
+  path_missing: false,
   created_at: "2025-01-01T00:00:00Z",
   updated_at: "2025-01-01T00:00:00Z",
 })
@@ -48,7 +49,7 @@ const PROJECTS = {
     project(GAMMA, "Gamma", "public"),
     project(FOREIGN, "Foreign", "public", "u2"),
   ],
-  meta: { total: 4 },
+  meta: { ...LIST_META, total: 4, count: 4 },
 }
 
 let http: FetchStub
@@ -58,8 +59,8 @@ beforeEach(() => {
   http = stubFetch()
   localStorage.clear()
   useDialogStore.setState({ open: null })
-  http.route("/api/v1/version/", { version: "1.0.0", mode: "server", auth_enabled: true, runs_enabled: false })
-  http.route("/api/v1/auth/me", { id: ME, username: "alice", role: "user", permissions: [] })
+  http.route("/api/v1/version/", VERSION)
+  http.route("/api/v1/auth/me", { id: ME, username: "alice", role: "user", permissions: [], created_at: "2025-01-01T00:00:00Z" })
   http.route("/api/v1/projects/", PROJECTS)
 })
 
@@ -90,18 +91,19 @@ const networkRow = (projectId: string | null) => ({
   id: NETWORK_ID,
   name: "Base",
   filename: "base.nc",
-  visibility: "private",
+  visibility: "private" as const,
+  effective_visibility: "private" as const,
   record_size: 1024,
   record_missing: false,
   components_count: { Bus: 3 },
-  owner: { username: "alice" },
+  owner: { id: ME, username: "alice" },
   project_id: projectId,
   created_at: "2025-01-01T00:00:00Z",
 })
 
 describe("the project facet and column on a global list", () => {
   it("sends the project facet as an `in` filter the backend understands", async () => {
-    http.route("/api/v1/networks/", { data: [networkRow(null)], meta: { total: 1, owners: [] } })
+    http.route("/api/v1/networks/", { data: [networkRow(null)], meta: { ...LIST_META, total: 1, count: 1 } })
     renderUi(<NetworksListPage />, "/networks")
 
     await screen.findByText("base.nc")
@@ -118,7 +120,7 @@ describe("the project facet and column on a global list", () => {
   })
 
   it("offers unassigned as a facet value of its own", async () => {
-    http.route("/api/v1/networks/", { data: [networkRow(null)], meta: { total: 1, owners: [] } })
+    http.route("/api/v1/networks/", { data: [networkRow(null)], meta: { ...LIST_META, total: 1, count: 1 } })
     renderUi(<NetworksListPage />, "/networks")
 
     await screen.findByText("base.nc")
@@ -135,7 +137,7 @@ describe("the project facet and column on a global list", () => {
   })
 
   it("names the project a row is filed under rather than showing its id", async () => {
-    http.route("/api/v1/networks/", { data: [networkRow(ALPHA)], meta: { total: 1, owners: [] } })
+    http.route("/api/v1/networks/", { data: [networkRow(ALPHA)], meta: { ...LIST_META, total: 1, count: 1 } })
     renderUi(<NetworksListPage />, "/networks")
 
     expect(await screen.findByRole("cell", { name: "Alpha" })).toBeInTheDocument()

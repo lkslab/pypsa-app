@@ -25,7 +25,7 @@ from pypsa_app.backend.models import (
     Run,
     User,
     Visibility,
-    _utcnow,
+    utcnow,
 )
 from pypsa_app.backend.permissions import has_permission
 from pypsa_app.backend.schemas.agent import (
@@ -271,7 +271,7 @@ async def post_message(
         session_id=session.id, role="assistant", parts={}, status="streaming"
     )
     db.add_all([user_message, assistant_message])
-    session.updated_at = _utcnow()
+    session.updated_at = utcnow()
     db.commit()
     db.refresh(session)
 

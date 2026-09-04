@@ -11,7 +11,6 @@ import {
   Sparkles,
   Trash2,
   User,
-  X,
 } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -28,14 +27,8 @@ import {
   EmptyHeader,
   EmptyTitle,
 } from "@/components/ui/empty"
-import {
-  ColumnsMenu,
-  FacetFilter,
-  ListTable,
-  Pager,
-  SearchInput,
-  type ListColumn,
-} from "@/components/list-controls"
+import { ColumnsMenu, FacetFilter, ListTable, type ListColumn } from "@/components/list-controls"
+import { ListBody, ListShell, PAGE_SIZE } from "@/components/list-page"
 import { IconButton } from "@/components/icon-button"
 import type { ProjectResponse } from "@/lib/api/client"
 import { createAgentSession, showApiError, useCreateProject, useProjects } from "@/lib/api/queries"
@@ -45,8 +38,6 @@ import { useAuth } from "@/stores/auth"
 import { showDialog } from "@/stores/dialogs"
 import { useListState, useOffsetGuard } from "@/stores/use-list-state"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
-
-const PAGE_SIZE = 25
 
 const VISIBILITY_OPTIONS = [
   { value: "public", label: "Public" },
@@ -136,7 +127,7 @@ export default function ProjectsListPage() {
     columns,
     { sortBy: "created_at", pageSize: PAGE_SIZE, facets: ["owner", "visibility"] },
   )
-  const { search, offset, sortBy, sortDir, owner, visibility } = list
+  const { offset, sortBy, sortDir, owner, visibility } = list
   const { data, isLoading, isFetching, error, refetch } = useProjects(params)
 
   const total = data?.meta.total ?? 0
@@ -145,17 +136,15 @@ export default function ProjectsListPage() {
   const mayWrite = (p: ProjectResponse) => isAdmin || !user || user.id === p.user_id
 
   return (
-    <div className="h-full overflow-y-auto">
-      <div className="mx-auto flex max-w-5xl flex-col gap-8 px-6 py-10">
-        <div className="flex flex-wrap items-end gap-4">
-          <div className="min-w-0 flex-1">
-            <h1 className="text-2xl font-semibold tracking-tight">Projects</h1>
-            <p className="text-sm text-muted-foreground">
-              {isLocal
-                ? "Group networks, runs, reports and chats."
-                : "Group networks, runs, reports and chats, and share them as one."}
-            </p>
-          </div>
+    <ListShell
+      title="Projects"
+      description={
+        isLocal
+          ? "Group networks, runs, reports and chats."
+          : "Group networks, runs, reports and chats, and share them as one."
+      }
+      actions={
+        <>
           {/* Only local mode has a filesystem of the user's to adopt from. */}
           {deploymentMode === "local" && (
             <Button variant="outline" onClick={() => showDialog({ kind: "open-local" })}>
@@ -168,148 +157,137 @@ export default function ProjectsListPage() {
             Create project
           </Button>
           {agentEnabled && <NewChatLauncher />}
-        </div>
-
-        <div className="flex flex-col gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            {isFetching && <Loader2 className="size-3.5 animate-spin text-muted-foreground" />}
-            <div className="ml-auto flex flex-wrap items-center gap-2">
-              <SearchInput
-                className="w-56"
-                inputClassName="h-8"
-                placeholder="Search projects…"
-                value={search}
-                onChange={(v) => setList({ search: v, offset: 0 })}
-              />
+        </>
+      }
+    >
+      <ListBody
+        list={list}
+        setList={setList}
+        filtered={filtered}
+        clearFilters={clearFilters}
+        total={total}
+        noun="project"
+        searchPlaceholder="Search projects…"
+        facets={
+          <>
+            <FacetFilter
+              title="Owner"
+              icon={User}
+              options={OWNER_OPTIONS}
+              selected={owner}
+              onChange={(v) => setList({ owner: v, offset: 0 })}
+            />
+            {!isLocal && (
               <FacetFilter
-                title="Owner"
-                icon={User}
-                options={OWNER_OPTIONS}
-                selected={owner}
-                onChange={(v) => setList({ owner: v, offset: 0 })}
+                title="Visibility"
+                icon={Eye}
+                options={VISIBILITY_OPTIONS}
+                selected={visibility}
+                onChange={(v) => setList({ visibility: v, offset: 0 })}
               />
-              {!isLocal && (
-                <FacetFilter
-                  title="Visibility"
-                  icon={Eye}
-                  options={VISIBILITY_OPTIONS}
-                  selected={visibility}
-                  onChange={(v) => setList({ visibility: v, offset: 0 })}
-                />
-              )}
-              {filtered && (
-                <Button variant="ghost" size="sm" onClick={clearFilters}>
-                  <X />
-                  Reset
-                </Button>
-              )}
-              <ColumnsMenu
-                columns={columns}
-                hidden={list.hiddenCols}
-                onChange={(v) => setList({ hiddenCols: v })}
-              />
-            </div>
-          </div>
-
-          <ListTable
-            columns={visibleColumns}
-            rows={data?.data}
-            isLoading={isLoading}
-            error={error}
-            errorLabel="projects"
-            onRetry={refetch}
-            primaryHeader="Name"
-            primarySortField="name"
-            sortBy={sortBy}
-            sortDir={sortDir}
-            onSort={toggleSort}
-            rowKey={(p) => p.id}
-            onRowClick={(p) => navigate(`/projects/${p.id}`)}
-            renderPrimaryCell={(p) => (
-              <div className="flex items-center gap-2">
-                {!isLocal &&
-                  (p.visibility === "public" ? (
-                    <Globe className="size-3.5 shrink-0 text-muted-foreground" />
-                  ) : (
-                    <Lock className="size-3.5 shrink-0 text-muted-foreground" />
-                  ))}
-                <div className="min-w-0">
-                  <div className="truncate font-medium">{p.name}</div>
-                  {/* Shows the path, the only thing telling apart two checkouts of the same workflow. */}
-                  {p.path && (
-                    <div className="truncate font-mono text-xs text-muted-foreground">{p.path}</div>
-                  )}
-                </div>
-                {/* Registered directories can be moved or removed outside the app. */}
-                {p.path_missing && <Badge variant="destructive">directory missing</Badge>}
-              </div>
             )}
-            rowMenu={(p) =>
-              mayWrite(p) && (
-                <DropdownMenu>
-                  <DropdownMenuTrigger
-                    render={<IconButton label="Project actions" size="icon" className="size-7" />}
+          </>
+        }
+        trailing={
+          <>
+            {isFetching && <Loader2 className="size-3.5 animate-spin text-muted-foreground" />}
+            <ColumnsMenu
+              columns={columns}
+              hidden={list.hiddenCols}
+              onChange={(v) => setList({ hiddenCols: v })}
+            />
+          </>
+        }
+      >
+        <ListTable
+          columns={visibleColumns}
+          rows={data?.data}
+          isLoading={isLoading}
+          error={error}
+          errorLabel="projects"
+          onRetry={refetch}
+          primaryHeader="Name"
+          primarySortField="name"
+          sortBy={sortBy}
+          sortDir={sortDir}
+          onSort={toggleSort}
+          rowKey={(p) => p.id}
+          onRowClick={(p) => navigate(`/projects/${p.id}`)}
+          renderPrimaryCell={(p) => (
+            <div className="flex items-center gap-2">
+              {!isLocal &&
+                (p.visibility === "public" ? (
+                  <Globe className="size-3.5 shrink-0 text-muted-foreground" />
+                ) : (
+                  <Lock className="size-3.5 shrink-0 text-muted-foreground" />
+                ))}
+              <div className="min-w-0">
+                <div className="truncate font-medium">{p.name}</div>
+                {/* Shows the path, the only thing telling apart two checkouts of the same workflow. */}
+                {p.path && (
+                  <div className="truncate font-mono text-xs text-muted-foreground">{p.path}</div>
+                )}
+              </div>
+              {/* Registered directories can be moved or removed outside the app. */}
+              {p.path_missing && <Badge variant="destructive">directory missing</Badge>}
+            </div>
+          )}
+          rowMenu={(p) =>
+            mayWrite(p) && (
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={<IconButton label="Project actions" size="icon" className="size-7" />}
+                >
+                  <MoreHorizontal className="size-4" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem onClick={() => showDialog({ kind: "edit-project", projectId: p.id })}>
+                    <Pencil className="size-4" />
+                    Settings
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    variant="destructive"
+                    onClick={() => showDialog({ kind: "delete-project", projectId: p.id })}
                   >
-                    <MoreHorizontal className="size-4" />
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
-                    <DropdownMenuItem
-                      onClick={() => showDialog({ kind: "edit-project", projectId: p.id })}
-                    >
-                      <Pencil className="size-4" />
-                      Settings
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      variant="destructive"
-                      onClick={() => showDialog({ kind: "delete-project", projectId: p.id })}
-                    >
-                      <Trash2 className="size-4" />
-                      Delete
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              )
-            }
-            filteredEmpty={
-              filtered ? (
-                <Empty className="border-0 py-0">
-                  <EmptyHeader>
-                    <EmptyTitle>No projects match this filter.</EmptyTitle>
-                  </EmptyHeader>
-                  <EmptyContent>
-                    <Button variant="outline" size="sm" onClick={clearFilters}>
-                      Clear filters
-                    </Button>
-                  </EmptyContent>
-                </Empty>
-              ) : undefined
-            }
-            empty={
+                    <Trash2 className="size-4" />
+                    Delete
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )
+          }
+          filteredEmpty={
+            filtered ? (
               <Empty className="border-0 py-0">
                 <EmptyHeader>
-                  <EmptyTitle>No projects yet</EmptyTitle>
-                  <EmptyDescription>
-                    A project keeps the networks, runs, reports and chats of one piece of work together.
-                  </EmptyDescription>
+                  <EmptyTitle>No projects match this filter.</EmptyTitle>
                 </EmptyHeader>
                 <EmptyContent>
-                  <Button variant="outline" onClick={() => showDialog({ kind: "new-project" })}>
-                    <FolderPlus className="size-4" />
-                    Create project
+                  <Button variant="outline" size="sm" onClick={clearFilters}>
+                    Clear filters
                   </Button>
                 </EmptyContent>
               </Empty>
-            }
-          />
-
-          <div className="flex items-center justify-between text-sm text-muted-foreground">
-            <span>
-              {total} project{total === 1 ? "" : "s"}
-            </span>
-            <Pager offset={offset} pageSize={PAGE_SIZE} total={total} onOffset={(o) => setList({ offset: o })} />
-          </div>
-        </div>
-      </div>
-    </div>
+            ) : undefined
+          }
+          empty={
+            <Empty className="border-0 py-0">
+              <EmptyHeader>
+                <EmptyTitle>No projects yet</EmptyTitle>
+                <EmptyDescription>
+                  A project keeps the networks, runs, reports and chats of one piece of work together.
+                </EmptyDescription>
+              </EmptyHeader>
+              <EmptyContent>
+                <Button variant="outline" onClick={() => showDialog({ kind: "new-project" })}>
+                  <FolderPlus className="size-4" />
+                  Create project
+                </Button>
+              </EmptyContent>
+            </Empty>
+          }
+        />
+      </ListBody>
+    </ListShell>
   )
 }
