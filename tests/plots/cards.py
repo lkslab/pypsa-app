@@ -96,4 +96,9 @@ CARDS: list[CardCase] = [
         card="emissions", suffix="+ref", params={"min_mt": 0.0005}, mode="ref"
     ),
     CardCase(card="energy_flows", suffix="", mode="single"),
+    # the fixture carries only AC/DC transmission -- no H2/gas/co2 pipeline
+    # links -- so flow_map's non-elec carriers hit its own "wrong ask" error
+    # path (see test_flow_map_h2_without_pipelines_errors) rather than a
+    # renderable case; only the default elec carrier is QA'd here.
+    CardCase(card="flow_map", suffix="", mode="single"),
 ]

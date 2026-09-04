@@ -115,6 +115,39 @@ def test_merit_order_without_duals_falls_back_to_nameplate(tmp_path: Path) -> No
     assert fuel_cell_nameplate == pytest.approx(0.0)
 
 
+def test_flow_map_h2_without_pipelines_errors(tmp_path: Path) -> None:
+    """The QA fixture carries AC/DC transmission only -- no H2 pipeline
+    links -- so asking flow_map for carrier=H2 is a wrong ask: it errors
+    honestly (exit 1) naming the transport systems that ARE present,
+    rather than drawing an empty or fabricated map."""
+    outdir = tmp_path / "out"
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pypsa_app.plots.cards.flow_map",
+            "--network",
+            str(conftest.NETWORK),
+            "--source",
+            json.dumps({"kind": "network", "path": "eur_mini.nc"}),
+            "--reference",
+            "none",
+            "--params",
+            json.dumps({"carrier": "H2"}),
+            "--basemaps",
+            str(conftest.BASEMAPS),
+            "--outdir",
+            str(outdir),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert proc.returncode == 1
+    assert "no 'H2' transport in this network" in proc.stderr
+    assert "elec" in proc.stderr
+
+
 def test_plot_bless_rewrites_pin(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
