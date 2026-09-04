@@ -1,0 +1,15 @@
+import type { RunStatus } from "@/lib/api/client"
+
+/**
+ * One vocabulary for run state, shared by the badge, the compact dot and the
+ * status facet. The backend's names are pipeline internals, so they are
+ * translated once here rather than title-cased at each call site.
+ */
+export const RUN_STATUS_LABEL: Record<RunStatus, string> = {
+  QUEUED: "Queued",
+  RUNNING: "Running",
+  COMPLETED: "Completed",
+  FAILED: "Failed",
+  CANCELLED: "Cancelled",
+  CRASHED: "Error",
+}

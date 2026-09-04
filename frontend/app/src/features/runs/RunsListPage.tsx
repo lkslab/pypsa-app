@@ -25,7 +25,8 @@ import { DateTime } from "@/components/date-time"
 import { useNavigate } from "react-router"
 import { useListState, useOffsetGuard } from "@/stores/use-list-state"
 import { showDialog } from "@/stores/dialogs"
-import { RunProgress, RunStatusBadge, RUN_STATUS_LABEL } from "./status"
+import { RunProgress, RunStatusBadge } from "@/components/run-status"
+import { RUN_STATUS_LABEL } from "@/lib/run-status"
 import { useRerun } from "./use-rerun"
 import {
   AssignProjectItems,

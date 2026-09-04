@@ -35,7 +35,7 @@ import {
   useProjectLookup,
   reachLabel,
 } from "@/features/projects/AssignProjectMenu"
-import { RunStatusBadge } from "./status"
+import { RunStatusBadge } from "@/components/run-status"
 import {
   DropdownMenu,
   DropdownMenuContent,
