@@ -74,7 +74,14 @@ const COLUMNS: ListColumn<NetworkResponse>[] = [
     hint: "Component tables the network holds",
     className: "hidden lg:table-cell",
     cellClassName: "text-xs text-muted-foreground",
-    cell: (n) => componentSummary(n),
+    cell: (n) => {
+      const summary = componentSummary(n)
+      return (
+        <span className="block max-w-44 truncate" title={summary}>
+          {summary}
+        </span>
+      )
+    },
   },
   {
     value: "snapshots",
