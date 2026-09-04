@@ -1,11 +1,10 @@
 """Shared base for the run-execution flow modules.
 
-``run_local.py`` and ``run_hpc.py`` each own one Prefect flow — the local
-snakemake subprocess wrapper and the Snakedispatch submit/poll wrapper — and
+``run_local.py`` and ``run_hpc.py`` each own one Prefect flow, the local
+snakemake subprocess wrapper and the Snakedispatch submit/poll wrapper, and
 both follow the same one-flow-run-is-one-run convention: the flow run's id
 *is* ``Run.id``, so a flow takes no parameters and loads its own row instead
-of being handed one, waiting out a run row that can still be in flight when a
-serve loop picks the flow up.
+of being handed one.
 
 This module holds only what both flows share: the row-not-found and
 workflow-failure exceptions, the row-load retry constants, and the

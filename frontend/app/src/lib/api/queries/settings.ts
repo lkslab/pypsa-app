@@ -1,5 +1,5 @@
 /**
- * The assistant's LLM configuration, editable only in local mode.
+ * The assistant's LLM configuration.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { api, unwrap, type AgentLLMSettingsUpdate } from "../client"
