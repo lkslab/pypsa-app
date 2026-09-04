@@ -6,7 +6,7 @@ import { api, unwrap, type AgentLLMSettingsUpdate } from "../client"
 import { keys } from "./keys"
 import { showApiError } from "./shared"
 
-/** The assistant's LLM config, editable only in local mode. */
+/** The assistant's LLM config. */
 export function useAgentLLMSettings() {
   return useQuery({
     queryKey: keys.agentLLMSettings(),
