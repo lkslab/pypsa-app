@@ -74,7 +74,7 @@ logger = logging.getLogger(__name__)
 MANIFEST_NAME = "manifest.json"
 BundleVerdict = Literal["pass", "fail", "infra-error"]
 
-# Terminal statuses that settle without post-run checks: the run never
+# Terminal statuses that settle without post-run checks. The run never
 # produced artifacts to check, and the resume's existing log tail already
 # carries the failure detail.
 _NO_CHECKS_VERDICT: dict[RunStatus, BundleVerdict] = {
@@ -89,8 +89,8 @@ _BUNDLE_CONFIGFILE_RE = re.compile(
 
 
 class BundleError(Exception):
-    """A bundle could not be submitted. Client-facing: fail lines only, or a
-    plain sentence -- never a filesystem path."""
+    """A bundle could not be submitted. Client-facing, so the message is
+    fail lines or a plain sentence, never a filesystem path."""
 
 
 @dataclass(frozen=True)
@@ -107,7 +107,7 @@ class BundleRunSpec:
 
 def _extraction_declared(bundle: Bundle) -> bool:
     """Whether the newest iteration declares extraction, `check_extraction_static`'s
-    own scope: extraction in an earlier, already-superseded iteration never runs."""
+    own scope. An earlier, already-superseded iteration's extraction never runs."""
     newest = max(bundle.iterations, key=lambda iteration: iteration.id)
     return bool(newest.extraction)
 
@@ -160,11 +160,11 @@ def gate_bundle(project: Project, session_id: uuid.UUID) -> tuple[Bundle, str]:
 def build_run_spec(
     project: Project, session_id: uuid.UUID, knowledge_root: Path
 ) -> BundleRunSpec:
-    """The bundle's run spec: folded config, rendered targets and verify pairs.
+    """The bundle's run spec, folded config, rendered targets, and verify pairs.
 
-    Assumes `gate_bundle` passes -- a `ProfileError` past this point means a
-    target or verify template names a key absent from the effective config,
-    not a bundle-gate failure.
+    Assumes `gate_bundle` already passed. A `ProfileError` past this point
+    means a target or verify template names a key absent from the effective
+    config, not a bundle-gate failure.
     """
     bundle, variant = gate_bundle(project, session_id)
     profile = load_profile(knowledge_root, bundle.model)
@@ -201,7 +201,7 @@ async def submit_bundle(
 ) -> tuple[Run, int]:
     """Gate the session's bundle, materialize its run, and dispatch it.
 
-    Mirrors `ensure_baseline`'s workflow handling: a registered project runs
+    Mirrors `ensure_baseline`'s workflow handling. A registered project runs
     in place, a provisioned one runs its pinned workflow. Local backend only,
     same restriction baseline runs carry.
     """
@@ -299,12 +299,13 @@ _NETWORK_STAGES: tuple[NetworkStage, ...] = ("solved", "prepared")
 def _pick_network(
     workdir: Path, verify: list[dict[str, Any]]
 ) -> tuple[Verdict, tuple[NetworkStage, str] | None]:
-    """The assert network: the first existing `solved` verify path, else the
-    first existing `prepared` one. Every declared path that is missing on
-    disk earns a warn, whether or not it ends up chosen. A `collected` path
-    is never picked as an assert network, but its existence still counts --
-    `no-network` means no verify path exists at all, not just no solved or
-    prepared one."""
+    """The assert network, the first existing `solved` verify path, else the
+    first existing `prepared` one.
+
+    Every declared path missing on disk earns a warn. A `collected` path is
+    never picked, but still counts, so `no-network` means no verify path
+    exists at all, not just no solved or prepared one.
+    """
     checks = Verdict(checker="bundle-settlement")
     existing: dict[NetworkStage, list[str]] = {"solved": [], "prepared": []}
     any_existing = False
@@ -329,7 +330,7 @@ def _pick_network(
 def _settle_completed(
     project: Project, session_id: uuid.UUID, index: int, manifest: dict[str, Any]
 ) -> tuple[BundleVerdict, Verdict]:
-    """Post-run checks for a completed bundle run: cited asserts against the
+    """Post-run checks for a completed bundle run, cited asserts against the
     picked network, plus extraction when declared and exec is active."""
     bundle_text = read_artifact(project, session_id, "bundle.yaml")
     bundle, _parse_verdict = check_bundle(bundle_text)
@@ -383,7 +384,7 @@ def _resolve_manifest(
 
     Reading the manifest walks through the project's workdir (a provisioned
     project's checkout may not be materialized, a manifest may be corrupt),
-    so this catches broadly: anything short of a clean read settles the same
+    so this catches broadly. Anything short of a clean read settles the same
     way, named by the manifest's session-relative path only.
     """
     if run.project_id is None or run.agent_session_id is None:
@@ -439,10 +440,10 @@ def _settle_resolved(
 
 
 def settle_bundle_run(db: Session, run: Run) -> str:
-    """Post-run settlement for a bundle run: checks, manifest rewrite, and
+    """Post-run settlement for a bundle run, checks, manifest rewrite, and
     the resume text block reporting the verdict.
 
-    Genuinely total: any internal error, anywhere in the settlement, settles
+    Genuinely total. Any internal error anywhere in the settlement settles
     as "infra-error" with a one-line reason instead of raising, so a
     settlement bug never breaks the resume sweep.
     """

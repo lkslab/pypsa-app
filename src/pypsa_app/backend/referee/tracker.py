@@ -399,8 +399,8 @@ def _check_baseline(sdir: Path, entries: dict[str, Any], verdict: Verdict) -> No
 def settled_value(text: str, key_id: str) -> Any | None:
     """One settled key's value, or None when unsettled or unparseable.
 
-    Lenient by design: the strict shape check is `check_tracker`'s job, this
-    is a plain lookup for callers that just need a value.
+    Lenient by design. The strict shape check is `check_tracker`'s job.
+    This is a plain lookup for callers that just need a value.
     """
     try:
         doc = yaml.safe_load(text)

@@ -174,9 +174,8 @@ def _render_one(template: str, cfg: Mapping[str, Any]) -> list[str]:
 def deep_set(mapping: dict[str, Any], dotted_key: str, value: Any) -> None:
     """Set a dotted path into `mapping`, creating nested dicts as needed.
 
-    A non-dict intermediate is replaced outright, the same as zygon's
-    `common.deep_set`: a folded config change always wins over whatever
-    shape was there before.
+    A non-dict intermediate is replaced outright, so a folded config change
+    always wins over whatever shape was there before.
     """
     parts = dotted_key.split(".")
     node = mapping
@@ -193,10 +192,9 @@ _VERIFY_STAGE_ORDER: tuple[str, ...] = ("prepared", "solved")
 
 
 def run_targets(profile: BaselineProfile, invocation: Invocation | None) -> list[str]:
-    """Target templates: the profile's own, or the invocation's when it
-    overrides them. `targets` replaces the profile's list outright,
-    `extra_targets` extends it -- the default whenever the baseline heads
-    stay buildable.
+    """Target templates, the invocation's when it overrides them, else the
+    profile's own extended by `extra_targets`. Extending is the default,
+    used as long as the baseline heads stay buildable.
     """
     if invocation is not None and invocation.targets is not None:
         return list(invocation.targets)
@@ -207,11 +205,11 @@ def run_targets(profile: BaselineProfile, invocation: Invocation | None) -> list
 def verify_pairs(
     profile: BaselineProfile, invocation: Invocation | None
 ) -> list[tuple[str, str]]:
-    """(stage, template) pairs: the profile's verify networks in
-    `("prepared", "solved")` order, replaced wholesale by the invocation's
-    `replace_verify_networks` when set, then extended by its
-    `verify_networks`. `collected` entries pass through untouched -- they
-    are recorded, never asserted, by the post-run checkers.
+    """(stage, template) pairs to verify, the profile's verify networks in
+    `("prepared", "solved")` order by default, replaced wholesale by the
+    invocation's `replace_verify_networks` when set, then extended by its
+    `verify_networks`. `collected` entries are recorded only, never
+    asserted, by the post-run checkers.
     """
     base: list[tuple[str, str]]
     if invocation is not None and invocation.replace_verify_networks is not None:

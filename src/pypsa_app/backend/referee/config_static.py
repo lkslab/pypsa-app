@@ -22,7 +22,7 @@ finding naming that.
 Ported from zygon's referee/check_config.py and referee/common.py
 (type_compatible, grep_consumers, lever_covers, the boundary-ladder half of
 citation_check, find_recipe). `fold` lives in bundle.py, shared with other
-checkers; citation resolution lives in referee/citations.py, shared with
+checkers. Citation resolution lives in referee/citations.py, shared with
 network_asserts.py. Not ported: the kind-rung matrix half of
 citation_check (already enforced bundle-wide in bundle.py's
 kind-rung-mismatch check), payload_patched_config and

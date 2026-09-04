@@ -563,7 +563,7 @@ async def create_agent_bundle_submit(
 ) -> AgentBundleSubmitResponse:
     """Gate the session's bundle.yaml and dispatch it as a bundle run.
 
-    No request body: the model, variant and every input are read off the
+    No request body. The model, variant, and every input are read off the
     session's own artifacts, never handed in by the caller.
     """
     user = context.user

@@ -474,8 +474,8 @@ class Run(Base, ProjectScoped):
     __tablename__ = "runs"
 
     # The app's own identity for the run, used in URLs and callback payloads.
-    # Also the id of the Prefect flow run executing it (tasks/run_flows.py):
-    # one flow run is one run, local or HPC, so the row and its flow run
+    # Also the id of the Prefect flow run executing it (tasks/run_flows.py).
+    # One flow run is one run, local or HPC, so the row and its flow run
     # always share an id rather than the row tracking one separately.
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
     # The Snakedispatch job id this run executes as, distinct from `id`.
@@ -510,7 +510,7 @@ class Run(Base, ProjectScoped):
     agent_resumed: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=false(), nullable=False
     )
-    # What kind of run this is: a plain study, a project's baseline reference
+    # What kind of run this is, a plain study, a project's baseline reference
     # run, or a bundle's run onto its folded config. See schemas/run.py's
     # RunKind for the closed set of values.
     kind: Mapped[str] = mapped_column(

@@ -1,19 +1,17 @@
 """The extraction check: do a bundle's extraction scripts run, and do they
 emit what they declared?
 
-Ported from zygon's referee/check_extraction.py, split into the two halves
-the app's harness needs at different times: `check_extraction_static` runs
-pre-dispatch (script exists, citation shape), `run_extraction` runs
-post-run (the script actually executes and its declared outputs parse).
-Both scope to the bundle's newest iteration, zygon's own default. Script
-paths in the bundle are workdir-relative; `_resolve_script` rejects an
-absolute path or one that escapes the workdir after resolution.
+Ported from zygon's referee/check_extraction.py, split into
+`check_extraction_static` (pre-dispatch) and `run_extraction` (post-run).
+Both scope to the bundle's newest iteration. Script paths in the bundle
+are workdir-relative. `_resolve_script` rejects an absolute path or one
+that escapes the workdir after resolution.
 
 Not ported: the CLI/--json surface, the ZYGON_PYTHON interpreter override
 (scripts always run under `sys.executable`, the app's own interpreter),
-and metric resolution against the extraction/metrics book (it does not
-exist yet -- a citation only needs book and metric present, same
-deferral zygon itself carries).
+and metric resolution against the extraction/metrics book. It does not
+exist yet, so a citation only needs book and metric present, the same
+deferral zygon itself carries.
 """
 
 import csv

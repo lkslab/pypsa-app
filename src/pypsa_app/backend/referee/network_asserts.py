@@ -7,10 +7,10 @@ and knowledge root, instead of a CLI. For every distinct citation
 cited recipe section through referee.citations and evaluates the asserts
 whose `variant` sits on the cited rung's boundary-ladder variants and whose
 `stage` (when set) matches the given stage. Each `check` expression is
-evaluated with `n` (the network), `np`, and `pd` in scope: truthy passes,
-falsy fails with the recipe's note, and a raise is itself a failure --
-presence-and-sign only, a failing assert means the change did not land,
-never that the result is bad.
+evaluated with `n` (the network), `np`, and `pd` in scope. Truthy passes,
+falsy fails with the recipe's note, and a raise counts as a failure too.
+This checks presence and sign only, a failing assert means the change did
+not land, never that the result is bad.
 
 Not ported: the CLI/--json surface, `--iteration`/`--folded` change
 selection (the caller always folds first), and the fixture-network build
@@ -91,7 +91,7 @@ def _evaluate_asserts(
         variant_label = f"{label} [{a.get('variant')}]"
         check = a.get("check", "")
         try:
-            # recipe-authored, provenance-checked content -- trusted
+            # recipe-authored, provenance-checked content, trusted
             result = eval(check, {"__builtins__": {}}, scope)  # noqa: S307
         except Exception as e:  # noqa: BLE001
             verdict.fail(

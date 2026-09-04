@@ -430,9 +430,8 @@ async def test_plot_impl_success_dict_carries_media_type_and_name(
 async def test_plot_impl_forwards_run_id_into_the_render_source(
     deps: TurnDeps,
 ) -> None:
-    """A bundle run's settlement message hands the model a run id to plot.
-    plot_impl must fold it into the render request's source dict so the
-    card's meta.json carries it (phase 5's post-oracle reads it back)."""
+    """plot_impl must fold a run id into the render request's source dict,
+    so the phase 5 post-oracle can read it back from the card's meta.json."""
     deps.model = object()  # type: ignore[assignment] # forced by the override below
     render_route = respx.post(RENDER_URL).mock(
         return_value=httpx.Response(201, json=_rendered_figure())

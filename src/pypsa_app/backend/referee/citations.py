@@ -1,11 +1,11 @@
 """Shared citation resolver: the one sanctioned backend->agent import.
 
-Lifted verbatim out of config_static.py so retrieval and every post-run
-checker resolve a bundle's `justified_by` through the same code. A citation
-names a book, a recipe (or method) slug, and a rung; resolving it means
-loading the card via agent.knowledge and checking that rung against the
-recipe's boundary ladder for the bundle's model. Every failure and warning
-lands on the caller's Verdict, never raised past this module.
+Retrieval and every post-run checker resolve a bundle's `justified_by`
+through this module. A citation names a book, a recipe (or method) slug,
+and a rung. Resolving it loads the card via agent.knowledge and checks
+that rung against the recipe's boundary ladder for the bundle's model.
+Every failure and warning lands on the caller's Verdict, never raised
+past this module.
 """
 
 from pathlib import Path

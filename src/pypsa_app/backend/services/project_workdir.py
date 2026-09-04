@@ -133,7 +133,7 @@ def bundle_run_dir(project: Project, session_id: uuid.UUID, index: int) -> Path:
 
 
 def next_bundle_run_index(project: Project, session_id: uuid.UUID) -> int:
-    """The next free bundle run index for a session: 1 when none exist yet,
+    """The next free bundle run index for a session, 1 when none exist yet,
     else the highest existing numeric dir name plus 1.
     """
     runs_dir = session_dir(project, session_id) / SESSION_RUNS_DIR

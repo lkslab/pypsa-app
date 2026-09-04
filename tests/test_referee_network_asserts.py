@@ -3,10 +3,10 @@ against a network?
 
 Uses the same fixture knowledge tree as test_referee_config_static.py.
 wind.yaml's pypsa-eur section carries an `asserts` block on the L1 boundary
-variant: one that holds on the committed eur_mini.nc fixture (onwind
+variant, with one that holds on the committed eur_mini.nc fixture (onwind
 generators exist), one that fails (no offwind-dc generators), one that
-raises (a bogus DataFrame column), and one scoped to the 'prepared' stage
-only, dropped when checking 'solved'.
+raises (a bogus DataFrame column), and one scoped to the prepared stage
+only, dropped when checking solved.
 """
 
 from pathlib import Path
@@ -115,8 +115,8 @@ def test_prepared_only_assert_dropped_when_checking_solved() -> None:
         for f in verdict.findings
         if "prepared-only" in f.msg or "prepared" in f.msg.lower()
     ]
-    # the prepared-only assert's check is identical to the passing solved one,
-    # so it never surfaces as an extra pass/fail when checking 'solved'.
+    # The prepared-only assert's check is identical to the passing solved one,
+    # so it never surfaces as an extra pass or fail when checking solved.
     assert not any(f.code in ("assert-pass", "assert-failed") for f in prepared_only)
 
 
@@ -127,9 +127,8 @@ def test_prepared_stage_picks_up_prepared_only_assert() -> None:
         bundle, NETWORK_PATH, "prepared", KNOWLEDGE_ROOT
     )
 
-    # at 'prepared' both the solved-only asserts are dropped and the
-    # prepared-only one is evaluated instead: still one pass (onwind check)
-    # and no offwind-dc/AttributeError findings from the solved-scoped asserts.
+    # At prepared, the solved-only asserts are dropped for the prepared-only
+    # one, so this still sees one pass and no solved-scoped findings.
     assert "assert-pass" in _codes(verdict, "pass")
     assert "assert-failed" not in _codes(verdict, "fail")
     assert "assert-error" not in _codes(verdict, "fail")
@@ -142,9 +141,8 @@ def test_duplicate_citations_evaluate_once() -> None:
         bundle, NETWORK_PATH, "solved", KNOWLEDGE_ROOT
     )
 
-    # both changes cite the same (book, recipe, rung); duplicate config keys
-    # collapse in fold() to one entry too, so this also covers the config
-    # collapse -- assert once regardless.
+    # Both changes cite the same book, recipe and rung, so this also covers
+    # that duplicate config keys collapse in fold() to one entry.
     assert len(_codes(verdict, "pass")) == 1
     assert len([f for f in verdict.findings if f.code == "assert-failed"]) == 1
 

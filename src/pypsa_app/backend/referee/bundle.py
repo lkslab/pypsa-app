@@ -128,7 +128,7 @@ class VerifyNetwork(BaseModel):
 class Invocation(BaseModel):
     """Extra workflow heads a bundle's run must build, beyond the baseline
     profile. `targets`/`replace_verify_networks` REPLACE the profile's own
-    lists (mode flips that make the baseline heads unbuildable);
+    lists, for mode flips that make the baseline heads unbuildable.
     `extra_targets`/`verify_networks` EXTEND them, the default whenever the
     baseline heads stay buildable. Types zygon's contracts/BUNDLE.schema.yaml
     `invocation` block verbatim.
@@ -289,9 +289,8 @@ def fold(bundle: Bundle) -> list[tuple[str, Change]]:
     """Effective (address, change) pairs: config changes last-write-wins per
     key, everything else dropped when a later change supersedes it.
 
-    Ported from zygon's common.fold. Superseded changes of any kind are
-    dropped; among the remainder, config changes collapse to the last write
-    per key, addressed by that write's own `"{iteration.id}/{idx}"`.
+    Ported from zygon's common.fold. Config changes collapse to the last
+    write per key, addressed by that write's own `"{iteration.id}/{idx}"`.
     """
     superseded: set[str] = set()
     flat: list[tuple[str, Change]] = []

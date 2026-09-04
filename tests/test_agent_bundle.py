@@ -400,10 +400,8 @@ def test_gate_bundle_extraction_while_exec_inactive_fails(
 def test_gate_bundle_missing_extraction_script_fails(
     app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Patched on the class, not the singleton instance: setting a pydantic
-    # instance field (even back to its original value) permanently adds it
-    # to __pydantic_fields_set__, which would leak agent_exec_active=True
-    # into every later test in the same process.
+    # Patched on the class since patching the instance field would permanently
+    # mark it in __pydantic_fields_set__ and leak into later tests.
     monkeypatch.setattr(type(settings), "agent_exec_active", property(lambda _: True))
     user = db.scalar(select(User).where(User.username == "system"))
     repo = _local_git_repo(tmp_path)
@@ -436,7 +434,7 @@ def test_gate_bundle_failing_report_gate_fails(
     db.commit()
     sdir = ensure_session_dir(project, session.id)
     _write_passing_session(sdir, _bundle_text())
-    # Drop the "fleet" figure embed so the Validation section is incomplete.
+    # Drop the fleet figure embed so the Validation section is incomplete.
     report_path = sdir / "report.md"
     lines = report_path.read_text().split("\n")
     lines = [ln for ln in lines if "2-fleet" not in ln]
@@ -725,10 +723,8 @@ def _place_network(project: Project, relpath: str) -> None:
 def test_settle_bundle_run_pass_updates_manifest_and_resume_prompt(
     app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # The default bundle cites wind's L1 boundary variant, which at the
-    # 'solved' stage carries a failing and a raising assert alongside the
-    # passing one -- 'prepared' has only the passing onwind assert, so this
-    # is the clean pass case.
+    # Verifying at the prepared stage gives a clean pass, since the solved
+    # stage for this variant also carries a failing and a raising assert.
     user = db.scalar(select(User).where(User.username == "system"))
     repo = _local_git_repo(tmp_path)
     project = _registered_project(db, user, repo)
@@ -924,7 +920,7 @@ def test_settle_bundle_run_crashed_status_settles_infra_error_and_writes_manifes
 def test_settle_bundle_run_missing_manifest_settles_infra_error(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
-    """No manifest.json was ever written for this index -- read_manifest raises."""
+    """No manifest.json was ever written for this index, so read_manifest raises."""
     user = db.scalar(select(User).where(User.username == "system"))
     repo = _local_git_repo(tmp_path)
     project = _registered_project(db, user, repo)
@@ -943,8 +939,8 @@ def test_settle_bundle_run_missing_manifest_settles_infra_error(
 def test_settle_bundle_run_corrupt_manifest_settles_infra_error(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
-    """Invalid bytes on disk raise UnicodeDecodeError/JSONDecodeError, not caught
-    narrowly before -- the settlement must still return, never raise."""
+    """Invalid bytes on disk raise UnicodeDecodeError or JSONDecodeError, which
+    settlement must catch and return instead of raising."""
     user = db.scalar(select(User).where(User.username == "system"))
     repo = _local_git_repo(tmp_path)
     project = _registered_project(db, user, repo)
@@ -965,8 +961,8 @@ def test_settle_bundle_run_corrupt_manifest_settles_infra_error(
 def test_settle_bundle_run_project_gone_settles_infra_error(
     app: FastAPI, db: Session
 ) -> None:
-    """A run pointing at a project id that no longer resolves (SQLite does not
-    enforce SET NULL, same gap test_agent_resume.py exercises for sessions)."""
+    """A run whose project id no longer resolves, since SQLite does not
+    enforce SET NULL on deletion."""
     user = add_user(db)
     session_id = uuid.uuid4()
     run = Run(

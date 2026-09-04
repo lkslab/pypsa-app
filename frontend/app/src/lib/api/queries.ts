@@ -1,23 +1,20 @@
 /**
- * The cached reads and writes of the domain — networks, components, reports,
- * runs, users. A component calls a hook and reads isPending; it never picks an
+ * The cached reads and writes of the domain, networks, components, reports,
+ * runs, users. A component calls a hook and reads isPending. It never picks an
  * invalidation key or catches an ApiError itself. Mutations declare their own
  * invalidations, their success toast and `onError: showApiError`.
  *
  * Three kinds of call deliberately stay outside, because react-query's cache is
- * not what they need:
- *   - session bootstrap (stores/auth.tsx) branches on auth_enabled, and 401 for
- *     an anonymous session in server mode, to decide the app's mode before any of
- *     this exists;
- *   - composite readers (features/reports/data.ts) fan out several requests
- *     and reshape them, then hand the result to a hook here or to their own
- *     useQuery;
- *   - lib/api/tasks.ts is the polling transport the task-backed mutations above
- *     are built on.
- * Anything else that talks to the backend belongs in this file.
+ * not what they need. Session bootstrap (stores/auth.tsx) branches on
+ * auth_enabled, and on 401 for an anonymous session in server mode, to decide
+ * the app's mode before any of this exists. Composite readers
+ * (features/reports/data.ts) fan out several requests and reshape them, then
+ * hand the result to a hook here or to their own useQuery. lib/api/tasks.ts is
+ * the polling transport the task-backed mutations above are built on. Anything
+ * else that talks to the backend belongs in this file.
  *
- * This module and ./tasks.ts import from stores/ — the only place under lib/
- * that does, and deliberately: a write's consequences reach past the cache, so
+ * This module and ./tasks.ts are the only place under lib/ that imports from
+ * stores/, deliberately. A write's consequences reach past the cache, so
  * deleting a network closes the tab pointing at it and a background task
  * reports its progress. The rest of lib/ is a leaf.
  */
@@ -135,7 +132,7 @@ export interface NetworkListParams {
   filter_q?: string
 }
 
-/** Params for consumers that just need names (tab strip, palette) — one shared cache entry. */
+/** Params for consumers that just need names (tab strip, palette), one shared cache entry. */
 export const NETWORK_NAME_LOOKUP: NetworkListParams = {
   limit: 100,
   sort_by: "created_at",
@@ -228,9 +225,9 @@ export function useDeleteNetwork() {
 type ImportResult = { data?: { network_id?: string } } | null
 
 /**
- * A file and a URL are two sources for one operation: both run as background
+ * A file and a URL are two sources for one operation, both run as background
  * tasks and both end in the same invalidation. An import can take half an hour,
- * so the caller fires and forgets — these callbacks live on the hook rather than
+ * so the caller fires and forgets. These callbacks live on the hook rather than
  * the mutate call, which is what lets them outlive the dialog that started them.
  */
 export function useImportNetwork() {
@@ -244,7 +241,7 @@ export function useImportNetwork() {
         return runTask<ImportResult>(`Upload ${source.file.name}`, async () =>
           unwrap(
             // The generated type describes the multipart field, not the FormData
-            // carrying it; openapi-fetch passes a FormData body through untouched.
+            // carrying it. openapi-fetch passes a FormData body through untouched.
             await api.POST("/api/v1/networks/", { body: form as unknown as { file: string } }),
           ),
         )
@@ -256,7 +253,7 @@ export function useImportNetwork() {
     onSuccess: (result) => {
       invalidateNetworkLists(qc)
       const id = result?.data?.network_id
-      // Offered, not forced: the import finishes long after the user moved on,
+      // Offered, not forced. The import finishes long after the user moved on,
       // so stealing focus with a navigation would interrupt whatever they do now.
       toast.success(
         "Network imported",
@@ -354,7 +351,7 @@ export const projectFilterQ = (projectId: string) =>
   JSON.stringify({ type: "in", field: "project", values: [projectId] } satisfies FilterAst)
 
 /**
- * Params for the consumers that only need names: the project facet, the project
+ * Params for the consumers that only need names, the project facet, the project
  * column, the assign menu. One shared cache entry rather than one per surface.
  */
 export const PROJECT_NAME_LOOKUP: ProjectListParams = { limit: 100, sort_by: "name", sort_dir: "asc" }
@@ -730,14 +727,10 @@ export function useReport(reportId: string | undefined) {
 }
 
 /**
- * Save a report, distinguishing the one failure the editor has to handle: a
- * write based on a version someone else replaced comes back 409 with the current
- * report attached, which the draft adopts instead of retrying blind.
- */
-/**
- * The one mutation with no onError: the caller has to tell a 409 (adopt the other
- * writer's version) apart from a real failure (stash the edits and say so), and a
- * generic toast here would fire on both.
+ * Save a report. The one mutation with no onError, since the caller has to tell
+ * a 409 (a version someone else saved, attached, which the draft adopts) apart
+ * from a real failure (stash the edits and say so), and a generic toast would
+ * fire on both.
  */
 export function useSaveReport() {
   const qc = useQueryClient()
@@ -838,7 +831,7 @@ export function useRuns(params: RunListParams, enabled = true) {
     enabled,
     placeholderData: keepPreviousData,
     // Several subscribers share the one list key (the run tool, the active-run
-    // count, the list pages); without this each mount refires the request.
+    // count, the list pages), and without this each mount refires the request.
     staleTime: 5000,
     refetchInterval: (query) =>
       query.state.data?.data.some((r) => NON_TERMINAL.has(r.status)) ? 5000 : false,
@@ -1008,7 +1001,7 @@ export function useActiveRunSummaries(enabled = true) {
   return useRuns(SHELL_RUNS, enabled).data?.data
 }
 
-/** Shell activity: in-flight runs, and whether the newest one failed. Shares the viewlet's query. */
+/** Shell activity, in-flight runs and whether the newest one failed. Shares the viewlet's query. */
 export function useActiveRunCount({ enabled = true } = {}) {
   const runs = useActiveRunSummaries(enabled) ?? []
   return {
@@ -1098,8 +1091,8 @@ export function useSetUserRole() {
         }),
       ),
     onSuccess: (_data, { role }) => {
-      // Its siblings toast; without one the select just closes and the admin
-      // cannot tell whether a privilege change took.
+      // Its siblings toast, and without one the select just closes and the
+      // admin cannot tell whether a privilege change took.
       toast.success(
         role === "pending" ? "Access revoked, user set to pending" : `Role set to ${humanize(role)}`,
       )

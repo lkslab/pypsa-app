@@ -116,7 +116,7 @@ function LogViewer({ runId }: { runId: string }) {
   }, [shown, autoscroll])
 
   // Reading back through a live log should not fight the tail. Scrolling away
-  // pauses autoscroll; returning to the bottom re-arms it.
+  // pauses autoscroll, and returning to the bottom re-arms it.
   const onScroll = () => {
     const el = scrollRef.current
     if (!el) return
@@ -200,7 +200,7 @@ function LogViewer({ runId }: { runId: string }) {
             </EmptyHeader>
           </Empty>
         ) : (
-          // plain render of a 5000-line ring buffer; virtualize if it ever lags
+          // Plain render of a 5000-line ring buffer, virtualize if it ever lags.
           shown.map(([lineNo, line]) => (
             <div key={lineNo} className={wrap ? "whitespace-pre-wrap break-words" : "whitespace-pre"}>
               {line}
@@ -220,7 +220,7 @@ interface WorkflowData {
   errors?: unknown[]
 }
 
-/** Workflow errors arrive as strings or objects; render something readable, never "[object Object]". */
+/** Workflow errors arrive as strings or objects, rendered as text and never "[object Object]". */
 function errorLine(e: unknown): string {
   if (typeof e === "string") return e
   if (e && typeof e === "object") {
@@ -231,11 +231,7 @@ function errorLine(e: unknown): string {
   return String(e)
 }
 
-/**
- * Why a run failed, shown on the Overview section. The reason exists in the
- * workflow payload but used to sit behind an unmarked sub-tab, so "Failed" plus a
- * wall of log lines was the whole explanation a user got.
- */
+/** Why a run failed, surfaced on the Overview section instead of buried in the log lines. */
 function FailureBanner({
   runId,
   onOpenWorkflow,
@@ -248,8 +244,8 @@ function FailureBanner({
   const { data } = useRunWorkflow(runId)
   const errors = ((data ?? {}) as WorkflowData).errors ?? []
 
-  // Not every failure reports a rule error, and "Failed" on its own is not an
-  // explanation — point at where the reason will be.
+  // Not every failure reports a rule error, so point at where the reason will
+  // be when "Failed" alone would not explain it.
   if (errors.length === 0) {
     return (
       <div className="flex shrink-0 items-center gap-2 border-b border-destructive/40 bg-destructive/10 px-4 py-2.5">
@@ -405,11 +401,10 @@ const CONFIG_LENSES: LensOption<ConfigLens>[] = [
 ]
 
 /**
- * The config file captured when the run was created. Two lenses. The knobs that
- * deviate from stock defaults (the default) and the raw snapshot. Also diffs
- * against another of the owner's snapshotted runs. A compare run overrides the
- * lens. Clearing it restores the lens.
- * Runs from before snapshots existed answer 404 and get an empty state instead.
+ * The config file snapshotted when the run was created, shown as deviations from
+ * defaults, as the raw file, or diffed against another of the owner's runs
+ * (which overrides the lens until cleared). Runs from before snapshots existed
+ * get an empty state instead of the 404.
  */
 function ConfigTab({ runId }: { runId: string }) {
   const { runsEnabled, user } = useAuth()
@@ -541,11 +536,7 @@ function ConfigTab({ runId }: { runId: string }) {
 
 type Run = NonNullable<ReturnType<typeof useRun>["data"]>
 
-/**
- * The landing section. Job progress, the failure reason when failed, imported
- * networks and a few output files, so a finished run explains itself before the
- * viewer goes hunting through the other sections.
- */
+/** The landing section, laid out so a finished run explains itself before the viewer digs into the other sections. */
 function OverviewTab({
   run,
   runId,

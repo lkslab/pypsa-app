@@ -253,7 +253,7 @@ class AgentBaselineVariants(BaseModel):
 
 
 class AgentBundleSubmitResponse(BaseModel):
-    """A submitted bundle run: where it landed and what it will build."""
+    """Where a submitted bundle run landed and what it will build."""
 
     run_id: UUID
     name: str

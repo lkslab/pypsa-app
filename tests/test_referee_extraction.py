@@ -2,7 +2,7 @@
 emit what they declared?
 
 Scripts run as subprocesses of `sys.executable` against tmp_path workdirs,
-so these are tiny hand-written scripts rather than real extraction code --
+so these are tiny hand-written scripts, not real extraction code.
 run_extraction only forwards --network/--outdir, it never inspects the
 network itself.
 """
@@ -151,7 +151,7 @@ def _write_script(workdir: Path, name: str, body: str) -> None:
     (workdir / name).write_text(body)
 
 
-# ── check_extraction_static ─────────────────────────────────────────────
+# --- check_extraction_static -------------------------------------------------
 
 
 def test_static_passes_with_existing_script_and_citation(tmp_path: Path) -> None:
@@ -198,7 +198,7 @@ def test_static_skips_iteration_without_extraction(tmp_path: Path) -> None:
     assert verdict.findings[0].level == "skip"
 
 
-# ── run_extraction ──────────────────────────────────────────────────────
+# --- run_extraction -----------------------------------------------------------
 
 
 def test_run_extraction_ok_script_and_output(tmp_path: Path) -> None:

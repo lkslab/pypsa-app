@@ -81,8 +81,8 @@ class FigureSource(BaseModel):
     variant: str = "config.yaml"
     # workdir-relative, kind == "network" only
     path: str | None = None
-    # kind == "network" only: the run that produced this network, passed
-    # through verbatim so the post-oracle's run_prefix match can find it
+    # kind == "network" only, the id of the run that produced it, needed for
+    # the post-oracle's run_prefix match
     run_id: str | None = None
 
 
