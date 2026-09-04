@@ -21,12 +21,12 @@ finding naming that.
 
 Ported from zygon's referee/check_config.py and referee/common.py
 (type_compatible, grep_consumers, lever_covers, the boundary-ladder half of
-citation_check, find_recipe, fold). Not ported: the kind-rung matrix half of
-citation_check (already enforced bundle-wide in bundle.py's
-kind-rung-mismatch check), payload_patched_config and
-grep_payload_consumers (method payload materialization, deferred),
-check_anchor_drift (submodule SHA check, out of scope for a pure function
-over explicit roots), and the CLI/--json surface.
+citation_check, find_recipe). `fold` lives in bundle.py, shared with other
+checkers. Not ported: the kind-rung matrix half of citation_check (already
+enforced bundle-wide in bundle.py's kind-rung-mismatch check),
+payload_patched_config and grep_payload_consumers (method payload
+materialization, deferred), check_anchor_drift (submodule SHA check, out of
+scope for a pure function over explicit roots), and the CLI/--json surface.
 """
 
 import re
@@ -45,10 +45,10 @@ from agent.knowledge import (
 )
 from pypsa_app.backend.referee.bundle import (
     Bundle,
-    Change,
     ConfigChange,
     Justification,
     MethodPayloadChange,
+    fold,
 )
 from pypsa_app.backend.referee.verdict import Verdict
 
@@ -253,36 +253,6 @@ def _resolve_method_section(
         return None
 
 
-def _fold(bundle: Bundle) -> list[tuple[str, Change]]:
-    """Effective (address, change) pairs: config changes last-write-wins per
-    key, everything else dropped when a later change supersedes it.
-
-    Ported from zygon's common.fold, scoped to what this checker needs --
-    superseded code/rule/data changes are dropped but never separately
-    checked here.
-    """
-    superseded: set[str] = set()
-    flat: list[tuple[str, Change]] = []
-    for iteration in bundle.iterations:
-        for idx, change in enumerate(iteration.changes):
-            addr = f"{iteration.id}/{idx}"
-            if change.supersedes is not None:
-                superseded.add(change.supersedes)
-            flat.append((addr, change))
-
-    effective: list[tuple[str, Change]] = []
-    config_last: dict[str, tuple[str, Change]] = {}
-    for addr, change in flat:
-        if addr in superseded:
-            continue
-        if isinstance(change, ConfigChange):
-            config_last[change.payload.key] = (addr, change)
-        else:
-            effective.append((addr, change))
-    effective.extend(config_last.values())
-    return effective
-
-
 def _check_config_change(
     addr: str,
     change: ConfigChange,
@@ -395,7 +365,7 @@ def check_config_static(
     """Validate the folded bundle's config surface. Pure: bundle + roots in,
     verdict out."""
     verdict = Verdict(checker="config-static")
-    changes = _fold(bundle)
+    changes = fold(bundle)
     config_changes = [(a, c) for a, c in changes if isinstance(c, ConfigChange)]
     method_changes = [(a, c) for a, c in changes if isinstance(c, MethodPayloadChange)]
 

@@ -115,6 +115,31 @@ Change = Annotated[
 ]
 
 
+VerifyStage = Literal["prepared", "solved", "collected"]
+
+
+class VerifyNetwork(BaseModel):
+    """One network artifact a bundle's run must collect for post-run checks."""
+
+    stage: VerifyStage
+    path: str = Field(min_length=1)
+
+
+class Invocation(BaseModel):
+    """Extra workflow heads a bundle's run must build, beyond the baseline
+    profile. `targets`/`replace_verify_networks` REPLACE the profile's own
+    lists (mode flips that make the baseline heads unbuildable);
+    `extra_targets`/`verify_networks` EXTEND them, the default whenever the
+    baseline heads stay buildable. Types zygon's contracts/BUNDLE.schema.yaml
+    `invocation` block verbatim.
+    """
+
+    targets: list[str] | None = None
+    extra_targets: list[str] = Field(default_factory=list)
+    verify_networks: list[VerifyNetwork] = Field(default_factory=list)
+    replace_verify_networks: list[VerifyNetwork] | None = None
+
+
 class Trigger(BaseModel):
     """What prompted an iteration. 'initial' for iteration 1."""
 
@@ -160,9 +185,9 @@ class Bundle(BaseModel):
     problem: str
     model: ModelName
     version_anchor: VersionAnchor
-    # Optional, additive workflow-head overrides. Consumed only by the
-    # (not yet ported) workspace apply step. The referee never inspects it.
-    invocation: dict[str, Any] | None = None
+    # Optional, additive workflow-head overrides applied at submit time.
+    # The referee's own checks never branch on it.
+    invocation: Invocation | None = None
     iterations: list[Iteration] = Field(min_length=1)
 
 
@@ -258,3 +283,33 @@ def check_bundle(text: str) -> tuple[Bundle | None, Verdict]:
 
     _check_cross_field(bundle, verdict)
     return bundle, verdict
+
+
+def fold(bundle: Bundle) -> list[tuple[str, Change]]:
+    """Effective (address, change) pairs: config changes last-write-wins per
+    key, everything else dropped when a later change supersedes it.
+
+    Ported from zygon's common.fold. Superseded changes of any kind are
+    dropped; among the remainder, config changes collapse to the last write
+    per key, addressed by that write's own `"{iteration.id}/{idx}"`.
+    """
+    superseded: set[str] = set()
+    flat: list[tuple[str, Change]] = []
+    for iteration in bundle.iterations:
+        for idx, change in enumerate(iteration.changes):
+            addr = f"{iteration.id}/{idx}"
+            if change.supersedes is not None:
+                superseded.add(change.supersedes)
+            flat.append((addr, change))
+
+    effective: list[tuple[str, Change]] = []
+    config_last: dict[str, tuple[str, Change]] = {}
+    for addr, change in flat:
+        if addr in superseded:
+            continue
+        if isinstance(change, ConfigChange):
+            config_last[change.payload.key] = (addr, change)
+        else:
+            effective.append((addr, change))
+    effective.extend(config_last.values())
+    return effective
