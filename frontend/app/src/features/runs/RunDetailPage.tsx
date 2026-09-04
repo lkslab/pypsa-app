@@ -198,7 +198,7 @@ export default function RunDetailPage() {
                 onClick={() => showDialog({ kind: "newRun", initial: runToForm(run) })}
               >
                 <RotateCcw className="size-4" />
-                <span className="hidden sm:inline">Run again</span>
+                <span className="hidden md:inline">Run again</span>
               </Button>
             )}
             {writable && !terminal && (
@@ -208,7 +208,7 @@ export default function RunDetailPage() {
                 onClick={() => showDialog({ kind: "cancelRun", id, label })}
               >
                 <Ban className="size-4" />
-                <span className="hidden sm:inline">Cancel</span>
+                <span className="hidden md:inline">Cancel</span>
               </Button>
             )}
             {/* Filing under a project (the owner's alone) and deleting live behind

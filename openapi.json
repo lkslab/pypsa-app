@@ -103,7 +103,7 @@
     "type": "object"
    },
    "AgentBundleSubmitResponse": {
-    "description": "A submitted bundle run: where it landed and what it will build.",
+    "description": "Where a submitted bundle run landed and what it will build.",
     "properties": {
      "configfile": {
       "title": "Configfile",
@@ -7123,7 +7123,7 @@
   },
   "/api/v1/agent/bundle/submit": {
    "post": {
-    "description": "Gate the session's bundle.yaml and dispatch it as a bundle run.\n\nNo request body: the model, variant and every input are read off the\nsession's own artifacts, never handed in by the caller.",
+    "description": "Gate the session's bundle.yaml and dispatch it as a bundle run.\n\nNo request body. The model, variant, and every input are read off the\nsession's own artifacts, never handed in by the caller.",
     "operationId": "create_agent_bundle_submit_api_v1_agent_bundle_submit_post",
     "parameters": [
      {

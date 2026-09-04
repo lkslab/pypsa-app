@@ -388,9 +388,7 @@ def _resolve_manifest(
     way, named by the manifest's session-relative path only.
     """
     if run.project_id is None or run.agent_session_id is None:
-        return _one_fail(
-            "bundle-run-unlinked", "run is missing its project or session"
-        )
+        return _one_fail("bundle-run-unlinked", "run is missing its project or session")
     project = db.get(Project, run.project_id)
     if project is None:
         return _one_fail("project-missing", "run's project no longer exists")
