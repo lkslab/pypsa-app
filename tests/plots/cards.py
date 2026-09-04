@@ -113,4 +113,5 @@ CARDS: list[CardCase] = [
         params={"quantity": "demand"},
         mode="single",
     ),
+    CardCase(card="compare_runs", suffix="", mode="compare_runs"),
 ]
