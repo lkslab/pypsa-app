@@ -64,11 +64,18 @@ const COLUMNS: ListColumn<RunSummary>[] = [
     cellClassName: "text-sm text-muted-foreground",
     cell: (r) => <ProjectCell projectId={r.project_id} />,
   },
-  { value: "owner", label: "Owner", cellClassName: "text-sm", cell: (r) => r.owner.username },
+  {
+    value: "owner",
+    label: "Owner",
+    className: "hidden md:table-cell",
+    cellClassName: "text-sm",
+    cell: (r) => r.owner.username,
+  },
   {
     value: "created",
     label: "Created",
     sortField: "created_at",
+    className: "hidden md:table-cell",
     cellClassName: "text-sm text-muted-foreground",
     cell: (r) => <DateTime value={r.created_at} />,
   },
@@ -207,7 +214,7 @@ export default function RunsListPage() {
             onRowClick={(r) => navigate(`/runs/${r.id}`)}
             renderPrimaryCell={(r) => (
               <>
-                <div className="max-w-72 truncate font-medium">{r.workflow}</div>
+                <div className="max-w-36 truncate font-medium md:max-w-72">{r.workflow}</div>
                 <div className="truncate text-xs text-muted-foreground">
                   {r.git_sha?.slice(0, 8) ?? r.git_ref ?? "default"}
                   {r.git_dirty && (

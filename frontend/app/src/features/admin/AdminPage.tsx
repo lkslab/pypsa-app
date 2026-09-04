@@ -702,7 +702,7 @@ export default function AdminPage() {
             onValueChange={(r) => navigate(`/admin/${r}`)}
             className="overflow-x-auto"
           >
-            <TabsList>
+            <TabsList variant="line">
               {RESOURCES.map((r) => (
                 <TabsTrigger key={r} value={r}>
                   {resourceLabel(r)}
