@@ -754,17 +754,22 @@ export default function RunDetailPage() {
                 set here. Local mode has no visibility concept at all. */}
             {deploymentMode !== "local" &&
               (project ? (
-                <span className="flex shrink-0 items-center gap-1 whitespace-nowrap px-2 text-xs text-muted-foreground">
+                <span className="hidden shrink-0 items-center gap-1 whitespace-nowrap px-2 text-xs text-muted-foreground md:flex">
                   <VisibilityIcon visibility={run.effective_visibility} className="size-3.5" />
                   {reachLabel(run.effective_visibility, project.name)}
                 </span>
               ) : writable ? (
-                <Button variant="ghost" size="sm" onClick={toggleVisibility}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={toggleVisibility}
+                  className="hidden md:inline-flex"
+                >
                   <VisibilityIcon visibility={run.visibility} className="size-4" />
                   {humanize(run.visibility)}
                 </Button>
               ) : (
-                <span className="flex shrink-0 items-center gap-1 whitespace-nowrap px-2 text-xs text-muted-foreground">
+                <span className="hidden shrink-0 items-center gap-1 whitespace-nowrap px-2 text-xs text-muted-foreground md:flex">
                   <VisibilityIcon visibility={run.visibility} className="size-3.5" />
                   {humanize(run.visibility)}
                 </span>
