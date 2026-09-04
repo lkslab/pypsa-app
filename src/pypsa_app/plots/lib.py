@@ -509,11 +509,15 @@ def onshore_regions(nc_path: Path, n: pypsa.Network) -> dict[str, list[Any]] | N
     network, keyed per node: walk up from the .nc to the model tree root
     (the first parent holding resources/), glob
     resources/**/regions_onshore*.geojson and return {node: [exterior
-    rings]} from the file whose feature names match the network's
-    transmission node names (exact match preferred; a coarser network's
-    node set is a subset of a finer one's; MultiPolygon nodes carry
-    several rings). None when nothing matches. This is exactly the project
-    workdir layout: resources/ sits next to the run's networks."""
+    rings]} from the file whose feature names match the network's AC bus
+    names (exact match preferred; a coarser network's node set is a subset
+    of a finer one's; MultiPolygon nodes carry several rings). None when
+    nothing matches. This is exactly the project workdir layout:
+    resources/ sits next to the run's networks.
+
+    AC only, never the full AC/DC transmission-node set: onshore regions
+    are drawn per AC bus (DC buses -- HVDC converter stations -- carry no
+    region of their own), matching zygon's call sites."""
     root = None
     for parent in Path(nc_path).resolve().parents:
         if (parent / "resources").is_dir():
@@ -521,8 +525,7 @@ def onshore_regions(nc_path: Path, n: pypsa.Network) -> dict[str, list[Any]] | N
             break
     if root is None:
         return None
-    nodes, _to_node = transmission_nodes(n)
-    want = {str(b) for b in nodes.index}
+    want = {str(b) for b in n.buses.index[n.buses.carrier == "AC"]}
     best: dict[str, list[Any]] | None = None
     for gj in sorted(root.glob("resources/**/regions_onshore*.geojson")):
         try:

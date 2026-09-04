@@ -149,6 +149,21 @@ def test_onshore_regions_finds_the_fixture_geojson() -> None:
         assert all(len(ring) >= 4 for ring in rings)
 
 
+def test_onshore_regions_ignores_dc_buses() -> None:
+    """Regions are matched against AC bus names only: a DC bus (an HVDC
+    converter station, no region of its own) must not join the wanted set,
+    or a network that carries one would fail `want <= names` against a
+    geojson file that (correctly) never names it -- regions would vanish
+    for maps that used to render fine."""
+    n = lib.load_network(NETWORK)
+    n.add("Bus", "DC hub", carrier="DC")
+
+    regions = lib.onshore_regions(NETWORK, n)
+
+    assert regions is not None
+    assert set(regions) == {"GB0 0", "GB0 1", "GB0 2"}
+
+
 def test_draw_basemap_with_no_dir_draws_nothing_and_notes(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
