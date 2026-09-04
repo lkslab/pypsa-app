@@ -294,9 +294,15 @@ def main() -> None:  # noqa: PLR0912, PLR0915 (ported verbatim from zygon's meri
 
     fig, ax = plt.subplots()
     ax.bar(
-        edges, shown, width=caps, bottom=base, align="edge",
+        edges,
+        shown,
+        width=caps,
+        bottom=base,
+        align="edge",
         color=[colors[c] for c in curve.carrier],
-        edgecolor=house_style.THEME["bg"], linewidth=0.4, zorder=3,
+        edgecolor=house_style.THEME["bg"],
+        linewidth=0.4,
+        zorder=3,
     )
     note_txt = ""
     if floored.any():
@@ -309,13 +315,21 @@ def main() -> None:  # noqa: PLR0912, PLR0915 (ported verbatim from zygon's meri
             else f"near-zero marginal cost band (< {FLOOR:g} EUR/MWh)"
         )
         note_bbox = {
-            "facecolor": house_style.THEME["bg"], "edgecolor": "none",
-            "alpha": 0.8, "pad": 1.5,
+            "facecolor": house_style.THEME["bg"],
+            "edgecolor": "none",
+            "alpha": 0.8,
+            "pad": 1.5,
         }
         ax.annotate(
-            note_txt, (span_gw / 2, FLOOR / 2), xytext=(0, 4),
-            textcoords="offset points", ha="center", va="bottom",
-            color=house_style.THEME["soft"], fontsize=9, zorder=4.5,
+            note_txt,
+            (span_gw / 2, FLOOR / 2),
+            xytext=(0, 4),
+            textcoords="offset points",
+            ha="center",
+            va="bottom",
+            color=house_style.THEME["soft"],
+            fontsize=9,
+            zorder=4.5,
             bbox=note_bbox,
         )
     ax.axvline(load_gw, ls="--", lw=1.5, color=house_style.THEME["ink"], zorder=4)
@@ -323,9 +337,16 @@ def main() -> None:  # noqa: PLR0912, PLR0915 (ported verbatim from zygon's meri
     lo_frac = 0.6
     ha = "left" if load_gw < lo_frac * total_gw else "right"
     ax.annotate(
-        f"load {load_gw:,.1f} GW", (load_gw, 0.97), xycoords=("data", "axes fraction"),
-        xytext=(5 if ha == "left" else -5, 0), textcoords="offset points",
-        ha=ha, va="top", color=house_style.THEME["ink"], fontsize=9.5, fontweight=600,
+        f"load {load_gw:,.1f} GW",
+        (load_gw, 0.97),
+        xycoords=("data", "axes fraction"),
+        xytext=(5 if ha == "left" else -5, 0),
+        textcoords="offset points",
+        ha=ha,
+        va="top",
+        color=house_style.THEME["ink"],
+        fontsize=9.5,
+        fontweight=600,
     )
     if ref_curve is not None and not ref_curve.empty:
         rcum = ref_curve.cap_gw.cumsum().to_numpy()
@@ -334,8 +355,12 @@ def main() -> None:  # noqa: PLR0912, PLR0915 (ported verbatim from zygon's meri
         ref_costs = ref_curve.cost_eur_mwh.to_numpy()
         rcost = np.where(ref_costs < FLOOR, FLOOR / 2, ref_costs)
         ax.step(
-            np.concatenate([[0.0], rcum]), np.concatenate([rcost, rcost[-1:]]),
-            where="post", color=house_style.THEME["baseline"], lw=1.3, zorder=5,
+            np.concatenate([[0.0], rcum]),
+            np.concatenate([rcost, rcost[-1:]]),
+            where="post",
+            color=house_style.THEME["baseline"],
+            lw=1.3,
+            zorder=5,
         )
 
     seen = list(dict.fromkeys(curve.carrier))
@@ -369,10 +394,15 @@ def main() -> None:  # noqa: PLR0912, PLR0915 (ported verbatim from zygon's meri
         ]
         pfig = go.Figure(
             go.Bar(
-                x=centers, y=shown, base=base, width=caps,
+                x=centers,
+                y=shown,
+                base=base,
+                width=caps,
                 marker_color=[colors[c] for c in curve.carrier],
                 marker_line={"color": house_style.THEME["bg"], "width": 0.4},
-                hovertext=hovertext, hoverinfo="text", showlegend=False,
+                hovertext=hovertext,
+                hoverinfo="text",
+                showlegend=False,
             )
         )
         if ref_curve is not None and not ref_curve.empty:
@@ -398,21 +428,37 @@ def main() -> None:  # noqa: PLR0912, PLR0915 (ported verbatim from zygon's meri
         if floored.any():
             note_font = {"color": house_style.THEME["soft"], "size": 10}
             pfig.add_annotation(
-                x=float(caps[floored].sum()) / 2, y=FLOOR / 2, text=note_txt,
-                showarrow=False, yshift=8, font=note_font,
+                x=float(caps[floored].sum()) / 2,
+                y=FLOOR / 2,
+                text=note_txt,
+                showarrow=False,
+                yshift=8,
+                font=note_font,
             )
         pfig.add_shape(
-            type="line", x0=load_gw, x1=load_gw, yref="paper", y0=0, y1=1,
+            type="line",
+            x0=load_gw,
+            x1=load_gw,
+            yref="paper",
+            y0=0,
+            y1=1,
             line={"color": house_style.THEME["ink"], "dash": "dash", "width": 1.5},
         )
         load_font = {"color": house_style.THEME["ink"], "size": 10}
         pfig.add_annotation(
-            x=load_gw, yref="paper", y=1.0, text=f"load {load_gw:,.1f} GW",
-            showarrow=False, yshift=6, font=load_font,
+            x=load_gw,
+            yref="paper",
+            y=1.0,
+            text=f"load {load_gw:,.1f} GW",
+            showarrow=False,
+            yshift=6,
+            font=load_font,
         )
         pfig.update_layout(
-            template="plotly_white", title=p["title"] or f"Merit order, {snap_str}",
-            xaxis_title="cumulative available capacity (GW)", yaxis_title="EUR/MWh",
+            template="plotly_white",
+            title=p["title"] or f"Merit order, {snap_str}",
+            xaxis_title="cumulative available capacity (GW)",
+            yaxis_title="EUR/MWh",
         )
         if p["ymax"] > 0:
             pfig.update_yaxes(range=[float(min(0.0, costs.min())), p["ymax"]])

@@ -48,8 +48,18 @@ SCHEMA = {
     "title": {"type": str, "default": "", "help": "figure title override"},
 }
 MONTHS = [
-    "Jan", "Feb", "Mar", "Apr", "May", "Jun",
-    "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
+    "May",
+    "Jun",
+    "Jul",
+    "Aug",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dec",
 ]
 # below this a price reads as zero (clears solver jitter), not a comparison
 _ZERO_PRICE_EUR_MWH = 0.1

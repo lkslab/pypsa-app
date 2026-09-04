@@ -133,8 +133,14 @@ def main() -> None:
     if ref_shown is not None:
         head += " · vs baseline"
     fig, pfig, deltas = lib.barh_vs(
-        plt, shown, ref_shown, cols, "MtCO2/a", p["title"] or head,
-        fmt="{:,.2f}", refs=p["refs"],
+        plt,
+        shown,
+        ref_shown,
+        cols,
+        "MtCO2/a",
+        p["title"] or head,
+        fmt="{:,.2f}",
+        refs=p["refs"],
     )
 
     caption = (

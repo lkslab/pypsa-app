@@ -70,9 +70,7 @@ CARD_IDS: frozenset[str] = _card_ids()
 
 def cards_index() -> str:
     """The plot library's README, the plotter tool's routing table."""
-    return (
-        importlib.resources.files("pypsa_app.plots").joinpath("INDEX.md").read_text()
-    )
+    return importlib.resources.files("pypsa_app.plots").joinpath("INDEX.md").read_text()
 
 
 class FigureSource(BaseModel):
@@ -277,9 +275,7 @@ def render_figure(  # noqa: PLR0913 (the render call's full parameter set)
         shutil.rmtree(outdir, ignore_errors=True)
         lines = [line for line in result.stderr.splitlines() if line.strip()]
         message = (
-            lines[-1]
-            if lines
-            else f"card {plot_id} failed (exit {result.returncode})"
+            lines[-1] if lines else f"card {plot_id} failed (exit {result.returncode})"
         )
         raise PlotError(_strip_workdir_prefix(message, root))
 

@@ -137,8 +137,7 @@ async def turn_events(request: TurnRequest) -> AsyncIterator[str]:
                                         and isinstance(result.content, dict)
                                         and ref[1] in result.content
                                         and (
-                                            ref[2] is None
-                                            or result.content.get(ref[2])
+                                            ref[2] is None or result.content.get(ref[2])
                                         )
                                     ):
                                         yield _sse(ref[0], result.content)

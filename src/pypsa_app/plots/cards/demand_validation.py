@@ -209,11 +209,7 @@ def main() -> None:  # noqa: PLR0912, PLR0915 (ported verbatim from zygon's dema
         pfig = go.Figure()
         if by_carrier.shape[1] > 1:
             for c in by_carrier.columns:
-                s = (
-                    weekly(by_carrier[c] / 1e3)[0]
-                    if long_run
-                    else by_carrier[c] / 1e3
-                )
+                s = weekly(by_carrier[c] / 1e3)[0] if long_run else by_carrier[c] / 1e3
                 pfig.add_scatter(
                     x=s.index, y=s, name=house_style.label_for(c), stackgroup="load"
                 )
@@ -227,12 +223,13 @@ def main() -> None:  # noqa: PLR0912, PLR0915 (ported verbatim from zygon's dema
                 showlegend=False,
             )
             pfig.add_scatter(
-                x=lo.index, y=lo, name="hourly range", line={"width": 0},
+                x=lo.index,
+                y=lo,
+                name="hourly range",
+                line={"width": 0},
                 fill="tonexty",
             )
-            pfig.add_scatter(
-                x=mean.index, y=mean, name="total load (weekly mean)"
-            )
+            pfig.add_scatter(x=mean.index, y=mean, name="total load (weekly mean)")
         else:
             pfig.add_scatter(x=n.snapshots, y=total / 1e3, name="total load")
         if scaled:

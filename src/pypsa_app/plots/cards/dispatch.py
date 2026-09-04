@@ -52,7 +52,10 @@ def stack_of(n: pypsa.Network, top: int) -> Stack:
             "empty -- is it solved?)"
         )
     by_carrier = (
-        n.generators_t.p[cols_present].T.groupby(gen.carrier.reindex(cols_present)).sum().T
+        n.generators_t.p[cols_present]
+        .T.groupby(gen.carrier.reindex(cols_present))
+        .sum()
+        .T
         / 1e3
     )  # GW
     if not n.storage_units.empty:
@@ -61,8 +64,7 @@ def stack_of(n: pypsa.Network, top: int) -> Stack:
         sp = n.storage_units_t.p[su_cols]
         if not sp.empty:
             dis = (
-                sp.clip(lower=0).T.groupby(su.carrier.reindex(sp.columns)).sum().T
-                / 1e3
+                sp.clip(lower=0).T.groupby(su.carrier.reindex(sp.columns)).sum().T / 1e3
             )
             for c in dis.columns:
                 by_carrier[c] = by_carrier.get(c, 0.0) + dis[c]
@@ -76,16 +78,19 @@ def stack_of(n: pypsa.Network, top: int) -> Stack:
     stack = by_carrier[keep].clip(lower=0)
     eload = n.loads[n.loads.bus.isin(elec)]
     ldyn = n.loads_t.p_set
-    lseries = pd.DataFrame(
-        {
-            name: (
-                ldyn[name]
-                if name in ldyn.columns
-                else pd.Series(n.loads.loc[name, "p_set"], index=n.snapshots)
-            )
-            for name in eload.index
-        }
-    ).sum(axis=1) / 1e3
+    lseries = (
+        pd.DataFrame(
+            {
+                name: (
+                    ldyn[name]
+                    if name in ldyn.columns
+                    else pd.Series(n.loads.loc[name, "p_set"], index=n.snapshots)
+                )
+                for name in eload.index
+            }
+        ).sum(axis=1)
+        / 1e3
+    )
     return stack, keep, order, lseries
 
 

@@ -420,8 +420,7 @@ def main() -> None:  # noqa: PLR0912, PLR0915 (ported verbatim from zygon's netw
         )
     elif p["optimised"] and p["expansion_inset"] and p["layer"] != "grid":
         fleet_note += (
-            " (expansion insets omitted — no distinct p_nom_opt signal in "
-            "this network)"
+            " (expansion insets omitted — no distinct p_nom_opt signal in this network)"
         )
     marks = {
         "fleet": fleet_note,
@@ -432,7 +431,8 @@ def main() -> None:  # noqa: PLR0912, PLR0915 (ported verbatim from zygon's netw
     }[p["layer"]]
     caption = (
         f"{len(buses)} transmission nodes (co-located distribution buses "
-        "rolled up); " + marks
+        "rolled up); "
+        + marks
         + ("; dashed outlines = the model's onshore regions" if regions else "")
         + ("; baseline left, run right, shared scales" if ref_readings else "")
         + f". {lib.resolution_note(n)}."
@@ -450,9 +450,7 @@ def main() -> None:  # noqa: PLR0912, PLR0915 (ported verbatim from zygon's netw
     if p["optimised"]:
         # gated on the mode alone (not on whether insets drew), so the pin
         # key-set is deterministic, the brownfield variant gains no keys
-        expanded = {
-            c: max(v - brown_raw.get(c, 0.0), 0.0) for c, v in tot_raw.items()
-        }
+        expanded = {c: max(v - brown_raw.get(c, 0.0), 0.0) for c, v in tot_raw.items()}
         numbers["fleet_gw_brownfield_by_carrier"] = {
             c: round(v, 2)
             for c, v in sorted(brown_raw.items(), key=lambda cv: -cv[1])

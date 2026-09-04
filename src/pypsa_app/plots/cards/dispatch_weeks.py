@@ -197,7 +197,11 @@ def draw(
     if any(v.min() < 0 for v in neg):
         ax.stackplot(x, neg, colors=colors, alpha=0.9)
     ax.plot(
-        x, load.to_numpy() / 1e3, ls="--", color=house_style.THEME["ink"], lw=1.5,
+        x,
+        load.to_numpy() / 1e3,
+        ls="--",
+        color=house_style.THEME["ink"],
+        lw=1.5,
         label="electricity load",
     )
     ax.axhline(0, color=house_style.THEME["zero"], lw=1.4, zorder=5)
@@ -296,11 +300,14 @@ def main() -> None:  # noqa: PLR0912, PLR0915 (ported verbatim from zygon's disp
         )
         / 1e3
     )
-    ymin = min(
-        float(window(b, s, days)[draw_order].clip(upper=0).sum(axis=1).min())
-        for b, *_ in rows
-        for _, s in windows
-    ) / 1e3
+    ymin = (
+        min(
+            float(window(b, s, days)[draw_order].clip(upper=0).sum(axis=1).min())
+            for b, *_ in rows
+            for _, s in windows
+        )
+        / 1e3
+    )
 
     # deterministic layout, the PANELS are fixed at a pleasant ~2:1 aspect
     # and the figure is sized around them. The legend gets its own
@@ -352,13 +359,22 @@ def main() -> None:  # noqa: PLR0912, PLR0915 (ported verbatim from zygon's disp
             wl = window(load, start, days)
             ylab = (f"GW -- {label}" if nrow > 1 else "GW") if col == 0 else ""
             draw(
-                axes[row][col], wb, wl, draw_order, cols, ylab,
+                axes[row][col],
+                wb,
+                wl,
+                draw_order,
+                cols,
+                ylab,
                 f"{season}: {start} + {days} days" if row == 0 else "",
             )
             axes[row][col].set_ylim(min(ymin * 1.08, 0), ymax * 1.12)
     handles, labels = axes[0][-1].get_legend_handles_labels()
     fig.legend(
-        handles, labels, loc="upper left", ncol=leg_cols, fontsize=9,
+        handles,
+        labels,
+        loc="upper left",
+        ncol=leg_cols,
+        fontsize=9,
         bbox_to_anchor=((fig_w - leg_w - rm) / fig_w, grid_top + 0.02),
     )
     title = p["title"] or (
@@ -366,9 +382,14 @@ def main() -> None:  # noqa: PLR0912, PLR0915 (ported verbatim from zygon's disp
         + (" -- baseline (top) vs run (bottom)" if nrow > 1 else "")
     )
     fig.suptitle(
-        title, x=0.01, ha="left", y=1 - 0.1 / fig_h, va="top",
+        title,
+        x=0.01,
+        ha="left",
+        y=1 - 0.1 / fig_h,
+        va="top",
         fontsize=house_style.THEME["title_size"] - 4,
-        fontweight=house_style.THEME["title_weight"], color=house_style.THEME["ink"],
+        fontweight=house_style.THEME["title_weight"],
+        color=house_style.THEME["ink"],
     )
 
     # numbers: snapshot-weighted energy, so coarse (3h) grids read as GWh

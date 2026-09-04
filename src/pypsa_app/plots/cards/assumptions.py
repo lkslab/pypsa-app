@@ -292,11 +292,13 @@ def main() -> None:  # noqa: PLR0915 (ported verbatim from zygon's assumptions m
     for yi, c in zip(y, ren, strict=True):
         lo, hi = ren[c].get("cf_min"), ren[c].get("cf_max")
         if lo is not None:
-            ax_cf.plot(
-                [lo, hi], [yi, yi], lw=5, color=cols[c], solid_capstyle="round"
-            )
+            ax_cf.plot([lo, hi], [yi, yi], lw=5, color=cols[c], solid_capstyle="round")
             ax_cf.text(
-                hi, yi, f" {lo:.2f}-{hi:.2f}", va="center", fontsize=8.5,
+                hi,
+                yi,
+                f" {lo:.2f}-{hi:.2f}",
+                va="center",
+                fontsize=8.5,
                 color=house_style.THEME["ink"],
             )
     ax_cf.set_yticks(y)
@@ -325,7 +327,13 @@ def main() -> None:  # noqa: PLR0915 (ported verbatim from zygon's assumptions m
     _panel(ax_pc, list(plants), g, rg, cols, "capex EUR/kW/a (electric output)")
     g, rg = getter("plants", "efficiency")
     _panel(
-        ax_ef, list(plants), g, rg, cols, "efficiency (output/input)", "{:.2f}",
+        ax_ef,
+        list(plants),
+        g,
+        rg,
+        cols,
+        "efficiency (output/input)",
+        "{:.2f}",
         ticks=False,
     )
     ax_ef.set_xlim(0, 1.15)
