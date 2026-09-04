@@ -1,0 +1,13 @@
+{
+ "bus_carrier": "AC",
+ "by_node": {
+  "GB0 0": 680.82,
+  "GB0 1": 680.82,
+  "GB0 2": 680.82
+ },
+ "max": 680.82,
+ "mean": 680.82,
+ "min": 680.82,
+ "quantity": "price",
+ "unit": "EUR/MWh"
+}

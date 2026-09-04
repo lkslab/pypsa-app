@@ -101,4 +101,16 @@ CARDS: list[CardCase] = [
     # path (see test_flow_map_h2_without_pipelines_errors) rather than a
     # renderable case; only the default elec carrier is QA'd here.
     CardCase(card="flow_map", suffix="", mode="single"),
+    CardCase(
+        card="region_map",
+        suffix="+price",
+        params={"quantity": "price"},
+        mode="single",
+    ),
+    CardCase(
+        card="region_map",
+        suffix="+demand",
+        params={"quantity": "demand"},
+        mode="single",
+    ),
 ]
