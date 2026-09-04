@@ -3,11 +3,12 @@
 Every run executes as a Prefect flow run whose id is ``Run.id`` (local
 in-process, HPC through the Snakedispatch wrapper flow), and both flows write
 their own terminal snapshot and fire their own callback on a fresh terminal
-transition (``tasks/run_flows.py``). So on a healthy day this poller finds
-nothing to do: its job is the failure a flow cannot report about itself — the
-worker got SIGKILLed, the flow died between the row's insert and its own
-first write, or Prefect lost the flow run outright. It never mirrors logs or
-task-level state, only the row's coarse status, and only forward: a row is
+transition (``tasks/run_local.py``, ``tasks/run_hpc.py``). So on a healthy
+day this poller finds nothing to do: its job is the failure a flow cannot
+report about itself — the worker got SIGKILLed, the flow died between the
+row's insert and its own first write, or Prefect lost the flow run outright.
+It never mirrors logs or task-level state, only the row's coarse status, and
+only forward: a row is
 never moved back to an earlier non-terminal stage, and a terminal row is
 never revisited (it is excluded from the query that feeds this in the first
 place).

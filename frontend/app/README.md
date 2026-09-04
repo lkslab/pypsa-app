@@ -57,7 +57,7 @@ they explain most of the shell.
 | `src/features/<domain>/` | One domain each: its pages, its panels, its dialogs |
 | `src/stores/` | Zustand stores and the hooks that read them. `tabs`, `workspace-layout` and `theme` persist to localStorage. `auth.tsx` is the session and capability source of truth |
 | `src/lib/` (root) | Leaf utilities — formatting, keys, small hooks. Imports nothing from the app |
-| `src/lib/api/` | `client.ts` is the HTTP boundary, `queries.ts` the cached reads and writes |
+| `src/lib/api/` | `client.ts` is the HTTP boundary, `queries/` the cached reads and writes (barrel `index.ts`, one file per domain, `keys.ts` cache-key factories, `shared.ts`) |
 | `src/lib/registry/` | Static PyPSA knowledge: component specs, carrier colours |
 
 Three stores persist, each under its own key: `tabs` as `pypsa-editor-tabs`,
@@ -76,8 +76,8 @@ someone else saved first.
 
 ## Conventions
 
-- Every backend call that wants caching goes through `lib/api/queries.ts`; its header names the
-  few deliberate exceptions.
+- Every backend call that wants caching goes through `lib/api/queries/`; its barrel's header names
+  the few deliberate exceptions.
 - `lib/` root and `lib/registry/` are leaves: they import nothing from `stores/` or `features/`.
   `lib/api/` is the one exception and it is deliberate — it is an orchestration layer, so a delete
   can close the tab that pointed at the deleted thing and a background task can report progress.

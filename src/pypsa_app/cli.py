@@ -152,14 +152,16 @@ def _register(target: Path) -> None:
         project_registry,
     )
     from pypsa_app.backend.services.record import (  # noqa: PLC0415
+        ACCEPTED_SOURCE_SUFFIXES,
         SUPPORTED_SOURCE_SUFFIXES,
     )
     from pypsa_app.backend.settings import settings  # noqa: PLC0415
     from pypsa_app.backend.utils.validation import InvalidPathError  # noqa: PLC0415
 
     if not target.is_dir() and target.suffix.lower() not in SUPPORTED_SOURCE_SUFFIXES:
-        accepted = ", ".join(sorted(SUPPORTED_SOURCE_SUFFIXES))
-        msg = f"TARGET must be a directory or one of {accepted}: {target}"
+        msg = (
+            f"TARGET must be a directory or one of {ACCEPTED_SOURCE_SUFFIXES}: {target}"
+        )
         raise click.UsageError(msg)
 
     settings.networks_path.mkdir(parents=True, exist_ok=True)

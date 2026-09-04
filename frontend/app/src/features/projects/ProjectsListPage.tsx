@@ -28,7 +28,7 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty"
 import { ColumnsMenu, FacetFilter, ListTable, type ListColumn } from "@/components/list-controls"
-import { ListBody, ListShell } from "@/components/list-page"
+import { ListBody, ListShell, PAGE_SIZE } from "@/components/list-page"
 import { IconButton } from "@/components/icon-button"
 import type { ProjectResponse } from "@/lib/api/client"
 import { createAgentSession, showApiError, useCreateProject, useProjects } from "@/lib/api/queries"
@@ -38,8 +38,6 @@ import { useAuth } from "@/stores/auth"
 import { showDialog } from "@/stores/dialogs"
 import { useListState, useOffsetGuard } from "@/stores/use-list-state"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
-
-const PAGE_SIZE = 25
 
 const VISIBILITY_OPTIONS = [
   { value: "public", label: "Public" },

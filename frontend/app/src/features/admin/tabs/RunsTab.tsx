@@ -2,7 +2,7 @@ import { Loader2, Server, Trash2 } from "lucide-react"
 import { useNavigate } from "react-router"
 import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty"
 import { FacetFilter, ListTable, type ListColumn } from "@/components/list-controls"
-import { ListBody } from "@/components/list-page"
+import { ListBody, PAGE_SIZE } from "@/components/list-page"
 import { IconButton } from "@/components/icon-button"
 import { DateTime } from "@/components/date-time"
 import { humanize } from "@/lib/format"
@@ -11,8 +11,6 @@ import { useListState, useOffsetGuard } from "@/stores/use-list-state"
 import type { RunSummary } from "@/lib/api/client"
 import { useAdminRuns } from "@/lib/api/queries"
 import { RunStatusBadge } from "@/features/runs/status"
-
-const PAGE_SIZE = 25
 
 const RUN_COLUMNS: ListColumn<RunSummary>[] = [
   { value: "status", label: "Status", cell: (r) => <RunStatusBadge status={r.status} /> },

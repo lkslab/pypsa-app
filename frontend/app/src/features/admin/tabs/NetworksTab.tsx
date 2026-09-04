@@ -3,7 +3,7 @@ import { useNavigate } from "react-router"
 import { Badge } from "@/components/ui/badge"
 import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty"
 import { FacetFilter, ListTable, type ListColumn } from "@/components/list-controls"
-import { ListBody } from "@/components/list-page"
+import { ListBody, PAGE_SIZE } from "@/components/list-page"
 import { IconButton } from "@/components/icon-button"
 import { DateTime } from "@/components/date-time"
 import { formatBytes, humanize } from "@/lib/format"
@@ -11,8 +11,6 @@ import { showDialog } from "@/stores/dialogs"
 import { useListState, useOffsetGuard } from "@/stores/use-list-state"
 import type { NetworkResponse } from "@/lib/api/client"
 import { useAdminNetworks } from "@/lib/api/queries"
-
-const PAGE_SIZE = 25
 
 const NETWORK_COLUMNS: ListColumn<NetworkResponse>[] = [
   { value: "owner", label: "Owner", cellClassName: "text-sm", cell: (n) => n.owner.username },

@@ -197,7 +197,7 @@ def apply_job_snapshot(run: Run, job: dict[str, Any]) -> bool:
     """Apply a Snakedispatch job dict onto a Run row. True on fresh terminal.
 
     Only mutates the row and leaves flushing or committing to the caller
-    (``tasks/run_flows.py``'s HPC wrapper flow, at submit and on each poll).
+    (``tasks/run_hpc.py``'s HPC wrapper flow, at submit and on each poll).
 
     Returns True exactly when the run freshly entered a terminal status on
     this call, so the caller fires a callback exactly once.

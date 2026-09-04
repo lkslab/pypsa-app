@@ -30,7 +30,7 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty"
 import { ColumnsMenu, FacetFilter, ListTable, type ListColumn } from "@/components/list-controls"
-import { ListBody, ListShell } from "@/components/list-page"
+import { ListBody, ListShell, PAGE_SIZE } from "@/components/list-page"
 import { IconButton } from "@/components/icon-button"
 import { useAuth, useIsOwner, useMayWrite } from "@/stores/auth"
 import type { NetworkResponse } from "@/lib/api/client"
@@ -49,8 +49,6 @@ import {
 } from "@/features/projects/AssignProjectMenu"
 import { useListState, useOffsetGuard } from "@/stores/use-list-state"
 import { showDialog } from "@/stores/dialogs"
-
-const PAGE_SIZE = 25
 
 const ACCEPTED_UPLOAD_EXTENSIONS = /\.(nc|h5|xlsx)$/i
 

@@ -14,7 +14,7 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty"
 import { ColumnsMenu, FacetFilter, ListTable, type ListColumn } from "@/components/list-controls"
-import { ListBody, ListShell } from "@/components/list-page"
+import { ListBody, ListShell, PAGE_SIZE } from "@/components/list-page"
 import { IconButton } from "@/components/icon-button"
 import { useAuth, useIsOwner, useMayWrite } from "@/stores/auth"
 import type { RunStatus, RunSummary } from "@/lib/api/client"
@@ -30,8 +30,6 @@ import {
   ProjectCell,
   useProjectFacetOptions,
 } from "@/features/projects/AssignProjectMenu"
-
-const PAGE_SIZE = 25
 
 const COLUMNS: ListColumn<RunSummary>[] = [
   { value: "status", label: "Status", cell: (r) => <RunStatusBadge status={r.status} /> },
