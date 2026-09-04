@@ -78,6 +78,7 @@ from pypsa_app.backend.services.project_workdir import (
 from pypsa_app.backend.services.run_dispatch import (
     RunCreateParams,
     dispatch_run,
+    get_user_backends,
     resolve_run_target,
 )
 from pypsa_app.backend.services.workdir_git import GitReadError
@@ -497,7 +498,7 @@ async def create_agent_baseline(
     session = context.turn.session
     project = _session_project(db, context)
 
-    available = _get_user_backends(user, db)
+    available = get_user_backends(user, db)
     if not available:
         raise HTTPException(503, "No execution backends available")
     if body.backend_id is not None:
