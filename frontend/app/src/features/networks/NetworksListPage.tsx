@@ -12,7 +12,6 @@ import {
   Plus,
   Trash2,
   User,
-  X,
 } from "lucide-react"
 import { toast } from "sonner"
 import { Badge } from "@/components/ui/badge"
@@ -30,14 +29,8 @@ import {
   EmptyHeader,
   EmptyTitle,
 } from "@/components/ui/empty"
-import {
-  ColumnsMenu,
-  FacetFilter,
-  ListTable,
-  Pager,
-  SearchInput,
-  type ListColumn,
-} from "@/components/list-controls"
+import { ColumnsMenu, FacetFilter, ListTable, type ListColumn } from "@/components/list-controls"
+import { ListBody, ListShell } from "@/components/list-page"
 import { IconButton } from "@/components/icon-button"
 import { useAuth, useIsOwner, useMayWrite } from "@/stores/auth"
 import type { NetworkResponse } from "@/lib/api/client"
@@ -139,7 +132,7 @@ export default function NetworksListPage() {
     COLUMNS,
     { sortBy: "created_at", pageSize: PAGE_SIZE, facets: ["owner", "visibility", "project"] },
   )
-  const { search, offset, sortBy, sortDir, owner, visibility, project } = list
+  const { offset, sortBy, sortDir, owner, visibility, project } = list
   const projectOptions = useProjectFacetOptions()
   const projects = useProjectLookup()
   const { data, isLoading, isFetching, error, refetch } = useNetworks(params)
@@ -185,7 +178,7 @@ export default function NetworksListPage() {
     : { onDragEnter, onDragLeave, onDragOver: (e: DragEvent) => e.preventDefault(), onDrop }
 
   return (
-    <div className="relative h-full overflow-y-auto" {...dropHandlers}>
+    <div className="relative h-full" {...dropHandlers}>
       {dragging && (
         <div className="pointer-events-none absolute inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm">
           <div className="rounded-lg border-2 border-dashed border-primary px-8 py-6 text-sm font-medium">
@@ -193,13 +186,11 @@ export default function NetworksListPage() {
           </div>
         </div>
       )}
-      <div className="mx-auto flex max-w-5xl flex-col gap-8 px-6 py-10">
-        <div className="flex flex-wrap items-end gap-4">
-          <div className="min-w-0 flex-1">
-            <h1 className="text-2xl font-semibold tracking-tight">Networks</h1>
-            <p className="text-sm text-muted-foreground">Browse, inspect and solve energy system networks.</p>
-          </div>
-          <div className="flex items-center gap-2">
+      <ListShell
+        title="Networks"
+        description="Browse, inspect and solve energy system networks."
+        actions={
+          <>
             <Button variant="outline" onClick={openAddNetwork}>
               <Plus className="size-4" />
               Import network
@@ -210,9 +201,9 @@ export default function NetworksListPage() {
                 Launch run
               </Button>
             )}
-          </div>
-        </div>
-
+          </>
+        }
+      >
         {activeRuns > 0 && (
           <button
             onClick={() => navigate("/runs")}
@@ -224,17 +215,16 @@ export default function NetworksListPage() {
           </button>
         )}
 
-        <div className="flex flex-col gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            {isFetching && <Loader2 className="size-3.5 animate-spin text-muted-foreground" />}
-            <div className="ml-auto flex flex-wrap items-center gap-2">
-              <SearchInput
-                className="w-56"
-                inputClassName="h-8"
-                placeholder="Search networks…"
-                value={search}
-                onChange={(v) => setList({ search: v, offset: 0 })}
-              />
+        <ListBody
+          list={list}
+          setList={setList}
+          filtered={filtered}
+          clearFilters={clearFilters}
+          total={total}
+          noun="network"
+          searchPlaceholder="Search networks…"
+          facets={
+            <>
               <FacetFilter
                 title="Owner"
                 icon={User}
@@ -258,20 +248,19 @@ export default function NetworksListPage() {
                 selected={project}
                 onChange={(v) => setList({ project: v, offset: 0 })}
               />
-              {filtered && (
-                <Button variant="ghost" size="sm" onClick={clearFilters}>
-                  <X />
-                  Reset
-                </Button>
-              )}
+            </>
+          }
+          trailing={
+            <>
+              {isFetching && <Loader2 className="size-3.5 animate-spin text-muted-foreground" />}
               <ColumnsMenu
                 columns={COLUMNS}
                 hidden={list.hiddenCols}
                 onChange={(v) => setList({ hiddenCols: v })}
               />
-            </div>
-          </div>
-
+            </>
+          }
+        >
           <ListTable
             columns={visibleColumns}
             rows={data?.data}
@@ -402,15 +391,8 @@ export default function NetworksListPage() {
               </Empty>
             }
           />
-
-          <div className="flex items-center justify-between text-sm text-muted-foreground">
-            <span>
-              {total} network{total === 1 ? "" : "s"}
-            </span>
-            <Pager offset={offset} pageSize={PAGE_SIZE} total={total} onOffset={(o) => setList({ offset: o })} />
-          </div>
-        </div>
-      </div>
+        </ListBody>
+      </ListShell>
     </div>
   )
 }
