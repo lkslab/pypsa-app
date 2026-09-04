@@ -826,6 +826,7 @@ export default function RunDetailPage() {
         <div className="flex min-w-0 items-center gap-2">
           <span className="truncate text-sm font-medium">{run.workflow}</span>
           <RunStatusBadge status={run.status} />
+          {run.kind === "baseline" && <Badge variant="outline">Baseline</Badge>}
           {run.git_dirty && (
             <Badge
               variant="outline"

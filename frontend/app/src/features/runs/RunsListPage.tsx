@@ -1,4 +1,5 @@
 import { Activity, Ban, Folder, Loader2, MoreHorizontal, Play, RotateCcw, Server, Trash2, X } from "lucide-react"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -206,7 +207,10 @@ export default function RunsListPage() {
             onRowClick={(r) => navigate(`/runs/${r.id}`)}
             renderPrimaryCell={(r) => (
               <>
-                <div className="max-w-72 truncate font-medium">{r.workflow}</div>
+                <div className="flex max-w-72 items-center gap-2">
+                  <div className="truncate font-medium">{r.workflow}</div>
+                  {r.kind === "baseline" && <Badge variant="outline">Baseline</Badge>}
+                </div>
                 <div className="truncate text-xs text-muted-foreground">
                   {r.git_sha?.slice(0, 8) ?? r.git_ref ?? "default"}
                   {r.git_dirty && (
