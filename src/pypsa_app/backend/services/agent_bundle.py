@@ -13,17 +13,28 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
+import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import yaml
 
+from pypsa_app.backend.models import Project, Run, RunStatus
 from pypsa_app.backend.referee.bundle import Bundle, ConfigChange, check_bundle, fold
 from pypsa_app.backend.referee.config_static import check_config_static
-from pypsa_app.backend.referee.extraction import check_extraction_static
+from pypsa_app.backend.referee.extraction import (
+    check_extraction_static,
+    run_extraction,
+)
+from pypsa_app.backend.referee.network_asserts import (
+    NetworkStage,
+    check_network_asserts,
+)
 from pypsa_app.backend.referee.report import check_report
 from pypsa_app.backend.referee.tracker import check_tracker, settled_value
+from pypsa_app.backend.referee.verdict import Verdict
 from pypsa_app.backend.services.agent_artifacts import read_artifact
 from pypsa_app.backend.services.backend_registry import LOCAL_BACKEND_URL
 from pypsa_app.backend.services.baseline_profile import (
@@ -37,6 +48,7 @@ from pypsa_app.backend.services.baseline_profile import (
     verify_pairs,
 )
 from pypsa_app.backend.services.project_workdir import (
+    SESSION_RUNS_DIR,
     bundle_run_dir,
     bundle_run_reldir,
     has_workflow_clone,
@@ -46,6 +58,7 @@ from pypsa_app.backend.services.project_workdir import (
 )
 from pypsa_app.backend.services.run_dispatch import RunCreateParams, dispatch_run
 from pypsa_app.backend.settings import settings
+from pypsa_app.constants import APP_DIR_NAME
 
 if TYPE_CHECKING:
     import uuid
@@ -53,16 +66,26 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
-    from pypsa_app.backend.models import (
-        AgentSession,
-        Project,
-        Run,
-        SnakedispatchBackend,
-        User,
-    )
+    from pypsa_app.backend.models import AgentSession, SnakedispatchBackend, User
     from pypsa_app.backend.referee.bundle import ModelName
 
+logger = logging.getLogger(__name__)
+
 MANIFEST_NAME = "manifest.json"
+BundleVerdict = Literal["pass", "fail", "infra-error"]
+
+# Terminal statuses that settle without post-run checks: the run never
+# produced artifacts to check, and the resume's existing log tail already
+# carries the failure detail.
+_NO_CHECKS_VERDICT: dict[RunStatus, BundleVerdict] = {
+    RunStatus.FAILED: "fail",
+    RunStatus.CRASHED: "infra-error",
+}
+
+_BUNDLE_CONFIGFILE_RE = re.compile(
+    rf"{re.escape(APP_DIR_NAME)}/sessions/[^/]+/{re.escape(SESSION_RUNS_DIR)}"
+    r"/(\d+)/config\.yaml"
+)
 
 
 class BundleError(Exception):
@@ -242,12 +265,196 @@ def read_manifest(
     return manifest
 
 
+def bundle_run_index_from_configfile(configfile: str) -> int | None:
+    """The `<k>` a bundle run's configfile encodes, `None` on any other shape."""
+    match = _BUNDLE_CONFIGFILE_RE.fullmatch(configfile)
+    return int(match.group(1)) if match else None
+
+
+def _manifest_relpath(index: int) -> str:
+    """A bundle run's manifest path, relative to its session dir."""
+    return f"{SESSION_RUNS_DIR}/{index}/{MANIFEST_NAME}"
+
+
+def _one_fail(code: str, msg: str) -> Verdict:
+    verdict = Verdict(checker="bundle-settlement")
+    verdict.fail(code, msg)
+    return verdict
+
+
+def _verdict_block(
+    verdict: BundleVerdict, checks: Verdict | None, manifest_relpath: str | None
+) -> str:
+    lines = [f"Bundle verdict: {verdict}"]
+    if verdict != "pass" and checks is not None:
+        lines.append(checks.fail_lines())
+    if manifest_relpath is not None:
+        lines.append(f"Manifest: {manifest_relpath} (session artifact)")
+    return "\n".join(lines)
+
+
+_NETWORK_STAGES: tuple[NetworkStage, ...] = ("solved", "prepared")
+
+
+def _pick_network(
+    workdir: Path, verify: list[dict[str, Any]]
+) -> tuple[Verdict, tuple[NetworkStage, str] | None]:
+    """The assert network: the first existing `solved` verify path, else the
+    first existing `prepared` one. Every declared path that is missing on
+    disk earns a warn, whether or not it ends up chosen."""
+    checks = Verdict(checker="bundle-settlement")
+    existing: dict[NetworkStage, list[str]] = {"solved": [], "prepared": []}
+    for entry in verify:
+        stage = entry.get("stage")
+        relpath = str(entry.get("path", ""))
+        if (workdir / relpath).is_file():
+            if stage in existing:
+                existing[stage].append(relpath)
+        else:
+            checks.warn("artifact-missing", relpath)
+
+    for stage in _NETWORK_STAGES:
+        if existing[stage]:
+            return checks, (stage, existing[stage][0])
+    checks.fail("no-network", "no verify network exists in the workdir")
+    return checks, None
+
+
+def _settle_completed(
+    project: Project, session_id: uuid.UUID, index: int, manifest: dict[str, Any]
+) -> tuple[BundleVerdict, Verdict]:
+    """Post-run checks for a completed bundle run: cited asserts against the
+    picked network, plus extraction when declared and exec is active."""
+    bundle_text = read_artifact(project, session_id, "bundle.yaml")
+    bundle, _parse_verdict = check_bundle(bundle_text)
+    if bundle is None:
+        return "infra-error", _one_fail(
+            "bundle-unparseable", "bundle.yaml no longer parses"
+        )
+
+    workdir = project_dir(project)
+    checks, picked = _pick_network(workdir, manifest.get("verify") or [])
+    if picked is not None:
+        stage, relpath = picked
+        network_path = workdir / relpath
+        checks.merge(
+            check_network_asserts(bundle, network_path, stage, settings.knowledge_path)
+        )
+        if _extraction_declared(bundle):
+            if settings.agent_exec_active:
+                outdir = bundle_run_dir(project, session_id, index) / "extraction"
+                checks.merge(run_extraction(bundle, workdir, network_path, outdir))
+            else:
+                checks.skip(
+                    "extraction-disabled",
+                    "extraction scripts do not run in this deployment",
+                )
+
+    verdict: BundleVerdict = "fail" if checks.failed else "pass"
+    return verdict, checks
+
+
+def _write_manifest_verdict(
+    project: Project,
+    session_id: uuid.UUID,
+    index: int,
+    manifest: dict[str, Any],
+    verdict: BundleVerdict,
+    checks: Verdict,
+) -> None:
+    manifest["verdict"] = verdict
+    manifest["findings"] = [finding.model_dump() for finding in checks.findings]
+    manifest["settled_at"] = datetime.now(UTC).isoformat()
+    path = bundle_run_dir(project, session_id, index) / MANIFEST_NAME
+    path.write_text(json.dumps(manifest, indent=2))
+
+
+def _resolve_manifest(
+    db: Session, run: Run, index: int
+) -> tuple[Project, uuid.UUID, dict[str, Any]] | Verdict:
+    """The bundle run's project, session id, and manifest, or a single-fail
+    Verdict naming what went wrong."""
+    if run.project_id is None or run.agent_session_id is None:
+        return _one_fail(
+            "bundle-run-unlinked", "run is missing its project or session"
+        )
+    project = db.get(Project, run.project_id)
+    if project is None:
+        return _one_fail("project-missing", "run's project no longer exists")
+    session_id = run.agent_session_id
+    try:
+        manifest = read_manifest(project, session_id, index)
+    except (OSError, json.JSONDecodeError):
+        return _one_fail(
+            "manifest-unreadable", f"manifest unreadable: {_manifest_relpath(index)}"
+        )
+    return project, session_id, manifest
+
+
+def settle_bundle_run(db: Session, run: Run) -> str:
+    """Post-run settlement for a bundle run: checks, manifest rewrite, and
+    the resume text block reporting the verdict.
+
+    Any internal error settles as "infra-error" with a one-line reason
+    instead of raising, so a settlement bug never breaks the resume sweep.
+    """
+    index = bundle_run_index_from_configfile(run.configfile or "")
+    manifest_relpath = _manifest_relpath(index) if index is not None else None
+
+    if run.status in _NO_CHECKS_VERDICT:
+        return _verdict_block(_NO_CHECKS_VERDICT[run.status], None, manifest_relpath)
+
+    if index is None:
+        return _verdict_block(
+            "infra-error",
+            _one_fail("bundle-run-unlinked", "run's configfile is not a bundle run"),
+            manifest_relpath,
+        )
+
+    resolved = _resolve_manifest(db, run, index)
+    if isinstance(resolved, Verdict):
+        return _verdict_block("infra-error", resolved, manifest_relpath)
+    project, session_id, manifest = resolved
+
+    try:
+        verdict, checks = _settle_completed(project, session_id, index, manifest)
+    except Exception:
+        logger.warning(
+            "Bundle settlement checks failed for run %s", run.id, exc_info=True
+        )
+        return _verdict_block(
+            "infra-error",
+            _one_fail(
+                "settlement-error", "internal error while running post-run checks"
+            ),
+            manifest_relpath,
+        )
+
+    try:
+        _write_manifest_verdict(project, session_id, index, manifest, verdict, checks)
+    except OSError:
+        logger.warning("Manifest rewrite failed for run %s", run.id, exc_info=True)
+        return _verdict_block(
+            "infra-error",
+            _one_fail(
+                "manifest-write-failed",
+                f"could not rewrite manifest: {manifest_relpath}",
+            ),
+            manifest_relpath,
+        )
+
+    return _verdict_block(verdict, checks, manifest_relpath)
+
+
 __all__ = [
     "MANIFEST_NAME",
     "BundleError",
     "BundleRunSpec",
+    "BundleVerdict",
     "build_run_spec",
+    "bundle_run_index_from_configfile",
     "gate_bundle",
     "read_manifest",
+    "settle_bundle_run",
     "submit_bundle",
 ]

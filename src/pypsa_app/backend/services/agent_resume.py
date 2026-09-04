@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     import uuid
 
     from sqlalchemy.engine import CursorResult
+    from sqlalchemy.orm import Session
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
@@ -26,6 +27,7 @@ from pypsa_app.backend.models import (
     RunStatus,
     _utcnow,
 )
+from pypsa_app.backend.services.agent_bundle import settle_bundle_run
 from pypsa_app.backend.services.agent_history import build_history
 from pypsa_app.backend.services.agent_turns import start_turn
 from pypsa_app.backend.services.backend_registry import backend_registry
@@ -142,8 +144,9 @@ def _log_tail(run: Run) -> str:
     return _truncate_tail(text) or _LOGS_UNAVAILABLE
 
 
-def _build_message_text(run: Run) -> str:
-    """The injected user turn with status, imported networks, and a failure log tail."""
+def _build_message_text(db: Session, run: Run) -> str:
+    """The injected user turn with status, imported networks, an optional
+    bundle verdict, and a failure log tail."""
     networks = run.networks
     listed = ", ".join(f"{n.name} ({n.id})" for n in networks) if networks else "none"
     status_line = f"Run {run.id} finished with status {run.status.value}"
@@ -153,6 +156,8 @@ def _build_message_text(run: Run) -> str:
         f"{status_line}.",
         f"Imported networks: {listed}",
     ]
+    if run.kind == "bundle":
+        lines += ["", settle_bundle_run(db, run)]
     if run.status in _FAILURE_STATUSES:
         lines += ["", "Recent logs:", _log_tail(run)]
     return "\n".join(lines)
@@ -174,7 +179,7 @@ def _prepare_resume(run_id: uuid.UUID) -> dict[str, Any] | None:
         if session is None:
             return None
 
-        text = _build_message_text(run)
+        text = _build_message_text(db, run)
         run_name = run.configfile or run.workflow
         # An "event" turn, a system-styled chat row the model still reads as user.
         user_message = AgentMessage(

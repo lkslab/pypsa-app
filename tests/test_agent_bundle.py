@@ -7,8 +7,10 @@ exercised through the back-channel with a minted turn token, the
 completes, same as `tests/test_agent_baseline.py`.
 """
 
+import asyncio
 import json
 import os
+import shutil
 import subprocess
 import uuid
 from pathlib import Path
@@ -25,21 +27,29 @@ from pypsa_app.backend.models import (
     AgentMessage,
     AgentSession,
     Project,
+    Run,
+    RunStatus,
     SnakedispatchBackend,
     User,
     UserRole,
     Visibility,
 )
 from pypsa_app.backend.referee.report import report_scaffold
+from pypsa_app.backend.services import agent_resume as resume_module
 from pypsa_app.backend.services.agent_bundle import (
     BundleError,
     build_run_spec,
+    bundle_run_index_from_configfile,
     gate_bundle,
     read_manifest,
+    settle_bundle_run,
     submit_bundle,
 )
+from pypsa_app.backend.services.agent_resume import start_resume_turn
 from pypsa_app.backend.services.backend_registry import LOCAL_BACKEND_URL
 from pypsa_app.backend.services.project_workdir import (
+    bundle_run_dir,
+    bundle_run_reldir,
     ensure_session_dir,
     project_dir,
 )
@@ -48,6 +58,15 @@ from pypsa_app.backend.utils.agent_token import mint_turn_token
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
+FIXTURE_NETWORK = (
+    Path(__file__).parent
+    / "fixtures"
+    / "plots"
+    / "results"
+    / "baseline"
+    / "networks"
+    / "eur_mini.nc"
+)
 MODEL = "pypsa-eur"
 # What the fixture's default variant renders the baseline network targets to.
 RENDERED_TARGET = "results/baseline/networks/base_s_5__168H_2050.nc"
@@ -625,3 +644,320 @@ def test_route_without_project_is_409(client: TestClient, db: Session) -> None:
     )
 
     assert r.status_code == 409
+
+
+# --- settle_bundle_run --------------------------------------------------------
+
+EXTRACTION_PASS_SCRIPT = """\
+import argparse
+import csv
+from pathlib import Path
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--network", required=True)
+parser.add_argument("--outdir", required=True)
+args = parser.parse_args()
+
+outdir = Path(args.outdir)
+outdir.mkdir(parents=True, exist_ok=True)
+with (outdir / "result.csv").open("w", newline="") as fh:
+    writer = csv.writer(fh)
+    writer.writerow(["carrier", "capacity"])
+    writer.writerow(["onwind", "4.0"])
+"""
+
+
+def _bundle_run(
+    db: Session,
+    *,
+    user: User,
+    project: Project | None,
+    session_id: uuid.UUID,
+    index: int = 1,
+    status: RunStatus = RunStatus.COMPLETED,
+) -> Run:
+    run = Run(
+        id=uuid.uuid4(),
+        user_id=user.id,
+        project_id=project.id if project is not None else None,
+        agent_session_id=session_id,
+        workflow="dummy",
+        configfile=f"{bundle_run_reldir(session_id, index)}/config.yaml",
+        kind="bundle",
+        status=status,
+    )
+    db.add(run)
+    db.commit()
+    db.refresh(run)
+    return run
+
+
+def _write_manifest(
+    project: Project,
+    session_id: uuid.UUID,
+    index: int,
+    run: Run,
+    *,
+    verify: list[dict],
+) -> None:
+    manifest = {
+        "version": 1,
+        "run_id": str(run.id),
+        "index": index,
+        "model": MODEL,
+        "variant": "config.yaml",
+        "bundle_sha256": "test",
+        "configfile": run.configfile,
+        "targets": [],
+        "verify": verify,
+        "created": "2026-01-01T00:00:00+00:00",
+    }
+    path = bundle_run_dir(project, session_id, index) / "manifest.json"
+    path.write_text(json.dumps(manifest))
+
+
+def _place_network(project: Project, relpath: str) -> None:
+    dest = project_dir(project) / relpath
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(FIXTURE_NETWORK, dest)
+
+
+def test_settle_bundle_run_pass_updates_manifest_and_resume_prompt(
+    app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The default bundle cites wind's L1 boundary variant, which at the
+    # 'solved' stage carries a failing and a raising assert alongside the
+    # passing one -- 'prepared' has only the passing onwind assert, so this
+    # is the clean pass case.
+    user = db.scalar(select(User).where(User.username == "system"))
+    repo = _local_git_repo(tmp_path)
+    project = _registered_project(db, user, repo)
+    session = AgentSession(user_id=user.id, project_id=project.id)
+    db.add(session)
+    db.commit()
+    sdir = ensure_session_dir(project, session.id)
+    (sdir / "bundle.yaml").write_text(_bundle_text())
+    _place_network(project, "results/networks/prepared.nc")
+    run = _bundle_run(db, user=user, project=project, session_id=session.id)
+    _write_manifest(
+        project,
+        session.id,
+        1,
+        run,
+        verify=[{"stage": "prepared", "path": "results/networks/prepared.nc"}],
+    )
+
+    text = settle_bundle_run(db, run)
+
+    assert "Bundle verdict: pass" in text
+    assert "Manifest: runs/1/manifest.json (session artifact)" in text
+
+    manifest = read_manifest(project, session.id, 1)
+    assert manifest["verdict"] == "pass"
+    codes = [f["code"] for f in manifest["findings"]]
+    assert "assert-pass" in codes
+    assert "settled_at" in manifest
+
+    calls: list[dict] = []
+    monkeypatch.setattr(resume_module, "start_turn", lambda **kw: calls.append(kw))
+
+    asyncio.run(start_resume_turn(run.id))
+
+    db.refresh(session)
+    prompt_text = session.messages[0].parts["parts"][0]["text"]
+    assert "Bundle verdict: pass" in prompt_text
+    assert "Manifest: runs/1/manifest.json (session artifact)" in prompt_text
+    assert len(calls) == 1
+
+
+def test_settle_bundle_run_failing_assert_settles_fail(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    user = db.scalar(select(User).where(User.username == "system"))
+    repo = _local_git_repo(tmp_path)
+    project = _registered_project(db, user, repo)
+    session = AgentSession(user_id=user.id, project_id=project.id)
+    db.add(session)
+    db.commit()
+    sdir = ensure_session_dir(project, session.id)
+    (sdir / "bundle.yaml").write_text(_bundle_text())
+    _place_network(project, "results/networks/solved.nc")
+    run = _bundle_run(db, user=user, project=project, session_id=session.id)
+    _write_manifest(
+        project,
+        session.id,
+        1,
+        run,
+        verify=[{"stage": "solved", "path": "results/networks/solved.nc"}],
+    )
+
+    text = settle_bundle_run(db, run)
+
+    assert "Bundle verdict: fail" in text
+    assert "offshore DC wind generators should appear" in text
+
+    manifest = read_manifest(project, session.id, 1)
+    assert manifest["verdict"] == "fail"
+    codes = [f["code"] for f in manifest["findings"]]
+    assert "assert-failed" in codes
+    assert "assert-error" in codes
+
+
+def test_settle_bundle_run_missing_solved_falls_back_to_prepared(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    user = db.scalar(select(User).where(User.username == "system"))
+    repo = _local_git_repo(tmp_path)
+    project = _registered_project(db, user, repo)
+    session = AgentSession(user_id=user.id, project_id=project.id)
+    db.add(session)
+    db.commit()
+    sdir = ensure_session_dir(project, session.id)
+    (sdir / "bundle.yaml").write_text(_bundle_text())
+    _place_network(project, "results/networks/prepared.nc")
+    run = _bundle_run(db, user=user, project=project, session_id=session.id)
+    _write_manifest(
+        project,
+        session.id,
+        1,
+        run,
+        verify=[
+            {"stage": "solved", "path": "results/networks/solved.nc"},
+            {"stage": "prepared", "path": "results/networks/prepared.nc"},
+        ],
+    )
+
+    settle_bundle_run(db, run)
+
+    manifest = read_manifest(project, session.id, 1)
+    findings = manifest["findings"]
+    assert any(
+        f["level"] == "warn"
+        and f["code"] == "artifact-missing"
+        and f["msg"] == "results/networks/solved.nc"
+        for f in findings
+    )
+    assert any(f["code"] == "assert-pass" for f in findings)
+    assert manifest["verdict"] == "pass"
+
+
+def test_settle_bundle_run_no_network_at_all_fails(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    user = db.scalar(select(User).where(User.username == "system"))
+    repo = _local_git_repo(tmp_path)
+    project = _registered_project(db, user, repo)
+    session = AgentSession(user_id=user.id, project_id=project.id)
+    db.add(session)
+    db.commit()
+    sdir = ensure_session_dir(project, session.id)
+    (sdir / "bundle.yaml").write_text(_bundle_text())
+    run = _bundle_run(db, user=user, project=project, session_id=session.id)
+    _write_manifest(
+        project,
+        session.id,
+        1,
+        run,
+        verify=[{"stage": "solved", "path": "results/networks/solved.nc"}],
+    )
+
+    text = settle_bundle_run(db, run)
+
+    assert "Bundle verdict: fail" in text
+    assert "no-network" in text
+
+    manifest = read_manifest(project, session.id, 1)
+    assert manifest["verdict"] == "fail"
+    assert any(f["code"] == "no-network" for f in manifest["findings"])
+
+
+def test_settle_bundle_run_failed_status_settles_fail_without_checks(
+    app: FastAPI, db: Session
+) -> None:
+    user = add_user(db)
+    session_id = uuid.uuid4()
+    run = _bundle_run(db, user=user, project=None, session_id=session_id)
+    run.status = RunStatus.FAILED
+    db.commit()
+
+    text = settle_bundle_run(db, run)
+
+    assert text == (
+        "Bundle verdict: fail\nManifest: runs/1/manifest.json (session artifact)"
+    )
+
+
+def test_settle_bundle_run_crashed_status_settles_infra_error(
+    app: FastAPI, db: Session
+) -> None:
+    user = add_user(db)
+    session_id = uuid.uuid4()
+    run = _bundle_run(db, user=user, project=None, session_id=session_id)
+    run.status = RunStatus.CRASHED
+    db.commit()
+
+    text = settle_bundle_run(db, run)
+
+    assert text == (
+        "Bundle verdict: infra-error\nManifest: runs/1/manifest.json (session artifact)"
+    )
+
+
+def test_settle_bundle_run_extraction_runs_and_validates_outputs(
+    app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(type(settings), "agent_exec_active", property(lambda _: True))
+    user = db.scalar(select(User).where(User.username == "system"))
+    repo = _local_git_repo(tmp_path)
+    (repo / "extract.py").write_text(EXTRACTION_PASS_SCRIPT)
+    project = _registered_project(db, user, repo)
+    session = AgentSession(user_id=user.id, project_id=project.id)
+    db.add(session)
+    db.commit()
+    sdir = ensure_session_dir(project, session.id)
+    extraction = [
+        {
+            "script": "extract.py",
+            "outputs": [
+                {"path": "result.csv", "contract": "columns: carrier, capacity"}
+            ],
+            "justified_by": {"book": "extraction", "metric": "capacity"},
+        }
+    ]
+    (sdir / "bundle.yaml").write_text(_bundle_text(extraction=extraction))
+    _place_network(project, "results/networks/prepared.nc")
+    run = _bundle_run(db, user=user, project=project, session_id=session.id)
+    _write_manifest(
+        project,
+        session.id,
+        1,
+        run,
+        verify=[{"stage": "prepared", "path": "results/networks/prepared.nc"}],
+    )
+
+    settle_bundle_run(db, run)
+
+    outdir = bundle_run_dir(project, session.id, 1) / "extraction"
+    assert (outdir / "result.csv").is_file()
+
+    manifest = read_manifest(project, session.id, 1)
+    codes = [f["code"] for f in manifest["findings"]]
+    assert "script-ran" in codes
+    assert "output" in codes
+
+
+@pytest.mark.parametrize(
+    ("configfile", "expected"),
+    [
+        (f".pypsa-app/sessions/{uuid.uuid4()}/runs/7/config.yaml", 7),
+        (f".pypsa-app/sessions/{uuid.uuid4()}/runs/1/config.yaml", 1),
+        ("config/test/config.validator.yaml", None),
+        (f".pypsa-app/sessions/{uuid.uuid4()}/runs/abc/config.yaml", None),
+        (f".pypsa-app/sessions/{uuid.uuid4()}/runs/7/config.yml", None),
+        (f"other/sessions/{uuid.uuid4()}/runs/7/config.yaml", None),
+    ],
+)
+def test_bundle_run_index_from_configfile(
+    configfile: str, expected: int | None
+) -> None:
+    assert bundle_run_index_from_configfile(configfile) == expected
