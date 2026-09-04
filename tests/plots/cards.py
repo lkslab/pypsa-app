@@ -128,4 +128,11 @@ CARDS: list[CardCase] = [
         params={"min_twh": 0.01},
         mode="multi",
     ),
+    # same fixture-scale degeneracy as energy_balance's min_twh override
+    CardCase(
+        card="compare_energy_balance",
+        suffix="",
+        params={"min_twh": 0.001},
+        mode="multi",
+    ),
 ]
