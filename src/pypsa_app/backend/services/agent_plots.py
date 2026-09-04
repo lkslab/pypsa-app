@@ -158,7 +158,7 @@ def _resolve_reference(
         return None
     try:
         run = ready_baseline(db, project, model=source.model)
-    except (BaselineError, ProfileError):
+    except (BaselineError, ProfileError, FileNotFoundError):
         return None
     if run is None:
         return None

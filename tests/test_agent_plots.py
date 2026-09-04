@@ -34,6 +34,7 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.services.baseline_profile import read_variant
 from pypsa_app.backend.services.project_workdir import (
+    app_dir,
     project_dir,
     session_dir,
     write_baseline_config,
@@ -213,6 +214,31 @@ def test_render_network_source_with_baseline_auto_reference(
     assert r.status_code == 201, r.text
     meta = _meta(project, session, "1-capacity_mix")
     assert meta["source"] == {"kind": "network", "path": "results/run/networks/net.nc"}
+    assert "solve different planning horizons" not in meta["caption"]
+
+
+def test_deleted_baseline_overlay_skips_the_reference_instead_of_500(
+    client: TestClient, db: Session
+) -> None:
+    """A COMPLETED baseline row whose overlay config was since deleted must
+    not 500 an auto-reference network render; the reference is just skipped."""
+    user = add_user(db, UserRole.ADMIN)
+    project = _new_project(db, user)
+    _baseline_run(db, project, RunStatus.COMPLETED)
+    other = project_dir(project) / "results" / "run" / "networks" / "net.nc"
+    other.parent.mkdir(parents=True)
+    shutil.copy(QA_NETWORK, other)
+    (app_dir(project) / "baselines" / DEFAULT_VARIANT).unlink()
+    token, session = _mint_turn(db, user, project)
+
+    r = _render(
+        client,
+        token,
+        source={"kind": "network", "path": "results/run/networks/net.nc"},
+    )
+
+    assert r.status_code == 201, r.text
+    meta = _meta(project, session, "1-capacity_mix")
     assert "solve different planning horizons" not in meta["caption"]
 
 
