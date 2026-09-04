@@ -69,7 +69,10 @@ async def plot_impl(  # noqa: PLR0913 the tool's full parameter set
     )
     if isinstance(outcome, PlotFailure):
         return {"error": outcome.error}
-    return outcome.model_dump()
+    # PlotOutcome carries no media_type or name, the two fields the outer
+    # turn's figure part needs to render inline instead of in an iframe.
+    # Cards render png, and the plot_id doubles as the figure's display name.
+    return outcome.model_dump() | {"media_type": "image/png", "name": outcome.plot_id}
 
 
 @plot_toolset.tool(prepare=_plot_enabled)

@@ -367,6 +367,63 @@ async def test_plot_impl_network_source_without_path_returns_error_dict(
     assert "network_path" in result["error"]
 
 
+@respx.mock
+async def test_plot_impl_success_dict_carries_media_type_and_name(
+    deps: TurnDeps,
+) -> None:
+    """PlotOutcome itself has no media_type or name, but the frontend's
+    inline-image vs iframe branch keys off media_type, and the run/figure
+    chip needs a name. plot_impl must fill both in on every successful call."""
+    respx.post(RENDER_URL).mock(
+        return_value=httpx.Response(201, json=_rendered_figure())
+    )
+    deps.model = object()  # type: ignore[assignment] # forced by the override below
+
+    def model_fn(messages, info: AgentInfo) -> ModelResponse:
+        for message in messages:
+            for part in getattr(message, "parts", []):
+                if isinstance(part, ToolReturnPart) and part.tool_name == "render_card":
+                    rendered = part.content
+                    return _final_call(
+                        info,
+                        "PlotOutcome",
+                        {
+                            "card_used": rendered["plot_id"],
+                            "plot_id": rendered["plot_id"],
+                            "figure_id": rendered["figure_id"],
+                            "interactive_id": rendered["interactive_id"],
+                            "caption": rendered["caption"],
+                            "params": rendered["params"],
+                            "numbers": rendered["numbers"],
+                        },
+                    )
+        return ModelResponse(
+            parts=[
+                ToolCallPart(
+                    tool_name="render_card",
+                    args={"plot_id": "assumptions", "params": {}, "slug": None},
+                )
+            ]
+        )
+
+    with plotter_agent.override(model=FunctionModel(model_fn)):
+        result = await plot_tools.plot_impl(
+            deps,
+            request="show me the house assumptions",
+            source="baseline",
+            network_path=None,
+            model="pypsa-eur",
+            variant="config.yaml",
+            reference="auto",
+            nearest_card=None,
+            usage=RunUsage(),
+        )
+
+    assert "error" not in result
+    assert result["media_type"] == "image/png"
+    assert result["name"]
+
+
 # --- visibility gate -------------------------------------------------------------
 
 
