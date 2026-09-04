@@ -85,6 +85,79 @@ cd frontend/app
 npx openapi-typescript ../../openapi.json -o src/lib/api/schema.d.ts
 ```
 
+**Layout** (paths below relative to `frontend/app/`):
+
+- `src/features/<domain>/` — one directory per domain (networks, projects, runs, reports,
+  workspace, tables, assistant, admin, auth, settings, tasks, changes, map, …). Each exposes a
+  curated `index.ts` barrel: named re-exports only, no `export *`. A module reached only through
+  a dynamic `import()` (dialogs/confirms opened from `AppDialogs.tsx`, `WorkspaceShell`, lazy tab
+  panels) stays off the barrel — re-exporting it statically would pull it into the main bundle
+  and undo the code split. `features/tables` renders a network tab's component tables (the former
+  map view is gone; a datarecord-based rebuild is a future feature).
+- `src/components/` — cross-feature UI. `shell/` is the app chrome (`AppShell`, tab strip, URL
+  sync, `AppDialogs.tsx` as the dialog host, see below); `niko-table/` is a vendored table
+  subsystem exempted from some lint rules (see Lint below); `ui/` is shadcn primitives;
+  `components/run-status` (`RunStatusBadge`/`RunStatusDot`/`RunProgress`) with `lib/run-status`
+  (`RUN_STATUS_LABEL`) is the one place run state is worded and coloured.
+- `src/stores/` — zustand client state: tabs, dialogs, auth, theme, workspace layout, file
+  chooser, and more. `stores/auth.ts` (session state, session bootstrap) and
+  `stores/auth-provider.tsx` (the `AuthProvider` component) live here rather than under
+  `features/auth/` because shell chrome reads session state the same way it reads tabs and panels.
+- `src/lib/` — leaf utilities; nothing under `lib/` imports from `features/`, and only
+  `lib/api/queries/` and `lib/api/tasks.ts` import from `stores/` — deliberately, since a write's
+  consequences reach past the cache (deleting a network closes the tab pointing at it; a
+  background task reports its own progress).
+  - `lib/api/`: `client.ts` (openapi-fetch) is the HTTP boundary; `queries/` is the cached
+    reads/writes — one file per domain plus `keys.ts` for cache-key factories — re-exported
+    through the `queries/index.ts` barrel, which is what everything outside `lib/api/` imports
+    (`@/lib/api/queries`). Three call sites are sanctioned to bypass it with the raw `api` client:
+    `stores/auth.ts` (session bootstrap, decided before the query cache exists) and
+    `features/reports/data.ts` + `features/reports/stat-batcher.ts` (composite readers that fan
+    out and reshape several requests; `stat-batcher.ts` batches a tick's chart-block reads into
+    one `/statistics/batch` call). `lib/api/tasks.ts`, the polling transport the task-backed
+    mutations are built on, is not among the exceptions — it lives inside `lib/api/`.
+  - `lib/storage.ts` is the one sanctioned direct-`localStorage` path (`readString`/`writeString`/
+    `readJson`/`writeJson`, all failure-safe: a private window or a full quota throws instead of
+    returning `undefined`). zustand's `persist` middleware is the other sanctioned path; nothing
+    else touches `localStorage` directly.
+  - `lib/open.ts` — artifact navigation and project-membership logic (which tab an artifact opens
+    into, whether one already exists for it); shared by six features plus the shell and the
+    command palette, so it sits under `lib/`, not a single feature.
+
+**Import rules:** cross-feature imports, and `components/shell/` importing from a feature, go
+through the feature's barrel (`@/features/<domain>`); imports within the same feature are
+relative, not through the barrel; dynamic `import()` — the shell's lazy dialogs, `App.tsx`'s lazy
+routes, `editor-content.ts`'s lazy tab panels, `WorkspaceShell`/`NetworkLens`'s lazy sub-views —
+always keeps deep paths so code splitting stays intact.
+
+**Dialog host:** `components/shell/AppDialogs.tsx` + `stores/dialogs.ts` is the one dialog seam.
+A `DialogRequest` (a discriminated union tagged by `kind`, carrying whatever the dialog needs — an
+id, a label, a prefilled form) goes through `useDialogStore`; list pages, dock tools, the command
+palette and the admin page all raise the same request and get the same dialog, wording and
+effects. `AppDialogs.tsx` lazy-loads each dialog/confirm by kind, and is the one place
+`components/shell/` is allowed to import from `features/`.
+
+**Persisted stores:** zustand `persist`, four keys — `pypsa-workspace-layout` (recent projects,
+expanded workdir directories), `pypsa-file-chooser` (last directory used), `pypsa-editor-tabs`
+(open tabs per project), `pypsa-theme`. Raw `lib/storage.ts` keys: `pypsa-dev-banner-dismissed`,
+`pypsa-version-cache`, and `pypsa-cols-*` (one per table, suffixed by the caller's own storage
+key). These keys never change: there is no migration path for a browser's `localStorage`, so a
+rename just loses whatever a returning user had stored under the old name.
+
+**Error surfacing:** mutations declare their own success toast and `onError: showApiError`
+(`lib/api/queries/shared.ts`); a component calling a query hook never catches an `ApiError` or
+picks an invalidation key itself.
+
+**Lint gate:** `npm run lint` runs `oxlint --deny-warnings` — zero warnings tolerated.
+`.oxlintrc.json`'s `no-restricted-imports` rule bans `@/features/*/**` (its message points at the
+barrel); overrides exempt test files, `niko-table/**` (`only-export-components`,
+`exhaustive-deps` — an intentionally vendored subsystem), and the handful of files that legitimately
+lazy-load deep feature paths for code-splitting.
+
+**Fast Refresh:** component files export only components; constants/hooks/helpers live in
+sibling `.ts` files (e.g. `ui/*-variants.ts`, `reports/widget-registry.ts`, `stores/tab-context.ts`
+vs `tab-providers.tsx`).
+
 ## Running Tests
 
 **Requirements:** Python ≥ 3.13 + [uv](https://docs.astral.sh/uv/)

@@ -138,9 +138,11 @@ hidden when the turn carries no knowledge config.
 - Vite 7 + React 19 + TypeScript SPA (builds to static files served by FastAPI at `/`)
 - react-router v7 (route table in `src/App.tsx`), TanStack Query (server state), zustand (client state in `src/stores/`)
 - shadcn/ui on Base UI + TailwindCSS 4 + Lucide icons; charts ECharts, tables TanStack Table
-- `src/lib/api/`: `client.ts` (openapi-fetch) is the HTTP boundary, `queries/` the cached reads/writes (barrel `index.ts`, one file per domain, cache-key factories in `keys.ts`), `schema.d.ts` generated (never edit)
-- One feature domain per `src/features/<domain>/` (networks, projects, runs, reports, workspace, tables, assistant, admin, …); app chrome in `src/components/shell/` (AppShell, tab strip, URL sync, dialog host)
+- `src/lib/api/`: `client.ts` (openapi-fetch) is the HTTP boundary, `queries/` the cached reads/writes (barrel `index.ts`, one file per domain, cache-key factories in `keys.ts`), `schema.d.ts` generated (never edit); the three sanctioned exceptions that bypass the barrel with the raw `api` client are `stores/auth.ts` and `features/reports/data.ts` + `stat-batcher.ts`
+- One feature domain per `src/features/<domain>/` (networks, projects, runs, reports, workspace, tables, assistant, admin, …), each with a curated `index.ts` barrel (named re-exports, no `export *`); cross-feature and chrome→feature imports go through it, intra-feature imports stay relative, dynamic `import()` keeps deep paths for code splitting
+- App chrome in `src/components/shell/` (AppShell, tab strip, URL sync, `AppDialogs.tsx` as the dialog host); `@/components/run-status` + `@/lib/run-status` is the one place run state is worded and coloured; `@/lib/open` is artifact navigation/membership; `@/lib/storage` is the one sanctioned direct-`localStorage` path (zustand `persist` is the other)
 - `features/tables` renders a network tab's component tables (the former map view is gone; a datarecord-based rebuild is a future feature)
+- Lint gate: `npm run lint` = `oxlint --deny-warnings`, zero warnings; `.oxlintrc.json`'s `no-restricted-imports` rule enforces the barrel import rule above, with overrides for tests, the vendored `niko-table/` subsystem, and the files that legitimately lazy-import deep feature paths
 - The README's Frontend section documents the full layout and conventions (persisted stores, dialog host, error surfacing) — read it before larger frontend work
 
 ### Project workdirs
