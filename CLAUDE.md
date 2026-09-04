@@ -37,7 +37,6 @@ npx tsc -b           # typecheck (bare `tsc --noEmit` fails on a pre-existing TS
 Regenerate API types after backend route/schema changes:
 `uv run python scripts/dump_openapi.py` (merges server + local mode into repo-root `openapi.json`), then from `frontend/app/`:
 `npx openapi-typescript ../../openapi.json -o src/lib/api/schema.d.ts`.
-(`npm run gen:api` generates from a live server instead and misses mode-specific routes.)
 
 ### Pre-commit (ruff, codespell, gitleaks, actionlint, etc.)
 ```bash
