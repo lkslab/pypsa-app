@@ -13,8 +13,9 @@ from pypsa_app.backend.schemas.backend import BackendPublicResponse
 from pypsa_app.backend.schemas.common import ListMeta
 from pypsa_app.backend.settings import settings
 
-# A plain study run, or a project's baseline reference run.
-RunKind = Literal["study", "baseline"]
+# A plain study run, a project's baseline reference run, or a bundle's run
+# onto its folded config.
+RunKind = Literal["study", "baseline", "bundle"]
 
 
 class RunNetworkSummary(BaseModel):

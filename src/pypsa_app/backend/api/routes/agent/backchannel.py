@@ -30,6 +30,7 @@ from pypsa_app.backend.schemas.agent import (
     AgentBaselineRequest,
     AgentBaselineResponse,
     AgentBaselineVariants,
+    AgentBundleSubmitResponse,
     AgentFigureCreatedResponse,
     AgentFigureRenderedResponse,
     AgentNetworkPromotedResponse,
@@ -61,6 +62,12 @@ from pypsa_app.backend.services.agent_baseline import (
     ensure_baseline,
     find_baseline,
 )
+from pypsa_app.backend.services.agent_bundle import (
+    MANIFEST_NAME,
+    BundleError,
+    read_manifest,
+    submit_bundle,
+)
 from pypsa_app.backend.services.agent_figures import FIGURE_MEDIA, store_figure
 from pypsa_app.backend.services.agent_plots import (
     CARD_IDS,
@@ -72,6 +79,7 @@ from pypsa_app.backend.services.agent_report import markdown_to_report_content
 from pypsa_app.backend.services.baseline_profile import ProfileError, list_variants
 from pypsa_app.backend.services.network import commit_imported_network
 from pypsa_app.backend.services.project_workdir import (
+    SESSION_RUNS_DIR,
     WorkspaceNotReadyError,
     promote_network,
 )
@@ -545,6 +553,55 @@ async def create_agent_baseline(
         solved_path=state.solved_path,
         ready=state.ready,
         created=created,
+    )
+
+
+@router.post("/bundle/submit", status_code=201)
+async def create_agent_bundle_submit(
+    db: Annotated[Session, Depends(get_db)],
+    context: Annotated[TurnContext, Depends(get_turn_context)],
+) -> AgentBundleSubmitResponse:
+    """Gate the session's bundle.yaml and dispatch it as a bundle run.
+
+    No request body: the model, variant and every input are read off the
+    session's own artifacts, never handed in by the caller.
+    """
+    user = context.user
+    session = context.turn.session
+    project = _session_project(db, context)
+
+    available = get_user_backends(user, db)
+    if not available:
+        raise HTTPException(503, "No execution backends available")
+    if len(available) > 1:
+        raise HTTPException(
+            400, "backend_id is required when multiple backends are available"
+        )
+    backend = available[0]
+
+    try:
+        run, index = await submit_bundle(
+            db, user=user, session=session, project=project, backend=backend
+        )
+    except (BundleError, ProfileError, ArtifactError) as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except WorkspaceNotReadyError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+    manifest = read_manifest(project, session.id, index)
+    logger.info(
+        "Agent bundle submitted",
+        extra={"run_id": str(run.id), "created_by": user.username},
+    )
+    return AgentBundleSubmitResponse(
+        run_id=run.id,
+        name=f"bundle-o{index}",
+        status=run.status,
+        model=manifest["model"],
+        variant=manifest["variant"],
+        configfile=manifest["configfile"],
+        targets=manifest["targets"],
+        manifest_path=f"{SESSION_RUNS_DIR}/{index}/{MANIFEST_NAME}",
     )
 
 

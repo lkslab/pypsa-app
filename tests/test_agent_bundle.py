@@ -1,0 +1,623 @@
+"""submit_bundle: turning a verified bundle into a dispatched app run.
+
+`gate_bundle`/`build_run_spec` are exercised as pure functions over a
+registered project's workdir carrying fixture artifacts. The route is
+exercised through the back-channel with a minted turn token, the
+`_eager_flow_runs` seam and a fake `pixi` shim so a local dispatch actually
+completes, same as `tests/test_agent_baseline.py`.
+"""
+
+import json
+import os
+import subprocess
+import uuid
+from pathlib import Path
+
+import pytest
+import yaml
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from pypsa_app.backend.api.routes.agent import router as agent_router
+from pypsa_app.backend.models import (
+    AgentMessage,
+    AgentSession,
+    Project,
+    SnakedispatchBackend,
+    User,
+    UserRole,
+    Visibility,
+)
+from pypsa_app.backend.referee.report import report_scaffold
+from pypsa_app.backend.services.agent_bundle import (
+    BundleError,
+    build_run_spec,
+    gate_bundle,
+    read_manifest,
+    submit_bundle,
+)
+from pypsa_app.backend.services.backend_registry import LOCAL_BACKEND_URL
+from pypsa_app.backend.services.project_workdir import (
+    ensure_session_dir,
+    project_dir,
+)
+from pypsa_app.backend.settings import API_V1_PREFIX, settings
+from pypsa_app.backend.utils.agent_token import mint_turn_token
+
+AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
+KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
+MODEL = "pypsa-eur"
+# What the fixture's default variant renders the baseline network targets to.
+RENDERED_TARGET = "results/baseline/networks/base_s_5__168H_2050.nc"
+
+GOOD_TRACKER = """
+schema_version: "1"
+keys:
+  question:
+    value: "What is the cheapest way to decarbonize heat in DE by 2040?"
+    why: "the user's framing, kept verbatim"
+  model:
+    value: pypsa-eur
+    why: "geography is Germany, in scope for eur"
+  country:
+    value: DE
+    why: "study country confirmed by the user"
+  topic_card:
+    value: heat-decarbonisation
+    why: "the one topic card the study runs on"
+  foresight:
+    value: overnight
+    why: "single-year is the default, no pathway cited"
+  planning_horizons:
+    value: [2040]
+    why: "single target year, matches overnight foresight"
+  resolution_variant:
+    value: default
+    why: "no named variant agreed, baseline resolution"
+  emissions_target:
+    value: null
+    why: "no target agreed yet, explicit absence"
+  extraction:
+    value: "system cost"
+    why: "the number that answers the question"
+"""
+
+def _bundle_doc(
+    *,
+    invocation: dict | None = None,
+    extra_changes: list[dict] | None = None,
+    extraction: list[dict] | None = None,
+) -> dict:
+    doc: dict = {
+        "schema_version": "1",
+        "problem": "test bundle",
+        "model": "pypsa-eur",
+        "version_anchor": {"ref": "abc123", "date": "2026-01-01"},
+        "iterations": [
+            {
+                "id": 1,
+                "trigger": {"kind": "initial"},
+                "changes": [
+                    {
+                        "kind": "config",
+                        "payload": {
+                            "key": "renewable.onwind.capacity_per_sqkm",
+                            "value": 4.0,
+                        },
+                        "justified_by": {
+                            "book": "generation_conversion",
+                            "recipe": "wind",
+                            "rung": "L1",
+                        },
+                    },
+                    *(extra_changes or []),
+                ],
+                "extraction": extraction or [],
+                "run": None,
+            }
+        ],
+    }
+    if invocation is not None:
+        doc["invocation"] = invocation
+    return doc
+
+
+def _bundle_text(**kwargs: object) -> str:
+    return yaml.safe_dump(_bundle_doc(**kwargs), sort_keys=False)
+
+
+# --- session artifact fixtures ------------------------------------------------
+
+
+def _filled_bullets(anchor: str, n: int, prefix: str) -> str:
+    bullets = "\n".join(f"- {prefix} agreement {i}" for i in range(n))
+    return f"{anchor}\n{bullets}\n"
+
+
+def _figure_dir(sdir: Path, name: str, plot_id: str, params: dict | None = None) -> str:
+    fig_dir = sdir / "figures" / name
+    fig_dir.mkdir(parents=True)
+    meta = {"plot_id": plot_id, "params": params or {}}
+    (fig_dir / "meta.json").write_text(json.dumps(meta))
+    (fig_dir / "figure.png").write_bytes(b"")
+    return f"figures/{name}/figure.png"
+
+
+def _passing_report(sdir: Path) -> str:
+    """A report.md with zero fails at the pre-bundle stage."""
+    text = report_scaffold(title="Battery sizing for GB 2035")
+    text = text.replace(
+        "<!-- z:problem-statement -->\n",
+        _filled_bullets("<!-- z:problem-statement -->", 3, "problem"),
+    )
+    text = text.replace(
+        "<!-- z:modelling-ansatz -->\n",
+        _filled_bullets("<!-- z:modelling-ansatz -->", 4, "ansatz"),
+    )
+    text = text.replace(
+        "<!-- z:policy-context -->\n",
+        _filled_bullets("<!-- z:policy-context -->", 3, "policy"),
+    )
+    for name, plot_id, params, anchor in (
+        ("1-assumptions", "assumptions", {}, "<!-- z:fig-assumptions -->"),
+        ("2-fleet", "network_map", {"layer": "fleet"}, "<!-- z:fig-fleet -->"),
+        ("3-grid", "network_map", {"layer": "grid"}, "<!-- z:fig-grid -->"),
+        ("4-demand", "demand_validation", {}, "<!-- z:fig-demand -->"),
+    ):
+        src = _figure_dir(sdir, name, plot_id, params)
+        text = text.replace(f"{anchor}\n", f"{anchor}\n![fig]({src})\n")
+    return text
+
+
+def _write_passing_session(sdir: Path, bundle_text: str | None = None) -> None:
+    sdir.mkdir(parents=True, exist_ok=True)
+    (sdir / "report.md").write_text(_passing_report(sdir))
+    (sdir / "tracker.yaml").write_text(GOOD_TRACKER)
+    if bundle_text is not None:
+        (sdir / "bundle.yaml").write_text(bundle_text)
+
+
+# --- workdir fixtures ---------------------------------------------------------
+
+
+def _local_git_repo(tmp_path: Path) -> Path:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    for args in (
+        ["git", "init", "-b", "main"],
+        ["git", "config", "user.email", "t@example.invalid"],
+        ["git", "config", "user.name", "t"],
+    ):
+        subprocess.run(args, cwd=repo, check=True, capture_output=True)
+    (repo / "Snakefile").write_text("rule all:\n    shell: 'true'\n")
+    (repo / "config").mkdir()
+    (repo / "config" / "config.default.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "scenario": {"opts": [""]},
+                "renewable": {"onwind": {"capacity_per_sqkm": 3.0}},
+            }
+        )
+    )
+    (repo / "scripts").mkdir()
+    (repo / "scripts" / "build_renewable_profiles.py").write_text(
+        "cap = cfg['renewable']['onwind']['capacity_per_sqkm']\n"
+    )
+    subprocess.run(["git", "add", "-A"], cwd=repo, check=True, capture_output=True)
+    subprocess.run(
+        ["git", "commit", "-m", "init"], cwd=repo, check=True, capture_output=True
+    )
+    return repo
+
+
+_PIXI_SHIM = """#!/bin/bash
+if [ "$2" = "python" ]; then
+  exit 0
+fi
+echo "snakemake starting"
+echo "snakemake done"
+exit 0
+"""
+
+
+@pytest.fixture
+def pixi(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    shim = bindir / "pixi"
+    shim.write_text(_PIXI_SHIM)
+    shim.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}{os.environ['PATH']}")
+
+
+@pytest.fixture
+def app(app_factory) -> FastAPI:
+    return app_factory(
+        (agent_router, AGENT_PREFIX),
+        mode="server",
+        agent_service_url="http://agent:8000",
+        agent_service_secret="test-secret",
+        knowledge_dir=str(KNOWLEDGE_ROOT),
+    )
+
+
+@pytest.fixture
+def client(app: FastAPI) -> TestClient:
+    return TestClient(app)
+
+
+def add_user(db: Session, role: UserRole = UserRole.USER) -> User:
+    user = User(username=f"u-{uuid.uuid4().hex[:8]}", role=role)
+    db.add(user)
+    db.commit()
+    return user
+
+
+def _add_backend(
+    db: Session, name: str = "local", url: str = LOCAL_BACKEND_URL
+) -> SnakedispatchBackend:
+    backend = SnakedispatchBackend(name=name, url=url, is_active=True)
+    db.add(backend)
+    db.commit()
+    return backend
+
+
+def _registered_project(db: Session, user: User, repo: Path) -> Project:
+    project = Project(
+        user_id=user.id, name="p", visibility=Visibility.PRIVATE, path=str(repo)
+    )
+    db.add(project)
+    db.commit()
+    db.refresh(project)
+    return project
+
+
+def _mint_turn(
+    db: Session, user: User, project: Project | None
+) -> tuple[str, AgentSession]:
+    session = AgentSession(
+        user_id=user.id, project_id=project.id if project is not None else None
+    )
+    db.add(session)
+    db.flush()
+    turn = AgentMessage(session_id=session.id, role="user", parts={})
+    db.add(turn)
+    db.commit()
+    return mint_turn_token(user.id, turn.id), session
+
+
+# --- gate_bundle / build_run_spec (pure functions) ---------------------------
+
+
+def test_gate_bundle_passes_and_resolves_default_variant(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    user = db.scalar(select(User).where(User.username == "system"))
+    repo = _local_git_repo(tmp_path)
+    project = _registered_project(db, user, repo)
+    session = AgentSession(user_id=user.id, project_id=project.id)
+    db.add(session)
+    db.commit()
+    sdir = ensure_session_dir(project, session.id)
+    _write_passing_session(sdir, _bundle_text())
+
+    bundle, variant = gate_bundle(project, session.id)
+
+    assert bundle.problem == "test bundle"
+    assert variant == "config.yaml"
+
+
+def test_gate_bundle_missing_bundle_yaml_raises_artifact_error(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    from pypsa_app.backend.services.agent_artifacts import ArtifactError
+
+    user = db.scalar(select(User).where(User.username == "system"))
+    repo = _local_git_repo(tmp_path)
+    project = _registered_project(db, user, repo)
+    session = AgentSession(user_id=user.id, project_id=project.id)
+    db.add(session)
+    db.commit()
+    sdir = ensure_session_dir(project, session.id)
+    _write_passing_session(sdir)
+
+    with pytest.raises(ArtifactError):
+        gate_bundle(project, session.id)
+
+
+def test_gate_bundle_code_change_fails_kind_not_executable(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    user = db.scalar(select(User).where(User.username == "system"))
+    repo = _local_git_repo(tmp_path)
+    project = _registered_project(db, user, repo)
+    session = AgentSession(user_id=user.id, project_id=project.id)
+    db.add(session)
+    db.commit()
+    sdir = ensure_session_dir(project, session.id)
+    extra_changes = [
+        {
+            "kind": "code",
+            "payload": {"file": "scripts/x.py", "content": "x = 1"},
+            "justified_by": {
+                "book": "generation_conversion",
+                "recipe": "wind",
+                "rung": "L2",
+            },
+        }
+    ]
+    _write_passing_session(sdir, _bundle_text(extra_changes=extra_changes))
+
+    with pytest.raises(BundleError, match="kind-not-executable"):
+        gate_bundle(project, session.id)
+
+
+def test_gate_bundle_extraction_while_exec_inactive_fails(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    user = db.scalar(select(User).where(User.username == "system"))
+    repo = _local_git_repo(tmp_path)
+    (repo / "extract.py").write_text("import argparse\n")
+    project = _registered_project(db, user, repo)
+    session = AgentSession(user_id=user.id, project_id=project.id)
+    db.add(session)
+    db.commit()
+    sdir = ensure_session_dir(project, session.id)
+    extraction = [
+        {
+            "script": "extract.py",
+            "outputs": [],
+            "justified_by": {"book": "extraction", "metric": "capacity"},
+        }
+    ]
+    _write_passing_session(sdir, _bundle_text(extraction=extraction))
+
+    with pytest.raises(BundleError, match="extraction-disabled"):
+        gate_bundle(project, session.id)
+
+
+def test_gate_bundle_missing_extraction_script_fails(
+    app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "agent_exec_enabled", True)
+    user = db.scalar(select(User).where(User.username == "system"))
+    repo = _local_git_repo(tmp_path)
+    project = _registered_project(db, user, repo)
+    session = AgentSession(user_id=user.id, project_id=project.id)
+    db.add(session)
+    db.commit()
+    sdir = ensure_session_dir(project, session.id)
+    extraction = [
+        {
+            "script": "missing.py",
+            "outputs": [],
+            "justified_by": {"book": "extraction", "metric": "capacity"},
+        }
+    ]
+    _write_passing_session(sdir, _bundle_text(extraction=extraction))
+
+    with pytest.raises(BundleError, match="script-missing"):
+        gate_bundle(project, session.id)
+
+
+def test_gate_bundle_failing_report_gate_fails(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    user = db.scalar(select(User).where(User.username == "system"))
+    repo = _local_git_repo(tmp_path)
+    project = _registered_project(db, user, repo)
+    session = AgentSession(user_id=user.id, project_id=project.id)
+    db.add(session)
+    db.commit()
+    sdir = ensure_session_dir(project, session.id)
+    _write_passing_session(sdir, _bundle_text())
+    # Drop the "fleet" figure embed so the Validation section is incomplete.
+    report_path = sdir / "report.md"
+    lines = report_path.read_text().split("\n")
+    lines = [ln for ln in lines if "2-fleet" not in ln]
+    report_path.write_text("\n".join(lines))
+
+    with pytest.raises(BundleError, match="figure-fleet"):
+        gate_bundle(project, session.id)
+
+
+def test_gate_bundle_failing_tracker_gate_fails(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    user = db.scalar(select(User).where(User.username == "system"))
+    repo = _local_git_repo(tmp_path)
+    project = _registered_project(db, user, repo)
+    session = AgentSession(user_id=user.id, project_id=project.id)
+    db.add(session)
+    db.commit()
+    sdir = ensure_session_dir(project, session.id)
+    _write_passing_session(sdir, _bundle_text())
+    tracker_text = GOOD_TRACKER.replace(
+        "  resolution_variant:\n"
+        "    value: default\n"
+        '    why: "no named variant agreed, baseline resolution"\n',
+        "",
+    )
+    (sdir / "tracker.yaml").write_text(tracker_text)
+
+    with pytest.raises(BundleError, match="key-missing"):
+        gate_bundle(project, session.id)
+
+
+def test_build_run_spec_folds_config_over_variant_and_renders_targets(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    user = db.scalar(select(User).where(User.username == "system"))
+    repo = _local_git_repo(tmp_path)
+    project = _registered_project(db, user, repo)
+    session = AgentSession(user_id=user.id, project_id=project.id)
+    db.add(session)
+    db.commit()
+    sdir = ensure_session_dir(project, session.id)
+    _write_passing_session(sdir, _bundle_text())
+
+    spec = build_run_spec(project, session.id, KNOWLEDGE_ROOT)
+
+    overlay = yaml.safe_load(spec.config_text)
+    assert overlay["renewable"]["onwind"]["capacity_per_sqkm"] == 4.0
+    assert RENDERED_TARGET in spec.targets
+    assert any(stage == "solved" for stage, _ in spec.verify)
+
+
+def test_build_run_spec_renders_invocation_extra_targets(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    user = db.scalar(select(User).where(User.username == "system"))
+    repo = _local_git_repo(tmp_path)
+    project = _registered_project(db, user, repo)
+    session = AgentSession(user_id=user.id, project_id=project.id)
+    db.add(session)
+    db.commit()
+    sdir = ensure_session_dir(project, session.id)
+    invocation = {"extra_targets": ["results/extra_{scenario.clusters}.nc"]}
+    _write_passing_session(sdir, _bundle_text(invocation=invocation))
+
+    spec = build_run_spec(project, session.id, KNOWLEDGE_ROOT)
+
+    assert "results/extra_5.nc" in spec.targets
+
+
+# --- submit_bundle / route ----------------------------------------------------
+
+
+async def test_submit_bundle_dispatches_a_run(
+    app: FastAPI, db: Session, tmp_path: Path, pixi: None
+) -> None:
+    user = db.scalar(select(User).where(User.username == "system"))
+    repo = _local_git_repo(tmp_path)
+    project = _registered_project(db, user, repo)
+    session = AgentSession(user_id=user.id, project_id=project.id)
+    db.add(session)
+    db.commit()
+    sdir = ensure_session_dir(project, session.id)
+    _write_passing_session(sdir, _bundle_text())
+    backend = _add_backend(db)
+
+    run, index = await submit_bundle(
+        db, user=user, session=session, project=project, backend=backend
+    )
+
+    assert index == 1
+    assert run.kind == "bundle"
+    assert run.agent_session_id == session.id
+    assert run.configfile == f".pypsa-app/sessions/{session.id}/runs/1/config.yaml"
+    assert RENDERED_TARGET in (run.snakemake_args or [])
+
+    on_disk = (project_dir(project) / run.configfile).read_text()
+    cfg = yaml.safe_load(on_disk)
+    assert cfg["renewable"]["onwind"]["capacity_per_sqkm"] == 4.0
+
+    manifest = read_manifest(project, session.id, index)
+    assert manifest["run_id"] == str(run.id)
+    assert manifest["verify"]
+    assert {"stage": "solved", "path": RENDERED_TARGET} in manifest["verify"]
+
+    second_run, second_index = await submit_bundle(
+        db, user=user, session=session, project=project, backend=backend
+    )
+    assert second_index == 2
+    assert second_run.id != run.id
+
+
+async def test_submit_bundle_on_hpc_backend_raises(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    user = db.scalar(select(User).where(User.username == "system"))
+    repo = _local_git_repo(tmp_path)
+    project = _registered_project(db, user, repo)
+    session = AgentSession(user_id=user.id, project_id=project.id)
+    db.add(session)
+    db.commit()
+    backend = _add_backend(db, name="remote", url="http://remote.invalid")
+
+    with pytest.raises(BundleError, match="local backend"):
+        await submit_bundle(
+            db, user=user, session=session, project=project, backend=backend
+        )
+
+
+def test_route_submits_and_returns_manifest_path(
+    client: TestClient, db: Session, tmp_path: Path, pixi: None
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    repo = _local_git_repo(tmp_path)
+    project = _registered_project(db, user, repo)
+    token, session = _mint_turn(db, user, project)
+    sdir = ensure_session_dir(project, session.id)
+    _write_passing_session(sdir, _bundle_text())
+    _add_backend(db)
+
+    r = client.post(
+        f"{AGENT_PREFIX}/bundle/submit",
+        json={},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 201, r.text
+    body = r.json()
+    assert body["name"] == "bundle-o1"
+    assert body["model"] == MODEL
+    assert body["variant"] == "config.yaml"
+    assert body["manifest_path"] == "runs/1/manifest.json"
+    assert RENDERED_TARGET in body["targets"]
+
+
+def test_route_no_bundle_yet_is_422(
+    client: TestClient, db: Session, tmp_path: Path
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    repo = _local_git_repo(tmp_path)
+    project = _registered_project(db, user, repo)
+    token, session = _mint_turn(db, user, project)
+    sdir = ensure_session_dir(project, session.id)
+    _write_passing_session(sdir)
+    _add_backend(db)
+
+    r = client.post(
+        f"{AGENT_PREFIX}/bundle/submit",
+        json={},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 422, r.text
+
+
+def test_route_on_hpc_backend_is_422_with_local_only_message(
+    client: TestClient, db: Session, tmp_path: Path
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    repo = _local_git_repo(tmp_path)
+    project = _registered_project(db, user, repo)
+    token, session = _mint_turn(db, user, project)
+    sdir = ensure_session_dir(project, session.id)
+    _write_passing_session(sdir, _bundle_text())
+    _add_backend(db, name="remote", url="http://remote.invalid")
+
+    r = client.post(
+        f"{AGENT_PREFIX}/bundle/submit",
+        json={},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 422, r.text
+    assert "local backend" in r.json()["detail"]
+
+
+def test_route_without_project_is_409(client: TestClient, db: Session) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, _session = _mint_turn(db, user, None)
+
+    r = client.post(
+        f"{AGENT_PREFIX}/bundle/submit",
+        json={},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 409

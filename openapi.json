@@ -102,6 +102,62 @@
     "title": "AgentBaselineVariants",
     "type": "object"
    },
+   "AgentBundleSubmitResponse": {
+    "description": "A submitted bundle run: where it landed and what it will build.",
+    "properties": {
+     "configfile": {
+      "title": "Configfile",
+      "type": "string"
+     },
+     "manifest_path": {
+      "title": "Manifest Path",
+      "type": "string"
+     },
+     "model": {
+      "enum": [
+       "pypsa-eur",
+       "pypsa-earth"
+      ],
+      "title": "Model",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "run_id": {
+      "format": "uuid",
+      "title": "Run Id",
+      "type": "string"
+     },
+     "status": {
+      "$ref": "#/components/schemas/RunStatus"
+     },
+     "targets": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Targets",
+      "type": "array"
+     },
+     "variant": {
+      "title": "Variant",
+      "type": "string"
+     }
+    },
+    "required": [
+     "run_id",
+     "name",
+     "status",
+     "model",
+     "variant",
+     "configfile",
+     "targets",
+     "manifest_path"
+    ],
+    "title": "AgentBundleSubmitResponse",
+    "type": "object"
+   },
    "AgentFigureCreatedResponse": {
     "properties": {
      "caption": {
@@ -4064,7 +4120,8 @@
       "default": "study",
       "enum": [
        "study",
-       "baseline"
+       "baseline",
+       "bundle"
       ],
       "title": "Kind",
       "type": "string"
@@ -4284,7 +4341,8 @@
       "default": "study",
       "enum": [
        "study",
-       "baseline"
+       "baseline",
+       "bundle"
       ],
       "title": "Kind",
       "type": "string"
@@ -7047,6 +7105,49 @@
      }
     },
     "summary": "Get Agent Baseline Variants",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
+  "/api/v1/agent/bundle/submit": {
+   "post": {
+    "description": "Gate the session's bundle.yaml and dispatch it as a bundle run.\n\nNo request body: the model, variant and every input are read off the\nsession's own artifacts, never handed in by the caller.",
+    "operationId": "create_agent_bundle_submit_api_v1_agent_bundle_submit_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentBundleSubmitResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Create Agent Bundle Submit",
     "tags": [
      "agent"
     ]
