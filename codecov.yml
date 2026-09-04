@@ -27,7 +27,7 @@ flags:
     carryforward: true
   frontend:
     # Matches the repo-root paths the frontend job rebases its lcov onto before
-    # uploading (.github/workflows/test.yaml). vitest writes them as `src/...`.
+    # uploading (.github/workflows/checks.yaml). vitest writes them as `src/...`.
     paths:
     - frontend/app/src
     carryforward: true

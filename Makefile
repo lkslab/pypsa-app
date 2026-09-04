@@ -58,14 +58,12 @@ logs:
 
 # Boots the stack the integration and e2e suites run against: `dev` without the
 # log follower and frontend watcher, plus the fixture workflow repo the gitserver
-# container serves. Services are listed explicitly to leave out cliproxy, which
-# only bridges a personal Codex subscription and no test needs.
+# container serves.
 test-stack-up:
 	scripts/build_fixture_repo.sh
 	cd frontend/app && [ -d node_modules ] || npm ci
 	cd frontend/app && npx vite build
-	PYPSA_APP_VERSION="$$($(SCM_VERSION))" $(COMPOSE_TEST) up -d --build --wait \
-		postgres redis prefect-server api prefect-worker snakedispatch agent gitserver
+	PYPSA_APP_VERSION="$$($(SCM_VERSION))" $(COMPOSE_TEST) up -d --build --wait
 
 # Same stack, isolated for concurrent runs (see COMPOSE_ISO). The caller sets
 # COMPOSE_PROJECT_NAME and APP_PORT; the API lands on 127.0.0.1:$$APP_PORT.
@@ -73,8 +71,7 @@ test-stack-up-isolated:
 	scripts/build_fixture_repo.sh
 	cd frontend/app && [ -d node_modules ] || npm ci
 	cd frontend/app && npx vite build
-	PYPSA_APP_VERSION="$$($(SCM_VERSION))" $(COMPOSE_ISO) up -d --build --wait \
-		postgres redis prefect-server api prefect-worker snakedispatch agent gitserver
+	PYPSA_APP_VERSION="$$($(SCM_VERSION))" $(COMPOSE_ISO) up -d --build --wait
 
 # -v so the next boot starts from an empty database.
 test-stack-down:

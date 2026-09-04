@@ -5292,7 +5292,7 @@
   }
  },
  "info": {
-  "description": "tbd",
+  "description": "Web app for running PyPSA workflows and exploring energy system networks",
   "title": "PyPSA App",
   "version": "0"
  },

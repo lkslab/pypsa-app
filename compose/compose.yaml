@@ -226,24 +226,5 @@ services:
       timeout: 5s
       retries: 5
 
-  # Bridges a ChatGPT/Codex subscription to an OpenAI-compatible API
-  # (https://github.com/router-for-me/CLIProxyAPI). Unofficial, personal use of
-  # your own subscription only. Log in once (tokens persist in ../data/cliproxy):
-  #   docker compose -f compose/compose.yaml --env-file compose/.env.local \
-  #     exec cliproxy /CLIProxyAPI/CLIProxyAPI -no-browser --codex-login
-  # Then switch the AGENT_LLM_* overrides in .env.local. List available models:
-  #   curl -H "Authorization: Bearer <api-key>" http://localhost:8317/v1/models
-  cliproxy:
-    image: eceasy/cli-proxy-api:latest@sha256:238691ac26ce55e4d1c5219d72e3ad74838f81eda26359912eeb415e2820d163
-    container_name: pypsa-app-cliproxy
-    ports:
-    - "127.0.0.1:${CLIPROXY_PORT:-8317}:8317"
-    # Codex OAuth callback. Only used during login.
-    - "127.0.0.1:1455:1455"
-    volumes:
-    - ./cliproxy.config.yaml:/CLIProxyAPI/config.yaml:ro
-    - ../data/cliproxy:/root/.cli-proxy-api
-    restart: unless-stopped
-
 volumes:
   postgres_data:

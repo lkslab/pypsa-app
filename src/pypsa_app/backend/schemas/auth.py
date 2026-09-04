@@ -120,15 +120,3 @@ class PasswordChangeRequest(BaseModel):
 
     current_password: str = Field(min_length=1, max_length=128)
     new_password: NewPassword
-
-
-class AuthProviderInfo(BaseModel):
-    id: str
-    name: str
-    type: str
-    login_url: str | None = None
-    icon: str | None = None
-
-
-class AuthProvidersResponse(BaseModel):
-    providers: list[AuthProviderInfo]
