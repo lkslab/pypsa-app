@@ -71,7 +71,7 @@ def upgrade() -> None:
         sa.Column("last_login", sa.TIMESTAMP(), nullable=True),
         sa.Column(
             "role",
-            sa.Enum("admin", "user", "bot", "pending", name="user_role"),
+            sa.Enum("admin", "user", "pending", name="user_role"),
             nullable=False,
         ),
         sa.PrimaryKeyConstraint("id"),
@@ -79,26 +79,6 @@ def upgrade() -> None:
     )
     op.create_index(op.f("ix_users_email"), "users", ["email"], unique=True)
     op.create_index(op.f("ix_users_role"), "users", ["role"], unique=False)
-    op.create_table(
-        "api_keys",
-        sa.Column("id", sa.Uuid(), nullable=False),
-        sa.Column("name", sa.String(length=255), nullable=False),
-        sa.Column("key_hash", sa.String(length=64), nullable=False),
-        sa.Column("key_prefix", sa.String(length=8), nullable=False),
-        sa.Column("user_id", sa.Uuid(), nullable=False),
-        sa.Column(
-            "created_at",
-            sa.TIMESTAMP(),
-            server_default=sa.text("(CURRENT_TIMESTAMP)"),
-            nullable=True,
-        ),
-        sa.Column("last_used_at", sa.TIMESTAMP(), nullable=True),
-        sa.Column("expires_at", sa.TIMESTAMP(), nullable=True),
-        sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
-        sa.PrimaryKeyConstraint("id"),
-    )
-    op.create_index(op.f("ix_api_keys_key_hash"), "api_keys", ["key_hash"], unique=True)
-    op.create_index(op.f("ix_api_keys_user_id"), "api_keys", ["user_id"], unique=False)
     op.create_table(
         "projects",
         sa.Column("id", sa.Uuid(), nullable=False),

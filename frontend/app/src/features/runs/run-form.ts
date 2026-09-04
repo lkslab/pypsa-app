@@ -77,13 +77,14 @@ export function runToForm(run: RunResponse): RunForm {
 export type RunFormField = keyof RunForm
 
 export type RunFormResult =
-  | { ok: true; body: RunCreate }
+  | { ok: true; body: RunCreate; workflow: string | null }
   | { ok: false; error: string; field: RunFormField }
 
 /**
  * Build the request body. `pinnedWorkflow` is the project's already-pinned URL,
  * or null on its first run. A pinned project rejects a workflow that differs from
- * the pin, so the workflow is sent only on the first run and left out afterwards.
+ * the pin, so the workflow is not sent on the run itself — it is returned
+ * separately, for the caller to pin via a workspace first.
  */
 export function toRunCreate(form: RunForm, pinnedWorkflow?: string | null): RunFormResult {
   if (!form.projectId) return { ok: false, error: "Select a project for this run", field: "projectId" }
@@ -99,9 +100,9 @@ export function toRunCreate(form: RunForm, pinnedWorkflow?: string | null): RunF
   const snakemakeArgs = splitArgs(form.snakemakeArgs)
   return {
     ok: true,
+    workflow: pinned ? null : form.workflow.trim(),
     body: {
       project_id: form.projectId,
-      ...(pinned ? {} : { workflow: form.workflow.trim() }),
       configfile: form.configfile.trim() || null,
       snakemake_args: snakemakeArgs.length ? snakemakeArgs : null,
       env_vars: Object.keys(env).length ? env : null,

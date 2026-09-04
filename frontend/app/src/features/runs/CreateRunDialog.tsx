@@ -103,7 +103,10 @@ export function CreateRunDialog({ open, initial, onOpenChange }: Props) {
     // notified makes sense to the user.
     requestRunNotifications()
     // The hook invalidates the list and opens the new run's tab on success.
-    createRun.mutate(result.body, { onSuccess: () => onOpenChange(false) })
+    createRun.mutate(
+      { body: result.body, workflow: result.workflow },
+      { onSuccess: () => onOpenChange(false) },
+    )
   }
 
   return (

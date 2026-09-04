@@ -206,9 +206,8 @@ describe("useCreateRun", () => {
     http.reply({ id: "r9", status: "QUEUED" })
     const { result, invalidated } = setupWithLocation(() => useCreateRun())
     result.current.hook.mutate({
-      project_id: "p1",
-      workflow: "https://example.org/wf.git",
-      visibility: "private",
+      body: { project_id: "p1", visibility: "private" },
+      workflow: null,
     })
 
     await waitFor(() => expect(result.current.hook.isSuccess).toBe(true))

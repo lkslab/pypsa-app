@@ -7,7 +7,6 @@ import {
   Plus,
   Server,
   ShieldOff,
-  Sliders,
   Trash2,
   User,
   X,
@@ -50,7 +49,6 @@ import type {
   BackendResponse,
   NetworkResponse,
   RunSummary,
-  ServiceAccountResponse,
   UserResponse,
   UserRole,
 } from "@/lib/api/client"
@@ -63,7 +61,6 @@ import {
   useAdminUsers,
   useApproveUser,
   useDeactivateUser,
-  useServiceAccounts,
   useSetUserRole,
 } from "@/lib/api/queries"
 import { useNavigate, useParams } from "react-router"
@@ -73,14 +70,11 @@ import { useListState, useOffsetGuard } from "@/stores/use-list-state"
 import { showDialog } from "@/stores/dialogs"
 import { RunStatusBadge } from "@/features/runs/status"
 
-const RESOURCES = ["users", "service-accounts", "networks", "runs", "backends"] as const
+const RESOURCES = ["users", "networks", "runs", "backends"] as const
 type Resource = (typeof RESOURCES)[number]
 
-/** Tab labels, where the slug does not read as a title on its own. */
-const RESOURCE_LABELS: Partial<Record<Resource, string>> = { "service-accounts": "Service accounts" }
-
 /** The same label capitalized in text rather than in CSS, for the tab title. */
-const resourceLabel = (r: Resource): string => RESOURCE_LABELS[r] ?? r[0].toUpperCase() + r.slice(1)
+const resourceLabel = (r: Resource): string => r[0].toUpperCase() + r.slice(1)
 
 const PAGE_SIZE = 25
 
@@ -285,120 +279,6 @@ function UsersTab() {
         </Button>
       </TabToolbar>
       <AppTable<UserResponse> columns={columns} data={data?.data ?? []} />
-    </>
-  )
-}
-
-const SERVICE_ACCOUNT_COLUMNS: DataTableColumnDef<ServiceAccountResponse>[] = [
-  {
-    id: "name",
-    accessorKey: "name",
-    header: "Name",
-    cell: ({ row }) => <span className="font-medium">{row.original.name}</span>,
-  },
-  {
-    id: "key",
-    header: "Key",
-    cell: ({ row }) => <span className="font-mono text-xs">{row.original.key_prefix}…</span>,
-  },
-  {
-    id: "last_used",
-    accessorKey: "last_used_at",
-    header: "Last used",
-    cell: ({ row }) => (
-      <span className="text-sm text-muted-foreground">
-        <DateTime value={row.original.last_used_at} />
-      </span>
-    ),
-  },
-  {
-    id: "expires",
-    accessorKey: "expires_at",
-    header: "Expires",
-    cell: ({ row }) =>
-      row.original.expires_at ? (
-        <span className="text-sm text-muted-foreground">
-          <DateTime value={row.original.expires_at} variant="absolute" />
-        </span>
-      ) : (
-        <span className="text-sm text-muted-foreground">never</span>
-      ),
-  },
-  {
-    id: "backends",
-    header: "Backends",
-    cell: ({ row }) => (
-      <span className="text-sm text-muted-foreground">
-        {row.original.backends.length ? row.original.backends.map((b) => b.name).join(", ") : "none"}
-      </span>
-    ),
-  },
-  {
-    id: "actions",
-    header: () => null,
-    cell: ({ row }) => {
-      const a = row.original
-      return (
-        <div className="flex justify-end">
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={<IconButton label="Service account actions" size="icon" className="size-7" />}
-            >
-              <MoreHorizontal className="size-4" />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem
-                onClick={() =>
-                  showDialog({
-                    kind: "editServiceAccountBackends",
-                    id: a.id,
-                    label: a.name,
-                    backendIds: a.backends.map((b) => b.id),
-                  })
-                }
-              >
-                <Sliders className="size-4" />
-                Edit backends
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                variant="destructive"
-                onClick={() => showDialog({ kind: "deleteServiceAccount", id: a.id, label: a.name })}
-              >
-                <Trash2 className="size-4" />
-                Delete service account
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-      )
-    },
-  },
-]
-
-function ServiceAccountsTab() {
-  const { data, isLoading } = useServiceAccounts()
-
-  if (isLoading) return <TableSkeleton rows={5} columns={6} />
-
-  return (
-    <>
-      <TabToolbar>
-        <Button size="sm" onClick={() => showDialog({ kind: "createServiceAccount" })}>
-          <Plus className="size-4" />
-          Create service account
-        </Button>
-      </TabToolbar>
-      <AppTable<ServiceAccountResponse>
-        columns={SERVICE_ACCOUNT_COLUMNS}
-        data={data ?? []}
-        emptyState={
-          <Empty className="border-0 py-0">
-            <EmptyHeader>
-              <EmptyDescription>No service accounts yet.</EmptyDescription>
-            </EmptyHeader>
-          </Empty>
-        }
-      />
     </>
   )
 }
@@ -713,11 +593,6 @@ export default function AdminPage() {
           {active === "users" && (
             <Card className="gap-0 py-0">
               <UsersTab />
-            </Card>
-          )}
-          {active === "service-accounts" && (
-            <Card className="gap-0 py-0">
-              <ServiceAccountsTab />
             </Card>
           )}
           {active === "networks" && <NetworksTab />}

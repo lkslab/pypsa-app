@@ -12,7 +12,6 @@ from pypsa_app.backend.api.routes.admin import (
     meta,
     networks,
     runs,
-    service_accounts,
     users,
 )
 
@@ -22,7 +21,6 @@ router.include_router(users.router)
 router.include_router(networks.router)
 router.include_router(runs.router)
 router.include_router(backends.router)
-router.include_router(service_accounts.router)
 router.include_router(cache.router, prefix="/cache")
 
 __all__ = ["router"]

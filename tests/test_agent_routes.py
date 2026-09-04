@@ -33,6 +33,7 @@ from pypsa_app.backend.models import (
     Visibility,
 )
 from pypsa_app.backend.services import backend_registry as registry_module
+from pypsa_app.backend.services.project_workdir import project_dir
 from pypsa_app.backend.settings import API_V1_PREFIX, Settings
 from pypsa_app.backend.tasks import run_flows
 from pypsa_app.backend.utils.agent_token import mint_turn_token
@@ -955,6 +956,14 @@ def _mint_turn_with_project(
     return mint_turn_token(user.id, turn.id), session, project
 
 
+def _mark_workflow_cloned(project: Project) -> None:
+    """Drop the ``.git`` marker ``has_workflow_clone`` checks for.
+
+    Only the presence check needs satisfying here, not a real git repository.
+    """
+    (project_dir(project) / ".git").mkdir(parents=True, exist_ok=True)
+
+
 def _mock_client(monkeypatch, *, job_id: uuid.UUID, status: str = "COMPLETED") -> Mock:
     """A Snakedispatch client for the wrapper flow to submit a run through.
 
@@ -985,6 +994,7 @@ def test_agent_run_happy_path(
     itself submits, in the background."""
     user = add_user(db, UserRole.ADMIN)
     token, session, project = _mint_turn_with_project(db, user)
+    _mark_workflow_cloned(project)
     _add_backend(db)
     job_id = uuid.uuid4()
     client = _mock_client(monkeypatch, job_id=job_id)
@@ -1060,6 +1070,7 @@ def test_agent_run_local_backend_dispatches_the_flow(
     user = add_user(db, UserRole.ADMIN)
     origin = _local_git_origin()
     token, session, project = _mint_turn_with_project(db, user, workflow_url=origin)
+    _mark_workflow_cloned(project)
     db.add(SnakedispatchBackend(name="local", url=registry_module.LOCAL_BACKEND_URL))
     db.commit()
 
@@ -1101,6 +1112,7 @@ def test_agent_run_without_project_is_409(
 def test_agent_run_without_pinned_workflow_is_409(
     agent_client: TestClient, db: Session, monkeypatch
 ) -> None:
+    """Byte-identical to the human route's unpinned-project detail."""
     user = add_user(db, UserRole.ADMIN)
     token, _, _ = _mint_turn_with_project(db, user, workflow_url=None)
     _add_backend(db)
@@ -1109,6 +1121,21 @@ def test_agent_run_without_pinned_workflow_is_409(
     r = _submit_run(agent_client, token, configfile="config/test.yaml")
 
     assert r.status_code == 409
+    assert r.json()["detail"] == "project has no workflow; create a workspace first"
+
+
+def test_agent_run_pinned_without_a_clone_is_409(
+    agent_client: TestClient, db: Session
+) -> None:
+    """Pinned but never cloned to disk is distinct from never pinned at all."""
+    user = add_user(db, UserRole.ADMIN)
+    token, _, _ = _mint_turn_with_project(db, user)
+    _add_backend(db)
+
+    r = _submit_run(agent_client, token, configfile="config/test.yaml")
+
+    assert r.status_code == 409
+    assert r.json()["detail"] == "project workspace is missing on disk"
 
 
 def test_agent_run_on_a_registered_project_runs_the_directory_in_place(
@@ -1149,7 +1176,7 @@ def test_agent_run_on_a_registered_project_rejects_a_remote_backend(
     r = _submit_run(agent_client, token, configfile="config/test.yaml")
 
     assert r.status_code == 422
-    assert "local backend" in r.json()["detail"]
+    assert r.json()["detail"] == "registered projects can only run on the local backend"
 
 
 def test_second_run_queues_instead_of_409(
@@ -1157,7 +1184,8 @@ def test_second_run_queues_instead_of_409(
 ) -> None:
     """The keyed workdir serializes runs, so a second dispatch queues, not 409s."""
     user = add_user(db, UserRole.ADMIN)
-    token, _, _ = _mint_turn_with_project(db, user)
+    token, _, project = _mint_turn_with_project(db, user)
+    _mark_workflow_cloned(project)
     _add_backend(db)
     _mock_client(monkeypatch, job_id=uuid.uuid4())
 
@@ -1181,6 +1209,7 @@ def test_agent_run_unknown_backend_is_403(
     )
 
     assert r.status_code == 403
+    assert r.json()["detail"] == "You don't have access to the requested backend"
 
 
 def test_agent_run_ambiguous_backend_is_400(
@@ -1194,6 +1223,10 @@ def test_agent_run_ambiguous_backend_is_400(
     r = _submit_run(agent_client, token, configfile="a.yaml")
 
     assert r.status_code == 400
+    assert (
+        r.json()["detail"]
+        == "backend_id is required when multiple backends are available"
+    )
 
 
 def test_agent_run_without_backends_is_503(
@@ -1205,6 +1238,7 @@ def test_agent_run_without_backends_is_503(
     r = _submit_run(agent_client, token, configfile="a.yaml")
 
     assert r.status_code == 503
+    assert r.json()["detail"] == "No execution backends available"
 
 
 def test_agent_run_requires_a_token(agent_client: TestClient) -> None:
@@ -1289,7 +1323,6 @@ def test_agent_run_status_requires_a_token(agent_client: TestClient) -> None:
 def test_agent_promote_creates_network_with_provenance(
     agent_client: TestClient, db: Session, nc_file: Path
 ) -> None:
-    from pypsa_app.backend.services.project_workdir import project_dir
 
     user = add_user(db, UserRole.ADMIN)
     token, session, project = _mint_turn_with_project(db, user)
@@ -1482,24 +1515,9 @@ def test_agent_workspace_without_workflow_to_clone_is_409(
     assert r.status_code == 409, r.text
 
 
-def test_agent_run_without_workflow_names_create_workspace(
-    agent_client: TestClient, db: Session, monkeypatch
-) -> None:
-    user = add_user(db, UserRole.ADMIN)
-    token, _, _ = _mint_turn_with_project(db, user, workflow_url=None)
-    _add_backend(db)
-    _mock_client(monkeypatch, job_id=uuid.uuid4())
-
-    r = _submit_run(agent_client, token, configfile="config/test.yaml")
-
-    assert r.status_code == 409
-    assert "create_workspace" in r.json()["detail"]
-
-
 def test_agent_promote_run_from_another_project_is_422(
     agent_client: TestClient, db: Session, nc_file: Path
 ) -> None:
-    from pypsa_app.backend.services.project_workdir import project_dir
 
     user = add_user(db, UserRole.ADMIN)
     token, _, project = _mint_turn_with_project(db, user)

@@ -13,7 +13,7 @@ import pytest
 
 # Sibling module, not a package import. pytest puts this directory on
 # sys.path, which is how a test reaches the shared helpers in conftest.
-from conftest import FIXTURE_WORKFLOW_URL, poll_run
+from conftest import FIXTURE_WORKFLOW_URL, ensure_workspace, poll_run
 
 # Mirrors `TERMINAL_STATUSES` in the backend. Spelled out rather than imported,
 # because the suite is black-box and only knows the public status strings.
@@ -47,15 +47,13 @@ def submit_run(
 ) -> dict[str, Any]:
     """Submit a run of the fixture workflow and return the created run.
 
-    No `git_ref`: per-run ref switching is gone, and passing one to a project
-    with nothing pinned yet is a 409. The clone resolves the repo's own default
-    branch instead.
+    No `workflow` here: the project's workspace pins it, so `ensure_workspace`
+    must have run first.
     """
     response = api.post(
         "/api/v1/runs/",
         json={
             "project_id": project["id"],
-            "workflow": FIXTURE_WORKFLOW_URL,
             "configfile": configfile,
             "backend_id": backend_id,
         },
@@ -68,6 +66,7 @@ def test_successful_run_produces_logs_and_outputs(
     api: httpx.Client, project: dict[str, Any], local_backend_id: str
 ) -> None:
     """The happy path: the fixture workflow completes and leaves its output behind."""
+    ensure_workspace(api, project)
     run = submit_run(api, project, local_backend_id, "config/config.yaml")
     # Creation returns as soon as the run flow is submitted and its row
     # inserted, before the worker has picked it up: always QUEUED, never a
@@ -107,6 +106,7 @@ def test_failing_run_reaches_a_failed_status(
     CRASHED) is reserved for a job it could not run at all; any non-zero exit
     code maps to FAILED instead.
     """
+    ensure_workspace(api, project)
     run = submit_run(api, project, local_backend_id, "config/fail.yaml")
 
     status = poll_run(api, run["id"], until=TERMINAL, timeout=RUN_TIMEOUT)
@@ -121,29 +121,38 @@ def test_failing_run_reaches_a_failed_status(
     assert "fixture workflow: failing on purpose" in logs.text, logs.text[-2000:]
 
 
-def test_second_run_with_a_different_workflow_is_a_pin_conflict(
+def test_run_without_a_workspace_is_rejected(
     api: httpx.Client, project: dict[str, Any], local_backend_id: str
 ) -> None:
-    """A project is pinned to one workflow by its first accepted run.
-
-    The pin is written by that first `POST /runs/`, so it has to be submitted
-    here rather than assumed. The run's outcome is irrelevant. The project
-    teardown asks snakedispatch to delete it, but that kill is spawned as a
-    background task and the workdir is removed without waiting for it, so an
-    abandoned run can leave a partial `data/projects/<uuid>/` on the host.
-    """
-    submit_run(api, project, local_backend_id, "config/config.yaml")
-
-    conflicting = api.post(
+    """A fresh project has no workspace yet, so `POST /runs/` refuses the run."""
+    response = api.post(
         "/api/v1/runs/",
         json={
             "project_id": project["id"],
-            "workflow": "https://example.invalid/other-workflow.git",
             "configfile": "config/config.yaml",
             "backend_id": local_backend_id,
         },
     )
-    assert conflicting.status_code == 409, conflicting.text
-    assert conflicting.json()["detail"] == (
-        "project is already pinned to a different workflow"
+    assert response.status_code == 409, response.text
+    assert response.json()["detail"] == (
+        "project has no workflow; create a workspace first"
     )
+
+
+def test_second_workspace_creation_is_a_conflict(
+    api: httpx.Client, project: dict[str, Any]
+) -> None:
+    """A project's workspace, once created, cannot be replaced by a second POST.
+
+    The endpoint's readiness check fires before it would compare the new
+    workflow URL against the pinned one, so even an unrelated workflow gets
+    the same "already has a workspace" detail rather than a pin-conflict one.
+    """
+    ensure_workspace(api, project)
+
+    conflicting = api.post(
+        f"/api/v1/projects/{project['id']}/workspace",
+        json={"workflow": "https://example.invalid/other-workflow.git"},
+    )
+    assert conflicting.status_code == 409, conflicting.text
+    assert conflicting.json()["detail"] == "project already has a workspace"
