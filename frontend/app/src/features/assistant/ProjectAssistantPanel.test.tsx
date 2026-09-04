@@ -335,4 +335,3 @@ describe("shell header chat toggle", () => {
     expect(toggles()).toHaveLength(0)
   })
 })
-
