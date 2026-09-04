@@ -38,8 +38,8 @@ from pypsa_app.backend.services import run_dispatch
 from pypsa_app.backend.services.backend_registry import LOCAL_BACKEND_URL
 from pypsa_app.backend.services.project_workdir import snkmt_db_path
 from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
-from pypsa_app.backend.tasks import run_flows
-from pypsa_app.backend.tasks.run_flows import run_workflow_local_flow
+from pypsa_app.backend.tasks import run_hpc
+from pypsa_app.backend.tasks.run_local import run_workflow_local_flow
 
 JSON = {"Accept": "application/json"}
 
@@ -530,7 +530,7 @@ def test_hpc_run_creation_returns_queued_with_the_flow_run_id(
             release.wait(timeout=5)
             return {"job_id": str(job_id), "status": "COMPLETED"}
 
-    monkeypatch.setattr(run_flows, "client_for_backend", lambda _b: _BlockingClient())
+    monkeypatch.setattr(run_hpc, "client_for_backend", lambda _b: _BlockingClient())
 
     res = TestClient(app).post(
         "/runs/",

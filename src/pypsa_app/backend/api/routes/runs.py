@@ -32,7 +32,7 @@ from pypsa_app.backend.models import (
     RunStatus,
     SnakedispatchBackend,
     User,
-    _utcnow,
+    utcnow,
 )
 from pypsa_app.backend.permissions import can_modify, has_permission
 from pypsa_app.backend.schemas.backend import BackendPublicResponse
@@ -518,7 +518,7 @@ def cancel_run(
     if run.status not in TERMINAL_STATUSES:
         run.status = RunStatus.CANCELLED
         if run.completed_at is None:
-            run.completed_at = _utcnow()
+            run.completed_at = utcnow()
         db.commit()
         send_after_response(background_tasks, run)
 

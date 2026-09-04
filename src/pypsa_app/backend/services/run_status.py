@@ -4,7 +4,7 @@ Two systems report status in their own terms, both collapsed onto the six
 RunStatus members here rather than in the callers that read them:
 
 - Snakedispatch's JobStatus, for the HPC wrapper flow's own submit/poll loop
-  (``tasks/run_flows.py``) and the status a run starts in on submission.
+  (``tasks/run_hpc.py``) and the status a run starts in on submission.
 - Prefect's StateType, for ``services/run_reconcile.py``'s crash-net poller,
   which reads every run — local and HPC — as a Prefect flow run. Forward-only:
   a terminal row is never re-derived from a state read after the fact.
@@ -16,17 +16,23 @@ covered member for member below.
 
 ``apply_job_snapshot`` lives here too: it is the one place that turns a raw
 Snakedispatch job dict into row mutations, used by the HPC wrapper flow
-(``tasks/run_flows.py::run_workflow_snakedispatch_flow``) at submit and on
+(``tasks/run_hpc.py::run_workflow_snakedispatch_flow``) at submit and on
 each poll.
+
+``bump_heartbeat`` is the liveness signal both execution flows
+(``tasks/run_local.py``, ``tasks/run_hpc.py``) write while they run, for the
+reconcile poller's dead-worker check.
 """
 
 import logging
+import uuid
 from datetime import datetime
 from typing import Any
 
 from prefect.client.schemas.objects import StateType
 
-from pypsa_app.backend.models import Run, RunStatus
+from pypsa_app.backend.database import new_session
+from pypsa_app.backend.models import Run, RunStatus, utcnow
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +45,24 @@ TERMINAL_STATUSES = frozenset(
         RunStatus.CRASHED,
     }
 )
+
+
+def bump_heartbeat(run_id: uuid.UUID) -> None:
+    """Mark the run as still alive, for the reconcile poller's dead-worker check.
+
+    Best-effort and exception-proof: a bump is a liveness signal, not part of
+    the run's own result, so a failure here (a DB blip, a row that vanished)
+    must never take the run down with it.
+    """
+    try:
+        with new_session() as db:
+            run = db.get(Run, run_id)
+            if run is not None:
+                run.heartbeat_at = utcnow()
+                db.commit()
+    except Exception:
+        logger.warning("Failed to bump heartbeat for run %s", run_id, exc_info=True)
+
 
 _JOB_STATUS_TO_COARSE: dict[str, RunStatus] = {
     "PENDING": RunStatus.QUEUED,
@@ -224,6 +248,7 @@ __all__ = [
     "TERMINAL_STATUSES",
     "apply_job_progress",
     "apply_job_snapshot",
+    "bump_heartbeat",
     "coarse_from_job_status",
     "coarse_from_prefect_state",
 ]

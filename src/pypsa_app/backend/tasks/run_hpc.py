@@ -1,0 +1,338 @@
+"""The Prefect flow an HPC-backed run executes as: run-workflow-snakedispatch.
+
+Same one-flow-run-is-one-run shape as ``run_local.py``'s flow, but execution
+itself happens remotely: this flow only submits to Snakedispatch and polls
+it, so it is cheap enough that many can run at once (PYPSA_RUN_CONCURRENCY
+bounds the worker's slots for them).
+"""
+
+from __future__ import annotations
+
+import contextlib
+import logging
+import time
+import uuid
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
+
+from prefect import flow
+
+from pypsa_app.backend.database import new_session
+from pypsa_app.backend.models import Run, RunStatus, SnakedispatchBackend, utcnow
+from pypsa_app.backend.services.backend_registry import client_for_backend
+from pypsa_app.backend.services.callback import (
+    PendingCallback,
+    pending_callback,
+    send_pending,
+)
+from pypsa_app.backend.services.run_status import (
+    TERMINAL_STATUSES,
+    apply_job_snapshot,
+    bump_heartbeat,
+)
+from pypsa_app.backend.services.snakedispatch import SnakedispatchError
+from pypsa_app.backend.tasks.run_flows import (
+    _LOAD_ATTEMPTS,
+    _LOAD_INTERVAL,
+    RunNotFoundError,
+    WorkflowFailedError,
+    _flow_run_id,
+)
+
+if TYPE_CHECKING:
+    from pypsa_app.backend.services.snakedispatch import SnakedispatchClient
+
+logger = logging.getLogger(__name__)
+
+# How long the poll loop sleeps between two checks of the remote job. A
+# module constant rather than a settings field: nothing outside tests needs
+# to change it, and a test shrinks it with a plain monkeypatch.
+_HPC_POLL_INTERVAL = 5.0
+
+# How many *consecutive* transient Snakedispatch errors the poll loop tolerates
+# before giving up on the job as unreachable rather than polling it forever.
+# At the default interval that is ~10 minutes — long enough to ride out a
+# Snakedispatch redeploy or restart, short enough not to poll a lost job forever.
+_MAX_CONSECUTIVE_POLL_ERRORS = 120
+
+
+@dataclass(frozen=True)
+class HpcRunSpec:
+    """Everything the wrapper flow needs off the run row to submit and poll it."""
+
+    run_id: uuid.UUID
+    backend_id: uuid.UUID
+    project_id: uuid.UUID
+    workflow: str
+    configfile: str | None
+    # None (rather than an empty container), same as the Run columns
+    # themselves: _submit_payload drops absent keys, and coercing an unset
+    # field to `[]`/`{}` here would defeat that.
+    snakemake_args: list[str] | None
+    extra_files: dict[str, str] | None
+
+
+def _hpc_spec_from(run: Run) -> HpcRunSpec:
+    """Flatten a run row into what the flow needs, or refuse to run it."""
+    if run.backend_id is None or run.project_id is None:
+        msg = f"run {run.id} has no backend or project to submit to"
+        raise RunNotFoundError(msg)
+    return HpcRunSpec(
+        run_id=run.id,
+        backend_id=run.backend_id,
+        project_id=run.project_id,
+        workflow=run.workflow,
+        configfile=run.configfile,
+        snakemake_args=run.snakemake_args,
+        extra_files=run.extra_files,
+    )
+
+
+def _load_hpc_spec(run_id: uuid.UUID) -> HpcRunSpec:
+    """Read the run row, waiting out the submitting request's commit."""
+    for attempt in range(_LOAD_ATTEMPTS):
+        with new_session() as db:
+            run = db.get(Run, run_id)
+            if run is not None:
+                return _hpc_spec_from(run)
+        if attempt < _LOAD_ATTEMPTS - 1:
+            time.sleep(_LOAD_INTERVAL)
+    msg = f"no run row for flow run {run_id}"
+    raise RunNotFoundError(msg)
+
+
+def _resolve_client(backend_id: uuid.UUID) -> SnakedispatchClient:
+    """The Snakedispatch client for a run's backend, built straight from its row.
+
+    A task worker has no populated ``backend_registry`` (that is filled by the
+    API's lifespan), so this loads the row itself and goes through
+    ``client_for_backend`` rather than the registry.
+    """
+    with new_session() as db:
+        backend = db.get(SnakedispatchBackend, backend_id)
+    if backend is None:
+        msg = f"backend {backend_id} no longer exists"
+        raise RunNotFoundError(msg)
+    client = client_for_backend(backend)
+    if client is None:
+        msg = f"backend {backend_id} has no Snakedispatch client"
+        raise RunNotFoundError(msg)
+    return client
+
+
+def _submit_payload(spec: HpcRunSpec) -> dict[str, Any]:
+    """The Snakedispatch submit payload, built from the row.
+
+    No ``env_vars`` key: the route rejects it at creation for every backend
+    (``Run`` has no column to read it back from), so it never reaches here.
+    """
+    payload: dict[str, Any] = {
+        "workflow": spec.workflow,
+        "workdir_key": str(spec.project_id),
+        "configfile": spec.configfile,
+        "snakemake_args": spec.snakemake_args,
+        "extra_files": spec.extra_files,
+    }
+    return {k: v for k, v in payload.items() if v is not None}
+
+
+def _mark_submitted(
+    spec: HpcRunSpec, job_id: uuid.UUID, result: dict[str, Any]
+) -> RunStatus:
+    """Record the freshly submitted job id and its first snapshot.
+
+    Snakedispatch can report a job already terminal on submission (see
+    ``test_completed_at_submit_skips_the_poll_loop``), so this is a real fresh-
+    terminal site, not just the poll loop.
+    """
+    pending: PendingCallback | None = None
+    with new_session() as db:
+        run = db.get(Run, spec.run_id)
+        if run is None:
+            msg = f"run {spec.run_id} vanished before it could record its job id"
+            raise RunNotFoundError(msg)
+        run.snakedispatch_job_id = job_id
+        fresh_terminal = apply_job_snapshot(run, result)
+        db.commit()
+        if fresh_terminal:
+            pending = pending_callback(run)
+        status = run.status
+    if pending:
+        send_pending(pending)
+    return status
+
+
+def _mark_crashed(spec: HpcRunSpec, reason: str) -> RunStatus:
+    """Force the row CRASHED: the remote job is presumed lost, not cancelled.
+
+    Used when Snakedispatch reports the job outright gone (404) or after too
+    many consecutive transient poll errors to keep waiting it out. No remote
+    cancel call: a 404'd job has nothing left to cancel, and a job merely
+    unreachable behind a flaky backend should not also be asked to cancel
+    itself on top of being given up on locally.
+    """
+    logger.warning("Run %s: %s; marking CRASHED", spec.run_id, reason)
+    pending: PendingCallback | None = None
+    with new_session() as db:
+        run = db.get(Run, spec.run_id)
+        if run is None:
+            return RunStatus.CRASHED
+        if run.status not in TERMINAL_STATUSES:
+            run.status = RunStatus.CRASHED
+            run.completed_at = utcnow()
+            db.commit()
+            pending = pending_callback(run)
+        status = run.status
+    if pending:
+        send_pending(pending)
+    return status
+
+
+def _poll_job(
+    spec: HpcRunSpec, client: SnakedispatchClient, job_id: uuid.UUID
+) -> RunStatus | None:
+    """One poll. None means a transient error the caller should just retry.
+
+    The job is fetched before the session opens, so a slow or unreachable
+    Snakedispatch never pins a pooled DB connection across the network call.
+
+    A mid-poll network blip (a Snakedispatch restart, a timeout) must never
+    read as "the job is gone" and cancel a perfectly healthy, hours-long HPC
+    job. Only a 404 — Snakedispatch itself reporting the job unknown — is
+    treated as the job genuinely lost, and that reads as CRASHED, not
+    CANCELLED: nobody cancelled it.
+
+    Every tick that reaches this point bumps the row's heartbeat, folded into
+    whatever commit the tick already makes: the snapshot's own commit below on
+    a successful poll, or a dedicated one here when the poll itself failed
+    transiently and nothing else changed.
+    """
+    try:
+        job = client.get_job(str(job_id))
+    except SnakedispatchError as exc:
+        if exc.status_code == 404:  # noqa: PLR2004
+            return _mark_crashed(spec, "Snakedispatch reports the job unknown (404)")
+        logger.warning(
+            "Transient error polling run %s on Snakedispatch: %s",
+            spec.run_id,
+            exc.detail,
+        )
+        bump_heartbeat(spec.run_id)
+        return None
+
+    pending: PendingCallback | None = None
+    with new_session() as db:
+        run = db.get(Run, spec.run_id)
+        if run is None:
+            msg = f"run {spec.run_id} vanished mid-poll"
+            raise RunNotFoundError(msg)
+        run.heartbeat_at = utcnow()
+        fresh_terminal = apply_job_snapshot(run, job)
+        db.commit()
+        if fresh_terminal:
+            pending = pending_callback(run)
+        status = run.status
+    if pending:
+        send_pending(pending)
+    return status
+
+
+def _finalize_non_terminal_row(
+    spec: HpcRunSpec,
+    client: SnakedispatchClient | None,
+    job_id: uuid.UUID | None,
+    status: RunStatus,
+) -> None:
+    """Force the row terminal, best-effort cancelling any job we did obtain.
+
+    Called from the flow's ``finally`` only when the poll loop never itself
+    wrote a terminal status: a submit-time exception (``status`` is FAILED by
+    then), or Prefect's own cancellation (``status`` is whatever the last
+    poll saw, which is why it is re-checked here rather than trusted as-is).
+    ``client``/``job_id`` are still None when the exception struck before
+    ``submit_job`` ever ran, in which case there is no remote job to cancel.
+    A Snakedispatch error cancelling here must never mask whatever exception
+    is already propagating out of the flow.
+
+    The ``run.status not in TERMINAL_STATUSES`` check gates the callback too:
+    if cancel_run already settled and notified for this row (the common case
+    for a route-initiated cancellation racing this same ``finally``), the
+    fresh read here sees it already terminal and this fires nothing.
+    """
+    final_status = status if status in TERMINAL_STATUSES else RunStatus.CANCELLED
+    if client is not None and job_id is not None:
+        with contextlib.suppress(SnakedispatchError):
+            client.cancel_job(str(job_id))
+    pending: PendingCallback | None = None
+    with new_session() as db:
+        run = db.get(Run, spec.run_id)
+        if run is not None and run.status not in TERMINAL_STATUSES:
+            run.status = final_status
+            run.completed_at = utcnow()
+            db.commit()
+            pending = pending_callback(run)
+    if pending:
+        send_pending(pending)
+
+
+@flow(name="run-workflow-snakedispatch")
+def run_workflow_snakedispatch_flow() -> None:
+    """Submit the run whose id is this flow run's id, then poll it to completion.
+
+    Raises when the remote job ends FAILED or CRASHED, so the flow run's state
+    and the row's status tell the same story. The row always reaches a
+    terminal status by the time this returns or raises: the ``finally``
+    forces it FAILED for a submit-time exception, or CANCELLED for Prefect's
+    own cancellation (a BaseException that never reaches ``except Exception``),
+    best-effort cancelling any remote job that was actually obtained.
+    """
+    spec = _load_hpc_spec(_flow_run_id())
+    # First write after the row loads: without this, a row that sat QUEUED
+    # past the worker's own pickup, or a slow first submit call, has no
+    # heartbeat at all until the poll loop's first tick — the same
+    # heartbeat-less gap the local flow closes above.
+    bump_heartbeat(spec.run_id)
+
+    client: SnakedispatchClient | None = None
+    job_id: uuid.UUID | None = None
+    # The default a cancellation mid-flight leaves behind; the paths that
+    # know better overwrite it (mirrors run_workflow_local_flow).
+    status = RunStatus.CANCELLED
+    terminal = False
+    consecutive_errors = 0
+
+    try:
+        client = _resolve_client(spec.backend_id)
+        result = client.submit_job(_submit_payload(spec))
+        job_id = uuid.UUID(result["job_id"])
+        status = _mark_submitted(spec, job_id, result)
+        terminal = status in TERMINAL_STATUSES
+
+        while not terminal:
+            time.sleep(_HPC_POLL_INTERVAL)
+            polled = _poll_job(spec, client, job_id)
+            if polled is None:
+                consecutive_errors += 1
+                if consecutive_errors < _MAX_CONSECUTIVE_POLL_ERRORS:
+                    continue
+                polled = _mark_crashed(
+                    spec,
+                    f"{consecutive_errors} consecutive Snakedispatch poll errors",
+                )
+            else:
+                consecutive_errors = 0
+            status = polled
+            terminal = status in TERMINAL_STATUSES
+    except Exception:
+        status = RunStatus.FAILED
+        raise
+    finally:
+        if not terminal:
+            _finalize_non_terminal_row(spec, client, job_id, status)
+
+    if status in (RunStatus.FAILED, RunStatus.CRASHED):
+        msg = f"Snakedispatch job {job_id} ended with status {status}"
+        raise WorkflowFailedError(msg)
+
+
+__all__ = ["run_workflow_snakedispatch_flow"]

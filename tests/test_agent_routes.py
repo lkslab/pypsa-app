@@ -34,7 +34,7 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.services import backend_registry as registry_module
 from pypsa_app.backend.settings import API_V1_PREFIX, Settings
-from pypsa_app.backend.tasks import run_flows
+from pypsa_app.backend.tasks import run_hpc
 from pypsa_app.backend.utils.agent_token import mint_turn_token
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
@@ -965,7 +965,7 @@ def _mock_client(monkeypatch, *, job_id: uuid.UUID, status: str = "COMPLETED") -
     """
     client = Mock()
     client.submit_job.return_value = {"job_id": str(job_id), "status": status}
-    monkeypatch.setattr(run_flows, "client_for_backend", lambda _backend: client)
+    monkeypatch.setattr(run_hpc, "client_for_backend", lambda _backend: client)
     return client
 
 
