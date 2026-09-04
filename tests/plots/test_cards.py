@@ -182,6 +182,45 @@ def test_compare_scenarios_duplicate_labels_errors(tmp_path: Path) -> None:
     assert "not unique" in proc.stderr
 
 
+def test_pathway_expansion_single_multi_period_network_errors(tmp_path: Path) -> None:
+    """pathway_expansion dropped zygon's per-period (perfect foresight)
+    branch: a single network carrying >= 2 investment_periods would
+    otherwise silently render as one filename-parsed horizon, hiding the
+    other periods entirely. It must error instead, naming the fix (pass
+    one network per horizon)."""
+    import pypsa
+
+    n = pypsa.Network(str(conftest.NETWORK))
+    n.investment_periods = [2030, 2050]
+    multi_period_nc = tmp_path / "multi_period.nc"
+    n.export_to_netcdf(str(multi_period_nc))
+
+    outdir = tmp_path / "out"
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pypsa_app.plots.cards.pathway_expansion",
+            "--networks",
+            str(multi_period_nc),
+            "--sources",
+            json.dumps([{"kind": "network", "path": "multi_period.nc"}]),
+            "--labels",
+            "a",
+            "--params",
+            json.dumps({"horizons": [2040]}),
+            "--outdir",
+            str(outdir),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert proc.returncode != 0
+    assert "investment_periods" in proc.stderr
+    assert "one network per horizon" in proc.stderr
+
+
 def test_plot_bless_rewrites_pin(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -65,6 +65,10 @@ SCHEMA = {
 }
 YEAR_RE = re.compile(r"(?:19|20)\d{2}")
 _NEGLIGIBLE = 1e-3  # capacity below this rounds to nothing
+# below this many investment_periods a single network reads as one horizon;
+# at or above it, per-period (perfect foresight) rendering would be needed,
+# which this port does not implement -- see the guard in main()
+_MULTI_PERIOD_FLOOR = 2
 
 
 def carrier_caps(
@@ -118,6 +122,12 @@ def main() -> None:  # noqa: PLR0912, PLR0915 (ported verbatim from zygon's path
     first_n: pypsa.Network | None = None
     for h, pt in zip(horizons, paths, strict=True):
         n = lib.load_network(pt)
+        if len(paths) == 1 and len(n.investment_periods) >= _MULTI_PERIOD_FLOOR:
+            sys.exit(
+                "error: this network carries multiple investment_periods -- "
+                "per-period pathway rendering is not supported; pass one "
+                "network per horizon instead"
+            )
         first_n = first_n or n
         totals[h] = carrier_caps(n, optimised=p["optimised"], sector=p["sector"])
         news[h] = carrier_caps(
