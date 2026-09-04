@@ -1,0 +1,42 @@
+{
+ "capacity_gw": {
+  "a": {
+   "CCGT": 0.1,
+   "OCGT": 0.06,
+   "nuclear": 0.12,
+   "offwind-ac": 0.02,
+   "onwind": 0.056,
+   "ror": 0.04,
+   "solar": 0.391
+  },
+  "b": {
+   "CCGT": 0.1,
+   "OCGT": 0.06,
+   "nuclear": 0.12,
+   "offwind-ac": 0.02,
+   "onwind": 0.056,
+   "ror": 0.04,
+   "solar": 0.391
+  }
+ },
+ "delta_vs_reference": {
+  "b": {
+   "CCGT": 0.0,
+   "OCGT": 0.0,
+   "nuclear": 0.0,
+   "offwind-ac": 0.0,
+   "onwind": 0.0,
+   "ror": 0.0,
+   "solar": 0.0
+  }
+ },
+ "labels": [
+  "a",
+  "b"
+ ],
+ "total_gw": {
+  "a": 0.787,
+  "b": 0.787
+ },
+ "unit": "GW"
+}

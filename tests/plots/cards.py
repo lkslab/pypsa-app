@@ -120,4 +120,5 @@ CARDS: list[CardCase] = [
         params={"horizons": [2030, 2050]},
         mode="multi",
     ),
+    CardCase(card="compare_capacity_mix", suffix="", mode="multi"),
 ]
