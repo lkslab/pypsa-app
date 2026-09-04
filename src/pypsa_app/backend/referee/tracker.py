@@ -396,6 +396,27 @@ def _check_baseline(sdir: Path, entries: dict[str, Any], verdict: Verdict) -> No
         )
 
 
+def settled_value(text: str, key_id: str) -> Any | None:
+    """One settled key's value, or None when unsettled or unparseable.
+
+    Lenient by design: the strict shape check is `check_tracker`'s job, this
+    is a plain lookup for callers that just need a value.
+    """
+    try:
+        doc = yaml.safe_load(text)
+    except yaml.YAMLError:
+        return None
+    if not isinstance(doc, dict):
+        return None
+    keys = doc.get("keys")
+    if not isinstance(keys, dict):
+        return None
+    entry = keys.get(key_id)
+    if not isinstance(entry, dict):
+        return None
+    return entry.get("value")
+
+
 def check_tracker(sdir: Path, stage: Stage) -> Verdict:
     """Validate sdir/tracker.yaml against KEYS for the given stage. Pure."""
     verdict = Verdict(checker="tracker")

@@ -22,14 +22,18 @@ from pypsa_app.backend.services.network import delete_network_and_record
 from pypsa_app.backend.services.project import delete_project_cascade
 from pypsa_app.backend.services.project_workdir import (
     BASELINES_DIR,
+    SESSION_RUNS_DIR,
     WorkdirEntry,
     WorkspaceNotReadyError,
     app_dir,
     baseline_config_relpath,
+    bundle_run_dir,
+    bundle_run_reldir,
     delete_project_dir,
     ensure_app_dir,
     ensure_session_dir,
     list_workdir,
+    next_bundle_run_index,
     project_dir,
     promote_network,
     read_baseline_config,
@@ -293,6 +297,56 @@ def test_ensure_session_dir_works_on_a_registered_directory(registered_env) -> N
 
     assert path == Path(project.path) / ".pypsa-app" / "sessions" / str(sid)
     assert path.is_dir()
+
+
+# --- bundle runs -------------------------------------------------------------
+
+
+def test_bundle_run_reldir_renders_the_posix_relpath() -> None:
+    sid = uuid.uuid4()
+
+    assert bundle_run_reldir(sid, 3) == f".pypsa-app/sessions/{sid}/runs/3"
+
+
+def test_bundle_run_dir_creates_it_under_the_session(store_env) -> None:
+    _db, _user, project = store_env
+    sid = uuid.uuid4()
+
+    path = bundle_run_dir(project, sid, 1)
+
+    assert path == session_dir(project, sid) / SESSION_RUNS_DIR / "1"
+    assert path.is_dir()
+
+
+def test_bundle_run_dir_refuses_a_checkout_less_provisioned_project(
+    app_factory,
+) -> None:
+    app_factory()
+    with new_session() as db:
+        user = db.scalars(sa.select(User)).one()
+        project = Project(user_id=user.id, name="p", visibility=Visibility.PRIVATE)
+        db.add(project)
+        db.commit()
+        db.refresh(project)
+
+        with pytest.raises(WorkspaceNotReadyError):
+            bundle_run_dir(project, uuid.uuid4(), 1)
+
+
+def test_next_bundle_run_index_is_one_when_none_exist(store_env) -> None:
+    _db, _user, project = store_env
+    sid = uuid.uuid4()
+
+    assert next_bundle_run_index(project, sid) == 1
+
+
+def test_next_bundle_run_index_is_max_plus_one_with_gaps(store_env) -> None:
+    _db, _user, project = store_env
+    sid = uuid.uuid4()
+    bundle_run_dir(project, sid, 1)
+    bundle_run_dir(project, sid, 4)
+
+    assert next_bundle_run_index(project, sid) == 5
 
 
 # --- baseline configs -------------------------------------------------------
