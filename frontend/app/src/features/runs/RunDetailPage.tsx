@@ -757,17 +757,22 @@ export default function RunDetailPage() {
             {deploymentMode !== "local" &&
               (project ? (
                 /* Below md the h-9 bar cannot fit wrapped text, so the label hides. */
-                <span className="hidden items-center gap-1 px-2 text-xs text-muted-foreground md:flex">
+                <span className="hidden shrink-0 items-center gap-1 whitespace-nowrap px-2 text-xs text-muted-foreground md:flex">
                   <VisibilityIcon visibility={run.effective_visibility} className="size-3.5" />
                   {reachLabel(run.effective_visibility, project.name)}
                 </span>
               ) : writable ? (
-                <Button variant="ghost" size="sm" onClick={toggleVisibility}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={toggleVisibility}
+                  className="hidden md:inline-flex"
+                >
                   <VisibilityIcon visibility={run.visibility} className="size-4" />
                   {humanize(run.visibility)}
                 </Button>
               ) : (
-                <span className="hidden items-center gap-1 px-2 text-xs text-muted-foreground md:flex">
+                <span className="hidden shrink-0 items-center gap-1 whitespace-nowrap px-2 text-xs text-muted-foreground md:flex">
                   <VisibilityIcon visibility={run.visibility} className="size-3.5" />
                   {humanize(run.visibility)}
                 </span>
@@ -825,8 +830,13 @@ export default function RunDetailPage() {
         }
       >
         <div className="flex min-w-0 items-center gap-2">
-          <span className="truncate text-sm font-medium">{run.workflow}</span>
+          <span className="min-w-0 truncate text-sm font-medium">{run.workflow}</span>
           <RunStatusBadge status={run.status} />
+          {run.kind === "baseline" && (
+            <Badge variant="outline" className="shrink-0 whitespace-nowrap">
+              Baseline
+            </Badge>
+          )}
           {run.git_dirty && (
             <Badge
               variant="outline"
@@ -836,8 +846,9 @@ export default function RunDetailPage() {
               edited inputs
             </Badge>
           )}
-          {/* Status stays in the bar so it reads on every section. */}
-          <div className="hidden items-center gap-1.5 text-xs text-muted-foreground md:flex">
+          {/* Status stays in the bar so it reads on every section. Below md this
+              secondary metadata hides rather than wrapping to a second line. */}
+          <div className="hidden items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground md:flex">
             <span className="flex items-center gap-1">
               <GitBranch className="size-3.5" />
               {run.git_sha?.slice(0, 8) ?? run.git_ref ?? "default"}

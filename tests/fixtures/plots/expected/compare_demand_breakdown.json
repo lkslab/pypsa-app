@@ -1,0 +1,28 @@
+{
+ "delta_vs_reference": {
+  "b": {
+   "electricity": 0.0
+  }
+ },
+ "demand_twh": {
+  "a": {
+   "electricity": 0.06
+  },
+  "b": {
+   "electricity": 0.06
+  }
+ },
+ "labels": [
+  "a",
+  "b"
+ ],
+ "shown_total_twh": {
+  "a": 0.06,
+  "b": 0.06
+ },
+ "total_twh": {
+  "a": 0.06,
+  "b": 0.06
+ },
+ "unit": "TWh/a"
+}

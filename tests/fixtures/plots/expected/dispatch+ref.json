@@ -1,0 +1,21 @@
+{
+ "baseline_generation_twh": {
+  "CCGT": 0.02,
+  "OCGT": 0.0,
+  "nuclear": 0.02,
+  "offwind-ac": 0.0,
+  "onwind": 0.0,
+  "ror": 0.0,
+  "solar": 0.02
+ },
+ "generation_twh": {
+  "CCGT": 0.02,
+  "OCGT": 0.0,
+  "nuclear": 0.02,
+  "offwind-ac": 0.0,
+  "onwind": 0.0,
+  "ror": 0.0,
+  "solar": 0.02
+ },
+ "peak_load_gw": 0.53
+}

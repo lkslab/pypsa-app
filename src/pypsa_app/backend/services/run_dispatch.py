@@ -50,6 +50,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.models import Project
+    from pypsa_app.backend.schemas.run import RunKind
 
 logger = logging.getLogger(__name__)
 
@@ -69,6 +70,7 @@ class RunCreateParams:
     callback_url: str | None = None
     visibility: Visibility = Visibility.PRIVATE
     agent_session_id: uuid.UUID | None = None
+    kind: RunKind = "study"
 
 
 def get_user_backends(user: User, db: Session) -> Sequence[SnakedispatchBackend]:
@@ -174,6 +176,7 @@ def _insert_run(
         visibility=params.visibility,
         config_snapshot=config_snapshot,
         status=RunStatus.QUEUED,
+        kind=params.kind,
     )
     db.add(run)
     db.commit()

@@ -5,10 +5,12 @@ from pathlib import Path
 
 import httpx
 import respx
+from pydantic_ai.messages import ModelResponse, ToolCallPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from pydantic_ai.models.test import TestModel
 
 from agent.loop import turn_events
+from agent.plotter import plotter_agent
 from agent.schemas import (
     AppConfig,
     ExecConfig,
@@ -324,6 +326,73 @@ async def test_snakemake_execute_emits_run_created() -> None:
 
 
 @respx.mock
+async def test_ensure_baseline_emits_run_created() -> None:
+    run_id = "8a3a2e6e-0000-0000-0000-000000000000"
+    respx.post("http://app:8000/api/v1/agent/baseline").mock(
+        return_value=httpx.Response(
+            201,
+            json={
+                "run_id": run_id,
+                "name": "config.yaml",
+                "status": "queued",
+                "variant": "config.yaml",
+                "solved_path": "results/networks/base.nc",
+                "ready": False,
+                "created": True,
+            },
+        )
+    )
+
+    async def stream_model(messages, info: AgentInfo):
+        if len(messages) == 1:
+            args = json.dumps({"model": "pypsa-eur", "variant": "config.yaml"})
+            yield {0: DeltaToolCall(name="ensure_baseline", json_args=args)}
+        else:
+            yield "Baseline is running."
+
+    with agent.override(model=FunctionModel(stream_function=stream_model)):
+        events = _parse([e async for e in turn_events(_exec_request())])
+
+    created = next(d for n, d in events if n == "run-created")
+    assert created["run_id"] == run_id
+    assert created["name"]
+
+
+@respx.mock
+async def test_ensure_baseline_reuse_emits_no_run_created() -> None:
+    """A reused baseline (created=False) must not surface a duplicate chip."""
+    run_id = "8a3a2e6e-0000-0000-0000-000000000000"
+    respx.post("http://app:8000/api/v1/agent/baseline").mock(
+        return_value=httpx.Response(
+            201,
+            json={
+                "run_id": run_id,
+                "name": "config.yaml",
+                "status": "completed",
+                "variant": "config.yaml",
+                "solved_path": "results/networks/base.nc",
+                "ready": True,
+                "created": False,
+            },
+        )
+    )
+
+    async def stream_model(messages, info: AgentInfo):
+        if len(messages) == 1:
+            args = json.dumps({"model": "pypsa-eur", "variant": "config.yaml"})
+            yield {0: DeltaToolCall(name="ensure_baseline", json_args=args)}
+        else:
+            yield "The baseline is ready."
+
+    with agent.override(model=FunctionModel(stream_function=stream_model)):
+        events = _parse([e async for e in turn_events(_exec_request())])
+
+    names = [n for n, _ in events]
+    assert "tool-result" in names
+    assert "run-created" not in names
+
+
+@respx.mock
 async def test_snakemake_dry_run_emits_no_run_created() -> None:
     project = ProjectDirInfo(
         project_id="dead0000-0000-0000-0000-000000000000",
@@ -397,6 +466,68 @@ async def test_attach_figure_emits_figure_event(tmp_path: Path) -> None:
     assert created["figure_id"] == "aaaa1111.png"
     assert created["name"] == "Chart"
     assert created["media_type"] == "image/png"
+
+
+async def test_plot_result_with_figure_id_emits_figure_event() -> None:
+    """A plot tool result carrying figure_id must emit `figure` with interactive_id."""
+
+    def plotter_model_fn(messages: list, info: AgentInfo) -> ModelResponse:
+        tool_name = next(
+            t.name for t in info.output_tools if t.name.endswith("PlotOutcome")
+        )
+        return ModelResponse(
+            parts=[
+                ToolCallPart(
+                    tool_name=tool_name,
+                    args={
+                        "card_used": "assumptions",
+                        "plot_id": "assumptions",
+                        "figure_id": "1-assumptions/figure.png",
+                        "interactive_id": "1-assumptions/figure.html",
+                        "caption": "House assumptions for the baseline.",
+                        "params": {},
+                        "numbers": {},
+                    },
+                )
+            ]
+        )
+
+    async def stream_model(messages, info: AgentInfo):
+        if len(messages) == 1:
+            args = json.dumps({"request": "show the house assumptions"})
+            yield {0: DeltaToolCall(name="plot", json_args=args)}
+        else:
+            yield "Here is the figure."
+
+    request = TurnRequest(
+        session_id="s1",
+        prompt="plot the house assumptions",
+        model=ModelConfig(
+            model="claude-sonnet-4-5",
+            api_key="k",
+            base_url="https://api.anthropic.com/v1/",
+        ),
+        app=AppConfig(base_url="http://app:8000", turn_token="tok"),
+        project=ProjectDirInfo(
+            project_id="dead0000-0000-0000-0000-000000000000",
+            workflow_url="http://repo",
+        ),
+    )
+
+    with (
+        plotter_agent.override(model=FunctionModel(plotter_model_fn)),
+        agent.override(model=FunctionModel(stream_function=stream_model)),
+    ):
+        events = _parse([e async for e in turn_events(request)])
+
+    created = next(d for n, d in events if n == "figure")
+    assert created["figure_id"] == "1-assumptions/figure.png"
+    assert created["interactive_id"] == "1-assumptions/figure.html"
+    # PlotOutcome itself carries neither field. The frontend's inline-image
+    # vs iframe branch keys off media_type, so a plot-rendered figure must
+    # carry a real one plus a non-empty name for the chip's label.
+    assert created["media_type"] == "image/png"
+    assert created["name"]
 
 
 async def test_provider_error_becomes_error_event() -> None:

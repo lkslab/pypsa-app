@@ -269,6 +269,12 @@ function PartView({
  * both kinds link out to the full-size figure in a new tab. */
 function FigureView({ sessionId, part }: { sessionId: string; part: FigurePart }) {
   const src = `/api/v1/agent/sessions/${sessionId}/figures/${part.figure_id}`
+  // A card can render a static png alongside an interactive html twin under the
+  // same session. The image stays inline either way; Open reaches the html when
+  // one exists, falling back to the figure itself when it does not.
+  const openSrc = part.interactive_id
+    ? `/api/v1/agent/sessions/${sessionId}/figures/${part.interactive_id}`
+    : src
   return (
     <div className="flex flex-col gap-1">
       {part.media_type.startsWith("image/") ? (
@@ -286,7 +292,7 @@ function FigureView({ sessionId, part }: { sessionId: string; part: FigurePart }
       <div className="flex items-center gap-2 text-xs text-muted-foreground">
         {part.caption && <span>{part.caption}</span>}
         <a
-          href={src}
+          href={openSrc}
           target="_blank"
           rel="noreferrer"
           className="underline underline-offset-2 hover:text-foreground"

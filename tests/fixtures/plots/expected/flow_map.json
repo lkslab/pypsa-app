@@ -1,0 +1,27 @@
+{
+ "carrier": "elec",
+ "corridors": 3,
+ "gross_total": 0.245,
+ "net_total": 0.218,
+ "top_flows": [
+  {
+   "bwd": 0.08,
+   "from": "GB0 0",
+   "fwd": 0.004,
+   "to": "GB0 2"
+  },
+  {
+   "bwd": 0.004,
+   "from": "GB0 0",
+   "fwd": 0.078,
+   "to": "GB0 1"
+  },
+  {
+   "bwd": 0.005,
+   "from": "GB0 1",
+   "fwd": 0.074,
+   "to": "GB0 2"
+  }
+ ],
+ "unit": "TWh"
+}

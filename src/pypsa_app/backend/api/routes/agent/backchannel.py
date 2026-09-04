@@ -9,7 +9,7 @@ import logging
 import uuid
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Annotated, NamedTuple
+from typing import Annotated, Any, NamedTuple
 
 from fastapi import APIRouter, Depends, Form, Header, HTTPException, UploadFile
 from sqlalchemy import select
@@ -25,8 +25,13 @@ from pypsa_app.backend.models import (
     Run,
     User,
 )
+from pypsa_app.backend.referee.bundle import ModelName
 from pypsa_app.backend.schemas.agent import (
+    AgentBaselineRequest,
+    AgentBaselineResponse,
+    AgentBaselineVariants,
     AgentFigureCreatedResponse,
+    AgentFigureRenderedResponse,
     AgentNetworkPromotedResponse,
     AgentReportCreate,
     AgentReportCreatedResponse,
@@ -35,6 +40,7 @@ from pypsa_app.backend.schemas.agent import (
     AgentRunStatusResponse,
     AgentWorkspaceCreate,
     AgentWorkspaceCreatedResponse,
+    FigureRenderRequest,
 )
 from pypsa_app.backend.schemas.artifacts import (
     ArtifactContent,
@@ -49,8 +55,21 @@ from pypsa_app.backend.services.agent_artifacts import (
     read_artifact,
     write_artifact,
 )
+from pypsa_app.backend.services.agent_baseline import (
+    BaselineError,
+    baseline_state,
+    ensure_baseline,
+    find_baseline,
+)
 from pypsa_app.backend.services.agent_figures import FIGURE_MEDIA, store_figure
+from pypsa_app.backend.services.agent_plots import (
+    CARD_IDS,
+    PlotError,
+    cards_index,
+    render_figure,
+)
 from pypsa_app.backend.services.agent_report import markdown_to_report_content
+from pypsa_app.backend.services.baseline_profile import ProfileError, list_variants
 from pypsa_app.backend.services.network import commit_imported_network
 from pypsa_app.backend.services.project_workdir import (
     WorkspaceNotReadyError,
@@ -59,6 +78,7 @@ from pypsa_app.backend.services.project_workdir import (
 from pypsa_app.backend.services.run_dispatch import (
     RunCreateParams,
     dispatch_run,
+    get_user_backends,
     resolve_run_target,
 )
 from pypsa_app.backend.services.workdir_git import GitReadError
@@ -167,6 +187,40 @@ def create_agent_figure(
     return AgentFigureCreatedResponse(
         figure_id=figure_id, name=name, caption=caption, media_type=media_type
     )
+
+
+@router.get("/figures/cards")
+def list_agent_figure_cards(
+    _context: Annotated[TurnContext, Depends(get_turn_context)],
+) -> dict[str, Any]:
+    """The plot library's card ids and its README, the plotter tool's routing table."""
+    return {"cards": sorted(CARD_IDS), "index": cards_index()}
+
+
+@router.post("/figures/render", status_code=201)
+def render_agent_figure(
+    body: FigureRenderRequest,
+    db: Annotated[Session, Depends(get_db)],
+    context: Annotated[TurnContext, Depends(get_turn_context)],
+) -> AgentFigureRenderedResponse:
+    """Render a plot card into the session's figures dir."""
+    project = _session_project(db, context)
+    try:
+        rendered = render_figure(
+            db,
+            project,
+            context.turn.session.id,
+            plot_id=body.plot_id,
+            params=body.params,
+            source=body.source,
+            reference=body.reference,
+            slug=body.slug,
+        )
+    except PlotError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except WorkspaceNotReadyError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return AgentFigureRenderedResponse(**rendered.model_dump())
 
 
 @router.get("/networks")
@@ -378,6 +432,120 @@ def put_agent_artifact(
     except WorkspaceNotReadyError as exc:
         raise HTTPException(409, str(exc)) from exc
     return ArtifactVerdict(name=name, verdict=verdict)
+
+
+@router.get("/baseline/variants")
+def get_agent_baseline_variants(
+    _context: Annotated[TurnContext, Depends(get_turn_context)],
+    model: ModelName = "pypsa-eur",
+) -> AgentBaselineVariants:
+    """The model's config variant names, default variant first.
+
+    A pure knowledge-base lookup, unscoped to the session's project. Still
+    turn-token gated, like every other back-channel route.
+    """
+    try:
+        variants = list_variants(settings.knowledge_path, model)
+    except ProfileError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return AgentBaselineVariants(model=model, variants=variants)
+
+
+@router.get("/baseline")
+def get_agent_baseline(
+    db: Annotated[Session, Depends(get_db)],
+    context: Annotated[TurnContext, Depends(get_turn_context)],
+    model: ModelName = "pypsa-eur",
+    variant: str = "config.yaml",
+) -> AgentBaselineResponse:
+    """The session project's baseline run for ``variant``, or 404 without one."""
+    project = _session_project(db, context)
+    run = find_baseline(db, project, variant)
+    if run is None:
+        raise HTTPException(404, "No baseline run for this variant")
+    try:
+        state = baseline_state(project, run, model=model)
+    except (BaselineError, ProfileError) as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(
+            409, "Baseline overlay is missing from the workdir"
+        ) from exc
+    return AgentBaselineResponse(
+        run_id=state.run_id,
+        name=state.variant,
+        status=state.status,
+        variant=state.variant,
+        solved_path=state.solved_path,
+        ready=state.ready,
+        created=False,
+    )
+
+
+@router.post("/baseline")
+async def create_agent_baseline(
+    body: AgentBaselineRequest,
+    db: Annotated[Session, Depends(get_db)],
+    context: Annotated[TurnContext, Depends(get_turn_context)],
+) -> AgentBaselineResponse:
+    """Find or dispatch the session project's baseline run.
+
+    Backend selection mirrors `create_agent_run`: the caller picks one only
+    when more than one is available, `ensure_baseline` then refuses anything
+    but the local backend.
+    """
+    user = context.user
+    session = context.turn.session
+    project = _session_project(db, context)
+
+    available = get_user_backends(user, db)
+    if not available:
+        raise HTTPException(503, "No execution backends available")
+    if body.backend_id is not None:
+        backend = next((b for b in available if b.id == body.backend_id), None)
+        if backend is None:
+            raise HTTPException(403, "You don't have access to the requested backend")
+    elif len(available) == 1:
+        backend = available[0]
+    else:
+        raise HTTPException(
+            400, "backend_id is required when multiple backends are available"
+        )
+
+    try:
+        run, created = await ensure_baseline(
+            db,
+            user=user,
+            session=session,
+            project=project,
+            backend=backend,
+            model=body.model,
+            variant=body.variant,
+        )
+        state = baseline_state(project, run, model=body.model)
+    except (BaselineError, ProfileError) as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except WorkspaceNotReadyError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(
+            409, "Baseline overlay is missing from the workdir"
+        ) from exc
+
+    logger.info(
+        "Agent baseline %s",
+        "created" if created else "reused",
+        extra={"run_id": str(run.id), "created_by": user.username},
+    )
+    return AgentBaselineResponse(
+        run_id=state.run_id,
+        name=state.variant,
+        status=state.status,
+        variant=state.variant,
+        solved_path=state.solved_path,
+        ready=state.ready,
+        created=created,
+    )
 
 
 @router.post("/artifacts/{name}/edit")

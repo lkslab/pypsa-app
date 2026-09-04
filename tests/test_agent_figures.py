@@ -18,8 +18,8 @@ from pypsa_app.backend.models import (
     UserRole,
     Visibility,
 )
-from pypsa_app.backend.services.agent_figures import figure_path
-from pypsa_app.backend.services.project_workdir import project_dir
+from pypsa_app.backend.services.agent_figures import figure_path, next_figure_index
+from pypsa_app.backend.services.project_workdir import project_dir, session_dir
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.utils.agent_token import mint_turn_token
 
@@ -261,7 +261,7 @@ def test_get_with_trailing_newline_figure_id_is_404(
     project = _add_project(db, user)
     _token, session = _mint_turn(db, user, project)
 
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="malformed figure id"):
         figure_path(project, session.id, f"{uuid.uuid4().hex}.png\n")
 
     r = agent_client.get(
@@ -328,3 +328,59 @@ def test_unrelated_user_cannot_get_a_private_sessions_figure(
     )
 
     assert r.status_code == 404
+
+
+# --- figure_path: rendered-card id form --------------------------------------
+
+
+def test_figure_path_accepts_a_rendered_card_id(db: Session) -> None:
+    user = add_user(db)
+    project = _add_project(db, user)
+    _token, session = _mint_turn(db, user, project)
+
+    path = figure_path(project, session.id, "3-capacity_mix/figure.png")
+
+    expected = (
+        session_dir(project, session.id) / "figures" / "3-capacity_mix/figure.png"
+    )
+    assert path == expected
+
+
+@pytest.mark.parametrize(
+    "figure_id",
+    ["3-x/../figure.png", "3-x/meta.json", "x/figure.png"],
+)
+def test_figure_path_rejects_malformed_rendered_card_ids(
+    db: Session, figure_id: str
+) -> None:
+    user = add_user(db)
+    project = _add_project(db, user)
+    _token, session = _mint_turn(db, user, project)
+
+    with pytest.raises(ValueError, match="malformed figure id"):
+        figure_path(project, session.id, figure_id)
+
+
+# --- next_figure_index -------------------------------------------------------
+
+
+def test_next_figure_index_is_one_on_an_empty_dir(db: Session) -> None:
+    user = add_user(db)
+    project = _add_project(db, user)
+    _token, session = _mint_turn(db, user, project)
+
+    assert next_figure_index(project, session.id) == 1
+
+
+def test_next_figure_index_is_max_plus_one_with_gaps(db: Session) -> None:
+    user = add_user(db)
+    project = _add_project(db, user)
+    _token, session = _mint_turn(db, user, project)
+    figures_dir = session_dir(project, session.id) / "figures"
+    for name in ("1-capacity_mix", "4-dispatch"):
+        (figures_dir / name).mkdir(parents=True)
+    # An uploaded file sits alongside the rendered dirs and must not confuse
+    # the index scan, which only reads directories.
+    (figures_dir / f"{uuid.uuid4().hex}.png").write_bytes(b"x")
+
+    assert next_figure_index(project, session.id) == 5

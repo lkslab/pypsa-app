@@ -1,0 +1,20 @@
+{
+ "baseline_by_carrier_mt": {
+  "CCGT": 0.0063,
+  "OCGT": 0.0009
+ },
+ "baseline_emitted_mt": 0.0072,
+ "binding": true,
+ "by_carrier_mt": {
+  "CCGT": 0.0063,
+  "OCGT": 0.0009
+ },
+ "cap_t": 7194.400785793729,
+ "delta_mt": {
+  "CCGT": 0.0,
+  "OCGT": 0.0
+ },
+ "emitted_mt": 0.0072,
+ "method": "generator dispatch x carrier co2_emissions",
+ "shadow_price_eur_t": -981.5587532589047
+}
