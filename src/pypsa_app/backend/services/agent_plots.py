@@ -261,8 +261,9 @@ def render_figure(  # noqa: PLR0913 (the render call's full parameter set)
 
     try:
         meta = json.loads((outdir / "meta.json").read_text())
-    except OSError as exc:
-        msg = f"card {plot_id} did not produce meta.json"
+    except (OSError, json.JSONDecodeError) as exc:
+        shutil.rmtree(outdir, ignore_errors=True)
+        msg = f"card {plot_id} did not produce a usable meta.json"
         raise PlotError(msg) from exc
 
     return RenderedFigure(

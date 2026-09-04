@@ -8,6 +8,7 @@ SOLVED_PATH below, matching test_agent_baseline.py).
 
 import json
 import shutil
+import subprocess
 import uuid
 from pathlib import Path
 from typing import Any
@@ -19,6 +20,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
+import pypsa_app.backend.services.agent_plots as agent_plots
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.models import (
     AgentMessage,
@@ -268,6 +270,39 @@ def test_baseline_not_completed_is_422_naming_status(
 
     assert r.status_code == 422, r.text
     assert "RUNNING" in r.json()["detail"]
+
+
+def test_corrupt_meta_json_is_422_and_does_not_consume_the_index(
+    client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A card that claims success but writes an unreadable meta.json must not
+    leak a 500, and its half-written outdir must not squat on the index."""
+    user = add_user(db, UserRole.ADMIN)
+    project = _new_project(db, user)
+    _baseline_run(db, project, RunStatus.COMPLETED)
+    token, session = _mint_turn(db, user, project)
+
+    real_run = subprocess.run
+
+    def fake_run(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        outdir = Path(cmd[cmd.index("--outdir") + 1])
+        outdir.mkdir(parents=True, exist_ok=True)
+        (outdir / "meta.json").write_text("not json")
+        return subprocess.CompletedProcess(cmd, 0, stdout="emitted: ...\n", stderr="")
+
+    monkeypatch.setattr(agent_plots.subprocess, "run", fake_run)
+
+    r = _render(client, token)
+
+    assert r.status_code == 422, r.text
+    assert "meta.json" in r.json()["detail"]
+    outdir = session_dir(project, session.id) / "figures" / "1-capacity_mix"
+    assert not outdir.exists()
+
+    monkeypatch.setattr(agent_plots.subprocess, "run", real_run)
+    second = _render(client, token)
+    assert second.status_code == 201, second.text
+    assert second.json()["figure_id"] == "1-capacity_mix/figure.png"
 
 
 def test_render_without_project_is_409(client: TestClient, db: Session) -> None:
