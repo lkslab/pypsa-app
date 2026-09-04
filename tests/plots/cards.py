@@ -136,4 +136,8 @@ CARDS: list[CardCase] = [
         mode="multi",
     ),
     CardCase(card="compare_system_cost", suffix="", mode="multi"),
+    # same fixture-scale degeneracy as emissions' min_mt override
+    CardCase(
+        card="compare_emissions", suffix="", params={"min_mt": 0.0005}, mode="multi"
+    ),
 ]

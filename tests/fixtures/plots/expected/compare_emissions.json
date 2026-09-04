@@ -1,0 +1,43 @@
+{
+ "binding": {
+  "a": true,
+  "b": true
+ },
+ "by_carrier_mt": {
+  "a": {
+   "CCGT": 0.0063,
+   "OCGT": 0.0009
+  },
+  "b": {
+   "CCGT": 0.0063,
+   "OCGT": 0.0009
+  }
+ },
+ "cap_mt": {
+  "a": 0.007194400785793729,
+  "b": 0.007194400785793729
+ },
+ "delta_vs_reference": {
+  "b": {
+   "CCGT": 0.0,
+   "OCGT": 0.0
+  }
+ },
+ "emitted_mt": {
+  "a": 0.0072,
+  "b": 0.0072
+ },
+ "labels": [
+  "a",
+  "b"
+ ],
+ "method": {
+  "a": "generator dispatch x carrier co2_emissions",
+  "b": "generator dispatch x carrier co2_emissions"
+ },
+ "shadow_price_eur_t": {
+  "a": -981.56,
+  "b": -981.56
+ },
+ "unit": "MtCO2/a"
+}
