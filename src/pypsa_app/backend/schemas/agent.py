@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from pypsa_app.backend.models import DEFAULT_SESSION_NAME, RunStatus
 from pypsa_app.backend.referee.bundle import ModelName
+from pypsa_app.backend.services.agent_plots import FigureSource, RenderedFigure
 
 
 class TextPart(BaseModel):
@@ -61,6 +62,9 @@ class FigurePart(BaseModel):
     name: str
     caption: str = ""
     media_type: str
+    # The interactive (figure.html) sibling of a rendered card, blank for a
+    # plain upload.
+    interactive_id: str = ""
 
 
 MessagePart = Annotated[
@@ -208,6 +212,21 @@ class AgentFigureCreatedResponse(BaseModel):
     name: str
     caption: str
     media_type: str
+    interactive_id: str = ""
+
+
+class FigureRenderRequest(BaseModel):
+    """Render a plot card into the session's figures dir."""
+
+    plot_id: str
+    params: dict[str, Any] = Field(default_factory=dict)
+    source: FigureSource
+    reference: Literal["auto", "none"] = "auto"
+    slug: str | None = Field(None, pattern=r"^[a-z0-9_-]{1,40}$")
+
+
+class AgentFigureRenderedResponse(RenderedFigure):
+    """A rendered card's result, returned to the agent."""
 
 
 class AgentBaselineRequest(BaseModel):

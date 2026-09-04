@@ -9,7 +9,7 @@ import logging
 import uuid
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Annotated, NamedTuple
+from typing import Annotated, Any, NamedTuple
 
 from fastapi import APIRouter, Depends, Form, Header, HTTPException, UploadFile
 from sqlalchemy import select
@@ -32,6 +32,7 @@ from pypsa_app.backend.schemas.agent import (
     AgentBaselineResponse,
     AgentBaselineVariants,
     AgentFigureCreatedResponse,
+    AgentFigureRenderedResponse,
     AgentNetworkPromotedResponse,
     AgentReportCreate,
     AgentReportCreatedResponse,
@@ -40,6 +41,7 @@ from pypsa_app.backend.schemas.agent import (
     AgentRunStatusResponse,
     AgentWorkspaceCreate,
     AgentWorkspaceCreatedResponse,
+    FigureRenderRequest,
 )
 from pypsa_app.backend.schemas.artifacts import (
     ArtifactContent,
@@ -61,6 +63,12 @@ from pypsa_app.backend.services.agent_baseline import (
     find_baseline,
 )
 from pypsa_app.backend.services.agent_figures import FIGURE_MEDIA, store_figure
+from pypsa_app.backend.services.agent_plots import (
+    CARD_IDS,
+    PlotError,
+    cards_index,
+    render_figure,
+)
 from pypsa_app.backend.services.agent_report import markdown_to_report_content
 from pypsa_app.backend.services.baseline_profile import ProfileError, list_variants
 from pypsa_app.backend.services.network import commit_imported_network
@@ -175,6 +183,40 @@ def create_agent_figure(
     return AgentFigureCreatedResponse(
         figure_id=figure_id, name=name, caption=caption, media_type=media_type
     )
+
+
+@router.get("/figures/cards")
+def list_agent_figure_cards(
+    _context: Annotated[TurnContext, Depends(get_turn_context)],
+) -> dict[str, Any]:
+    """The plot library's card ids and its README, the plotter tool's routing table."""
+    return {"cards": sorted(CARD_IDS), "index": cards_index()}
+
+
+@router.post("/figures/render", status_code=201)
+def render_agent_figure(
+    body: FigureRenderRequest,
+    db: Annotated[Session, Depends(get_db)],
+    context: Annotated[TurnContext, Depends(get_turn_context)],
+) -> AgentFigureRenderedResponse:
+    """Render a plot card into the session's figures dir."""
+    project = _session_project(db, context)
+    try:
+        rendered = render_figure(
+            db,
+            project,
+            context.turn.session.id,
+            plot_id=body.plot_id,
+            params=body.params,
+            source=body.source,
+            reference=body.reference,
+            slug=body.slug,
+        )
+    except PlotError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except WorkspaceNotReadyError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return AgentFigureRenderedResponse(**rendered.model_dump())
 
 
 @router.get("/networks")

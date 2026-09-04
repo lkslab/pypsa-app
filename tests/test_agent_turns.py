@@ -184,20 +184,22 @@ def test_accumulator_folds_figure_event_into_figure_part() -> None:
         TurnEvent(
             "figure",
             {
-                "figure_id": "f1.png",
+                "figure_id": "1-capacity_mix/figure.png",
                 "name": "Chart",
                 "caption": "a caption",
                 "media_type": "image/png",
+                "interactive_id": "1-capacity_mix/figure.html",
             },
         )
     )
     assert acc.parts == [
         {
             "type": "figure",
-            "figure_id": "f1.png",
+            "figure_id": "1-capacity_mix/figure.png",
             "name": "Chart",
             "caption": "a caption",
             "media_type": "image/png",
+            "interactive_id": "1-capacity_mix/figure.html",
         }
     ]
 
@@ -354,10 +356,11 @@ async def test_run_turn_persists_figure_part(
         yield TurnEvent(
             "figure",
             {
-                "figure_id": "f1.png",
+                "figure_id": "1-capacity_mix/figure.png",
                 "name": "Chart",
                 "caption": "",
                 "media_type": "image/png",
+                "interactive_id": "1-capacity_mix/figure.html",
             },
         )
         yield TurnEvent("done", {})
@@ -382,10 +385,11 @@ async def test_run_turn_persists_figure_part(
     assert figures == [
         {
             "type": "figure",
-            "figure_id": "f1.png",
+            "figure_id": "1-capacity_mix/figure.png",
             "name": "Chart",
             "caption": "",
             "media_type": "image/png",
+            "interactive_id": "1-capacity_mix/figure.html",
         }
     ]
 
