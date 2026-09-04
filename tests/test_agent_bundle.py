@@ -381,7 +381,11 @@ def test_gate_bundle_extraction_while_exec_inactive_fails(
 def test_gate_bundle_missing_extraction_script_fails(
     app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(settings, "agent_exec_enabled", True)
+    # Patched on the class, not the singleton instance: setting a pydantic
+    # instance field (even back to its original value) permanently adds it
+    # to __pydantic_fields_set__, which would leak agent_exec_active=True
+    # into every later test in the same process.
+    monkeypatch.setattr(type(settings), "agent_exec_active", property(lambda _: True))
     user = db.scalar(select(User).where(User.username == "system"))
     repo = _local_git_repo(tmp_path)
     project = _registered_project(db, user, repo)
