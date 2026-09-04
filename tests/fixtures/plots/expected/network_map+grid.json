@@ -1,0 +1,49 @@
+{
+ "buses": 3,
+ "corridors": 3,
+ "fleet_gw_brownfield_by_carrier": {
+  "CCGT": 0.1,
+  "OCGT": 0.06,
+  "nuclear": 0.12,
+  "ror": 0.04
+ },
+ "fleet_gw_brownfield_total": 0.32,
+ "fleet_gw_by_carrier": {
+  "CCGT": 0.1,
+  "H2 Fuel Cell": 0.01,
+  "OCGT": 0.06,
+  "nuclear": 0.12,
+  "offwind-ac": 0.02,
+  "onwind": 0.06,
+  "ror": 0.04,
+  "solar": 0.39
+ },
+ "fleet_gw_expanded_by_carrier": {
+  "H2 Fuel Cell": 0.01,
+  "offwind-ac": 0.02,
+  "onwind": 0.06,
+  "solar": 0.39
+ },
+ "fleet_gw_expanded_total": 0.47,
+ "fleet_gw_total": 0.79,
+ "top_corridors": [
+  {
+   "from": "GB0 0",
+   "gw": 1.0,
+   "kind": "AC",
+   "to": "GB0 1"
+  },
+  {
+   "from": "GB0 1",
+   "gw": 1.0,
+   "kind": "AC",
+   "to": "GB0 2"
+  },
+  {
+   "from": "GB0 0",
+   "gw": 0.5,
+   "kind": "DC",
+   "to": "GB0 2"
+  }
+ ]
+}

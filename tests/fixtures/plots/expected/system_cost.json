@@ -1,0 +1,20 @@
+{
+ "capex_bn": {
+  "Electrolysis": 0.001,
+  "Hydrogen Fuel Cell": 0.002,
+  "Offshore Wind (AC)": 0.001,
+  "Onshore Wind": 0.002,
+  "Solar": 0.01
+ },
+ "objective_bn": 0.017,
+ "opex_bn": {
+  "Combined-Cycle Gas": 0.001,
+  "Nuclear": 0.0,
+  "Offshore Wind (AC)": 0.0,
+  "Onshore Wind": 0.0,
+  "Open-Cycle Gas": 0.0,
+  "Run of River": 0.0,
+  "Solar": 0.0
+ },
+ "total_bn": 0.017
+}

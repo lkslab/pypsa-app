@@ -17,10 +17,12 @@ from pydantic_ai import Agent, ModelRetry, RunContext
 from pydantic_ai.tools import ToolDefinition
 
 from agent.artifact_tools import artifact_toolset
-from agent.deps import TurnDeps
+from agent.baseline_tools import baseline_toolset
+from agent.deps import TurnDeps, back_channel_error
 from agent.deps import headers as _headers
 from agent.executor import ExecResult
 from agent.knowledge_tools import knowledge_toolset
+from agent.plot_tools import plot_toolset
 from agent.schemas import ExecConfig, ProjectDirInfo
 
 logger = logging.getLogger(__name__)
@@ -68,7 +70,7 @@ geographies outside Europe. Retrieval discipline:
 agent: Agent[TurnDeps, str] = Agent(
     deps_type=TurnDeps,
     instructions=INSTRUCTIONS,
-    toolsets=[knowledge_toolset, artifact_toolset],
+    toolsets=[knowledge_toolset, artifact_toolset, baseline_toolset, plot_toolset],
 )
 
 
@@ -129,6 +131,38 @@ def artifact_instructions(ctx: RunContext[TurnDeps]) -> str:
 
 
 @agent.instructions
+def baseline_instructions(ctx: RunContext[TurnDeps]) -> str:
+    """Tell the model when and how to use the session's baseline run."""
+    if ctx.deps.project is None:
+        return ""
+    return (
+        "The baseline is the status quo every figure in this study compares "
+        "against: one solved run per model and config variant. Call "
+        "ensure_baseline once per study, before the validation figures, and "
+        "reuse its result rather than calling it again. A baseline that is "
+        "not ready yet is still running; report that to the user as running "
+        "and end the turn, the session resumes automatically once it "
+        "settles. Never poll it in a loop."
+    )
+
+
+@agent.instructions
+def figure_instructions(ctx: RunContext[TurnDeps]) -> str:
+    """Tell the model how figures reach the report, when a project is active."""
+    if ctx.deps.project is None:
+        return ""
+    return (
+        "Figures come only from the plot tool, one per call. The four "
+        "Validation figures are assumptions, network_map with layer fleet, "
+        "network_map with layer grid, and demand_validation, all on the "
+        "baseline. Embed a figure in report.md as "
+        "`![<what it shows>](figures/<figure_id>)` followed by one italic "
+        "caption line, using the exact figure_id the tool returned. Never "
+        "reuse a figure index across figures."
+    )
+
+
+@agent.instructions
 def session_instructions(ctx: RunContext[TurnDeps]) -> str:
     """Extra instructions the user set for this session."""
     return ctx.deps.instructions or ""
@@ -166,15 +200,9 @@ def _exec_result(result: ExecResult) -> dict[str, Any]:
     return result.model_dump()
 
 
-def _back_channel_error(response: httpx.Response) -> str:
-    """Pull the server's detail string off a non-2xx back-channel response."""
-    try:
-        body = response.json()
-    except ValueError:
-        return response.text or f"request failed with status {response.status_code}"
-    if isinstance(body, dict):
-        return str(body.get("detail", body))
-    return str(body)
+# Re-exported for this module's other call sites. Canonical helper lives in
+# agent.deps beside headers(), shared with plotter.py.
+_back_channel_error = back_channel_error
 
 
 async def create_workspace_impl(

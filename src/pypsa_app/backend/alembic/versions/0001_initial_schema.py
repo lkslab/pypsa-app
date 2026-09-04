@@ -2,7 +2,7 @@
 
 Revision ID: 0001
 Revises:
-Create Date: 2026-09-02 18:50:45.847937
+Create Date: 2026-09-03 19:50:06.969383
 
 """
 
@@ -258,6 +258,7 @@ def upgrade() -> None:
         sa.Column(
             "agent_resumed", sa.Boolean(), server_default=sa.false(), nullable=False
         ),
+        sa.Column("kind", sa.String(length=16), server_default="study", nullable=False),
         sa.Column(
             "created_at",
             sa.TIMESTAMP(),
@@ -311,6 +312,7 @@ def upgrade() -> None:
         op.f("ix_runs_agent_session_id"), "runs", ["agent_session_id"], unique=False
     )
     op.create_index(op.f("ix_runs_backend_id"), "runs", ["backend_id"], unique=False)
+    op.create_index(op.f("ix_runs_kind"), "runs", ["kind"], unique=False)
     op.create_index(op.f("ix_runs_project_id"), "runs", ["project_id"], unique=False)
     op.create_index(
         op.f("ix_runs_snakedispatch_job_id"),
@@ -356,10 +358,10 @@ def upgrade() -> None:
         op.f("ix_networks_created_at"), "networks", ["created_at"], unique=False
     )
     op.create_index(
-        op.f("ix_networks_record_path"), "networks", ["record_path"], unique=True
+        op.f("ix_networks_project_id"), "networks", ["project_id"], unique=False
     )
     op.create_index(
-        op.f("ix_networks_project_id"), "networks", ["project_id"], unique=False
+        op.f("ix_networks_record_path"), "networks", ["record_path"], unique=True
     )
     op.create_index(
         op.f("ix_networks_source_run_id"), "networks", ["source_run_id"], unique=False

@@ -1,45 +1,87 @@
-# Overrides for the PR/main preview stacks on mbp (scripts/preview_deploy.sh).
-# Fixed container names and host ports collide across side-by-side stacks, so
-# they are reset here. Only the API port (APP_PORT) stays published; the host
-# caddy routes pypsa-app-<name>.home.lkstrp.de:8080 to it.
-# No shared LLM bridge yet, so cliproxy is disabled and assistant calls fail.
+# VM preview overlay (dev.pypsa.org and pr-<n>.dev.pypsa.org).
+# Transforms the source-run dev stack into an image-run stack: pulls a prebuilt
+# ${PYPSA_APP_IMAGE} instead of building, drops the ../src bind mounts and the
+# --reload/watchfiles commands, publishes no host ports, and routes ingress
+# through the VM's traefik by Host label. Stacked last so its resets win:
+#   docker compose -p pypsa-<name> \
+#     -f compose/compose.yaml -f compose/compose.test.yaml -f compose/compose.preview.yaml \
+#     --env-file <preview.env> up -d
+# The reconciler (infra repo) supplies PYPSA_APP_IMAGE (a :sha tag), PREVIEW_HOST
+# (e.g. pr-7.dev.pypsa.org), PREVIEW_NAME (pr-7) and the secrets via --env-file.
+name: pypsa-app
+
 services:
   api:
+    build: !reset null
+    image: ${PYPSA_APP_IMAGE:?set to a ghcr.io/pypsa/pypsa-app:<sha> tag}
     container_name: !reset null
-    # Loopback only. Caddy proxies from localhost and nothing else should
-    # reach the API around the ingress chain.
-    ports: !override
-      - "127.0.0.1:${APP_PORT:?}:8000"
+    command: ["pypsa-app"]
+    # Keeps env_file: .env.local (base); the infra points that at preview.env.
     environment:
-      BASE_URL: https://pypsa-app-${PREVIEW_NAME:?}.home.lkstrp.de
-      SNAKEDISPATCH_BACKENDS: local=http://snakedispatch:8000
-      # compose.test.yaml enables registration for the suites. Previews keep
-      # the single seeded admin.
+      BASE_URL: https://${PREVIEW_HOST:?}
+      # Previews keep the single seeded admin; compose.test.yaml turns registration on.
       AUTH_REGISTRATION_ENABLED: "false"
-  prefect-server:
-    container_name: !reset null
-    ports: !reset []
+      TRUST_CLOUDFLARE_IP: "true"
+    # No host port; traefik reaches the container on the shared network.
+    ports: !override []
+    # Image already carries src; one shared data volume replaces the ../data and
+    # ../data/projects binds (same volume across services = shared in place).
+    volumes: !override
+      - preview_data:/data
+    networks:
+      - default
+      - traefik
+    # The Host router (name embeds PREVIEW_NAME) lives in compose.preview-labels.yaml,
+    # rendered per stack by the reconciler: compose does not interpolate label keys,
+    # so the unique router name cannot come from a variable here.
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: traefik
+
   prefect-worker:
+    build: !reset null
+    image: ${PYPSA_APP_IMAGE:?}
     container_name: !reset null
-    environment:
-      SNAKEDISPATCH_BACKENDS: local=http://snakedispatch:8000
+    command: ["python", "-m", "pypsa_app.worker"]
+    volumes: !override
+      - preview_data:/data
+
+  snakedispatch:
+    build: !reset null
+    image: ${PYPSA_APP_IMAGE:?}
+    container_name: !reset null
+    command: ["uvicorn", "snakedispatch.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    volumes: !override
+      - preview_data:/data
+      - ./snakedispatch.config.yaml:/app/config.yaml:ro
+
+  agent:
+    build: !reset null
+    image: ${PYPSA_APP_IMAGE:?}
+    container_name: !reset null
+    command: ["uvicorn", "agent.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    volumes: !override
+      - preview_data:/data
+
   postgres:
     container_name: !reset null
     ports: !reset []
+
   redis:
     container_name: !reset null
     ports: !reset []
-  snakedispatch:
+
+  prefect-server:
     container_name: !reset null
     ports: !reset []
-  agent:
-    container_name: !reset null
-    ports: !reset []
-    environment:
-      AGENT_APP_URL: http://api:8000
-  cliproxy:
-    profiles: [disabled]
-  # From compose.test.yaml (previews stack it to get the fixture workflow
-  # gitserver for seeded runs).
+
+  # From compose.test.yaml: the seeded run clones the fixture workflow from here.
   gitserver:
     container_name: !reset null
+
+networks:
+  traefik:
+    external: true
+
+volumes:
+  preview_data:

@@ -194,7 +194,7 @@ function ChartContent({
       </div>
 
       <Dialog open={fullscreen} onOpenChange={setFullscreen}>
-        <DialogContent className="flex h-[85vh] flex-col sm:max-w-[85vw]">
+        <DialogContent className="flex h-[85vh] flex-col md:max-w-[85vw]">
           <DialogTitle>{title}</DialogTitle>
           <div className="min-h-0 flex-1">{fullscreen && body}</div>
         </DialogContent>

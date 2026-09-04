@@ -1,7 +1,7 @@
 /**
  * Projects: their metadata, workdir tree, workflow diffs, and membership.
  */
-import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query"
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { useNavigate } from "react-router"
 import { revealTasks } from "@/stores/shell"
@@ -18,7 +18,7 @@ import {
   type ProjectUpdate,
   type TaskQueuedResponse,
 } from "../client"
-import { invalidateNetworkLists, invalidateRunLists, keys } from "./keys"
+import { invalidateNetworkLists, invalidateProjectLists, invalidateRunLists, keys } from "./keys"
 import { showApiError, visibilityMessage, type FilterAst } from "./shared"
 
 export interface ProjectListParams {
@@ -27,10 +27,6 @@ export interface ProjectListParams {
   sort_by?: string
   sort_dir?: "asc" | "desc"
   filter_q?: string
-}
-
-const invalidateProjectLists = (qc: QueryClient) => {
-  qc.invalidateQueries({ queryKey: keys.projects() })
 }
 
 /** Filter value that scopes a network or run list to one project. */

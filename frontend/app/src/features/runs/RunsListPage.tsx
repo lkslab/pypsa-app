@@ -1,9 +1,11 @@
 import { Activity, Ban, Folder, Loader2, MoreHorizontal, Play, RotateCcw, Server, Trash2 } from "lucide-react"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import {
@@ -26,7 +28,7 @@ import { showDialog } from "@/stores/dialogs"
 import { RunProgress, RunStatusBadge, RUN_STATUS_LABEL } from "./status"
 import { useRerun } from "./use-rerun"
 import {
-  AssignProjectMenu,
+  AssignProjectItems,
   ProjectCell,
   useProjectFacetOptions,
 } from "@/features/projects/AssignProjectMenu"
@@ -55,11 +57,18 @@ const COLUMNS: ListColumn<RunSummary>[] = [
     cellClassName: "text-sm text-muted-foreground",
     cell: (r) => <ProjectCell projectId={r.project_id} />,
   },
-  { value: "owner", label: "Owner", cellClassName: "text-sm", cell: (r) => r.owner.username },
+  {
+    value: "owner",
+    label: "Owner",
+    className: "hidden md:table-cell",
+    cellClassName: "text-sm",
+    cell: (r) => r.owner.username,
+  },
   {
     value: "created",
     label: "Created",
     sortField: "created_at",
+    className: "hidden md:table-cell",
     cellClassName: "text-sm text-muted-foreground",
     cell: (r) => <DateTime value={r.created_at} />,
   },
@@ -191,7 +200,14 @@ export default function RunsListPage() {
           onRowClick={(r) => navigate(`/runs/${r.id}`)}
           renderPrimaryCell={(r) => (
             <>
-              <div className="max-w-72 truncate font-medium">{r.workflow}</div>
+              <div className="flex min-w-0 max-w-36 items-center gap-2 md:max-w-72">
+                <div className="min-w-0 truncate font-medium">{r.workflow}</div>
+                {r.kind === "baseline" && (
+                  <Badge variant="outline" className="shrink-0">
+                    Baseline
+                  </Badge>
+                )}
+              </div>
               <div className="truncate text-xs text-muted-foreground">
                 {r.git_sha?.slice(0, 8) ?? r.git_ref ?? "default"}
                 {r.git_dirty && (
@@ -207,47 +223,47 @@ export default function RunsListPage() {
           )}
           rowMenu={(r) =>
             mayWrite(r.owner.username) && (
-              <div className="flex items-center justify-end gap-0.5">
-                {isOwner(r.owner.username) && (
-                  <AssignProjectMenu
-                    kind="run"
-                    objectId={r.id}
-                    projectId={r.project_id}
-                    effectiveVisibility={r.effective_visibility}
-                    showLabel={false}
-                  />
-                )}
-                <DropdownMenu>
-                  <DropdownMenuTrigger
-                    render={<IconButton label="Run actions" size="icon" className="size-7" />}
-                  >
-                    <MoreHorizontal className="size-4" />
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
-                    {isTerminalRun(r.status) && (
-                      <DropdownMenuItem onClick={() => rerun(r.id)}>
-                        <RotateCcw className="size-4" />
-                        Run again
-                      </DropdownMenuItem>
-                    )}
-                    {!isTerminalRun(r.status) && (
-                      <DropdownMenuItem
-                        onClick={() => showDialog({ kind: "cancelRun", id: r.id, label: r.workflow })}
-                      >
-                        <Ban className="size-4" />
-                        Cancel
-                      </DropdownMenuItem>
-                    )}
-                    <DropdownMenuItem
-                      variant="destructive"
-                      onClick={() => showDialog({ kind: "deleteRun", id: r.id, label: r.workflow })}
-                    >
-                      <Trash2 className="size-4" />
-                      Delete
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={<IconButton label="Run actions" size="icon" className="size-7" />}
+                >
+                  <MoreHorizontal className="size-4" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  {isTerminalRun(r.status) && (
+                    <DropdownMenuItem onClick={() => rerun(r.id)}>
+                      <RotateCcw className="size-4" />
+                      Run again
                     </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </div>
+                  )}
+                  {!isTerminalRun(r.status) && (
+                    <DropdownMenuItem
+                      onClick={() => showDialog({ kind: "cancelRun", id: r.id, label: r.workflow })}
+                    >
+                      <Ban className="size-4" />
+                      Cancel
+                    </DropdownMenuItem>
+                  )}
+                  {isOwner(r.owner.username) && (
+                    <>
+                      <AssignProjectItems
+                        kind="run"
+                        objectId={r.id}
+                        projectId={r.project_id}
+                        effectiveVisibility={r.effective_visibility}
+                      />
+                      <DropdownMenuSeparator />
+                    </>
+                  )}
+                  <DropdownMenuItem
+                    variant="destructive"
+                    onClick={() => showDialog({ kind: "deleteRun", id: r.id, label: r.workflow })}
+                  >
+                    <Trash2 className="size-4" />
+                    Delete
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             )
           }
           filteredEmpty={

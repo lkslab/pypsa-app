@@ -1,6 +1,107 @@
 {
  "components": {
   "schemas": {
+   "AgentBaselineRequest": {
+    "description": "Ensure the session project's baseline run for a model and variant.",
+    "properties": {
+     "backend_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Backend Id"
+     },
+     "model": {
+      "default": "pypsa-eur",
+      "enum": [
+       "pypsa-eur",
+       "pypsa-earth"
+      ],
+      "title": "Model",
+      "type": "string"
+     },
+     "variant": {
+      "default": "config.yaml",
+      "title": "Variant",
+      "type": "string"
+     }
+    },
+    "title": "AgentBaselineRequest",
+    "type": "object"
+   },
+   "AgentBaselineResponse": {
+    "properties": {
+     "created": {
+      "title": "Created",
+      "type": "boolean"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "ready": {
+      "title": "Ready",
+      "type": "boolean"
+     },
+     "run_id": {
+      "format": "uuid",
+      "title": "Run Id",
+      "type": "string"
+     },
+     "solved_path": {
+      "title": "Solved Path",
+      "type": "string"
+     },
+     "status": {
+      "$ref": "#/components/schemas/RunStatus"
+     },
+     "variant": {
+      "title": "Variant",
+      "type": "string"
+     }
+    },
+    "required": [
+     "run_id",
+     "name",
+     "status",
+     "variant",
+     "solved_path",
+     "ready",
+     "created"
+    ],
+    "title": "AgentBaselineResponse",
+    "type": "object"
+   },
+   "AgentBaselineVariants": {
+    "properties": {
+     "model": {
+      "enum": [
+       "pypsa-eur",
+       "pypsa-earth"
+      ],
+      "title": "Model",
+      "type": "string"
+     },
+     "variants": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Variants",
+      "type": "array"
+     }
+    },
+    "required": [
+     "model",
+     "variants"
+    ],
+    "title": "AgentBaselineVariants",
+    "type": "object"
+   },
    "AgentFigureCreatedResponse": {
     "properties": {
      "caption": {
@@ -9,6 +110,11 @@
      },
      "figure_id": {
       "title": "Figure Id",
+      "type": "string"
+     },
+     "interactive_id": {
+      "default": "",
+      "title": "Interactive Id",
       "type": "string"
      },
      "media_type": {
@@ -27,6 +133,63 @@
      "media_type"
     ],
     "title": "AgentFigureCreatedResponse",
+    "type": "object"
+   },
+   "AgentFigureRenderedResponse": {
+    "description": "A rendered card's result, returned to the agent.",
+    "properties": {
+     "caption": {
+      "title": "Caption",
+      "type": "string"
+     },
+     "figure_id": {
+      "title": "Figure Id",
+      "type": "string"
+     },
+     "interactive_id": {
+      "title": "Interactive Id",
+      "type": "string"
+     },
+     "media_type": {
+      "default": "image/png",
+      "title": "Media Type",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "numbers": {
+      "additionalProperties": true,
+      "title": "Numbers",
+      "type": "object"
+     },
+     "params": {
+      "additionalProperties": true,
+      "title": "Params",
+      "type": "object"
+     },
+     "plot_id": {
+      "title": "Plot Id",
+      "type": "string"
+     },
+     "source": {
+      "additionalProperties": true,
+      "title": "Source",
+      "type": "object"
+     }
+    },
+    "required": [
+     "figure_id",
+     "interactive_id",
+     "name",
+     "caption",
+     "plot_id",
+     "params",
+     "numbers",
+     "source"
+    ],
+    "title": "AgentFigureRenderedResponse",
     "type": "object"
    },
    "AgentLLMSettingsResponse": {
@@ -1534,6 +1697,11 @@
       "title": "Figure Id",
       "type": "string"
      },
+     "interactive_id": {
+      "default": "",
+      "title": "Interactive Id",
+      "type": "string"
+     },
      "media_type": {
       "title": "Media Type",
       "type": "string"
@@ -1555,6 +1723,93 @@
      "media_type"
     ],
     "title": "FigurePart",
+    "type": "object"
+   },
+   "FigureRenderRequest": {
+    "description": "Render a plot card into the session's figures dir.",
+    "properties": {
+     "params": {
+      "additionalProperties": true,
+      "title": "Params",
+      "type": "object"
+     },
+     "plot_id": {
+      "title": "Plot Id",
+      "type": "string"
+     },
+     "reference": {
+      "default": "auto",
+      "enum": [
+       "auto",
+       "none"
+      ],
+      "title": "Reference",
+      "type": "string"
+     },
+     "slug": {
+      "anyOf": [
+       {
+        "pattern": "^[a-z0-9_-]{1,40}$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Slug"
+     },
+     "source": {
+      "$ref": "#/components/schemas/FigureSource"
+     }
+    },
+    "required": [
+     "plot_id",
+     "source"
+    ],
+    "title": "FigureRenderRequest",
+    "type": "object"
+   },
+   "FigureSource": {
+    "description": "What network a card renders, resolved to a workdir path before the shell-out.",
+    "properties": {
+     "kind": {
+      "enum": [
+       "baseline",
+       "network"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "model": {
+      "default": "pypsa-eur",
+      "enum": [
+       "pypsa-eur",
+       "pypsa-earth"
+      ],
+      "title": "Model",
+      "type": "string"
+     },
+     "path": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Path"
+     },
+     "variant": {
+      "default": "config.yaml",
+      "title": "Variant",
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind"
+    ],
+    "title": "FigureSource",
     "type": "object"
    },
    "Finding": {
@@ -3432,18 +3687,6 @@
       "description": "Files written into the working directory before execution. Keys are repo-relative paths, values are file contents.",
       "title": "Extra Files"
      },
-     "git_ref": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "Git branch, tag, or commit SHA to check out. Defaults to the repository's default branch.",
-      "title": "Git Ref"
-     },
      "project_id": {
       "description": "Project the run belongs to and executes inside.",
       "format": "uuid",
@@ -3469,18 +3712,6 @@
       "$ref": "#/components/schemas/Visibility",
       "default": "private",
       "description": "Who can see this run. Public runs are visible to all logged-in users. Private runs only to you."
-     },
-     "workflow": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "Git URL of the Snakemake workflow to run. Required on a project's first run to pin it, then optional and must match the pin.",
-      "title": "Workflow"
      }
     },
     "required": [
@@ -3829,6 +4060,15 @@
       ],
       "title": "Jobs Finished"
      },
+     "kind": {
+      "default": "study",
+      "enum": [
+       "study",
+       "baseline"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
      "networks": {
       "default": [],
       "items": {
@@ -4039,6 +4279,15 @@
        }
       ],
       "title": "Jobs Finished"
+     },
+     "kind": {
+      "default": "study",
+      "enum": [
+       "study",
+       "baseline"
+      ],
+      "title": "Kind",
+      "type": "string"
      },
      "owner": {
       "$ref": "#/components/schemas/UserPublicResponse"
@@ -5043,7 +5292,7 @@
   }
  },
  "info": {
-  "description": "tbd",
+  "description": "Web app for running PyPSA workflows and exploring energy system networks",
   "title": "PyPSA App",
   "version": "0"
  },
@@ -6628,6 +6877,181 @@
     ]
    }
   },
+  "/api/v1/agent/baseline": {
+   "get": {
+    "description": "The session project's baseline run for ``variant``, or 404 without one.",
+    "operationId": "get_agent_baseline_api_v1_agent_baseline_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "model",
+      "required": false,
+      "schema": {
+       "default": "pypsa-eur",
+       "enum": [
+        "pypsa-eur",
+        "pypsa-earth"
+       ],
+       "title": "Model",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "variant",
+      "required": false,
+      "schema": {
+       "default": "config.yaml",
+       "title": "Variant",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentBaselineResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Agent Baseline",
+    "tags": [
+     "agent"
+    ]
+   },
+   "post": {
+    "description": "Find or dispatch the session project's baseline run.\n\nBackend selection mirrors `create_agent_run`: the caller picks one only\nwhen more than one is available, `ensure_baseline` then refuses anything\nbut the local backend.",
+    "operationId": "create_agent_baseline_api_v1_agent_baseline_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AgentBaselineRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentBaselineResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Create Agent Baseline",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
+  "/api/v1/agent/baseline/variants": {
+   "get": {
+    "description": "The model's config variant names, default variant first.\n\nA pure knowledge-base lookup, unscoped to the session's project. Still\nturn-token gated, like every other back-channel route.",
+    "operationId": "get_agent_baseline_variants_api_v1_agent_baseline_variants_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "model",
+      "required": false,
+      "schema": {
+       "default": "pypsa-eur",
+       "enum": [
+        "pypsa-eur",
+        "pypsa-earth"
+       ],
+       "title": "Model",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentBaselineVariants"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Agent Baseline Variants",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
   "/api/v1/agent/figures": {
    "post": {
     "description": "Store a figure a turn produced, under the session's app-owned dir.",
@@ -6676,6 +7100,104 @@
      }
     },
     "summary": "Create Agent Figure",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
+  "/api/v1/agent/figures/cards": {
+   "get": {
+    "description": "The plot library's card ids and its README, the plotter tool's routing table.",
+    "operationId": "list_agent_figure_cards_api_v1_agent_figures_cards_get",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response List Agent Figure Cards Api V1 Agent Figures Cards Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "List Agent Figure Cards",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
+  "/api/v1/agent/figures/render": {
+   "post": {
+    "description": "Render a plot card into the session's figures dir.",
+    "operationId": "render_agent_figure_api_v1_agent_figures_render_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/FigureRenderRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentFigureRenderedResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Render Agent Figure",
     "tags": [
      "agent"
     ]
@@ -9700,7 +10222,7 @@
     ]
    },
    "post": {
-    "description": "Submit a new run inside its project's workdir.\n\nA provisioned project runs a keyed clone of its pinned workflow, a\nregistered one the user's own checkout in place. One creation path for\nevery backend: ``dispatch_run`` picks the flow that executes it\n(in-process for local, through Snakedispatch for anything else).",
+    "description": "Submit a new run inside its project's workdir.\n\nA provisioned project runs its pinned workflow, a registered one the\nuser's own checkout in place. One creation path for every backend:\n``dispatch_run`` picks the flow that executes it (in-process for local,\nthrough Snakedispatch for anything else).",
     "operationId": "create_run_api_v1_runs__post",
     "requestBody": {
      "content": {

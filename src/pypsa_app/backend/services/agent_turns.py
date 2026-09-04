@@ -182,7 +182,10 @@ def _build_payload(  # noqa: PLR0913, PLR0917 aggregates the full turn context i
 _REF_PARTS: dict[str, tuple[str, tuple[str, ...]]] = {
     "report-created": ("report-ref", ("report_id", "name")),
     "run-created": ("run-ref", ("run_id", "name")),
-    "figure": ("figure", ("figure_id", "name", "caption", "media_type")),
+    "figure": (
+        "figure",
+        ("figure_id", "name", "caption", "media_type", "interactive_id"),
+    ),
 }
 
 

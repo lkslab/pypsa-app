@@ -197,7 +197,7 @@ def list_messages(
     return list(_readable_session(db, user, session_id).messages)
 
 
-@router.get("/sessions/{session_id}/figures/{figure_id}")
+@router.get("/sessions/{session_id}/figures/{figure_id:path}")
 def get_agent_figure(
     session_id: uuid.UUID,
     figure_id: str,

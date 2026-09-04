@@ -84,10 +84,14 @@ def _fetch_lock() -> asyncio.Lock:
     return lock
 
 
-async def _root(deps: TurnDeps) -> Path:
-    """The knowledge checkout for this turn, fetched if this process has not yet."""
+async def ensure_root(deps: TurnDeps) -> Path:
+    """The knowledge checkout for this turn, fetched if this process has not yet.
+
+    Callers check ``deps.knowledge`` before calling this, so the missing-config
+    branch below is a defensive fallback, never the expected path.
+    """
     config = deps.knowledge
-    if config is None:  # pragma: no cover, tools are hidden without a config
+    if config is None:  # pragma: no cover, callers check deps.knowledge first
         msg = "The knowledge base is not available in this session."
         raise ModelRetry(msg)
     root = Path(config.root)
@@ -122,7 +126,7 @@ def _section(doc: dict[str, Any], model: Model) -> dict[str, Any]:
 
 async def list_topics_impl(deps: TurnDeps, model: Model) -> list[dict[str, Any]]:
     """Topic summary rows for a model, ranked."""
-    root = await _root(deps)
+    root = await ensure_root(deps)
     with _model_facing():
         return knowledge.list_topics(root, model)
 
@@ -131,7 +135,7 @@ async def get_topic_card_impl(
     deps: TurnDeps, model: Model, topic_id: str
 ) -> dict[str, Any]:
     """One topic card, coverage first, with v1 cards flagged unusable."""
-    root = await _root(deps)
+    root = await ensure_root(deps)
     with _model_facing():
         doc = knowledge.load_topic(root, model, topic_id)
     # coverage and gap_assessment come first on purpose, since the model reads
@@ -161,7 +165,7 @@ async def get_recipe_impl(
     deps: TurnDeps, model: Model, book: RecipeBook, recipe_id: str
 ) -> dict[str, Any]:
     """One recipe card, reduced to the requested model's section."""
-    root = await _root(deps)
+    root = await ensure_root(deps)
     with _model_facing():
         doc = knowledge.load_recipe(root, model, book, recipe_id)
     return {
@@ -177,7 +181,7 @@ async def get_method_impl(
     deps: TurnDeps, model: Model, method_id: str
 ) -> dict[str, Any]:
     """One method spec, reduced to the requested model's section."""
-    root = await _root(deps)
+    root = await ensure_root(deps)
     with _model_facing():
         doc = knowledge.load_method(root, model, method_id)
     status = str(doc.get("status", "draft"))
@@ -209,7 +213,7 @@ async def get_data_quality_impl(
             "(Germany is DE, Nigeria is NG)."
         )
         raise ModelRetry(msg)
-    root = await _root(deps)
+    root = await ensure_root(deps)
     with _model_facing():
         return knowledge.load_country(root, model, code)
 

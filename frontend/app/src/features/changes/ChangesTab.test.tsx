@@ -82,6 +82,7 @@ describe("ChangesTab", () => {
     expect(screen.getByText("config/config.yaml")).toBeInTheDocument()
     expect(screen.getByText("scripts/new.py")).toBeInTheDocument()
     expect(screen.getByText("+3")).toBeInTheDocument()
+    expect(screen.getByRole("img", { name: "Modified" })).toBeInTheDocument()
   })
 
   it("expands a file and shows its patch fetched against the tree pair", async () => {

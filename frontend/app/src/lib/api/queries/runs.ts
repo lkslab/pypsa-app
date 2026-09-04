@@ -5,8 +5,10 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { useNavigate } from "react-router"
+import { revealTasks } from "@/stores/shell"
 import { api, ApiError, unwrap, type RunCreate, type RunListResponse } from "../client"
-import { invalidateRunLists, keys } from "./keys"
+import { runTask } from "../tasks"
+import { invalidateProjectLists, invalidateRunLists, keys } from "./keys"
 import { showApiError, visibilityMessage } from "./shared"
 
 export interface RunListParams {
@@ -145,7 +147,23 @@ export function useCreateRun() {
   const qc = useQueryClient()
   const navigate = useNavigate()
   return useMutation({
-    mutationFn: async (body: RunCreate) => unwrap(await api.POST("/api/v1/runs/", { body })),
+    mutationFn: async ({ body, workflow }: { body: RunCreate; workflow: string | null }) => {
+      if (workflow) {
+        revealTasks()
+        await runTask<unknown>(`Clone ${workflow}`, async () =>
+          unwrap(
+            await api.POST("/api/v1/projects/{project_id}/workspace", {
+              params: { path: { project_id: body.project_id } },
+              body: { workflow },
+            }),
+          ),
+        )
+        // Invalidates project lists so a dialog still open on this project
+        // refetches the now-pinned project before it could retry the clone.
+        invalidateProjectLists(qc)
+      }
+      return unwrap(await api.POST("/api/v1/runs/", { body }))
+    },
     onSuccess: (run) => {
       invalidateRunLists(qc)
       navigate(`/runs/${run.id}`)

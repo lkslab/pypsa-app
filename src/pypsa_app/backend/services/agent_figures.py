@@ -26,7 +26,13 @@ FIGURE_MEDIA: dict[str, str] = {
     ".html": "text/html",
 }
 
-_FIGURE_ID_RE = re.compile(r"[0-9a-f]{32}\.(png|svg|html)")
+# Two shapes: an uploaded file's opaque hex id, or a rendered card's
+# "<index>-<slug>/figure.<ext>" pair (figure_id and interactive_id alike).
+_FIGURE_ID_RE = re.compile(
+    r"(?:[0-9a-f]{32}\.(?:png|svg|html)|\d+-[a-z0-9_-]+/figure\.(?:png|html))"
+)
+
+_INDEX_DIR_RE = re.compile(r"^(\d+)-")
 
 
 def store_figure(
@@ -64,3 +70,20 @@ def figure_path(project: Project, session_id: uuid.UUID, figure_id: str) -> Path
         msg = "malformed figure id"
         raise ValueError(msg)
     return session_dir(project, session_id) / "figures" / figure_id
+
+
+def next_figure_index(project: Project, session_id: uuid.UUID) -> int:
+    """The next free `<k>-` prefix for a rendered card's output dir.
+
+    1 when the session has no rendered figures yet, else the highest existing
+    index plus one, gaps included: an index is never reused.
+    """
+    figures_dir = session_dir(project, session_id) / "figures"
+    if not figures_dir.is_dir():
+        return 1
+    indices = [
+        int(match.group(1))
+        for child in figures_dir.iterdir()
+        if child.is_dir() and (match := _INDEX_DIR_RE.match(child.name))
+    ]
+    return max(indices, default=0) + 1

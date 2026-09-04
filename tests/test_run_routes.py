@@ -36,7 +36,7 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.services import run_dispatch
 from pypsa_app.backend.services.backend_registry import LOCAL_BACKEND_URL
-from pypsa_app.backend.services.project_workdir import snkmt_db_path
+from pypsa_app.backend.services.project_workdir import project_dir, snkmt_db_path
 from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
 from pypsa_app.backend.tasks import run_hpc
 from pypsa_app.backend.tasks.run_local import run_workflow_local_flow
@@ -396,9 +396,16 @@ def add_local_backend(db: Session) -> SnakedispatchBackend:
 
 
 def add_pinned_project(db: Session, owner: User, workflow_url: str) -> Project:
+    """A provisioned project pinned to ``workflow_url``, with a marker clone on disk.
+
+    Only ``has_workflow_clone``'s presence check needs satisfying here, not a
+    real git repository — the flow's own git operations on this empty ``.git``
+    are exactly what makes the FAILED-fast tests below fail fast.
+    """
     project = Project(user_id=owner.id, name="p", workflow_url=workflow_url)
     db.add(project)
     db.commit()
+    (project_dir(project) / ".git").mkdir(parents=True, exist_ok=True)
     return project
 
 
@@ -407,10 +414,11 @@ def test_local_run_creation_returns_queued_with_the_flow_run_id(
 ) -> None:
     """The row's id is the Prefect flow-run id, and the eager seam drives it on.
 
-    The workflow points at a path with nothing behind it, so the flow's own
-    ``git clone`` fails fast (no network, no fixture repo needed) and the row
-    lands on FAILED — proof the flow found and updated the very row the route
-    just created, by the id the route handed back.
+    The workflow points at a path with nothing behind it, and the marker
+    ``.git`` the fixture drops in is not a real repository, so the flow's own
+    ``git remote get-url`` fails fast (no network, no fixture repo needed) and
+    the row lands on FAILED — proof the flow found and updated the very row
+    the route just created, by the id the route handed back.
     """
     owner = admin_user(db)
     project = add_pinned_project(db, owner, str(tmp_path / "no-such-origin"))
@@ -1179,9 +1187,12 @@ def test_registered_project_runs_its_directory_in_place(
     assert db.get(Project, project.id).workflow_sha == "pinned"
 
 
-def test_registered_project_rejects_a_workflow(
+def test_registered_project_ignores_a_workflow_and_git_ref_in_the_body(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
+    """``workflow`` and ``git_ref`` no longer exist on ``RunCreate``, so a body
+    still carrying them (an older client) changes nothing: pydantic drops the
+    unknown fields and the run executes the checkout in place regardless."""
     add_local_backend(db)
     project = registered_project(db, admin_user(db), tmp_path / "study")
 
@@ -1191,27 +1202,14 @@ def test_registered_project_rejects_a_workflow(
         json={
             "project_id": str(project.id),
             "workflow": "https://github.com/PyPSA/pypsa-eur",
+            "git_ref": "main",
         },
     )
 
-    assert res.status_code == 422
-    assert "working tree as-is" in res.json()["detail"]
+    assert res.status_code == 201, res.text
+    assert res.json()["workflow"] == str(tmp_path / "study")
     db.refresh(project)
     assert project.workflow_url is None
-
-
-def test_registered_project_rejects_a_git_ref(
-    app: FastAPI, db: Session, tmp_path: Path
-) -> None:
-    add_local_backend(db)
-    project = registered_project(db, admin_user(db), tmp_path / "study")
-
-    res = TestClient(app).post(
-        "/runs/", headers=JSON, json={"project_id": str(project.id), "git_ref": "main"}
-    )
-
-    assert res.status_code == 422
-    assert "working tree as-is" in res.json()["detail"]
 
 
 def test_registered_project_rejects_extra_files(

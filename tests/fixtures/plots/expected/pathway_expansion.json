@@ -1,0 +1,38 @@
+{
+ "growth_first_to_last_gw": {
+  "CCGT": 0.0,
+  "OCGT": 0.0,
+  "nuclear": 0.0,
+  "offwind-ac": 0.0,
+  "onwind": 0.0,
+  "ror": 0.0,
+  "solar": 0.0
+ },
+ "new_build_gw": {
+  "2030": {},
+  "2050": {}
+ },
+ "retired_gw": {
+  "2050": {}
+ },
+ "total_gw": {
+  "2030": {
+   "CCGT": 0.1,
+   "OCGT": 0.06,
+   "nuclear": 0.12,
+   "offwind-ac": 0.02,
+   "onwind": 0.056,
+   "ror": 0.04,
+   "solar": 0.391
+  },
+  "2050": {
+   "CCGT": 0.1,
+   "OCGT": 0.06,
+   "nuclear": 0.12,
+   "offwind-ac": 0.02,
+   "onwind": 0.056,
+   "ror": 0.04,
+   "solar": 0.391
+  }
+ }
+}

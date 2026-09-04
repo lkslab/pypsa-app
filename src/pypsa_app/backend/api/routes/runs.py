@@ -2,7 +2,6 @@
 
 import asyncio
 import logging
-import urllib.parse
 import uuid
 from collections.abc import Sequence
 from typing import Annotated, Any, Literal
@@ -10,7 +9,6 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from fastapi import Path as PathParam
 from fastapi.responses import PlainTextResponse, StreamingResponse
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.deps import (
@@ -27,14 +25,13 @@ from pypsa_app.backend.api.routes.projects import file_download_response
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
     Permission,
-    Project,
     Run,
     RunStatus,
     SnakedispatchBackend,
     User,
     utcnow,
 )
-from pypsa_app.backend.permissions import can_modify, has_permission
+from pypsa_app.backend.permissions import can_modify
 from pypsa_app.backend.schemas.backend import BackendPublicResponse
 from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.schemas.run import (
@@ -45,7 +42,6 @@ from pypsa_app.backend.schemas.run import (
     RunUpdate,
 )
 from pypsa_app.backend.services.backend_registry import (
-    LOCAL_BACKEND_NAME,
     LOCAL_BACKEND_URL,
     backend_registry,
 )
@@ -55,7 +51,12 @@ from pypsa_app.backend.services.project_workdir import (
     has_workflow_clone,
     resolve_workdir_file,
 )
-from pypsa_app.backend.services.run_dispatch import RunCreateParams, dispatch_run
+from pypsa_app.backend.services.run_dispatch import (
+    RunCreateParams,
+    dispatch_run,
+    get_user_backends,
+    resolve_run_target,
+)
 from pypsa_app.backend.services.run_live import (
     NoWorkflowDataError,
     cancel_prefect_run,
@@ -75,110 +76,13 @@ router = APIRouter()
 logger = logging.getLogger(__name__)
 
 
-def _get_user_backends(user: User, db: Session) -> Sequence[SnakedispatchBackend]:
-    """Return active backends available to the user.
-
-    Users with RUNS_MANAGE_ALL get all active backends, bypassing the assignment table.
-    """
-    if has_permission(user, Permission.RUNS_MANAGE_ALL):
-        return db.scalars(
-            select(SnakedispatchBackend)
-            .where(SnakedispatchBackend.is_active.is_(True))
-            .order_by(SnakedispatchBackend.name)
-        ).all()
-    return db.scalars(
-        select(SnakedispatchBackend)
-        .join(SnakedispatchBackend.users)
-        .where(User.id == user.id, SnakedispatchBackend.is_active.is_(True))
-        .order_by(SnakedispatchBackend.name)
-    ).all()
-
-
 @router.get("/backends", response_model=list[BackendPublicResponse])
 def list_user_backends(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_permission(Permission.RUNS_VIEW))],
 ) -> Sequence[SnakedispatchBackend]:
     """Return the backends available to the current user."""
-    return _get_user_backends(user, db)
-
-
-def _pin_workflow(project: Project, body_workflow: str | None) -> str:
-    """Resolve the workflow the run executes, pinning the project on first use.
-
-    Unpinned needs a workflow to pin, a pinned project rejects a different one.
-    """
-    if project.workflow_url is None:
-        if not body_workflow:
-            raise HTTPException(
-                422, "project has no workflow yet; pass one on the first run"
-            )
-        parsed = urllib.parse.urlparse(body_workflow)
-        if parsed.scheme not in ("http", "https") or not parsed.netloc:
-            raise HTTPException(422, "workflow must be an http(s) git URL")
-        project.workflow_url = body_workflow
-        return body_workflow
-    if body_workflow and body_workflow != project.workflow_url:
-        raise HTTPException(409, "project is already pinned to a different workflow")
-    return project.workflow_url
-
-
-def _guard_ref(project: Project, git_ref: str | None) -> None:
-    """Reject per-run ref switching. A run executes the tree as pinned.
-
-    None, or a ref matching the pinned ref or sha, passes. Anything else is a
-    409 naming the pin the project is locked to.
-    """
-    if git_ref is None or git_ref in (project.workflow_ref, project.workflow_sha):
-        return
-    pinned = project.workflow_ref or project.workflow_sha
-    if pinned is None:
-        raise HTTPException(
-            409,
-            detail=(
-                "per-run ref switching was removed; "
-                "this project has no ground truth pinned yet"
-            ),
-        )
-    raise HTTPException(
-        409,
-        detail=(
-            f"per-run ref switching was removed; this project is pinned to {pinned}"
-        ),
-    )
-
-
-_AS_IS = "registered projects run the working tree as-is"
-
-
-def guard_in_place(project: Project, backend: SnakedispatchBackend) -> None:
-    """Refuse a registered project's run unless it can execute in place.
-
-    An absolute local path means nothing to a remote executor, so only the
-    local backend can run one.
-    """
-    if backend.name != LOCAL_BACKEND_NAME:
-        raise HTTPException(
-            422, "registered projects can only run on the local backend"
-        )
-    if not has_workflow_clone(project):
-        raise HTTPException(409, f"project directory unavailable: {project.path}")
-
-
-def _guard_tree_edits(body: RunCreate) -> None:
-    """Refuse request fields that would move or write into the user's checkout.
-
-    Pinning a workflow, checking out a ref and injecting files all mean touching
-    a tree that is the user's to change, not ours.
-    """
-    if body.workflow is not None:
-        raise HTTPException(422, f"{_AS_IS}; drop workflow")
-    if body.git_ref is not None:
-        raise HTTPException(422, f"{_AS_IS}; drop git_ref")
-    if body.extra_files is not None:
-        raise HTTPException(
-            422, f"{_AS_IS}; drop extra_files and write them into the directory"
-        )
+    return get_user_backends(user, db)
 
 
 @router.post("/", status_code=201)
@@ -189,47 +93,29 @@ async def create_run(
 ) -> RunResponse:
     """Submit a new run inside its project's workdir.
 
-    A provisioned project runs a keyed clone of its pinned workflow, a
-    registered one the user's own checkout in place. One creation path for
-    every backend: ``dispatch_run`` picks the flow that executes it
-    (in-process for local, through Snakedispatch for anything else).
+    A provisioned project runs its pinned workflow, a registered one the
+    user's own checkout in place. One creation path for every backend:
+    ``dispatch_run`` picks the flow that executes it (in-process for local,
+    through Snakedispatch for anything else).
     """
     if body.env_vars:
         raise HTTPException(422, "env_vars are not supported yet")
-
-    available = _get_user_backends(user, db)
-    if not available:
-        raise HTTPException(503, "No execution backends available")
-
-    if body.backend_id is not None:
-        backend = next((b for b in available if b.id == body.backend_id), None)
-        if backend is None:
-            raise HTTPException(403, "You don't have access to the requested backend")
-    elif len(available) == 1:
-        backend = available[0]
-    else:
-        raise HTTPException(
-            400,
-            "backend_id is required when multiple backends are available",
-        )
 
     project = load_project(db, body.project_id)
     if project is None or not can_modify(user, project):
         raise HTTPException(404, "Project not found")
 
-    if project.path is not None:
-        _guard_tree_edits(body)
-        guard_in_place(project, backend)
-        # `workflow` here is the path, not a git URL, recorded only as provenance.
-        workflow = project.path
-    else:
-        _guard_ref(project, body.git_ref)
-        workflow = _pin_workflow(project, body.workflow)
+    backend, workflow = resolve_run_target(
+        db,
+        user=user,
+        project=project,
+        backend_id=body.backend_id,
+        extra_files=body.extra_files,
+    )
 
     params = RunCreateParams(
         workflow=workflow,
         configfile=body.configfile,
-        git_ref=body.git_ref,
         snakemake_args=body.snakemake_args,
         extra_files=body.extra_files,
         callback_url=str(body.callback_url) if body.callback_url else None,

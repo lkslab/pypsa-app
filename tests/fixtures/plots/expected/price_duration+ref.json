@@ -1,0 +1,30 @@
+{
+ "baseline_price_max_eur_mwh": {
+  "AC": 22263.1,
+  "H2": 618.0
+ },
+ "ceiling_share_pct": {
+  "AC": 0.6,
+  "H2": 100.0
+ },
+ "price_max_eur_mwh": {
+  "AC": 22263.1,
+  "H2": 618.0
+ },
+ "price_median_eur_mwh": {
+  "AC": 587.4,
+  "H2": 618.0
+ },
+ "price_min_eur_mwh": {
+  "AC": 432.6,
+  "H2": 618.0
+ },
+ "price_p95_eur_mwh": {
+  "AC": 650.9,
+  "H2": 618.0
+ },
+ "zero_price_share_pct": {
+  "AC": 0.0,
+  "H2": 0.0
+ }
+}

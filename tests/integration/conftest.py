@@ -143,6 +143,35 @@ def project(api: httpx.Client) -> Iterator[dict[str, Any]]:
         pass
 
 
+def ensure_workspace(api: httpx.Client, project: dict[str, Any]) -> None:
+    """Create the project's workspace and poll until it is ready.
+
+    A project needs a materialized workspace before its first run. The fixture
+    repo is served locally by the gitserver container, so the clone is fast
+    even though the endpoint queues it as a background flow.
+    """
+    response = api.post(
+        f"/api/v1/projects/{project['id']}/workspace",
+        json={"workflow": FIXTURE_WORKFLOW_URL},
+    )
+    assert response.status_code == 202, response.text
+
+    deadline = time.monotonic() + 60.0
+    status = "<never fetched>"
+    while time.monotonic() < deadline:
+        response = api.get(f"/api/v1/projects/{project['id']}/workspace")
+        if response.status_code != 200:
+            pytest.fail(
+                f"GET /api/v1/projects/{project['id']}/workspace answered "
+                f"{response.status_code}: {response.text[:500]}"
+            )
+        status = response.json()["status"]
+        if status == "ready":
+            return
+        time.sleep(POLL_INTERVAL)
+    pytest.fail(f"project {project['id']} workspace was still {status!r} after 60s")
+
+
 def poll_run(api: httpx.Client, run_id: str, until: set[str], timeout: float) -> str:
     """Poll a run until its status lands in `until`, then return that status."""
     deadline = time.monotonic() + timeout

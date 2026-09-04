@@ -511,6 +511,11 @@ class Run(Base, ProjectScoped):
     agent_resumed: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=false(), nullable=False
     )
+    # What kind of run this is: a plain study, or a project's baseline
+    # reference run. See schemas/run.py's RunKind for the closed set of values.
+    kind: Mapped[str] = mapped_column(
+        String(16), default="study", server_default="study", nullable=False, index=True
+    )
     created_at: Mapped[datetime | None] = mapped_column(
         TIMESTAMP, server_default=func.now()
     )

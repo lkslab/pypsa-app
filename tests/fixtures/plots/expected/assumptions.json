@@ -1,0 +1,61 @@
+{
+ "assumptions": {
+  "fuels": {
+   "CCGT": 20.0,
+   "OCGT": 31.5,
+   "nuclear": 1.65
+  },
+  "plants": {
+   "CCGT": {
+    "capex_eur_per_kw_a": 0.0,
+    "efficiency": 0.5,
+    "kind": "generator",
+    "p_nom_gw": 0.1
+   },
+   "H2 Fuel Cell": {
+    "capex_eur_per_kw_a": 300.0,
+    "efficiency": 0.5,
+    "kind": "link",
+    "p_nom_gw": 0.005
+   },
+   "OCGT": {
+    "capex_eur_per_kw_a": 0.0,
+    "efficiency": 0.35,
+    "kind": "generator",
+    "p_nom_gw": 0.06
+   },
+   "nuclear": {
+    "capex_eur_per_kw_a": 0.0,
+    "efficiency": 0.33,
+    "kind": "generator",
+    "p_nom_gw": 0.12
+   }
+  },
+  "renewables": {
+   "offwind-ac": {
+    "capex_eur_per_kw_a": 60.0,
+    "cf_max": 0.457,
+    "cf_min": 0.457,
+    "p_nom_gw": 0.02
+   },
+   "onwind": {
+    "capex_eur_per_kw_a": 40.0,
+    "cf_max": 0.346,
+    "cf_min": 0.346,
+    "p_nom_gw": 0.056
+   },
+   "ror": {
+    "capex_eur_per_kw_a": 0.0,
+    "cf_max": 0.499,
+    "cf_min": 0.499,
+    "p_nom_gw": 0.04
+   },
+   "solar": {
+    "capex_eur_per_kw_a": 25.0,
+    "cf_max": 0.258,
+    "cf_min": 0.258,
+    "p_nom_gw": 0.391
+   }
+  }
+ }
+}

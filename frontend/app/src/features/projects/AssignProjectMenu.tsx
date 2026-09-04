@@ -5,18 +5,25 @@
  * workspace it belongs to.
  *
  * A project decides the reach of what it holds, so handing a private object to
- * a public project is a publish. That one path confirms first.
+ * a public project is a publish. That one path confirms first, through the
+ * dialog host rather than state here, since a row menu's content unmounts on
+ * close and a confirm nested inside it would vanish with the menu.
+ *
+ * `AssignProjectMenu` is the header-button variant for page headers.
+ * `AssignProjectItems` is the submenu variant for row and overflow menus.
  */
-import { useMemo, useState } from "react"
+import { useMemo } from "react"
 import { Folder, FolderOpen } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { ConfirmDialog } from "@/components/ConfirmDialog"
 import { IconButton } from "@/components/icon-button"
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import type { ProjectResponse, Visibility } from "@/lib/api/client"
@@ -24,6 +31,7 @@ import { useAssignProject, useProjects, type ProjectMemberKind } from "@/lib/api
 import { projectPath } from "@/features/workspace/open"
 import { useAuth } from "@/stores/auth"
 import { useNavigate } from "react-router"
+import { showDialog } from "@/stores/dialogs"
 import { cn } from "@/lib/utils"
 
 /** The facet value standing for rows filed under no project at all. */
@@ -81,30 +89,17 @@ function openPath(kind: ProjectMemberKind, projectId: string, objectId: string):
   return `/projects/${projectId}`
 }
 
-export function AssignProjectMenu({
-  kind,
-  objectId,
-  projectId,
-  effectiveVisibility,
-  className,
-  showLabel = true,
-}: {
+interface AssignTarget {
   kind: ProjectMemberKind
   objectId: string
   projectId: string | null | undefined
   /** The object's reach as the server reports it, project override included. */
   effectiveVisibility?: Visibility | null
-  className?: string
-  showLabel?: boolean
-}) {
-  const projects = useOwnProjects()
-  const lookup = useProjectLookup()
-  const assign = useAssignProject()
-  const navigate = useNavigate()
-  const [pending, setPending] = useState<ProjectResponse | null>(null)
+}
 
-  const current = projectId ? lookup.get(projectId) : undefined
-  const label = current ? `Project: ${current.name}` : "Move to project"
+/** The move/detach/publish logic shared by the header button and the row submenu. */
+function useAssignActions({ kind, objectId, projectId, effectiveVisibility }: AssignTarget) {
+  const assign = useAssignProject()
   // The hook reports its own failures, so the rejection is swallowed here and
   // callers get a promise they can wait on.
   const move = (target: string | null) =>
@@ -119,63 +114,117 @@ export function AssignProjectMenu({
 
   const choose = (project: ProjectResponse) => {
     if (project.id === projectId) return
-    if (wouldPublish(project)) setPending(project)
+    if (wouldPublish(project))
+      showDialog({ kind: "assignToPublicProject", memberKind: kind, objectId, project })
     else move(project.id)
   }
 
+  const detach = () => projectId && move(null)
+
+  return { choose, detach }
+}
+
+/** The list of project choices, shared by the header dropdown and the row submenu. */
+function AssignMenuItems({
+  kind,
+  objectId,
+  projectId,
+  choose,
+  detach,
+}: AssignTarget & { choose: (project: ProjectResponse) => void; detach: () => void }) {
+  const projects = useOwnProjects()
+  const navigate = useNavigate()
   return (
     <>
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          render={
-            showLabel ? (
-              <Button variant="ghost" size="sm" className={cn("gap-1.5", className)} aria-label={label} />
-            ) : (
-              <IconButton label={label} className={className} />
-            )
-          }
-        >
-          <Folder className="size-3.5" />
-          {showLabel && <span className="truncate">{current?.name ?? "Project"}</span>}
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          {projects.map((p) => (
-            <DropdownMenuItem key={p.id} onClick={() => choose(p)} disabled={p.id === projectId}>
-              <Folder className="size-4" />
-              {p.name}
-            </DropdownMenuItem>
-          ))}
-          <DropdownMenuItem onClick={() => projectId && move(null)} disabled={!projectId}>
-            No project
+      {projects.map((p) => (
+        <DropdownMenuItem key={p.id} onClick={() => choose(p)} disabled={p.id === projectId}>
+          <Folder className="size-4" />
+          {p.name}
+        </DropdownMenuItem>
+      ))}
+      <DropdownMenuItem onClick={detach} disabled={!projectId}>
+        No project
+      </DropdownMenuItem>
+      {projectId && (
+        <>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onClick={() => navigate(openPath(kind, projectId, objectId))}>
+            <FolderOpen className="size-4" />
+            Open in project
           </DropdownMenuItem>
-          {projectId && (
-            <>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={() => navigate(openPath(kind, projectId, objectId))}>
-                <FolderOpen className="size-4" />
-                Open in project
-              </DropdownMenuItem>
-            </>
-          )}
-        </DropdownMenuContent>
-      </DropdownMenu>
-
-      {pending && (
-        <ConfirmDialog
-          title="Add to a public project?"
-          description={`“${pending.name}” is public, so this ${kind} becomes public via the project and everyone signed in to this server will be able to open it.`}
-          confirmLabel="Add to project"
-          cancelLabel="Keep private"
-          destructive={false}
-          onConfirm={() =>
-            assign
-              .mutateAsync({ kind, id: objectId, projectId: pending.id })
-              .then(() => setPending(null))
-              .catch(() => {})
-          }
-          onOpenChange={(open) => !open && setPending(null)}
-        />
+        </>
       )}
     </>
+  )
+}
+
+export function AssignProjectMenu({
+  kind,
+  objectId,
+  projectId,
+  effectiveVisibility,
+  className,
+  showLabel = true,
+}: AssignTarget & {
+  className?: string
+  showLabel?: boolean
+}) {
+  const lookup = useProjectLookup()
+  const { choose, detach } = useAssignActions({ kind, objectId, projectId, effectiveVisibility })
+
+  const current = projectId ? lookup.get(projectId) : undefined
+  const label = current ? `Project: ${current.name}` : "Move to project"
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          showLabel ? (
+            <Button variant="ghost" size="sm" className={cn("gap-1.5", className)} aria-label={label} />
+          ) : (
+            <IconButton label={label} className={className} />
+          )
+        }
+      >
+        <Folder className="size-3.5" />
+        {showLabel && <span className="truncate">{current?.name ?? "Project"}</span>}
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <AssignMenuItems
+          kind={kind}
+          objectId={objectId}
+          projectId={projectId}
+          choose={choose}
+          detach={detach}
+        />
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+/** The submenu variant for row and overflow menus, a `DropdownMenuSub` inside their `DropdownMenuContent`. */
+export function AssignProjectItems({ kind, objectId, projectId, effectiveVisibility }: AssignTarget) {
+  const lookup = useProjectLookup()
+  const { choose, detach } = useAssignActions({ kind, objectId, projectId, effectiveVisibility })
+
+  const current = projectId ? lookup.get(projectId) : undefined
+  const label = current ? `Project: ${current.name}` : "Move to project"
+
+  return (
+    <DropdownMenuSub>
+      <DropdownMenuSubTrigger>
+        <Folder className="size-4" />
+        {label}
+      </DropdownMenuSubTrigger>
+      <DropdownMenuSubContent>
+        <AssignMenuItems
+          kind={kind}
+          objectId={objectId}
+          projectId={projectId}
+          choose={choose}
+          detach={detach}
+        />
+      </DropdownMenuSubContent>
+    </DropdownMenuSub>
   )
 }

@@ -1,0 +1,42 @@
+{
+ "balance_twh": {
+  "Battery Charging": -0.002,
+  "Battery Discharging": 0.001,
+  "Combined-Cycle Gas": 0.016,
+  "Electricity": -0.062,
+  "Electrolysis": -0.0,
+  "Hydrogen Fuel Cell": 0.0,
+  "Nuclear": 0.02,
+  "Offshore Wind (AC)": 0.002,
+  "Onshore Wind": 0.003,
+  "Open-Cycle Gas": 0.002,
+  "Run of River": 0.003,
+  "Solar": 0.017
+ },
+ "baseline_balance_twh": {
+  "Battery Charging": -0.002,
+  "Battery Discharging": 0.001,
+  "Combined-Cycle Gas": 0.016,
+  "Electricity": -0.062,
+  "Nuclear": 0.02,
+  "Offshore Wind (AC)": 0.002,
+  "Onshore Wind": 0.003,
+  "Open-Cycle Gas": 0.002,
+  "Run of River": 0.003,
+  "Solar": 0.017
+ },
+ "delta_twh": {
+  "Battery Charging": 0.0,
+  "Battery Discharging": 0.0,
+  "Combined-Cycle Gas": 0.0,
+  "Electricity": 0.0,
+  "Nuclear": 0.0,
+  "Offshore Wind (AC)": 0.0,
+  "Onshore Wind": 0.0,
+  "Open-Cycle Gas": 0.0,
+  "Run of River": 0.0,
+  "Solar": 0.0
+ },
+ "supply_twh": 0.06,
+ "withdrawal_twh": 0.06
+}

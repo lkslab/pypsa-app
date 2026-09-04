@@ -1,0 +1,13 @@
+# Per-stack traefik router labels. The router name embeds PREVIEW_NAME to stay
+# unique across side-by-side stacks; compose cannot interpolate a label key, so
+# the reconciler renders this template (substituting PREVIEW_NAME / PREVIEW_HOST)
+# to a real compose file and stacks it last.
+name: pypsa-app
+
+services:
+  api:
+    labels:
+      traefik.http.routers.pypsa-${PREVIEW_NAME}.rule: Host(`${PREVIEW_HOST}`)
+      traefik.http.routers.pypsa-${PREVIEW_NAME}.entrypoints: websecure
+      traefik.http.routers.pypsa-${PREVIEW_NAME}.tls: "true"
+      traefik.http.services.pypsa-${PREVIEW_NAME}.loadbalancer.server.port: "8000"

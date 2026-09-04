@@ -94,3 +94,7 @@ export const invalidateRunLists = (qc: QueryClient) => {
   qc.invalidateQueries({ queryKey: keys.runs() })
   qc.invalidateQueries({ queryKey: keys.adminRuns() })
 }
+
+export const invalidateProjectLists = (qc: QueryClient) => {
+  qc.invalidateQueries({ queryKey: keys.projects() })
+}

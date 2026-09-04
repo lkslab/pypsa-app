@@ -58,7 +58,6 @@ describe("toRunCreate", () => {
   it("emits project_id and sends null for every blank optional field", () => {
     expect(body()).toEqual({
       project_id: PROJECT,
-      workflow: "https://github.com/org/wf.git",
       configfile: null,
       snakemake_args: null,
       env_vars: null,
@@ -67,18 +66,23 @@ describe("toRunCreate", () => {
     })
   })
 
-  it("never emits a git ref field", () => {
+  it("never emits a workflow or git ref field", () => {
+    expect(body()).not.toHaveProperty("workflow")
     expect(body()).not.toHaveProperty("git_ref")
   })
 
-  it("includes the workflow on a project's first run", () => {
-    expect(body().workflow).toBe("https://github.com/org/wf.git")
+  it("returns the trimmed workflow on an unpinned project", () => {
+    const result = toRunCreate(form({ workflow: "  https://github.com/org/wf.git  " }))
+    if (!result.ok) throw new Error(`expected ok, got: ${result.error}`)
+    expect(result.workflow).toBe("https://github.com/org/wf.git")
+    expect(result.body).not.toHaveProperty("workflow")
   })
 
-  it("omits the workflow once the project is pinned", () => {
-    const b = body({ workflow: "" }, "https://github.com/org/wf.git")
-    expect(b).not.toHaveProperty("workflow")
-    expect(b.project_id).toBe(PROJECT)
+  it("returns a null workflow once the project is pinned", () => {
+    const result = toRunCreate(form({ workflow: "" }), "https://github.com/org/wf.git")
+    if (!result.ok) throw new Error(`expected ok, got: ${result.error}`)
+    expect(result.workflow).toBeNull()
+    expect(result.body.project_id).toBe(PROJECT)
   })
 
   it("splits snakemake arguments on whitespace", () => {
