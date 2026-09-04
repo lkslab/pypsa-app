@@ -4,7 +4,7 @@ import { setFocusedTabState, type AddressableField, type TabEntry } from "./tabs
 
 /**
  * The tab a piece of editor content belongs to. Content components read their
- * per-tab state through this — never "the active tab", which in a split view
+ * per-tab state through this, never the active tab, which in a split view
  * may be another group's.
  */
 export interface TabContextValue {
@@ -42,7 +42,7 @@ const patchFocusedTab = (patch: Record<string, unknown>) =>
   setFocusedTabState(patch as Partial<Record<AddressableField, string | null>>)
 
 /**
- * Non-addressable per-tab state, kept in one named slot (e.g. "tables:Bus").
+ * Non-addressable per-tab state, kept in one named slot (e.g. `tables:Bus`).
  * Addressable state (selection, mode, …) uses useTabField instead.
  */
 export function useTabState<T extends Record<string, unknown>>(slot: string, initial: T) {

@@ -1,6 +1,6 @@
 /**
- * Sanctioned raw-client transport (see queries/index.ts) — a composite
- * reader's batching layer, not a cached read or write.
+ * The raw-client transport queries/index.ts carves out for composite readers,
+ * a batching layer rather than a cached read or write.
  *
  * One task per tick instead of one per block.
  *

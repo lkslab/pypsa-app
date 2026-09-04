@@ -1,4 +1,4 @@
-/** Workflow errors arrive as strings or objects; render something readable, never "[object Object]". */
+/** Workflow errors arrive as strings or objects, so render something readable instead of the default [object Object]. */
 export function errorLine(e: unknown): string {
   if (typeof e === "string") return e
   if (e && typeof e === "object") {

@@ -1,8 +1,8 @@
 /**
- * The one sanctioned path to raw localStorage — zustand persist stores are the
- * other. A private window, blocked site data, or a full quota all throw on
- * access rather than returning undefined, so every call here is guarded and
- * degrades to null / a no-op instead of taking down a render.
+ * The one guarded path to raw localStorage (zustand persist stores are the
+ * other). A private window, blocked site data, or a full quota all throw on
+ * access rather than returning undefined, so every call here degrades to
+ * null or a no-op instead of taking down a render.
  */
 
 export function readString(key: string): string | null {
@@ -17,7 +17,7 @@ export function writeString(key: string, value: string): void {
   try {
     localStorage.setItem(key, value)
   } catch {
-    // Storage access can be blocked entirely; the caller's state is the source of truth.
+    // Storage access can be blocked entirely, and the caller's state is the source of truth.
   }
 }
 
@@ -36,6 +36,6 @@ export function writeJson(key: string, value: unknown): void {
   try {
     writeString(key, JSON.stringify(value))
   } catch {
-    // e.g. a circular value; nothing the caller can do about it here.
+    // e.g. a circular value, and nothing the caller can do about it here.
   }
 }

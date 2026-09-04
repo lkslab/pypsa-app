@@ -1,6 +1,6 @@
 /**
- * The admin domain's public surface: the page. The admin dialogs and confirm
- * are only ever reached through the shell's own dynamic import()
- * (AppDialogs.tsx) and stay off this barrel so that lazy chunk keeps splitting.
+ * The admin domain's public surface is the page. The admin dialogs and
+ * confirm stay off this barrel, reached only through the shell's own
+ * dynamic import() (AppDialogs.tsx), so that lazy chunk keeps splitting.
  */
 export { default as AdminPage } from "./AdminPage"

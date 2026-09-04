@@ -55,12 +55,7 @@
       }
     },
     {
-      // no-restricted-imports also flags dynamic import() calls, and these files
-      // legitimately lazy-load deep feature paths for code-splitting (App.tsx's
-      // lazy routes, AppDialogs.tsx/TasksPopover.tsx's lazy dialogs/tools,
-      // editor-content.ts's lazy tab panels, and the lazy sub-views nested inside
-      // WorkspaceShell/NetworkLens) — static imports elsewhere still go through
-      // the feature barrel.
+      // no-restricted-imports also flags the dynamic import() calls these files use to lazy-load feature code for code-splitting.
       "files": [
         "src/App.tsx",
         "src/components/shell/AppDialogs.tsx",

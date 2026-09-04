@@ -57,7 +57,7 @@ export function computeRows(text: string, tokens: DocToken[] = scanDocument(text
 /**
  * One parse per document version, shared by everything that needs it. The reveal
  * follows the caret as much as the text, so the decorations rebuild on selection
- * changes too — and CodeMirror hands those the very same immutable Text, which is
+ * changes too, and CodeMirror hands those the very same immutable Text, which is
  * what makes this cache hit instead of reparsing on every arrow key.
  */
 const parses = new WeakMap<Text, { text: string; tokens: DocToken[]; rows: RowSpec[] }>()

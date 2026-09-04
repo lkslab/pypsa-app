@@ -1,8 +1,9 @@
 /**
- * The session gate. Mode is driven by /version's auth capabilities first, then
- * /auth/me: an explicit auth.enabled:false is single-user, setup pending funnels
- * to /setup, and otherwise /auth/me answers 200 (authenticated) or 401
- * (anonymous). Anything else is "error" rather than a splash that spins forever.
+ * The session gate. Mode is driven by /version's auth capabilities first,
+ * then /auth/me. An explicit auth.enabled:false is single-user, setup
+ * pending funnels to /setup, and otherwise /auth/me answers 200
+ * (authenticated) or 401 (anonymous). Anything else is `error` rather than a
+ * splash that spins forever.
  */
 import type { ReactNode } from "react"
 import { useQuery } from "@tanstack/react-query"
@@ -11,8 +12,9 @@ import { AuthContext, capabilities, fetchMe, type AuthMode, type AuthState } fro
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const { data: version } = useVersion()
-  // version.auth carries whether login exists at all. Only an explicit enabled:false
-  // is single-user; an absent block (feature-test stubs) still consults /auth/me.
+  // version.auth carries whether login exists at all. Only an explicit
+  // enabled:false is single-user. An absent block (feature-test stubs) still
+  // consults /auth/me.
   const auth = version?.auth
   const authDisabled = auth?.enabled === false
   const setupRequired = auth?.enabled === true && auth.setup_required

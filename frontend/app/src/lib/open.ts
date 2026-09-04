@@ -5,10 +5,10 @@ import type { ProjectContentsResponse } from "@/lib/api/client"
 import { openTab, type TabDescriptor } from "@/stores/tabs"
 
 /**
- * Artifact navigation and project-membership logic: queries, router, and the
- * tab store, no JSX. It lives here rather than in `features/workspace/`
- * because it is consumed by six features plus the shell and the palette, not
- * just the workspace.
+ * Artifact navigation and project-membership logic, built on queries, the
+ * router, and the tab store, with no JSX. It lives here rather than in
+ * `features/workspace/` because it is consumed by six features plus the
+ * shell and the palette, not just the workspace.
  *
  * A project's verdict on an artifact:
  *
