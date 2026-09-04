@@ -11,7 +11,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { ChatMessage, partsText, type TurnView } from "./ChatMessage"
+import { ChatMessage } from "./ChatMessage"
+import { partsText, type TurnView } from "./turn"
 import { SUGGESTIONS } from "./suggestions"
 import { type AgentTurnStatus, useAgentTurn } from "@/lib/api/agent-stream"
 import type { AgentMessageResponse } from "@/lib/api/client"

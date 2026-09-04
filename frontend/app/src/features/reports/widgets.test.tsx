@@ -14,9 +14,9 @@ import {
   docParse,
   rowDecorations,
   rowsHiddenIn,
-  WidgetPortals,
   WidgetRegistry,
-} from "./widgets"
+} from "./widget-registry"
+import { WidgetPortals } from "./widgets"
 
 const DOC = [
   "## Capacity",

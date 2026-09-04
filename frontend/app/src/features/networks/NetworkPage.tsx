@@ -16,7 +16,7 @@ import { useAuth, useIsOwner } from "@/stores/auth"
 import { useBreadcrumb } from "@/stores/breadcrumb"
 import { AssignProjectMenu, useProjectLookup, reachLabel } from "@/features/projects"
 import { NetworkLensBody, NetworkLensToggle } from "./NetworkLens"
-import { StandaloneTabProvider } from "@/stores/tab-context"
+import { StandaloneTabProvider } from "@/stores/tab-providers"
 import type { TabDescriptor } from "@/stores/tabs"
 
 function NetworkEditor({ networkId }: { networkId: string }) {

@@ -22,7 +22,7 @@ import {
   type FetchStub,
   type RecordedRequest,
 } from "@/test/query-harness"
-import type { ExtendedPart } from "./ChatMessage"
+import type { ExtendedPart } from "./turn"
 import { ChatPane } from "./ChatPane"
 import { SUGGESTIONS } from "./suggestions"
 

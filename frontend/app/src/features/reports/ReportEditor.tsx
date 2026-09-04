@@ -17,7 +17,8 @@ import type { AnnotatedFence } from "./document"
 import { annotateDocument, parseDocument, scanDocument, serializeDocument } from "./document"
 import { prosePreview } from "./prose-preview"
 import { serializeFence } from "./source"
-import { brokenFences, docParse, rowDecorations, WidgetPortals, WidgetRegistry } from "./widgets"
+import { brokenFences, docParse, rowDecorations, WidgetRegistry } from "./widget-registry"
+import { WidgetPortals } from "./widgets"
 
 export interface ReportEditorHandle {
   replaceBlock(block: ChartBlock | KpiBlock): void

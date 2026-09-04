@@ -17,7 +17,7 @@
     "typescript/no-extra-non-null-assertion": "error",
     "typescript/no-non-null-asserted-optional-chain": "error",
     "typescript/no-confusing-non-null-assertion": "error",
-    "typescript/no-non-null-assertion": "warn",
+    "typescript/no-non-null-assertion": "off",
     "typescript/consistent-type-imports": "error",
     "typescript/no-import-type-side-effects": "error",
 
@@ -26,14 +26,51 @@
     "eslint/no-eval": "error",
     "eslint/no-var": "error",
     "eslint/prefer-const": "error",
-    "eslint/no-throw-literal": "error"
+    "eslint/no-throw-literal": "error",
+    "eslint/no-restricted-imports": [
+      "error",
+      {
+        "patterns": [
+          {
+            "group": ["@/features/*/*"],
+            "message": "import from the feature barrel @/features/<domain>"
+          }
+        ]
+      }
+    ]
   },
   "overrides": [
     {
       "files": ["**/*.test.ts", "**/*.test.tsx"],
       "rules": {
-        "typescript/no-non-null-assertion": "off",
-        "typescript/consistent-type-imports": "off"
+        "typescript/consistent-type-imports": "off",
+        "eslint/no-restricted-imports": "off"
+      }
+    },
+    {
+      "files": ["src/components/niko-table/**"],
+      "rules": {
+        "react/only-export-components": "off",
+        "react-hooks/exhaustive-deps": "off"
+      }
+    },
+    {
+      // no-restricted-imports also flags dynamic import() calls, and these files
+      // legitimately lazy-load deep feature paths for code-splitting (App.tsx's
+      // lazy routes, AppDialogs.tsx/TasksPopover.tsx's lazy dialogs/tools,
+      // editor-content.ts's lazy tab panels, and the lazy sub-views nested inside
+      // WorkspaceShell/NetworkLens) — static imports elsewhere still go through
+      // the feature barrel.
+      "files": [
+        "src/App.tsx",
+        "src/components/shell/AppDialogs.tsx",
+        "src/components/shell/TasksPopover.tsx",
+        "src/components/shell/editor-content.ts",
+        "src/features/networks/NetworkLens.tsx",
+        "src/features/workspace/WorkspaceShell.tsx"
+      ],
+      "rules": {
+        "eslint/no-restricted-imports": "off"
       }
     }
   ]

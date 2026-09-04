@@ -10,20 +10,13 @@ import { Button } from "@/components/ui/button"
 import { formatNumber } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import type { MapGeoResponse, MapUnitGroup } from "@/lib/api/client"
+import { capped } from "./popovers-cap"
 
 /** Positioning props the parent thread through, since both popovers are
  * absolutely placed inside the map container at a pick's screen coordinates. */
 interface PositionProps {
   className?: string
   style?: CSSProperties
-}
-
-export const GROUP_CAP = 6
-
-/** `items` truncated to `cap` (default `GROUP_CAP`), with the overflow count. */
-export function capped<T>(items: T[], cap: number = GROUP_CAP): { shown: T[]; more: number } {
-  if (items.length <= cap) return { shown: items, more: 0 }
-  return { shown: items.slice(0, cap), more: items.length - cap }
 }
 
 function CloseButton({ onClose }: { onClose: () => void }) {

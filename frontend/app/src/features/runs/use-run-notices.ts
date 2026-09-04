@@ -72,5 +72,5 @@ export function useRunCompletionNotices(enabled = true) {
     }
 
     watching.current = next
-  }, [runs, enabled])
+  }, [runs, enabled, navigate])
 }
