@@ -12,7 +12,7 @@ import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { AuthProvider } from "@/stores/auth"
 import { useFileChooserStore } from "@/stores/file-chooser"
-import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import { LIST_META, ME, VERSION, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import { DeleteProjectDialog, EditProjectDialog, NewProjectDialog, OpenLocalDialog } from "./dialogs"
 
 vi.mock("sonner", () => ({
@@ -59,13 +59,14 @@ describe("project dialogs while the project is still loading", () => {
 describe("the publish warning", () => {
   it("counts the reports and chats a publish would expose, not just the networks", async () => {
     const http = stubFetch()
-    http.route("/api/v1/version/", { version: "1.0.0", mode: "server", auth_enabled: true, runs_enabled: false })
+    http.route("/api/v1/version/", VERSION)
     http.route(`/api/v1/projects/${PROJECT_ID}`, {
       id: PROJECT_ID,
       user_id: "u1",
       name: "Nordics",
       description: null,
       visibility: "private",
+      path_missing: false,
       created_at: "2025-01-01T00:00:00Z",
       updated_at: "2025-01-01T00:00:00Z",
     })
@@ -78,7 +79,7 @@ describe("the publish warning", () => {
       ],
       sessions: [{ id: "s1", name: "chat" }],
     })
-    http.route("/api/v1/networks/", { data: [], meta: { total: 0 } })
+    http.route("/api/v1/networks/", { data: [], meta: LIST_META })
 
     renderDialog(<EditProjectDialog projectId={PROJECT_ID} open onOpenChange={vi.fn()} />)
     await userEvent.click(await screen.findByRole("switch", { name: "Public project" }))
@@ -90,12 +91,7 @@ describe("the publish warning", () => {
 describe("EditProjectDialog in local mode", () => {
   it("offers no public switch, since there is no one to share with", async () => {
     const http = stubFetch()
-    http.route("/api/v1/version/", {
-      version: "1.0.0",
-      mode: "local",
-      auth_enabled: false,
-      runs_enabled: true,
-    })
+    http.route("/api/v1/version/", { ...VERSION, mode: "local", auth_enabled: false, runs_enabled: true })
     http.route(`/api/v1/projects/${PROJECT_ID}`, {
       ...PROJECT,
       path: "/home/ada/wf",
@@ -115,7 +111,8 @@ const PROJECT = {
   user_id: "u1",
   name: "wf",
   description: null,
-  visibility: "private",
+  visibility: "private" as const,
+  path_missing: false,
   created_at: "2026-01-01T00:00:00Z",
   updated_at: "2026-01-01T00:00:00Z",
 }
@@ -123,12 +120,7 @@ const PROJECT = {
 /** A local-mode app with a browsable home directory holding one checkout. */
 const localSetup = (): FetchStub => {
   const http = stubFetch()
-  http.route("/api/v1/version/", {
-    version: "1.0.0",
-    mode: "local",
-    auth_enabled: false,
-    runs_enabled: true,
-  })
+  http.route("/api/v1/version/", { ...VERSION, mode: "local", auth_enabled: false, runs_enabled: true })
   http.route("/api/v1/projects/browse", (request) => {
     const asked = new URL(request.url).searchParams.get("path") ?? HOME
     return {
@@ -267,13 +259,8 @@ describe("NewProjectDialog", () => {
 
   it("asks for a name and nothing else on a server", async () => {
     const http = stubFetch()
-    http.route("/api/v1/version/", {
-      version: "1.0.0",
-      mode: "server",
-      auth_enabled: true,
-      runs_enabled: false,
-    })
-    http.route("/api/v1/auth/me", { id: "u1", username: "ada", role: "user", permissions: [] })
+    http.route("/api/v1/version/", VERSION)
+    http.route("/api/v1/auth/me", { ...ME, username: "ada" })
     renderDialog(<NewProjectDialog open onOpenChange={vi.fn()} />)
 
     await userEvent.type(await screen.findByLabelText("Name"), "Baltics")
@@ -295,12 +282,7 @@ describe("DeleteProjectDialog on a registered project", () => {
 
   const renderDelete = async (path: string | null) => {
     const http = stubFetch()
-    http.route("/api/v1/version/", {
-      version: "1.0.0",
-      mode: "local",
-      auth_enabled: false,
-      runs_enabled: true,
-    })
+    http.route("/api/v1/version/", { ...VERSION, mode: "local", auth_enabled: false, runs_enabled: true })
     http.route(`/api/v1/projects/${PROJECT_ID}`, { ...PROJECT, path, path_missing: false })
     http.route(`/api/v1/projects/${PROJECT_ID}/contents`, {
       networks: [],

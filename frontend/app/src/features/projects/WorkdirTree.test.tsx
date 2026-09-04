@@ -130,7 +130,7 @@ describe("WorkdirTree", () => {
         { name: "config.yaml", path: "config.yaml", kind: "file", size: 100 },
       ],
     })
-    http.route(PROMOTE, { id: "net-1" })
+    http.route(PROMOTE, { id: "net-1" }, 200)
     mount({ runId: RUN_ID })
     await screen.findByText("base.nc")
 
@@ -158,7 +158,7 @@ describe("WorkdirTree", () => {
 
   it("omits the run id when mounted without one", async () => {
     routeDirs({ "": [{ name: "base.nc", path: "base.nc", kind: "file", size: 10 }] })
-    http.route(PROMOTE, { id: "net-1" })
+    http.route(PROMOTE, { id: "net-1" }, 200)
     mount()
 
     await userEvent.click(await screen.findByRole("button", { name: /actions for base\.nc/i }))

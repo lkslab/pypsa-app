@@ -9,14 +9,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { Confirmation } from "@/components/ai-elements/confirmation"
 import { AuthProvider } from "@/stores/auth"
 import { useTabStore } from "@/stores/tabs"
+import type { components } from "@/lib/api/schema"
 import {
+  LIST_META,
+  ME,
   recordInvalidations,
+  RUN,
   stubFetch,
   testQueryClient,
+  VERSION,
   wrapper,
   type FetchStub,
   type RecordedRequest,
 } from "@/test/query-harness"
+import type { ExtendedPart } from "./ChatMessage"
 import { ChatPane } from "./ChatPane"
 import { SUGGESTIONS } from "./suggestions"
 
@@ -108,26 +114,35 @@ const stubClipboard = () => {
   return writeText
 }
 
+type AgentMessage = components["schemas"]["AgentMessageResponse"]
+type AgentSession = components["schemas"]["AgentSessionResponse"]
+// The chat renders ExtendedPart, which reaches beyond the OpenAPI schema
+// (reasoning, tool-approval), so message fixtures type against it and the
+// messages route opts out of the schema check with an explicit status.
+type TestMessage = Omit<AgentMessage, "parts"> & { parts: { version: 1; parts: ExtendedPart[] } }
+
 interface SetupOptions {
-  messages?: unknown[]
-  sessions?: unknown[]
-  runs?: unknown[]
+  messages?: TestMessage[]
+  sessions?: AgentSession[]
+  runs?: components["schemas"]["RunResponse"][]
   agentModels?: string[]
 }
 
+const session = (over: Partial<AgentSession> = {}): AgentSession => ({
+  id: "s1",
+  name: "chat",
+  model: null,
+  created_at: "2026-08-17T09:00:00Z",
+  updated_at: "2026-08-17T09:00:00Z",
+  ...over,
+})
+
 const setup = ({ messages = [], sessions, runs, agentModels = [] }: SetupOptions = {}) => {
-  http.route("/api/v1/version/", {
-    version: "1.0.0",
-    mode: "server",
-    auth_enabled: true,
-    runs_enabled: false,
-    agent_enabled: true,
-    agent_models: agentModels,
-  })
-  http.route("/api/v1/auth/me", { username: "alice", role: "user", permissions: [] })
-  http.route("/api/v1/agent/sessions/", sessions ?? [{ id: "s1", name: "chat", model: null }])
-  http.route("/api/v1/runs/", { data: runs ?? [], meta: {} })
-  http.route(MESSAGES_PATH, messages)
+  http.route("/api/v1/version/", { ...VERSION, agent_enabled: true, agent_models: agentModels })
+  http.route("/api/v1/auth/me", ME)
+  http.route("/api/v1/agent/sessions/", sessions ?? [session()])
+  http.route("/api/v1/runs/", { data: runs ?? [], meta: LIST_META })
+  http.route(MESSAGES_PATH, messages, 200)
 
   const client = testQueryClient()
   const Wrapper = wrapper(client)
@@ -148,7 +163,7 @@ describe("ChatPane", () => {
   })
 })
 
-const assistantMessage = (overrides: Record<string, unknown> = {}) => ({
+const assistantMessage = (overrides: Partial<TestMessage> = {}): TestMessage => ({
   id: "m2",
   role: "assistant",
   parts: { version: 1, parts: [] },
@@ -157,7 +172,7 @@ const assistantMessage = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 })
 
-const userMessage = (text: string, overrides: Record<string, unknown> = {}) => ({
+const userMessage = (text: string, overrides: Partial<TestMessage> = {}): TestMessage => ({
   id: "m1",
   role: "user",
   parts: { version: 1, parts: [{ type: "text", text }] },
@@ -166,7 +181,7 @@ const userMessage = (text: string, overrides: Record<string, unknown> = {}) => (
   ...overrides,
 })
 
-const eventMessage = (overrides: Record<string, unknown> = {}) => ({
+const eventMessage = (overrides: Partial<TestMessage> = {}): TestMessage => ({
   id: "e1",
   role: "event",
   parts: { version: 1, parts: [{ type: "text", text: "Run finished" }] },
@@ -418,6 +433,7 @@ describe("ChatPane figures", () => {
               {
                 type: "figure",
                 figure_id: "abc123.png",
+                interactive_id: "abc123.html",
                 name: "Capacity chart",
                 caption: "Installed capacity by carrier",
                 media_type: "image/png",
@@ -554,7 +570,7 @@ describe("ChatPane stream teardown", () => {
 
     // The server stores that the turn failed but not why, so only the client
     // still holds the named reason.
-    http.route(MESSAGES_PATH, [userMessage("hi"), assistantMessage({ id: "m2", status: "error" })])
+    http.route(MESSAGES_PATH, [userMessage("hi"), assistantMessage({ id: "m2", status: "error" })], 200)
     act(() => ScriptedEventSource.instances[0].emit("error", { message: "Turn timed out" }))
 
     expect(await screen.findByRole("button", { name: /retry/i })).toBeTruthy()
@@ -568,13 +584,17 @@ describe("ChatPane stream teardown", () => {
 
     await screen.findByRole("button", { name: "Stop" })
     const before = http.requests.length
-    http.route(MESSAGES_PATH, [
-      assistantMessage({
-        id: "m2",
-        status: "cancelled",
-        parts: { version: 1, parts: [{ type: "text", text: "Partial, saved" }] },
-      }),
-    ])
+    http.route(
+      MESSAGES_PATH,
+      [
+        assistantMessage({
+          id: "m2",
+          status: "cancelled",
+          parts: { version: 1, parts: [{ type: "text", text: "Partial, saved" }] },
+        }),
+      ],
+      200,
+    )
     act(() =>
       ScriptedEventSource.instances[0].emit("error", { kind: "cancelled", message: "Cancelled" }),
     )
@@ -670,7 +690,7 @@ describe("ChatPane turn controls", () => {
 })
 
 describe("ChatPane tool state", () => {
-  const emptyToolTurn = (status: string) =>
+  const emptyToolTurn = (status: TestMessage["status"]) =>
     assistantMessage({
       status,
       parts: {
@@ -706,7 +726,7 @@ describe("ChatPane tool state", () => {
 })
 
 describe("ChatPane reasoning", () => {
-  const reasoningTurn = (status: string) =>
+  const reasoningTurn = (status: TestMessage["status"]) =>
     assistantMessage({
       id: "m2",
       status,
@@ -854,10 +874,8 @@ const RUNS_KEY = ["runs", { limit: 50, sort_by: "created_at", sort_dir: "desc" }
 
 describe("ChatPane waiting on a run", () => {
   const withPending = {
-    sessions: [
-      { id: "s1", name: "chat", model: null, pending_run: { run_id: "run-1", status: "RUNNING" } },
-    ],
-    runs: [{ id: "run-1", status: "RUNNING", configfile: "cfg.yaml" }],
+    sessions: [session({ pending_run: { run_id: "run-1", status: "RUNNING" } })],
+    runs: [{ ...RUN, id: "run-1", status: "RUNNING" as const, configfile: "cfg.yaml" }],
   }
 
   it("shows the waiting line and a chip for the pending run", async () => {
@@ -870,7 +888,7 @@ describe("ChatPane waiting on a run", () => {
   })
 
   it("shows no waiting line without a pending run", async () => {
-    setup({ sessions: [{ id: "s1", name: "chat", model: null }] })
+    setup({ sessions: [session()] })
 
     await screen.findByPlaceholderText(/ask/i)
     expect(screen.queryByText(/waiting for run to finish/i)).toBeNull()
@@ -883,8 +901,8 @@ describe("ChatPane waiting on a run", () => {
     const invalidated = recordInvalidations(client)
     // The run reaches a terminal status in the polled list.
     http.route("/api/v1/runs/", {
-      data: [{ id: "run-1", status: "COMPLETED", configfile: "cfg.yaml" }],
-      meta: {},
+      data: [{ ...RUN, id: "run-1", status: "COMPLETED", configfile: "cfg.yaml" }],
+      meta: LIST_META,
     })
     act(() => {
       client.setQueryData(RUNS_KEY, {

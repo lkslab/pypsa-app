@@ -9,7 +9,7 @@ import { QueryClientProvider } from "@tanstack/react-query"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { EditorArea } from "@/components/shell/EditorArea"
 import { AuthProvider, useAuth } from "@/stores/auth"
-import { stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
+import { EMPTY_CONTENTS, LIST_META, ME, VERSION, stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
 import { useTabStore } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { WorkspaceFrame, ChatToggle } from "./WorkspaceFrame"
@@ -25,17 +25,19 @@ let fetchStub: FetchStub
 beforeEach(() => {
   isMobile = false
   fetchStub = stubFetch()
-  fetchStub.route("/api/v1/projects/A", { id: "A", name: "Alpha" })
-  fetchStub.route("/api/v1/projects/", { data: [], meta: { total: 0, offset: 0, limit: 100, count: 0 } })
-  fetchStub.route("/api/v1/projects/A/contents", { networks: [], reports: [], runs: [] })
-  fetchStub.route("/api/v1/auth/me", { id: "u1", username: "alice", role: "user", permissions: [] })
-  fetchStub.route("/api/v1/version/", {
-    version: "1.0.0",
-    mode: "server",
-    auth_enabled: true,
-    runs_enabled: false,
-    agent_enabled: true,
+  fetchStub.route("/api/v1/projects/A", {
+    id: "A",
+    user_id: "u1",
+    name: "Alpha",
+    visibility: "private",
+    path_missing: false,
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
   })
+  fetchStub.route("/api/v1/projects/", { data: [], meta: { ...LIST_META, limit: 100 } })
+  fetchStub.route("/api/v1/projects/A/contents", EMPTY_CONTENTS)
+  fetchStub.route("/api/v1/auth/me", ME)
+  fetchStub.route("/api/v1/version/", { ...VERSION, agent_enabled: true })
   useTabStore.setState({ projects: {}, activeProjectId: null })
   useTabStore.getState().setActiveProject("A")
   useWorkspaceLayout.setState({ sidebar: true, chat: true, sizes: {} })
@@ -48,13 +50,7 @@ function AgentProbe() {
 }
 
 const renderFrame = ({ chat = true, agentEnabled = true } = {}) => {
-  fetchStub.route("/api/v1/version/", {
-    version: "1.0.0",
-    mode: "server",
-    auth_enabled: true,
-    runs_enabled: false,
-    agent_enabled: agentEnabled,
-  })
+  fetchStub.route("/api/v1/version/", { ...VERSION, agent_enabled: agentEnabled })
   return render(
     <MemoryRouter initialEntries={["/projects/A"]}>
       <QueryClientProvider client={testQueryClient()}>

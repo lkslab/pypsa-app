@@ -9,6 +9,7 @@ import userEvent from "@testing-library/user-event"
 import { useLocation } from "react-router"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
+  LIST_META,
   recordInvalidations,
   stubFetch,
   testQueryClient,
@@ -34,7 +35,16 @@ const taskRunner = vi.mocked(runTask)
 let http: FetchStub
 
 const BACKEND = { id: "b1", name: "cluster", is_active: true }
-const PROJECT = { id: "p1", name: "Grid study", visibility: "private", workflow_url: null }
+const PROJECT = {
+  id: "p1",
+  user_id: "u1",
+  name: "Grid study",
+  visibility: "private" as const,
+  path_missing: false,
+  created_at: "2026-01-01T00:00:00Z",
+  updated_at: "2026-01-01T00:00:00Z",
+  workflow_url: null,
+}
 
 /** The query keys invalidated so far, for assertions. */
 const keys = (invalidated: unknown[][]) => invalidated.map((k) => JSON.stringify(k))
@@ -45,7 +55,7 @@ beforeEach(() => {
   // when this list is empty, so the normal case has one.
   http.route("/api/v1/runs/backends", [BACKEND])
   // Runs belong to a project; the dialog needs one selectable and prefilled.
-  http.route("/api/v1/projects/", { data: [PROJECT], meta: { count: 1 } })
+  http.route("/api/v1/projects/", { data: [PROJECT], meta: { ...LIST_META, count: 1, total: 1 } })
   useWorkspaceLayout.setState({ currentProjectId: "p1" })
   useShellStore.setState({ tasksOpen: false })
   taskRunner.mockClear()
@@ -180,7 +190,7 @@ describe("CreateRunDialog", () => {
   it("skips the workspace clone once the project is already pinned", async () => {
     http.route("/api/v1/projects/", {
       data: [{ ...PROJECT, workflow_url: "https://example.org/wf.git" }],
-      meta: { count: 1 },
+      meta: { ...LIST_META, count: 1, total: 1 },
     })
     setup()
     await userEvent.click(launch())
@@ -280,7 +290,8 @@ describe("CreateRunDialog", () => {
   })
 
   it("closes and navigates to the new run once the launch succeeds", async () => {
-    http.route("/api/v1/runs/", { id: "r7", status: "QUEUED" })
+    // The standing body answers the POST that launches the run, off the GET schema.
+    http.route("/api/v1/runs/", { id: "r7", status: "QUEUED" }, 200)
     const { onOpenChange } = setup()
     await userEvent.type(
       screen.getByPlaceholderText("https://github.com/org/workflow.git"),

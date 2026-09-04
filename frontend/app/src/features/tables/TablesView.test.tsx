@@ -16,6 +16,9 @@ const NETWORK_ID = "n1"
 const KEY = `network:${NETWORK_ID}`
 
 const generatorTable = {
+  component: "Generator",
+  limit: 50,
+  offset: 0,
   columns: ["bus", "carrier", "p_nom"],
   index: ["gen1", "gen2"],
   data: [
@@ -26,7 +29,7 @@ const generatorTable = {
   total: 2,
 }
 
-const emptyTable = { columns: [], index: [], data: [], dtypes: {}, total: 0 }
+const emptyTable = { component: "Carrier", limit: 50, offset: 0, columns: [], index: [], data: [], dtypes: {}, total: 0 }
 
 let http: FetchStub
 
@@ -68,6 +71,13 @@ beforeEach(() => {
   useTabStore.setState({ projects: {}, activeProjectId: null })
   http.route(`/api/v1/networks/${NETWORK_ID}`, {
     id: NETWORK_ID,
+    name: "Grid",
+    filename: "grid.nc",
+    created_at: "2026-01-01T00:00:00Z",
+    visibility: "private",
+    effective_visibility: "private",
+    record_missing: false,
+    owner: { id: "u1", username: "alice" },
     components_count: { Generator: 2 },
   })
   http.route(`/api/v1/networks/${NETWORK_ID}/components/Carrier`, emptyTable)

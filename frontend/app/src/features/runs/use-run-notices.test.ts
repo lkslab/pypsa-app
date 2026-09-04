@@ -6,7 +6,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { toast } from "sonner"
-import { stubFetch, testQueryClient, wrapper } from "@/test/query-harness"
+import { LIST_META, stubFetch, testQueryClient, wrapper } from "@/test/query-harness"
 import { useRunCompletionNotices } from "./use-run-notices"
 
 vi.mock("sonner", () => ({
@@ -30,7 +30,7 @@ afterEach(() => {
 
 function setup(initial: unknown[]) {
   const http = stubFetch()
-  http.route("/api/v1/runs/", { data: [], meta: {} })
+  http.route("/api/v1/runs/", { data: [], meta: LIST_META })
   const client = testQueryClient()
   client.setQueryData(RUNS_KEY, { data: initial, meta: {} })
   renderHook(() => useRunCompletionNotices(), { wrapper: wrapper(client) })
