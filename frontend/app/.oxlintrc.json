@@ -32,7 +32,7 @@
       {
         "patterns": [
           {
-            "group": ["@/features/*/*"],
+            "group": ["@/features/*/**"],
             "message": "import from the feature barrel @/features/<domain>"
           }
         ]
