@@ -6,7 +6,17 @@ import { render, screen, waitFor } from "@testing-library/react"
 import { useLocation } from "react-router"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { AuthProvider } from "@/stores/auth"
-import { EMPTY_MAP_GEO, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import {
+  EMPTY_CONTENTS,
+  EMPTY_MAP_GEO,
+  LIST_META,
+  ME,
+  stubFetch,
+  testQueryClient,
+  VERSION,
+  wrapper,
+  type FetchStub,
+} from "@/test/query-harness"
 import { AppRoutes } from "./App"
 // Warm the lazy page chunks: a redirect only commits once its target chunk has
 // loaded, and vitest's on-demand transform would blow the waitFor budget.
@@ -38,9 +48,9 @@ function LocationProbe() {
 }
 
 const setup = (path: string) => {
-  http.route("/api/v1/version/", { version: "1.0.0", mode: "server", auth_enabled: true, runs_enabled: false })
-  http.route("/api/v1/auth/me", { username: "alice", role: "user", permissions: [] })
-  http.route("/api/v1/networks/", { data: [], meta: { total: 0, owners: [] } })
+  http.route("/api/v1/version/", VERSION)
+  http.route("/api/v1/auth/me", ME)
+  http.route("/api/v1/networks/", { data: [], meta: { ...LIST_META, owners: [] } })
   http.route("/api/v1/reports/", [])
   // The page reads the owner to decide what it may offer, so a network without
   // one crashes the render before any assertion gets a chance.
@@ -48,12 +58,25 @@ const setup = (path: string) => {
     id: "n1",
     name: "",
     filename: "n1.nc",
-    owner: { username: "alice" },
+    created_at: "2026-01-01T00:00:00Z",
+    visibility: "private",
+    effective_visibility: "private",
+    record_missing: false,
+    owner: { id: "u1", username: "alice" },
   })
-  http.route("/api/v1/networks/n1/components/Carrier", { columns: [], index: [], data: [] })
+  http.route("/api/v1/networks/n1/components/Carrier", {
+    columns: [],
+    component: "Carrier",
+    data: [],
+    dtypes: {},
+    index: [],
+    limit: 50,
+    offset: 0,
+    total: 0,
+  })
   http.route("/api/v1/networks/n1/map", EMPTY_MAP_GEO)
-  http.route("/api/v1/projects/", { data: [], meta: { total: 0, owners: [] } })
-  http.route("/api/v1/projects/p1/contents", { networks: [], reports: [], runs: [] })
+  http.route("/api/v1/projects/", { data: [], meta: LIST_META })
+  http.route("/api/v1/projects/p1/contents", EMPTY_CONTENTS)
 
   const Wrapper = wrapper(testQueryClient(), [path])
   render(

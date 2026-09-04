@@ -6,7 +6,7 @@
 import { render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it } from "vitest"
 import { AuthProvider } from "@/stores/auth"
-import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import { LIST_META, ME, RUN, VERSION, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import RunsListPage from "./RunsListPage"
 
 let http: FetchStub
@@ -17,14 +17,9 @@ beforeEach(() => {
 
 const setup = (mode: "local" | "server") => {
   const authEnabled = mode === "server"
-  http.route("/api/v1/version/", {
-    version: "1.0.0",
-    mode,
-    auth_enabled: authEnabled,
-    runs_enabled: false,
-  })
+  http.route("/api/v1/version/", { ...VERSION, mode, auth_enabled: authEnabled })
   if (authEnabled) {
-    http.route("/api/v1/auth/me", { username: "alice", role: "user", permissions: [] })
+    http.route("/api/v1/auth/me", ME)
   }
   const Wrapper = wrapper(testQueryClient())
   render(
@@ -50,35 +45,28 @@ describe("RunsListPage denied state", () => {
   })
 })
 
-const runRow = (patch: Partial<Record<string, unknown>> = {}) => ({
+const runRow = (patch: Partial<typeof RUN> = {}) => ({
+  ...RUN,
   id: "run-1",
-  status: "COMPLETED",
+  status: "COMPLETED" as const,
   jobs_finished: 1,
   total_job_count: 1,
-  backend: { id: "b1", name: "local" },
+  backend: { id: "b1", name: "local", is_active: true },
   project_id: null,
-  owner: { username: "alice" },
-  created_at: "2026-08-24T00:00:00Z",
   workflow: "https://github.com/org/wf.git",
   git_sha: "abcdef1234",
   git_ref: null,
   git_dirty: false,
-  effective_visibility: "private",
   ...patch,
 })
 
 describe("RunsListPage dirty marker", () => {
-  const setupRows = (rows: unknown[]) => {
-    http.route("/api/v1/version/", {
-      version: "1.0.0",
-      mode: "local",
-      auth_enabled: false,
-      runs_enabled: true,
-    })
-    http.route("/api/v1/projects/", { data: [], meta: {} })
+  const setupRows = (rows: (typeof RUN)[]) => {
+    http.route("/api/v1/version/", { ...VERSION, mode: "local", auth_enabled: false, runs_enabled: true })
+    http.route("/api/v1/projects/", { data: [], meta: LIST_META })
     http.route("/api/v1/runs/", {
       data: rows,
-      meta: { total: rows.length, statuses: [], backends: [] },
+      meta: { ...LIST_META, total: rows.length, count: rows.length, statuses: [], backends: [] },
     })
     const Wrapper = wrapper(testQueryClient())
     render(
@@ -103,7 +91,7 @@ describe("RunsListPage dirty marker", () => {
 
   it("names the row menu, which is icon-only", async () => {
     // The menu only shows on a run the signed-in user may write to.
-    http.route("/api/v1/auth/me", { username: "alice", role: "user", permissions: [] })
+    http.route("/api/v1/auth/me", ME)
     setupRows([runRow()])
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Run actions" })).toBeInTheDocument(),

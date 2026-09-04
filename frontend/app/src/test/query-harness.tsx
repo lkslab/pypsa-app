@@ -9,6 +9,48 @@ import { MemoryRouter } from "react-router"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { vi } from "vitest"
 import type { MapGeoResponse } from "@/lib/api/client"
+import type { components, paths } from "@/lib/api/schema"
+
+type SchemaKey = keyof paths & string
+
+/** "/api/v1/networks/{network_id}/map" → `/api/v1/networks/${string}/map` */
+type PatternOf<K extends string> = K extends `${infer Head}{${string}}${infer Tail}`
+  ? `${Head}${string}${PatternOf<Tail>}`
+  : K
+
+/**
+ * The schema key(s) a concrete path resolves to. An exact key wins outright,
+ * so `/api/v1/networks/` gets the list response rather than a union with
+ * `{network_id}` matching an empty segment; otherwise every template-matching
+ * key contributes.
+ */
+type MatchKey<S extends string> = S extends SchemaKey
+  ? S
+  : { [K in SchemaKey]: S extends PatternOf<K> ? K : never }[SchemaKey]
+
+type JsonBody<R> = R extends { content: { "application/json": infer B } } ? B : never
+
+type SuccessBody<Op> = Op extends { responses: infer R }
+  ? { [C in Extract<keyof R, 200 | 201 | 202 | 204>]: JsonBody<R[C]> }[Extract<
+      keyof R,
+      200 | 201 | 202 | 204
+    >]
+  : never
+
+/** GET 200 body of a key; for a key with no GET, the other methods' 2xx bodies. */
+type BodyOfKey<K extends SchemaKey> = [SuccessBody<paths[K]["get"]>] extends [never]
+  ? SuccessBody<paths[K]["put"] | paths[K]["post"] | paths[K]["delete"] | paths[K]["patch"]>
+  : SuccessBody<paths[K]["get"]>
+
+/** `S` when it resolves to at least one schema key, `never` otherwise. */
+export type ApiPath<S extends string> = [MatchKey<S>] extends [never] ? never : S
+
+/** The schema-permitted response body for a concrete path, `never` for a typo. */
+export type RouteBody<S extends string> = MatchKey<S> extends infer K
+  ? K extends SchemaKey
+    ? BodyOfKey<K>
+    : never
+  : never
 
 /**
  * A map response with nothing to draw, for tests that mount a network tab
@@ -39,6 +81,56 @@ export const EMPTY_MAP_GEO: MapGeoResponse = {
   },
 }
 
+/**
+ * Complete bodies for the requests almost every mounted page makes, so tests
+ * can route them schema-complete and override only the fields they exercise:
+ * `http.route("/api/v1/version/", { ...VERSION, mode: "local" })`.
+ */
+export const VERSION: components["schemas"]["VersionResponse"] = {
+  version: "1.0.0",
+  pypsa_version: "1.0.0",
+  mode: "server",
+  auth_enabled: true,
+  runs_enabled: false,
+  agent_enabled: false,
+  agent_models: [],
+  auth: { enabled: true, registration_enabled: false, setup_required: false },
+  map_style_url: "",
+  map_style_url_dark: "",
+}
+
+export const ME: components["schemas"]["UserResponse"] = {
+  id: "u1",
+  username: "alice",
+  role: "user",
+  created_at: "2026-01-01T00:00:00Z",
+  permissions: [],
+}
+
+/** Pagination meta for an empty first page; spread and override `total`/`count`. */
+export const LIST_META = { count: 0, limit: 50, offset: 0, total: 0 }
+
+export const RUN: components["schemas"]["RunResponse"] = {
+  id: "j1",
+  status: "QUEUED",
+  kind: "study",
+  workflow: "https://github.com/PyPSA/pypsa-eur",
+  backend: { id: "b1", is_active: true, name: "local" },
+  owner: { id: "u1", username: "alice" },
+  created_at: "2026-01-01T00:00:00Z",
+  visibility: "private",
+  effective_visibility: "private",
+  has_config_snapshot: false,
+  networks: [],
+}
+
+export const EMPTY_CONTENTS: components["schemas"]["ProjectContentsResponse"] = {
+  networks: [],
+  reports: [],
+  runs: [],
+  sessions: [],
+}
+
 export interface RecordedRequest {
   method: string
   path: string
@@ -53,12 +145,14 @@ export interface FetchStub {
   reply: (body: unknown, status?: number) => void
   /**
    * Standing response for a path, for the queries a component makes on mount.
-   * A function body receives the request, for endpoints that answer differently
-   * per query param (e.g. the filesystem browser).
+   * Bodies are checked against the OpenAPI schema of the matched path; an
+   * explicit status (error bodies) or a function body (endpoints that answer
+   * differently per query param, e.g. the filesystem browser) opts out.
    */
   route: {
+    <S extends string>(path: S & ApiPath<S>, body: RouteBody<S>): void
+    (path: string, body: unknown, status: number): void
     (path: string, body: (request: RecordedRequest) => unknown, status?: number): void
-    (path: string, body: unknown, status?: number): void
   }
   last: () => RecordedRequest | undefined
 }
@@ -98,7 +192,9 @@ export function stubFetch(): FetchStub {
   return {
     requests,
     reply: (body, status = 200) => queued.push({ body, status }),
-    route: (path, body, status = 200) => routes.set(path, { body, status }),
+    route: (path: string, body: unknown, status = 200) => {
+      routes.set(path, { body, status })
+    },
     last: () => requests.at(-1),
   }
 }

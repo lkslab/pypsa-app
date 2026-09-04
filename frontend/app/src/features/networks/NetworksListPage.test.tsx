@@ -8,7 +8,7 @@ import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { AuthProvider } from "@/stores/auth"
 import { useDialogStore } from "@/stores/dialogs"
-import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import { LIST_META, ME, VERSION, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import NetworksListPage from "./NetworksListPage"
 
 vi.mock("sonner", () => ({
@@ -19,9 +19,9 @@ const network = {
   id: "n1",
   name: "Base",
   filename: "base.nc",
-  visibility: "private",
-  effective_visibility: "private",
-  owner: { username: "alice" },
+  visibility: "private" as const,
+  effective_visibility: "private" as const,
+  owner: { id: "u1", username: "alice" },
   project_id: null,
   created_at: "2026-01-01T00:00:00Z",
   record_size: 1024,
@@ -36,20 +36,20 @@ beforeEach(() => {
   http = stubFetch()
 })
 
-const setup = ({ mode = "server" } = {}) => {
+const setup = ({ mode = "server" as "server" | "local" } = {}) => {
   // The explicit auth block makes local mode single-user, the way it really runs.
   http.route("/api/v1/version/", {
-    version: "1.0.0",
+    ...VERSION,
     mode,
-    auth: mode === "server" ? undefined : { enabled: false },
-    runs_enabled: false,
+    auth_enabled: mode === "server",
+    auth: { enabled: mode === "server", registration_enabled: false, setup_required: false },
   })
-  http.route("/api/v1/auth/me", { id: "u1", username: "alice", role: "user", permissions: [] })
+  http.route("/api/v1/auth/me", ME)
   http.route("/api/v1/networks/", {
     data: [network],
-    meta: { total: 1, offset: 0, limit: 25, count: 1, owners: [{ username: "alice" }] },
+    meta: { total: 1, offset: 0, limit: 25, count: 1, owners: [{ id: "u1", username: "alice" }] },
   })
-  http.route("/api/v1/projects/", { data: [], meta: { total: 0 } })
+  http.route("/api/v1/projects/", { data: [], meta: LIST_META })
 
   const Wrapper = wrapper(testQueryClient(), ["/networks"])
   render(

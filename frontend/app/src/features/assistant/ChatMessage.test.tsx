@@ -6,7 +6,7 @@ import { render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { MessagePart } from "@/lib/api/client"
 import { useTabStore } from "@/stores/tabs"
-import { stubFetch, testQueryClient, wrapper } from "@/test/query-harness"
+import { LIST_META, RUN, stubFetch, testQueryClient, wrapper } from "@/test/query-harness"
 import { ChatMessage, type TurnView } from "./ChatMessage"
 
 const RUN_ID = "33333333-3333-3333-3333-333333333333"
@@ -28,8 +28,8 @@ afterEach(() => vi.unstubAllGlobals())
 describe("ChatMessage parts", () => {
   it("renders a run-ref part as a chip linking to the run", async () => {
     const fetch = stubFetch()
-    fetch.route("/api/v1/runs/", { data: [], meta: {} })
-    fetch.route(`/api/v1/runs/${RUN_ID}`, { id: RUN_ID, status: "COMPLETED" })
+    fetch.route("/api/v1/runs/", { data: [], meta: LIST_META })
+    fetch.route(`/api/v1/runs/${RUN_ID}`, { ...RUN, id: RUN_ID, status: "COMPLETED" })
     renderTurn(assistantTurn([{ type: "run-ref", run_id: RUN_ID, name: "cfg.yaml" }]))
 
     const link = await screen.findByRole("link", { name: /cfg\.yaml/ })
@@ -279,8 +279,8 @@ describe("event-role message", () => {
 
   it("shows only the first text line and never the log tail", async () => {
     const fetch = stubFetch()
-    fetch.route("/api/v1/runs/", { data: [], meta: {} })
-    fetch.route(`/api/v1/runs/${RUN_ID}`, { id: RUN_ID, status: "FAILED" })
+    fetch.route("/api/v1/runs/", { data: [], meta: LIST_META })
+    fetch.route(`/api/v1/runs/${RUN_ID}`, { ...RUN, id: RUN_ID, status: "FAILED" })
     renderTurn(eventTurn)
 
     expect(screen.getByText(/finished with status FAILED/)).toBeInTheDocument()

@@ -5,7 +5,7 @@
 import type { QueryClient } from "@tanstack/react-query"
 import { render, screen, waitFor } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { stubFetch, testQueryClient, wrapper } from "@/test/query-harness"
+import { LIST_META, RUN, stubFetch, testQueryClient, wrapper } from "@/test/query-harness"
 import { RunChip } from "./RunChip"
 
 const RUN_ID = "22222222-2222-2222-2222-222222222222"
@@ -19,8 +19,8 @@ function renderChip(client: QueryClient = testQueryClient()) {
 describe("RunChip", () => {
   it("links to the run and shows the name", async () => {
     const fetch = stubFetch()
-    fetch.route("/api/v1/runs/", { data: [], meta: {} })
-    fetch.route(`/api/v1/runs/${RUN_ID}`, { id: RUN_ID, status: "COMPLETED" })
+    fetch.route("/api/v1/runs/", { data: [], meta: LIST_META })
+    fetch.route(`/api/v1/runs/${RUN_ID}`, { ...RUN, id: RUN_ID, status: "COMPLETED" })
     renderChip()
 
     const link = await screen.findByRole("link")
@@ -30,7 +30,7 @@ describe("RunChip", () => {
 
   it("reads status from the active summaries when present", async () => {
     const fetch = stubFetch()
-    fetch.route("/api/v1/runs/", { data: [{ id: RUN_ID, status: "RUNNING" }], meta: {} })
+    fetch.route("/api/v1/runs/", { data: [{ ...RUN, id: RUN_ID, status: "RUNNING" }], meta: LIST_META })
     // The shell keeps this list warm, so it is already cached when a chip mounts.
     const client = testQueryClient()
     client.setQueryData(
@@ -46,8 +46,8 @@ describe("RunChip", () => {
 
   it("falls back to the run query when absent from the active list", async () => {
     const fetch = stubFetch()
-    fetch.route("/api/v1/runs/", { data: [], meta: {} })
-    fetch.route(`/api/v1/runs/${RUN_ID}`, { id: RUN_ID, status: "FAILED" })
+    fetch.route("/api/v1/runs/", { data: [], meta: LIST_META })
+    fetch.route(`/api/v1/runs/${RUN_ID}`, { ...RUN, id: RUN_ID, status: "FAILED" })
     renderChip()
 
     await waitFor(() => expect(screen.getByRole("link").textContent).toContain("Failed"))

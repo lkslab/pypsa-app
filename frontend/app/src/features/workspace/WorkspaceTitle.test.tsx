@@ -27,9 +27,34 @@ const seedTabs = (entries: TabEntry[], activeKey: string | null) => {
 beforeEach(() => {
   document.title = "PyPSA App"
   fetchStub = stubFetch()
-  fetchStub.route("/api/v1/projects/A", { id: "A", name: "Alpha" })
-  fetchStub.route("/api/v1/networks/n1", { id: "n1", name: "Grid", filename: "grid.nc" })
-  fetchStub.route("/api/v1/reports/r1", { id: "r1", name: "Q1 review" })
+  fetchStub.route("/api/v1/projects/A", {
+    id: "A",
+    user_id: "u1",
+    name: "Alpha",
+    visibility: "private",
+    path_missing: false,
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+  })
+  fetchStub.route("/api/v1/networks/n1", {
+    id: "n1",
+    name: "Grid",
+    filename: "grid.nc",
+    created_at: "2026-01-01T00:00:00Z",
+    visibility: "private",
+    effective_visibility: "private",
+    record_missing: false,
+    owner: { id: "u1", username: "alice" },
+  })
+  fetchStub.route("/api/v1/reports/r1", {
+    id: "r1",
+    name: "Q1 review",
+    content: {},
+    network_ids: [],
+    owner: { id: "u1", username: "alice" },
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+  })
   seedTabs([], null)
 })
 

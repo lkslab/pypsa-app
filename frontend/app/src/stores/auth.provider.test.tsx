@@ -6,7 +6,7 @@
  */
 import { render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it } from "vitest"
-import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import { ME, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import { AuthProvider, useAuth } from "./auth"
 
 function Probe() {
@@ -30,6 +30,9 @@ const renderAuth = () => {
   return () => screen.getByTestId("mode").textContent
 }
 
+// Deliberately partial version bodies: the provider must survive stubs and old
+// servers that omit the auth block, so these are routed with an explicit status
+// to stay outside the schema check.
 const versionWith = (auth: Record<string, boolean> | null) => ({
   version: "test",
   pypsa_version: "0",
@@ -47,14 +50,18 @@ beforeEach(() => {
 
 describe("AuthProvider mode", () => {
   it("still reads /auth/me when a stub omits the auth block", async () => {
-    http.route("/api/v1/version/", versionWith(null))
-    http.route("/api/v1/auth/me", { username: "ada", role: "user", permissions: [] })
+    http.route("/api/v1/version/", versionWith(null), 200)
+    http.route("/api/v1/auth/me", { ...ME, username: "ada" })
     const mode = renderAuth()
     await waitFor(() => expect(mode()).toBe("authenticated:false:false"))
   })
 
   it("treats disabled auth as single-user", async () => {
-    http.route("/api/v1/version/", versionWith({ enabled: false, registration_enabled: false, setup_required: false }))
+    http.route(
+      "/api/v1/version/",
+      versionWith({ enabled: false, registration_enabled: false, setup_required: false }),
+      200,
+    )
     const mode = renderAuth()
     await waitFor(() => expect(mode()).toBe("single-user:false:false"))
   })
@@ -63,6 +70,7 @@ describe("AuthProvider mode", () => {
     http.route(
       "/api/v1/version/",
       versionWith({ enabled: true, registration_enabled: false, setup_required: true }),
+      200,
     )
     const mode = renderAuth()
     await waitFor(() => expect(mode()).toBe("anonymous:true:false"))
@@ -72,6 +80,7 @@ describe("AuthProvider mode", () => {
     http.route(
       "/api/v1/version/",
       versionWith({ enabled: true, registration_enabled: true, setup_required: false }),
+      200,
     )
     http.route("/api/v1/auth/me", { detail: "unauthorized" }, 401)
     const mode = renderAuth()
@@ -82,8 +91,9 @@ describe("AuthProvider mode", () => {
     http.route(
       "/api/v1/version/",
       versionWith({ enabled: true, registration_enabled: false, setup_required: false }),
+      200,
     )
-    http.route("/api/v1/auth/me", { username: "ada", role: "user", permissions: [] })
+    http.route("/api/v1/auth/me", { ...ME, username: "ada" })
     const mode = renderAuth()
     await waitFor(() => expect(mode()).toBe("authenticated:false:false"))
   })
@@ -92,6 +102,7 @@ describe("AuthProvider mode", () => {
     http.route(
       "/api/v1/version/",
       versionWith({ enabled: true, registration_enabled: false, setup_required: false }),
+      200,
     )
     http.route("/api/v1/auth/me", { detail: "boom" }, 500)
     const mode = renderAuth()

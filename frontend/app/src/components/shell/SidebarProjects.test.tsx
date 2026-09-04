@@ -10,6 +10,7 @@ import userEvent from "@testing-library/user-event"
 import { MemoryRouter, useLocation } from "react-router"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { beforeEach, describe, expect, it } from "vitest"
+import type { components } from "@/lib/api/schema"
 import { stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
 import { groupsOf, useTabStore } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
@@ -18,11 +19,21 @@ import { SidebarProjects } from "./SidebarProjects"
 const PROJECTS = "/api/v1/projects/"
 
 const projectList = (...names: [string, string][]) => ({
-  data: names.map(([id, name]) => ({ id, name })),
+  data: names.map(([id, name]) => ({
+    id,
+    name,
+    user_id: "u1",
+    visibility: "private" as const,
+    path_missing: false,
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+  })),
   meta: { total: names.length, offset: 0, limit: 100, count: names.length },
 })
 
-const contents = (over: Partial<Record<"networks" | "runs" | "reports" | "sessions", unknown[]>> = {}) => ({
+type ProjectContents = components["schemas"]["ProjectContentsResponse"]
+
+const contents = (over: Partial<ProjectContents> = {}): ProjectContents => ({
   networks: [],
   runs: [],
   reports: [],

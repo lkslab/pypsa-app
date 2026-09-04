@@ -10,7 +10,7 @@ import userEvent from "@testing-library/user-event"
 import { Route, Routes, useLocation, useNavigate } from "react-router"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { AuthProvider } from "@/stores/auth"
-import { EMPTY_MAP_GEO, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import { EMPTY_MAP_GEO, LIST_META, ME, VERSION, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import NetworkPage from "./NetworkPage"
 // Warm the lazy chunks. On a loaded run vitest's on-demand transform of a lens
 // view alone can outlast the findBy budget; the map chunk (maplibre + deck.gl)
@@ -24,13 +24,16 @@ vi.mock("sonner", () => ({
 
 const NETWORK_ID = "11111111-1111-1111-1111-111111111111"
 
-const emptyTable = { columns: [], index: [], data: [], dtypes: {}, total: 0 }
+const emptyTable = (component: string) => ({ columns: [], index: [], data: [], dtypes: {}, component, limit: 50, offset: 0, total: 0 })
 
 const busTable = {
   columns: ["v_nom"],
   index: ["bus-a"],
   data: [[380]],
   dtypes: { v_nom: "float64" },
+  component: "Bus",
+  limit: 50,
+  offset: 0,
   total: 1,
 }
 
@@ -67,7 +70,8 @@ const project = {
   user_id: "u1",
   name: "Nordics",
   description: null,
-  visibility: "private",
+  visibility: "private" as const,
+  path_missing: false,
   created_at: "2026-01-01T00:00:00Z",
   updated_at: "2026-01-01T00:00:00Z",
 }
@@ -78,14 +82,14 @@ const setup = ({
   owner = "alice",
   role = "user",
   permissions = [] as string[],
-  mode = "server",
+  mode = "server" as "server" | "local",
   projectId = null as string | null,
 } = {}) => {
-  http.route("/api/v1/version/", { version: "1.0.0", mode, auth_enabled: true, runs_enabled: false })
-  http.route("/api/v1/auth/me", { username: "alice", role, permissions })
+  http.route("/api/v1/version/", { ...VERSION, mode })
+  http.route("/api/v1/auth/me", { ...ME, role, permissions })
   http.route("/api/v1/projects/", {
     data: projectId ? [project] : [],
-    meta: { total: projectId ? 1 : 0, owners: [] },
+    meta: { ...LIST_META, total: projectId ? 1 : 0, count: projectId ? 1 : 0 },
   })
   http.route(
     `/api/v1/networks/${NETWORK_ID}`,
@@ -103,9 +107,9 @@ const setup = ({
       : { detail: "Network not found" },
     status,
   )
-  http.route(`/api/v1/networks/${NETWORK_ID}/components/Carrier`, emptyTable)
+  http.route(`/api/v1/networks/${NETWORK_ID}/components/Carrier`, emptyTable("Carrier"))
   http.route(`/api/v1/networks/${NETWORK_ID}/components/Bus`, busTable)
-  http.route(`/api/v1/networks/${NETWORK_ID}/components/Line`, emptyTable)
+  http.route(`/api/v1/networks/${NETWORK_ID}/components/Line`, emptyTable("Line"))
   http.route(`/api/v1/networks/${NETWORK_ID}/map`, EMPTY_MAP_GEO)
 
   const Wrapper = wrapper(testQueryClient(), [`/networks/${NETWORK_ID}${search}`])

@@ -9,7 +9,7 @@ import userEvent from "@testing-library/user-event"
 import { MemoryRouter } from "react-router"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
+import { LIST_META, RUN, stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
 import { TabProvider } from "@/stores/tab-context"
 import { useTabStore, type TabEntry } from "@/stores/tabs"
 import ChangesTab from "./ChangesTab"
@@ -92,7 +92,8 @@ describe("ChangesTab", () => {
       to_tree: "tree-to",
       files: [{ path: "config/config.yaml", status: "modified", additions: 3, deletions: 1 }],
     })
-    http.route(DIFF_FILE, "@@ -1 +1 @@\n-old\n+new")
+    // The diff-file endpoint serves text/plain, outside the JSON schema check.
+    http.route(DIFF_FILE, "@@ -1 +1 @@\n-old\n+new", 200)
     mount()
 
     await userEvent.click(await screen.findByText("config/config.yaml"))
@@ -132,16 +133,15 @@ describe("ChangesTab", () => {
 })
 
 describe("ChangesTab config lens", () => {
-  const run = (over: Record<string, unknown> = {}) => ({
+  const run = (over: Partial<typeof RUN> = {}) => ({
+    ...RUN,
     id: "r1",
     workflow: "pypsa-eur",
-    status: "COMPLETED",
+    status: "COMPLETED" as const,
     project_id: PROJECT_ID,
     configfile: "config/test.yaml",
-    backend: { id: "b1", name: "cluster" },
-    owner: { username: "alice" },
+    backend: { id: "b1", name: "cluster", is_active: true },
     has_config_snapshot: true,
-    created_at: "2026-01-01T00:00:00Z",
     ...over,
   })
 
@@ -162,7 +162,7 @@ describe("ChangesTab config lens", () => {
       }
       return { path, entries: byPath[path] ?? [] }
     })
-    http.route(RUNS, { data: [run()], meta: {} })
+    http.route(RUNS, { data: [run()], meta: LIST_META })
     http.route(DEVIATIONS, {
       base_sha: "abcdef1234",
       configfile: "config/test.yaml",
@@ -195,7 +195,7 @@ describe("ChangesTab config lens", () => {
       return { path, entries: [] }
     })
     // The latest run used a nested config the root/config scan never lists.
-    http.route(RUNS, { data: [run({ configfile: "config/test/nested.yaml" })], meta: {} })
+    http.route(RUNS, { data: [run({ configfile: "config/test/nested.yaml" })], meta: LIST_META })
     http.route(DEVIATIONS, {
       base_sha: "abcdef1234",
       configfile: "config/test/nested.yaml",
