@@ -14,11 +14,8 @@ import { useDocumentTitle } from "@/lib/document-title"
 import { useNetwork } from "@/lib/api/queries"
 import { useAuth, useIsOwner } from "@/stores/auth"
 import { useBreadcrumb } from "@/stores/breadcrumb"
-import {
-  AssignProjectMenu,
-  useProjectLookup,
-  reachLabel,
-} from "@/features/projects/AssignProjectMenu"
+import { AssignProjectMenu } from "@/features/projects/AssignProjectMenu"
+import { useProjectLookup, reachLabel } from "@/features/projects/data"
 import { NetworkLensBody, NetworkLensToggle } from "@/features/networks/NetworkLens"
 import { StandaloneTabProvider } from "@/stores/tab-context"
 import type { TabDescriptor } from "@/stores/tabs"

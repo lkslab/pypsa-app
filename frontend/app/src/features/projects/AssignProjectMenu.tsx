@@ -12,7 +12,6 @@
  * `AssignProjectMenu` is the header-button variant for page headers.
  * `AssignProjectItems` is the submenu variant for row and overflow menus.
  */
-import { useMemo } from "react"
 import { Folder, FolderOpen } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { IconButton } from "@/components/icon-button"
@@ -27,60 +26,18 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import type { ProjectResponse, Visibility } from "@/lib/api/client"
-import { useAssignProject, useProjects, type ProjectMemberKind } from "@/lib/api/queries"
+import { useAssignProject, type ProjectMemberKind } from "@/lib/api/queries"
 import { projectPath } from "@/lib/open"
-import { useAuth } from "@/stores/auth"
 import { useNavigate } from "react-router"
 import { showDialog } from "@/stores/dialogs"
 import { cn } from "@/lib/utils"
-
-/** The facet value standing for rows filed under no project at all. */
-export const NO_PROJECT = "none"
-
-/** Projects by id, for naming one. Includes the ones the caller can only read. */
-export function useProjectLookup(): Map<string, ProjectResponse> {
-  const projects = useProjects().data?.data
-  return useMemo(() => new Map((projects ?? []).map((p) => [p.id, p])), [projects])
-}
-
-/**
- * The projects something can actually be filed under. The list answers with
- * other people's public projects too, and attaching to one is refused, so the
- * menu offers only what the caller owns. Single-user mode owns everything.
- */
-export function useOwnProjects(): ProjectResponse[] {
-  const projects = useProjects().data?.data
-  const { user } = useAuth()
-  return useMemo(
-    () => (projects ?? []).filter((p) => !user || p.user_id === user.id),
-    [projects, user],
-  )
-}
-
-/** Facet options: every project the caller has, plus the unassigned rows. */
-export function useProjectFacetOptions() {
-  const projects = useProjects().data?.data
-  return useMemo(
-    () => [
-      ...(projects ?? []).map((p) => ({ value: p.id, label: p.name })),
-      { value: NO_PROJECT, label: "No project" },
-    ],
-    [projects],
-  )
-}
+import { useOwnProjects, useProjectLookup } from "./data"
 
 /** The project column's cell. An id says nothing to a reader, so it names the project. */
 export function ProjectCell({ projectId }: { projectId?: string | null }) {
   const lookup = useProjectLookup()
   return <>{(projectId && lookup.get(projectId)?.name) || "–"}</>
 }
-
-/**
- * What an object's reach reads as. The visibility is the effective one the
- * server reports. The project is named because it is what decides it.
- */
-export const reachLabel = (visibility: Visibility, projectName?: string) =>
-  `${visibility === "public" ? "Public" : "Private"}${projectName ? ` via ${projectName}` : ""}`
 
 /** Where an attached object opens inside its project workspace. */
 function openPath(kind: ProjectMemberKind, projectId: string, objectId: string): string {

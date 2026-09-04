@@ -19,7 +19,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import { useCreateRun, useUserBackends } from "@/lib/api/queries"
-import { useOwnProjects } from "@/features/projects/AssignProjectMenu"
+import { useOwnProjects } from "@/features/projects/data"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { cn } from "@/lib/utils"
 import { EMPTY_RUN_FORM, toRunCreate, type RunForm, type RunFormField } from "./run-form"
