@@ -77,10 +77,12 @@ cd frontend/app
 npm run build
 ```
 
-**Regenerate API types** after backend schema changes (backend must be running):
+**Regenerate API types** after backend schema changes:
 
 ```bash
-npm run gen:api
+uv run python scripts/dump_openapi.py
+cd frontend/app
+npx openapi-typescript ../../openapi.json -o src/lib/api/schema.d.ts
 ```
 
 ## Running Tests
