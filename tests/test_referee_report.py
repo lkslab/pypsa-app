@@ -5,6 +5,7 @@ from pathlib import Path
 
 from pypsa_app.backend.referee.report import (
     SECTIONS,
+    _figure_todo,
     check_report,
     repair_report,
     report_scaffold,
@@ -134,6 +135,56 @@ def test_matching_figure_satisfies_required_figure_at_pre_bundle(
     ok_codes = [f.code for f in verdict.findings if f.level == "pass"]
     assert "figure-assumptions" in ok_codes
     fail_codes = [f.code for f in verdict.findings if f.level == "fail"]
+    assert "figure-assumptions" not in fail_codes
+
+
+def test_figure_todo_instructs_embedding_under_the_figures_prefix() -> None:
+    """The scaffold's TODO must match how the plot tool's figure_id resolves:
+    session-relative under `figures/`, never the bare figure_id."""
+    fig = next(fig for sec in SECTIONS for fig in sec.figures if fig.id == "assumptions")
+
+    todo = _figure_todo(fig)
+
+    assert "](figures/<figure_id>)" in todo
+
+
+def test_embed_in_the_todo_instructed_form_satisfies_the_figure_slot(
+    tmp_path: Path,
+) -> None:
+    """A model that follows the TODO literally embeds
+    `![...](figures/<figure_id>)` with the tool's own figure_id
+    (`<index>-<card>/figure.png`). That embed must resolve against the
+    rendered triple the plot tool actually writes under the session dir."""
+    figure_id = "1-assumptions/figure.png"
+    fig_dir = tmp_path / "figures" / "1-assumptions"
+    fig_dir.mkdir(parents=True)
+    (fig_dir / "meta.json").write_text(json.dumps({"plot_id": "assumptions"}))
+    (fig_dir / "figure.png").write_bytes(b"")
+
+    text = report_scaffold(title="Battery sizing for GB 2035")
+    text = text.replace(
+        "<!-- z:problem-statement -->\n",
+        _filled_bullets("<!-- z:problem-statement -->", 3, "problem"),
+    )
+    text = text.replace(
+        "<!-- z:modelling-ansatz -->\n",
+        _filled_bullets("<!-- z:modelling-ansatz -->", 4, "ansatz"),
+    )
+    text = text.replace(
+        "<!-- z:policy-context -->\n",
+        _filled_bullets("<!-- z:policy-context -->", 3, "policy"),
+    )
+    text = text.replace(
+        "<!-- z:fig-assumptions -->\n",
+        f"<!-- z:fig-assumptions -->\n![house assumptions](figures/{figure_id})\n",
+    )
+    _write(tmp_path, text)
+
+    verdict = check_report(tmp_path, "pre-bundle")
+
+    ok_codes = [f.code for f in verdict.findings if f.level == "pass"]
+    fail_codes = [f.code for f in verdict.findings if f.level == "fail"]
+    assert "figure-assumptions" in ok_codes
     assert "figure-assumptions" not in fail_codes
 
 

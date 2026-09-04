@@ -156,9 +156,9 @@ def figure_instructions(ctx: RunContext[TurnDeps]) -> str:
         "Validation figures are assumptions, network_map with layer fleet, "
         "network_map with layer grid, and demand_validation, all on the "
         "baseline. Embed a figure in report.md as "
-        "`![<what it shows>](<figure_id>)` followed by one italic caption "
-        "line, using the exact figure_id the tool returned. Never reuse a "
-        "figure index across figures."
+        "`![<what it shows>](figures/<figure_id>)` followed by one italic "
+        "caption line, using the exact figure_id the tool returned. Never "
+        "reuse a figure index across figures."
     )
 
 

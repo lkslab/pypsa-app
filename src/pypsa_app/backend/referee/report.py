@@ -269,8 +269,9 @@ def _figure_todo(fig: FigureSpec) -> str:
             call += " with params " + json.dumps(fig.params)
     return (
         f"TODO({fig.id}): {fig.shows} -- render with the plot tool: {call}, "
-        f"embed the figure here with markdown image syntax using the "
-        f"figure_id it returns, and follow it with one italic caption line."
+        f"embed the figure here as `![<what it shows>](figures/<figure_id>)` "
+        f"using the figure_id it returns, and follow it with one italic "
+        f"caption line."
     )
 
 
