@@ -18,7 +18,7 @@ from pydantic_ai.tools import ToolDefinition
 
 from agent.artifact_tools import artifact_toolset
 from agent.baseline_tools import baseline_toolset
-from agent.deps import TurnDeps
+from agent.deps import TurnDeps, back_channel_error
 from agent.deps import headers as _headers
 from agent.executor import ExecResult
 from agent.knowledge_tools import knowledge_toolset
@@ -200,15 +200,9 @@ def _exec_result(result: ExecResult) -> dict[str, Any]:
     return result.model_dump()
 
 
-def _back_channel_error(response: httpx.Response) -> str:
-    """Pull the server's detail string off a non-2xx back-channel response."""
-    try:
-        body = response.json()
-    except ValueError:
-        return response.text or f"request failed with status {response.status_code}"
-    if isinstance(body, dict):
-        return str(body.get("detail", body))
-    return str(body)
+# Re-exported for this module's other call sites; the canonical helper lives
+# in agent.deps beside headers(), shared with plotter.py.
+_back_channel_error = back_channel_error
 
 
 async def create_workspace_impl(

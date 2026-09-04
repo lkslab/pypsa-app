@@ -27,3 +27,14 @@ def headers(deps: TurnDeps) -> dict[str, str]:
         "Authorization": f"Bearer {deps.turn_token}",
         "Accept": "application/json",
     }
+
+
+def back_channel_error(response: httpx.Response) -> str:
+    """Pull the server's detail string off a non-2xx back-channel response."""
+    try:
+        body = response.json()
+    except ValueError:
+        return response.text or f"request failed with status {response.status_code}"
+    if isinstance(body, dict):
+        return str(body.get("detail", body))
+    return str(body)

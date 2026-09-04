@@ -19,7 +19,7 @@ from pydantic_ai import Agent, ModelRetry, RunContext
 from pydantic_ai.exceptions import UnexpectedModelBehavior
 from pydantic_ai.usage import RunUsage
 
-from agent.deps import TurnDeps
+from agent.deps import TurnDeps, back_channel_error
 from agent.deps import headers as _headers
 
 PLOTTER_INSTRUCTIONS = """\
@@ -86,12 +86,21 @@ plotter_agent: Agent[PlotterDeps, PlotOutcome | PlotFailure] = Agent(
 
 
 async def list_cards_impl(deps: TurnDeps) -> str:
-    """The plot library's index text, the plotter's routing table."""
-    response = await deps.http.get(
-        f"{deps.app_base_url}/api/v1/agent/figures/cards",
-        headers=_headers(deps),
-    )
-    response.raise_for_status()
+    """The plot library's index text, the plotter's routing table.
+
+    A transient failure comes back as an error string in the tool return
+    rather than raising, so the nested run can still finish with a
+    PlotFailure instead of aborting the whole outer turn.
+    """
+    try:
+        response = await deps.http.get(
+            f"{deps.app_base_url}/api/v1/agent/figures/cards",
+            headers=_headers(deps),
+        )
+    except httpx.HTTPError as e:
+        return f"Could not list the plot cards: {e}"
+    if not response.is_success:
+        return f"Could not list the plot cards: {back_channel_error(response)}"
     return str(response.json()["index"])
 
 
@@ -123,22 +132,11 @@ async def render_card_impl(
     except httpx.HTTPError as e:
         return {"error": f"Could not render the figure: {e}"}
     if response.status_code == HTTPStatus.UNPROCESSABLE_ENTITY:
-        raise ModelRetry(_render_error(response))
+        raise ModelRetry(back_channel_error(response))
     if response.is_success:
         result: dict[str, Any] = response.json()
         return result
-    return {"error": _render_error(response)}
-
-
-def _render_error(response: httpx.Response) -> str:
-    """Pull the server's detail string off a non-2xx back-channel response."""
-    try:
-        body = response.json()
-    except ValueError:
-        return response.text or f"request failed with status {response.status_code}"
-    if isinstance(body, dict):
-        return str(body.get("detail", body))
-    return str(body)
+    return {"error": back_channel_error(response)}
 
 
 @plotter_agent.tool

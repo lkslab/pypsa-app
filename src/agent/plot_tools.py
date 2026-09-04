@@ -54,6 +54,8 @@ async def plot_impl(  # noqa: PLR0913 the tool's full parameter set
     """Dispatch the plotter for one figure, returning its outcome as a dict."""
     if deps.model is None:
         return {"error": "No model is configured for this turn's plotter."}
+    if source == "network" and network_path is None:
+        return {"error": "network_path is required when source is 'network'."}
     if deps.knowledge is not None:
         await ensure_root(deps)
     figure_source = _figure_source(source, network_path, model, variant)

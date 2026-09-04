@@ -15,7 +15,13 @@ from pydantic_ai.usage import RunUsage
 
 from agent import plot_tools, tools
 from agent.deps import TurnDeps
-from agent.plotter import PlotFailure, PlotOutcome, plotter_agent, run_plotter
+from agent.plotter import (
+    PlotFailure,
+    PlotOutcome,
+    list_cards_impl,
+    plotter_agent,
+    run_plotter,
+)
 from agent.schemas import ProjectDirInfo
 
 CARDS_URL = "http://app:8000/api/v1/agent/figures/cards"
@@ -281,6 +287,38 @@ async def test_nested_run_usage_adds_to_the_outer_run_usage(deps: TurnDeps) -> N
     assert usage.requests > 0
 
 
+# --- list_cards degrades on failure instead of raising --------------------------
+
+
+@respx.mock
+async def test_list_cards_impl_returns_error_string_on_a_failed_response(
+    deps: TurnDeps,
+) -> None:
+    """A transient cards-listing failure must not escape as an exception.
+
+    run_plotter only catches UnexpectedModelBehavior, so a raised HTTPStatusError
+    here would abort the whole outer turn instead of degrading to a PlotFailure.
+    """
+    respx.get(CARDS_URL).mock(
+        return_value=httpx.Response(500, json={"detail": "cards index unreadable"})
+    )
+
+    result = await list_cards_impl(deps)
+
+    assert "cards index unreadable" in result
+
+
+@respx.mock
+async def test_list_cards_impl_returns_error_string_on_a_transport_error(
+    deps: TurnDeps,
+) -> None:
+    respx.get(CARDS_URL).mock(side_effect=httpx.ConnectError("boom"))
+
+    result = await list_cards_impl(deps)
+
+    assert "boom" in result
+
+
 # --- plot_impl gating -----------------------------------------------------------
 
 
@@ -300,6 +338,33 @@ async def test_plot_impl_without_model_returns_error_dict(deps: TurnDeps) -> Non
     )
 
     assert "error" in result
+
+
+async def test_plot_impl_network_source_without_path_returns_error_dict(
+    deps: TurnDeps,
+) -> None:
+    """A network source needs a path; nothing downstream can fix a missing one.
+
+    Set a dummy deps.model so the check under test is the one that fires: a
+    real nested run here (wrong-typed model) would blow up loudly instead of
+    quietly returning the wrong error, so this also guards against a
+    regression that removes the early return.
+    """
+    deps.model = object()  # type: ignore[assignment]
+
+    result = await plot_tools.plot_impl(
+        deps,
+        request="show me the fleet dispatch",
+        source="network",
+        network_path=None,
+        model="pypsa-eur",
+        variant="config.yaml",
+        reference="auto",
+        nearest_card=None,
+        usage=RunUsage(),
+    )
+
+    assert "network_path" in result["error"]
 
 
 # --- visibility gate -------------------------------------------------------------
