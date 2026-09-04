@@ -159,8 +159,8 @@ function UsersTab() {
   const setUserRole = useSetUserRole()
   const approveUser = useApproveUser()
   const deactivateUser = useDeactivateUser()
-  // Secondary columns hide below md (DESIGN.md §8) by dropping out of the
-  // column list, since AppTable has no per-column responsive classes.
+  // Secondary columns hide below md (DESIGN.md §8); AppTable has no per-column
+  // responsive classes, so the columns themselves drop out.
   const isMobile = useIsMobile()
 
   const allColumns = useMemo<DataTableColumnDef<UserResponse>[]>(
@@ -283,9 +283,9 @@ function UsersTab() {
   )
 }
 
-// NetworksTab and RunsTab below are the same useListState -> ListControls ->
-// ListTable -> ListFooter pipeline with different columns, hook and facet count.
-// Extract a shared component with a facets slot when a third admin list arrives.
+// NetworksTab and RunsTab below are the same useListState -> ListControls
+// -> ListTable -> ListFooter pipeline with different columns, hook and facet count;
+// extract a shared component with a facets slot when a third admin list arrives.
 function NetworksTab() {
   const navigate = useNavigate()
   const { list, setList, params, visibleColumns, toggleSort, filtered, clearFilters } = useListState(

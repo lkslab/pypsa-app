@@ -235,7 +235,7 @@ export default function ProjectsListPage() {
                   ))}
                 <div className="min-w-0">
                   <div className="truncate font-medium">{p.name}</div>
-                  {/* The path is the only thing telling apart two checkouts of the same workflow. */}
+                  {/* Shows the path, the only thing telling apart two checkouts of the same workflow. */}
                   {p.path && (
                     <div className="truncate font-mono text-xs text-muted-foreground">{p.path}</div>
                   )}

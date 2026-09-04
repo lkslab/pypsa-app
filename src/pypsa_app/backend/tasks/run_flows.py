@@ -507,12 +507,12 @@ def run_workflow_local_flow() -> None:
         raise WorkflowFailedError(msg)
 
 
-# run-workflow-snakedispatch, the HPC wrapper flow.
+# --- run-workflow-snakedispatch: the HPC wrapper flow -----------------------
 #
 # Same one-flow-run-is-one-run shape as the local flow above, but execution
-# happens remotely. This flow only submits to Snakedispatch and polls it, so
-# it is cheap enough that many can run at once (PYPSA_RUN_CONCURRENCY bounds
-# the worker's slots for them).
+# itself happens remotely: this flow only submits to Snakedispatch and polls
+# it, so it is cheap enough that many can run at once
+# (PYPSA_RUN_CONCURRENCY bounds the worker's slots for them).
 
 # How long the poll loop sleeps between two checks of the remote job. A
 # module constant rather than a settings field: nothing outside tests needs
