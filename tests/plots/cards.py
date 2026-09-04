@@ -49,10 +49,12 @@ CARDS: list[CardCase] = [
     CardCase(
         card="network_map", suffix="+grid", params={"layer": "grid"}, mode="single"
     ),
+    # optimised defaults to True (the plain case above already covers it);
+    # this case exercises the brownfield (as-built p_nom) branch instead
     CardCase(
         card="network_map",
-        suffix="+optimised",
-        params={"optimised": True},
+        suffix="+brownfield",
+        params={"optimised": False},
         mode="single",
     ),
     CardCase(card="dispatch", suffix="", mode="single"),
