@@ -5,7 +5,7 @@
  */
 import { render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it } from "vitest"
-import { AuthProvider } from "@/stores/auth"
+import { AuthProvider } from "@/stores/auth-provider"
 import { LIST_META, ME, RUN, VERSION, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import RunsListPage from "./RunsListPage"
 

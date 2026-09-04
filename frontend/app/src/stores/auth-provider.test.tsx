@@ -7,7 +7,8 @@
 import { render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it } from "vitest"
 import { ME, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
-import { AuthProvider, useAuth } from "./auth"
+import { useAuth } from "./auth"
+import { AuthProvider } from "./auth-provider"
 
 function Probe() {
   const { mode, setupRequired, registrationEnabled } = useAuth()
