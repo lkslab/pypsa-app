@@ -1,0 +1,28 @@
+{
+ "available_gw_by_carrier": {
+  "CCGT": 0.1,
+  "H2 Fuel Cell": 0.01,
+  "OCGT": 0.06,
+  "nuclear": 0.12,
+  "offwind-ac": 0.02,
+  "onwind": 0.03
+ },
+ "available_gw_total": 0.33,
+ "clearing": null,
+ "load_gw": 0.4,
+ "marginal_cost_eur_mwh_by_carrier": {
+  "CCGT": 40.0,
+  "H2 Fuel Cell": 1236.1,
+  "OCGT": 90.0,
+  "nuclear": 5.0,
+  "offwind-ac": 0.0,
+  "onwind": 0.0
+ },
+ "mean_nodal_price_eur_mwh": 650.9,
+ "node_count": 2,
+ "nodes": [
+  "GB0 0",
+  "GB0 1"
+ ],
+ "snapshot": "2013-01-07T11:00:00"
+}

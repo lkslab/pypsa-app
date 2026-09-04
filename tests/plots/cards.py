@@ -55,4 +55,44 @@ CARDS: list[CardCase] = [
         params={"optimised": True},
         mode="single",
     ),
+    CardCase(card="dispatch", suffix="", mode="single"),
+    CardCase(card="dispatch", suffix="+ref", mode="ref"),
+    CardCase(card="dispatch_weeks", suffix="", mode="single"),
+    CardCase(card="dispatch_weeks", suffix="+ref", mode="ref"),
+    # the fixture's one week of hourly load draws energy_balance's supply/
+    # withdrawal in the ~0.001-0.06 TWh/a range: the real-world default
+    # min_twh=0.05 leaves only "Electricity" (withdrawal) above threshold, a
+    # near-empty bar chart. Lower it so the plain render is non-degenerate.
+    CardCase(
+        card="energy_balance", suffix="", params={"min_twh": 0.001}, mode="single"
+    ),
+    CardCase(
+        card="energy_balance",
+        suffix="+ref",
+        params={"min_twh": 0.001},
+        mode="ref",
+    ),
+    CardCase(card="marginal_prices", suffix="", mode="single"),
+    CardCase(card="marginal_prices", suffix="+ref", mode="ref"),
+    CardCase(card="price_duration", suffix="", mode="single"),
+    CardCase(card="price_duration", suffix="+ref", mode="ref"),
+    CardCase(card="price_heatmap", suffix="", mode="single"),
+    CardCase(card="price_heatmap", suffix="+ref", mode="ref"),
+    CardCase(card="merit_order", suffix="", mode="single"),
+    CardCase(card="merit_order", suffix="+ref", mode="ref"),
+    CardCase(
+        card="merit_order",
+        suffix="+subset",
+        params={"nodes": "GB0 0,GB0 1"},
+        mode="single",
+    ),
+    CardCase(card="system_cost", suffix="", mode="single"),
+    CardCase(card="system_cost", suffix="+ref", mode="ref"),
+    # the fixture's binding CO2 constraint keeps both carriers under the
+    # real-world default min_mt=0.01 (CCGT 0.006, OCGT 0.001 Mt/a over one
+    # week): a plain render would draw zero bars. Lower it so it isn't empty.
+    CardCase(card="emissions", suffix="", params={"min_mt": 0.0005}, mode="single"),
+    CardCase(
+        card="emissions", suffix="+ref", params={"min_mt": 0.0005}, mode="ref"
+    ),
 ]
