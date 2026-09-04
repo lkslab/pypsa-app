@@ -135,4 +135,5 @@ CARDS: list[CardCase] = [
         params={"min_twh": 0.001},
         mode="multi",
     ),
+    CardCase(card="compare_system_cost", suffix="", mode="multi"),
 ]
