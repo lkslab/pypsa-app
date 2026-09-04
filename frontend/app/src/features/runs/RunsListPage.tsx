@@ -207,9 +207,13 @@ export default function RunsListPage() {
             onRowClick={(r) => navigate(`/runs/${r.id}`)}
             renderPrimaryCell={(r) => (
               <>
-                <div className="flex max-w-72 items-center gap-2">
-                  <div className="truncate font-medium">{r.workflow}</div>
-                  {r.kind === "baseline" && <Badge variant="outline">Baseline</Badge>}
+                <div className="flex min-w-0 max-w-72 items-center gap-2">
+                  <div className="min-w-0 truncate font-medium">{r.workflow}</div>
+                  {r.kind === "baseline" && (
+                    <Badge variant="outline" className="shrink-0">
+                      Baseline
+                    </Badge>
+                  )}
                 </div>
                 <div className="truncate text-xs text-muted-foreground">
                   {r.git_sha?.slice(0, 8) ?? r.git_ref ?? "default"}
