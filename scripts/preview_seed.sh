@@ -15,10 +15,19 @@ JAR=$(mktemp)
 NC=$(mktemp)
 trap 'rm -f "$JAR" "$NC"' EXIT
 
+# Pin the app host to a specific IP (local traefik) when seeding from behind the
+# ingress, so calls skip the Cloudflare edge and its IP allowlist. Set
+# PREVIEW_RESOLVE=127.0.0.1 on the VM; unset for a direct local run.
+RESOLVE_OPT=()
+if [[ -n "${PREVIEW_RESOLVE:-}" ]]; then
+  host=${BASE#*://}; host=${host%%/*}; host=${host%%:*}
+  RESOLVE_OPT=(--resolve "$host:443:$PREVIEW_RESOLVE")
+fi
+
 api() {  # api <method> <path> [curl args...]
   local method=$1 path=$2
   shift 2
-  curl -sL --max-time 60 -b "$JAR" -c "$JAR" -X "$method" "$API$path" "$@"
+  curl -sL --max-time 60 "${RESOLVE_OPT[@]}" -b "$JAR" -c "$JAR" -X "$method" "$API$path" "$@"
 }
 field() { python3 -c "import json,sys; print(json.load(sys.stdin)[\"$1\"])"; }
 
