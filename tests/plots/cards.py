@@ -121,4 +121,11 @@ CARDS: list[CardCase] = [
         mode="multi",
     ),
     CardCase(card="compare_capacity_mix", suffix="", mode="multi"),
+    # same fixture-scale degeneracy as demand_breakdown's min_twh override
+    CardCase(
+        card="compare_demand_breakdown",
+        suffix="",
+        params={"min_twh": 0.01},
+        mode="multi",
+    ),
 ]
