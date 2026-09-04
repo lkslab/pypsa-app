@@ -164,10 +164,9 @@ A reconcile poller (`run_sync_interval`) is the crash net for both.
 
 ### Creating runs via API
 
-Runs are created via `POST /api/v1/runs/` with a JSON body. The `Accept: application/json` header is required (otherwise the SPA catch-all serves HTML). Every run belongs to a project and executes in that project's workdir. Key fields:
+Runs are created via `POST /api/v1/runs/` with a JSON body. The `Accept: application/json` header is required (otherwise the SPA catch-all serves HTML). Every run belongs to a project and executes in that project's workdir. A project needs a workspace before its first run: `POST /api/v1/projects/{id}/workspace` with `{"workflow": ...}` pins and materializes it, then poll `GET /api/v1/projects/{id}/workspace` until its status is `ready`. Key fields:
 
 - `project_id` (required): UUID of the project the run belongs to
-- `workflow`: Git repository URL, e.g. `https://github.com/PyPSA/pypsa-eur`. Required on the project's first run (it pins the project's workflow); omit afterwards to reuse the pin. Passing a different URL than the pin is a 409.
 - `configfile`: Path to config file in the workflow repo
 - `backend_id`: UUID of the snakedispatch backend (use `GET /api/v1/runs/backends` to list)
 
@@ -176,11 +175,17 @@ Runs are created via `POST /api/v1/runs/` with a JSON body. The `Accept: applica
 In local mode auth is off and no auth header is needed; in server mode log in through `POST /api/v1/auth/login` and send the session cookie.
 
 ```bash
-# Example: validation run on the local backend, pinning the workflow on first use
+# Example: validation run on the local backend, after creating the project's workspace
+curl -X POST http://localhost:8000/api/v1/projects/<project-uuid>/workspace \
+  -H "Accept: application/json" \
+  -H "Authorization: Bearer <your API key>" \
+  -H "Content-Type: application/json" \
+  -d '{"workflow": "https://github.com/PyPSA/pypsa-eur"}'
+# poll GET /api/v1/projects/<project-uuid>/workspace until status is "ready"
 curl -X POST http://localhost:8000/api/v1/runs/ \
   -H "Accept: application/json" \
   -H "Content-Type: application/json" \
-  -d '{"project_id": "<project-uuid>", "workflow": "https://github.com/PyPSA/pypsa-eur", "configfile": "config/test/config.validator.yaml", "backend_id": "<backend-uuid>"}'
+  -d '{"project_id": "<project-uuid>", "configfile": "config/test/config.validator.yaml", "backend_id": "<backend-uuid>"}'
 ```
 
 ## Remote Dev Instance (app-dev.pypsa.org)

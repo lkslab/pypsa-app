@@ -28,6 +28,7 @@ from pypsa_app.backend.models import (
     Visibility,
 )
 from pypsa_app.backend.services import backend_registry as registry_module
+from pypsa_app.backend.services.project_workdir import project_dir
 from pypsa_app.backend.services.snakedispatch import SnakedispatchError
 from pypsa_app.backend.tasks import run_flows
 
@@ -59,6 +60,19 @@ def add_project(db: Session, owner: User) -> Project:
     project = Project(user_id=owner.id, name="p")
     db.add(project)
     db.commit()
+    return project
+
+
+def add_pinned_project(db: Session, owner: User, workflow_url: str) -> Project:
+    """A provisioned project pinned to ``workflow_url``, with a marker clone on disk.
+
+    Only ``has_workflow_clone``'s presence check needs satisfying here, not a
+    real git repository: the mocked client never touches the local tree.
+    """
+    project = Project(user_id=owner.id, name="p", workflow_url=workflow_url)
+    db.add(project)
+    db.commit()
+    (project_dir(project) / ".git").mkdir(parents=True, exist_ok=True)
     return project
 
 
@@ -99,9 +113,7 @@ def authenticate_as(app: FastAPI, user: User) -> None:
 
 def test_create_without_any_backend_is_503(app: FastAPI, db: Session) -> None:
     project = add_project(db, admin_user(db))
-    res = TestClient(app).post(
-        "/runs/", json={"project_id": str(project.id), "workflow": "pypsa-eur"}
-    )
+    res = TestClient(app).post("/runs/", json={"project_id": str(project.id)})
 
     assert res.status_code == 503
 
@@ -114,7 +126,6 @@ def test_create_with_unknown_backend_id_is_403(app: FastAPI, db: Session) -> Non
         "/runs/",
         json={
             "project_id": str(project.id),
-            "workflow": "pypsa-eur",
             "backend_id": str(uuid.uuid4()),
         },
     )
@@ -129,9 +140,7 @@ def test_create_with_multiple_backends_and_no_id_is_400(
     add_backend(db, "two")
     project = add_project(db, admin_user(db))
 
-    res = TestClient(app).post(
-        "/runs/", json={"project_id": str(project.id), "workflow": "pypsa-eur"}
-    )
+    res = TestClient(app).post("/runs/", json={"project_id": str(project.id)})
 
     assert res.status_code == 400
 
@@ -143,7 +152,9 @@ def test_create_submits_through_the_mocked_client(
     id: that only lands on the row once the flow itself submits, in the
     background, through ``client_for_backend`` rather than the route."""
     backend = add_backend(db)
-    project = add_project(db, admin_user(db))
+    project = add_pinned_project(
+        db, admin_user(db), "https://github.com/PyPSA/pypsa-eur"
+    )
     job_id = uuid.uuid4()
     client = Mock()
     client.submit_job.return_value = {"job_id": str(job_id), "status": "COMPLETED"}
@@ -153,7 +164,6 @@ def test_create_submits_through_the_mocked_client(
         "/runs/",
         json={
             "project_id": str(project.id),
-            "workflow": "https://github.com/PyPSA/pypsa-eur",
             "backend_id": str(backend.id),
         },
     )
@@ -269,4 +279,3 @@ def test_delete_other_users_private_run_is_404(app: FastAPI, db: Session) -> Non
     res = TestClient(app).delete(f"/runs/{run.id}")
 
     assert res.status_code == 404
-

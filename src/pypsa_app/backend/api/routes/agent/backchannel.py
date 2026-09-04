@@ -17,7 +17,6 @@ from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.deps import get_db, load_run
 from pypsa_app.backend.api.routes.projects import resolve_workspace_workflow
-from pypsa_app.backend.api.routes.runs import _get_user_backends, guard_in_place
 from pypsa_app.backend.models import (
     AgentMessage,
     Network,
@@ -57,7 +56,11 @@ from pypsa_app.backend.services.project_workdir import (
     WorkspaceNotReadyError,
     promote_network,
 )
-from pypsa_app.backend.services.run_dispatch import RunCreateParams, dispatch_run
+from pypsa_app.backend.services.run_dispatch import (
+    RunCreateParams,
+    dispatch_run,
+    resolve_run_target,
+)
 from pypsa_app.backend.services.workdir_git import GitReadError
 from pypsa_app.backend.services.workspace import ensure_ground_truth, workspace_status
 from pypsa_app.backend.settings import settings
@@ -291,31 +294,11 @@ async def create_agent_run(
     if project is None:
         raise HTTPException(409, "Session has no project to run against")
 
-    available = _get_user_backends(user, db)
-    if not available:
-        raise HTTPException(503, "No execution backends available")
-    if body.backend_id is not None:
-        backend = next((b for b in available if b.id == body.backend_id), None)
-        if backend is None:
-            raise HTTPException(403, "You don't have access to the requested backend")
-    elif len(available) == 1:
-        backend = available[0]
-    else:
-        raise HTTPException(
-            400, "backend_id is required when multiple backends are available"
-        )
-
     # Snakedispatch has no targets field, so targets ride the tail of snakemake_args.
     snakemake_args = (body.snakemake_args or []) + (body.targets or []) or None
-    if project.path is not None:
-        guard_in_place(project, backend)
-        workflow = project.path
-    elif project.workflow_url:
-        workflow = project.workflow_url
-    else:
-        raise HTTPException(
-            409, "Project has no workflow pinned; call create_workspace first"
-        )
+    backend, workflow = resolve_run_target(
+        db, user=user, project=project, backend_id=body.backend_id, extra_files=None
+    )
 
     params = RunCreateParams(
         workflow=workflow,

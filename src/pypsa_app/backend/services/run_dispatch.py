@@ -24,18 +24,32 @@ from fastapi import HTTPException
 from fastapi.concurrency import run_in_threadpool
 from prefect.deployments.flow_runs import arun_deployment
 from prefect.exceptions import ObjectNotFound
+from sqlalchemy import select
 
-from pypsa_app.backend.models import Run, RunStatus, Visibility
-from pypsa_app.backend.services.backend_registry import LOCAL_BACKEND_URL
+from pypsa_app.backend.models import (
+    Permission,
+    Run,
+    RunStatus,
+    SnakedispatchBackend,
+    User,
+    Visibility,
+)
+from pypsa_app.backend.permissions import has_permission
+from pypsa_app.backend.services.backend_registry import (
+    LOCAL_BACKEND_NAME,
+    LOCAL_BACKEND_URL,
+)
 from pypsa_app.backend.services.config_snapshot import run_config_snapshot
+from pypsa_app.backend.services.project_workdir import has_workflow_clone
 from pypsa_app.backend.tasks.serving import RUN_DEPLOYMENT_NAME
 
 if TYPE_CHECKING:
     import uuid
+    from collections.abc import Sequence
 
     from sqlalchemy.orm import Session
 
-    from pypsa_app.backend.models import Project, SnakedispatchBackend, User
+    from pypsa_app.backend.models import Project
 
 logger = logging.getLogger(__name__)
 
@@ -50,12 +64,83 @@ class RunCreateParams:
 
     workflow: str
     configfile: str | None = None
-    git_ref: str | None = None
     snakemake_args: list[str] | None = None
     extra_files: dict[str, str] | None = None
     callback_url: str | None = None
     visibility: Visibility = Visibility.PRIVATE
     agent_session_id: uuid.UUID | None = None
+
+
+def get_user_backends(user: User, db: Session) -> Sequence[SnakedispatchBackend]:
+    """Return active backends available to the user.
+
+    Users with RUNS_MANAGE_ALL get all active backends, bypassing the assignment table.
+    """
+    if has_permission(user, Permission.RUNS_MANAGE_ALL):
+        return db.scalars(
+            select(SnakedispatchBackend)
+            .where(SnakedispatchBackend.is_active.is_(True))
+            .order_by(SnakedispatchBackend.name)
+        ).all()
+    return db.scalars(
+        select(SnakedispatchBackend)
+        .join(SnakedispatchBackend.users)
+        .where(User.id == user.id, SnakedispatchBackend.is_active.is_(True))
+        .order_by(SnakedispatchBackend.name)
+    ).all()
+
+
+def resolve_run_target(
+    db: Session,
+    *,
+    user: User,
+    project: Project,
+    backend_id: uuid.UUID | None,
+    extra_files: dict[str, str] | None,
+) -> tuple[SnakedispatchBackend, str]:
+    """Resolve the backend and workflow string a run executes with.
+
+    One resolver for both creation routes (human and agent), so backend
+    selection and workspace-readiness rules apply identically everywhere,
+    down to the error details. Returns the workflow as ``project.path`` for a
+    registered project (its own checkout, run in place) or
+    ``project.workflow_url`` for a provisioned one (its pinned workspace).
+    """
+    available = get_user_backends(user, db)
+    if not available:
+        raise HTTPException(503, "No execution backends available")
+
+    if backend_id is not None:
+        backend = next((b for b in available if b.id == backend_id), None)
+        if backend is None:
+            raise HTTPException(403, "You don't have access to the requested backend")
+    elif len(available) == 1:
+        backend = available[0]
+    else:
+        raise HTTPException(
+            400, "backend_id is required when multiple backends are available"
+        )
+
+    if project.path is not None:
+        if backend.name != LOCAL_BACKEND_NAME:
+            raise HTTPException(
+                422, "registered projects can only run on the local backend"
+            )
+        if not has_workflow_clone(project):
+            raise HTTPException(409, f"project directory unavailable: {project.path}")
+        if extra_files is not None:
+            raise HTTPException(
+                422,
+                "registered projects run the working tree as-is; drop extra_files "
+                "and write them into the directory",
+            )
+        return backend, project.path
+
+    if project.workflow_url is None:
+        raise HTTPException(409, "project has no workflow; create a workspace first")
+    if not has_workflow_clone(project):
+        raise HTTPException(409, "project workspace is missing on disk")
+    return backend, project.workflow_url
 
 
 def _insert_run(
@@ -83,7 +168,6 @@ def _insert_run(
         agent_session_id=params.agent_session_id,
         workflow=params.workflow,
         configfile=params.configfile,
-        git_ref=params.git_ref,
         snakemake_args=params.snakemake_args,
         extra_files=params.extra_files,
         callback_url=params.callback_url,
@@ -122,7 +206,7 @@ async def dispatch_run(
         project,
         params.workflow,
         params.configfile,
-        params.git_ref,
+        project.workflow_ref,
     )
 
     try:
@@ -155,4 +239,9 @@ async def dispatch_run(
     return run
 
 
-__all__ = ["RunCreateParams", "dispatch_run"]
+__all__ = [
+    "RunCreateParams",
+    "dispatch_run",
+    "get_user_backends",
+    "resolve_run_target",
+]
