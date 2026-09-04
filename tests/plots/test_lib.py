@@ -153,7 +153,7 @@ def test_onshore_regions_ignores_dc_buses() -> None:
     """Regions are matched against AC bus names only: a DC bus (an HVDC
     converter station, no region of its own) must not join the wanted set,
     or a network that carries one would fail `want <= names` against a
-    geojson file that (correctly) never names it -- regions would vanish
+    geojson file that (correctly) never names it. Regions would vanish
     for maps that used to render fine."""
     n = lib.load_network(NETWORK)
     n.add("Bus", "DC hub", carrier="DC")

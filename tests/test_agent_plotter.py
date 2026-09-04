@@ -343,7 +343,7 @@ async def test_plot_impl_without_model_returns_error_dict(deps: TurnDeps) -> Non
 async def test_plot_impl_network_source_without_path_returns_error_dict(
     deps: TurnDeps,
 ) -> None:
-    """A network source needs a path; nothing downstream can fix a missing one.
+    """A network source needs a path, nothing downstream can fix a missing one.
 
     Set a dummy deps.model so the check under test is the one that fires: a
     real nested run here (wrong-typed model) would blow up loudly instead of

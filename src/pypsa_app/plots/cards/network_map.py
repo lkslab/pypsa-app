@@ -2,16 +2,16 @@
 """network_map: transmission nodes, corridors and the attached fleet on a map.
 
 Validation card (enderpearl blocks 01+04): the spatial skeleton the study
-runs on -- where the transmission-level nodes are, what fleet sits at each
-(rectangles packed flush around the node, area proportional to carrier GW --
+runs on, where the transmission-level nodes are, what fleet sits at each
+(rectangles packed flush around the node, area proportional to carrier GW,
 generators + storage + power-delivering links, with co-located distribution
 buses rolled up to their node), and which corridors connect them at what
 capacity. By default each carrier rectangle carries a low-alpha grey inner
 rectangle in its corner, area proportional to the already-built (p_nom)
-share -- the colored remainder is the model's expansion. optimised=false
-reads p_nom instead of p_nom_opt -- the as-built brownfield fleet. The
+share, the colored remainder is the model's expansion. optimised=false
+reads p_nom instead of p_nom_opt, the as-built brownfield fleet. The
 ground is style.draw_basemap (cached Natural Earth coastline + admin
-boundaries, country borders thicker than regional); with no basemap
+boundaries, country borders thicker than regional), with no basemap
 directory or no matching onshore regions, the map degrades to bus points on
 a bus-extent frame.
 
@@ -96,7 +96,7 @@ def main() -> None:  # noqa: PLR0912, PLR0915 (ported verbatim from zygon's netw
         nodes, _to_node = lib.transmission_nodes(net)
         buses = nodes.loc[sorted(nodes.index)]
         fleet = lib.fleet_gw_by_node(net, optimised=p["optimised"])
-        # the as-built reading for the expansion insets; identical to fleet
+        # the as-built reading for the expansion insets, identical to fleet
         # on an unsolved network (fleet_gw_by_node falls back to p_nom),
         # which downstream reads as "no insets"
         brown = lib.fleet_gw_by_node(net, optimised=False) if p["optimised"] else None
@@ -119,7 +119,7 @@ def main() -> None:  # noqa: PLR0912, PLR0915 (ported verbatim from zygon's netw
         bus_frames: list[pd.DataFrame], ring_sets: list[list[Ring]]
     ) -> tuple[float, float, float, float]:
         # frame on the regions the model actually covers when we have them
-        # (a bus-hull frame cuts off e.g. most of GB around 5 buses); bus
+        # (a bus-hull frame cuts off e.g. most of GB around 5 buses), bus
         # coordinates are only the fallback
         rings = [r for rs in ring_sets if rs for r in rs]
         if rings:
@@ -173,7 +173,7 @@ def main() -> None:  # noqa: PLR0912, PLR0915 (ported verbatim from zygon's netw
                 )
         tops: dict[str, float] = {}
         if p["layer"] == "grid":
-            # the grid layer answers "where are the nodes and wires" -- the
+            # the grid layer answers "where are the nodes and wires", the
             # fleet blocks there would just redraw the fleet layer faintly
             ax.scatter(
                 buses.x,
@@ -252,7 +252,7 @@ def main() -> None:  # noqa: PLR0912, PLR0915 (ported verbatim from zygon's netw
     ref_readings = readings(ref) if ref is not None else None
 
     # insets only when the optimised reading is non-empty and actually
-    # differs from as-built -- an unsolved network reads p_nom for both (or
+    # differs from as-built. An unsolved network reads p_nom for both (or
     # a zeroed p_nom_opt), and all-grey blocks would say nothing
     insets_on = bool(
         p["optimised"]
@@ -449,7 +449,7 @@ def main() -> None:  # noqa: PLR0912, PLR0915 (ported verbatim from zygon's netw
     }
     if p["optimised"]:
         # gated on the mode alone (not on whether insets drew), so the pin
-        # key-set is deterministic; the brownfield variant gains no keys
+        # key-set is deterministic, the brownfield variant gains no keys
         expanded = {
             c: max(v - brown_raw.get(c, 0.0), 0.0) for c, v in tot_raw.items()
         }

@@ -2,9 +2,9 @@
 """system_cost: annualised system cost by carrier (capex + opex).
 
 Results card: where the money goes. capex is the annualised capital cost
-of built capacity, opex the operational cost of the dispatch; the
+of built capacity, opex the operational cost of the dispatch. The
 objective is reported alongside (it excludes brownfield sunk capex, so
-total != objective by construction -- that gap is stated, not hidden).
+total != objective by construction, that gap is stated, not hidden).
 
 Ported from zygon's plots/system_cost.py onto the --source/--reference
 CLI contract (lib.py's module docstring).
@@ -39,7 +39,7 @@ CostByCarrier = tuple[dict[str, float], dict[str, float], dict[str, float]]
 
 
 def cost_by_carrier(n: pypsa.Network) -> CostByCarrier:
-    """({carrier: bn EUR/a}, capex EUR, opex EUR) -- annualised capex+opex."""
+    """({carrier: bn EUR/a}, capex EUR, opex EUR), annualised capex+opex."""
     capex_s = n.statistics.capex()
     opex_s = n.statistics.opex()
     if hasattr(capex_s.index, "names") and "carrier" in (capex_s.index.names or []):

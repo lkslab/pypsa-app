@@ -3,7 +3,7 @@
 figure for multi-network problems (multi-scenario runs, or any labelled
 network set another method produced).
 
-Grouped horizontal bars of one metric across every variant; the FIRST
+Grouped horizontal bars of one metric across every variant. The FIRST
 network/label is the reference the deltas are measured against. Labels
 default to lib.default_label's `{stage}-{variant}--{basename}` artifact
 naming, else the file stems.

@@ -5,14 +5,14 @@ unchanged, only typed). Used by style.node_blocks: a map node's fleet
 renders as rectangles packed gap-free around the node, one per carrier,
 rectangle area proportional to its value.
 
-Each piece has a fixed area A; the packer chooses its width w anywhere in
+Each piece has a fixed area A, the packer chooses its width w anywhere in
 [sqrt(A/2), sqrt(2A)] (so w/h stays in [1:2, 2:1]). The extra freedom is
 used to close gaps: for every boundary segment a piece could sit on, one of
 the candidate widths is the segment length itself (clamped to the ratio
 bounds), so pieces can exactly fill notches.
 
-Constraints: no overlaps; every piece except the central anchor has at
-least one entire side in flush contact with the rest; the union of all
+Constraints: no overlaps, every piece except the central anchor has at
+least one entire side in flush contact with the rest, the union of all
 pieces is a single polygon with no interior holes. Objective: minimize
 sum ||center_i||^2 (greedy + refinement passes).
 
@@ -151,7 +151,7 @@ def union_ok(boxes: list[Rect]) -> bool:
 
 
 def config_valid(boxes: list[Rect]) -> bool:
-    """boxes[0] is the anchor on the node; every other piece must be fully
+    """boxes[0] is the anchor on the node. Every other piece must be fully
     seated against the rest, and the union must be hole-free."""
     return union_ok(boxes) and all(
         fully_supported(boxes[i], boxes[:i] + boxes[i + 1 :])
@@ -222,7 +222,7 @@ def all_candidates(union_poly: Polygon, placed: list[Rect], area: float) -> list
 # ---------------------------------------------------------------- packing
 
 
-def pack(  # noqa: PLR0912 (ported verbatim from zygon's packing algorithm; splitting it risks a placement drift)
+def pack(  # noqa: PLR0912 (ported verbatim from zygon's packing algorithm, splitting it risks a placement drift)
     areas: list[float], refine_passes: int = 2
 ) -> list[Rect]:
     """Pack rectangles of the given areas flush around the origin,
@@ -264,7 +264,7 @@ def pack(  # noqa: PLR0912 (ported verbatim from zygon's packing algorithm; spli
             cur_d2 = placed[i][0] ** 2 + placed[i][1] ** 2
             others_union = unary_union([shp(b) for b in others])
             if others_union.geom_type != "Polygon":
-                continue  # this piece bridges the rest; leave it alone
+                continue  # this piece bridges the rest, leave it alone
             scored_i: list[tuple[float, Rect]] = []
             for cand in all_candidates(others_union, others, area):
                 if any(overlaps(cand, b) for b in others):

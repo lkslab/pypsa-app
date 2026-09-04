@@ -200,8 +200,8 @@ def _exec_result(result: ExecResult) -> dict[str, Any]:
     return result.model_dump()
 
 
-# Re-exported for this module's other call sites; the canonical helper lives
-# in agent.deps beside headers(), shared with plotter.py.
+# Re-exported for this module's other call sites. Canonical helper lives in
+# agent.deps beside headers(), shared with plotter.py.
 _back_channel_error = back_channel_error
 
 

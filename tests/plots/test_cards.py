@@ -1,7 +1,7 @@
 """Render every CardCase against the fixture network and pin its numbers.
 
 PLOT_BLESS=1 rewrites tests/fixtures/plots/expected/<card><suffix>.json
-from the current render instead of asserting against it -- run once after
+from the current render instead of asserting against it. Run once after
 an intentional data-path change, then commit the diff.
 """
 
@@ -53,7 +53,7 @@ def test_card_renders(case: CardCase, tmp_path: Path) -> None:
 
 
 def test_network_map_fleet_param_lands_in_meta(tmp_path: Path) -> None:
-    """params.layer == "fleet" must land in meta.json verbatim -- this is
+    """params.layer == "fleet" must land in meta.json verbatim. This is
     exactly what referee.report._figure_matches compares a FigureSpec's
     required params against for the Validation section's `network_map
     {layer: fleet}` slot."""
@@ -104,7 +104,7 @@ def test_merit_order_without_duals_falls_back_to_nameplate(tmp_path: Path) -> No
 
     # with duals (the plain merit_order pin), the H2 Fuel Cell link is
     # costed at (marginal_cost + fuel-bus dual)/efficiency and lands as the
-    # most expensive unit; without duals the fuel term drops to zero and it
+    # most expensive unit. Without duals the fuel term drops to zero and it
     # falls back to its bare marginal_cost, the nameplate order
     with_duals = json.loads((conftest.EXPECTED / "merit_order.json").read_text())
     fuel_cell_with_duals = with_duals["marginal_cost_eur_mwh_by_carrier"][
@@ -116,8 +116,8 @@ def test_merit_order_without_duals_falls_back_to_nameplate(tmp_path: Path) -> No
 
 
 def test_flow_map_h2_without_pipelines_errors(tmp_path: Path) -> None:
-    """The QA fixture carries AC/DC transmission only -- no H2 pipeline
-    links -- so asking flow_map for carrier=H2 is a wrong ask: it errors
+    """The QA fixture carries AC/DC transmission only, no H2 pipeline
+    links, so asking flow_map for carrier=H2 is a wrong ask: it errors
     honestly (exit 1) naming the transport systems that ARE present,
     rather than drawing an empty or fabricated map."""
     outdir = tmp_path / "out"
@@ -225,7 +225,7 @@ def test_plot_bless_rewrites_pin(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """PLOT_BLESS=1 writes the pin file from the render, skipping the
-    assertion against it -- exercised against a throwaway pin directory so
+    assertion against it. Exercised against a throwaway pin directory so
     a bless run in CI never touches the committed fixtures."""
     monkeypatch.setattr(conftest, "EXPECTED", tmp_path / "expected")
     monkeypatch.setenv("PLOT_BLESS", "1")

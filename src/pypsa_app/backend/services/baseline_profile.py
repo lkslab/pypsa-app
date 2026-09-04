@@ -8,7 +8,7 @@ snakemake-binary resolution and per-model env knobs are not ported: this app
 always invokes the standard toolchain, never a machine-local override.
 
 A model's profile lives at `fixtures/recipes/baseline-<model>/manifest.yaml`
-under the knowledge root, alongside its `config[.<variant>].yaml` overlays —
+under the knowledge root, alongside its `config[.<variant>].yaml` overlays,
 the reference GB config plus per-country variants.
 """
 
@@ -140,7 +140,7 @@ def _deep_get(cfg: Mapping[str, Any], dotted: str) -> Any:
 def render_templates(templates: Sequence[str], cfg: Mapping[str, Any]) -> list[str]:
     """Expand `{dotted.key}` placeholders against `cfg`.
 
-    A single-element list collapses to its element; a multi-element list fans
+    A single-element list collapses to its element, a multi-element list fans
     out one rendered path per element, cross-producting when several
     placeholders in one template are lists. Order is template order, then
     list order per placeholder. A missing key raises `ProfileError` naming it.

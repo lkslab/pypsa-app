@@ -2,8 +2,8 @@
 """compare_runs: baseline vs run, per carrier. The result figure.
 
 Grouped bars of the reference network against a second network for one
-metric -- the figure that shows an intervention did what it claimed.
---network/--source is the reference (baseline); --network-b/--source-b is
+metric, the figure that shows an intervention did what it claimed.
+--network/--source is the reference (baseline), --network-b/--source-b is
 the run.
 
 Ported from zygon's plots/compare_runs.py onto the --source/--reference
@@ -46,7 +46,7 @@ SCHEMA = {
 
 
 def generation_twh(n: pypsa.Network) -> dict[str, float]:
-    """Electricity generated per carrier (power-sector units only -- fuel
+    """Electricity generated per carrier (power-sector units only, fuel
     supply pseudo-generators on gas/oil buses are excluded)."""
     out: dict[str, float] = {}
     keep = lib.elec_buses(n)

@@ -3,7 +3,7 @@
 stacked.
 
 The comparative twin of system_cost: ONE stacked bar per network,
-carriers as the segments -- what the system costs and which technology
+carriers as the segments, what the system costs and which technology
 the money moved to, in one panel. The objective of each network is
 reported alongside (it excludes brownfield sunk capex, so total !=
 objective by construction).

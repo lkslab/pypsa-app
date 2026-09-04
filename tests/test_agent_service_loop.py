@@ -523,7 +523,7 @@ async def test_plot_result_with_figure_id_emits_figure_event() -> None:
     created = next(d for n, d in events if n == "figure")
     assert created["figure_id"] == "1-assumptions/figure.png"
     assert created["interactive_id"] == "1-assumptions/figure.html"
-    # PlotOutcome itself carries neither field; the frontend's inline-image
+    # PlotOutcome itself carries neither field. The frontend's inline-image
     # vs iframe branch keys off media_type, so a plot-rendered figure must
     # carry a real one plus a non-empty name for the chip's label.
     assert created["media_type"] == "image/png"

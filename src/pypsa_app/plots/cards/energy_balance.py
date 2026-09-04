@@ -2,7 +2,7 @@
 """energy_balance: supply vs demand (TWh/a) at a bus carrier, one network.
 
 Results card: who supplied the energy and who consumed it, at the chosen
-bus carrier (default AC -- electricity). Positive = supply, negative =
+bus carrier (default AC, electricity). Positive = supply, negative =
 withdrawal. A network renders against --reference automatically.
 
 Ported from zygon's plots/energy_balance.py onto the --source/--reference

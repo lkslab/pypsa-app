@@ -3,7 +3,7 @@
 
 Results card: what energy costs at the margin in this solve. One bar per
 bus carrier: the snapshot-weighted mean of the carrier's nodal prices,
-buses within a carrier weighted EQUALLY -- not by demand, so a small bus
+buses within a carrier weighted EQUALLY, not by demand, so a small bus
 counts like a large one. The scarcity signature (how the extreme hours
 look) is its own card: price_duration.
 
@@ -32,7 +32,7 @@ SCHEMA = {
 
 
 def mean_prices(net: pypsa.Network) -> dict[str, float]:
-    """Snapshot-weighted mean marginal price per bus carrier; buses within
+    """Snapshot-weighted mean marginal price per bus carrier. Buses within
     a carrier enter unweighted."""
     mp = net.buses_t.marginal_price
     if mp.empty:

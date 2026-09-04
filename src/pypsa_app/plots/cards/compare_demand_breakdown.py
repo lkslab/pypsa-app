@@ -3,7 +3,7 @@
 stacked.
 
 The comparative twin of demand_breakdown: ONE stacked bar per network,
-load carriers as the segments -- the validation-time check that a bundle
+load carriers as the segments, the validation-time check that a bundle
 changed the ask by exactly as much as it promised, across every variant
 at once.
 

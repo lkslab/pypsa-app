@@ -2,15 +2,15 @@
 """merit_order: the supply stack at one moment, who sets the price.
 
 Results card: every supply unit at the selected transmission nodes,
-sorted by marginal cost ascending -- block width = capacity available at
-the snapshot (GW), block color = carrier -- with a dashed line at the
+sorted by marginal cost ascending, block width = capacity available at
+the snapshot (GW), block color = carrier, with a dashed line at the
 nodes' electricity load in that hour. Where the line cuts the stack is
-the price-setting unit; everything right of it is headroom. Generators
-and storage units are read directly; sector-coupled networks deliver
+the price-setting unit, everything right of it is headroom. Generators
+and storage units are read directly, sector-coupled networks deliver
 thermal power through links, costed at (marginal_cost + fuel-bus
-dual)/efficiency -- the short-run cost of a MWh of electricity. `nodes`
+dual)/efficiency, the short-run cost of a MWh of electricity. `nodes`
 restricts the curve to a judgement-picked subset (one country, one
-region); imports/exports across the subset boundary are not part of the
+region), imports/exports across the subset boundary are not part of the
 curve. Renders honestly on unsolved networks: nameplate p_nom, zero fuel
 price, no nodal-price cross-check.
 
@@ -74,7 +74,7 @@ SCHEMA = {
 MIN_CAP_GW = 1e-3
 # near-zero-cost blocks (the whole renewable shoulder) form the no-marginal-
 # cost band: minimum display height, centered on the x-axis so the band
-# visibly MEANS zero -- display only, the numbers keep the true costs
+# visibly MEANS zero. Display only, the numbers keep the true costs
 FLOOR = 2.0
 _SAMPLE_NODES = 10
 # a link port at/below this efficiency is power-CONSUMING (pipeline
@@ -86,8 +86,8 @@ NodePick = tuple[set[str], dict[str, str], str | list[str]]
 
 
 def pick_nodes(n: pypsa.Network, param: str, *, strict: bool = True) -> NodePick | None:
-    """(node_set, to_node, scope) -- scope is "all" or the requested list.
-    strict errors with near-misses; strict=False returns None on any miss
+    """(node_set, to_node, scope), scope is "all" or the requested list.
+    strict errors with near-misses, strict=False returns None on any miss
     (the reference-network path, where a mismatch downgrades, not aborts)."""
     nodes, to_node = lib.transmission_nodes(n)
     if not param:
@@ -115,7 +115,7 @@ def node_load(
     n: pypsa.Network, node_set: set[str], to_node: dict[str, str]
 ) -> pd.Series:
     """Electricity load at the selected nodes, MW per snapshot: loads whose
-    bus rolls up (via `location`) to a selected transmission node -- static
+    bus rolls up (via `location`) to a selected transmission node, static
     p_set scalars and dynamic p_set columns alike (sector networks carry
     both). Heat/H2/... loads sit on non-electricity buses and drop out."""
     dyn = n.loads_t.p_set
@@ -143,7 +143,7 @@ def pick_snapshot(n: pypsa.Network, param: str, load: pd.Series) -> Any:
 
 
 def _cap_col(df: pd.DataFrame) -> str:
-    """The fleet pattern: p_nom_opt when solved, p_nom otherwise -- and a
+    """The fleet pattern: p_nom_opt when solved, p_nom otherwise. A
     prepared network's all-zero p_nom_opt column also falls back."""
     if (
         "p_nom_opt" in df
@@ -166,7 +166,7 @@ def supply_curve(
     cap_gw, cost_eur_mwh), sorted by cost ascending (stable, so pins are
     deterministic). Generators + storage units on electricity buses, plus
     power-delivering links (thermal plants in sector networks) at their
-    elec output port; the fleet reading's exclusions apply (pseudo-
+    elec output port. The fleet reading's exclusions apply (pseudo-
     generators, distribution/charger/v2g/heat-pump links)."""
 
     def dyn_at(tdf: pd.DataFrame, name: str, static: float) -> float:
@@ -225,7 +225,7 @@ def supply_curve(
 
 
 def clearing_unit(curve: pd.DataFrame, load_gw: float) -> dict[str, Any] | None:
-    """The first unit at which the cumulative stack covers the load -- the
+    """The first unit at which the cumulative stack covers the load, the
     price setter. None when the load exceeds the whole stack."""
     cum = curve.cap_gw.cumsum()
     hit = cum[cum >= load_gw - _NEAR_LOAD]

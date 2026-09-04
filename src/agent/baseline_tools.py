@@ -141,6 +141,6 @@ async def get_baseline(
     """Read the project's current baseline status, without dispatching a run.
 
     Returns {"ready": false, "status": "absent"} when no baseline run exists
-    yet for this model and variant; call ensure_baseline to create one.
+    yet for this model and variant. Call ensure_baseline to create one.
     """
     return await get_baseline_impl(ctx.deps, model, variant)

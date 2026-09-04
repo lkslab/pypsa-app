@@ -1,7 +1,7 @@
 """Shared machinery for the plot library: loading, params, house style, output.
 
 Every card under cards/ is a deterministic script with ONE adaptation
-surface: --params (validated against the card's schema; unknown keys and
+surface: --params (validated against the card's schema, unknown keys and
 bad types error with the legal values so an agent can self-correct). Cards
 never accept freehand code.
 
@@ -11,8 +11,8 @@ MODELS_DIR, baseline_solved, the --baseline/--variant flags, the
 `baseline:` token in resolve_network, the git rev-parse template SHA, and
 resolve_reference's manifest walk plus _cross_horizon. --source (a JSON
 object the caller composes) replaces every place the original inferred
-provenance from a model/workspace tree; the card never adds an absolute
-path to it. --reference is now explicit: a path or 'none'; reference_note
+provenance from a model/workspace tree, the card never adds an absolute
+path to it. --reference is now explicit: a path or 'none'. reference_note
 carries zygon's cross-horizon skip check and its stderr message forward.
 
 Card CLI contract, run under the same python that has pypsa importable:
@@ -28,7 +28,7 @@ The comparative cards take a SET of networks instead:
         [--basemaps DIR] --outdir DIR
 
 Exit 0 and `emitted: figure.png figure.html meta.json` on stdout on
-success; exit 2 with the legal values on a --params schema error; exit 1
+success, exit 2 with the legal values on a --params schema error, exit 1
 with one stderr line on any other failure.
 
 Outputs (the artifact triple):
@@ -109,7 +109,7 @@ def run_card(main: Callable[[], None]) -> None:
 
 
 def refs_schema(unit: str, scope_key: str = "carrier") -> dict[str, Any]:
-    """The shared SCHEMA entry for the validation-overlay param; cards
+    """The shared SCHEMA entry for the validation-overlay param. Cards
     splice it in with their unit and scope key filled ("carrier" on
     per-carrier bar cards, "network" on the per-network comparative
     cards)."""
@@ -510,13 +510,13 @@ def onshore_regions(nc_path: Path, n: pypsa.Network) -> dict[str, list[Any]] | N
     (the first parent holding resources/), glob
     resources/**/regions_onshore*.geojson and return {node: [exterior
     rings]} from the file whose feature names match the network's AC bus
-    names (exact match preferred; a coarser network's node set is a subset
-    of a finer one's; MultiPolygon nodes carry several rings). None when
+    names (exact match preferred, a coarser network's node set is a subset
+    of a finer one's, MultiPolygon nodes carry several rings). None when
     nothing matches. This is exactly the project workdir layout:
     resources/ sits next to the run's networks.
 
     AC only, never the full AC/DC transmission-node set: onshore regions
-    are drawn per AC bus (DC buses -- HVDC converter stations -- carry no
+    are drawn per AC bus (DC buses, HVDC converter stations, carry no
     region of their own), matching zygon's call sites."""
     root = None
     for parent in Path(nc_path).resolve().parents:
@@ -559,7 +559,7 @@ def finish(  # noqa: PLR0913, PLR0917 (matches the documented finish interface)
     mpl_fig: Figure,
     plotly_fig: Any | None = None,
 ) -> None:
-    """Write the artifact triple; print the emitted file names."""
+    """Write the artifact triple, print the emitted file names."""
     outdir.mkdir(parents=True, exist_ok=True)
     png = outdir / "figure.png"
     mpl_fig.savefig(png)  # dpi from savefig.dpi (house style: 200)
@@ -753,7 +753,7 @@ def barh_vs(  # noqa: PLR0912, PLR0913, PLR0915, PLR0917 (matches the documented
                 )
             else:
                 # plotly's category y-axis reads numbers as indices into
-                # disp order (= names order); mpl y is that index reversed
+                # disp order (= names order), mpl y is that index reversed
                 idx = len(names) - 1 - it["pos"]
                 pfig.add_shape(
                     type="line", x0=v, x1=v, y0=idx - 0.4, y1=idx + 0.4, line=line
@@ -973,7 +973,7 @@ def transmission_nodes(n: pypsa.Network) -> tuple[pd.DataFrame, dict[str, str]]:
     """The map's bus set: transmission-level buses only. Eur sector
     networks co-locate a "low voltage" distribution bus with every AC bus,
     plotting both doubles the bus count on identical coordinates. Returns
-    (nodes, to_node): nodes = the AC/DC bus frame; to_node maps EVERY
+    (nodes, to_node): nodes = the AC/DC bus frame, to_node maps EVERY
     electricity bus onto its transmission node (via the `location` column
     when the model carries one, else itself)."""
     nodes = n.buses[n.buses.carrier.isin(("AC", "DC"))]
@@ -1065,7 +1065,7 @@ def capacity_gw(
 ) -> dict[str, float]:
     """{carrier: GW} across generators + storage_units. Uses p_nom_opt when
     solved, p_nom otherwise. sector='power' keeps only units on
-    electricity buses; 'all' is the raw component sum."""
+    electricity buses, 'all' is the raw component sum."""
     out: dict[str, float] = {}
     keep = elec_buses(n) if sector == "power" else None
     for comp in ("generators", "storage_units"):

@@ -5,7 +5,7 @@ Shows the total demand the study will optimize against: load time series at
 model resolution, annual energy (TWh) and peak (GW) headline numbers, split
 by load carrier when the network carries more than one (sector-coupled
 networks). The bundle's agreed demand transformation (a scale factor) is
-overlaid dashed, so the user signs off on the ACTUAL optimization input --
+overlaid dashed, so the user signs off on the ACTUAL optimization input,
 and a post-run re-render against the run's own network exposes any silent
 demand-side config failure (intended vs realized).
 
@@ -44,9 +44,9 @@ SCHEMA = {
 }
 
 # beyond this many snapshots a raw line is an unreadable smear (a full
-# hourly year is 8760): draw the weekly mean thick with the within-week
-# min-max envelope shaded -- the envelope keeps the fluctuation, and its
-# asymmetry around the mean keeps the direction
+# hourly year is 8760), so draw the weekly mean thick with the within-week
+# min-max envelope shaded. The envelope keeps the fluctuation and its
+# asymmetry around the mean visible.
 LONG_SNAPSHOTS = 800
 
 

@@ -1,9 +1,9 @@
 #!/usr/bin/env python
 """dispatch: stacked generation by carrier over time, load line on top.
 
-Results card: HOW the system met demand hour by hour -- the picture that
+Results card: HOW the system met demand hour by hour, the picture that
 explains storage cycling, curtailment and peaker use. Generators + storage
-discharge on electricity buses, stacked; total load as a dashed line.
+discharge on electricity buses, stacked, total load as a dashed line.
 
 Ported from zygon's plots/dispatch.py onto the --source/--reference CLI
 contract (lib.py's module docstring).

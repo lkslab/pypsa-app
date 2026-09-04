@@ -3,7 +3,7 @@
 
 Validation card (enderpearl block 02): what the study is asked to serve,
 split by demand carrier. Complements demand_validation (which shows the
-total's time shape). A network renders against --reference automatically --
+total's time shape). A network renders against --reference automatically,
 a demand delta here means the bundle changed the ask.
 
 Ported from zygon's plots/demand_breakdown.py onto the --source/--reference

@@ -221,7 +221,7 @@ def test_deleted_baseline_overlay_skips_the_reference_instead_of_500(
     client: TestClient, db: Session
 ) -> None:
     """A COMPLETED baseline row whose overlay config was since deleted must
-    not 500 an auto-reference network render; the reference is just skipped."""
+    not 500 an auto-reference network render. The reference is just skipped."""
     user = add_user(db, UserRole.ADMIN)
     project = _new_project(db, user)
     _baseline_run(db, project, RunStatus.COMPLETED)

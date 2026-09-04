@@ -4,14 +4,14 @@
 THE pathway card: for multi-horizon studies (myopic foresight, one
 network per horizon) it shows, per carrier, one bar per horizon, split
 into capacity CARRIED into the horizon (solid) vs NEW BUILD in that
-horizon (hatched, build_year == horizon); capacity RETIRED since the
+horizon (hatched, build_year == horizon). Capacity RETIRED since the
 previous horizon (present then, gone now) hangs below the axis in
 reverse hatching, so total(h) = total(prev) - retired + built is read
 directly off the figure. Generators + storage units on electricity buses
 (the sector chain's fuel pseudo-generators are excluded by the power
 filter).
 
-Horizons parse from the network filenames (last 4-digit year); override
+Horizons parse from the network filenames (last 4-digit year), override
 with --params '{"horizons": [2030, 2050]}' when names carry no year.
 
 Ported from zygon's plots/pathway_expansion.py onto lib.parse_multi_args
@@ -65,16 +65,16 @@ SCHEMA = {
 }
 YEAR_RE = re.compile(r"(?:19|20)\d{2}")
 _NEGLIGIBLE = 1e-3  # capacity below this rounds to nothing
-# below this many investment_periods a single network reads as one horizon;
-# at or above it, per-period (perfect foresight) rendering would be needed,
-# which this port does not implement -- see the guard in main()
+# below this many investment_periods a single network reads as one horizon.
+# At or above it, per-period (perfect foresight) rendering would be needed,
+# which this port does not implement, see the guard in main()
 _MULTI_PERIOD_FLOOR = 2
 
 
 def carrier_caps(
     n: pypsa.Network, *, optimised: bool, sector: str, build_year: int | None = None
 ) -> dict[str, float]:
-    """{carrier: GW} over generators+storage_units on power buses;
+    """{carrier: GW} over generators+storage_units on power buses.
     build_year filters to that cohort (new build of the horizon)."""
     out: dict[str, float] = {}
     keep = lib.elec_buses(n) if sector == "power" else None

@@ -87,7 +87,7 @@ BASES: dict[str, str] = {
     "other": "#8f948d",
 }
 
-# carrier -> (family, tint step). Extend freely; unknown carriers fall back
+# carrier -> (family, tint step). Extend freely, unknown carriers fall back
 # to the keyword table below, then to ("other", 0).
 FAM: dict[str, tuple[str, int]] = {
     "onwind": ("wind", 0),
@@ -482,11 +482,11 @@ def stacked_bars(  # noqa: PLR0913, PLR0917 (matches the interface's fixed stack
     seg_min_frac: float = 0.04,
     delta_min_frac: float = 0.0075,
 ) -> None:
-    """One stacked bar per network, side by side (labels left to right);
+    """One stacked bar per network, side by side (labels left to right),
     segments are carriers drawn in `order`, filled from the semantic palette.
 
-    series  {label: {carrier: value}}; missing carriers read 0.
-    totals  headline number annotated over each bar (default: the stack sum);
+    series  {label: {carrier: value}}, missing carriers read 0.
+    totals  headline number annotated over each bar (default: the stack sum),
             the signed delta vs the FIRST label is labelled from these.
     marks   per-bar reference level (a CO2 cap, a target) drawn in the
             baseline color across the bar, the bullet tick's sibling. None
@@ -624,7 +624,7 @@ def ref_lines(
     comparison mark (never a legend entry): the inline source text IS the
     identification.
 
-    items   [{"value": float, "label": str, "pos": row/bar index | None}];
+    items   [{"value": float, "label": str, "pos": row/bar index | None}],
             pos=None draws an axis-wide line (totals).
     orient  "h" = horizontal-bar axes (vertical lines at x=value),
             "v" = stacked-bar axes (horizontal lines at y=value).
@@ -708,7 +708,7 @@ def node_blocks(  # noqa: PLR0913, PLR0917 (matches the interface's fixed node_b
     insets: Sequence[float] | None = None,
 ) -> tuple[float, float]:
     """Carrier-split packed rectangles at a map node: parts = [(color, value),
-    ...] SORTED descending by value; the pieces pack flush around the node
+    ...] SORTED descending by value. The pieces pack flush around the node
     (pack_rect: no gaps, no holes, aspect within [1:2, 2:1], big pieces
     innermost), each rectangle's area proportional to its value, total
     footprint = `area` in data-x^2 units. aspect (the axes' y/x aspect)
@@ -819,7 +819,7 @@ def _flow_arrowstyle(
     ), tail
 
 
-_MIN_CORRIDOR_LENGTH = 1e-9  # display-space points; below this p0 == p1
+_MIN_CORRIDOR_LENGTH = 1e-9  # display-space points, below this p0 == p1
 
 
 def flow_arrows(  # noqa: PLR0913, PLR0917 (matches the interface's fixed flow_arrows signature, ported from zygon)

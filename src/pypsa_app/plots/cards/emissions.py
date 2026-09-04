@@ -2,9 +2,9 @@
 """emissions: CO2 emitted vs cap, shadow price, split by carrier.
 
 Results card. Two network shapes handled: sector-coupled networks carry
-an explicit co2/atmosphere bus (balance read via statistics);
-electricity-only networks get emissions computed from generator dispatch
-x carrier co2_emissions / efficiency -- the same arithmetic the model's
+an explicit co2/atmosphere bus (balance read via statistics).
+Electricity-only networks get emissions computed from generator dispatch
+x carrier co2_emissions / efficiency, the same arithmetic the model's
 own constraint uses.
 
 Ported from zygon's plots/emissions.py onto the --source/--reference CLI
@@ -74,7 +74,7 @@ def from_generators(n: pypsa.Network) -> dict[str, float]:
 
 
 def by_carrier_mt(n: pypsa.Network) -> tuple[dict[str, float], str]:
-    """({carrier: MtCO2/a}, method) -- the co2 bus when the network has
+    """({carrier: MtCO2/a}, method), the co2 bus when the network has
     one, else generator dispatch x carrier co2_emissions."""
     out = from_co2_bus(n)
     if out is None:

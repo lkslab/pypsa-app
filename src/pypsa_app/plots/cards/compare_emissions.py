@@ -3,7 +3,7 @@
 
 The comparative twin of emissions: ONE stacked bar per network, emitting
 carriers as the segments, each network's own CO2 cap drawn across its bar
-as a baseline-colored tick -- so "did the constraint bind, and who paid
+as a baseline-colored tick, so "did the constraint bind, and who paid
 for it" reads across the whole set. Sector-coupled networks are read off
 the co2 bus, power-only networks from generator dispatch (per network,
 recorded in meta).

@@ -2,8 +2,8 @@
 """capacity_mix: installed capacity by carrier (GW), one network.
 
 The baseline anchor for "here is your system today", or a run's optimized
-build-out. Generators + storage units; p_nom_opt when solved. A network
-renders against --reference automatically (grey bars + orange deltas);
+build-out. Generators + storage units, p_nom_opt when solved. A network
+renders against --reference automatically (grey bars + orange deltas),
 --reference none disables the comparison.
 
 Ported from zygon's plots/capacity_mix.py onto the --source/--reference

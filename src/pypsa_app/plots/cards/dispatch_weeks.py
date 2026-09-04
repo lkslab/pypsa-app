@@ -3,7 +3,7 @@
 
 The dispatch card renders the whole year, which is unreadable at figure
 width. This card zooms to a small set of windows (default: two one-week
-windows auto-picked from the plotted network's own load -- the
+windows auto-picked from the plotted network's own load, the
 heaviest-load week and the lightest-load week) and draws the full AC-bus
 balance at model resolution in one panel per window: supply stacks up
 (generators, storage discharge and power-delivering links at their
@@ -14,9 +14,9 @@ through conversion links (CSP, battery dischargers, fuel cells) looks
 almost empty in a generators-only stack.
 
 Flexible across one or two networks: plotting a run adds the baseline as
-a second row on top (a network renders against --reference automatically);
+a second row on top (a network renders against --reference automatically),
 plotting a single network, or --reference none, renders one row. Columns
-are the windows; one shared GW scale everywhere.
+are the windows, one shared GW scale everywhere.
 
 Ported from zygon's plots/dispatch_weeks.py onto the --source/--reference
 CLI contract (lib.py's module docstring).
@@ -130,16 +130,16 @@ def balance(n: pypsa.Network) -> tuple[pd.DataFrame, pd.Series]:
 
 
 def window(df: pd.DataFrame | pd.Series, start: str, days: int) -> Any:
-    """The rows inside [start, start + days) -- by TIME, not position, so
+    """The rows inside [start, start + days), by TIME, not position, so
     coarse (3h) snapshot grids window correctly."""
     t0 = pd.Timestamp(start)
     return df[(df.index >= t0) & (df.index < t0 + pd.Timedelta(days=days))]
 
 
 def pick_windows(load: pd.Series, days: int) -> list[Window]:
-    """[(label, start)] chosen from the plotted network's own load: the
+    """[(label, start)] chosen from the plotted network's own load, the
     heaviest-load and the lightest-load window, candidate starts at day
-    boundaries -- deterministic, so QA pins hold."""
+    boundaries, deterministic so QA pins hold."""
     idx = load.index
     span = pd.Timedelta(days=days)
     step = idx[1] - idx[0] if len(idx) > 1 else pd.Timedelta(hours=1)
@@ -237,11 +237,11 @@ def main() -> None:  # noqa: PLR0912, PLR0915 (ported verbatim from zygon's disp
     windows = read_windows(p)
     coarse = False
     if not windows:
-        # a window needs enough snapshots to draw a stack: on segmented /
+        # a window needs enough snapshots to draw a stack. On segmented or
         # coarse grids a week holds 1-3 points, so fall back to ONE
-        # full-span panel and say so in the caption. INDEX spacing, not
-        # weighting mean: a representative week carries hourly rows with
-        # big weightings and windows fine
+        # full-span panel and say so in the caption. This checks INDEX
+        # spacing, not the weighting, since a representative week already
+        # carries hourly rows with big weightings and windows fine.
         diffs = run_load.index.to_series().diff().dropna()
         step_h = float(diffs.median().total_seconds()) / 3600 if len(diffs) else 1.0
         if days * 24 / max(step_h, 1e-9) < _MIN_HOURS_PER_WINDOW:
@@ -251,8 +251,8 @@ def main() -> None:  # noqa: PLR0912, PLR0915 (ported verbatim from zygon's disp
         else:
             windows = pick_windows(run_load, days)
 
-    # one shared carrier order + palette across every panel: by absolute
-    # energy over the windows, so the eye compares like with like
+    # one shared carrier order and palette across every panel, ranked by
+    # absolute energy over the windows, so the eye compares like with like
     def weight(bal: pd.DataFrame) -> pd.Series:
         sub = pd.concat([window(bal, s, days) for _, s in windows])
         return sub.abs().sum()
@@ -267,14 +267,14 @@ def main() -> None:  # noqa: PLR0912, PLR0915 (ported verbatim from zygon's disp
             "window starts against the network's snapshot span"
         )
     # networks may carry different carrier sets (a baseline runs CSP, the
-    # run does not) -- align onto the shared order so every panel stacks
+    # run does not), align onto the shared order so every panel stacks
     # the same segments in the same sequence
     rows = [
         (bal.reindex(columns=order, fill_value=0.0), load, label, wt)
         for bal, load, label, wt in rows
     ]
 
-    # fold the tail into 'other' for DRAWING only -- the legend stays
+    # fold the tail into 'other' for DRAWING only, the legend stays
     # readable on carrier-rich (sector-coupled) networks while meta numbers
     # keep every raw carrier, so the fold never moves a pin
     draw_order = order
@@ -302,8 +302,8 @@ def main() -> None:  # noqa: PLR0912, PLR0915 (ported verbatim from zygon's disp
         for _, s in windows
     ) / 1e3
 
-    # deterministic layout: the PANELS are fixed at a pleasant ~2:1 aspect
-    # and the figure is sized around them -- the legend gets its own
+    # deterministic layout, the PANELS are fixed at a pleasant ~2:1 aspect
+    # and the figure is sized around them. The legend gets its own
     # measured column, so a long carrier list widens the figure instead of
     # squeezing the axes (which is what autolayout negotiation did)
     nrow, ncol = len(rows), len(windows)

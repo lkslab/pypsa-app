@@ -1,23 +1,23 @@
 #!/usr/bin/env python
 """energy_flows: Sankey of annual energy flows (TWh/a), one network.
 
-Results card: the whole-system picture of a SOLVED network -- primary
+Results card: the whole-system picture of a SOLVED network, primary
 supply (fuel-supply generators, renewables, storage inflow, ambient heat
 gained by heat pumps) through the carrier hubs (electricity, H2, gas,
 heat, ...) into final demand, with conversion / transmission / storage
-losses collected in one sink. Nodes are carriers; technologies are the
-ribbons between them. Flows are realized dispatch -- curtailment is
+losses collected in one sink. Nodes are carriers, technologies are the
+ribbons between them. Flows are realized dispatch, curtailment is
 forgone potential, not a flow, and is not shown. Pure round-trip storage
-hubs (battery, water tanks) collapse to their cycle loss; non-energy bus
+hubs (battery, water tanks) collapse to their cycle loss, non-energy bus
 carriers (co2, tonnage buses) are excluded throughout. A technology that
 consumes energy without an energy output (DAC: its products are all mass
-flows) appears as its OWN demand sink, not as a loss -- the energy did its
+flows) appears as its OWN demand sink, not as a loss, the energy did its
 work.
 
 Ported from zygon's plots/energy_flows.py onto the --source/--reference
 CLI contract (lib.py's module docstring). --reference is accepted:
 baseline totals and signed deltas land in meta.numbers and the caption
-only -- there is no Sankey-shaped comparison mark, use compare_runs for a
+only, there is no Sankey-shaped comparison mark, use compare_runs for a
 delta figure.
 
     python -m pypsa_app.plots.cards.energy_flows --network NC \
@@ -54,8 +54,8 @@ SCHEMA = {
     "title": {"type": str, "default": "", "help": "figure title override"},
 }
 
-# bus carriers that count mass, not energy -- never Sankey nodes (unit check
-# below catches the t_co2 buses; the name list covers models whose bus
+# bus carriers that count mass, not energy, never Sankey nodes (unit check
+# below catches the t_co2 buses, the name list covers models whose bus
 # `unit` column is empty)
 NON_ENERGY = {"co2", "co2 stored", "co2 sequestered", "process emissions", "none"}
 ELEC = "electricity"
@@ -87,12 +87,12 @@ class Geo(TypedDict):
 
 
 def _disp(node: Node) -> str:
-    """Raw node name -- DATA key (summarize/meta numbers), never remapped."""
+    """Raw node name, the DATA key (summarize/meta numbers), never remapped."""
     return node[1]
 
 
 def _label(node: Node) -> str:
-    """Front-end display name -- figure text only."""
+    """Front-end display name, figure text only."""
     return house_style.label_for(node[1])
 
 
@@ -132,8 +132,8 @@ def build_flows(  # noqa: PLR0912, PLR0915 (ported verbatim from zygon's energy_
 
     Every edge conserves energy at the hubs it touches: link outputs are
     split pro-rata across the link's inputs, the input/output gap goes to
-    the losses sink (or, when outputs exceed inputs -- heat pumps -- is
-    made up by the synthetic ambient-heat source)."""
+    the losses sink, or, for heat pumps where outputs exceed inputs, is
+    made up by the synthetic ambient-heat source."""
     df = _balance(n).rename("twh").reset_index()
     df.columns = ["component", "carrier", "bus_carrier", "twh"]
     df = df[df.bus_carrier.isin(energy_bus_carriers(n))]
@@ -154,7 +154,7 @@ def build_flows(  # noqa: PLR0912, PLR0915 (ported verbatim from zygon's energy_
         h, name = _hub(bc), str(carrier) or "generator"
         if v > 0:
             # fuel-supply generators carry their bus's carrier name (gas on
-            # gas buses) -- suffix the source so the two nodes read apart
+            # gas buses), suffix the source so the two nodes read apart
             src_name = f"{name} supply" if name == h else name
             add(("src", src_name), ("hub", h), name, v)
         else:  # vented heat and friends
@@ -193,11 +193,11 @@ def build_flows(  # noqa: PLR0912, PLR0915 (ported verbatim from zygon's energy_
         if not ins and not outs:
             continue
         if not outs:
-            # net consumer at every hub. Two very different cases: transport
-            # whose ends merged into one hub (distribution grid, DC,
-            # pipelines -- it DID supply an energy bus, the net is a loss)
-            # vs a true end use whose outputs are all non-energy (DAC -- the
-            # energy did its work, an own demand sink, not a loss)
+            # net consumer at every hub. Transport whose ends merged into one
+            # hub (distribution grid, DC, pipelines) did supply an energy
+            # bus, so the net is a loss. A true end use whose outputs are
+            # all non-energy (DAC) already did its work, so it is its own
+            # demand sink, not a loss.
             dst = LOSSES if gross_out > _EPS else ("sink", name)
             for h, v in ins.items():
                 add(("hub", h), dst, name, v)
@@ -244,8 +244,8 @@ def _conservation_warnings(acc: dict[tuple[Node, Node, str], float]) -> list[str
 def _prune_storage_hubs(
     acc: dict[tuple[Node, Node, str], float],
 ) -> dict[tuple[Node, Node, str], float]:
-    """Collapse pure round-trip hubs (battery, water tanks: one partner hub,
-    no supply, no demand) into a single cycle-loss edge -- the round trip is
+    """Collapse pure round-trip hubs (battery, water tanks, one partner hub,
+    no supply, no demand) into a single cycle-loss edge. The round trip is
     storage detail, not an energy flow the reader should trace."""
     while True:
         hubs = sorted({n[1] for k in acc for n in (k[0], k[1]) if n[0] == "hub"})
@@ -416,11 +416,11 @@ GAP = 0.018
 SPAN = 0.92  # vertical span each column distributes into
 MAX_GAP = 0.14  # sparse columns spread, but never fly to the edges
 
-# semantic vertical bands, top to bottom -- the coarse ordering every network
-# shares (heat over electricity over fuels; the oil chain and the synfuels
-# it becomes -- kerosene, shipping methanol -- at the very bottom, just above
+# semantic vertical bands, top to bottom, the coarse ordering every network
+# shares (heat over electricity over fuels, the oil chain and the synfuels
+# it becomes, kerosene, shipping methanol, at the very bottom, just above
 # losses), so the same carrier reads in the same place across figures.
-# Barycenter refines WITHIN a band; keys are the palette's carrier families
+# Barycenter refines WITHIN a band, keys are the palette's carrier families
 # via house_style.FAM
 _BAND = {
     "heat": 0,
@@ -455,7 +455,7 @@ def _family(name: str) -> str:
 
 
 def _node_bands(edges: list[Edge]) -> dict[Node, int]:
-    """{node: band}: hubs from their carrier family; sources and sinks
+    """{node: band}: hubs from their carrier family, sources and sinks
     follow the hub they exchange the most energy with."""
     band: dict[Node, int] = {}
     partner: dict[Node, dict[Node, float]] = {}
@@ -478,8 +478,8 @@ def _node_bands(edges: list[Edge]) -> dict[Node, int]:
 
 def _place(colnodes: list[Node], height: dict[Node, float]) -> dict[Node, float]:
     """Seed placement: distribute a column's nodes top-down over the
-    vertical span, centered; {node: center}. Gaps widen (up to MAX_GAP)
-    when a column has room."""
+    vertical span, centered. Returns {node: center}. Gaps widen (up to
+    MAX_GAP) when a column has room."""
     total = sum(height[n] for n in colnodes)
     k = len(colnodes)
     gap = GAP if k < 2 else min(max((SPAN - total) / (k - 1), GAP), MAX_GAP)  # noqa: PLR2004 (ported single-node-column threshold from zygon's energy_flows _place)
@@ -500,7 +500,7 @@ def _resolve(
     clusters set at their members' mean desired position, then everything
     clamps into the span. This is what lets a sparse column sit WHERE its
     connections are (an oil hub low, a heat hub high) instead of centering
-    on the figure; {node: center}."""
+    on the figure. Returns {node: center}."""
     clusters: list[list[Any]] = []  # [top, total_height, [(node, off)], want, k]
     for n in colnodes:
         h = height[n]

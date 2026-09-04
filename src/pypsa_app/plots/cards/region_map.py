@@ -6,7 +6,7 @@ what moved, region_map = what a quantity looks like per region): the
 model's own onshore regions filled by a sequential ramp of the quantity's
 semantic family, node dots + value labels on top, colorbar. `quantity`
 selects the reading: `price` (snapshot-weighted mean marginal price of
-`bus_carrier` buses, rolled onto transmission nodes -- the regional
+`bus_carrier` buses, rolled onto transmission nodes, the regional
 electricity price by default, the regional H2 price on sector networks),
 `demand` (annual TWh/a of ALL loads rolled onto their node), `fleet`
 (attached fleet GW). The choropleth IS the card: a network whose regions

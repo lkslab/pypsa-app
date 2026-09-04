@@ -3,16 +3,16 @@
 
 Validation card (enderpearl block 05), read from the NETWORK (not the costs
 csv), so it shows the numbers after every config override. Two rows:
-renewables on top (annualised capex + capacity-factor range -- no marginal
+renewables on top (annualised capex + capacity-factor range, no marginal
 cost, theirs is ~0), and below the thermal side: fuel costs (EUR/MWh
 thermal), plant & storage capex, and conversion efficiency. Unit discipline:
 link-implemented plants (OCGT/CCGT/CHP/...) carry capital_cost per kW of
-fuel INPUT -- here everything is converted to per-kW ELECTRIC OUTPUT
+fuel INPUT, here everything is converted to per-kW ELECTRIC OUTPUT
 (capex / efficiency), so generator- and link-implemented plants read on one
 scale. Fuel costs come from the fuel-supply buses where the model has them
 (sector-coupled), else implied as plant marginal cost x efficiency
 (power-only). Load-shedding pseudo-capacity is always excluded. A network
-renders against --reference automatically (tick marks) -- a delta here
+renders against --reference automatically (tick marks), a delta here
 means the bundle changed signed-off economics.
 
 Ported from zygon's plots/assumptions.py onto the --source/--reference CLI
@@ -72,9 +72,9 @@ def _cap_col(df: pd.DataFrame) -> pd.Series:
 
 def read_rows(net: pypsa.Network) -> Rows:  # noqa: PLR0912, PLR0915 (ported verbatim from zygon's assumptions read_rows)
     """{"renewables": {carrier: {...}}, "plants": {...}, "fuels": {...}}.
-    renewables = elec-bus generators with a p_max_pu feed-in series;
+    renewables = elec-bus generators with a p_max_pu feed-in series,
     plants = dispatchable generators + storage units + power-delivering
-    links (capex in OUTPUT units); fuels = EUR/MWh thermal."""
+    links (capex in OUTPUT units), fuels = EUR/MWh thermal."""
     elec = lib.elec_buses(net)
     wgt = net.snapshot_weightings.objective
     gen = net.generators[~net.generators.carrier.isin(EXCLUDE)]
@@ -121,7 +121,7 @@ def read_rows(net: pypsa.Network) -> Rows:  # noqa: PLR0912, PLR0915 (ported ver
                 "kind": "storage",
                 "p_nom_gw": round(float(w.sum()) / 1e3, 3),
                 "capex_eur_per_kw_a": round(_wavg(g, w, "capital_cost") / 1e3, 2),
-                # round-trip where the unit charges; inflow-driven hydro
+                # round-trip where the unit charges, inflow-driven hydro
                 # only ever dispatches
                 "efficiency": round(ed * es if es > 0 else ed, 3),
             }
@@ -169,7 +169,7 @@ def read_rows(net: pypsa.Network) -> Rows:  # noqa: PLR0912, PLR0915 (ported ver
 
     # fuel-supply generators on fuel buses (sector-coupled): marginal_cost
     # IS the fuel price in EUR/MWh thermal. Heat buses carry vent/solar-
-    # thermal pseudo-generators, not fuels -- skipped.
+    # thermal pseudo-generators, not fuels, skipped.
     off = gen[~gen.bus.isin(elec)]
     for carrier, g in off.groupby("carrier"):
         if any(c in pmp.columns for c in g.index):
@@ -336,7 +336,7 @@ def main() -> None:  # noqa: PLR0915 (ported verbatim from zygon's assumptions m
     )
     lib.suptitle(fig, title)
 
-    # fuels read from fuel-supply buses where the model has them; when every
+    # fuels read from fuel-supply buses where the model has them, when every
     # fuel entry is a plant carrier, they were implied (power-only network)
     implied = bool(fuels) and all(c in rows["plants"] for c in fuels)
     caption = (

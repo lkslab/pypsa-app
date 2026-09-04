@@ -5,9 +5,9 @@ Results card (the spatial sibling of energy_flows' Sankey): what actually
 MOVED between regions on a SOLVED network. Each corridor carries two
 arrows, one per direction, thickness proportional to the gross flow in
 that direction summed over the weighted year and measured at the sending
-end; an idle direction draws no arrow, an idle corridor stays as the bare
+end. An idle direction draws no arrow, an idle corridor stays as the bare
 line. `carrier` switches the transport system: elec (AC lines + DC
-links), or the gas / H2 / co2 pipeline networks of sector-coupled runs --
+links), or the gas / H2 / co2 pipeline networks of sector-coupled runs,
 arrows recolored by carrier family. Pipeline endpoints land on their AC
 node via the buses' `location` column, so every system draws on the same
 skeleton.
@@ -64,9 +64,9 @@ class CarrierSpec(TypedDict):
     unit: str
 
 
-# per-system component selection; `rep` names the palette entry the arrows
+# per-system component selection. `rep` names the palette entry the arrows
 # take (house route: house_style.color_for, never a hand-picked hex). CO2
-# pipelines move tonnes, not energy -- the unit follows the system.
+# pipelines move tonnes, not energy, the unit follows the system.
 CARRIERS: dict[str, CarrierSpec] = {
     "elec": {
         "label": "electricity",
@@ -115,7 +115,7 @@ def readings(
     net: pypsa.Network, spec: CarrierSpec, carrier: str, *, strict: bool
 ) -> tuple[pd.DataFrame, Flows]:
     """(buses, {(a, b): [fwd, bwd]}) with a < b, endpoints rolled onto
-    transmission nodes -- paired one-directional pipeline twins and
+    transmission nodes. Paired one-directional pipeline twins and
     parallel lines fold into one corridor."""
     nodes, to_node = lib.transmission_nodes(net)
     buses = nodes.loc[sorted(nodes.index)]
@@ -161,8 +161,8 @@ def readings(
                 add(df.loc[name, "bus0"], df.loc[name, "bus1"], p0s[name])
 
     # elec renders even with zero corridors (isolated one-node or per-node
-    # copper-plate networks are honest, if empty, maps); a pipeline system
-    # that does not exist is a wrong ask -- error with what the network does
+    # copper-plate networks are honest, if empty, maps). A pipeline system
+    # that does not exist is a wrong ask, error with what the network does
     # have, the agent's self-correction surface
     if strict and n_comp == 0 and carrier != "elec":
         have = ", ".join(systems_present(net)) or "none"
@@ -182,7 +182,7 @@ def readings(
 def extent_of(
     bus_frames: list[pd.DataFrame], ring_sets: list[list[Ring] | None]
 ) -> tuple[float, float, float, float]:
-    # frame on the regions the model actually covers when we have them; bus
+    # frame on the regions the model actually covers when we have them, bus
     # coordinates are only the fallback (see network_map)
     rings = [r for rs in ring_sets if rs for r in rs]
     if rings:
@@ -215,7 +215,7 @@ def draw(  # noqa: PLR0913, PLR0917 (ported verbatim from zygon's flow_map draw)
         pa = (buses.loc[a, "x"], buses.loc[a, "y"])
         pb = (buses.loc[b, "x"], buses.loc[b, "y"])
         if max(fwd, bwd) < 0.005 * wmax:
-            # only an idle corridor keeps the bare line; under arrows it
+            # only an idle corridor keeps the bare line, under arrows it
             # would just clutter the two-way reading
             ax.plot(
                 [pa[0], pb[0]],

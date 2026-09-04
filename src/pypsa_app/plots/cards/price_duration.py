@@ -4,7 +4,7 @@
 Results card: a bus carrier's nodal price, averaged across the carrier's
 buses per snapshot, sorted descending over the share of hours. The head
 of the curve is the scarcity hours, the tail the surplus (zero/negative-
-price) hours; a flat curve means no scarcity at this resolution. Mean
+price) hours. A flat curve means no scarcity at this resolution. Mean
 price per carrier is its own card: marginal_prices.
 
 Ported from zygon's plots/price_duration.py onto the --source/--reference
@@ -39,7 +39,7 @@ SCHEMA = {
     "title": {"type": str, "default": "", "help": "figure title override"},
 }
 STYLES = {"AC": "-", "H2": "--"}
-# regime shares: 0.1 clears the noisy_costs jitter; "ceiling" is within 1%
+# regime shares: 0.1 clears the noisy_costs jitter, "ceiling" is within 1%
 # of the curve's own max (= VOLL when shedding binds)
 _ZERO_PRICE_EUR_MWH = 0.1
 _CEILING_FRACTION = 0.99
