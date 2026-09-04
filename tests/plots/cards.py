@@ -95,4 +95,5 @@ CARDS: list[CardCase] = [
     CardCase(
         card="emissions", suffix="+ref", params={"min_mt": 0.0005}, mode="ref"
     ),
+    CardCase(card="energy_flows", suffix="", mode="single"),
 ]
