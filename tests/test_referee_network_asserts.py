@@ -1,0 +1,203 @@
+"""check_network_asserts: did the folded bundle's cited recipe asserts hold
+against a network?
+
+Uses the same fixture knowledge tree as test_referee_config_static.py.
+wind.yaml's pypsa-eur section carries an `asserts` block on the L1 boundary
+variant: one that holds on the committed eur_mini.nc fixture (onwind
+generators exist), one that fails (no offwind-dc generators), one that
+raises (a bogus DataFrame column), and one scoped to the 'prepared' stage
+only, dropped when checking 'solved'.
+"""
+
+from pathlib import Path
+
+import pytest
+
+from pypsa_app.backend.referee.bundle import (
+    Bundle,
+    Change,
+    ConfigChange,
+    ConfigPayload,
+    Iteration,
+    Justification,
+    Trigger,
+    VersionAnchor,
+)
+from pypsa_app.backend.referee.network_asserts import check_network_asserts
+from pypsa_app.backend.referee.verdict import Verdict
+
+KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
+NETWORK_PATH = (
+    Path(__file__).parent
+    / "fixtures"
+    / "plots"
+    / "results"
+    / "baseline"
+    / "networks"
+    / "eur_mini.nc"
+)
+
+
+def _bundle(changes: list[Change]) -> Bundle:
+    return Bundle(
+        schema_version="1",
+        problem="test",
+        model="pypsa-eur",
+        version_anchor=VersionAnchor(ref="abc123", date="2026-01-01"),
+        iterations=[Iteration(id=1, trigger=Trigger(kind="initial"), changes=changes)],
+    )
+
+
+def _config_change(
+    key: str = "renewable.onwind.capacity_per_sqkm",
+    value: object = 4.0,
+    *,
+    book: str = "generation_conversion",
+    recipe: str = "wind",
+    rung: str = "L1",
+) -> ConfigChange:
+    return ConfigChange(
+        kind="config",
+        payload=ConfigPayload(key=key, value=value),
+        justified_by=Justification(book=book, recipe=recipe, rung=rung),  # type: ignore[arg-type]
+    )
+
+
+def _codes(verdict: Verdict, level: str) -> list[str]:
+    return [f.code for f in verdict.findings if f.level == level]
+
+
+def test_wind_l1_citation_passes_and_fails_matching_asserts() -> None:
+    bundle = _bundle([_config_change()])
+
+    verdict = check_network_asserts(
+        bundle, NETWORK_PATH, "solved", KNOWLEDGE_ROOT
+    )
+
+    assert "assert-pass" in _codes(verdict, "pass")
+    fail_messages = [f.msg for f in verdict.findings if f.code == "assert-failed"]
+    assert len(fail_messages) == 1
+    assert "offshore DC wind generators should appear" in fail_messages[0]
+    assert "offwind-dc" in fail_messages[0]
+
+
+def test_assert_that_raises_yields_assert_error() -> None:
+    bundle = _bundle([_config_change()])
+
+    verdict = check_network_asserts(
+        bundle, NETWORK_PATH, "solved", KNOWLEDGE_ROOT
+    )
+
+    error_messages = [f.msg for f in verdict.findings if f.code == "assert-error"]
+    assert len(error_messages) == 1
+    assert "AttributeError" in error_messages[0]
+
+
+def test_knowledge_root_none_yields_only_citation_skip() -> None:
+    bundle = _bundle([_config_change()])
+
+    verdict = check_network_asserts(bundle, NETWORK_PATH, "solved", None)
+
+    assert len(verdict.findings) == 1
+    assert verdict.findings[0].level == "skip"
+    assert verdict.findings[0].code == "citation-skip"
+
+
+def test_prepared_only_assert_dropped_when_checking_solved() -> None:
+    bundle = _bundle([_config_change()])
+
+    verdict = check_network_asserts(
+        bundle, NETWORK_PATH, "solved", KNOWLEDGE_ROOT
+    )
+
+    prepared_only = [
+        f
+        for f in verdict.findings
+        if "prepared-only" in f.msg or "prepared" in f.msg.lower()
+    ]
+    # the prepared-only assert's check is identical to the passing solved one,
+    # so it never surfaces as an extra pass/fail when checking 'solved'.
+    assert not any(f.code in ("assert-pass", "assert-failed") for f in prepared_only)
+
+
+def test_prepared_stage_picks_up_prepared_only_assert() -> None:
+    bundle = _bundle([_config_change()])
+
+    verdict = check_network_asserts(
+        bundle, NETWORK_PATH, "prepared", KNOWLEDGE_ROOT
+    )
+
+    # at 'prepared' both the solved-only asserts are dropped and the
+    # prepared-only one is evaluated instead: still one pass (onwind check)
+    # and no offwind-dc/AttributeError findings from the solved-scoped asserts.
+    assert "assert-pass" in _codes(verdict, "pass")
+    assert "assert-failed" not in _codes(verdict, "fail")
+    assert "assert-error" not in _codes(verdict, "fail")
+
+
+def test_duplicate_citations_evaluate_once() -> None:
+    bundle = _bundle([_config_change(), _config_change(key="renewable.onwind.potential")])
+
+    verdict = check_network_asserts(
+        bundle, NETWORK_PATH, "solved", KNOWLEDGE_ROOT
+    )
+
+    # both changes cite the same (book, recipe, rung); duplicate config keys
+    # collapse in fold() to one entry too, so this also covers the config
+    # collapse -- assert once regardless.
+    assert len(_codes(verdict, "pass")) == 1
+    assert len([f for f in verdict.findings if f.code == "assert-failed"]) == 1
+
+
+def test_missing_network_file_fails(tmp_path: Path) -> None:
+    bundle = _bundle([_config_change()])
+    missing = tmp_path / "does-not-exist.nc"
+
+    verdict = check_network_asserts(bundle, missing, "solved", KNOWLEDGE_ROOT)
+
+    fail_messages = [f.msg for f in verdict.findings if f.code == "network-missing"]
+    assert len(fail_messages) == 1
+    assert "does-not-exist.nc" in fail_messages[0]
+    assert str(tmp_path) not in fail_messages[0]
+
+
+def test_recipe_without_asserts_skips() -> None:
+    bundle = _bundle(
+        [
+            _config_change(
+                key="renewable.hydro.carriers",
+                value=["ror"],
+                recipe="hydro",
+            )
+        ]
+    )
+
+    verdict = check_network_asserts(
+        bundle, NETWORK_PATH, "solved", KNOWLEDGE_ROOT
+    )
+
+    assert "no-asserts" in _codes(verdict, "skip")
+    assert verdict.failed is False
+
+
+def test_no_changes_skips() -> None:
+    bundle = _bundle([])
+
+    verdict = check_network_asserts(
+        bundle, NETWORK_PATH, "solved", KNOWLEDGE_ROOT
+    )
+
+    assert _codes(verdict, "skip") == ["no-changes"]
+
+
+@pytest.mark.parametrize("stage", ["solved", "prepared"])
+def test_unfetched_knowledge_root_yields_only_citation_skip(
+    tmp_path: Path, stage: str
+) -> None:
+    unfetched = tmp_path / "not-fetched-yet"
+    bundle = _bundle([_config_change()])
+
+    verdict = check_network_asserts(bundle, NETWORK_PATH, stage, unfetched)  # type: ignore[arg-type]
+
+    assert len(verdict.findings) == 1
+    assert verdict.findings[0].code == "citation-skip"

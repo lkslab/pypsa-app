@@ -10,7 +10,7 @@ exist in the model's default config, the new value's type must match the
 default's, and the key must have a live consumer (grepped, never invented --
 the worst silent failure is a dead key that lets the run succeed while
 quietly ignoring the change). `justified_by` is resolved through
-agent.knowledge, the one shared citation resolver. The cited recipe's
+referee.citations, the shared citation resolver. The cited recipe's
 `levers` must cover the changed key (WARN only -- a recipe key may record a
 parent path) and the cited rung must sit on the recipe's `boundary` ladder
 for this model (FAIL if the ladder omits it, WARN if the recipe carries no
@@ -22,38 +22,35 @@ finding naming that.
 Ported from zygon's referee/check_config.py and referee/common.py
 (type_compatible, grep_consumers, lever_covers, the boundary-ladder half of
 citation_check, find_recipe). `fold` lives in bundle.py, shared with other
-checkers. Not ported: the kind-rung matrix half of citation_check (already
-enforced bundle-wide in bundle.py's kind-rung-mismatch check),
-payload_patched_config and grep_payload_consumers (method payload
-materialization, deferred), check_anchor_drift (submodule SHA check, out of
-scope for a pure function over explicit roots), and the CLI/--json surface.
+checkers; citation resolution lives in referee/citations.py, shared with
+network_asserts.py. Not ported: the kind-rung matrix half of
+citation_check (already enforced bundle-wide in bundle.py's
+kind-rung-mismatch check), payload_patched_config and
+grep_payload_consumers (method payload materialization, deferred),
+check_anchor_drift (submodule SHA check, out of scope for a pure function
+over explicit roots), and the CLI/--json surface.
 """
 
 import re
 from pathlib import Path
-from typing import Any, cast, get_args
+from typing import Any, cast
 
 import yaml
 
-from agent.knowledge import (
-    KnowledgeError,
-    Model,
-    RecipeBook,
-    load_method,
-    load_recipe,
-    model_section,
-)
 from pypsa_app.backend.referee.bundle import (
     Bundle,
     ConfigChange,
-    Justification,
     MethodPayloadChange,
+    ModelName,
     fold,
+)
+from pypsa_app.backend.referee.citations import (
+    knowledge_available,
+    resolve_method_section,
+    resolve_recipe_section,
 )
 from pypsa_app.backend.referee.verdict import Verdict
 
-_RECIPE_BOOKS: tuple[RecipeBook, ...] = get_args(RecipeBook)
-_METHODS_BOOK = "methods"
 _GREP_CAP = 25
 _MISSING = object()
 
@@ -183,82 +180,12 @@ def _grep_consumers(model_root: Path, token: str, cap: int = _GREP_CAP) -> list[
     return hits
 
 
-def _knowledge_available(knowledge_root: Path | None) -> bool:
-    """A fetched checkout, distinguishable from `None` or a not-yet-fetched
-    root without shelling out to git ourselves."""
-    return knowledge_root is not None and (knowledge_root / "cookbooks").is_dir()
-
-
-def _resolve_recipe_section(
-    addr: str,
-    jb: Justification,
-    model: Model,
-    knowledge_root: Path,
-    verdict: Verdict,
-) -> dict[str, Any] | None:
-    """find_recipe, a thin wrapper over load_recipe + model_section, plus the
-    boundary-ladder half of zygon's citation_check (the kind-rung matrix half
-    is already enforced bundle-wide by bundle.py's kind-rung-mismatch check).
-    """
-    if jb.book not in _RECIPE_BOOKS:
-        verdict.fail(
-            "book-not-citable",
-            f"{addr}: book {jb.book!r} is not a recipe book (citable: "
-            f"{list(_RECIPE_BOOKS)}) -- cite a card-named recipe",
-        )
-        return None
-    try:
-        recipe = load_recipe(knowledge_root, model, jb.book, jb.recipe)
-        section = model_section(recipe, model)
-    except KnowledgeError as e:
-        verdict.fail("citation-unresolvable", f"{addr}: {e}")
-        return None
-
-    ladder = {entry.get("rung") for entry in section.get("boundary") or []}
-    if not ladder:
-        verdict.warn(
-            "ladder-missing",
-            f"{addr}: recipe '{jb.recipe}' carries no boundary ladder for "
-            f"{model} -- rung {jb.rung} is unverifiable",
-        )
-    elif jb.rung not in ladder:
-        verdict.fail(
-            "rung-not-on-ladder",
-            f"{addr}: cites {jb.rung} but the recipe's boundary ladder for "
-            f"{model} only has {sorted(r for r in ladder if r)}",
-        )
-    return section
-
-
-def _resolve_method_section(
-    addr: str,
-    jb: Justification,
-    model: Model,
-    knowledge_root: Path,
-    verdict: Verdict,
-) -> dict[str, Any] | None:
-    """A method_payload's citation, resolved via load_method + model_section."""
-    if jb.book != _METHODS_BOOK:
-        verdict.fail(
-            "book-not-citable",
-            f"{addr}: a method_payload change must cite the "
-            f"{_METHODS_BOOK!r} book, got {jb.book!r}",
-        )
-        return None
-    try:
-        method = load_method(knowledge_root, model, jb.recipe)
-        return model_section(method, model)
-    except KnowledgeError as e:
-        verdict.fail("citation-unresolvable", f"{addr}: {e}")
-        return None
-
-
 def _check_config_change(
     addr: str,
     change: ConfigChange,
     default_cfg: dict[str, Any] | None,
     model_root: Path,
-    model: Model,
+    model: ModelName,
     knowledge_root: Path | None,
     verdict: Verdict,
 ) -> None:
@@ -302,14 +229,14 @@ def _check_config_change(
             f"{addr}: model checkout absent -- consumer check skipped",
         )
 
-    if not _knowledge_available(knowledge_root):
+    if not knowledge_available(knowledge_root):
         verdict.skip(
             "citation-skip",
             f"{addr}: citation not checked -- knowledge base unavailable",
         )
         return
 
-    section = _resolve_recipe_section(
+    section = resolve_recipe_section(
         addr, change.justified_by, model, cast("Path", knowledge_root), verdict
     )
     if section is None:
@@ -329,7 +256,7 @@ def _check_config_change(
 def _check_method_payload_change(
     addr: str,
     change: MethodPayloadChange,
-    model: Model,
+    model: ModelName,
     knowledge_root: Path | None,
     verdict: Verdict,
 ) -> None:
@@ -340,14 +267,14 @@ def _check_method_payload_change(
             f"cites '{change.justified_by.recipe}' -- they must be the same spec",
         )
 
-    if not _knowledge_available(knowledge_root):
+    if not knowledge_available(knowledge_root):
         verdict.skip(
             "citation-skip",
             f"{addr}: citation not checked -- knowledge base unavailable",
         )
         return
 
-    section = _resolve_method_section(
+    section = resolve_method_section(
         addr, change.justified_by, model, cast("Path", knowledge_root), verdict
     )
     if section is not None:
