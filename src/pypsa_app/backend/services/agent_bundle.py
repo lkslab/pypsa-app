@@ -286,7 +286,7 @@ def _verdict_block(
     verdict: BundleVerdict, checks: Verdict | None, manifest_relpath: str | None
 ) -> str:
     lines = [f"Bundle verdict: {verdict}"]
-    if verdict != "pass" and checks is not None:
+    if verdict != "pass" and checks is not None and checks.findings:
         lines.append(checks.fail_lines())
     if manifest_relpath is not None:
         lines.append(f"Manifest: {manifest_relpath} (session artifact)")
@@ -301,13 +301,18 @@ def _pick_network(
 ) -> tuple[Verdict, tuple[NetworkStage, str] | None]:
     """The assert network: the first existing `solved` verify path, else the
     first existing `prepared` one. Every declared path that is missing on
-    disk earns a warn, whether or not it ends up chosen."""
+    disk earns a warn, whether or not it ends up chosen. A `collected` path
+    is never picked as an assert network, but its existence still counts --
+    `no-network` means no verify path exists at all, not just no solved or
+    prepared one."""
     checks = Verdict(checker="bundle-settlement")
     existing: dict[NetworkStage, list[str]] = {"solved": [], "prepared": []}
+    any_existing = False
     for entry in verify:
         stage = entry.get("stage")
         relpath = str(entry.get("path", ""))
         if (workdir / relpath).is_file():
+            any_existing = True
             if stage in existing:
                 existing[stage].append(relpath)
         else:
@@ -316,7 +321,8 @@ def _pick_network(
     for stage in _NETWORK_STAGES:
         if existing[stage]:
             return checks, (stage, existing[stage][0])
-    checks.fail("no-network", "no verify network exists in the workdir")
+    if not any_existing:
+        checks.fail("no-network", "no verify network exists in the workdir")
     return checks, None
 
 
@@ -373,7 +379,13 @@ def _resolve_manifest(
     db: Session, run: Run, index: int
 ) -> tuple[Project, uuid.UUID, dict[str, Any]] | Verdict:
     """The bundle run's project, session id, and manifest, or a single-fail
-    Verdict naming what went wrong."""
+    Verdict naming what went wrong.
+
+    Reading the manifest walks through the project's workdir (a provisioned
+    project's checkout may not be materialized, a manifest may be corrupt),
+    so this catches broadly: anything short of a clean read settles the same
+    way, named by the manifest's session-relative path only.
+    """
     if run.project_id is None or run.agent_session_id is None:
         return _one_fail(
             "bundle-run-unlinked", "run is missing its project or session"
@@ -384,66 +396,83 @@ def _resolve_manifest(
     session_id = run.agent_session_id
     try:
         manifest = read_manifest(project, session_id, index)
-    except (OSError, json.JSONDecodeError):
+    except Exception:
+        logger.warning(
+            "Manifest read failed for run %s at index %s", run.id, index, exc_info=True
+        )
         return _one_fail(
             "manifest-unreadable", f"manifest unreadable: {_manifest_relpath(index)}"
         )
     return project, session_id, manifest
 
 
-def settle_bundle_run(db: Session, run: Run) -> str:
-    """Post-run settlement for a bundle run: checks, manifest rewrite, and
-    the resume text block reporting the verdict.
-
-    Any internal error settles as "infra-error" with a one-line reason
-    instead of raising, so a settlement bug never breaks the resume sweep.
-    """
-    index = bundle_run_index_from_configfile(run.configfile or "")
-    manifest_relpath = _manifest_relpath(index) if index is not None else None
-
-    if run.status in _NO_CHECKS_VERDICT:
-        return _verdict_block(_NO_CHECKS_VERDICT[run.status], None, manifest_relpath)
-
-    if index is None:
-        return _verdict_block(
-            "infra-error",
-            _one_fail("bundle-run-unlinked", "run's configfile is not a bundle run"),
-            manifest_relpath,
-        )
-
-    resolved = _resolve_manifest(db, run, index)
-    if isinstance(resolved, Verdict):
-        return _verdict_block("infra-error", resolved, manifest_relpath)
-    project, session_id, manifest = resolved
-
+def _settle_resolved(
+    run: Run,
+    project: Project,
+    session_id: uuid.UUID,
+    index: int,
+    manifest: dict[str, Any],
+) -> str:
+    """Determine the verdict, rewrite the manifest, and render the text
+    block, once the run's project/session/manifest are all in hand."""
     try:
-        verdict, checks = _settle_completed(project, session_id, index, manifest)
-    except Exception:
+        if run.status in _NO_CHECKS_VERDICT:
+            verdict: BundleVerdict = _NO_CHECKS_VERDICT[run.status]
+            checks = Verdict(checker="bundle-settlement")
+        else:
+            verdict, checks = _settle_completed(project, session_id, index, manifest)
+    except Exception:  # a checker bug must not break the resume
         logger.warning(
             "Bundle settlement checks failed for run %s", run.id, exc_info=True
         )
-        return _verdict_block(
-            "infra-error",
-            _one_fail(
-                "settlement-error", "internal error while running post-run checks"
-            ),
-            manifest_relpath,
+        verdict = "infra-error"
+        checks = _one_fail(
+            "settlement-error", "internal error while running post-run checks"
         )
 
     try:
         _write_manifest_verdict(project, session_id, index, manifest, verdict, checks)
-    except OSError:
+    except Exception:  # the verdict still reaches the chat
         logger.warning("Manifest rewrite failed for run %s", run.id, exc_info=True)
+
+    return _verdict_block(verdict, checks, _manifest_relpath(index))
+
+
+def settle_bundle_run(db: Session, run: Run) -> str:
+    """Post-run settlement for a bundle run: checks, manifest rewrite, and
+    the resume text block reporting the verdict.
+
+    Genuinely total: any internal error, anywhere in the settlement, settles
+    as "infra-error" with a one-line reason instead of raising, so a
+    settlement bug never breaks the resume sweep.
+    """
+    index = bundle_run_index_from_configfile(run.configfile or "")
+    manifest_relpath = _manifest_relpath(index) if index is not None else None
+    try:
+        if index is None:
+            return _verdict_block(
+                "infra-error",
+                _one_fail(
+                    "bundle-run-unlinked", "run's configfile is not a bundle run"
+                ),
+                manifest_relpath,
+            )
+
+        resolved = _resolve_manifest(db, run, index)
+        if isinstance(resolved, Verdict):
+            return _verdict_block("infra-error", resolved, manifest_relpath)
+        project, session_id, manifest = resolved
+
+        return _settle_resolved(run, project, session_id, index, manifest)
+    except Exception:  # the whole settlement body is guarded
+        logger.warning("Bundle settlement crashed for run %s", run.id, exc_info=True)
         return _verdict_block(
             "infra-error",
             _one_fail(
-                "manifest-write-failed",
-                f"could not rewrite manifest: {manifest_relpath}",
+                "settlement-error", "internal error while settling the bundle run"
             ),
             manifest_relpath,
         )
-
-    return _verdict_block(verdict, checks, manifest_relpath)
 
 
 __all__ = [

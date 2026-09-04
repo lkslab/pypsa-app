@@ -871,36 +871,152 @@ def test_settle_bundle_run_no_network_at_all_fails(
     assert any(f["code"] == "no-network" for f in manifest["findings"])
 
 
-def test_settle_bundle_run_failed_status_settles_fail_without_checks(
-    app: FastAPI, db: Session
+def test_settle_bundle_run_failed_status_settles_fail_and_writes_manifest(
+    app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
-    user = add_user(db)
-    session_id = uuid.uuid4()
-    run = _bundle_run(db, user=user, project=None, session_id=session_id)
-    run.status = RunStatus.FAILED
+    user = db.scalar(select(User).where(User.username == "system"))
+    repo = _local_git_repo(tmp_path)
+    project = _registered_project(db, user, repo)
+    session = AgentSession(user_id=user.id, project_id=project.id)
+    db.add(session)
     db.commit()
+    run = _bundle_run(
+        db, user=user, project=project, session_id=session.id, status=RunStatus.FAILED
+    )
+    _write_manifest(project, session.id, 1, run, verify=[])
 
     text = settle_bundle_run(db, run)
 
     assert text == (
         "Bundle verdict: fail\nManifest: runs/1/manifest.json (session artifact)"
     )
+    manifest = read_manifest(project, session.id, 1)
+    assert manifest["verdict"] == "fail"
+    assert manifest["findings"] == []
+    assert "settled_at" in manifest
 
 
-def test_settle_bundle_run_crashed_status_settles_infra_error(
-    app: FastAPI, db: Session
+def test_settle_bundle_run_crashed_status_settles_infra_error_and_writes_manifest(
+    app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
-    user = add_user(db)
-    session_id = uuid.uuid4()
-    run = _bundle_run(db, user=user, project=None, session_id=session_id)
-    run.status = RunStatus.CRASHED
+    user = db.scalar(select(User).where(User.username == "system"))
+    repo = _local_git_repo(tmp_path)
+    project = _registered_project(db, user, repo)
+    session = AgentSession(user_id=user.id, project_id=project.id)
+    db.add(session)
     db.commit()
+    run = _bundle_run(
+        db, user=user, project=project, session_id=session.id, status=RunStatus.CRASHED
+    )
+    _write_manifest(project, session.id, 1, run, verify=[])
 
     text = settle_bundle_run(db, run)
 
     assert text == (
         "Bundle verdict: infra-error\nManifest: runs/1/manifest.json (session artifact)"
     )
+    manifest = read_manifest(project, session.id, 1)
+    assert manifest["verdict"] == "infra-error"
+    assert manifest["findings"] == []
+    assert "settled_at" in manifest
+
+
+def test_settle_bundle_run_missing_manifest_settles_infra_error(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    """No manifest.json was ever written for this index -- read_manifest raises."""
+    user = db.scalar(select(User).where(User.username == "system"))
+    repo = _local_git_repo(tmp_path)
+    project = _registered_project(db, user, repo)
+    session = AgentSession(user_id=user.id, project_id=project.id)
+    db.add(session)
+    db.commit()
+    run = _bundle_run(db, user=user, project=project, session_id=session.id)
+
+    text = settle_bundle_run(db, run)
+
+    assert "Bundle verdict: infra-error" in text
+    assert "runs/1/manifest.json" in text
+    assert str(project_dir(project)) not in text
+
+
+def test_settle_bundle_run_corrupt_manifest_settles_infra_error(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    """Invalid bytes on disk raise UnicodeDecodeError/JSONDecodeError, not caught
+    narrowly before -- the settlement must still return, never raise."""
+    user = db.scalar(select(User).where(User.username == "system"))
+    repo = _local_git_repo(tmp_path)
+    project = _registered_project(db, user, repo)
+    session = AgentSession(user_id=user.id, project_id=project.id)
+    db.add(session)
+    db.commit()
+    run = _bundle_run(db, user=user, project=project, session_id=session.id)
+    bundle_run_dir(project, session.id, 1).joinpath("manifest.json").write_bytes(
+        b"\xff\xfe not valid json or utf-8"
+    )
+
+    text = settle_bundle_run(db, run)
+
+    assert "Bundle verdict: infra-error" in text
+    assert "runs/1/manifest.json" in text
+
+
+def test_settle_bundle_run_project_gone_settles_infra_error(
+    app: FastAPI, db: Session
+) -> None:
+    """A run pointing at a project id that no longer resolves (SQLite does not
+    enforce SET NULL, same gap test_agent_resume.py exercises for sessions)."""
+    user = add_user(db)
+    session_id = uuid.uuid4()
+    run = Run(
+        id=uuid.uuid4(),
+        user_id=user.id,
+        project_id=uuid.uuid4(),
+        agent_session_id=session_id,
+        workflow="dummy",
+        configfile=f"{bundle_run_reldir(session_id, 1)}/config.yaml",
+        kind="bundle",
+        status=RunStatus.COMPLETED,
+    )
+    db.add(run)
+    db.commit()
+
+    text = settle_bundle_run(db, run)
+
+    assert "Bundle verdict: infra-error" in text
+    assert "runs/1/manifest.json" in text
+
+
+def test_settle_bundle_run_collected_only_verify_path_does_not_fail_no_network(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    user = db.scalar(select(User).where(User.username == "system"))
+    repo = _local_git_repo(tmp_path)
+    project = _registered_project(db, user, repo)
+    session = AgentSession(user_id=user.id, project_id=project.id)
+    db.add(session)
+    db.commit()
+    sdir = ensure_session_dir(project, session.id)
+    (sdir / "bundle.yaml").write_text(_bundle_text())
+    collected = project_dir(project) / "results" / "summary.csv"
+    collected.parent.mkdir(parents=True, exist_ok=True)
+    collected.write_text("carrier,capacity\n")
+    run = _bundle_run(db, user=user, project=project, session_id=session.id)
+    _write_manifest(
+        project,
+        session.id,
+        1,
+        run,
+        verify=[{"stage": "collected", "path": "results/summary.csv"}],
+    )
+
+    text = settle_bundle_run(db, run)
+
+    assert "no-network" not in text
+    manifest = read_manifest(project, session.id, 1)
+    assert manifest["verdict"] == "pass"
+    assert not any(f["code"] == "no-network" for f in manifest["findings"])
 
 
 def test_settle_bundle_run_extraction_runs_and_validates_outputs(
