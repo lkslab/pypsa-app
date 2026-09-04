@@ -75,10 +75,6 @@ services:
     container_name: !reset null
     ports: !reset []
 
-  # No shared LLM bridge on the VM yet, so assistant calls fail (as on mbp).
-  cliproxy:
-    profiles: [disabled]
-
   # From compose.test.yaml: the seeded run clones the fixture workflow from here.
   gitserver:
     container_name: !reset null
