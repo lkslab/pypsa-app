@@ -20,7 +20,7 @@ from pydantic_ai import ModelRetry, RunContext
 from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import FunctionToolset
 
-from agent.deps import TurnDeps
+from agent.deps import TurnDeps, back_channel_error
 from agent.deps import headers as _headers
 from agent.knowledge import Model
 from agent.knowledge_tools import ensure_root
@@ -33,17 +33,6 @@ async def _baseline_enabled(
 ) -> ToolDefinition | None:
     """Hide the baseline tools unless the turn has a project."""
     return tool_def if ctx.deps.project is not None else None
-
-
-def _back_channel_error(response: httpx.Response) -> str:
-    """Pull the server's detail string off a non-2xx back-channel response."""
-    try:
-        body = response.json()
-    except ValueError:
-        return response.text or f"request failed with status {response.status_code}"
-    if isinstance(body, dict):
-        return str(body.get("detail", body))
-    return str(body)
 
 
 async def _ensure_knowledge_root(deps: TurnDeps) -> None:
@@ -68,10 +57,10 @@ async def list_baseline_variants_impl(deps: TurnDeps, model: Model) -> dict[str,
     except httpx.HTTPError as e:
         return {"error": f"Could not list baseline variants: {e}"}
     if response.status_code == HTTPStatus.UNPROCESSABLE_ENTITY:
-        raise ModelRetry(_back_channel_error(response))
+        raise ModelRetry(back_channel_error(response))
     if response.is_success:
         return response.json()
-    return {"error": _back_channel_error(response)}
+    return {"error": back_channel_error(response)}
 
 
 async def ensure_baseline_impl(
@@ -88,10 +77,10 @@ async def ensure_baseline_impl(
     except httpx.HTTPError as e:
         return {"error": f"Could not ensure the baseline: {e}"}
     if response.status_code == HTTPStatus.UNPROCESSABLE_ENTITY:
-        raise ModelRetry(_back_channel_error(response))
+        raise ModelRetry(back_channel_error(response))
     if response.is_success:
         return response.json()
-    return {"error": _back_channel_error(response)}
+    return {"error": back_channel_error(response)}
 
 
 async def get_baseline_impl(
@@ -110,10 +99,10 @@ async def get_baseline_impl(
     if response.status_code == HTTPStatus.NOT_FOUND:
         return {"ready": False, "status": "absent"}
     if response.status_code == HTTPStatus.UNPROCESSABLE_ENTITY:
-        raise ModelRetry(_back_channel_error(response))
+        raise ModelRetry(back_channel_error(response))
     if response.is_success:
         return response.json()
-    return {"error": _back_channel_error(response)}
+    return {"error": back_channel_error(response)}
 
 
 @baseline_toolset.tool(prepare=_baseline_enabled)
