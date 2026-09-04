@@ -32,6 +32,7 @@ from pypsa_app.backend.models import (
     Visibility,
 )
 from pypsa_app.backend.services.agent_baseline import (
+    BaselineError,
     baseline_state,
     ensure_baseline,
     find_baseline,
@@ -296,6 +297,41 @@ async def test_ensure_baseline_supersedes_a_failed_run(
     assert created is True
     assert run.id != dead.id
     assert run.kind == "baseline"
+
+
+async def test_ensure_baseline_missing_registered_dir_error_omits_the_path(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    """A registered project whose directory lost its `.git` (moved, deleted)
+    must fail with a client-facing message that never echoes the host path."""
+    user = db.scalar(select(User).where(User.username == "system"))
+    root = tmp_path / "unlinked-repo"
+    root.mkdir()
+    _materialize_config_default(root)
+    project = Project(
+        user_id=user.id, name="p", visibility=Visibility.PRIVATE, path=str(root)
+    )
+    db.add(project)
+    db.flush()
+    session = AgentSession(user_id=user.id, project_id=project.id)
+    db.add(session)
+    db.commit()
+    backend = _add_backend(db)
+
+    with pytest.raises(BaselineError) as exc_info:
+        await ensure_baseline(
+            db,
+            user=user,
+            session=session,
+            project=project,
+            backend=backend,
+            model=MODEL,
+            variant=DEFAULT_VARIANT,
+        )
+
+    message = str(exc_info.value)
+    assert str(root) not in message
+    assert "unavailable" in message
 
 
 # --- back-channel routes -----------------------------------------------------

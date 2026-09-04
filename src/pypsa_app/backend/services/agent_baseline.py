@@ -169,7 +169,7 @@ async def ensure_baseline(
 
     if project.path is not None:
         if not has_workflow_clone(project):
-            msg = f"project directory unavailable: {project.path}"
+            msg = "registered project directory is unavailable"
             raise BaselineError(msg)
         workflow = project.path
     elif project.workflow_url:
