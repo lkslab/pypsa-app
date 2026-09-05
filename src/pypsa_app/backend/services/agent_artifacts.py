@@ -67,7 +67,7 @@ def read_artifact(project: Project, session_id: uuid.UUID, name: str) -> str:
 def _check(project: Project, session_id: uuid.UUID, name: str, text: str) -> Verdict:
     sdir = session_dir(project, session_id)
     if name == "report.md":
-        return check_report(sdir, _STAGE)
+        return check_report(sdir, _STAGE, knowledge_root=settings.knowledge_path)
     if name == "tracker.yaml":
         return check_tracker(sdir, _STAGE)
     bundle, verdict = check_bundle(text)

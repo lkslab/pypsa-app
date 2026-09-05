@@ -1,6 +1,7 @@
 """Artifact back-channel: report.md, tracker.yaml, bundle.yaml over turn tokens."""
 
 import uuid
+from pathlib import Path
 
 import pytest
 from fastapi import FastAPI
@@ -14,6 +15,7 @@ from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.utils.agent_token import mint_turn_token
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
+FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
 
 _BUNDLE_TEXT = """\
 schema_version: "1"
@@ -50,6 +52,7 @@ def app(app_factory) -> FastAPI:
         mode="server",
         agent_service_url="http://agent:8000",
         agent_service_secret="test-secret",
+        knowledge_dir=str(FIXTURE_ROOT),
     )
 
 
@@ -288,6 +291,22 @@ def test_unmaterialized_provisioned_project_is_409(
     r = _get(agent_client, token, "report.md")
 
     assert r.status_code == 409
+
+
+def test_put_report_with_bad_ref_carries_refs_unresolvable(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db)
+    project = _add_project(db, user)
+    materialize(project)
+    token, _session = _mint_turn(db, user, project)
+    content = "<!-- refs: regulation.csv DE-does-not-exist -->\n"
+
+    r = _put(agent_client, token, "report.md", content)
+
+    assert r.status_code == 200, r.text
+    codes = {f["code"] for f in r.json()["verdict"]["findings"]}
+    assert "refs-unresolvable" in codes
 
 
 def test_foreign_turn_token_is_rejected(agent_client: TestClient, db: Session) -> None:
