@@ -10,13 +10,10 @@ from __future__ import annotations
 import shutil
 import uuid
 from dataclasses import dataclass
-from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import httpx
 import pypsa
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
@@ -25,6 +22,12 @@ from pypsa_app.backend.cache import get_network_cache
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Network, User
 from pypsa_app.backend.services.record import write_network_record
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    import httpx
+    from fastapi import FastAPI
 
 
 @pytest.fixture
@@ -88,7 +91,9 @@ def _write(app: FastAPI, network: pypsa.Network, tmp_path: Path) -> MapClient:
 
     with new_session() as db:
         owner = db.scalars(select(User)).one()
-        row = Network(user_id=owner.id, filename="grid.nc", record_path=str(record_path))
+        row = Network(
+            user_id=owner.id, filename="grid.nc", record_path=str(record_path)
+        )
         db.add(row)
         db.commit()
         network_id = row.id
@@ -130,8 +135,12 @@ def test_h2_buses_fold_onto_their_ac_sites_coordinates(sited: MapClient) -> None
     assert set(h2["locations"]["name"]) == {"a0", "a1", "a2"}
     assert set(h2["locations"]["bus"]) == {"h0", "h1", "h2"}
 
-    ac_xy = dict(zip(ac["locations"]["name"], zip(ac["locations"]["x"], ac["locations"]["y"])))
-    h2_xy = dict(zip(h2["locations"]["name"], zip(h2["locations"]["x"], h2["locations"]["y"])))
+    ac_xy = dict(
+        zip(ac["locations"]["name"], zip(ac["locations"]["x"], ac["locations"]["y"]))
+    )
+    h2_xy = dict(
+        zip(h2["locations"]["name"], zip(h2["locations"]["x"], h2["locations"]["y"]))
+    )
     assert h2_xy == ac_xy
 
 

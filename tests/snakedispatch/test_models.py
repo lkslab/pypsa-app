@@ -113,7 +113,7 @@ class TestEnsureUtc:
         assert _ensure_utc(None) is None
 
     def test_naive_datetime_gets_utc_tzinfo(self):
-        dt = datetime(2024, 1, 15, 10, 30, 0)
+        dt = datetime(2024, 1, 15, 10, 30, 0)  # noqa: DTZ001 naive on purpose, the input under test
         result = _ensure_utc(dt)
         assert result.tzinfo == UTC
 

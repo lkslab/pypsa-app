@@ -271,7 +271,7 @@ def test_an_unreadable_source_leaves_no_row_and_no_record(import_env) -> None:
     garbage = make_temp_path(user.id, ".nc")
     garbage.write_bytes(b"definitely not netCDF")
 
-    with pytest.raises(Exception, match=".*"):
+    with pytest.raises(Exception, match=r".*"):
         import_network_file(garbage, "net.nc", user.id, db)
 
     user_dir = settings.networks_path / str(user.id)

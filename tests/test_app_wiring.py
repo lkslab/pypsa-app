@@ -44,7 +44,7 @@ def paths(app: FastAPI) -> set[str]:
 
 def test_the_module_level_app_is_importable() -> None:
     """The point of the refactor: importing main used to be all-or-nothing."""
-    from pypsa_app.backend.main import app  # noqa: PLC0415
+    from pypsa_app.backend.main import app
 
     assert isinstance(app, FastAPI)
     assert f"{API_V1_PREFIX}/networks/" in paths(app)

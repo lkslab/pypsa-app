@@ -183,7 +183,9 @@ class TestMonitorParsing:
 
         with (
             patch.object(backend, "_run_ssh", side_effect=mock_run_ssh),
-            patch("snakedispatch.backends.slurm_ssh.asyncio.sleep", new_callable=AsyncMock),
+            patch(
+                "snakedispatch.backends.slurm_ssh.asyncio.sleep", new_callable=AsyncMock
+            ),
         ):
             exit_code = await backend.monitor(
                 "job-1", "/scratch/jobs/job-1", log_callback
@@ -220,7 +222,7 @@ class _SftpClient:
     async def __aexit__(self, *exc_info):
         return False
 
-    def open(self, path: str, mode: str):  # noqa: ARG002 mirrors asyncssh signature
+    def open(self, path: str, mode: str):
         return _SftpFile(path, self._sink)
 
 
@@ -403,7 +405,7 @@ class TestPrepareUrl:
             return ok
 
         with patch.object(backend, "_run_ssh", side_effect=run_ssh):
-            work_dir, git_ref, git_sha = await backend.prepare(
+            _work_dir, git_ref, _git_sha = await backend.prepare(
                 "job-1", "https://github.com/org/repo.git", git_ref="v1.0"
             )
 
@@ -438,7 +440,7 @@ class TestPrepareUrl:
             return ok
 
         with patch.object(backend, "_run_ssh", side_effect=run_ssh):
-            work_dir, git_ref, git_sha = await backend.prepare(
+            _work_dir, git_ref, git_sha = await backend.prepare(
                 "job-1", "https://github.com/org/repo.git"
             )
 
@@ -464,7 +466,7 @@ class TestPrepareUrl:
             return ok
 
         with patch.object(backend, "_run_ssh", side_effect=run_ssh):
-            work_dir, git_ref, git_sha = await backend.prepare(
+            _work_dir, git_ref, git_sha = await backend.prepare(
                 "job-1",
                 "https://github.com/org/repo.git",
                 git_ref="refs/pull/123/head",
@@ -506,7 +508,9 @@ class TestMonitorErrorRecovery:
     async def test_consecutive_errors_raise_after_10(self, backend):
         with (
             patch.object(backend, "_run_ssh", side_effect=OSError("connection lost")),
-            patch("snakedispatch.backends.slurm_ssh.asyncio.sleep", new_callable=AsyncMock),
+            patch(
+                "snakedispatch.backends.slurm_ssh.asyncio.sleep", new_callable=AsyncMock
+            ),
             pytest.raises(RuntimeError, match="10 consecutive"),
         ):
             await backend.monitor("job-1", "/scratch/jobs/job-1", AsyncMock())
@@ -530,7 +534,9 @@ class TestMonitorErrorRecovery:
 
         with (
             patch.object(backend, "_run_ssh", side_effect=run_ssh),
-            patch("snakedispatch.backends.slurm_ssh.asyncio.sleep", new_callable=AsyncMock),
+            patch(
+                "snakedispatch.backends.slurm_ssh.asyncio.sleep", new_callable=AsyncMock
+            ),
         ):
             exit_code = await backend.monitor(
                 "job-1", "/scratch/jobs/job-1", AsyncMock()
@@ -564,7 +570,7 @@ class TestPrepare:
             return ok
 
         with patch.object(backend, "_run_ssh", side_effect=run_ssh):
-            work_dir, git_ref, git_sha = await backend.prepare(
+            work_dir, _git_ref, _git_sha = await backend.prepare(
                 "job-1", "https://github.com/org/repo.git"
             )
 
@@ -639,7 +645,10 @@ class TestGetConn:
             call_index += 1
             return mock_tunnel if call_index == 1 else mock_conn
 
-        with patch("snakedispatch.backends.slurm_ssh.asyncssh.connect", side_effect=mock_connect):
+        with patch(
+            "snakedispatch.backends.slurm_ssh.asyncssh.connect",
+            side_effect=mock_connect,
+        ):
             conn = await backend._get_conn()
 
         assert conn is mock_conn
@@ -737,9 +746,7 @@ class TestCleanupSlurm:
         assert any("scancel" in cmd for cmd in ssh_calls)
         assert any("rm -rf" in cmd for cmd in ssh_calls)
         kill_cmds = [cmd for cmd in ssh_calls if "kill" in cmd]
-        assert all(
-            "/scratch/jobs/job-1/.pypsa-app/.pid" in cmd for cmd in kill_cmds
-        )
+        assert all("/scratch/jobs/job-1/.pypsa-app/.pid" in cmd for cmd in kill_cmds)
 
 
 class TestSyncSnkmtDbSlurm:

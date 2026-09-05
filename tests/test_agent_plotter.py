@@ -12,10 +12,9 @@ import pytest
 import respx
 from pydantic_ai.messages import ModelResponse, ToolCallPart, ToolReturnPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
-from pydantic_ai.models.test import TestModel
 from pydantic_ai.usage import RunUsage
 
-from agent import plot_tools, tools
+from agent import plot_tools
 from agent.deps import TurnDeps
 from agent.plotter import (
     PlotFailure,
@@ -25,6 +24,7 @@ from agent.plotter import (
     run_plotter,
 )
 from agent.schemas import ProjectDirInfo
+from tests.helpers.agent import tool_names
 
 CARDS_URL = "http://app:8000/api/v1/agent/figures/cards"
 RENDER_URL = "http://app:8000/api/v1/agent/figures/render"
@@ -152,7 +152,9 @@ async def test_render_card_422_is_retried_with_corrected_params_and_succeeds(
     respx.post(RENDER_URL).mock(
         side_effect=[
             httpx.Response(422, json={"detail": "legal params: {'layer': [...] }"}),
-            httpx.Response(201, json=_rendered_figure(figure_id="2-assumptions/figure.png")),
+            httpx.Response(
+                201, json=_rendered_figure(figure_id="2-assumptions/figure.png")
+            ),
         ]
     )
     calls = {"n": 0}
@@ -164,7 +166,11 @@ async def test_render_card_422_is_retried_with_corrected_params_and_succeeds(
                 parts=[
                     ToolCallPart(
                         tool_name="render_card",
-                        args={"plot_id": "assumptions", "params": {"bogus": 1}, "slug": None},
+                        args={
+                            "plot_id": "assumptions",
+                            "params": {"bogus": 1},
+                            "slug": None,
+                        },
                     )
                 ]
             )
@@ -208,9 +214,13 @@ async def test_render_card_422_is_retried_with_corrected_params_and_succeeds(
 
 
 @respx.mock
-async def test_render_card_retries_exhausted_yields_plot_failure(deps: TurnDeps) -> None:
+async def test_render_card_retries_exhausted_yields_plot_failure(
+    deps: TurnDeps,
+) -> None:
     respx.post(RENDER_URL).mock(
-        return_value=httpx.Response(422, json={"detail": "legal params: {'layer': [...]}"})
+        return_value=httpx.Response(
+            422, json={"detail": "legal params: {'layer': [...]}"}
+        )
     )
 
     def model_fn(messages, info: AgentInfo) -> ModelResponse:
@@ -218,7 +228,11 @@ async def test_render_card_retries_exhausted_yields_plot_failure(deps: TurnDeps)
             parts=[
                 ToolCallPart(
                     tool_name="render_card",
-                    args={"plot_id": "assumptions", "params": {"bogus": 1}, "slug": None},
+                    args={
+                        "plot_id": "assumptions",
+                        "params": {"bogus": 1},
+                        "slug": None,
+                    },
                 )
             ]
         )
@@ -490,19 +504,13 @@ async def test_plot_impl_forwards_run_id_into_the_render_source(
 # --- visibility gate -------------------------------------------------------------
 
 
-async def _tool_names(deps: TurnDeps) -> set[str]:
-    model = TestModel(call_tools=[], custom_output_text="ok")
-    await tools.agent.run("hi", deps=deps, model=model)
-    return {t.name for t in model.last_model_request_parameters.function_tools}
-
-
 async def test_plot_tool_exposed_with_a_project(deps: TurnDeps) -> None:
-    assert "plot" in await _tool_names(deps)
+    assert "plot" in await tool_names(deps)
 
 
 async def test_plot_tool_hidden_without_a_project(deps: TurnDeps) -> None:
     deps.project = None
 
-    names = await _tool_names(deps)
+    names = await tool_names(deps)
 
     assert "plot" not in names

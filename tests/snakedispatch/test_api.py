@@ -4,9 +4,8 @@ import asyncio
 from datetime import datetime
 from unittest.mock import AsyncMock
 
-from conftest import SAMPLE_WORKFLOW_ID, create_snkmt_db
-
 from snakedispatch.main import app, create_backend, lifespan
+from tests.snakedispatch.conftest import SAMPLE_WORKFLOW_ID, create_snkmt_db
 
 
 def _setup_snkmt(store, job_id: str) -> None:

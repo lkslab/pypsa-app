@@ -397,7 +397,7 @@ def _check_baseline(sdir: Path, entries: dict[str, Any], verdict: Verdict) -> No
 
 
 def settled_value(text: str, key_id: str) -> Any | None:
-    """One settled key's value, or None when unsettled or unparseable.
+    """One settled key's value, or None when unsettled or unparsable.
 
     Lenient by design. The strict shape check is `check_tracker`'s job.
     This is a plain lookup for callers that just need a value.

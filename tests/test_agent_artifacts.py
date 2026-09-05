@@ -8,10 +8,11 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.routes.agent import router as agent_router
-from pypsa_app.backend.models import AgentMessage, AgentSession, Project, User, UserRole
+from pypsa_app.backend.models import Project, User, UserRole
 from pypsa_app.backend.services.project_workdir import project_dir, session_dir
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.utils.agent_token import mint_turn_token
+from tests.helpers.agent import mint_turn
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 
@@ -72,19 +73,6 @@ def _add_project(db: Session, owner: User) -> Project:
     return project
 
 
-def _mint_turn(
-    db: Session, user: User, project: Project | None = None
-) -> tuple[str, AgentSession]:
-    """A session (optionally in a project) with one turn, plus the turn's token."""
-    session = AgentSession(user_id=user.id, project_id=project.id if project else None)
-    db.add(session)
-    db.flush()
-    turn = AgentMessage(session_id=session.id, role="user", parts={})
-    db.add(turn)
-    db.commit()
-    return mint_turn_token(user.id, turn.id), session
-
-
 def _get(agent_client: TestClient, token: str, name: str):
     return agent_client.get(
         f"{AGENT_PREFIX}/artifacts/{name}",
@@ -116,7 +104,7 @@ def test_get_report_scaffolds_and_creates_session_dir(
     user = add_user(db)
     project = _add_project(db, user)
     materialize(project)
-    token, session = _mint_turn(db, user, project)
+    token, session = mint_turn(db, user, project)
 
     r = _get(agent_client, token, "report.md")
 
@@ -133,7 +121,7 @@ def test_get_tracker_scaffolds_and_creates_session_dir(
     user = add_user(db)
     project = _add_project(db, user)
     materialize(project)
-    token, session = _mint_turn(db, user, project)
+    token, session = mint_turn(db, user, project)
 
     r = _get(agent_client, token, "tracker.yaml")
 
@@ -146,7 +134,7 @@ def test_get_missing_bundle_is_422(agent_client: TestClient, db: Session) -> Non
     user = add_user(db)
     project = _add_project(db, user)
     materialize(project)
-    token, _session = _mint_turn(db, user, project)
+    token, _session = mint_turn(db, user, project)
 
     r = _get(agent_client, token, "bundle.yaml")
 
@@ -160,7 +148,7 @@ def test_get_unknown_artifact_name_is_422(
     user = add_user(db)
     project = _add_project(db, user)
     materialize(project)
-    token, _session = _mint_turn(db, user, project)
+    token, _session = mint_turn(db, user, project)
 
     r = _get(agent_client, token, "not-an-artifact.txt")
 
@@ -173,7 +161,7 @@ def test_put_corrupted_report_returns_failing_verdict_but_persists(
     user = add_user(db)
     project = _add_project(db, user)
     materialize(project)
-    token, session = _mint_turn(db, user, project)
+    token, session = mint_turn(db, user, project)
 
     r = _put(agent_client, token, "report.md", "not a valid report at all")
 
@@ -193,7 +181,7 @@ def test_put_valid_tracker_returns_zero_fails(
     user = add_user(db)
     project = _add_project(db, user)
     materialize(project)
-    token, _session = _mint_turn(db, user, project)
+    token, _session = mint_turn(db, user, project)
 
     r = _put(agent_client, token, "tracker.yaml", 'schema_version: "1"\nkeys: {}\n')
 
@@ -208,7 +196,7 @@ def test_put_bundle_runs_bundle_and_config_static_checks(
     user = add_user(db)
     project = _add_project(db, user)
     materialize(project)
-    token, _session = _mint_turn(db, user, project)
+    token, _session = mint_turn(db, user, project)
 
     r = _put(agent_client, token, "bundle.yaml", _BUNDLE_TEXT)
 
@@ -226,7 +214,7 @@ def test_edit_ambiguous_old_string_is_422(
     user = add_user(db)
     project = _add_project(db, user)
     materialize(project)
-    token, _session = _mint_turn(db, user, project)
+    token, _session = mint_turn(db, user, project)
     content = "line one\nline one\n"
     _put(agent_client, token, "report.md", content)
 
@@ -242,7 +230,7 @@ def test_edit_not_found_old_string_is_422(
     user = add_user(db)
     project = _add_project(db, user)
     materialize(project)
-    token, _session = _mint_turn(db, user, project)
+    token, _session = mint_turn(db, user, project)
     _put(agent_client, token, "report.md", "hello\n")
 
     r = _edit(agent_client, token, "report.md", "does-not-exist", "x")
@@ -257,7 +245,7 @@ def test_edit_unique_old_string_persists_and_returns_verdict(
     user = add_user(db)
     project = _add_project(db, user)
     materialize(project)
-    token, session = _mint_turn(db, user, project)
+    token, session = mint_turn(db, user, project)
     _put(agent_client, token, "report.md", "hello world\n")
 
     r = _edit(agent_client, token, "report.md", "hello", "goodbye")
@@ -270,7 +258,7 @@ def test_edit_unique_old_string_persists_and_returns_verdict(
 
 def test_projectless_session_is_409(agent_client: TestClient, db: Session) -> None:
     user = add_user(db)
-    token, _session = _mint_turn(db, user)
+    token, _session = mint_turn(db, user)
 
     r = _get(agent_client, token, "report.md")
 
@@ -283,7 +271,7 @@ def test_unmaterialized_provisioned_project_is_409(
     """The project exists but no clone has ever been materialized for it."""
     user = add_user(db)
     project = _add_project(db, user)
-    token, _session = _mint_turn(db, user, project)
+    token, _session = mint_turn(db, user, project)
 
     r = _get(agent_client, token, "report.md")
 
@@ -295,7 +283,7 @@ def test_foreign_turn_token_is_rejected(agent_client: TestClient, db: Session) -
     user = add_user(db)
     project = _add_project(db, user)
     materialize(project)
-    _real_token, session = _mint_turn(db, user, project)
+    _real_token, session = mint_turn(db, user, project)
     turn = session.messages[0]
 
     stranger = add_user(db)

@@ -11,8 +11,6 @@ from pypsa_app.backend.api.deps import get_current_user_optional
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
-    AgentMessage,
-    AgentSession,
     Project,
     User,
     UserRole,
@@ -21,7 +19,7 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.services.agent.figures import figure_path, next_figure_index
 from pypsa_app.backend.services.project_workdir import project_dir, session_dir
 from pypsa_app.backend.settings import API_V1_PREFIX
-from pypsa_app.backend.utils.agent_token import mint_turn_token
+from tests.helpers.agent import mint_turn
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 
@@ -77,19 +75,6 @@ def _add_project(
     return project
 
 
-def _mint_turn(
-    db: Session, user: User, project: Project | None = None
-) -> tuple[str, AgentSession]:
-    """A session (optionally in a project) with one turn, plus the turn's token."""
-    session = AgentSession(user_id=user.id, project_id=project.id if project else None)
-    db.add(session)
-    db.flush()
-    turn = AgentMessage(session_id=session.id, role="user", parts={})
-    db.add(turn)
-    db.commit()
-    return mint_turn_token(user.id, turn.id), session
-
-
 def _upload(agent_client: TestClient, token: str, **overrides):
     filename = overrides.pop("filename", "chart.png")
     content = overrides.pop("content", b"fake-png-bytes")
@@ -111,7 +96,7 @@ def test_upload_png_then_get_returns_it_inline(
     user = add_user(db)
     project = _add_project(db, user)
     materialize(project)
-    token, session = _mint_turn(db, user, project)
+    token, session = mint_turn(db, user, project)
 
     r = _upload(agent_client, token, content=b"\x89PNG\r\n\x1a\n")
     assert r.status_code == 201, r.text
@@ -136,7 +121,7 @@ def test_html_figure_is_served_with_sandbox_csp(
     user = add_user(db)
     project = _add_project(db, user)
     materialize(project)
-    token, session = _mint_turn(db, user, project)
+    token, session = mint_turn(db, user, project)
 
     r = _upload(
         agent_client,
@@ -163,7 +148,7 @@ def test_svg_figure_is_served_with_sandbox_csp_and_nosniff(
     user = add_user(db)
     project = _add_project(db, user)
     materialize(project)
-    token, session = _mint_turn(db, user, project)
+    token, session = mint_turn(db, user, project)
 
     r = _upload(
         agent_client,
@@ -184,7 +169,7 @@ def test_svg_figure_is_served_with_sandbox_csp_and_nosniff(
 
 def test_upload_without_a_project_is_409(agent_client: TestClient, db: Session) -> None:
     user = add_user(db)
-    token, _session = _mint_turn(db, user)
+    token, _session = mint_turn(db, user)
 
     r = _upload(agent_client, token)
 
@@ -198,7 +183,7 @@ def test_upload_on_a_provisioned_project_without_checkout_is_409(
     """The project exists but no clone has ever been materialized for it."""
     user = add_user(db)
     project = _add_project(db, user)
-    token, _session = _mint_turn(db, user, project)
+    token, _session = mint_turn(db, user, project)
 
     r = _upload(agent_client, token)
 
@@ -210,7 +195,7 @@ def test_upload_unsupported_extension_is_422(
 ) -> None:
     user = add_user(db)
     project = _add_project(db, user)
-    token, _session = _mint_turn(db, user, project)
+    token, _session = mint_turn(db, user, project)
 
     r = _upload(agent_client, token, filename="report.pdf", content=b"%PDF-1.4")
 
@@ -226,7 +211,7 @@ def test_upload_oversize_is_413_and_leaves_no_file(
     user = add_user(db)
     project = _add_project(db, user)
     materialize(project)
-    token, session = _mint_turn(db, user, project)
+    token, session = mint_turn(db, user, project)
 
     r = _upload(agent_client, token, content=b"x" * 2048)
 
@@ -243,7 +228,7 @@ def test_get_with_malformed_figure_id_is_404(
 ) -> None:
     user = add_user(db)
     project = _add_project(db, user)
-    _token, session = _mint_turn(db, user, project)
+    _token, session = mint_turn(db, user, project)
 
     r = agent_client.get(
         f"{AGENT_PREFIX}/sessions/{session.id}/figures/not-a-figure-id"
@@ -259,7 +244,7 @@ def test_get_with_trailing_newline_figure_id_is_404(
     newline, which `$` would otherwise let slip through as a valid id."""
     user = add_user(db)
     project = _add_project(db, user)
-    _token, session = _mint_turn(db, user, project)
+    _token, session = mint_turn(db, user, project)
 
     with pytest.raises(ValueError, match="malformed figure id"):
         figure_path(project, session.id, f"{uuid.uuid4().hex}.png\n")
@@ -275,7 +260,7 @@ def test_get_unknown_figure_id_is_404(agent_client: TestClient, db: Session) -> 
     user = add_user(db)
     project = _add_project(db, user)
     materialize(project)
-    token, session = _mint_turn(db, user, project)
+    token, session = mint_turn(db, user, project)
     _upload(agent_client, token)
 
     r = agent_client.get(
@@ -289,7 +274,7 @@ def test_get_session_without_project_is_404(
     agent_client: TestClient, db: Session
 ) -> None:
     user = add_user(db)
-    _token, session = _mint_turn(db, user)
+    _token, session = mint_turn(db, user)
 
     r = agent_client.get(
         f"{AGENT_PREFIX}/sessions/{session.id}/figures/{uuid.uuid4().hex}.png"
@@ -304,7 +289,7 @@ def test_reader_of_a_public_project_session_can_get(
     user = add_user(db)
     project = _add_project(db, user, Visibility.PUBLIC)
     materialize(project)
-    token, session = _mint_turn(db, user, project)
+    token, session = mint_turn(db, user, project)
     figure_id = _upload(agent_client, token).json()["figure_id"]
 
     r = other_user_client.get(
@@ -320,7 +305,7 @@ def test_unrelated_user_cannot_get_a_private_sessions_figure(
     user = add_user(db)
     project = _add_project(db, user, Visibility.PRIVATE)
     materialize(project)
-    token, session = _mint_turn(db, user, project)
+    token, session = mint_turn(db, user, project)
     figure_id = _upload(agent_client, token).json()["figure_id"]
 
     r = other_user_client.get(
@@ -336,7 +321,7 @@ def test_unrelated_user_cannot_get_a_private_sessions_figure(
 def test_figure_path_accepts_a_rendered_card_id(db: Session) -> None:
     user = add_user(db)
     project = _add_project(db, user)
-    _token, session = _mint_turn(db, user, project)
+    _token, session = mint_turn(db, user, project)
 
     path = figure_path(project, session.id, "3-capacity_mix/figure.png")
 
@@ -355,7 +340,7 @@ def test_figure_path_rejects_malformed_rendered_card_ids(
 ) -> None:
     user = add_user(db)
     project = _add_project(db, user)
-    _token, session = _mint_turn(db, user, project)
+    _token, session = mint_turn(db, user, project)
 
     with pytest.raises(ValueError, match="malformed figure id"):
         figure_path(project, session.id, figure_id)
@@ -367,7 +352,7 @@ def test_figure_path_rejects_malformed_rendered_card_ids(
 def test_next_figure_index_is_one_on_an_empty_dir(db: Session) -> None:
     user = add_user(db)
     project = _add_project(db, user)
-    _token, session = _mint_turn(db, user, project)
+    _token, session = mint_turn(db, user, project)
 
     assert next_figure_index(project, session.id) == 1
 
@@ -375,7 +360,7 @@ def test_next_figure_index_is_one_on_an_empty_dir(db: Session) -> None:
 def test_next_figure_index_is_max_plus_one_with_gaps(db: Session) -> None:
     user = add_user(db)
     project = _add_project(db, user)
-    _token, session = _mint_turn(db, user, project)
+    _token, session = mint_turn(db, user, project)
     figures_dir = session_dir(project, session.id) / "figures"
     for name in ("1-capacity_mix", "4-dispatch"):
         (figures_dir / name).mkdir(parents=True)

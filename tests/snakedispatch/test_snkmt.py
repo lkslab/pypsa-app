@@ -5,7 +5,6 @@ import sqlite3
 from unittest.mock import AsyncMock, patch
 
 import pytest
-from conftest import SAMPLE_WORKFLOW_ID
 from fastapi import HTTPException
 
 from snakedispatch import snkmt
@@ -16,6 +15,7 @@ from snakedispatch.routes.snkmt import (
     _run_snkmt_query,
     _strip_work_dir,
 )
+from tests.snakedispatch.conftest import SAMPLE_WORKFLOW_ID
 
 _EMPTY_WORKFLOWS_SCHEMA = (
     "CREATE TABLE workflows (id TEXT PRIMARY KEY, snakefile TEXT, "
@@ -126,9 +126,9 @@ class TestRequireSnkmt:
         assert exc_info.value.status_code == 404
 
     def test_raises_500_when_persistence_disabled(self):
-        store_no_persist = __import__("snakedispatch.store", fromlist=["JobStore"]).JobStore(
-            data_dir=None
-        )
+        store_no_persist = __import__(
+            "snakedispatch.store", fromlist=["JobStore"]
+        ).JobStore(data_dir=None)
         record = store_no_persist.create_job("job-no-persist")
         record.status = JobStatus.COMPLETED
 

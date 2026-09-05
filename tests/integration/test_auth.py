@@ -13,9 +13,7 @@ from uuid import uuid4
 import httpx
 import pytest
 
-# Sibling module, not a package import. pytest puts this directory on
-# sys.path, which is how a test reaches the shared helpers in conftest.
-from conftest import BOOTSTRAP_USER
+from tests.integration.conftest import BOOTSTRAP_USER
 
 # For the throwaway accounts this file creates. Clears the server's 8-character
 # floor, and is deliberately not the bootstrap admin's.

@@ -13,15 +13,14 @@ import asyncio
 import logging
 import uuid
 from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING
 
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from prefect import flow
 from prefect.client.orchestration import get_client
 from prefect.client.schemas.objects import StateType
 from prefect.states import State
-from sqlalchemy.orm import Session
 
 import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.database import new_session
@@ -36,6 +35,13 @@ from pypsa_app.backend.services.run_status import (
     REASON_TIMED_OUT,
     REASON_WORKER_LOST,
 )
+from tests.helpers.flows import new_flow_run
+
+if TYPE_CHECKING:
+    from fastapi import FastAPI
+    from sqlalchemy.orm import Session
+
+pytestmark = pytest.mark.prefect
 
 
 @pytest.fixture
@@ -50,9 +56,7 @@ def _noop_flow() -> None:
 
 def _new_flow_run() -> uuid.UUID:
     """Register a fresh flow run, so its id can be a Run's id."""
-    with get_client(sync_client=True) as client:
-        flow_run = client.create_flow_run(_noop_flow)
-    return flow_run.id
+    return new_flow_run(_noop_flow).id
 
 
 async def _set_state(flow_run_id: uuid.UUID, state_type: StateType) -> None:
@@ -319,7 +323,9 @@ async def test_reconcile_queued_row_past_cap_untouched_with_another_fresh_worker
     await _set_state(running_flow_run_id, StateType.RUNNING)
     with new_session() as db:
         queued = add_run(db, run_id=queued_flow_run_id, status=RunStatus.QUEUED)
-        queued.created_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(seconds=10)
+        queued.created_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(
+            seconds=10
+        )
         running = add_run(db, run_id=running_flow_run_id, status=RunStatus.RUNNING)
         running.heartbeat_at = datetime.now(UTC).replace(tzinfo=None)
         db.commit()
@@ -351,7 +357,9 @@ async def test_reconcile_queued_and_its_only_stale_worker_both_force_terminal(
             status=RunStatus.QUEUED,
             callback_url="http://listener.invalid/hook",
         )
-        queued.created_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(seconds=10)
+        queued.created_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(
+            seconds=10
+        )
         running = add_run(
             db,
             run_id=running_flow_run_id,

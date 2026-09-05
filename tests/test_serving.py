@@ -6,7 +6,11 @@ a flow missing from it is a job that never runs and a name drift is a
 `run_deployment` lookup that 404s.
 """
 
+import pytest
+
 from pypsa_app.backend.tasks import serving
+
+pytestmark = pytest.mark.prefect
 
 # Prefect derives a deployment's flow name from the function name.
 EXPECTED_FLOW_NAMES = {

@@ -117,11 +117,10 @@ def _pre_bundle_report(tmp_path: Path) -> str:
         _filled_bullets("<!-- z:policy-context -->", 3, "policy"),
     )
     src = _figure_dir(tmp_path, "1-assumptions", "assumptions")
-    text = text.replace(
+    return text.replace(
         "<!-- z:fig-assumptions -->\n",
         f"<!-- z:fig-assumptions -->\n![assumptions]({src})\n",
     )
-    return text
 
 
 def test_matching_figure_satisfies_required_figure_at_pre_bundle(
@@ -141,7 +140,9 @@ def test_matching_figure_satisfies_required_figure_at_pre_bundle(
 def test_figure_todo_instructs_embedding_under_the_figures_prefix() -> None:
     """The scaffold's TODO must match how the plot tool's figure_id resolves:
     session-relative under `figures/`, never the bare figure_id."""
-    fig = next(fig for sec in SECTIONS for fig in sec.figures if fig.id == "assumptions")
+    fig = next(
+        fig for sec in SECTIONS for fig in sec.figures if fig.id == "assumptions"
+    )
 
     todo = _figure_todo(fig)
 

@@ -24,6 +24,8 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.services.agent import history as build_history_module
 from pypsa_app.backend.services.agent import resume as resume_module
 
+pytestmark = pytest.mark.prefect
+
 
 @pytest.fixture
 def app(app_factory) -> FastAPI:
