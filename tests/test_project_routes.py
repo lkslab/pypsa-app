@@ -438,3 +438,16 @@ def test_read_only_user_cannot_promote_in_public_project(
     )
 
     assert res.status_code == 404
+
+
+def test_create_workspace_without_workflow_is_409(app: FastAPI, db: Session) -> None:
+    owner = add_user(db)
+    project = add_project(db, owner)
+    authenticate_as(app, owner)
+
+    res = TestClient(app).post(
+        f"/projects/{project.id}/workspace", json={"workflow": ""}
+    )
+
+    assert res.status_code == 409, res.text
+    assert res.json()["detail"] == "project has no workflow; pass one to clone"

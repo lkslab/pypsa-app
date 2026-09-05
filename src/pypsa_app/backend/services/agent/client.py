@@ -30,6 +30,7 @@ def _client_and_url(timeout: httpx.Timeout) -> tuple[httpx.AsyncClient, str]:
     """The transport for the current mode. Local drives the agent app in-process."""
     if settings.is_local:
         # Lazy so the agent package is only required when actually running local.
+        # Sanctioned backend->agent import (2nd, alongside referee/citations.py).
         import agent.main  # noqa: PLC0415
 
         client = httpx.AsyncClient(

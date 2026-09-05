@@ -21,8 +21,8 @@ from pypsa_app.backend.models import (
     User,
     UserRole,
 )
-from pypsa_app.backend.services import agent_history as build_history_module
-from pypsa_app.backend.services import agent_resume as resume_module
+from pypsa_app.backend.services.agent import history as build_history_module
+from pypsa_app.backend.services.agent import resume as resume_module
 
 
 @pytest.fixture

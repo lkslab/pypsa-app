@@ -27,9 +27,9 @@ from pypsa_app.backend.models import (
     RunStatus,
     utcnow,
 )
-from pypsa_app.backend.services.agent_bundle import settle_bundle_run
-from pypsa_app.backend.services.agent_history import build_history
-from pypsa_app.backend.services.agent_turns import start_turn
+from pypsa_app.backend.services.agent.bundle import settle_bundle_run
+from pypsa_app.backend.services.agent.history import build_history
+from pypsa_app.backend.services.agent.turns import start_turn
 from pypsa_app.backend.services.backend_registry import backend_registry
 from pypsa_app.backend.services.run_live import prefect_log_text
 

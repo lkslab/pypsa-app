@@ -18,7 +18,7 @@ from pypsa_app.backend.models import (
     UserRole,
     Visibility,
 )
-from pypsa_app.backend.services.agent_figures import figure_path, next_figure_index
+from pypsa_app.backend.services.agent.figures import figure_path, next_figure_index
 from pypsa_app.backend.services.project_workdir import project_dir, session_dir
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.utils.agent_token import mint_turn_token

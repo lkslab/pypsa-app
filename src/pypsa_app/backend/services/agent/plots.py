@@ -17,20 +17,17 @@ import subprocess
 import sys
 from typing import TYPE_CHECKING, Any, Literal
 
-from pydantic import BaseModel
 from sqlalchemy import select
 
 from pypsa_app.backend.models import Run
-from pypsa_app.backend.referee.bundle import (
-    ModelName,  # noqa: TC001 (a pydantic field type, resolved at runtime)
-)
-from pypsa_app.backend.services.agent_baseline import (
+from pypsa_app.backend.schemas.agent import FigureSource, RenderedFigure
+from pypsa_app.backend.services.agent.baseline import (
     BaselineError,
     baseline_state,
     ready_baseline,
 )
-from pypsa_app.backend.services.agent_figures import next_figure_index
-from pypsa_app.backend.services.baseline_profile import ProfileError
+from pypsa_app.backend.services.agent.baseline_profile import ProfileError
+from pypsa_app.backend.services.agent.figures import next_figure_index
 from pypsa_app.backend.services.project_workdir import (
     baseline_config_relpath,
     ensure_session_dir,
@@ -71,33 +68,6 @@ CARD_IDS: frozenset[str] = _card_ids()
 def cards_index() -> str:
     """The plot library's README, the plotter tool's routing table."""
     return importlib.resources.files("pypsa_app.plots").joinpath("INDEX.md").read_text()
-
-
-class FigureSource(BaseModel):
-    """What network a card renders, resolved to a workdir path before the shell-out."""
-
-    kind: Literal["baseline", "network"]
-    model: ModelName = "pypsa-eur"
-    variant: str = "config.yaml"
-    # workdir-relative, kind == "network" only
-    path: str | None = None
-    # kind == "network" only, the id of the run that produced it, needed for
-    # the post-oracle's run_prefix match
-    run_id: str | None = None
-
-
-class RenderedFigure(BaseModel):
-    """One card render's result, ready to hand back to the agent."""
-
-    figure_id: str
-    interactive_id: str
-    name: str
-    caption: str
-    media_type: str = "image/png"
-    plot_id: str
-    params: dict[str, Any]
-    numbers: dict[str, Any]
-    source: dict[str, Any]
 
 
 def _resolve_baseline_run(db: Session, project: Project, source: FigureSource) -> Run:

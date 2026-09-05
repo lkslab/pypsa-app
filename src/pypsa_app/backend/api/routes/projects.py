@@ -79,7 +79,9 @@ from pypsa_app.backend.services.workdir_git import (
     snapshot_tree,
 )
 from pypsa_app.backend.services.workspace import (
+    WorkspaceRequestError,
     ensure_ground_truth,
+    resolve_workspace_workflow,
     workspace_status,
 )
 from pypsa_app.backend.settings import runs_deps_installed, settings
@@ -88,7 +90,7 @@ from pypsa_app.backend.tasks import (
     queue_task,
     register_cloned_workflow_flow,
 )
-from pypsa_app.backend.utils.validation import InvalidPathError, is_http_git_url
+from pypsa_app.backend.utils.validation import InvalidPathError
 
 router = APIRouter()
 local_router = APIRouter()
@@ -321,26 +323,6 @@ def browse_directories(
     return DirectoryListingResponse(path=str(root), parent=parent, entries=entries)
 
 
-def resolve_workspace_workflow(project: Project, workflow: str | None) -> str:
-    """The workflow url to clone, validated. 409 on a pin conflict, 422 on a bad url.
-
-    Shared with the agent back-channel so both surfaces validate identically. A
-    pinned project ignores a matching url and rejects a different one; an unpinned
-    one needs an http(s) url to clone.
-    """
-    if project.workflow_url is not None:
-        if workflow and workflow != project.workflow_url:
-            raise HTTPException(
-                409, "project is already pinned to a different workflow"
-            )
-        return project.workflow_url
-    if not workflow:
-        raise HTTPException(409, "project has no workflow; pass one to clone")
-    if not is_http_git_url(workflow):
-        raise HTTPException(422, "workflow must be an http(s) git URL")
-    return workflow
-
-
 @router.post("/{project_id}/workspace", status_code=202)
 async def create_project_workspace(
     body: WorkspaceCreateRequest,
@@ -353,7 +335,10 @@ async def create_project_workspace(
     project = auth.model
     if workspace_status(project) == "ready" or project.workflow_sha is not None:
         raise HTTPException(409, "project already has a workspace")
-    workflow_url = resolve_workspace_workflow(project, body.workflow)
+    try:
+        workflow_url = resolve_workspace_workflow(project, body.workflow)
+    except WorkspaceRequestError as exc:
+        raise HTTPException(exc.status_code, exc.detail) from exc
     return await queue_task(
         create_workspace_flow,
         owner=auth.user,

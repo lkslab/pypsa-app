@@ -10,7 +10,7 @@ import pytest
 from fastapi import FastAPI
 from sqlalchemy.orm import Session
 
-import pypsa_app.backend.services.agent_turns as turns
+import pypsa_app.backend.services.agent.turns as turns
 from pypsa_app.backend.models import (
     AgentMessage,
     AgentSession,
@@ -19,8 +19,8 @@ from pypsa_app.backend.models import (
     UserRole,
     Visibility,
 )
-from pypsa_app.backend.services.agent_client import TurnEvent
-from pypsa_app.backend.services.agent_turns import TurnBuffer
+from pypsa_app.backend.services.agent.client import TurnEvent
+from pypsa_app.backend.services.agent.turns import TurnBuffer
 from pypsa_app.backend.services.project_workdir import project_dir
 
 

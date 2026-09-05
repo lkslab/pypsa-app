@@ -23,8 +23,8 @@ from sqlalchemy.orm import Session
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import AgentSession, Run, RunStatus, User, UserRole
-from pypsa_app.backend.services import agent_resume as resume_module
 from pypsa_app.backend.services import run_reconcile
+from pypsa_app.backend.services.agent import resume as resume_module
 from pypsa_app.backend.services.callback import PendingCallback
 
 

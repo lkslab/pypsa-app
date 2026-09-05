@@ -48,7 +48,7 @@ from pypsa_app.backend.models import (
     User,
     Visibility,
 )
-from pypsa_app.backend.services import agent_resume as resume_module
+from pypsa_app.backend.services.agent import resume as resume_module
 from pypsa_app.backend.services.backend_registry import LOCAL_BACKEND_URL
 from pypsa_app.backend.services.project_workdir import ensure_session_dir
 from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
