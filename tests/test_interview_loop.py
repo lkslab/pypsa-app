@@ -1,4 +1,4 @@
-"""The phase's acceptance test: one walk of the whole interview loop.
+"""The phase's acceptance test, one walk of the whole interview loop.
 
 Policy query, artifacts, pre-bundle check, bundle submit, run settle, resume,
 results, post-oracle check. Drives the tool impls directly, the way the model
@@ -149,7 +149,7 @@ def app(app_factory) -> FastAPI:
 
 
 def _local_git_repo(tmp_path: Path) -> Path:
-    """A registered project's workdir: a real git checkout the run executes in place."""
+    """A registered project's workdir, a real git checkout the run executes in place."""
     repo = tmp_path / "repo"
     repo.mkdir()
     for args in (

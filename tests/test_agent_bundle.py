@@ -449,7 +449,7 @@ def test_gate_bundle_unresolvable_refs_fails(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     """The report gate must resolve refs against the knowledge root, not skip
-    the check for want of `knowledge_root` -- a bundle citing a nonexistent
+    the check for want of `knowledge_root`. A bundle citing a nonexistent
     policy row is not ready for execution."""
     user = db.scalar(select(User).where(User.username == "system"))
     repo = _local_git_repo(tmp_path)

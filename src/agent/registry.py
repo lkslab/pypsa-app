@@ -4,13 +4,12 @@ The registry (energy_brockhaus) is a longitudinal database of national energy
 targets, assets, subsidies and regulation, shipped as CSV tables under the
 knowledge base's `data/energy_brockhaus/` tree. This module resolves a
 technology alias, brackets a milestone year, ranks scenarios and unions bloc
-rows into a member state's query, mirroring the semantics of the original
-`tools/registry.py` query path.
+rows into a member state's query.
 
-Every function is a pure function of a root directory, so the caller (the
-registry tool, a later phase) is tested against a fixture tree rather than
-the real multi-thousand-row tables. `RegistryError` messages name a table or
-a country code, never a filesystem path.
+Every function is a pure function of a root directory, so the caller is
+tested against a fixture tree rather than the real multi-thousand-row
+tables. `RegistryError` messages name a table or a country code, never a
+filesystem path.
 """
 
 import csv

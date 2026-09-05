@@ -443,7 +443,7 @@ def test_refs_entry_with_no_record_id_fails_refs_table_even_without_a_root(
     tmp_path: Path,
 ) -> None:
     """A bare table name with no record id is malformed, not merely
-    unresolvable -- it must fail regardless of registry availability."""
+    unresolvable. It must fail regardless of registry availability."""
     text = _pre_bundle_report(tmp_path)
     text = text.replace(
         "<!-- z:policy-context -->\n",

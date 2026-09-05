@@ -1,7 +1,7 @@
-"""The check_artifacts tool: a read-only self-check over the artifact back-channel.
+"""The check_artifacts tool, a read-only self-check over the artifact back-channel.
 
-Thin wrapper over the artifacts/check route (task 4). Visibility is gated on
-the session having a project, same as the artifact and bundle tools.
+Thin wrapper over the artifacts/check route. Visibility is gated on the
+session having a project, same as the artifact and bundle tools.
 """
 
 import httpx

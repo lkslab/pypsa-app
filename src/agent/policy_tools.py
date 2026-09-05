@@ -1,19 +1,11 @@
 """Policy registry tools over `agent.registry`, ported from zygon's registry.py.
 
-The resolver hands back whole tables, unfiltered and full of columns the
-model has no use for. These tools decide what the model is allowed to see,
-under CONTEXT.md's policy discipline: coverage comes first, and only for a
-policy-shaped question (targets, mandates, subsidies, phase-outs, not "how
-do I model X"). One table per call, never a dump, so rows are trimmed to a
-model-facing column set and capped. In the report a cited row is plain
-language plus a markdown link to its source, `[instrument or source
-name](source_url)`, with the record id tracked in a machine-facing HTML
-comment right after it; the words "registry", "record_id" and "csv" never
-appear in visible text.
+The resolver hands back whole tables, so these tools trim each row to a
+model-facing column set and cap it, one table per call.
 
-The whole toolset is hidden when the turn carries no knowledge config, using
-the same `ensure_root` and readiness cache as `agent.knowledge_tools`, since
-the registry ships inside the same knowledge checkout.
+The toolset is hidden when the turn carries no knowledge config, using the
+same `ensure_root` and readiness cache as `agent.knowledge_tools`, since the
+registry ships inside the same knowledge checkout.
 """
 
 from collections.abc import Iterator
@@ -158,10 +150,9 @@ async def get_policy_coverage(
     """Check the policy registry's coverage for a country before querying it.
 
     Call this only for policy-shaped questions (targets, mandates, subsidies,
-    phase-outs), never for "how do I model X". Read the verdict per table:
-    complete or partial is worth querying, seed is thin (say so), missing
-    means nothing was collected for that table, not that the country has no
-    policy.
+    phase-outs), never for "how do I model X". Complete or partial is worth
+    querying, seed is thin so say so, and missing means nothing was
+    collected for that table, not that the country has no policy.
     """
     return await get_policy_coverage_impl(ctx.deps, country)
 
@@ -178,12 +169,13 @@ async def query_policy(
     """Fetch one policy table's rows for a country, one table per call.
 
     Filter by year, technology or scenario to keep the answer targeted
-    instead of dumping the whole table; an unresolved technology token
+    instead of dumping the whole table. An unresolved technology token
     retries with the taxonomy names it accepts. When a row backs a claim in
     the report, cite it as plain language plus a markdown link to its
-    source, `[instrument or source name](source_url)`, and track its id in an
-    HTML comment right after: `<!-- refs: <table>.csv <record_id> -->`. Never
-    say "registry" or show a record id or file name in the visible text.
+    source, `[instrument or source name](source_url)`, and track its id in
+    an HTML comment right after it, `<!-- refs: <table>.csv <record_id>
+    -->`. Never say "registry" or show a record id or file name in the
+    visible text.
     """
     return await query_policy_impl(
         ctx.deps,

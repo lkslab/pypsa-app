@@ -1,10 +1,9 @@
-"""The check_artifacts tool: a read-only self-check over report.md and tracker.yaml.
+"""The check_artifacts tool, a read-only self-check over report.md and tracker.yaml.
 
-Thin wrapper over the artifacts/check back-channel (task 4). Visibility is
-gated on the session having a project, the same gate as the artifact and
-bundle tools. The tool never writes anything, it only runs both checks at a
-named stage and hands the model a flat fix list built from either verdict's
-FAIL findings, so it has one list to work down instead of two verdict shapes.
+Thin wrapper over the artifacts/check back-channel. Visibility is gated on
+the session having a project, the same gate as the artifact and bundle
+tools. Returns a flat fix list built from both verdicts' FAIL findings, so
+there is one list to work down instead of two verdict shapes.
 """
 
 from typing import Any, Literal
@@ -64,7 +63,7 @@ async def check_artifacts(
     Run at scoping after editing either artifact, at pre-bundle before
     submit_bundle, and at post-oracle before presenting results to the user
     (it checks that a Results figure cites the run). Returns both verdicts
-    plus a fix list of every '[FAIL] code: msg' line from either one; work
+    plus a fix list of every '[FAIL] code: msg' line from either one. Work
     down that list before moving on.
     """
     return await check_artifacts_impl(ctx.deps, stage)

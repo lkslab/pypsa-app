@@ -1,4 +1,4 @@
-"""CONSULTANT and STUDY text: line budget and drift against the registered tools."""
+"""Line budget and drift checks for the CONSULTANT and STUDY text against the registered tools."""
 
 import re
 

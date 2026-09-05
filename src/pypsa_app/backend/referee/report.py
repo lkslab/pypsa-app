@@ -11,7 +11,7 @@ touching prose.
 Ported from zygon's referee/check_report.py, replacing the loaded YAML dict
 with the SECTIONS spec below and the print-based Report with Verdict.
 
-Not ported from zygon: the --init/--repair CLI (callers own writing
+Not ported from zygon, the --init/--repair CLI (callers own writing
 report_scaffold()'s output to disk).
 """
 
@@ -50,11 +50,8 @@ _MISSING = object()
 _STAGE_ORDER: tuple[Stage, ...] = ("scoping", "pre-bundle", "post-oracle")
 _H2_LEVEL = 2
 
-# the registry the two policy slots are supposed to be grounded in. These
-# marks are provenance vocabulary: expected in an HTML refs comment beside
-# the policy bullets (machine-facing), forbidden in the visible text, since
-# the reader has no reference for record ids or csv names. Visible
-# citations are markdown links to the row's source_url.
+# Provenance vocabulary for the policy registry, allowed only in the
+# machine-facing refs comment, never in the report's visible text.
 REGISTRY_MARKS = (
     "energy_brockhaus",
     "record_id",
@@ -63,6 +60,7 @@ REGISTRY_MARKS = (
     "subsidies.csv",
     "assets.csv",
 )
+# Adds the word `registry` itself, checked only against the visible text.
 JARGON_MARKS = (*REGISTRY_MARKS, "registry")
 _REFS_TABLES = TABLE_FILES
 _SOURCE_LINK_RE = re.compile(r"\]\(https?://")

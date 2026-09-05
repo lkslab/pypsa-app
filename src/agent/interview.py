@@ -1,14 +1,15 @@
-"""The assistant's instruction text: identity plus the interview method.
+"""The assistant's instruction text, identity plus the interview method.
 
-Plain string constants, no logic. `CONSULTANT` is always on: identity, plain
-language, honesty before promises, and the retrieval discipline that keeps
-every model claim tied to a cookbook card instead of memory. `STUDY` is the
-interview method that runs a project session end to end, from the first
-scoping question through a submitted bundle to a closed-out result. Ported
-from zygon's context/CONTEXT.md, reworded around this app's own tools: no
-narration lines, no AskUserQuestion prohibition, no baseline.txt or
-SESSION COMPLETE sentinels, no compute-envelope gate, and only config-kind
-bundle changes, since that is all this deployment executes.
+Plain string constants, no logic. `CONSULTANT` is always on, covering
+identity, plain language, honesty before promises, and the retrieval
+discipline that keeps every model claim tied to a cookbook card instead of
+memory. `STUDY` is the interview method that runs a project session end to
+end, from the first scoping question through a submitted bundle to a
+closed-out result. Ported from zygon's context/CONTEXT.md and reworded
+around this app's own tools, dropping narration lines, the AskUserQuestion
+prohibition, the baseline.txt and SESSION COMPLETE sentinels, the
+compute-envelope gate, and every bundle change kind besides config, since
+that is all this deployment executes.
 """
 
 from pydantic_ai import RunContext

@@ -7,8 +7,8 @@ that rung against the recipe's boundary ladder for the bundle's model.
 Every failure and warning lands on the caller's Verdict, never raised
 past this module.
 
-`parse_refs`/`unresolved_refs` resolve report.md's other kind of citation:
-a `<!-- refs: ... -->` comment naming rows of the policy registry
+`parse_refs`/`unresolved_refs` resolve report.md's other kind of citation, a
+`<!-- refs: ... -->` comment naming rows of the policy registry
 (agent.registry), checked against `record_ids` rather than the knowledge
 base's cards.
 """
@@ -132,10 +132,10 @@ def unresolved_refs(
 ) -> list[str] | None:
     """The "<table>.csv <id>" entries absent from the policy registry.
 
-    None when the registry itself is unavailable: no knowledge root given,
-    or a named table's csv could not be loaded. A ref naming a table
-    outside the registry is skipped here. The caller flags that case on
-    its own terms.
+    None when the registry itself is unavailable, either no knowledge root
+    was given or a named table's csv could not be loaded. A ref naming a
+    table outside the registry is skipped here. The caller flags that case
+    on its own terms.
     """
     if knowledge_root is None:
         return None

@@ -3,7 +3,7 @@
 The tools are thin over `agent.registry`, so these tests run against the same
 mini energy_brockhaus fixture the registry tests use and never clone.
 `knowledge_tools._ready` is primed with the fixture root so `ensure_root`
-never reaches git. What is worth pinning here is the shape the model sees:
+never reaches git. What is worth pinning here is the shape the model sees,
 coverage first, one table per call, rows capped and trimmed to model-facing
 columns with empty strings dropped.
 """
