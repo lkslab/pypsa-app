@@ -25,7 +25,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import timedelta
+from dataclasses import dataclass
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from prefect import get_client
@@ -34,6 +35,7 @@ from sqlalchemy import select
 
 if TYPE_CHECKING:
     import uuid
+    from collections.abc import Sequence
 
     from prefect.client.schemas.objects import FlowRun
 
@@ -60,6 +62,31 @@ logger = logging.getLogger(__name__)
 # Hold references to fire-and-forget callback/resume tasks so they are not
 # garbage collected mid-flight.
 _background_tasks: set[asyncio.Task[Any]] = set()
+
+# Consecutive loop failures before escalating from WARNING to ERROR. One
+# minute at the default 10s run_sync_interval.
+_ESCALATION_THRESHOLD = 6
+
+
+@dataclass
+class ReconcileHealth:
+    """The loop's consecutive-failure counter, owned by the lifespan.
+
+    One instance per process, constructed by ``_make_lifespan`` and stashed
+    on ``app.state.reconcile_health`` as well as passed into the loop, so
+    later phases have a single object to read (metrics) or move (no module
+    global to chase) instead of loop-local state.
+    """
+
+    consecutive_failures: int = 0
+    total_failures: int = 0
+    passes: int = 0
+    last_failure_at: datetime | None = None
+
+    @property
+    def escalated(self) -> bool:
+        return self.consecutive_failures >= _ESCALATION_THRESHOLD
+
 
 # A row this young whose flow run cannot be found at all is not necessarily
 # crashed yet — read consistency lag, not a lost flow. Older than this, a
@@ -129,7 +156,7 @@ class _Outcome(NamedTuple):
     cancel_flow_run: bool  # ask Prefect to cancel the still-live flow run
 
 
-def _worker_alive(rows: list[Run]) -> bool:
+def _worker_alive(rows: Sequence[Run]) -> bool:
     """True when any re-selected RUNNING row's heartbeat is still fresh.
 
     Only ``heartbeat_at`` itself counts, unlike ``_heartbeat_stale``'s
@@ -319,8 +346,15 @@ def _track(task: asyncio.Task[Any]) -> None:
     task.add_done_callback(_background_tasks.discard)
 
 
-async def run_reconcile_loop(interval: float = 10.0) -> None:
-    """Periodically reconcile non-terminal runs and resume settled agent runs."""
+async def run_reconcile_loop(interval: float, health: ReconcileHealth) -> None:
+    """Periodically reconcile non-terminal runs and resume settled agent runs.
+
+    ``health`` tracks consecutive failures so a broken loop stays loud in the
+    log rather than fading into one line every tick: WARNING below
+    ``_ESCALATION_THRESHOLD``, ERROR from it on, every failing tick. A
+    success after failures logs the recovery at INFO, naming the streak,
+    before resetting the counter.
+    """
     while True:
         await asyncio.sleep(interval)
         try:
@@ -339,7 +373,29 @@ async def run_reconcile_loop(interval: float = 10.0) -> None:
             for run_id in resume_ids:
                 _track(asyncio.create_task(start_resume_turn(run_id)))
         except Exception:
-            logger.warning("Background run reconcile failed", exc_info=True)
+            health.consecutive_failures += 1
+            health.total_failures += 1
+            health.last_failure_at = utcnow()
+            if health.escalated:
+                logger.exception(
+                    "Background run reconcile failed (%d consecutive)",
+                    health.consecutive_failures,
+                )
+            else:
+                logger.warning(
+                    "Background run reconcile failed (%d consecutive)",
+                    health.consecutive_failures,
+                    exc_info=True,
+                )
+        else:
+            if health.consecutive_failures:
+                logger.info(
+                    "Background run reconcile recovered after %d consecutive "
+                    "failure(s)",
+                    health.consecutive_failures,
+                )
+            health.consecutive_failures = 0
+            health.passes += 1
 
 
-__all__ = ["reconcile_runs", "run_reconcile_loop"]
+__all__ = ["ReconcileHealth", "reconcile_runs", "run_reconcile_loop"]

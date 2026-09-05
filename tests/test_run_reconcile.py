@@ -10,18 +10,22 @@ real `while True` by making its `asyncio.sleep` raise after one iteration.
 from __future__ import annotations
 
 import asyncio
+import logging
 import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi import FastAPI
+from fastapi.testclient import TestClient
 from prefect import flow
 from prefect.client.orchestration import get_client
 from prefect.client.schemas.objects import StateType
 from prefect.states import State
 from sqlalchemy.orm import Session
 
+import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.database import new_session
+from pypsa_app.backend.main import create_app
 from pypsa_app.backend.models import AgentSession, Run, RunStatus, User, UserRole
 from pypsa_app.backend.services import run_reconcile
 from pypsa_app.backend.services.agent import resume as resume_module
@@ -669,7 +673,9 @@ async def test_run_reconcile_loop_resumes_a_settled_agent_run(
     monkeypatch.setattr(run_reconcile.asyncio, "sleep", fake_sleep)
 
     with pytest.raises(asyncio.CancelledError):
-        await run_reconcile.run_reconcile_loop(interval=0)
+        await run_reconcile.run_reconcile_loop(
+            interval=0, health=run_reconcile.ReconcileHealth()
+        )
 
     # The resume runs as a fire-and-forget task created just before the
     # loop's cancelling sleep; give it a chance to actually finish.
@@ -681,3 +687,128 @@ async def test_run_reconcile_loop_resumes_a_settled_agent_run(
         row = fresh.get(Run, run.id)
         assert row.status == RunStatus.COMPLETED
         assert row.agent_resumed is True
+
+
+# --- run_reconcile_loop: failure escalation ---------------------------------
+#
+# ReconcileHealth is a plain counter the loop mutates in place; each test
+# drives run_reconcile_loop directly with reconcile_runs monkeypatched and
+# asyncio.sleep raising CancelledError after a fixed number of iterations,
+# same seam as the resume-sweep test above.
+
+
+def _sleep_after(n: int):
+    """Real ``asyncio.sleep(0)`` for ``n`` calls, then stop the loop."""
+    calls = 0
+    real_sleep = asyncio.sleep
+
+    async def _fake(_interval: float) -> None:
+        nonlocal calls
+        calls += 1
+        if calls > n:
+            raise asyncio.CancelledError
+        await real_sleep(0)
+
+    return _fake
+
+
+async def _always_fails() -> list[PendingCallback]:
+    msg = "boom"
+    raise RuntimeError(msg)
+
+
+async def test_run_reconcile_loop_logs_warning_below_escalation_threshold(
+    db: Session, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    below_threshold = run_reconcile._ESCALATION_THRESHOLD - 1
+    monkeypatch.setattr(run_reconcile, "reconcile_runs", _always_fails)
+    monkeypatch.setattr(run_reconcile.asyncio, "sleep", _sleep_after(below_threshold))
+    health = run_reconcile.ReconcileHealth()
+
+    with (
+        caplog.at_level(logging.WARNING, logger=run_reconcile.__name__),
+        pytest.raises(asyncio.CancelledError),
+    ):
+        await run_reconcile.run_reconcile_loop(interval=0, health=health)
+
+    assert health.consecutive_failures == below_threshold
+    assert health.total_failures == below_threshold
+    assert health.escalated is False
+    assert health.last_failure_at is not None
+    records = [r for r in caplog.records if r.name == run_reconcile.__name__]
+    assert len(records) == below_threshold
+    assert all(r.levelno == logging.WARNING for r in records)
+
+
+async def test_run_reconcile_loop_escalates_at_threshold(
+    db: Session, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    threshold = run_reconcile._ESCALATION_THRESHOLD
+    monkeypatch.setattr(run_reconcile, "reconcile_runs", _always_fails)
+    monkeypatch.setattr(run_reconcile.asyncio, "sleep", _sleep_after(threshold))
+    health = run_reconcile.ReconcileHealth()
+
+    with (
+        caplog.at_level(logging.WARNING, logger=run_reconcile.__name__),
+        pytest.raises(asyncio.CancelledError),
+    ):
+        await run_reconcile.run_reconcile_loop(interval=0, health=health)
+
+    assert health.consecutive_failures == threshold
+    assert health.escalated is True
+    records = [r for r in caplog.records if r.name == run_reconcile.__name__]
+    error_records = [r for r in records if r.levelno == logging.ERROR]
+    warning_records = [r for r in records if r.levelno == logging.WARNING]
+    assert len(error_records) == 1
+    assert str(threshold) in error_records[0].getMessage()
+    assert len(warning_records) == threshold - 1
+
+
+async def test_run_reconcile_loop_recovers_after_failures_resets_counter(
+    db: Session, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    failures_before_recovery = 3
+    calls = 0
+
+    async def _fails_then_recovers() -> list[PendingCallback]:
+        nonlocal calls
+        calls += 1
+        if calls <= failures_before_recovery:
+            msg = "boom"
+            raise RuntimeError(msg)
+        return []
+
+    monkeypatch.setattr(run_reconcile, "reconcile_runs", _fails_then_recovers)
+    monkeypatch.setattr(
+        run_reconcile.asyncio, "sleep", _sleep_after(failures_before_recovery + 1)
+    )
+    health = run_reconcile.ReconcileHealth()
+
+    with (
+        caplog.at_level(logging.INFO, logger=run_reconcile.__name__),
+        pytest.raises(asyncio.CancelledError),
+    ):
+        await run_reconcile.run_reconcile_loop(interval=0, health=health)
+
+    assert health.consecutive_failures == 0
+    assert health.total_failures == failures_before_recovery
+    assert health.passes == 1
+    records = [r for r in caplog.records if r.name == run_reconcile.__name__]
+    info_records = [r for r in records if r.levelno == logging.INFO]
+    assert len(info_records) == 1
+    assert str(failures_before_recovery) in info_records[0].getMessage()
+
+
+# --- lifespan wiring ---------------------------------------------------------
+
+
+def test_lifespan_exposes_reconcile_health_on_app_state(app_factory) -> None:
+    """create_app's lifespan constructs the ReconcileHealth and stores it on
+    app.state, regardless of whether the reconcile loop actually starts."""
+    app_factory()  # isolated sqlite db, migrated, settings patched onto tmp_path
+
+    real_app = create_app(settings_module.settings)
+    with TestClient(real_app):
+        pass
+
+    assert isinstance(real_app.state.reconcile_health, run_reconcile.ReconcileHealth)
