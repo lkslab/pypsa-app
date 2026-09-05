@@ -8,7 +8,6 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from pypsa_app.backend.models import DEFAULT_SESSION_NAME, RunStatus
 from pypsa_app.backend.referee.bundle import ModelName
-from pypsa_app.backend.services.agent.plots import FigureSource, RenderedFigure
 
 
 class TextPart(BaseModel):
@@ -213,6 +212,33 @@ class AgentFigureCreatedResponse(BaseModel):
     caption: str
     media_type: str
     interactive_id: str = ""
+
+
+class FigureSource(BaseModel):
+    """What network a card renders, resolved to a workdir path before the shell-out."""
+
+    kind: Literal["baseline", "network"]
+    model: ModelName = "pypsa-eur"
+    variant: str = "config.yaml"
+    # workdir-relative, kind == "network" only
+    path: str | None = None
+    # kind == "network" only, the id of the run that produced it, needed for
+    # the post-oracle's run_prefix match
+    run_id: str | None = None
+
+
+class RenderedFigure(BaseModel):
+    """One card render's result, ready to hand back to the agent."""
+
+    figure_id: str
+    interactive_id: str
+    name: str
+    caption: str
+    media_type: str = "image/png"
+    plot_id: str
+    params: dict[str, Any]
+    numbers: dict[str, Any]
+    source: dict[str, Any]
 
 
 class FigureRenderRequest(BaseModel):
