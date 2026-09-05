@@ -23,6 +23,7 @@ import threading
 import time
 import uuid
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 from fastapi import FastAPI
@@ -48,6 +49,9 @@ from pypsa_app.backend.tasks import run_local
 from tests.helpers.flows import new_flow_run
 from tests.helpers.git import git
 from tests.helpers.waiting import wait_for
+
+if TYPE_CHECKING:
+    from datetime import datetime
 
 pytestmark = pytest.mark.prefect
 
@@ -516,7 +520,12 @@ def test_heartbeat_loop_bumps_the_row_until_stopped(
     stop = threading.Event()
     thread = threading.Thread(target=run_local._heartbeat_loop, args=(run.id, stop))
     thread.start()
-    time.sleep(0.2)
+
+    def _first_heartbeat() -> datetime | None:
+        db.expire_all()
+        return db.get(Run, run.id).heartbeat_at
+
+    wait_for(_first_heartbeat, timeout=2.0, message="heartbeat loop never bumped")
     stop.set()
     thread.join(timeout=2.0)
     assert not thread.is_alive()

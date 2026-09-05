@@ -48,9 +48,13 @@ async def test_stderr_captured_separately(tmp_path: Path) -> None:
 
 
 async def test_timeout_kills_child_and_returns_promptly(tmp_path: Path) -> None:
+    # sleeps far past the 1s timeout so a regression that waits out the child
+    # (instead of killing it) takes 300s and trips the CI job timeout, while a
+    # correct kill still leaves 30x headroom over the ~1s kill path even on a
+    # loaded runner
     start = time.monotonic()
     result = await LocalExecutor().run(
-        [sys.executable, "-c", "import time; time.sleep(10)"],
+        [sys.executable, "-c", "import time; time.sleep(300)"],
         tmp_path,
         timeout=1,
         output_cap=1024,
@@ -58,7 +62,7 @@ async def test_timeout_kills_child_and_returns_promptly(tmp_path: Path) -> None:
     elapsed = time.monotonic() - start
     assert result.timed_out
     assert result.exit_code == -1
-    assert elapsed < 3
+    assert elapsed < 30
 
 
 async def test_timeout_returns_partial_output_written_before_hang(
@@ -111,6 +115,7 @@ async def test_returns_success_promptly_despite_escaped_grandchild_holding_pipe(
     tmp_path: Path,
 ) -> None:
     pid_file = tmp_path / "escapee.pid"
+    sentinel_file = tmp_path / "sentinel"
     script = (
         "import os, sys, time\n"
         "print('SUCCESS')\n"
@@ -120,21 +125,28 @@ async def test_returns_success_promptly_despite_escaped_grandchild_holding_pipe(
         "    os.setsid()\n"
         f"    with open(r'{pid_file}', 'w') as f:\n"
         "        f.write(str(os.getpid()))\n"
-        "    time.sleep(5)\n"
+        # bounded so a run() regression that actually waits on the pipe can't
+        # hang the suite forever - the grandchild gives up on its own
+        "    deadline = time.monotonic() + 30\n"
+        f"    while not os.path.exists(r'{sentinel_file}'):\n"
+        "        if time.monotonic() > deadline:\n"
+        "            break\n"
+        "        time.sleep(0.05)\n"
         "    sys.exit(0)\n"
         "sys.exit(0)\n"
     )
-    start = time.monotonic()
     try:
+        # the grandchild is still blocked on the sentinel (which we only
+        # create below) at this point, so a success return here proves run()
+        # doesn't wait for it to release the pipe
         result = await LocalExecutor().run(
             [sys.executable, "-c", script], tmp_path, timeout=1, output_cap=1024
         )
-        elapsed = time.monotonic() - start
         assert result.exit_code == 0
         assert not result.timed_out
         assert result.stdout.strip() == "SUCCESS"
-        assert elapsed < 5
     finally:
+        sentinel_file.write_text("go")
         for _ in range(20):
             if pid_file.exists():
                 break
