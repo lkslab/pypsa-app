@@ -195,7 +195,7 @@ class _ForcedTimeoutThenCancellingClient(_CancellingClient):
     """Simulates the reconcile loop's duration cap winning the race.
 
     Right before delivering the SIGTERM that stands in for Prefect's own
-    cancellation, this forces the row FAILED/``REASON_TIMED_OUT`` directly —
+    cancellation, this forces the row FAILED/``REASON_TIMED_OUT`` directly,
     exactly what ``run_reconcile._reconcile_row`` writes before asking
     Prefect to cancel the flow run. The flow's own ``finally``
     (``_finalize_non_terminal_row``) must see the row already terminal and
@@ -316,9 +316,9 @@ def test_row_force_failed_before_finally_is_left_untouched_but_still_cancelled(
 ) -> None:
     """The reconcile loop's duration cap forcing the row FAILED an instant
     before Prefect's own cancellation reaches this flow is the same race as
-    ``cancel_run`` winning it (see the route-cancel test above): the flow's
+    ``cancel_run`` winning it (see the route-cancel test above). The flow's
     ``finally`` must see the row already terminal, with its reason, and must
-    not overwrite either — while still best-effort cancelling the remote job,
+    not overwrite either, while still best-effort cancelling the remote job
     since only the reconcile loop's separate Prefect call handles the flow
     run itself.
     """

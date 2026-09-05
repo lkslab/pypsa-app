@@ -295,7 +295,7 @@ def _finalize(
 
     ``reason`` is the client-facing ``REASON_*`` string for a status this flow
     itself forced (preparation failure, nonzero exit), or None for a clean
-    exit or a cancellation — never re-derived once a row has already settled.
+    exit or a cancellation. Never re-derived once a row has already settled.
     """
     counts = _read_counts(db_path) if counts_valid else None
     pending: PendingCallback | None = None
@@ -435,7 +435,7 @@ def run_workflow_local_flow() -> None:
     # it never reaches an `except Exception`, so CANCELLED is the default and
     # the paths that know better overwrite it.
     status = RunStatus.CANCELLED
-    # The client-facing reason for a status this flow itself forces; stays
+    # The client-facing reason for a status this flow itself forces. Stays
     # None for a clean exit or a cancellation.
     reason: str | None = None
     # True once _reset_snkmt_db has run: only from that point on does

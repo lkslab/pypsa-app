@@ -7,8 +7,8 @@ transition (``tasks/run_local.py``, ``tasks/run_hpc.py``). So on a healthy
 day this poller finds nothing to do: its job is the failure a flow cannot
 report about itself — the worker got SIGKILLed, the flow died between the
 row's insert and its own first write, Prefect lost the flow run outright, or
-a run got stuck: queued past ``settings.run_max_queue_age`` with no worker in
-sight, or running past ``settings.run_max_duration``. It never mirrors logs
+a run got stuck queued past ``settings.run_max_queue_age`` with no worker in
+sight, or stuck running past ``settings.run_max_duration``. It never mirrors logs
 or task-level state, only the row's coarse status, and only forward: a row
 is never moved back to an earlier non-terminal stage, and a terminal row is
 never revisited (it is excluded from the query that feeds this in the first
@@ -73,9 +73,7 @@ class ReconcileHealth:
     """The loop's consecutive-failure counter, owned by the lifespan.
 
     One instance per process, constructed by ``_make_lifespan`` and stashed
-    on ``app.state.reconcile_health`` as well as passed into the loop, so
-    later phases have a single object to read (metrics) or move (no module
-    global to chase) instead of loop-local state.
+    on ``app.state.reconcile_health`` as well as passed into the loop.
     """
 
     consecutive_failures: int = 0
@@ -159,10 +157,9 @@ class _Outcome(NamedTuple):
 def _worker_alive(rows: Sequence[Run]) -> bool:
     """True when any re-selected RUNNING row's heartbeat is still fresh.
 
-    Only ``heartbeat_at`` itself counts, unlike ``_heartbeat_stale``'s
-    started_at/created_at fallback for a row that has not had a chance to
-    heartbeat yet: a row that has merely just started is not proof that a
-    worker is out there for some *other*, still-queued run.
+    Only ``heartbeat_at`` counts, unlike ``_heartbeat_stale``'s
+    started_at/created_at fallback. A row that has merely just started is
+    not proof that a worker is out there for some *other*, still-queued run.
     """
     now = utcnow()
     return any(
@@ -178,26 +175,23 @@ def _reconcile_row(
 ) -> _Outcome:
     """Apply one row's forward-only transition, forcing a stuck run terminal.
 
-    Four forced-terminal rules apply, in order, before the forward-only
-    check; the first match wins and sets ``status``, ``status_reason`` and
-    ``completed_at`` together:
+    Four forced-terminal rules apply in order before the forward-only check,
+    first match wins, setting ``status``, ``status_reason`` and
+    ``completed_at`` together.
 
-    1. Prefect still reports RUNNING but the heartbeat has gone stale: the
-       worker is presumed dead, CRASHED/``REASON_WORKER_LOST``. Precedes rule
-       3 so a dead worker reads as crashed, not timed out.
-    2. Still QUEUED, past ``run_max_queue_age``, and no other run's heartbeat
-       proves a worker is even alive: FAILED/``REASON_NO_WORKER``.
-    3. Still RUNNING with a ``started_at``, past ``run_max_duration``:
-       FAILED/``REASON_TIMED_OUT``. A row whose flow reached RUNNING but
-       whose ``started_at`` is unset (an HPC wrapper whose job is still
-       PENDING on the cluster) is never timed out.
-    4. The flow run is missing past the submit-visibility lag (already what
-       ``_coarse_status`` reads as CRASHED): CRASHED/``REASON_RECORD_LOST``,
-       no cancellation — there is nothing left to cancel.
+    1. RUNNING with a stale heartbeat becomes CRASHED, ``REASON_WORKER_LOST``.
+       Checked first so a dead worker reads as crashed, not timed out.
+    2. QUEUED past ``run_max_queue_age`` with no other run's heartbeat alive
+       becomes FAILED, ``REASON_NO_WORKER``.
+    3. RUNNING with a ``started_at`` past ``run_max_duration`` becomes FAILED,
+       ``REASON_TIMED_OUT``. Skipped while ``started_at`` is unset, an HPC
+       wrapper whose job is still PENDING on the cluster.
+    4. A flow run missing past the submit-visibility lag becomes CRASHED,
+       ``REASON_RECORD_LOST``, with no cancellation, there is nothing left to
+       cancel.
 
-    Everything else — a status Prefect reports on its own, or a regression
-    the forward-only check blocks — carries no reason and asks for no
-    cancellation, same as before this rewrite.
+    Anything else keeps its status as Prefect reported it, or as blocked by
+    the forward-only check, with no reason and no cancellation.
     """
     now = utcnow()
     new_status = _coarse_status(run, flow_run)
@@ -278,10 +272,10 @@ def _apply_updates(
     second, duplicate callback on top of the flow's own.
 
     ``worker_alive`` is computed once, up front, from this same re-selected
-    batch before any row in it is mutated: a RUNNING row this same pass is
-    about to CRASH for a stale heartbeat still counts as "no worker alive"
-    for a QUEUED row's own check, since it was never actually alive by the
-    time this pass started.
+    batch before any row in it is mutated. A RUNNING row this same pass is
+    about to CRASH for a stale heartbeat still counts as not alive for a
+    QUEUED row's own check, since it was never actually alive by the time
+    this pass started.
 
     Returns the callbacks alongside the ids whose flow run a forced rule
     wants cancelled, so the caller can ask Prefect after this write has
@@ -318,9 +312,9 @@ async def reconcile_runs() -> list[PendingCallback]:
     or unreachable listener never pins a pooled connection.
 
     A forced-terminal row's flow run still needs asking Prefect to cancel it
-    afterwards — that is what makes the flows' own ``finally`` paths actually
+    afterwards. That is what makes the flows' own ``finally`` paths actually
     kill the snakemake process group (local) or cancel the remote job (HPC).
-    Best-effort and isolated per id: one unreachable Prefect never drops the
+    Best-effort and isolated per id, one unreachable Prefect never drops the
     callbacks already written, nor stops the rest of the ids from being asked.
     """
     ids = await asyncio.to_thread(_select_non_terminal_ids)
@@ -350,7 +344,7 @@ async def run_reconcile_loop(interval: float, health: ReconcileHealth) -> None:
     """Periodically reconcile non-terminal runs and resume settled agent runs.
 
     ``health`` tracks consecutive failures so a broken loop stays loud in the
-    log rather than fading into one line every tick: WARNING below
+    log rather than fading into one line every tick. WARNING below
     ``_ESCALATION_THRESHOLD``, ERROR from it on, every failing tick. A
     success after failures logs the recovery at INFO, naming the streak,
     before resetting the counter.

@@ -338,7 +338,7 @@ async def test_reconcile_queued_and_its_only_stale_worker_both_force_terminal(
     app_factory,
 ) -> None:
     """When the only RUNNING row's heartbeat is itself stale, it CRASHES and
-    a queued row past the cap FAILS in the same pass: it was never actually
+    a queued row past the cap FAILS in the same pass. It was never actually
     proof of a live worker."""
     app_factory(run_max_queue_age=5, run_max_duration=100_000)
     queued_flow_run_id = _new_flow_run()
@@ -415,7 +415,7 @@ async def test_reconcile_running_row_without_started_at_is_never_timed_out(
     app_factory,
 ) -> None:
     """An HPC wrapper flow whose job is still PENDING on the cluster reads
-    RUNNING with no started_at yet; the duration cap must not fire on it."""
+    RUNNING with no started_at yet. The duration cap must not fire on it."""
     app_factory(run_max_queue_age=100_000, run_max_duration=5)
     flow_run_id = _new_flow_run()
     await _set_state(flow_run_id, StateType.RUNNING)
@@ -440,7 +440,7 @@ async def test_reconcile_running_row_past_duration_cap_with_stale_heartbeat_cras
     app_factory,
 ) -> None:
     """A dead worker reads as crashed, not timed out, even past the duration
-    cap too: the heartbeat rule precedes the duration rule."""
+    cap too. The heartbeat rule precedes the duration rule."""
     app_factory(run_max_queue_age=100_000, run_max_duration=5)
     flow_run_id = _new_flow_run()
     await _set_state(flow_run_id, StateType.RUNNING)
@@ -691,7 +691,7 @@ async def test_run_reconcile_loop_resumes_a_settled_agent_run(
 
 # --- run_reconcile_loop: failure escalation ---------------------------------
 #
-# ReconcileHealth is a plain counter the loop mutates in place; each test
+# ReconcileHealth is a plain counter the loop mutates in place. Each test
 # drives run_reconcile_loop directly with reconcile_runs monkeypatched and
 # asyncio.sleep raising CancelledError after a fixed number of iterations,
 # same seam as the resume-sweep test above.

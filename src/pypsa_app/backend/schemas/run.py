@@ -129,8 +129,8 @@ class RunSummary(BaseModel):
     total_job_count: int | None = None
     jobs_finished: int | None = None
     exit_code: int | None = None
-    # Set when a forced terminal fires (see services/run_status.py's REASON_*
-    # constants); null for a run that ended through its own natural report.
+    # Set only when a forced terminal fires, null for a run that ended
+    # through its own natural report.
     status_reason: str | None = None
     # Whether a config snapshot was captured. The content is served separately.
     has_config_snapshot: bool = False

@@ -174,7 +174,7 @@ def _mark_crashed(spec: HpcRunSpec, reason: str, *, status_reason: str) -> RunSt
     unreachable behind a flaky backend should not also be asked to cancel
     itself on top of being given up on locally.
 
-    ``reason`` is the log detail; ``status_reason`` is the client-facing
+    ``reason`` is the log detail. ``status_reason`` is the client-facing
     ``REASON_*`` string written onto the row, only on the same fresh-terminal
     write that forces the status.
     """
@@ -269,7 +269,7 @@ def _finalize_non_terminal_row(
     is already propagating out of the flow.
 
     ``status_reason`` is the client-facing ``REASON_*`` string for a
-    submit-time exception, or None for Prefect's own cancellation — never
+    submit-time exception, or None for Prefect's own cancellation. Never
     re-derived once a row has already settled.
 
     The ``run.status not in TERMINAL_STATUSES`` check gates the callback too:
@@ -317,7 +317,7 @@ def run_workflow_snakedispatch_flow() -> None:
     # The default a cancellation mid-flight leaves behind; the paths that
     # know better overwrite it (mirrors run_workflow_local_flow).
     status = RunStatus.CANCELLED
-    # The client-facing reason for a status this flow itself forces; stays
+    # The client-facing reason for a status this flow itself forces. Stays
     # None for a status Snakedispatch reported on its own, or a cancellation.
     status_reason: str | None = None
     terminal = False

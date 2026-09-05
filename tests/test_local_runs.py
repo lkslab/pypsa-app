@@ -413,7 +413,7 @@ def test_preparation_failure_stores_a_path_free_reason(
     db: Session, origin_repo: Path
 ) -> None:
     """The path-bearing detail stays in the raised exception and Prefect log
-    only; the row gets the client-facing REASON_PREPARATION_FAILED string."""
+    only. The row gets the client-facing REASON_PREPARATION_FAILED string."""
     project = _project(db)
     run = _queued_run(db, project, str(origin_repo))
 

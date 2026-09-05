@@ -48,14 +48,14 @@ TERMINAL_STATUSES = frozenset(
 
 # Client-facing reason strings for forced terminals, written to
 # ``Run.status_reason`` by the reconcile loop's two caps and by the flows'
-# own forced-terminal sites. No filesystem paths, no Prefect jargon: these
+# own forced-terminal sites. No filesystem paths or Prefect jargon, these
 # are shown to users as-is.
 REASON_NO_WORKER = "No worker picked up the run within the allowed queue time"
 REASON_TIMED_OUT = "The run exceeded the maximum allowed duration and was stopped"
 REASON_WORKER_LOST = "The worker executing the run stopped responding"
 REASON_RECORD_LOST = "The run's execution record was lost before it reported a result"
 REASON_PREPARATION_FAILED = "The workflow directory could not be prepared"
-REASON_NONZERO_EXIT = "snakemake exited with code {code}"  # str.format(code=...)
+REASON_NONZERO_EXIT = "snakemake exited with code {code}"
 REASON_JOB_UNKNOWN = "The execution backend no longer knows the job"
 REASON_BACKEND_UNREACHABLE = "The execution backend stopped answering status polls"
 REASON_SUBMIT_FAILED = "Submitting the job to the execution backend failed"
