@@ -24,13 +24,13 @@ from pypsa_app.backend.models import Run
 from pypsa_app.backend.referee.bundle import (
     ModelName,  # noqa: TC001 (a pydantic field type, resolved at runtime)
 )
-from pypsa_app.backend.services.agent_baseline import (
+from pypsa_app.backend.services.agent.baseline import (
     BaselineError,
     baseline_state,
     ready_baseline,
 )
-from pypsa_app.backend.services.agent_figures import next_figure_index
-from pypsa_app.backend.services.baseline_profile import ProfileError
+from pypsa_app.backend.services.agent.baseline_profile import ProfileError
+from pypsa_app.backend.services.agent.figures import next_figure_index
 from pypsa_app.backend.services.project_workdir import (
     baseline_config_relpath,
     ensure_session_dir,

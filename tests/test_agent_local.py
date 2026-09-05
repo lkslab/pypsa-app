@@ -11,8 +11,8 @@ from sqlalchemy.orm import Session
 import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.services import runtime_settings
-from pypsa_app.backend.services.agent_capability import agent_capability
-from pypsa_app.backend.services.agent_client import stream_turn
+from pypsa_app.backend.services.agent.capability import agent_capability
+from pypsa_app.backend.services.agent.client import stream_turn
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.utils.agent_token import (
     TurnTokenData,

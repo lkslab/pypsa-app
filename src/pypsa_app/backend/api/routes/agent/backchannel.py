@@ -50,33 +50,36 @@ from pypsa_app.backend.schemas.artifacts import (
     ArtifactWrite,
 )
 from pypsa_app.backend.schemas.project import PromoteRequest, WorkspaceStatusResponse
-from pypsa_app.backend.services.agent_artifacts import (
+from pypsa_app.backend.services.agent.artifacts import (
     ArtifactError,
     edit_artifact,
     read_artifact,
     write_artifact,
 )
-from pypsa_app.backend.services.agent_baseline import (
+from pypsa_app.backend.services.agent.baseline import (
     BaselineError,
     baseline_state,
     ensure_baseline,
     find_baseline,
 )
-from pypsa_app.backend.services.agent_bundle import (
+from pypsa_app.backend.services.agent.baseline_profile import (
+    ProfileError,
+    list_variants,
+)
+from pypsa_app.backend.services.agent.bundle import (
     MANIFEST_NAME,
     BundleError,
     read_manifest,
     submit_bundle,
 )
-from pypsa_app.backend.services.agent_figures import FIGURE_MEDIA, store_figure
-from pypsa_app.backend.services.agent_plots import (
+from pypsa_app.backend.services.agent.figures import FIGURE_MEDIA, store_figure
+from pypsa_app.backend.services.agent.plots import (
     CARD_IDS,
     PlotError,
     cards_index,
     render_figure,
 )
-from pypsa_app.backend.services.agent_report import markdown_to_report_content
-from pypsa_app.backend.services.baseline_profile import ProfileError, list_variants
+from pypsa_app.backend.services.agent.report import markdown_to_report_content
 from pypsa_app.backend.services.network_import import commit_imported_network
 from pypsa_app.backend.services.project_workdir import (
     SESSION_RUNS_DIR,

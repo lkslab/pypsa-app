@@ -3,13 +3,12 @@
 import uuid
 from typing import Any
 
+import pytest
 from fastapi import FastAPI
 from sqlalchemy.orm import Session
 
-import pytest
-
 from pypsa_app.backend.models import AgentMessage, AgentSession, User, UserRole
-from pypsa_app.backend.services.agent_history import build_history
+from pypsa_app.backend.services.agent.history import build_history
 
 
 @pytest.fixture

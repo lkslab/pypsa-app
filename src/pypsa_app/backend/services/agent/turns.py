@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import AgentMessage, AgentSession
-from pypsa_app.backend.services.agent_client import (
+from pypsa_app.backend.services.agent.client import (
     AgentServiceError,
     TurnEvent,
     stream_turn,

@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from pypsa_app.backend.models import DEFAULT_SESSION_NAME, RunStatus
 from pypsa_app.backend.referee.bundle import ModelName
-from pypsa_app.backend.services.agent_plots import FigureSource, RenderedFigure
+from pypsa_app.backend.services.agent.plots import FigureSource, RenderedFigure
 
 
 class TextPart(BaseModel):

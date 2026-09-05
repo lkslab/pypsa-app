@@ -6,7 +6,7 @@ import pytest
 import yaml
 
 from pypsa_app.backend.referee.bundle import Invocation, VerifyNetwork
-from pypsa_app.backend.services.baseline_profile import (
+from pypsa_app.backend.services.agent.baseline_profile import (
     DEFAULT_VARIANT,
     BaselineProfile,
     ProfileError,

@@ -5,7 +5,7 @@ import pytest
 import respx
 
 import pypsa_app.backend.settings as settings_module
-from pypsa_app.backend.services.agent_client import AgentServiceError, stream_turn
+from pypsa_app.backend.services.agent.client import AgentServiceError, stream_turn
 
 SSE_BODY = 'event: text-delta\ndata: {"delta": "Hi"}\n\nevent: done\ndata: {}\n\n'
 

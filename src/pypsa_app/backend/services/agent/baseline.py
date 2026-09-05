@@ -14,14 +14,14 @@ from typing import TYPE_CHECKING
 from sqlalchemy import select
 
 from pypsa_app.backend.models import Run, RunStatus
-from pypsa_app.backend.services.backend_registry import LOCAL_BACKEND_URL
-from pypsa_app.backend.services.baseline_profile import (
+from pypsa_app.backend.services.agent.baseline_profile import (
     effective_config,
     load_profile,
     read_variant,
     render_templates,
     solved_network_path,
 )
+from pypsa_app.backend.services.backend_registry import LOCAL_BACKEND_URL
 from pypsa_app.backend.services.project_workdir import (
     baseline_config_relpath,
     has_workflow_clone,

@@ -35,8 +35,8 @@ from pypsa_app.backend.models import (
     Visibility,
 )
 from pypsa_app.backend.referee.report import report_scaffold
-from pypsa_app.backend.services import agent_resume as resume_module
-from pypsa_app.backend.services.agent_bundle import (
+from pypsa_app.backend.services.agent import resume as resume_module
+from pypsa_app.backend.services.agent.bundle import (
     BundleError,
     build_run_spec,
     bundle_run_index_from_configfile,
@@ -45,7 +45,7 @@ from pypsa_app.backend.services.agent_bundle import (
     settle_bundle_run,
     submit_bundle,
 )
-from pypsa_app.backend.services.agent_resume import start_resume_turn
+from pypsa_app.backend.services.agent.resume import start_resume_turn
 from pypsa_app.backend.services.backend_registry import LOCAL_BACKEND_URL
 from pypsa_app.backend.services.project_workdir import (
     bundle_run_dir,
@@ -331,7 +331,7 @@ def test_gate_bundle_passes_and_resolves_default_variant(
 def test_gate_bundle_missing_bundle_yaml_raises_artifact_error(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
-    from pypsa_app.backend.services.agent_artifacts import ArtifactError
+    from pypsa_app.backend.services.agent.artifacts import ArtifactError
 
     user = db.scalar(select(User).where(User.username == "system"))
     repo = _local_git_repo(tmp_path)

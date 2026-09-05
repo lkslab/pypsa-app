@@ -37,11 +37,11 @@ from pypsa_app.backend.schemas.agent import (
     PendingRun,
     TurnStartedResponse,
 )
-from pypsa_app.backend.services.agent_capability import agent_capability
-from pypsa_app.backend.services.agent_figures import FIGURE_MEDIA, figure_path
-from pypsa_app.backend.services.agent_history import build_history
-from pypsa_app.backend.services.agent_session import delete_agent_session
-from pypsa_app.backend.services.agent_turns import cancel_turn, get_buffer, start_turn
+from pypsa_app.backend.services.agent.capability import agent_capability
+from pypsa_app.backend.services.agent.figures import FIGURE_MEDIA, figure_path
+from pypsa_app.backend.services.agent.history import build_history
+from pypsa_app.backend.services.agent.session import delete_agent_session
+from pypsa_app.backend.services.agent.turns import cancel_turn, get_buffer, start_turn
 from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
 
 router = APIRouter()

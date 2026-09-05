@@ -31,15 +31,15 @@ from pypsa_app.backend.models import (
     UserRole,
     Visibility,
 )
-from pypsa_app.backend.services.agent_baseline import (
+from pypsa_app.backend.services.agent.baseline import (
     BaselineError,
     baseline_state,
     ensure_baseline,
     find_baseline,
     ready_baseline,
 )
+from pypsa_app.backend.services.agent.baseline_profile import read_variant
 from pypsa_app.backend.services.backend_registry import LOCAL_BACKEND_URL
-from pypsa_app.backend.services.baseline_profile import read_variant
 from pypsa_app.backend.services.project_workdir import (
     project_dir,
     write_baseline_config,
