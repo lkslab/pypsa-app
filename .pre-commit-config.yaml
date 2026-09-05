@@ -41,9 +41,9 @@ repos:
   rev: v2.4.2
   hooks:
   - id: codespell
-    # statics: pypsa-app's own word for a component's non-time-varying (static)
-    # attributes, e.g. `statics = static_table(...)` in map_geo.py - not a typo
-    # of "statistics".
+    # statics is pypsa-app's own word for a component's non-time-varying
+    # attributes, e.g. `statics = static_table(...)` in map_geo.py, not a typo
+    # of statistics.
     args: ['--ignore-regex=(\b[A-Z]+\b)', "--ignore-words-list=fom,statics"]
     types_or: [python, rst, markdown]
 

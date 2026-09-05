@@ -106,7 +106,7 @@ jobs:
     - name: Install dependencies
       run: uv sync --extra dev --extra server --extra runs --extra agent
 
-    # Repo-wide, matching the Makefile: pyproject excludes govern what it skips.
+    # Repo-wide, matching the Makefile. Pyproject excludes govern what it skips.
     - name: Lint (ruff)
       run: |
         uv run --no-sync ruff check .
