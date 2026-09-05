@@ -21,8 +21,9 @@ repos:
   - id: mixed-line-ending
 
     # Python - Ruff
+    # Pinned to pyproject.toml's dev-extra ruff version. Bump both together.
 - repo: https://github.com/astral-sh/ruff-pre-commit
-  rev: v0.15.9
+  rev: v0.16.4
   hooks:
       # Run the linter
   - id: ruff
