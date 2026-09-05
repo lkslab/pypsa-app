@@ -33,7 +33,12 @@ from pypsa_app.backend.services.callback import (
     send_pending,
 )
 from pypsa_app.backend.services.project_workdir import project_dir, snkmt_db_path
-from pypsa_app.backend.services.run_status import TERMINAL_STATUSES, bump_heartbeat
+from pypsa_app.backend.services.run_status import (
+    REASON_NONZERO_EXIT,
+    REASON_PREPARATION_FAILED,
+    TERMINAL_STATUSES,
+    bump_heartbeat,
+)
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.tasks.run_flows import (
     _LOAD_ATTEMPTS,
@@ -272,6 +277,7 @@ def _finalize(
     db_path: Path,
     *,
     counts_valid: bool,
+    reason: str | None,
 ) -> None:
     """Write the terminal snapshot, and pin the project's ground truth once.
 
@@ -286,6 +292,10 @@ def _finalize(
     unconditionally) is what keeps a route-cancelled row from getting
     clobbered back to whatever this flow finished with, and the callback from
     firing a second time once this finally runs.
+
+    ``reason`` is the client-facing ``REASON_*`` string for a status this flow
+    itself forced (preparation failure, nonzero exit), or None for a clean
+    exit or a cancellation. Never re-derived once a row has already settled.
     """
     counts = _read_counts(db_path) if counts_valid else None
     pending: PendingCallback | None = None
@@ -297,6 +307,7 @@ def _finalize(
         if fresh_terminal:
             run.status = status
             run.exit_code = exit_code
+            run.status_reason = reason
             run.completed_at = utcnow()
             if counts is not None:
                 run.total_job_count, run.jobs_finished = counts
@@ -424,6 +435,9 @@ def run_workflow_local_flow() -> None:
     # it never reaches an `except Exception`, so CANCELLED is the default and
     # the paths that know better overwrite it.
     status = RunStatus.CANCELLED
+    # The client-facing reason for a status this flow itself forces. Stays
+    # None for a clean exit or a cancellation.
+    reason: str | None = None
     # True once _reset_snkmt_db has run: only from that point on does
     # db_path hold this run's own data rather than its predecessor's.
     counts_valid = False
@@ -449,14 +463,24 @@ def run_workflow_local_flow() -> None:
         _reset_snkmt_db(db_path)
         counts_valid = True
         exit_code = _execute(spec, workdir.path, db_path)
-        status = RunStatus.COMPLETED if exit_code == 0 else RunStatus.FAILED
+        if exit_code == 0:
+            status = RunStatus.COMPLETED
+        else:
+            status = RunStatus.FAILED
+            reason = REASON_NONZERO_EXIT.format(code=exit_code)
+    except PreparationError:
+        status = RunStatus.FAILED
+        reason = REASON_PREPARATION_FAILED
+        raise
     except Exception:
         status = RunStatus.FAILED
         raise
     finally:
         heartbeat_stop.set()
         heartbeat_thread.join(timeout=5.0)
-        _finalize(spec, status, exit_code, db_path, counts_valid=counts_valid)
+        _finalize(
+            spec, status, exit_code, db_path, counts_valid=counts_valid, reason=reason
+        )
 
     if exit_code != 0:
         msg = f"snakemake exited with code {exit_code}"

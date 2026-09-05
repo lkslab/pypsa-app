@@ -52,7 +52,7 @@ from pypsa_app.backend.services.backend_registry import (
     LOCAL_BACKEND_URL,
     backend_registry,
 )
-from pypsa_app.backend.services.run_reconcile import run_reconcile_loop
+from pypsa_app.backend.services.run_reconcile import ReconcileHealth, run_reconcile_loop
 from pypsa_app.backend.services.snakedispatch import SnakedispatchError
 from pypsa_app.backend.settings import (
     API_V1_PREFIX,
@@ -281,10 +281,16 @@ def _make_lifespan(
         # One reconcile loop in both modes: every run executes as a Prefect
         # flow now, local or HPC, so the crash net that catches a flow that
         # never got to report its own terminal status applies either way.
+        # The health object is exposed on app.state unconditionally, so a
+        # deployment with runs disabled still has something to read.
+        reconcile_health = ReconcileHealth()
+        app.state.reconcile_health = reconcile_health
         reconcile_task = None
         if settings.runs_enabled:
             reconcile_task = asyncio.create_task(
-                run_reconcile_loop(interval=settings.run_sync_interval)
+                run_reconcile_loop(
+                    interval=settings.run_sync_interval, health=reconcile_health
+                )
             )
             logger.info(
                 "Run reconcile loop started, every %ss", settings.run_sync_interval

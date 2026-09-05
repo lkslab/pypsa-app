@@ -293,6 +293,7 @@ def upgrade() -> None:
             nullable=False,
         ),
         sa.Column("exit_code", sa.Integer(), nullable=True),
+        sa.Column("status_reason", sa.Text(), nullable=True),
         sa.Column("started_at", sa.TIMESTAMP(), nullable=True),
         sa.Column("completed_at", sa.TIMESTAMP(), nullable=True),
         sa.Column("heartbeat_at", sa.TIMESTAMP(), nullable=True),

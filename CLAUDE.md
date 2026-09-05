@@ -182,7 +182,10 @@ Client → FastAPI → Prefect flows (tasks + run wrappers) → local snakemake 
 Every run — local or HPC — is one Prefect flow run: the local flow (`tasks/run_local.py`)
 executes snakemake under pixi directly, the HPC flow (`tasks/run_hpc.py`) only submits to and
 polls Snakedispatch; `tasks/run_flows.py` keeps their shared base (exceptions, load constants).
-A reconcile poller (`run_sync_interval`) is the crash net for both.
+A reconcile poller (`run_sync_interval`) is the crash net for both. The same poller also
+enforces `RUN_MAX_QUEUE_AGE` and `RUN_MAX_DURATION`, writing `status_reason` on the forced
+terminal it produces, and its health (consecutive-failure escalation) lives on
+`app.state.reconcile_health`.
 
 ## Config
 

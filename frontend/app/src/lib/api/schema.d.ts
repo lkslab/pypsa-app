@@ -3610,6 +3610,8 @@ export interface components {
             /** Started At */
             started_at?: string | null;
             status: components["schemas"]["RunStatus"];
+            /** Status Reason */
+            status_reason?: string | null;
             /** Total Job Count */
             total_job_count?: number | null;
             /** @default private */
@@ -3678,6 +3680,8 @@ export interface components {
             /** Started At */
             started_at?: string | null;
             status: components["schemas"]["RunStatus"];
+            /** Status Reason */
+            status_reason?: string | null;
             /** Total Job Count */
             total_job_count?: number | null;
             /** @default private */

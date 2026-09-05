@@ -207,6 +207,31 @@ def test_get_own_run_carries_exit_code(app: FastAPI, db: Session) -> None:
     assert res.json()["exit_code"] == 0
 
 
+def test_get_run_status_reason_is_null_for_a_fresh_run(
+    app: FastAPI, db: Session
+) -> None:
+    run = add_run(db, admin_user(db))
+
+    res = TestClient(app).get(f"/runs/{run.id}")
+
+    assert res.status_code == 200
+    assert res.json()["status_reason"] is None
+
+
+def test_get_run_carries_stored_status_reason(app: FastAPI, db: Session) -> None:
+    run = add_run(db, admin_user(db))
+    run.status_reason = "The run exceeded the maximum allowed duration and was stopped"
+    db.commit()
+
+    res = TestClient(app).get(f"/runs/{run.id}")
+
+    assert res.status_code == 200
+    assert (
+        res.json()["status_reason"]
+        == "The run exceeded the maximum allowed duration and was stopped"
+    )
+
+
 def test_run_responses_carry_agent_session_id(app: FastAPI, db: Session) -> None:
     owner = admin_user(db)
     session = AgentSession(user_id=owner.id)

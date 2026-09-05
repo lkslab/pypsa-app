@@ -19,15 +19,23 @@ import pytest
 from prefect.exceptions import TerminationSignal
 from sqlalchemy import select
 
+from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
     Project,
     Run,
     RunStatus,
     SnakedispatchBackend,
     User,
+    utcnow,
 )
 from pypsa_app.backend.services import run_status
-from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
+from pypsa_app.backend.services.run_status import (
+    REASON_BACKEND_UNREACHABLE,
+    REASON_JOB_UNKNOWN,
+    REASON_SUBMIT_FAILED,
+    REASON_TIMED_OUT,
+    TERMINAL_STATUSES,
+)
 from pypsa_app.backend.services.snakedispatch import SnakedispatchError
 from pypsa_app.backend.tasks import run_hpc
 from tests.helpers.flows import new_flow_run
@@ -178,6 +186,34 @@ class _CancellingClient(_StubClient):
         return {"job_id": job_id, "status": "PENDING"}
 
 
+class _ForcedTimeoutThenCancellingClient(_CancellingClient):
+    """Simulates the reconcile loop's duration cap winning the race.
+
+    Right before delivering the SIGTERM that stands in for Prefect's own
+    cancellation, this forces the row FAILED/``REASON_TIMED_OUT`` directly,
+    exactly what ``run_reconcile._reconcile_row`` writes before asking
+    Prefect to cancel the flow run. The flow's own ``finally``
+    (``_finalize_non_terminal_row``) must see the row already terminal and
+    leave it alone, while still best-effort cancelling the remote job.
+    """
+
+    def __init__(self, job_id: uuid.UUID, run_id: uuid.UUID, cancel_after: int) -> None:
+        super().__init__(job_id, cancel_after)
+        self._run_id = run_id
+
+    def get_job(self, job_id: str) -> dict[str, Any]:
+        self.get_job_calls += 1
+        if self.get_job_calls >= self._cancel_after:
+            with new_session() as db:
+                run = db.get(Run, self._run_id)
+                run.status = RunStatus.FAILED
+                run.status_reason = REASON_TIMED_OUT
+                run.completed_at = utcnow()
+                db.commit()
+            os.kill(os.getpid(), signal.SIGTERM)
+        return {"job_id": job_id, "status": "PENDING"}
+
+
 def _stub(monkeypatch: pytest.MonkeyPatch, client: _StubClient) -> None:
     monkeypatch.setattr(run_hpc, "client_for_backend", lambda _backend: client)
 
@@ -223,6 +259,7 @@ def test_failed_status_raises_and_marks_the_row(
     db.expire_all()
     row = db.get(Run, run.id)
     assert row.status is RunStatus.FAILED
+    assert row.status_reason is None
 
 
 def test_error_status_raises_and_marks_the_row_crashed(
@@ -267,6 +304,38 @@ def test_cancellation_cancels_the_job_and_marks_the_row_cancelled(
     assert row.status is RunStatus.CANCELLED
     assert row.status in TERMINAL_STATUSES
     assert row.completed_at is not None
+
+
+def test_row_force_failed_before_finally_is_left_untouched_but_still_cancelled(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The reconcile loop's duration cap forcing the row FAILED an instant
+    before Prefect's own cancellation reaches this flow is the same race as
+    ``cancel_run`` winning it (see the route-cancel test above). The flow's
+    ``finally`` must see the row already terminal, with its reason, and must
+    not overwrite either, while still best-effort cancelling the remote job
+    since only the reconcile loop's separate Prefect call handles the flow
+    run itself.
+    """
+    project = _project(db)
+    backend = _backend(db)
+    run = _queued_run(db, project, backend)
+    job_id = uuid.uuid4()
+    client = _ForcedTimeoutThenCancellingClient(job_id, run.id, cancel_after=1)
+    _stub(monkeypatch, client)
+
+    previous = signal.signal(signal.SIGTERM, lambda *_: None)
+    try:
+        with pytest.raises(TerminationSignal):
+            _execute(run)
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+
+    assert client.cancelled_job_id == str(job_id)
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.FAILED
+    assert row.status_reason == REASON_TIMED_OUT
 
 
 def test_completed_at_submit_skips_the_poll_loop(
@@ -346,6 +415,7 @@ def test_submit_time_exception_marks_the_row_failed_not_queued(
     row = db.get(Run, run.id)
     assert row.status is RunStatus.FAILED
     assert row.snakedispatch_job_id is None
+    assert row.status_reason == REASON_SUBMIT_FAILED
 
 
 def test_transient_poll_error_retries_without_cancelling(
@@ -393,6 +463,7 @@ def test_job_not_found_mid_poll_marks_row_crashed(
     db.expire_all()
     row = db.get(Run, run.id)
     assert row.status is RunStatus.CRASHED
+    assert row.status_reason == REASON_JOB_UNKNOWN
 
 
 def test_consecutive_transient_errors_past_the_threshold_mark_row_crashed(
@@ -418,6 +489,7 @@ def test_consecutive_transient_errors_past_the_threshold_mark_row_crashed(
     db.expire_all()
     row = db.get(Run, run.id)
     assert row.status is RunStatus.CRASHED
+    assert row.status_reason == REASON_BACKEND_UNREACHABLE
 
 
 # --- run callbacks ----------------------------------------------------------
@@ -458,6 +530,7 @@ def test_cancelled_via_route_does_not_double_fire_from_the_flow(
     backend = _backend(db)
     run = _queued_run(db, project, backend, callback_url="http://listener.invalid/hook")
     run.status = RunStatus.CANCELLED
+    run.status_reason = "already settled"
     db.commit()
     client = _SubmitFailingClient(SnakedispatchError(503, "backend unreachable"))
     _stub(monkeypatch, client)
@@ -473,6 +546,7 @@ def test_cancelled_via_route_does_not_double_fire_from_the_flow(
     db.expire_all()
     row = db.get(Run, run.id)
     assert row.status is RunStatus.CANCELLED
+    assert row.status_reason == "already settled"
 
 
 # --- heartbeat ----------------------------------------------------------
