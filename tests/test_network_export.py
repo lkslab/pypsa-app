@@ -6,17 +6,15 @@ is built per request and unlinked once the response has streamed.
 
 from __future__ import annotations
 
-import glob
 import shutil
 import tempfile
-import time
 import uuid
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pandas as pd
 import pypsa
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from pypsa_app.backend.api.routes.network_ingest import router as ingest_router
@@ -24,6 +22,12 @@ from pypsa_app.backend.api.routes.networks import router as networks_router
 from pypsa_app.backend.api.routes.tasks import router as tasks_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Network
+from tests.helpers.networks import imported_network
+
+if TYPE_CHECKING:
+    from fastapi import FastAPI
+
+pytestmark = pytest.mark.prefect
 
 
 @pytest.fixture
@@ -33,38 +37,6 @@ def app(app_factory) -> FastAPI:
         (networks_router, "/networks"),
         (tasks_router, "/tasks"),
     )
-
-
-def upload(client: TestClient, path: Path) -> str:
-    """Upload ``path`` and return the queued task id."""
-    res = client.post(
-        "/networks/",
-        files={"file": (path.name, path.read_bytes(), "application/octet-stream")},
-    )
-    assert res.status_code == 202, res.text
-    return res.json()["task_id"]
-
-
-def await_task(client: TestClient, task_id: str) -> dict:
-    """Poll a queued task until it settles, and return its result envelope."""
-    for _ in range(200):
-        res = client.get(f"/tasks/status/{task_id}")
-        assert res.status_code == 200, res.text
-        body = res.json()
-        if body["state"] in {"SUCCESS", "FAILURE"}:
-            return body["result"] or {"status": "error", "error": body["error"]}
-        time.sleep(0.05)
-    pytest.fail(f"task {task_id} never finished")
-
-
-def imported_network(client: TestClient, path: Path) -> dict:
-    """Upload ``path``, wait for the import, and return the network resource."""
-    result = await_task(client, upload(client, path))
-    assert result["status"] == "success", result
-    network_id = result["data"]["network_id"]
-    res = client.get(f"/networks/{network_id}")
-    assert res.status_code == 200, res.text
-    return res.json()
 
 
 @pytest.fixture
@@ -116,14 +88,14 @@ def test_export_content_disposition_names_the_file(
 
 def _temp_nc_files() -> set[str]:
     """Every ``*.nc`` file currently sitting in the system temp dir."""
-    return set(glob.glob(str(Path(tempfile.gettempdir()) / "*.nc")))
+    return {str(p) for p in Path(tempfile.gettempdir()).glob("*.nc")}
 
 
 @pytest.mark.parametrize(
     ("name", "expected_filename"),
     [
         # Some ASCII survives the strip.
-        ("网格 café ⚡", "caf.nc"),
+        ("网格 café ⚡", "caf.nc"),  # codespell:ignore caf
         # Nothing does: the "network" fallback kicks in.
         ("网格电网", "network.nc"),
     ],

@@ -9,14 +9,13 @@ from __future__ import annotations
 
 import uuid
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pandas as pd
 import pypsa
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
-from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.routes.networks import local_router
 from pypsa_app.backend.api.routes.networks import router as networks_router
@@ -26,6 +25,10 @@ from pypsa_app.backend.services.network_import import (
     register_network_path,
 )
 from pypsa_app.backend.settings import settings
+
+if TYPE_CHECKING:
+    from fastapi import FastAPI
+    from sqlalchemy.orm import Session
 
 
 @pytest.fixture

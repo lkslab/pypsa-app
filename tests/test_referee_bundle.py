@@ -224,7 +224,7 @@ def test_unsuperseded_code_revision_fails() -> None:
 
 def test_superseding_code_revision_passes() -> None:
     text = CODE_BUNDLE.replace(
-        '          content: "print(\'v2\')"\n',
+        "          content: \"print('v2')\"\n",
         '          content: "print(\'v2\')"\n        supersedes: "1/0"\n',
     )
 
@@ -240,10 +240,10 @@ def test_invocation_with_extra_targets_and_verify_networks_round_trips() -> None
         "iterations:",
         "invocation:\n"
         "  extra_targets:\n"
-        "    - \"results/networks/{clusters}/extra.nc\"\n"
+        '    - "results/networks/{clusters}/extra.nc"\n'
         "  verify_networks:\n"
         "    - stage: solved\n"
-        "      path: \"results/networks/{clusters}/solved.nc\"\n"
+        '      path: "results/networks/{clusters}/solved.nc"\n'
         "iterations:",
     )
 
@@ -282,7 +282,7 @@ def test_invocation_replace_verify_networks_with_collected_stage_parses() -> Non
         "invocation:\n"
         "  replace_verify_networks:\n"
         "    - stage: collected\n"
-        "      path: \"results/zygon_collect/metric.csv\"\n"
+        '      path: "results/zygon_collect/metric.csv"\n'
         "iterations:",
     )
 
@@ -322,7 +322,7 @@ def test_fold_keeps_unsuperseded_code_changes() -> None:
 
 def test_fold_drops_superseded_code_change() -> None:
     text = CODE_BUNDLE.replace(
-        '          content: "print(\'v2\')"\n',
+        "          content: \"print('v2')\"\n",
         '          content: "print(\'v2\')"\n        supersedes: "1/0"\n',
     )
     bundle, _ = check_bundle(text)

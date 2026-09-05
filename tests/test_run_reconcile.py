@@ -12,20 +12,26 @@ from __future__ import annotations
 import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING
 
 import pytest
-from fastapi import FastAPI
 from prefect import flow
 from prefect.client.orchestration import get_client
 from prefect.client.schemas.objects import StateType
 from prefect.states import State
-from sqlalchemy.orm import Session
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import AgentSession, Run, RunStatus, User, UserRole
 from pypsa_app.backend.services import run_reconcile
 from pypsa_app.backend.services.agent import resume as resume_module
 from pypsa_app.backend.services.callback import PendingCallback
+from tests.helpers.flows import new_flow_run
+
+if TYPE_CHECKING:
+    from fastapi import FastAPI
+    from sqlalchemy.orm import Session
+
+pytestmark = pytest.mark.prefect
 
 
 @pytest.fixture
@@ -40,9 +46,7 @@ def _noop_flow() -> None:
 
 def _new_flow_run() -> uuid.UUID:
     """Register a fresh flow run, so its id can be a Run's id."""
-    with get_client(sync_client=True) as client:
-        flow_run = client.create_flow_run(_noop_flow)
-    return flow_run.id
+    return new_flow_run(_noop_flow).id
 
 
 async def _set_state(flow_run_id: uuid.UUID, state_type: StateType) -> None:

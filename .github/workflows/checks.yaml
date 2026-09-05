@@ -106,11 +106,11 @@ jobs:
     - name: Install dependencies
       run: uv sync --extra dev --extra server --extra runs --extra agent
 
-    # src/ only, matching the Makefile: tests/ still carries pre-existing violations.
+    # Repo-wide, matching the Makefile. Pyproject excludes govern what it skips.
     - name: Lint (ruff)
       run: |
-        uv run --no-sync ruff check src/
-        uv run --no-sync ruff format --check src/
+        uv run --no-sync ruff check .
+        uv run --no-sync ruff format --check .
 
     - name: Type-check (mypy strict)
       run: uv run --no-sync mypy
@@ -236,6 +236,16 @@ jobs:
     - name: Install dependencies
       run: uv sync --extra dev
 
+    # Persists pixi/rattler's package cache (PIXI_CACHE_DIR in compose.yaml)
+    # across runs, so the fixture workflow's conda env installs from a warm
+    # cache instead of downloading packages every time.
+    - name: Cache pixi packages
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.3.0
+      with:
+        path: data/snakedispatch/pixi-cache
+        key: pixi-cache-${{ hashFiles('tests/integration/fixtures/workflow/pixi.lock') }}
+        restore-keys: pixi-cache-
+
     - name: Start the test stack
       run: make test-stack-up
 
@@ -290,6 +300,16 @@ jobs:
     - name: Type-check
       working-directory: e2e
       run: npm run typecheck
+
+    # Persists pixi/rattler's package cache (PIXI_CACHE_DIR in compose.yaml)
+    # across runs, so the fixture workflow's conda env installs from a warm
+    # cache instead of downloading packages every time.
+    - name: Cache pixi packages
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.3.0
+      with:
+        path: data/snakedispatch/pixi-cache
+        key: pixi-cache-${{ hashFiles('tests/integration/fixtures/workflow/pixi.lock') }}
+        restore-keys: pixi-cache-
 
     - name: Start the test stack
       run: make test-stack-up

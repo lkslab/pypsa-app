@@ -141,7 +141,11 @@ class TestBuildWrapperScript:
 
     def test_snakemake_args_with_spaces_quoted(self):
         script = build_wrapper_script(
-            "/opt/pixi", "/work/snkmt.db", CONTROL_DIR, None, ["--config", "key=val ue"]
+            "/opt/pixi",
+            "/work/snkmt.db",
+            CONTROL_DIR,
+            None,
+            ["--config", "key=val ue"],  # codespell:ignore ue
         )
         assert "'key=val ue'" in script
 

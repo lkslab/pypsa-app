@@ -1,7 +1,5 @@
 """Agent route authorization and back-channel behavior."""
 
-import subprocess
-import tempfile
 import time
 import uuid
 from pathlib import Path
@@ -37,6 +35,9 @@ from pypsa_app.backend.services.project_workdir import project_dir
 from pypsa_app.backend.settings import API_V1_PREFIX, Settings
 from pypsa_app.backend.tasks import run_hpc
 from pypsa_app.backend.utils.agent_token import mint_turn_token
+from tests.helpers.flows import local_git_origin
+
+pytestmark = pytest.mark.prefect
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 
@@ -135,7 +136,7 @@ def _add_network(
         project_id=project.id if project else None,
         name=name,
         filename=f"{name}.nc",
-        record_path=f"/tmp/{uuid.uuid4().hex}",  # noqa: S108
+        record_path=f"/tmp/{uuid.uuid4().hex}",
     )
     db.add(network)
     db.commit()
@@ -1044,23 +1045,6 @@ def test_agent_run_happy_path(
     assert "local_path" not in payload
 
 
-def _local_git_origin() -> str:
-    """A throwaway git remote with one commit, for a local run to clone."""
-    repo = Path(tempfile.mkdtemp(prefix="pypsa-app-test-origin-"))
-    for args in (
-        ["git", "init", "-b", "main"],
-        ["git", "config", "user.email", "t@example.invalid"],
-        ["git", "config", "user.name", "t"],
-    ):
-        subprocess.run(args, cwd=repo, check=True, capture_output=True)  # noqa: S603
-    (repo / "Snakefile").write_text("rule all:\n    shell: 'true'\n")
-    subprocess.run(["git", "add", "-A"], cwd=repo, check=True, capture_output=True)  # noqa: S603, S607
-    subprocess.run(  # noqa: S603, S607
-        ["git", "commit", "-m", "init"], cwd=repo, check=True, capture_output=True
-    )
-    return str(repo)
-
-
 def test_agent_run_local_backend_dispatches_the_flow(
     agent_client: TestClient, db: Session
 ) -> None:
@@ -1068,7 +1052,7 @@ def test_agent_run_local_backend_dispatches_the_flow(
     branch, but dispatches through run_dispatch onto the run-workflow-local
     flow instead of a SnakedispatchClient."""
     user = add_user(db, UserRole.ADMIN)
-    origin = _local_git_origin()
+    origin = local_git_origin()
     token, session, project = _mint_turn_with_project(db, user, workflow_url=origin)
     _mark_workflow_cloned(project)
     db.add(SnakedispatchBackend(name="local", url=registry_module.LOCAL_BACKEND_URL))
@@ -1147,7 +1131,7 @@ def test_agent_run_on_a_registered_project_runs_the_directory_in_place(
     the row records the directory as its workflow and never gets a job id."""
     user = add_user(db, UserRole.ADMIN)
     token, _, project = _mint_turn_with_project(db, user, workflow_url=None)
-    repo = _local_git_origin()
+    repo = local_git_origin()
     project.path = repo
     db.commit()
     db.add(SnakedispatchBackend(name="local", url=registry_module.LOCAL_BACKEND_URL))
@@ -1379,7 +1363,7 @@ def local_agent_client(
     app_factory, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> TestClient:
     """A local-mode agent app so queue_task runs the clone eagerly in-process."""
-    from snakedispatch.backends.base import KeyedPrepareResult  # noqa: PLC0415
+    from snakedispatch.backends.base import KeyedPrepareResult
 
     class _Stub:
         def __init__(self, config: object) -> None:
@@ -1388,14 +1372,14 @@ def local_agent_client(
         async def prepare_keyed(
             self, *, job_id, workdir_key, workflow_url, git_ref
         ) -> object:
-            import subprocess  # noqa: PLC0415
+            import subprocess
 
             clone = Path(self._root) / workdir_key
             clone.mkdir(parents=True, exist_ok=True)
 
             def g(*a: str) -> str:
-                return subprocess.run(  # noqa: S603
-                    ["git", *a],  # noqa: S607
+                return subprocess.run(
+                    ["git", *a],
                     cwd=clone,
                     check=True,
                     capture_output=True,

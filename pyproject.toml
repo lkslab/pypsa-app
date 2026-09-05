@@ -130,6 +130,7 @@ testpaths = ["tests"]
 asyncio_mode = "auto"
 markers = [
     "integration: needs the running compose stack",
+    "prefect: submits or executes Prefect flows and needs the harness",
     "prefect_serve: drives the real serve loop instead of the eager test seam",
 ]
 # tests/integration talks to a live stack, so it stays out of a plain run.
@@ -216,6 +217,7 @@ ignore = [
     'PL',       # pylint
     'TRY',      # tryceratops
     'ANN',      # flake8-annotations
+    'SLF001',   # private-member-access, tests legitimately reach into internals
 ]
 
 [tool.ruff.lint.pylint]

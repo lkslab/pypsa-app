@@ -35,13 +35,14 @@ dev:
 
 # Every check the repo has, run before committing, ordered fastest-to-fail first.
 # One `uv sync` up front, then `--no-sync`, so all three Python steps share one
-# environment. ruff runs on src/ only: tests/ still carries pre-existing violations.
+# environment. ruff runs repo-wide (pyproject excludes govern what it skips).
 # pytest keeps the stack-dependent suites out via the marker in pyproject.toml.
 # design-lint.sh runs before the frontend lint step since it is the fastest
 # frontend check (grep, no toolchain).
 check:
 	uv sync --extra dev --extra server --extra runs --extra agent
-	uv run --no-sync ruff check src/
+	uv run --no-sync ruff check .
+	uv run --no-sync ruff format --check .
 	uv run --no-sync mypy
 	uv run --no-sync pytest
 	bash scripts/design-lint.sh

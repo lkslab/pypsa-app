@@ -94,11 +94,11 @@ class TestValidateOutputPath:
 
 class TestMakeHealthResponse:
     def test_ok_when_backend_healthy(self):
-        result = _build_health_response(True)
+        result = _build_health_response(backend_ok=True)
         assert result.status == "ok"
         assert result.backend is True
 
     def test_degraded_when_unhealthy(self):
-        result = _build_health_response(False)
+        result = _build_health_response(backend_ok=False)
         assert result.status == "degraded"
         assert result.backend is False

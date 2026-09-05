@@ -7,7 +7,6 @@ from a Snakedispatch backend that does not exist in a test.
 import json
 import shutil
 import sqlite3
-import subprocess
 import threading
 import time
 import uuid
@@ -40,6 +39,9 @@ from pypsa_app.backend.services.project_workdir import project_dir, snkmt_db_pat
 from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
 from pypsa_app.backend.tasks import run_hpc
 from pypsa_app.backend.tasks.run_local import run_workflow_local_flow
+from tests.helpers.git import git
+
+pytestmark = pytest.mark.prefect
 
 JSON = {"Accept": "application/json"}
 
@@ -738,7 +740,7 @@ def test_local_run_logs_sse_splits_multiline_messages(
     assert "\nevent: pwned\n" not in body
 
 
-async def test_local_run_logs_stop_when_the_app_row_is_terminal_even_if_the_flow_run_never_settles(
+async def test_local_run_logs_stop_on_terminal_app_row_even_if_flow_run_never_settles(
     db: Session,
 ) -> None:
     """The zombie scenario the heartbeat work catches: a SIGKILLed worker
@@ -1114,24 +1116,13 @@ def test_get_run_does_not_paint_a_queued_row_with_a_previous_runs_counts(
 # --- registered projects run the working tree as-is ----------------------
 
 
-def _git(cwd: Path, *args: str) -> str:
-    result = subprocess.run(
-        ["git", "-c", "user.email=t@t", "-c", "user.name=t", *args],
-        cwd=cwd,
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    return result.stdout.strip()
-
-
 def registered_project(db: Session, owner: User, path: Path) -> Project:
     """A project whose workdir is the user's own checkout at ``path``."""
     path.mkdir(parents=True, exist_ok=True)
-    _git(path, "init", "-q", "-b", "main")
+    git("init", "-q", "-b", "main", cwd=path)
     (path / "Snakefile").write_text("rule all:\n    shell: 'true'\n")
-    _git(path, "add", ".")
-    _git(path, "commit", "-q", "-m", "init")
+    git("add", ".", cwd=path)
+    git("commit", "-q", "-m", "init", cwd=path)
     project = Project(
         user_id=owner.id, name=path.name, path=str(path), workflow_sha="pinned"
     )
@@ -1169,7 +1160,7 @@ def test_registered_project_runs_its_directory_in_place(
     add_local_backend(db)
     repo = tmp_path / "study"
     project = registered_project(db, admin_user(db), repo)
-    head = _git(repo, "rev-parse", "HEAD")
+    head = git("rev-parse", "HEAD", cwd=repo)
     (repo / "Snakefile").write_text("rule all:\n    shell: 'echo edited'\n")
 
     res = TestClient(app).post(

@@ -103,6 +103,7 @@ keys:
     why: "the number that answers the question"
 """
 
+
 def _bundle_doc(
     *,
     invocation: dict | None = None,
@@ -508,6 +509,7 @@ def test_build_run_spec_renders_invocation_extra_targets(
 # --- submit_bundle / route ----------------------------------------------------
 
 
+@pytest.mark.prefect
 async def test_submit_bundle_dispatches_a_run(
     app: FastAPI, db: Session, tmp_path: Path, pixi: None
 ) -> None:
@@ -564,6 +566,7 @@ async def test_submit_bundle_on_hpc_backend_raises(
         )
 
 
+@pytest.mark.prefect
 def test_route_submits_and_returns_manifest_path(
     client: TestClient, db: Session, tmp_path: Path, pixi: None
 ) -> None:

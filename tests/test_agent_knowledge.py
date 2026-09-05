@@ -25,27 +25,17 @@ from agent.knowledge import (
     load_topic,
     model_section,
 )
+from tests.helpers.git import git
 
 FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
-
-
-def _git(*args: str, cwd: Path) -> str:
-    result = subprocess.run(
-        ["git", "-c", "user.email=test@test", "-c", "user.name=test", *args],
-        cwd=cwd,
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    return result.stdout.strip()
 
 
 def _commit(repo: Path, name: str, body: str) -> str:
     (repo / "cookbooks").mkdir(exist_ok=True)
     (repo / "cookbooks" / name).write_text(body)
-    _git("add", "-A", cwd=repo)
-    _git("commit", "-m", f"add {name}", cwd=repo)
-    return _git("rev-parse", "HEAD", cwd=repo)
+    git("add", "-A", cwd=repo)
+    git("commit", "-m", f"add {name}", cwd=repo)
+    return git("rev-parse", "HEAD", cwd=repo)
 
 
 @pytest.fixture
@@ -53,7 +43,7 @@ def origin(tmp_path: Path) -> Path:
     """A two-commit knowledge repo to clone from."""
     repo = tmp_path / "origin"
     repo.mkdir()
-    _git("init", "-b", "main", cwd=repo)
+    git("init", "-b", "main", cwd=repo)
     _commit(repo, "first.yaml", "id: first\n")
     return repo
 
@@ -205,14 +195,14 @@ def test_load_country_unknown_raises():
 
 
 def test_ensure_knowledge_fetches_into_root(tmp_path, monkeypatch, origin):
-    head = _git("rev-parse", "HEAD", cwd=origin)
+    head = git("rev-parse", "HEAD", cwd=origin)
     monkeypatch.setattr(knowledge, "KNOWLEDGE_REPO_URL", f"file://{origin}")
     monkeypatch.setattr(knowledge, "KNOWLEDGE_REV", head)
     root = tmp_path / "knowledge"
 
     assert ensure_knowledge(root, None) == root
     assert (root / "cookbooks" / "first.yaml").read_text() == "id: first\n"
-    assert _git("rev-parse", "HEAD", cwd=root) == head
+    assert git("rev-parse", "HEAD", cwd=root) == head
 
 
 def test_ensure_knowledge_works_in_place_on_a_non_empty_root(
@@ -220,7 +210,7 @@ def test_ensure_knowledge_works_in_place_on_a_non_empty_root(
 ):
     """Root can be a bind mount, so it must be filled in place, never renamed
     or replaced."""
-    head = _git("rev-parse", "HEAD", cwd=origin)
+    head = git("rev-parse", "HEAD", cwd=origin)
     monkeypatch.setattr(knowledge, "KNOWLEDGE_REPO_URL", f"file://{origin}")
     monkeypatch.setattr(knowledge, "KNOWLEDGE_REV", head)
     root = tmp_path / "knowledge"
@@ -236,7 +226,7 @@ def test_ensure_knowledge_works_in_place_on_a_non_empty_root(
 
 
 def test_ensure_knowledge_is_a_no_op_when_head_matches(tmp_path, monkeypatch, origin):
-    head = _git("rev-parse", "HEAD", cwd=origin)
+    head = git("rev-parse", "HEAD", cwd=origin)
     monkeypatch.setattr(knowledge, "KNOWLEDGE_REPO_URL", f"file://{origin}")
     monkeypatch.setattr(knowledge, "KNOWLEDGE_REV", head)
     root = tmp_path / "knowledge"
@@ -250,7 +240,7 @@ def test_ensure_knowledge_is_a_no_op_when_head_matches(tmp_path, monkeypatch, or
 
 
 def test_ensure_knowledge_refetches_when_head_differs(tmp_path, monkeypatch, origin):
-    first = _git("rev-parse", "HEAD", cwd=origin)
+    first = git("rev-parse", "HEAD", cwd=origin)
     monkeypatch.setattr(knowledge, "KNOWLEDGE_REPO_URL", f"file://{origin}")
     monkeypatch.setattr(knowledge, "KNOWLEDGE_REV", first)
     root = tmp_path / "knowledge"
@@ -264,7 +254,7 @@ def test_ensure_knowledge_refetches_when_head_differs(tmp_path, monkeypatch, ori
 
     assert (root / "cookbooks" / "second.yaml").exists()
     assert not marker.exists()
-    assert _git("rev-parse", "HEAD", cwd=root) == second
+    assert git("rev-parse", "HEAD", cwd=root) == second
 
 
 def test_ensure_knowledge_raises_when_the_fetch_fails(tmp_path, monkeypatch):
@@ -281,7 +271,7 @@ def test_ensure_knowledge_raises_when_the_fetch_fails(tmp_path, monkeypatch):
 
 def test_ensure_knowledge_retries_after_a_failed_fetch(tmp_path, monkeypatch, origin):
     """A failure leaves root re-initialisable, so the next call still works."""
-    head = _git("rev-parse", "HEAD", cwd=origin)
+    head = git("rev-parse", "HEAD", cwd=origin)
     monkeypatch.setattr(
         knowledge, "KNOWLEDGE_REPO_URL", f"file://{tmp_path / 'missing'}"
     )
@@ -293,7 +283,7 @@ def test_ensure_knowledge_retries_after_a_failed_fetch(tmp_path, monkeypatch, or
     monkeypatch.setattr(knowledge, "KNOWLEDGE_REPO_URL", f"file://{origin}")
 
     assert ensure_knowledge(root, None) == root
-    assert _git("rev-parse", "HEAD", cwd=root) == head
+    assert git("rev-parse", "HEAD", cwd=root) == head
 
 
 def test_ensure_knowledge_keeps_the_token_out_of_argv(tmp_path, monkeypatch, caplog):
@@ -346,7 +336,7 @@ def test_ensure_knowledge_passes_the_token_as_a_fetch_header(tmp_path, monkeypat
 def test_ensure_knowledge_writes_no_credentials_into_the_checkout(
     tmp_path, monkeypatch, origin
 ):
-    head = _git("rev-parse", "HEAD", cwd=origin)
+    head = git("rev-parse", "HEAD", cwd=origin)
     monkeypatch.setattr(knowledge, "KNOWLEDGE_REPO_URL", f"file://{origin}")
     monkeypatch.setattr(knowledge, "KNOWLEDGE_REV", head)
     root = tmp_path / "knowledge"
