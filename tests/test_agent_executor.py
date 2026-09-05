@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from agent.executor import LocalExecutor
+from tests.helpers.waiting import wait_for
 
 
 async def test_captures_stdout_and_exit_code(tmp_path: Path) -> None:
@@ -145,6 +146,22 @@ async def test_returns_success_promptly_despite_escaped_grandchild_holding_pipe(
         assert result.exit_code == 0
         assert not result.timed_out
         assert result.stdout.strip() == "SUCCESS"
+
+        # the real proof: the grandchild must still be alive right here, before
+        # we lift the sentinel below. If executor.py regressed to actually wait
+        # on the pipe, the grandchild would already have hit its own 30s
+        # deadline and exited, and this assert (not the ones above) catches it.
+        grandchild_pid = wait_for(
+            lambda: int(pid_file.read_text()) if pid_file.exists() else None,
+            timeout=5,
+            message="grandchild never wrote its pid file",
+        )
+        try:
+            os.kill(grandchild_pid, 0)
+        except ProcessLookupError:
+            pytest.fail(
+                "grandchild already exited - run() apparently waited on the pipe"
+            )
     finally:
         sentinel_file.write_text("go")
         for _ in range(20):

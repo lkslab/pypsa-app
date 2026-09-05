@@ -525,9 +525,13 @@ def test_heartbeat_loop_bumps_the_row_until_stopped(
         db.expire_all()
         return db.get(Run, run.id).heartbeat_at
 
-    wait_for(_first_heartbeat, timeout=2.0, message="heartbeat loop never bumped")
-    stop.set()
-    thread.join(timeout=2.0)
+    try:
+        wait_for(_first_heartbeat, timeout=2.0, message="heartbeat loop never bumped")
+    finally:
+        # always stop and join the non-daemon thread, even if wait_for raised,
+        # or a failed assertion above leaks a running thread that hangs pytest
+        stop.set()
+        thread.join(timeout=2.0)
     assert not thread.is_alive()
 
     db.expire_all()
