@@ -27,7 +27,12 @@ from pypsa_app.backend.models import (
     User,
 )
 from pypsa_app.backend.services import run_status
-from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
+from pypsa_app.backend.services.run_status import (
+    REASON_BACKEND_UNREACHABLE,
+    REASON_JOB_UNKNOWN,
+    REASON_SUBMIT_FAILED,
+    TERMINAL_STATUSES,
+)
 from pypsa_app.backend.services.snakedispatch import SnakedispatchError
 from pypsa_app.backend.tasks import run_hpc
 
@@ -228,6 +233,7 @@ def test_failed_status_raises_and_marks_the_row(
     db.expire_all()
     row = db.get(Run, run.id)
     assert row.status is RunStatus.FAILED
+    assert row.status_reason is None
 
 
 def test_error_status_raises_and_marks_the_row_crashed(
@@ -351,6 +357,7 @@ def test_submit_time_exception_marks_the_row_failed_not_queued(
     row = db.get(Run, run.id)
     assert row.status is RunStatus.FAILED
     assert row.snakedispatch_job_id is None
+    assert row.status_reason == REASON_SUBMIT_FAILED
 
 
 def test_transient_poll_error_retries_without_cancelling(
@@ -398,6 +405,7 @@ def test_job_not_found_mid_poll_marks_row_crashed(
     db.expire_all()
     row = db.get(Run, run.id)
     assert row.status is RunStatus.CRASHED
+    assert row.status_reason == REASON_JOB_UNKNOWN
 
 
 def test_consecutive_transient_errors_past_the_threshold_mark_row_crashed(
@@ -423,6 +431,7 @@ def test_consecutive_transient_errors_past_the_threshold_mark_row_crashed(
     db.expire_all()
     row = db.get(Run, run.id)
     assert row.status is RunStatus.CRASHED
+    assert row.status_reason == REASON_BACKEND_UNREACHABLE
 
 
 # --- run callbacks ----------------------------------------------------------
@@ -463,6 +472,7 @@ def test_cancelled_via_route_does_not_double_fire_from_the_flow(
     backend = _backend(db)
     run = _queued_run(db, project, backend, callback_url="http://listener.invalid/hook")
     run.status = RunStatus.CANCELLED
+    run.status_reason = "already settled"
     db.commit()
     client = _SubmitFailingClient(SnakedispatchError(503, "backend unreachable"))
     _stub(monkeypatch, client)
@@ -478,6 +488,7 @@ def test_cancelled_via_route_does_not_double_fire_from_the_flow(
     db.expire_all()
     row = db.get(Run, run.id)
     assert row.status is RunStatus.CANCELLED
+    assert row.status_reason == "already settled"
 
 
 # --- heartbeat ----------------------------------------------------------

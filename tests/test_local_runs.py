@@ -42,7 +42,11 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.services.backend_registry import LOCAL_BACKEND_URL
 from pypsa_app.backend.services.project_workdir import project_dir, snkmt_db_path
-from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
+from pypsa_app.backend.services.run_status import (
+    REASON_NONZERO_EXIT,
+    REASON_PREPARATION_FAILED,
+    TERMINAL_STATUSES,
+)
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.tasks import run_local
 
@@ -313,6 +317,7 @@ def test_completed_run_records_exit_code_counts_and_pin(
     row = db.get(Run, run.id)
     assert row.status is RunStatus.COMPLETED
     assert row.exit_code == 0
+    assert row.status_reason is None
     assert (row.total_job_count, row.jobs_finished) == (7, 7)
     assert row.started_at is not None
     assert row.completed_at is not None
@@ -404,10 +409,28 @@ def test_a_run_that_fails_before_execution_does_not_inherit_the_previous_runs_co
     assert row.jobs_finished is None
 
 
+def test_preparation_failure_stores_a_path_free_reason(
+    db: Session, origin_repo: Path
+) -> None:
+    """The path-bearing detail stays in the raised exception and Prefect log
+    only; the row gets the client-facing REASON_PREPARATION_FAILED string."""
+    project = _project(db)
+    run = _queued_run(db, project, str(origin_repo))
+
+    with pytest.raises(run_local.PreparationError):
+        _execute(run)
+
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.FAILED
+    assert row.status_reason == REASON_PREPARATION_FAILED
+    assert str(project_dir(project)) not in row.status_reason
+
+
 def test_nonzero_exit_fails_the_row_and_the_flow_run(
     db: Session, origin_repo: Path, pixi: _Pixi, monkeypatch
 ) -> None:
-    monkeypatch.setenv("SHIM_EXIT", "2")
+    monkeypatch.setenv("SHIM_EXIT", "3")
     project = _project(db)
     _materialize_clone(project, origin_repo)
     run = _queued_run(db, project, str(origin_repo))
@@ -418,8 +441,9 @@ def test_nonzero_exit_fails_the_row_and_the_flow_run(
     db.expire_all()
     row = db.get(Run, run.id)
     assert row.status is RunStatus.FAILED
-    assert row.exit_code == 2
+    assert row.exit_code == 3
     assert row.completed_at is not None
+    assert row.status_reason == REASON_NONZERO_EXIT.format(code=3)
 
 
 def test_pre_terminal_row_aborts_before_launching_snakemake(
@@ -433,6 +457,7 @@ def test_pre_terminal_row_aborts_before_launching_snakemake(
     _materialize_clone(project, origin_repo)
     run = _queued_run(db, project, str(origin_repo))
     run.status = RunStatus.CANCELLED
+    run.status_reason = "already settled"
     db.commit()
 
     _execute(run)
@@ -442,6 +467,7 @@ def test_pre_terminal_row_aborts_before_launching_snakemake(
     row = db.get(Run, run.id)
     assert row.status is RunStatus.CANCELLED
     assert row.started_at is None
+    assert row.status_reason == "already settled"
 
 
 def _wait_dead(pid: int, timeout: float = 10.0) -> bool:
