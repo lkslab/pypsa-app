@@ -264,6 +264,7 @@ def _figure(
     return f"figures/{name}/figure.png"
 
 
+@pytest.mark.prefect
 async def test_interview_loop_walks_policy_to_post_oracle(
     app: FastAPI,
     db: Session,
@@ -366,7 +367,7 @@ async def test_interview_loop_walks_policy_to_post_oracle(
         assert settled.status is RunStatus.COMPLETED
 
         # 6. _prepare_resume settles the bundle and reports the verdict.
-        resume_payload = resume_module._prepare_resume(run_id)  # noqa: SLF001
+        resume_payload = resume_module._prepare_resume(run_id)
         assert resume_payload is not None
         assert "Bundle verdict: pass" in resume_payload["prompt"]
 
