@@ -9,10 +9,9 @@ import { TooltipProvider } from "@/components/ui/tooltip"
 import { AppShell } from "@/components/shell/AppShell"
 import { NotFound } from "@/components/shell/NotFound"
 import { CommandPalette } from "@/components/palette/CommandPalette"
-import { AuthProvider, useAuth } from "@/stores/auth"
-import LoginPage from "@/features/auth/LoginPage"
-import RegisterPage from "@/features/auth/RegisterPage"
-import SetupPage from "@/features/auth/SetupPage"
+import { useAuth } from "@/stores/auth"
+import { AuthProvider } from "@/stores/auth-provider"
+import { LoginPage, RegisterPage, SetupPage } from "@/features/auth"
 import { queryClient } from "@/lib/api/query-client"
 
 const NetworksListPage = lazy(() => import("@/features/networks/NetworksListPage"))

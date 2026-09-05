@@ -6,7 +6,7 @@
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { AuthProvider } from "@/stores/auth"
+import { AuthProvider } from "@/stores/auth-provider"
 import {
   recordInvalidations,
   stubFetch,

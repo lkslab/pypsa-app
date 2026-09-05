@@ -6,20 +6,21 @@
  *
  * Three kinds of call deliberately stay outside, because react-query's cache is
  * not what they need:
- *   - session bootstrap (stores/auth.tsx) branches on auth_enabled, and 401 for
+ *   - session bootstrap (stores/auth.ts) branches on auth_enabled, and 401 for
  *     an anonymous session in server mode, to decide the app's mode before any of
  *     this exists;
  *   - composite readers (features/reports/data.ts) fan out several requests
  *     and reshape them, then hand the result to a hook here or to their own
- *     useQuery;
+ *     useQuery, over its own raw-client transport (features/reports/stat-batcher.ts);
  *   - lib/api/tasks.ts is the polling transport the task-backed mutations above
  *     are built on.
  * Anything else that talks to the backend belongs under this directory.
  *
- * This directory and ../tasks.ts import from stores/ — the only place under lib/
- * that does, and deliberately: a write's consequences reach past the cache, so
- * deleting a network closes the tab pointing at it and a background task
- * reports its progress. The rest of lib/ is a leaf.
+ * This directory, ../tasks.ts, and ../../open.ts import from stores/, the only
+ * places under lib/ that do. This is deliberate, because a write's
+ * consequences reach past the cache, so deleting a network closes the tab
+ * pointing at it and a background task reports its progress. The rest of
+ * lib/ is a leaf.
  *
  * One file per domain (auth, networks, projects, reports, runs, admin, agent,
  * settings), keys.ts for the cache-key factories every hook and mutation draws

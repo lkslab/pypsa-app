@@ -7,7 +7,7 @@
 import { act, render, screen, waitFor } from "@testing-library/react"
 import { Route, Routes, useLocation } from "react-router"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { AuthProvider } from "@/stores/auth"
+import { AuthProvider } from "@/stores/auth-provider"
 import { useBreadcrumbStore } from "@/stores/breadcrumb"
 import { useDialogStore } from "@/stores/dialogs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"

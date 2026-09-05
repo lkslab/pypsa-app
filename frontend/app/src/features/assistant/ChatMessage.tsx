@@ -13,31 +13,11 @@ import { IconButton } from "@/components/icon-button"
 import type { AgentUsage } from "@/lib/api/agent-stream"
 import type { FigurePart, MessagePart } from "@/lib/api/client"
 import { copyToClipboard } from "@/lib/clipboard"
-import { projectPath } from "@/features/workspace/open"
-import { ChangeCard } from "@/features/changes/ChangeCard"
-import { RunChip } from "@/features/runs/RunChip"
+import { projectPath } from "@/lib/open"
+import { ChangeCard } from "@/features/changes"
+import { RunChip } from "@/features/runs"
 import { useTabStore } from "@/stores/tabs"
-
-/**
- * The parts the chat can render. Extends the OpenAPI `MessagePart` with the
- * reasoning and tool-approval shapes a future backend must emit.
- */
-export type ExtendedPart =
-  | MessagePart
-  | { type: "reasoning"; content: string }
-  | { type: "tool-approval"; tool_call_id: string; tool_name: string; args: Record<string, unknown> }
-
-/** One turn, from either a persisted message or the stream in flight. */
-export interface TurnView {
-  id: string
-  sessionId: string
-  role: "user" | "assistant" | "event"
-  parts: MessagePart[]
-  status: "complete" | "streaming" | "error" | "cancelled" | "interrupted"
-  createdAt?: string
-  usage?: AgentUsage | null
-  error?: string | null
-}
+import { partsText, type ExtendedPart, type TurnView } from "./turn"
 
 /** Compact token count, e.g. 175,983 -> 175k. Under 1000 stays exact. */
 function compactTokens(n: number): string {
@@ -52,11 +32,6 @@ function tokenTooltip(usage: AgentUsage): string {
     `${compactTokens(usage.input_tokens + usage.output_tokens)} tokens ` +
     `(${compactTokens(usage.input_tokens)} in / ${compactTokens(usage.output_tokens)} out${cached})`
   )
-}
-
-/** The plain text of a turn, tool calls and report links left out. */
-export function partsText(parts: MessagePart[]): string {
-  return parts.map((p) => (p.type === "text" ? p.text : "")).join("")
 }
 
 export function ChatMessage({

@@ -21,8 +21,9 @@ import { IconButton } from "@/components/icon-button"
 import { PageSkeleton } from "@/components/skeletons"
 import { useBaselineTitle } from "@/lib/document-title"
 import { KEYS } from "@/lib/keys"
-import { useRunCompletionNotices } from "@/features/runs/use-run-notices"
-import { ChatToggle } from "@/features/workspace/WorkspaceFrame"
+import { readString, writeString } from "@/lib/storage"
+import { useRunCompletionNotices } from "@/features/runs"
+import { ChatToggle } from "@/features/workspace"
 import { useAuth } from "@/stores/auth"
 import { useBreadcrumbSegments } from "@/stores/breadcrumb"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
@@ -33,11 +34,11 @@ const BANNER_KEY = "pypsa-dev-banner-dismissed"
 
 /** Pre-1.0 notice above everything. Dismissal sticks per browser. */
 function DevBanner() {
-  const [shown, setShown] = useState(() => localStorage.getItem(BANNER_KEY) !== "1")
+  const [shown, setShown] = useState(() => readString(BANNER_KEY) !== "1")
   if (!shown) return null
 
   const dismiss = () => {
-    localStorage.setItem(BANNER_KEY, "1")
+    writeString(BANNER_KEY, "1")
     setShown(false)
   }
 

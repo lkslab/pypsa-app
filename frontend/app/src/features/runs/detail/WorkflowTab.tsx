@@ -7,7 +7,7 @@ import type { DataTableColumnDef } from "@/components/niko-table/types"
 import { TableSkeleton } from "@/components/skeletons"
 import { useRunWorkflow } from "@/lib/api/queries"
 import { ruleColumns } from "../workflow-table"
-import { errorLine } from "./FailureBanner"
+import { errorLine } from "./workflow-errors"
 
 interface WorkflowData {
   rules?: unknown[]

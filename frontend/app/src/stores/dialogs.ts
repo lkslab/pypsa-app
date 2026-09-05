@@ -1,7 +1,7 @@
 import { create } from "zustand"
 import type { NetworkResponse, ProjectResponse } from "@/lib/api/client"
 import type { ProjectMemberKind } from "@/lib/api/queries"
-import type { RunForm } from "@/features/runs/run-form"
+import type { RunForm } from "@/features/runs"
 
 /**
  * App-level dialogs, so every surface (palette, list page, tool, admin) opens the

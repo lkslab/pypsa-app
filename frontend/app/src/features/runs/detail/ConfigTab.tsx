@@ -25,7 +25,7 @@ import {
   useRuns,
   type RunListParams,
 } from "@/lib/api/queries"
-import { ConfigDeviations } from "@/features/changes/ConfigDeviations"
+import { ConfigDeviations } from "@/features/changes"
 
 // Enough recent runs to find the owner's other snapshots to compare against.
 const CONFIG_COMPARE_PARAMS: RunListParams = { limit: 100, sort_by: "created_at", sort_dir: "desc" }

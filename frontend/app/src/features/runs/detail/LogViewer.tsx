@@ -6,13 +6,7 @@ import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { useEventSource } from "@/lib/api/sse"
 import { copyToClipboard } from "@/lib/clipboard"
-
-export const STREAM_LABEL: Record<string, string> = {
-  open: "streaming",
-  connecting: "connecting…",
-  done: "stream ended",
-  error: "stream unavailable",
-}
+import { STREAM_LABEL } from "./log-stream-label"
 
 /** Mounted only while the logs tab is showing, so the stream opens with it. */
 export function LogViewer({ runId }: { runId: string }) {

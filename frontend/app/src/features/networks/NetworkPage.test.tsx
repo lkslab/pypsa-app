@@ -9,7 +9,7 @@ import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { Route, Routes, useLocation, useNavigate } from "react-router"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { AuthProvider } from "@/stores/auth"
+import { AuthProvider } from "@/stores/auth-provider"
 import { EMPTY_MAP_GEO, LIST_META, ME, VERSION, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import NetworkPage from "./NetworkPage"
 // Warm the lazy chunks. On a loaded run vitest's on-demand transform of a lens

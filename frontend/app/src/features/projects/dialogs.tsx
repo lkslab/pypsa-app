@@ -6,7 +6,7 @@ import { useState, type FormEvent, type ReactNode } from "react"
 import { Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ConfirmDialog"
-import { FileChooser, type ChooserPick } from "@/features/projects/FileChooser"
+import { FileChooser, type ChooserPick } from "./FileChooser"
 import {
   Dialog,
   DialogClose,

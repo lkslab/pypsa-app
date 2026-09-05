@@ -10,7 +10,7 @@ import { useEffect, useRef } from "react"
 import { useNavigate } from "react-router"
 import { toast } from "sonner"
 import { isTerminalRun, useActiveRunSummaries } from "@/lib/api/queries"
-import { RUN_STATUS_LABEL } from "./status"
+import { RUN_STATUS_LABEL } from "@/lib/run-status"
 
 /** Ask once, at the moment a user launches something worth being told about. */
 export function requestRunNotifications() {
@@ -72,5 +72,5 @@ export function useRunCompletionNotices(enabled = true) {
     }
 
     watching.current = next
-  }, [runs, enabled])
+  }, [runs, enabled, navigate])
 }

@@ -4,10 +4,8 @@
  * because the shell chrome reads it the same way it reads tabs and panels, and
  * chrome must not reach into a feature. LoginPage is the feature; this is not.
  */
-import { createContext, useContext, type ReactNode } from "react"
-import { useQuery } from "@tanstack/react-query"
+import { createContext, useContext } from "react"
 import { api, unwrap, type UserResponse, type VersionResponse } from "@/lib/api/client"
-import { useVersion } from "@/lib/api/queries"
 
 /**
  * "single-user" is auth switched off: no login anywhere, everything owned. A
@@ -17,7 +15,7 @@ import { useVersion } from "@/lib/api/queries"
  */
 export type AuthMode = "loading" | "authenticated" | "anonymous" | "single-user" | "error"
 
-interface AuthState {
+export interface AuthState {
   mode: AuthMode
   /** Where the app is deployed, a local single-user install or a shared server. */
   deploymentMode: "local" | "server"
@@ -37,7 +35,7 @@ interface AuthState {
   canAdminister: boolean
 }
 
-const AuthContext = createContext<AuthState>({
+export const AuthContext = createContext<AuthState>({
   mode: "loading",
   deploymentMode: "server",
   user: null,
@@ -80,60 +78,18 @@ export function capabilities(
   }
 }
 
-interface MeResult {
+export interface MeResult {
   mode: "authenticated" | "anonymous"
   user: UserResponse | null
 }
 
 // /auth/me now answers 200 or 401 only. It is consulted solely when auth is on;
 // with it off the deployment is single-user and there is no session to read.
-async function fetchMe(): Promise<MeResult> {
+export async function fetchMe(): Promise<MeResult> {
   const res = await api.GET("/api/v1/auth/me")
   if (res.response.status === 401) return { mode: "anonymous", user: null }
   const user = unwrap(res)
   return { mode: "authenticated", user }
-}
-
-export function AuthProvider({ children }: { children: ReactNode }) {
-  const { data: version } = useVersion()
-  // version.auth carries whether login exists at all. Only an explicit enabled:false
-  // is single-user; an absent block (feature-test stubs) still consults /auth/me.
-  const auth = version?.auth
-  const authDisabled = auth?.enabled === false
-  const setupRequired = auth?.enabled === true && auth.setup_required
-  const registrationEnabled = auth?.registration_enabled ?? false
-
-  const { data: me, isError } = useQuery({
-    queryKey: ["me"],
-    queryFn: fetchMe,
-    staleTime: 5 * 60_000,
-    retry: false,
-    // No session exists with auth off, or before the first admin is created.
-    enabled: !authDisabled && !setupRequired,
-  })
-
-  let mode: AuthMode
-  if (!version) mode = "loading"
-  else if (authDisabled) mode = "single-user"
-  else if (setupRequired) mode = "anonymous" // routing funnels this to /setup
-  else if (isError) mode = "error"
-  else mode = me?.mode ?? "loading"
-
-  const user = me?.user ?? null
-  const value: AuthState = {
-    mode,
-    deploymentMode: version?.mode ?? "server",
-    user,
-    version: version ?? null,
-    runsEnabled: version?.runs_enabled ?? false,
-    agentEnabled: version?.agent_enabled ?? false,
-    agentModels: version?.agent_models ?? [],
-    setupRequired,
-    registrationEnabled,
-    ...capabilities(mode, user),
-  }
-
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
 
 export const useAuth = () => useContext(AuthContext)

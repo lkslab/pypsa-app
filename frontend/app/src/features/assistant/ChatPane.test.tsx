@@ -7,7 +7,7 @@ import { act, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { Confirmation } from "@/components/ai-elements/confirmation"
-import { AuthProvider } from "@/stores/auth"
+import { AuthProvider } from "@/stores/auth-provider"
 import { useTabStore } from "@/stores/tabs"
 import type { components } from "@/lib/api/schema"
 import {
@@ -22,7 +22,7 @@ import {
   type FetchStub,
   type RecordedRequest,
 } from "@/test/query-harness"
-import type { ExtendedPart } from "./ChatMessage"
+import type { ExtendedPart } from "./turn"
 import { ChatPane } from "./ChatPane"
 import { SUGGESTIONS } from "./suggestions"
 

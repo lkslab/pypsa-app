@@ -4,7 +4,7 @@
  * worth a render test.
  */
 import { describe, expect, it } from "vitest"
-import { capped, GROUP_CAP } from "./popovers"
+import { capped, GROUP_CAP } from "./popovers-cap"
 
 describe("capped", () => {
   it("returns every item and no overflow when under the cap", () => {

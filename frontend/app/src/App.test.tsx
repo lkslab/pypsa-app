@@ -5,7 +5,7 @@
 import { render, screen, waitFor } from "@testing-library/react"
 import { useLocation } from "react-router"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { AuthProvider } from "@/stores/auth"
+import { AuthProvider } from "@/stores/auth-provider"
 import {
   EMPTY_CONTENTS,
   EMPTY_MAP_GEO,

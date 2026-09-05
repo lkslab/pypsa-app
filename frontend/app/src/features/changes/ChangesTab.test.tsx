@@ -10,7 +10,7 @@ import { MemoryRouter } from "react-router"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { LIST_META, RUN, stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
-import { TabProvider } from "@/stores/tab-context"
+import { TabProvider } from "@/stores/tab-providers"
 import { useTabStore, type TabEntry } from "@/stores/tabs"
 import ChangesTab from "./ChangesTab"
 

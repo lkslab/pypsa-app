@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { useSearchParams } from "react-router"
-import { buildFilterQ } from "@/lib/api/queries/shared"
+import { buildFilterQ } from "@/lib/api/queries"
+import { readJson, writeJson } from "@/lib/storage"
 import { useDebounced } from "@/lib/use-debounced"
 
 interface BaseListState {
@@ -16,14 +17,9 @@ export type ListState<N extends string> = BaseListState & Record<N, string[]>
 
 const colsKey = (storageKey: string) => `pypsa-cols-${storageKey}`
 
-const readHiddenCols = (storageKey: string): string[] => {
-  try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(colsKey(storageKey)) ?? "[]")
-    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === "string") : []
-  } catch {
-    return []
-  }
-}
+const isStringArray = (v: unknown): v is string[] => Array.isArray(v) && v.every((s) => typeof s === "string")
+
+const readHiddenCols = (storageKey: string): string[] => readJson(colsKey(storageKey), isStringArray) ?? []
 
 /**
  * The state every list surface keeps: search, paging, sort and facet filters
@@ -67,7 +63,7 @@ export function useListState<N extends string, C extends { value: string }>(
       const { hiddenCols: cols, ...urlPatch } = patch
       if (cols) {
         setHiddenCols(cols)
-        localStorage.setItem(colsKey(storageKey), JSON.stringify(cols))
+        writeJson(colsKey(storageKey), cols)
       }
       if (Object.keys(urlPatch).length === 0) return
       setSearchParams(

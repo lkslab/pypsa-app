@@ -1,7 +1,8 @@
 import { Link } from "react-router"
 import { useActiveRunSummaries, useRun } from "@/lib/api/queries"
 import type { RunStatus } from "@/lib/api/client"
-import { RUN_STATUS_LABEL, RunStatusDot } from "./status"
+import { RunStatusDot } from "@/components/run-status"
+import { RUN_STATUS_LABEL } from "@/lib/run-status"
 
 /**
  * Inline run reference in chat. Status comes from the polled active-run list

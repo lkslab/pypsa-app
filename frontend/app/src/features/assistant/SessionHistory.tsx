@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button"
 import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { IconButton } from "@/components/icon-button"
 import { DateTime } from "@/components/date-time"
-import { RunStatusDot } from "@/features/runs/status"
+import { RunStatusDot } from "@/components/run-status"
 import type { AgentSessionResponse, RunStatus } from "@/lib/api/client"
 import {
   projectFilterQ,

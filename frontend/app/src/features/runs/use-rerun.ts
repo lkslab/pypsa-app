@@ -6,8 +6,7 @@
  */
 import { useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
-import { api, unwrap, type RunResponse } from "@/lib/api/client"
-import { showApiError } from "@/lib/api/queries"
+import { fetchRun, showApiError } from "@/lib/api/queries"
 import { showDialog } from "@/stores/dialogs"
 import { runToForm } from "./run-form"
 
@@ -18,11 +17,7 @@ export function useRerun() {
   const rerun = async (id: string) => {
     setPendingId(id)
     try {
-      const run = await qc.fetchQuery<RunResponse>({
-        queryKey: ["run", id],
-        queryFn: async () =>
-          unwrap(await api.GET("/api/v1/runs/{run_id}", { params: { path: { run_id: id } } })),
-      })
+      const run = await fetchRun(qc, id)
       showDialog({ kind: "newRun", initial: runToForm(run) })
     } catch (err) {
       showApiError(err)

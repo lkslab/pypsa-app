@@ -7,7 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { MessagePart } from "@/lib/api/client"
 import { useTabStore } from "@/stores/tabs"
 import { LIST_META, RUN, stubFetch, testQueryClient, wrapper } from "@/test/query-harness"
-import { ChatMessage, type TurnView } from "./ChatMessage"
+import { ChatMessage } from "./ChatMessage"
+import type { TurnView } from "./turn"
 
 const RUN_ID = "33333333-3333-3333-3333-333333333333"
 

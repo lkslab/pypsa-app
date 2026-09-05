@@ -5,7 +5,7 @@ import { CheckIcon, ChevronsUpDown, SearchIcon } from "lucide-react"
 
 import { commandScore } from "@/lib/command-score"
 import { cn } from "@/lib/utils"
-import { buttonVariants } from "@/components/ui/button"
+import { buttonVariants } from "@/components/ui/button-variants"
 import { InputGroup, InputGroupAddon } from "@/components/ui/input-group"
 
 export interface ComboboxOption {

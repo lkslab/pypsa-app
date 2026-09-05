@@ -1,4 +1,7 @@
 /**
+ * The raw-client transport queries/index.ts carves out for composite readers,
+ * a batching layer rather than a cached read or write.
+ *
  * One task per tick instead of one per block.
  *
  * A report mounting a dozen blocks would otherwise queue a dozen background

@@ -10,7 +10,7 @@ import { showDialog } from "@/stores/dialogs"
 import { useListState, useOffsetGuard } from "@/stores/use-list-state"
 import type { RunSummary } from "@/lib/api/client"
 import { useAdminRuns } from "@/lib/api/queries"
-import { RunStatusBadge } from "@/features/runs/status"
+import { RunStatusBadge } from "@/components/run-status"
 
 const RUN_COLUMNS: ListColumn<RunSummary>[] = [
   { value: "status", label: "Status", cell: (r) => <RunStatusBadge status={r.status} /> },
