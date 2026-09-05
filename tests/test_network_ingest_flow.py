@@ -7,12 +7,10 @@ queued at all.
 
 from __future__ import annotations
 
-import time
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pypsa
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
@@ -22,6 +20,14 @@ from pypsa_app.backend.api.routes.tasks import router as tasks_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Network
 from pypsa_app.backend.settings import settings
+from tests.helpers.networks import await_task, imported_network, upload
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from fastapi import FastAPI
+
+pytestmark = pytest.mark.prefect
 
 
 @pytest.fixture
@@ -43,40 +49,6 @@ def sources(sample_network: pypsa.Network, tmp_path: Path) -> dict[str, Path]:
     sample_network.export_to_hdf5(h5)
     sample_network.export_to_excel(xlsx)
     return {".nc": nc, ".h5": h5, ".xlsx": xlsx}
-
-
-def upload(client: TestClient, path: Path) -> str:
-    """Upload ``path`` and return the queued task id."""
-    res = client.post(
-        "/networks/",
-        files={"file": (path.name, path.read_bytes(), "application/octet-stream")},
-    )
-    assert res.status_code == 202, res.text
-    return res.json()["task_id"]
-
-
-def await_task(client: TestClient, task_id: str) -> dict:
-    """Poll a queued task until it settles, and return its result envelope."""
-    for _ in range(200):
-        res = client.get(f"/tasks/status/{task_id}")
-        assert res.status_code == 200, res.text
-        body = res.json()
-        if body["state"] in {"SUCCESS", "FAILURE"}:
-            # A flow that raised still settles as SUCCESS carrying an error
-            # envelope, so the envelope is what the caller has to read.
-            return body["result"] or {"status": "error", "error": body["error"]}
-        time.sleep(0.05)
-    pytest.fail(f"task {task_id} never finished")
-
-
-def imported_network(client: TestClient, path: Path) -> dict:
-    """Upload ``path``, wait for the import, and return the network resource."""
-    result = await_task(client, upload(client, path))
-    assert result["status"] == "success", result
-    network_id = result["data"]["network_id"]
-    res = client.get(f"/networks/{network_id}")
-    assert res.status_code == 200, res.text
-    return res.json()
 
 
 @pytest.mark.parametrize("suffix", [".nc", ".h5", ".xlsx"])

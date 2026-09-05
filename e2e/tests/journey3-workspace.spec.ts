@@ -55,34 +55,36 @@ async function importFixtureNetwork(request: APIRequestContext): Promise<string>
   expect(upload.status(), await upload.text()).toBe(202)
   const { task_id: taskId } = (await upload.json()) as { task_id: string }
 
-  const deadline = Date.now() + IMPORT_TIMEOUT_MS
-  let state = "<never fetched>"
-  while (Date.now() < deadline) {
-    const response = await request.get(`/api/v1/tasks/status/${taskId}`)
-    if (response.status() !== 200) {
-      throw new Error(
-        `GET /api/v1/tasks/status/${taskId} answered ${response.status()}: ` +
-          `${(await response.text()).slice(0, 500)}`,
-      )
-    }
-    const status = (await response.json()) as TaskStatus
-    state = status.state
+  let status: TaskStatus | undefined
+  await expect
+    .poll(
+      async () => {
+        const response = await request.get(`/api/v1/tasks/status/${taskId}`)
+        if (response.status() !== 200) {
+          throw new Error(
+            `GET /api/v1/tasks/status/${taskId} answered ${response.status()}: ` +
+              `${(await response.text()).slice(0, 500)}`,
+          )
+        }
+        status = (await response.json()) as TaskStatus
+        // FAILURE/REVOKED are terminal, so polling to timeout would only waste
+        // the budget. Thrown with the payload for whoever reads the failure.
+        if (status.state === "FAILURE" || status.state === "REVOKED") {
+          throw new Error(`network import ended ${status.state}: ${JSON.stringify(status)}`)
+        }
+        return status.state
+      },
+      { timeout: IMPORT_TIMEOUT_MS, intervals: [POLL_INTERVAL_MS] },
+    )
+    .toBe("SUCCESS")
 
-    if (state === "SUCCESS") {
-      // The task catches its own failures and still ends SUCCESS, so the
-      // envelope inside the result is what says whether the import worked.
-      const networkId = status.result?.data?.network_id
-      if (status.result?.status !== "success" || !networkId) {
-        throw new Error(`network import failed: ${status.result?.error ?? "no reason given"}`)
-      }
-      return networkId
-    }
-    if (state === "FAILURE" || state === "REVOKED") {
-      throw new Error(`network import ended ${state}: ${status.error ?? "no reason given"}`)
-    }
-    await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS))
+  // The task catches its own failures and still ends SUCCESS, so the envelope
+  // inside the result is what says whether the import worked.
+  const networkId = status?.result?.data?.network_id
+  if (status?.result?.status !== "success" || !networkId) {
+    throw new Error(`network import failed: ${status?.result?.error ?? "no reason given"}`)
   }
-  throw new Error(`network import was still ${state} after ${IMPORT_TIMEOUT_MS}ms`)
+  return networkId
 }
 
 test("a network opens from the list and as a tab in its project", async ({ page, request }) => {

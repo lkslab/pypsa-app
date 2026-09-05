@@ -133,9 +133,7 @@ async def test_tool_calling_turn_emits_one_history_event_with_call_and_return() 
     assert len(history_events) == 1
     messages = history_events[0]["messages"]
     part_kinds = {
-        part["part_kind"]
-        for message in messages
-        for part in message["parts"]
+        part["part_kind"] for message in messages for part in message["parts"]
     }
     assert "tool-call" in part_kinds
     assert "tool-return" in part_kinds
@@ -147,6 +145,7 @@ async def test_tool_calling_turn_emits_one_history_event_with_call_and_return() 
 @respx.mock
 async def test_replaying_recorded_history_hands_tool_return_to_the_model() -> None:
     """A second turn replaying a RecordedEntry must see the prior tool call/return."""
+
     async def stream_model(messages, info: AgentInfo):
         if len(messages) == 1:
             yield {0: DeltaToolCall(name="list_networks", json_args="{}")}

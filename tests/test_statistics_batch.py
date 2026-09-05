@@ -20,6 +20,8 @@ from pypsa_app.backend.schemas.statistics import MAX_BATCH_SPECS
 from pypsa_app.backend.services.statistics import get_statistics_batch
 from pypsa_app.backend.settings import settings
 
+pytestmark = pytest.mark.prefect
+
 
 @pytest.fixture
 def app(app_factory) -> FastAPI:

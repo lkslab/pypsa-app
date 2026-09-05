@@ -14,15 +14,21 @@ repos:
   - id: trailing-whitespace
   - id: end-of-file-fixer
   - id: check-yaml
+    # These two use Docker Compose's !override/!reset merge tags, which the
+    # hook's plain YAML loader doesn't know.
+    exclude: ^compose/compose\.(headless|preview)\.yaml$
   - id: check-json
+    # JSONC by design (tsconfig comments, oxlint's schema allows them too).
+    exclude: ^frontend/app/(tsconfig\.(node|app)\.json|\.oxlintrc\.json)$
   - id: check-toml
   - id: check-merge-conflict
   - id: check-case-conflict
   - id: mixed-line-ending
 
     # Python - Ruff
+    # Pinned to pyproject.toml's dev-extra ruff version. Bump both together.
 - repo: https://github.com/astral-sh/ruff-pre-commit
-  rev: v0.15.9
+  rev: v0.16.4
   hooks:
       # Run the linter
   - id: ruff
@@ -35,7 +41,10 @@ repos:
   rev: v2.4.2
   hooks:
   - id: codespell
-    args: ['--ignore-regex=(\b[A-Z]+\b)', "--ignore-words-list=fom"]
+    # statics is pypsa-app's own word for a component's non-time-varying
+    # attributes, e.g. `statics = static_table(...)` in map_geo.py, not a typo
+    # of statistics.
+    args: ['--ignore-regex=(\b[A-Z]+\b)', "--ignore-words-list=fom,statics"]
     types_or: [python, rst, markdown]
 
     # Do YAML formatting

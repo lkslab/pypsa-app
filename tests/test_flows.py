@@ -19,6 +19,8 @@ import respx
 import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.tasks import flows
 
+pytestmark = pytest.mark.prefect
+
 
 @contextmanager
 def _mocked_http() -> Iterator[respx.MockRouter]:

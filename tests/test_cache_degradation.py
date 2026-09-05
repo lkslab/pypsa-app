@@ -43,7 +43,7 @@ def test_the_decorated_function_still_returns_during_an_outage(
     broken_cache: CacheService, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The point of all of the above: the endpoint answers, uncached."""
-    import pypsa_app.backend.cache as cache_module  # noqa: PLC0415
+    import pypsa_app.backend.cache as cache_module
 
     monkeypatch.setattr(cache_module, "get_cache_service", lambda: broken_cache)
     calls = []

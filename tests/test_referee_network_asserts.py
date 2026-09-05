@@ -70,9 +70,7 @@ def _codes(verdict: Verdict, level: str) -> list[str]:
 def test_wind_l1_citation_passes_and_fails_matching_asserts() -> None:
     bundle = _bundle([_config_change()])
 
-    verdict = check_network_asserts(
-        bundle, NETWORK_PATH, "solved", KNOWLEDGE_ROOT
-    )
+    verdict = check_network_asserts(bundle, NETWORK_PATH, "solved", KNOWLEDGE_ROOT)
 
     assert "assert-pass" in _codes(verdict, "pass")
     fail_messages = [f.msg for f in verdict.findings if f.code == "assert-failed"]
@@ -84,9 +82,7 @@ def test_wind_l1_citation_passes_and_fails_matching_asserts() -> None:
 def test_assert_that_raises_yields_assert_error() -> None:
     bundle = _bundle([_config_change()])
 
-    verdict = check_network_asserts(
-        bundle, NETWORK_PATH, "solved", KNOWLEDGE_ROOT
-    )
+    verdict = check_network_asserts(bundle, NETWORK_PATH, "solved", KNOWLEDGE_ROOT)
 
     error_messages = [f.msg for f in verdict.findings if f.code == "assert-error"]
     assert len(error_messages) == 1
@@ -106,9 +102,7 @@ def test_knowledge_root_none_yields_only_citation_skip() -> None:
 def test_prepared_only_assert_dropped_when_checking_solved() -> None:
     bundle = _bundle([_config_change()])
 
-    verdict = check_network_asserts(
-        bundle, NETWORK_PATH, "solved", KNOWLEDGE_ROOT
-    )
+    verdict = check_network_asserts(bundle, NETWORK_PATH, "solved", KNOWLEDGE_ROOT)
 
     prepared_only = [
         f
@@ -123,9 +117,7 @@ def test_prepared_only_assert_dropped_when_checking_solved() -> None:
 def test_prepared_stage_picks_up_prepared_only_assert() -> None:
     bundle = _bundle([_config_change()])
 
-    verdict = check_network_asserts(
-        bundle, NETWORK_PATH, "prepared", KNOWLEDGE_ROOT
-    )
+    verdict = check_network_asserts(bundle, NETWORK_PATH, "prepared", KNOWLEDGE_ROOT)
 
     # At prepared, the solved-only asserts are dropped for the prepared-only
     # one, so this still sees one pass and no solved-scoped findings.
@@ -135,11 +127,11 @@ def test_prepared_stage_picks_up_prepared_only_assert() -> None:
 
 
 def test_duplicate_citations_evaluate_once() -> None:
-    bundle = _bundle([_config_change(), _config_change(key="renewable.onwind.potential")])
-
-    verdict = check_network_asserts(
-        bundle, NETWORK_PATH, "solved", KNOWLEDGE_ROOT
+    bundle = _bundle(
+        [_config_change(), _config_change(key="renewable.onwind.potential")]
     )
+
+    verdict = check_network_asserts(bundle, NETWORK_PATH, "solved", KNOWLEDGE_ROOT)
 
     # Both changes cite the same book, recipe and rung, so this also covers
     # that duplicate config keys collapse in fold() to one entry.
@@ -170,9 +162,7 @@ def test_recipe_without_asserts_skips() -> None:
         ]
     )
 
-    verdict = check_network_asserts(
-        bundle, NETWORK_PATH, "solved", KNOWLEDGE_ROOT
-    )
+    verdict = check_network_asserts(bundle, NETWORK_PATH, "solved", KNOWLEDGE_ROOT)
 
     assert "no-asserts" in _codes(verdict, "skip")
     assert verdict.failed is False
@@ -181,9 +171,7 @@ def test_recipe_without_asserts_skips() -> None:
 def test_no_changes_skips() -> None:
     bundle = _bundle([])
 
-    verdict = check_network_asserts(
-        bundle, NETWORK_PATH, "solved", KNOWLEDGE_ROOT
-    )
+    verdict = check_network_asserts(bundle, NETWORK_PATH, "solved", KNOWLEDGE_ROOT)
 
     assert _codes(verdict, "skip") == ["no-changes"]
 

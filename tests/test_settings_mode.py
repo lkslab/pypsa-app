@@ -115,13 +115,13 @@ def test_default_mode_is_local() -> None:
 
 
 def test_server_only_field_in_local_names_the_env_var_and_mode() -> None:
-    with pytest.raises(ValueError, match="REDIS_URL.*MODE=local"):
+    with pytest.raises(ValueError, match=r"REDIS_URL.*MODE=local"):
         Settings(redis_url=REDIS_URL)
 
 
 def test_explicit_postgres_database_url_in_local_is_rejected() -> None:
     """database_url is server-only now, so any explicit value is rejected in local."""
-    with pytest.raises(ValueError, match="DATABASE_URL.*MODE=local"):
+    with pytest.raises(ValueError, match=r"DATABASE_URL.*MODE=local"):
         Settings(database_url=POSTGRES_URL)
 
 
@@ -153,8 +153,9 @@ def test_newly_server_only_field_is_rejected_in_local(field: str) -> None:
 
 
 def test_database_url_is_rejected_in_local_even_when_sqlite() -> None:
-    """database_url now lives in SERVER_ONLY_FIELDS, subsuming the old sqlite-only check."""
-    with pytest.raises(ValueError, match="DATABASE_URL.*MODE=local"):
+    """database_url now lives in SERVER_ONLY_FIELDS, subsuming the old
+    sqlite-only check."""
+    with pytest.raises(ValueError, match=r"DATABASE_URL.*MODE=local"):
         Settings(database_url="sqlite:////tmp/explicit.db")
 
 
@@ -173,7 +174,7 @@ def test_local_mode_with_only_data_dir_resolves_db_path_under_it(
 
 def test_prefect_api_url_is_server_only() -> None:
     """Local mode runs ephemeral Prefect, which a configured API URL would bypass."""
-    with pytest.raises(ValueError, match="PREFECT_API_URL.*MODE=local"):
+    with pytest.raises(ValueError, match=r"PREFECT_API_URL.*MODE=local"):
         Settings(prefect_api_url="http://prefect-server:4200/api")
 
     s = Settings(**server_kwargs(prefect_api_url="http://prefect-server:4200/api"))
@@ -191,7 +192,8 @@ def test_ratelimit_active_is_false_in_local() -> None:
 
 
 def test_agent_exec_active_defaults_by_mode_and_explicit_wins() -> None:
-    """agent_exec_enabled is server-only, so explicit overrides only apply in server mode."""
+    """agent_exec_enabled is server-only, so explicit overrides only apply
+    in server mode."""
     assert Settings().agent_exec_active is True
     assert Settings(**server_kwargs()).agent_exec_active is False
     assert (

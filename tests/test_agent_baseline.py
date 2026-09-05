@@ -47,6 +47,8 @@ from pypsa_app.backend.services.project_workdir import (
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.utils.agent_token import mint_turn_token
 
+pytestmark = pytest.mark.prefect
+
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
 MODEL = "pypsa-eur"

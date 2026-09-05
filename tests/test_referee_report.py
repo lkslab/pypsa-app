@@ -120,11 +120,10 @@ def _pre_bundle_report(tmp_path: Path) -> str:
         _filled_bullets("<!-- z:policy-context -->", 3, "policy"),
     )
     src = _figure_dir(tmp_path, "1-assumptions", "assumptions")
-    text = text.replace(
+    return text.replace(
         "<!-- z:fig-assumptions -->\n",
         f"<!-- z:fig-assumptions -->\n![assumptions]({src})\n",
     )
-    return text
 
 
 def test_matching_figure_satisfies_required_figure_at_pre_bundle(

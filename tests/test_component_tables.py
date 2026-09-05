@@ -11,14 +11,11 @@ from __future__ import annotations
 import shutil
 import uuid
 from dataclasses import dataclass
-from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import httpx
 import pandas as pd
 import pypsa
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
@@ -27,6 +24,12 @@ from pypsa_app.backend.cache import get_network_cache
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Network, User
 from pypsa_app.backend.services.record import write_network_record
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    import httpx
+    from fastapi import FastAPI
 
 BUS_COUNT = 12
 DC_BUS_COUNT = 6

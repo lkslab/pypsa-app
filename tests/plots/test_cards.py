@@ -15,13 +15,13 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from plots import conftest
-from plots.cards import CARDS
+from tests.plots import conftest
+from tests.plots.cards import CARDS
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from plots.cards import CardCase
+    from tests.plots.cards import CardCase
 
 
 @pytest.mark.parametrize("case", CARDS, ids=lambda c: f"{c.card}{c.suffix}")
@@ -87,13 +87,21 @@ def test_merit_order_without_duals_falls_back_to_nameplate(tmp_path: Path) -> No
     outdir = tmp_path / "out"
     proc = subprocess.run(
         [
-            sys.executable, "-m", "pypsa_app.plots.cards.merit_order",
-            "--network", str(no_duals_nc),
-            "--source", json.dumps({"kind": "network", "path": "no_duals.nc"}),
-            "--reference", "none",
-            "--outdir", str(outdir),
+            sys.executable,
+            "-m",
+            "pypsa_app.plots.cards.merit_order",
+            "--network",
+            str(no_duals_nc),
+            "--source",
+            json.dumps({"kind": "network", "path": "no_duals.nc"}),
+            "--reference",
+            "none",
+            "--outdir",
+            str(outdir),
         ],
-        capture_output=True, text=True, timeout=120,
+        capture_output=True,
+        text=True,
+        timeout=120,
     )
     assert proc.returncode == 0, proc.stderr
 
