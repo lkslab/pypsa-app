@@ -439,6 +439,24 @@ def test_refs_entry_with_unknown_table_fails_refs_table(tmp_path: Path) -> None:
     assert "refs-table" in fail_codes
 
 
+def test_refs_entry_with_no_record_id_fails_refs_table_even_without_a_root(
+    tmp_path: Path,
+) -> None:
+    """A bare table name with no record id is malformed, not merely
+    unresolvable -- it must fail regardless of registry availability."""
+    text = _pre_bundle_report(tmp_path)
+    text = text.replace(
+        "<!-- z:policy-context -->\n",
+        "<!-- z:policy-context -->\n<!-- refs: targets.csv -->\n",
+    )
+    _write(tmp_path, text)
+
+    verdict = check_report(tmp_path, "pre-bundle", knowledge_root=None)
+
+    fail_codes = [f.code for f in verdict.findings if f.level == "fail"]
+    assert "refs-table" in fail_codes
+
+
 def test_scaffold_still_has_zero_fails_with_knowledge_root(tmp_path: Path) -> None:
     _write(tmp_path, report_scaffold())
 

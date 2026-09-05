@@ -32,7 +32,9 @@ RECIPE_BOOKS: tuple[RecipeBook, ...] = get_args(RecipeBook)
 METHODS_BOOK = "methods"
 
 REFS_RE = re.compile(r"<!--\s*refs:\s*(.*?)-->", re.S)
-_TABLES_BY_CSV: dict[str, Table] = {f"{table}.csv": table for table in TABLES}
+# The policy registry's tables, as report.md refs comments name them.
+TABLE_FILES: tuple[str, ...] = tuple(f"{table}.csv" for table in TABLES)
+_TABLES_BY_CSV: dict[str, Table] = dict(zip(TABLE_FILES, TABLES, strict=True))
 
 
 def knowledge_available(knowledge_root: Path | None) -> bool:

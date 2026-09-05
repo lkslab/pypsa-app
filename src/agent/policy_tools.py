@@ -120,16 +120,16 @@ async def query_policy_impl(
     """One policy table's rows for a country, trimmed and capped."""
     root = await ensure_root(deps)
     canonical: str | None = None
-    if technology is not None:
-        canonical = resolve_technology(root, technology)
-        if canonical is None:
-            msg = (
-                f"'{technology}' is not a known technology token or alias. "
-                "Pass a taxonomy token (e.g. 'wind_offshore') or one of its "
-                "aliases (e.g. 'offshore')."
-            )
-            raise ModelRetry(msg)
     with _model_facing():
+        if technology is not None:
+            canonical = resolve_technology(root, technology)
+            if canonical is None:
+                msg = (
+                    f"'{technology}' is not a known technology token or alias. "
+                    "Pass a taxonomy token (e.g. 'wind_offshore') or one of its "
+                    "aliases (e.g. 'offshore')."
+                )
+                raise ModelRetry(msg)
         rows = query(
             root, country, table, year=year, technology=canonical, scenario=scenario
         )

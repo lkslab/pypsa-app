@@ -24,7 +24,11 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from pypsa_app.backend.referee.citations import parse_refs, unresolved_refs
+from pypsa_app.backend.referee.citations import (
+    TABLE_FILES,
+    parse_refs,
+    unresolved_refs,
+)
 from pypsa_app.backend.referee.verdict import Stage, Verdict
 
 _TITLE_PLACEHOLDER = "<what the study is about>"
@@ -60,7 +64,7 @@ REGISTRY_MARKS = (
     "assets.csv",
 )
 JARGON_MARKS = (*REGISTRY_MARKS, "registry")
-_REFS_TABLES = REGISTRY_MARKS[2:]
+_REFS_TABLES = TABLE_FILES
 _SOURCE_LINK_RE = re.compile(r"\]\(https?://")
 
 
@@ -946,6 +950,13 @@ def _check_refs(text: str, knowledge_root: Path | None, verdict: Verdict) -> Non
                 f"refs entry {table} {record_id!r} names a table outside "
                 f"the policy registry -- valid tables are "
                 f"{', '.join(_REFS_TABLES)}",
+            )
+            continue
+        if not record_id:
+            verdict.fail(
+                "refs-table",
+                f"refs entry {table!r} names no record id -- cite the "
+                "specific row (e.g. <!-- refs: targets.csv <record_id> -->)",
             )
             continue
         good.append((table, record_id))

@@ -184,3 +184,23 @@ async def test_query_missing_table_raises_model_retry_without_a_path(
 
     assert str(root) not in str(exc_info.value)
     assert str(tmp_path) not in str(exc_info.value)
+
+
+async def test_query_missing_taxonomy_raises_model_retry_without_a_path(
+    deps: TurnDeps, ready: set[str], tmp_path: Path
+) -> None:
+    """resolve_technology's RegistryError must surface as a ModelRetry too,
+    same as query's, since it runs before `query` is ever reached."""
+    root = tmp_path / "knowledge"
+    shutil.copytree(FIXTURE_ROOT, root)
+    (root / "data" / "energy_brockhaus" / "technology_taxonomy.csv").unlink()
+    ready.add(str(root))
+    deps.knowledge = KnowledgeConfig(root=str(root))
+
+    with pytest.raises(ModelRetry) as exc_info:
+        await policy_tools.query_policy_impl(
+            deps, "DE", "targets", year=None, technology="offshore", scenario=None
+        )
+
+    assert str(root) not in str(exc_info.value)
+    assert str(tmp_path) not in str(exc_info.value)

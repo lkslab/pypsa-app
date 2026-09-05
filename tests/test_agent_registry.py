@@ -88,6 +88,16 @@ def test_query_targets_scenario_filters_case_insensitively() -> None:
     assert rows[0]["scenario"] == "WAM"
 
 
+def test_query_targets_without_scenario_prefers_the_best_ranked_row() -> None:
+    """The DE 2030 offshore group carries both a legislated and an announced
+    row; unscoped, `_SCEN_RANK`'s min() must pick the legislated one."""
+    rows = query(FIXTURE_ROOT, "DE", "targets", year=2030, technology="wind_offshore")
+
+    assert len(rows) == 1
+    assert rows[0]["scenario"] == "legislated"
+    assert rows[0]["value"] == "30"
+
+
 # --- coverage --------------------------------------------------------------
 
 
