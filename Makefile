@@ -42,6 +42,7 @@ dev:
 check:
 	uv sync --extra dev --extra server --extra runs --extra agent
 	uv run --no-sync ruff check .
+	uv run --no-sync ruff format --check .
 	uv run --no-sync mypy
 	uv run --no-sync pytest
 	bash scripts/design-lint.sh

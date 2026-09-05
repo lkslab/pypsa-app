@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
-def _build_health_response(backend_ok: bool) -> HealthResponse:  # noqa: FBT001 single-purpose flag, called positionally in tests
+def _build_health_response(backend_ok: bool) -> HealthResponse:  # noqa: FBT001 single-purpose flag
     status: Literal["ok", "degraded"] = "ok" if backend_ok else "degraded"
     return HealthResponse(status=status, backend=backend_ok)
 
