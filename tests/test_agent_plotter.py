@@ -152,7 +152,9 @@ async def test_render_card_422_is_retried_with_corrected_params_and_succeeds(
     respx.post(RENDER_URL).mock(
         side_effect=[
             httpx.Response(422, json={"detail": "legal params: {'layer': [...] }"}),
-            httpx.Response(201, json=_rendered_figure(figure_id="2-assumptions/figure.png")),
+            httpx.Response(
+                201, json=_rendered_figure(figure_id="2-assumptions/figure.png")
+            ),
         ]
     )
     calls = {"n": 0}
@@ -164,7 +166,11 @@ async def test_render_card_422_is_retried_with_corrected_params_and_succeeds(
                 parts=[
                     ToolCallPart(
                         tool_name="render_card",
-                        args={"plot_id": "assumptions", "params": {"bogus": 1}, "slug": None},
+                        args={
+                            "plot_id": "assumptions",
+                            "params": {"bogus": 1},
+                            "slug": None,
+                        },
                     )
                 ]
             )
@@ -208,9 +214,13 @@ async def test_render_card_422_is_retried_with_corrected_params_and_succeeds(
 
 
 @respx.mock
-async def test_render_card_retries_exhausted_yields_plot_failure(deps: TurnDeps) -> None:
+async def test_render_card_retries_exhausted_yields_plot_failure(
+    deps: TurnDeps,
+) -> None:
     respx.post(RENDER_URL).mock(
-        return_value=httpx.Response(422, json={"detail": "legal params: {'layer': [...]}"})
+        return_value=httpx.Response(
+            422, json={"detail": "legal params: {'layer': [...]}"}
+        )
     )
 
     def model_fn(messages, info: AgentInfo) -> ModelResponse:
@@ -218,7 +228,11 @@ async def test_render_card_retries_exhausted_yields_plot_failure(deps: TurnDeps)
             parts=[
                 ToolCallPart(
                     tool_name="render_card",
-                    args={"plot_id": "assumptions", "params": {"bogus": 1}, "slug": None},
+                    args={
+                        "plot_id": "assumptions",
+                        "params": {"bogus": 1},
+                        "slug": None,
+                    },
                 )
             ]
         )

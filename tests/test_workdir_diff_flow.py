@@ -17,9 +17,9 @@ import subprocess
 import time
 import uuid
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import pypsa_app.backend.settings as settings_module
@@ -40,6 +40,9 @@ from tests.helpers.flows import (
     mock_snakedispatch_client,
     wait_for_submit_calls,
 )
+
+if TYPE_CHECKING:
+    from fastapi import FastAPI
 
 pytestmark = pytest.mark.prefect
 
@@ -184,7 +187,7 @@ def test_ensure_ground_truth_none_without_clone(
 
 
 def _only_user(db) -> uuid.UUID:
-    from pypsa_app.backend.models import User  # noqa: PLC0415
+    from pypsa_app.backend.models import User
 
     return db.query(User).first().id
 
@@ -198,8 +201,8 @@ def _make_local_repo(tmp_path, *, branch: str = "master") -> str:
     repo.mkdir()
 
     def g(*args: str) -> None:
-        subprocess.run(  # noqa: S603
-            ["git", *args],  # noqa: S607
+        subprocess.run(
+            ["git", *args],
             cwd=repo,
             check=True,
             capture_output=True,
@@ -256,7 +259,7 @@ def test_clone_workspace_is_idempotent_once(app: FastAPI, db, tmp_path) -> None:
 @pytest.fixture
 def clone_stub(monkeypatch: pytest.MonkeyPatch) -> None:
     """Patch LocalBackend so prepare_keyed materializes a real git repo in place."""
-    from snakedispatch.backends.base import KeyedPrepareResult  # noqa: PLC0415
+    from snakedispatch.backends.base import KeyedPrepareResult
 
     class _Stub:
         def __init__(self, config: object) -> None:
@@ -274,8 +277,8 @@ def clone_stub(monkeypatch: pytest.MonkeyPatch) -> None:
             clone.mkdir(parents=True, exist_ok=True)
 
             def g(*args: str) -> str:
-                return subprocess.run(  # noqa: S603
-                    ["git", *args],  # noqa: S607
+                return subprocess.run(
+                    ["git", *args],
                     cwd=clone,
                     check=True,
                     capture_output=True,
@@ -472,8 +475,8 @@ def _project_row(project_id) -> Project:
 
 def _git_wt(project_id, *args: str) -> str:
     """Run a git command in the project's working tree."""
-    return subprocess.run(  # noqa: S603
-        ["git", "-c", "user.email=t@t", "-c", "user.name=t", *args],  # noqa: S607
+    return subprocess.run(
+        ["git", "-c", "user.email=t@t", "-c", "user.name=t", *args],
         cwd=provisioned_dir(project_id),
         check=True,
         capture_output=True,
@@ -517,7 +520,8 @@ def test_diff_tracked_edit_is_modified_with_counts(app: FastAPI, db, tmp_path) -
     body = res.json()
     entry = next(f for f in body["files"] if f["path"] == "Snakefile")
     assert entry["status"] == "modified"
-    assert entry["additions"] == 1 and entry["deletions"] == 0
+    assert entry["additions"] == 1
+    assert entry["deletions"] == 0
 
     patch = client.get(
         f"/projects/{project_id}/diff/file",
@@ -593,7 +597,8 @@ def test_diff_explicit_from_to_replays_historical_delta(
     )
     assert res.status_code == 200, res.text
     body = res.json()
-    assert body["from_tree"] == tree1 and body["to_tree"] == tree2
+    assert body["from_tree"] == tree1
+    assert body["to_tree"] == tree2
     entry = next(f for f in body["files"] if f["path"] == "Snakefile")
     assert entry["status"] == "modified"
 
@@ -638,7 +643,7 @@ def test_diff_without_clone_is_404(app: FastAPI, db) -> None:
 def test_diff_readable_by_stranger_on_public_project(
     app: FastAPI, db, tmp_path
 ) -> None:
-    from pypsa_app.backend.models import User, UserRole, Visibility  # noqa: PLC0415
+    from pypsa_app.backend.models import User, UserRole, Visibility
 
     project_id = _cloned_project(db, tmp_path, visibility=Visibility.PUBLIC)
     (provisioned_dir(project_id) / "new.txt").write_text("hello\n")
@@ -959,7 +964,7 @@ def test_first_completed_run_pins_workflow_sha(local_app: TestClient) -> None:
     assert _poll(local_app, run_id, "COMPLETED") == "COMPLETED"
 
     clone = project_workdir.project_dir(_project_row(uuid.UUID(project_id)))
-    head_sha = subprocess.run(  # noqa: S603, S607
+    head_sha = subprocess.run(
         ["git", "rev-parse", "HEAD"],
         cwd=clone,
         check=True,

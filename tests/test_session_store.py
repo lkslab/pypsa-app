@@ -36,7 +36,7 @@ class _FakeRedis:
         self._ttl = ttl
         self.expire_call: tuple[str, int] | None = None
 
-    def ttl(self, key: str) -> int:  # noqa: ARG002
+    def ttl(self, key: str) -> int:
         return self._ttl
 
     def expire(self, key: str, ttl: int) -> None:
@@ -58,7 +58,7 @@ class _FakeRedisKV:
         self.kv: dict[str, str] = {}
         self.sets: dict[str, set[str]] = {}
 
-    def setex(self, key: str, ttl: int, value: str) -> None:  # noqa: ARG002
+    def setex(self, key: str, ttl: int, value: str) -> None:
         self.kv[key] = value
 
     def get(self, key: str) -> str | None:

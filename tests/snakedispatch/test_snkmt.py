@@ -126,9 +126,9 @@ class TestRequireSnkmt:
         assert exc_info.value.status_code == 404
 
     def test_raises_500_when_persistence_disabled(self):
-        store_no_persist = __import__("snakedispatch.store", fromlist=["JobStore"]).JobStore(
-            data_dir=None
-        )
+        store_no_persist = __import__(
+            "snakedispatch.store", fromlist=["JobStore"]
+        ).JobStore(data_dir=None)
         record = store_no_persist.create_job("job-no-persist")
         record.status = JobStatus.COMPLETED
 

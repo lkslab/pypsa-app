@@ -106,7 +106,7 @@ def test_params_at_file_missing_exits_with_schema_error(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     with pytest.raises(SystemExit) as exc:
-        lib._params("@/no/such/params.json", SCHEMA, "capacity_mix")  # noqa: SLF001
+        lib._params("@/no/such/params.json", SCHEMA, "capacity_mix")
     assert exc.value.code == 2
     assert "not readable" in capsys.readouterr().err
 

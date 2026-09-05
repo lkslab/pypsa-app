@@ -740,7 +740,7 @@ def test_local_run_logs_sse_splits_multiline_messages(
     assert "\nevent: pwned\n" not in body
 
 
-async def test_local_run_logs_stop_when_the_app_row_is_terminal_even_if_the_flow_run_never_settles(
+async def test_local_run_logs_stop_on_terminal_app_row_even_if_flow_run_never_settles(
     db: Session,
 ) -> None:
     """The zombie scenario the heartbeat work catches: a SIGKILLed worker

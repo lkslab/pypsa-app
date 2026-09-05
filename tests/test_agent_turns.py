@@ -636,7 +636,8 @@ async def test_editing_turn_snapshots_tree_and_emits_change_card(
     assert len(cards) == 1
     entry = next(f for f in cards[0]["files"] if f["path"] == "Snakefile")
     assert entry["status"] == "modified"
-    assert entry["additions"] == 1 and entry["deletions"] == 0
+    assert entry["additions"] == 1
+    assert entry["deletions"] == 0
     assert cards[0]["to_tree"] == saved.tree_sha
 
 

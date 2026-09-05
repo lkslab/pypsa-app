@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import re
 import subprocess
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -106,7 +107,7 @@ class TestExecuteJob:
         store = JobStore(data_dir=tmp_path)
         store.create_job("test-launch-fail")
 
-        with pytest.raises(RuntimeError, match=".pid never appeared"):
+        with pytest.raises(RuntimeError, match=re.escape(".pid never appeared")):
             await execute_job(
                 store,
                 mock_backend,
@@ -184,7 +185,7 @@ class TestExecuteJob:
         # Simulate cancel_job being called before monitor returns
         async def _cancel_then_raise(*_args, **_kwargs):
             store.cancel_job("test-cancel-pre")
-            raise asyncio.CancelledError()
+            raise asyncio.CancelledError
 
         mock_backend.monitor = AsyncMock(side_effect=_cancel_then_raise)
 

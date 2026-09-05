@@ -103,6 +103,7 @@ keys:
     why: "the number that answers the question"
 """
 
+
 def _bundle_doc(
     *,
     invocation: dict | None = None,

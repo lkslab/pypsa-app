@@ -189,8 +189,10 @@ def test_apply_job_snapshot_syncs_every_field_and_coerces_datetimes() -> None:
     assert run.exit_code == 0
     assert run.total_job_count == 12
     assert run.jobs_finished == 3
-    assert run.started_at == datetime(2024, 1, 2, 3, 4, 5)
-    assert run.completed_at == datetime(2024, 1, 2, 3, 10, 0)
+    # Naive on purpose: Snakedispatch's ISO strings carry no offset, and
+    # _coerce parses them with fromisoformat as-is.
+    assert run.started_at == datetime(2024, 1, 2, 3, 4, 5)  # noqa: DTZ001
+    assert run.completed_at == datetime(2024, 1, 2, 3, 10, 0)  # noqa: DTZ001
 
 
 def test_apply_job_snapshot_unparsable_datetime_becomes_none() -> None:

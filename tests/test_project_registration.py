@@ -10,12 +10,11 @@ import json
 import shutil
 import uuid
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
-from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.routes.projects import local_router
 from pypsa_app.backend.api.routes.projects import router as projects_router
@@ -29,6 +28,10 @@ from pypsa_app.backend.services.project_registry import (
 )
 from tests.helpers.git import git
 from tests.helpers.waiting import wait_for
+
+if TYPE_CHECKING:
+    from fastapi import FastAPI
+    from sqlalchemy.orm import Session
 
 pytestmark = pytest.mark.prefect
 
@@ -99,7 +102,9 @@ def test_register_stamps_the_identity_file_and_the_git_exclude(
     assert ".pypsa-app/" in exclude.splitlines()
 
 
-def test_register_is_idempotent_on_the_git_exclude(app: FastAPI, tmp_path: Path) -> None:
+def test_register_is_idempotent_on_the_git_exclude(
+    app: FastAPI, tmp_path: Path
+) -> None:
     repo = make_repo(tmp_path / "study")
     client = TestClient(app)
 
@@ -158,7 +163,9 @@ def test_registering_a_non_git_directory_is_refused(
 
 
 def test_registering_a_missing_directory_is_a_404(app: FastAPI, tmp_path: Path) -> None:
-    res = TestClient(app).post("/projects/register", json={"path": str(tmp_path / "no")})
+    res = TestClient(app).post(
+        "/projects/register", json={"path": str(tmp_path / "no")}
+    )
 
     assert res.status_code == 404
 
@@ -184,7 +191,9 @@ def test_path_missing_flips_once_the_directory_is_gone(
 ) -> None:
     repo = make_repo(tmp_path / "study")
     client = TestClient(app)
-    project_id = client.post("/projects/register", json={"path": str(repo)}).json()["id"]
+    project_id = client.post("/projects/register", json={"path": str(repo)}).json()[
+        "id"
+    ]
 
     shutil.move(str(repo), str(tmp_path / "elsewhere"))
 
@@ -198,7 +207,9 @@ def test_deleting_a_registered_project_leaves_the_directory_alone(
 ) -> None:
     repo = make_repo(tmp_path / "study")
     client = TestClient(app)
-    project_id = client.post("/projects/register", json={"path": str(repo)}).json()["id"]
+    project_id = client.post("/projects/register", json={"path": str(repo)}).json()[
+        "id"
+    ]
 
     res = client.delete(f"/projects/{project_id}")
 
@@ -242,7 +253,9 @@ def test_browse_lists_directories_and_flags_the_git_ones(
     assert by_name["notes"]["kind"] == "dir"
 
 
-def test_browse_lists_network_files_without_asking(app: FastAPI, tmp_path: Path) -> None:
+def test_browse_lists_network_files_without_asking(
+    app: FastAPI, tmp_path: Path
+) -> None:
     root = tmp_path / "home"
     root.mkdir()
     (root / "sub").mkdir()
@@ -321,7 +334,7 @@ def test_clone_and_register_registers_the_fresh_clone(
     monkeypatch.setattr(
         workdir_git,
         "clone_repo",
-        lambda url, dest, ref=None: make_repo(dest, origin=url),  # noqa: ARG005
+        lambda url, dest, ref=None: make_repo(dest, origin=url),
     )
     user_id = str(system_user(db).id)
 
@@ -346,7 +359,7 @@ def test_register_with_a_workflow_queues_the_clone(
     monkeypatch.setattr(
         workdir_git,
         "clone_repo",
-        lambda url, dest, ref=None: make_repo(dest, origin=url),  # noqa: ARG005
+        lambda url, dest, ref=None: make_repo(dest, origin=url),
     )
     client = TestClient(app)
 

@@ -217,6 +217,7 @@ ignore = [
     'PL',       # pylint
     'TRY',      # tryceratops
     'ANN',      # flake8-annotations
+    'SLF001',   # private-member-access, tests legitimately reach into internals
 ]
 
 [tool.ruff.lint.pylint]

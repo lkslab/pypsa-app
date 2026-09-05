@@ -76,7 +76,7 @@ class TestPrepareLocal:
             return ""
 
         with patch.object(backend, "_run_git_cmd", side_effect=fake_run_git_cmd):
-            work_dir, git_ref, git_sha = await backend.prepare(
+            _work_dir, git_ref, git_sha = await backend.prepare(
                 "job-git", "https://github.com/org/repo.git", git_ref="main"
             )
 
@@ -104,7 +104,7 @@ class TestPrepareLocal:
             raise RuntimeError("git command failed (exit 128): git fetch")
 
         with patch.object(backend, "_run_git_cmd", side_effect=fake_run_git_cmd):
-            with pytest.raises(RuntimeError, match="git.*failed"):
+            with pytest.raises(RuntimeError, match=r"git.*failed"):
                 await backend.prepare(
                     "job-fail",
                     "https://github.com/org/missing.git",
@@ -124,7 +124,7 @@ class TestPrepareLocal:
             return ""
 
         with patch.object(backend, "_run_git_cmd", side_effect=fake_run_git_cmd):
-            work_dir, git_ref, git_sha = await backend.prepare(
+            _work_dir, git_ref, git_sha = await backend.prepare(
                 "job-default", "https://github.com/org/repo.git"
             )
 
@@ -144,7 +144,7 @@ class TestPrepareLocal:
             return ""
 
         with patch.object(backend, "_run_git_cmd", side_effect=fake_run_git_cmd):
-            work_dir, git_ref, git_sha = await backend.prepare(
+            _work_dir, git_ref, git_sha = await backend.prepare(
                 "job-pr",
                 "https://github.com/org/repo.git",
                 git_ref="refs/pull/123/head",

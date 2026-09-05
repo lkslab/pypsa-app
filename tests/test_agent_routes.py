@@ -136,7 +136,7 @@ def _add_network(
         project_id=project.id if project else None,
         name=name,
         filename=f"{name}.nc",
-        record_path=f"/tmp/{uuid.uuid4().hex}",  # noqa: S108
+        record_path=f"/tmp/{uuid.uuid4().hex}",
     )
     db.add(network)
     db.commit()
@@ -1045,7 +1045,6 @@ def test_agent_run_happy_path(
     assert "local_path" not in payload
 
 
-
 def test_agent_run_local_backend_dispatches_the_flow(
     agent_client: TestClient, db: Session
 ) -> None:
@@ -1364,7 +1363,7 @@ def local_agent_client(
     app_factory, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> TestClient:
     """A local-mode agent app so queue_task runs the clone eagerly in-process."""
-    from snakedispatch.backends.base import KeyedPrepareResult  # noqa: PLC0415
+    from snakedispatch.backends.base import KeyedPrepareResult
 
     class _Stub:
         def __init__(self, config: object) -> None:
@@ -1373,14 +1372,14 @@ def local_agent_client(
         async def prepare_keyed(
             self, *, job_id, workdir_key, workflow_url, git_ref
         ) -> object:
-            import subprocess  # noqa: PLC0415
+            import subprocess
 
             clone = Path(self._root) / workdir_key
             clone.mkdir(parents=True, exist_ok=True)
 
             def g(*a: str) -> str:
-                return subprocess.run(  # noqa: S603
-                    ["git", *a],  # noqa: S607
+                return subprocess.run(
+                    ["git", *a],
                     cwd=clone,
                     check=True,
                     capture_output=True,

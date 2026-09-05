@@ -22,15 +22,12 @@ import subprocess
 import threading
 import time
 import uuid
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from prefect.exceptions import TerminationSignal
 from sqlalchemy import select
-from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.routes.runs import router as runs_router
 from pypsa_app.backend.database import new_session
@@ -52,6 +49,10 @@ from tests.helpers.waiting import wait_for
 
 if TYPE_CHECKING:
     from datetime import datetime
+    from pathlib import Path
+
+    from fastapi import FastAPI
+    from sqlalchemy.orm import Session
 
 pytestmark = pytest.mark.prefect
 

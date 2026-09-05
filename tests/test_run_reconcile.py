@@ -12,14 +12,13 @@ from __future__ import annotations
 import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING
 
 import pytest
-from fastapi import FastAPI
 from prefect import flow
 from prefect.client.orchestration import get_client
 from prefect.client.schemas.objects import StateType
 from prefect.states import State
-from sqlalchemy.orm import Session
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import AgentSession, Run, RunStatus, User, UserRole
@@ -27,6 +26,10 @@ from pypsa_app.backend.services import agent_resume as resume_module
 from pypsa_app.backend.services import run_reconcile
 from pypsa_app.backend.services.callback import PendingCallback
 from tests.helpers.flows import new_flow_run
+
+if TYPE_CHECKING:
+    from fastapi import FastAPI
+    from sqlalchemy.orm import Session
 
 pytestmark = pytest.mark.prefect
 

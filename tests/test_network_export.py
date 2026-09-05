@@ -6,16 +6,15 @@ is built per request and unlinked once the response has streamed.
 
 from __future__ import annotations
 
-import glob
 import shutil
 import tempfile
 import uuid
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pandas as pd
 import pypsa
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from pypsa_app.backend.api.routes.network_ingest import router as ingest_router
@@ -24,6 +23,9 @@ from pypsa_app.backend.api.routes.tasks import router as tasks_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Network
 from tests.helpers.networks import imported_network
+
+if TYPE_CHECKING:
+    from fastapi import FastAPI
 
 pytestmark = pytest.mark.prefect
 
@@ -86,7 +88,7 @@ def test_export_content_disposition_names_the_file(
 
 def _temp_nc_files() -> set[str]:
     """Every ``*.nc`` file currently sitting in the system temp dir."""
-    return set(glob.glob(str(Path(tempfile.gettempdir()) / "*.nc")))
+    return {str(p) for p in Path(tempfile.gettempdir()).glob("*.nc")}
 
 
 @pytest.mark.parametrize(

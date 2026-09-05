@@ -12,11 +12,9 @@ import os
 import subprocess
 import time
 import uuid
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import pypsa_app.backend.settings as settings_module
@@ -36,6 +34,9 @@ from tests.helpers.flows import (
 )
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
+    from fastapi import FastAPI
     from sqlalchemy.orm import Session
 
 pytestmark = pytest.mark.prefect
@@ -242,7 +243,7 @@ def test_run_completes_and_records_git_state(local_app: TestClient) -> None:
     assert _poll(local_app, run_id, "COMPLETED") == "COMPLETED"
     detail = local_app.get(f"{API}/runs/{run_id}", headers=JSON).json()
     clone = provisioned_dir(project_id)
-    head_sha = subprocess.run(  # noqa: S603, S607
+    head_sha = subprocess.run(
         ["git", "rev-parse", "HEAD"],
         cwd=clone,
         check=True,

@@ -44,7 +44,7 @@ _SERVER_ENV = {
     ids=["default-on", "override"],
 )
 def test_ratelimit_enabled(
-    monkeypatch: pytest.MonkeyPatch, env: dict[str, str], expected: bool
+    monkeypatch: pytest.MonkeyPatch, env: dict[str, str], *, expected: bool
 ) -> None:
     for k, v in env.items():
         monkeypatch.setenv(k, v)
@@ -78,10 +78,11 @@ def _fake_request(
 )
 def test_get_client_ip(
     monkeypatch: pytest.MonkeyPatch,
-    trust_cf: bool,
     cf_ip: str | None,
     client_host: str | None,
     expected: str,
+    *,
+    trust_cf: bool,
 ) -> None:
     monkeypatch.setattr(settings_module.settings, "trust_cloudflare_ip", trust_cf)
     req = _fake_request(client_host=client_host, cf_ip=cf_ip)
@@ -104,8 +105,9 @@ def test_rate_limit_key(
     user: object | None,
     cf_ip: str | None,
     client_host: str | None,
-    trust_cf: bool,
     expected: str,
+    *,
+    trust_cf: bool,
 ) -> None:
     monkeypatch.setattr(settings_module.settings, "trust_cloudflare_ip", trust_cf)
     req = _fake_request(user=user, client_host=client_host, cf_ip=cf_ip)

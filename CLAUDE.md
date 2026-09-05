@@ -101,9 +101,11 @@ bind-mounted to a `data/fixture-repo/` inode that `build_fixture_repo.sh` has si
 Both suites must stay re-runnable against a stack that is never reset: unique names everywhere, no
 assertions on list length or emptiness.
 
-Ruff is scoped to `src/`. `tests/` carries ~197 pre-existing violations (mostly `INP001`, `SLF001`,
-`RUF100`), so `pre-commit run --all-files` cannot pass on any branch until that debt is cleared;
-lint changed files instead.
+Ruff runs repo-wide (`make check`, CI, and `pre-commit run --all-files` all call plain
+`ruff check .` / `ruff format --check .`; pyproject excludes still govern what it skips). `tests/`
+is ruff-clean, with `SLF001` (private-member access) exempted under the shared
+`{test,tests,examples,doc,docs}/**` per-file-ignore block, since tests legitimately reach into
+private members.
 
 ## Architecture
 
