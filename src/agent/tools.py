@@ -24,6 +24,7 @@ from agent.deps import headers as _headers
 from agent.executor import ExecResult
 from agent.knowledge_tools import knowledge_toolset
 from agent.plot_tools import plot_toolset
+from agent.policy_tools import policy_toolset
 from agent.schemas import ExecConfig, ProjectDirInfo
 
 logger = logging.getLogger(__name__)
@@ -73,6 +74,7 @@ agent: Agent[TurnDeps, str] = Agent(
     instructions=INSTRUCTIONS,
     toolsets=[
         knowledge_toolset,
+        policy_toolset,
         artifact_toolset,
         baseline_toolset,
         plot_toolset,
