@@ -11,8 +11,9 @@ from pypsa_app.backend.api.deps import get_db, load_run
 from pypsa_app.backend.api.routes.agent.backchannel.auth import (
     TurnContext,
     get_turn_context,
+    session_project,
 )
-from pypsa_app.backend.models import Network, Project
+from pypsa_app.backend.models import Network
 from pypsa_app.backend.schemas.agent import AgentNetworkPromotedResponse
 from pypsa_app.backend.schemas.project import PromoteRequest
 from pypsa_app.backend.services.network_import import commit_imported_network
@@ -50,12 +51,7 @@ def promote_agent_network(
     context: Annotated[TurnContext, Depends(get_turn_context)],
 ) -> AgentNetworkPromotedResponse:
     """Promote a produced network file in the session's project into a network."""
-    session = context.turn.session
-    project = (
-        db.get(Project, session.project_id) if session.project_id is not None else None
-    )
-    if project is None:
-        raise HTTPException(409, "Session has no project")
+    project = session_project(db, context)
     run = None
     if body.run_id is not None:
         run = load_run(db, body.run_id)
