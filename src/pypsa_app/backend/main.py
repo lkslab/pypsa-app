@@ -45,8 +45,8 @@ from pypsa_app.backend.cache import get_cache_service
 from pypsa_app.backend.database import get_engine, new_session
 from pypsa_app.backend.models import SnakedispatchBackend
 from pypsa_app.backend.ratelimit import build_rate_limiter, rate_limit_default
-from pypsa_app.backend.services.agent_client import AgentServiceError
-from pypsa_app.backend.services.agent_resume import heal_orphaned_streaming
+from pypsa_app.backend.services.agent.client import AgentServiceError
+from pypsa_app.backend.services.agent.resume import heal_orphaned_streaming
 from pypsa_app.backend.services.backend_registry import (
     LOCAL_BACKEND_NAME,
     LOCAL_BACKEND_URL,

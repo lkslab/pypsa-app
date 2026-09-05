@@ -1,6 +1,6 @@
 """Markdown to report content conversion."""
 
-from pypsa_app.backend.services.agent_report import markdown_to_report_content
+from pypsa_app.backend.services.agent.report import markdown_to_report_content
 
 
 def test_sections_split_on_h2() -> None:

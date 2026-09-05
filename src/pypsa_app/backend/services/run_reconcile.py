@@ -217,7 +217,7 @@ async def run_reconcile_loop(interval: float = 10.0) -> None:
             # Lazy import breaks the reconcile<->agent_resume cycle. Inside the
             # try so an import failure cannot kill all reconciliation. Cached
             # after success.
-            from pypsa_app.backend.services.agent_resume import (  # noqa: PLC0415
+            from pypsa_app.backend.services.agent.resume import (  # noqa: PLC0415
                 find_pending_resumes,
                 start_resume_turn,
             )

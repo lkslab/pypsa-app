@@ -16,11 +16,24 @@ from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Project
 from pypsa_app.backend.services import project_workdir, workdir_git
 from pypsa_app.backend.settings import settings
+from pypsa_app.backend.utils.validation import is_http_git_url
 
 if TYPE_CHECKING:
     import uuid
 
     from sqlalchemy.orm import Session
+
+
+class WorkspaceRequestError(Exception):
+    """Rejected workspace request.
+
+    status_code is the HTTP status the routes translate to.
+    """
+
+    def __init__(self, status_code: int, detail: str) -> None:
+        super().__init__(detail)
+        self.status_code = status_code
+        self.detail = detail
 
 
 def clone_workspace(project_id: uuid.UUID, workflow_url: str, ref: str | None) -> str:
@@ -107,3 +120,23 @@ def ensure_ground_truth(db: Session, project: Project) -> str | None:
     project.workflow_sha = sha
     db.commit()
     return sha
+
+
+def resolve_workspace_workflow(project: Project, workflow: str | None) -> str:
+    """The workflow url to clone, validated. 409 on a pin conflict, 422 on a bad url.
+
+    Shared with the agent back-channel so both surfaces validate identically. A
+    pinned project ignores a matching url and rejects a different one; an unpinned
+    one needs an http(s) url to clone.
+    """
+    if project.workflow_url is not None:
+        if workflow and workflow != project.workflow_url:
+            raise WorkspaceRequestError(
+                409, "project is already pinned to a different workflow"
+            )
+        return project.workflow_url
+    if not workflow:
+        raise WorkspaceRequestError(409, "project has no workflow; pass one to clone")
+    if not is_http_git_url(workflow):
+        raise WorkspaceRequestError(422, "workflow must be an http(s) git URL")
+    return workflow

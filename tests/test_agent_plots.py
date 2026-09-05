@@ -20,7 +20,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-import pypsa_app.backend.services.agent_plots as agent_plots
+import pypsa_app.backend.services.agent.plots as agent_plots
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.models import (
     AgentMessage,
@@ -32,7 +32,7 @@ from pypsa_app.backend.models import (
     UserRole,
     Visibility,
 )
-from pypsa_app.backend.services.baseline_profile import read_variant
+from pypsa_app.backend.services.agent.baseline_profile import read_variant
 from pypsa_app.backend.services.project_workdir import (
     app_dir,
     project_dir,
