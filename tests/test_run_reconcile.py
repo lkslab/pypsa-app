@@ -26,6 +26,12 @@ from pypsa_app.backend.models import AgentSession, Run, RunStatus, User, UserRol
 from pypsa_app.backend.services import run_reconcile
 from pypsa_app.backend.services.agent import resume as resume_module
 from pypsa_app.backend.services.callback import PendingCallback
+from pypsa_app.backend.services.run_status import (
+    REASON_NO_WORKER,
+    REASON_RECORD_LOST,
+    REASON_TIMED_OUT,
+    REASON_WORKER_LOST,
+)
 
 
 @pytest.fixture
@@ -132,6 +138,7 @@ async def test_reconcile_missing_flow_run_marks_crashed_after_grace_period(
     with new_session() as fresh:
         row = fresh.get(Run, run.id)
         assert row.status == RunStatus.CRASHED
+        assert row.status_reason == REASON_RECORD_LOST
         assert row.completed_at is not None
 
 
@@ -164,7 +171,11 @@ async def test_reconcile_flow_run_reporting_crashed_ignores_the_grace_period(
     assert len(callbacks) == 1
     assert callbacks[0].payload["status"] == "CRASHED"
     with new_session() as fresh:
-        assert fresh.get(Run, run.id).status == RunStatus.CRASHED
+        row = fresh.get(Run, run.id)
+        assert row.status == RunStatus.CRASHED
+        # A state Prefect itself reported carries no forced-terminal reason,
+        # unlike the missing-flow-run case just above.
+        assert row.status_reason is None
 
 
 # --- stale heartbeat: the dead-worker case ----------------------------------
@@ -190,7 +201,11 @@ async def test_reconcile_stale_heartbeat_on_running_row_marks_crashed(
     with new_session() as fresh:
         row = fresh.get(Run, run.id)
         assert row.status == RunStatus.CRASHED
+        assert row.status_reason == REASON_WORKER_LOST
         assert row.completed_at is not None
+    async with get_client() as client:
+        flow_run = await client.read_flow_run(flow_run_id)
+    assert flow_run.state_type in (StateType.CANCELLING, StateType.CANCELLED)
 
 
 async def test_reconcile_fresh_heartbeat_on_running_row_is_untouched(
@@ -249,6 +264,268 @@ async def test_reconcile_queued_row_with_stale_everything_is_untouched(
     assert callbacks == []
     with new_session() as fresh:
         assert fresh.get(Run, run.id).status == RunStatus.QUEUED
+
+
+# --- queue-age and duration caps --------------------------------------------
+#
+# Both thresholds are server settings, shrunk per test through app_factory so
+# a real clock never has to be waited out. Each test builds its own app (and
+# thus its own tmp_path database) rather than using the file's shared `db`
+# fixture, which depends on the plain, default-threshold `app` fixture above.
+
+
+async def test_reconcile_queued_row_past_queue_age_cap_with_no_worker_fails(
+    app_factory,
+) -> None:
+    app_factory(run_max_queue_age=5, run_max_duration=100_000)
+    flow_run_id = _new_flow_run()
+    with new_session() as db:
+        run = add_run(
+            db,
+            run_id=flow_run_id,
+            status=RunStatus.QUEUED,
+            callback_url="http://listener.invalid/hook",
+        )
+        run.created_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(seconds=10)
+        db.commit()
+        run_id = run.id
+
+    callbacks = await run_reconcile.reconcile_runs()
+
+    assert len(callbacks) == 1
+    assert callbacks[0].payload == {"run_id": str(run_id), "status": "FAILED"}
+    with new_session() as fresh:
+        row = fresh.get(Run, run_id)
+        assert row.status == RunStatus.FAILED
+        assert row.status_reason == REASON_NO_WORKER
+        assert row.completed_at is not None
+    async with get_client() as client:
+        flow_run = await client.read_flow_run(flow_run_id)
+    assert flow_run.state_type in (StateType.CANCELLING, StateType.CANCELLED)
+
+
+async def test_reconcile_queued_row_past_cap_untouched_with_another_fresh_worker(
+    app_factory,
+) -> None:
+    """Some other run's fresh heartbeat proves a worker is alive out there, so
+    this queued row is not yet given up on."""
+    app_factory(run_max_queue_age=5, run_max_duration=100_000)
+    queued_flow_run_id = _new_flow_run()
+    running_flow_run_id = _new_flow_run()
+    await _set_state(running_flow_run_id, StateType.RUNNING)
+    with new_session() as db:
+        queued = add_run(db, run_id=queued_flow_run_id, status=RunStatus.QUEUED)
+        queued.created_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(seconds=10)
+        running = add_run(db, run_id=running_flow_run_id, status=RunStatus.RUNNING)
+        running.heartbeat_at = datetime.now(UTC).replace(tzinfo=None)
+        db.commit()
+        queued_id = queued.id
+
+    callbacks = await run_reconcile.reconcile_runs()
+
+    assert callbacks == []
+    with new_session() as fresh:
+        row = fresh.get(Run, queued_id)
+        assert row.status == RunStatus.QUEUED
+        assert row.status_reason is None
+
+
+async def test_reconcile_queued_and_its_only_stale_worker_both_force_terminal(
+    app_factory,
+) -> None:
+    """When the only RUNNING row's heartbeat is itself stale, it CRASHES and
+    a queued row past the cap FAILS in the same pass: it was never actually
+    proof of a live worker."""
+    app_factory(run_max_queue_age=5, run_max_duration=100_000)
+    queued_flow_run_id = _new_flow_run()
+    running_flow_run_id = _new_flow_run()
+    await _set_state(running_flow_run_id, StateType.RUNNING)
+    with new_session() as db:
+        queued = add_run(
+            db,
+            run_id=queued_flow_run_id,
+            status=RunStatus.QUEUED,
+            callback_url="http://listener.invalid/hook",
+        )
+        queued.created_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(seconds=10)
+        running = add_run(
+            db,
+            run_id=running_flow_run_id,
+            status=RunStatus.RUNNING,
+            callback_url="http://listener.invalid/hook",
+        )
+        running.heartbeat_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(
+            seconds=200
+        )
+        db.commit()
+        queued_id, running_id = queued.id, running.id
+
+    callbacks = await run_reconcile.reconcile_runs()
+
+    assert {cb.payload["run_id"]: cb.payload["status"] for cb in callbacks} == {
+        str(queued_id): "FAILED",
+        str(running_id): "CRASHED",
+    }
+    with new_session() as fresh:
+        queued_row = fresh.get(Run, queued_id)
+        assert queued_row.status == RunStatus.FAILED
+        assert queued_row.status_reason == REASON_NO_WORKER
+        running_row = fresh.get(Run, running_id)
+        assert running_row.status == RunStatus.CRASHED
+        assert running_row.status_reason == REASON_WORKER_LOST
+
+
+async def test_reconcile_running_row_past_duration_cap_with_fresh_heartbeat_times_out(
+    app_factory,
+) -> None:
+    app_factory(run_max_queue_age=100_000, run_max_duration=5)
+    flow_run_id = _new_flow_run()
+    await _set_state(flow_run_id, StateType.RUNNING)
+    with new_session() as db:
+        run = add_run(
+            db,
+            run_id=flow_run_id,
+            status=RunStatus.RUNNING,
+            callback_url="http://listener.invalid/hook",
+        )
+        now = datetime.now(UTC).replace(tzinfo=None)
+        run.started_at = now - timedelta(seconds=10)
+        run.heartbeat_at = now
+        db.commit()
+        run_id = run.id
+
+    callbacks = await run_reconcile.reconcile_runs()
+
+    assert len(callbacks) == 1
+    assert callbacks[0].payload == {"run_id": str(run_id), "status": "FAILED"}
+    with new_session() as fresh:
+        row = fresh.get(Run, run_id)
+        assert row.status == RunStatus.FAILED
+        assert row.status_reason == REASON_TIMED_OUT
+    async with get_client() as client:
+        flow_run = await client.read_flow_run(flow_run_id)
+    assert flow_run.state_type in (StateType.CANCELLING, StateType.CANCELLED)
+
+
+async def test_reconcile_running_row_without_started_at_is_never_timed_out(
+    app_factory,
+) -> None:
+    """An HPC wrapper flow whose job is still PENDING on the cluster reads
+    RUNNING with no started_at yet; the duration cap must not fire on it."""
+    app_factory(run_max_queue_age=100_000, run_max_duration=5)
+    flow_run_id = _new_flow_run()
+    await _set_state(flow_run_id, StateType.RUNNING)
+    with new_session() as db:
+        run = add_run(db, run_id=flow_run_id, status=RunStatus.RUNNING)
+        now = datetime.now(UTC).replace(tzinfo=None)
+        run.created_at = now - timedelta(seconds=10)
+        run.heartbeat_at = now
+        db.commit()
+        run_id = run.id
+
+    callbacks = await run_reconcile.reconcile_runs()
+
+    assert callbacks == []
+    with new_session() as fresh:
+        row = fresh.get(Run, run_id)
+        assert row.status == RunStatus.RUNNING
+        assert row.status_reason is None
+
+
+async def test_reconcile_running_row_past_duration_cap_with_stale_heartbeat_crashes(
+    app_factory,
+) -> None:
+    """A dead worker reads as crashed, not timed out, even past the duration
+    cap too: the heartbeat rule precedes the duration rule."""
+    app_factory(run_max_queue_age=100_000, run_max_duration=5)
+    flow_run_id = _new_flow_run()
+    await _set_state(flow_run_id, StateType.RUNNING)
+    with new_session() as db:
+        run = add_run(
+            db,
+            run_id=flow_run_id,
+            status=RunStatus.RUNNING,
+            callback_url="http://listener.invalid/hook",
+        )
+        now = datetime.now(UTC).replace(tzinfo=None)
+        run.started_at = now - timedelta(seconds=10)
+        run.heartbeat_at = now - timedelta(seconds=200)
+        db.commit()
+        run_id = run.id
+
+    callbacks = await run_reconcile.reconcile_runs()
+
+    assert len(callbacks) == 1
+    assert callbacks[0].payload == {"run_id": str(run_id), "status": "CRASHED"}
+    with new_session() as fresh:
+        row = fresh.get(Run, run_id)
+        assert row.status == RunStatus.CRASHED
+        assert row.status_reason == REASON_WORKER_LOST
+
+
+async def test_reconcile_forced_terminal_row_is_excluded_from_the_next_pass(
+    app_factory,
+) -> None:
+    app_factory(run_max_queue_age=5, run_max_duration=100_000)
+    flow_run_id = _new_flow_run()
+    with new_session() as db:
+        run = add_run(db, run_id=flow_run_id, status=RunStatus.QUEUED)
+        run.created_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(seconds=10)
+        db.commit()
+        run_id = run.id
+
+    first = await run_reconcile.reconcile_runs()
+    second = await run_reconcile.reconcile_runs()
+
+    assert len(first) == 0  # no callback_url, but still forced FAILED
+    assert second == []
+    with new_session() as fresh:
+        assert fresh.get(Run, run_id).status == RunStatus.FAILED
+
+
+async def test_reconcile_cancel_failure_for_one_id_does_not_drop_others(
+    app_factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One id's cancel raising must not lose the callbacks already committed,
+    nor stop the reconcile pass from asking Prefect to cancel the rest."""
+    app_factory(run_max_queue_age=5, run_max_duration=100_000)
+    flow_run_id_a = _new_flow_run()
+    flow_run_id_b = _new_flow_run()
+    with new_session() as db:
+        now = datetime.now(UTC).replace(tzinfo=None) - timedelta(seconds=10)
+        run_a = add_run(
+            db,
+            run_id=flow_run_id_a,
+            status=RunStatus.QUEUED,
+            callback_url="http://listener.invalid/hook",
+        )
+        run_a.created_at = now
+        run_b = add_run(
+            db,
+            run_id=flow_run_id_b,
+            status=RunStatus.QUEUED,
+            callback_url="http://listener.invalid/hook",
+        )
+        run_b.created_at = now
+        db.commit()
+        id_a, id_b = run_a.id, run_b.id
+
+    cancelled: list[uuid.UUID] = []
+    real_cancel = run_reconcile.cancel_prefect_run
+
+    async def _flaky(flow_run_id: uuid.UUID) -> None:
+        cancelled.append(flow_run_id)
+        if flow_run_id == id_a:
+            msg = "prefect unreachable"
+            raise RuntimeError(msg)
+        await real_cancel(flow_run_id)
+
+    monkeypatch.setattr(run_reconcile, "cancel_prefect_run", _flaky)
+
+    callbacks = await run_reconcile.reconcile_runs()
+
+    assert {cb.payload["run_id"] for cb in callbacks} == {str(id_a), str(id_b)}
+    assert set(cancelled) == {id_a, id_b}
 
 
 # --- callbacks ----------------------------------------------------------

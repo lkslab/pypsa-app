@@ -6,10 +6,11 @@ their own terminal snapshot and fire their own callback on a fresh terminal
 transition (``tasks/run_local.py``, ``tasks/run_hpc.py``). So on a healthy
 day this poller finds nothing to do: its job is the failure a flow cannot
 report about itself — the worker got SIGKILLed, the flow died between the
-row's insert and its own first write, or Prefect lost the flow run outright.
-It never mirrors logs or task-level state, only the row's coarse status, and
-only forward: a row is
-never moved back to an earlier non-terminal stage, and a terminal row is
+row's insert and its own first write, Prefect lost the flow run outright, or
+a run got stuck: queued past ``settings.run_max_queue_age`` with no worker in
+sight, or running past ``settings.run_max_duration``. It never mirrors logs
+or task-level state, only the row's coarse status, and only forward: a row
+is never moved back to an earlier non-terminal stage, and a terminal row is
 never revisited (it is excluded from the query that feeds this in the first
 place).
 
@@ -25,7 +26,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from prefect import get_client
 from prefect.client.schemas.filters import FlowRunFilter, FlowRunFilterId
@@ -43,10 +44,16 @@ from pypsa_app.backend.services.callback import (
     pending_callback,
     send_async,
 )
+from pypsa_app.backend.services.run_live import cancel_prefect_run
 from pypsa_app.backend.services.run_status import (
+    REASON_NO_WORKER,
+    REASON_RECORD_LOST,
+    REASON_TIMED_OUT,
+    REASON_WORKER_LOST,
     TERMINAL_STATUSES,
     coarse_from_prefect_state,
 )
+from pypsa_app.backend.settings import settings
 
 logger = logging.getLogger(__name__)
 
@@ -115,28 +122,96 @@ def _heartbeat_stale(run: Run) -> bool:
     return utcnow() - last_seen > _HEARTBEAT_STALE
 
 
-def _reconcile_row(run: Run, flow_run: FlowRun | None) -> bool:
-    """Apply one row's forward-only transition. True when it needs a callback.
+class _Outcome(NamedTuple):
+    """What one row's reconcile pass decided."""
 
-    A row Prefect still reports RUNNING is re-read as CRASHED when its
-    heartbeat has gone stale, *before* the forward-only check: a row already
-    RUNNING targeting RUNNING again is not itself a forward move and would
-    otherwise never reach this rewrite. QUEUED targets skip the check
-    entirely — a flow run legitimately waiting for a worker has no heartbeat
-    to give yet, and that is not a dead worker.
+    fresh_terminal: bool  # fire the callback
+    cancel_flow_run: bool  # ask Prefect to cancel the still-live flow run
+
+
+def _worker_alive(rows: list[Run]) -> bool:
+    """True when any re-selected RUNNING row's heartbeat is still fresh.
+
+    Only ``heartbeat_at`` itself counts, unlike ``_heartbeat_stale``'s
+    started_at/created_at fallback for a row that has not had a chance to
+    heartbeat yet: a row that has merely just started is not proof that a
+    worker is out there for some *other*, still-queued run.
     """
+    now = utcnow()
+    return any(
+        row.status is RunStatus.RUNNING
+        and row.heartbeat_at is not None
+        and now - row.heartbeat_at <= _HEARTBEAT_STALE
+        for row in rows
+    )
+
+
+def _reconcile_row(
+    run: Run, flow_run: FlowRun | None, *, worker_alive: bool
+) -> _Outcome:
+    """Apply one row's forward-only transition, forcing a stuck run terminal.
+
+    Four forced-terminal rules apply, in order, before the forward-only
+    check; the first match wins and sets ``status``, ``status_reason`` and
+    ``completed_at`` together:
+
+    1. Prefect still reports RUNNING but the heartbeat has gone stale: the
+       worker is presumed dead, CRASHED/``REASON_WORKER_LOST``. Precedes rule
+       3 so a dead worker reads as crashed, not timed out.
+    2. Still QUEUED, past ``run_max_queue_age``, and no other run's heartbeat
+       proves a worker is even alive: FAILED/``REASON_NO_WORKER``.
+    3. Still RUNNING with a ``started_at``, past ``run_max_duration``:
+       FAILED/``REASON_TIMED_OUT``. A row whose flow reached RUNNING but
+       whose ``started_at`` is unset (an HPC wrapper whose job is still
+       PENDING on the cluster) is never timed out.
+    4. The flow run is missing past the submit-visibility lag (already what
+       ``_coarse_status`` reads as CRASHED): CRASHED/``REASON_RECORD_LOST``,
+       no cancellation — there is nothing left to cancel.
+
+    Everything else — a status Prefect reports on its own, or a regression
+    the forward-only check blocks — carries no reason and asks for no
+    cancellation, same as before this rewrite.
+    """
+    now = utcnow()
     new_status = _coarse_status(run, flow_run)
-    if new_status is None:
-        return False
+    reason: str | None = None
+    cancel = False
+
     if new_status is RunStatus.RUNNING and _heartbeat_stale(run):
         new_status = RunStatus.CRASHED
-    if not _advances(run.status, new_status):
-        return False
+        reason = REASON_WORKER_LOST
+        cancel = True
+    elif (
+        run.status is RunStatus.QUEUED
+        and new_status is RunStatus.QUEUED
+        and run.created_at is not None
+        and now - run.created_at > timedelta(seconds=settings.run_max_queue_age)
+        and not worker_alive
+    ):
+        new_status = RunStatus.FAILED
+        reason = REASON_NO_WORKER
+        cancel = True
+    elif (
+        new_status is RunStatus.RUNNING
+        and run.started_at is not None
+        and now - run.started_at > timedelta(seconds=settings.run_max_duration)
+    ):
+        new_status = RunStatus.FAILED
+        reason = REASON_TIMED_OUT
+        cancel = True
+    elif flow_run is None and new_status is RunStatus.CRASHED:
+        reason = REASON_RECORD_LOST
+
+    if new_status is None or not _advances(run.status, new_status):
+        return _Outcome(fresh_terminal=False, cancel_flow_run=False)
+
     run.status = new_status
+    if reason is not None:
+        run.status_reason = reason
     fresh_terminal = new_status in TERMINAL_STATUSES
     if fresh_terminal and run.completed_at is None:
         run.completed_at = utcnow()
-    return fresh_terminal
+    return _Outcome(fresh_terminal=fresh_terminal, cancel_flow_run=cancel)
 
 
 def _select_non_terminal_ids() -> list[uuid.UUID]:
@@ -167,22 +242,41 @@ async def _read_flow_runs(ids: list[uuid.UUID]) -> dict[uuid.UUID, FlowRun]:
 
 def _apply_updates(
     ids: list[uuid.UUID], by_id: dict[uuid.UUID, FlowRun]
-) -> list[PendingCallback]:
+) -> tuple[list[PendingCallback], list[uuid.UUID]]:
     """Write the reconciled rows, run off the event loop by the caller.
 
     Re-selects the rows fresh rather than trusting the caller's earlier read:
     a row a flow itself settled between that select and this write must be
     excluded here (the ``notin_`` below), or this would clobber it and fire a
     second, duplicate callback on top of the flow's own.
+
+    ``worker_alive`` is computed once, up front, from this same re-selected
+    batch before any row in it is mutated: a RUNNING row this same pass is
+    about to CRASH for a stale heartbeat still counts as "no worker alive"
+    for a QUEUED row's own check, since it was never actually alive by the
+    time this pass started.
+
+    Returns the callbacks alongside the ids whose flow run a forced rule
+    wants cancelled, so the caller can ask Prefect after this write has
+    committed.
     """
     db = new_session()
     try:
         rows = db.scalars(
             select(Run).where(Run.id.in_(ids), Run.status.notin_(TERMINAL_STATUSES))
         ).all()
-        due_callback = [row for row in rows if _reconcile_row(row, by_id.get(row.id))]
+        worker_alive = _worker_alive(rows)
+        due_callback: list[Run] = []
+        to_cancel: list[uuid.UUID] = []
+        for row in rows:
+            outcome = _reconcile_row(row, by_id.get(row.id), worker_alive=worker_alive)
+            if outcome.fresh_terminal:
+                due_callback.append(row)
+            if outcome.cancel_flow_run:
+                to_cancel.append(row.id)
         db.commit()
-        return [cb for run in due_callback if (cb := pending_callback(run))]
+        callbacks = [cb for run in due_callback if (cb := pending_callback(run))]
+        return callbacks, to_cancel
     finally:
         db.close()
 
@@ -195,12 +289,28 @@ async def reconcile_runs() -> list[PendingCallback]:
     session open), write the result back (thread, re-checking each row fresh).
     Returns the callbacks the caller sends once this has returned, so a slow
     or unreachable listener never pins a pooled connection.
+
+    A forced-terminal row's flow run still needs asking Prefect to cancel it
+    afterwards — that is what makes the flows' own ``finally`` paths actually
+    kill the snakemake process group (local) or cancel the remote job (HPC).
+    Best-effort and isolated per id: one unreachable Prefect never drops the
+    callbacks already written, nor stops the rest of the ids from being asked.
     """
     ids = await asyncio.to_thread(_select_non_terminal_ids)
     if not ids:
         return []
     by_id = await _read_flow_runs(ids)
-    return await asyncio.to_thread(_apply_updates, ids, by_id)
+    callbacks, to_cancel = await asyncio.to_thread(_apply_updates, ids, by_id)
+    for run_id in to_cancel:
+        try:
+            await cancel_prefect_run(run_id)
+        except Exception:
+            logger.warning(
+                "Failed to cancel flow run for forced-terminal run %s",
+                run_id,
+                exc_info=True,
+            )
+    return callbacks
 
 
 def _track(task: asyncio.Task[Any]) -> None:
