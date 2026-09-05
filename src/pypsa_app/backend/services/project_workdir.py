@@ -113,6 +113,38 @@ def ensure_session_dir(project: Project, session_id: uuid.UUID) -> Path:
     return path
 
 
+SESSION_RUNS_DIR = "runs"
+
+
+def bundle_run_reldir(session_id: uuid.UUID, index: int) -> str:
+    """The workdir-relative dir a bundle run's folded config writes to."""
+    return f"{APP_DIR_NAME}/sessions/{session_id}/{SESSION_RUNS_DIR}/{index}"
+
+
+def bundle_run_dir(project: Project, session_id: uuid.UUID, index: int) -> Path:
+    """Create and return one bundle run's dir under its session.
+
+    Gated on the checkout the same way `ensure_session_dir` is.
+    """
+    sdir = ensure_session_dir(project, session_id)
+    path = sdir / SESSION_RUNS_DIR / str(index)
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def next_bundle_run_index(project: Project, session_id: uuid.UUID) -> int:
+    """The next free bundle run index for a session, 1 when none exist yet,
+    else the highest existing numeric dir name plus 1.
+    """
+    runs_dir = session_dir(project, session_id) / SESSION_RUNS_DIR
+    if not runs_dir.is_dir():
+        return 1
+    indices = [
+        int(p.name) for p in runs_dir.iterdir() if p.is_dir() and p.name.isdigit()
+    ]
+    return max(indices, default=0) + 1
+
+
 BASELINES_DIR = "baselines"
 
 # Shaped like baseline_profile.VARIANT_RE, kept as its own copy rather than an

@@ -250,3 +250,16 @@ class AgentBaselineResponse(BaseModel):
 class AgentBaselineVariants(BaseModel):
     model: ModelName
     variants: list[str]
+
+
+class AgentBundleSubmitResponse(BaseModel):
+    """Where a submitted bundle run landed and what it will build."""
+
+    run_id: UUID
+    name: str
+    status: RunStatus
+    model: ModelName
+    variant: str
+    configfile: str
+    targets: list[str]
+    manifest_path: str

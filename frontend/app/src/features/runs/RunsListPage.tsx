@@ -204,6 +204,11 @@ export default function RunsListPage() {
                     Baseline
                   </Badge>
                 )}
+                {r.kind === "bundle" && (
+                  <Badge variant="outline" className="shrink-0">
+                    Bundle
+                  </Badge>
+                )}
               </div>
               <div className="truncate text-xs text-muted-foreground">
                 {r.git_sha?.slice(0, 8) ?? r.git_ref ?? "default"}

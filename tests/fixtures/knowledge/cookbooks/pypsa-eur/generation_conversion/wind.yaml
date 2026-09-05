@@ -33,6 +33,23 @@ models:
   - variant: raise/lower onshore wind land-use intensity
     rung: L1
     note: Edit renewable.onwind.capacity_per_sqkm.
+  asserts:
+  - variant: raise/lower onshore wind land-use intensity
+    check: "(n.generators.carrier == 'onwind').any()"
+    stage: solved
+    note: onshore wind generators should appear in the solved network
+  - variant: raise/lower onshore wind land-use intensity
+    check: "(n.generators.carrier == 'offwind-dc').any()"
+    stage: solved
+    note: offshore DC wind generators should appear in the network
+  - variant: raise/lower onshore wind land-use intensity
+    check: "n.generators.no_such_column.any()"
+    stage: solved
+    note: exercises an assert that raises rather than fails
+  - variant: raise/lower onshore wind land-use intensity
+    check: "(n.generators.carrier == 'onwind').any()"
+    stage: prepared
+    note: prepared-only, dropped when checking the solved stage
   notes: Land eligibility is computed by the build_renewable_profiles rule.
 - model: pypsa-earth
   component: Generator

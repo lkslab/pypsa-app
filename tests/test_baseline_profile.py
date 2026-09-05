@@ -5,16 +5,21 @@ from pathlib import Path
 import pytest
 import yaml
 
+from pypsa_app.backend.referee.bundle import Invocation, VerifyNetwork
 from pypsa_app.backend.services.baseline_profile import (
     DEFAULT_VARIANT,
+    BaselineProfile,
     ProfileError,
     deep_merge,
+    deep_set,
     effective_config,
     list_variants,
     load_profile,
     read_variant,
     render_templates,
+    run_targets,
     solved_network_path,
+    verify_pairs,
 )
 
 KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
@@ -128,3 +133,98 @@ def test_solved_network_path_for_fixture_config(tmp_path: Path) -> None:
     path = solved_network_path(profile, cfg)
 
     assert path == "results/baseline/networks/base_s_5__168H_2050.nc"
+
+
+# --- deep_set ----------------------------------------------------------------
+
+
+def test_deep_set_creates_nested_keys() -> None:
+    cfg: dict = {}
+
+    deep_set(cfg, "scenario.clusters", 5)
+
+    assert cfg == {"scenario": {"clusters": 5}}
+
+
+def test_deep_set_overwrites_a_scalar_intermediate() -> None:
+    cfg = {"scenario": "flat"}
+
+    deep_set(cfg, "scenario.clusters", 5)
+
+    assert cfg == {"scenario": {"clusters": 5}}
+
+
+def test_deep_set_replaces_an_existing_leaf() -> None:
+    cfg = {"scenario": {"clusters": 3, "opts": [""]}}
+
+    deep_set(cfg, "scenario.clusters", 5)
+
+    assert cfg == {"scenario": {"clusters": 5, "opts": [""]}}
+
+
+# --- run_targets / verify_pairs ----------------------------------------------
+
+
+def _profile(**overrides: object) -> BaselineProfile:
+    defaults: dict = {
+        "model": MODEL,
+        "targets": ["all"],
+        "verify": {"prepared": "resources/base.nc", "solved": "results/base.nc"},
+    }
+    defaults.update(overrides)
+    return BaselineProfile(**defaults)
+
+
+def test_run_targets_extends_by_default_with_no_invocation() -> None:
+    profile = _profile()
+
+    assert run_targets(profile, None) == ["all"]
+
+
+def test_run_targets_extends_with_extra_targets() -> None:
+    profile = _profile()
+    invocation = Invocation(extra_targets=["extra"])
+
+    assert run_targets(profile, invocation) == ["all", "extra"]
+
+
+def test_run_targets_replaces_when_targets_is_set() -> None:
+    profile = _profile()
+    invocation = Invocation(targets=["only"], extra_targets=["ignored"])
+
+    assert run_targets(profile, invocation) == ["only"]
+
+
+def test_verify_pairs_default_is_profile_in_prepared_solved_order() -> None:
+    profile = _profile()
+
+    assert verify_pairs(profile, None) == [
+        ("prepared", "resources/base.nc"),
+        ("solved", "results/base.nc"),
+    ]
+
+
+def test_verify_pairs_appends_verify_networks() -> None:
+    profile = _profile()
+    invocation = Invocation(
+        verify_networks=[VerifyNetwork(stage="collected", path="results/extra.nc")]
+    )
+
+    assert verify_pairs(profile, invocation) == [
+        ("prepared", "resources/base.nc"),
+        ("solved", "results/base.nc"),
+        ("collected", "results/extra.nc"),
+    ]
+
+
+def test_verify_pairs_replaces_wholesale_then_appends() -> None:
+    profile = _profile()
+    invocation = Invocation(
+        replace_verify_networks=[VerifyNetwork(stage="solved", path="results/only.nc")],
+        verify_networks=[VerifyNetwork(stage="collected", path="results/extra.nc")],
+    )
+
+    assert verify_pairs(profile, invocation) == [
+        ("solved", "results/only.nc"),
+        ("collected", "results/extra.nc"),
+    ]

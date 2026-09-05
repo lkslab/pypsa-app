@@ -81,6 +81,9 @@ class FigureSource(BaseModel):
     variant: str = "config.yaml"
     # workdir-relative, kind == "network" only
     path: str | None = None
+    # kind == "network" only, the id of the run that produced it, needed for
+    # the post-oracle's run_prefix match
+    run_id: str | None = None
 
 
 class RenderedFigure(BaseModel):
@@ -218,17 +221,18 @@ def render_figure(  # noqa: PLR0913 (the render call's full parameter set)
 
     network_path, network_rel, run_id = _resolve_source(db, project, source)
     reference_path = _resolve_reference(db, project, source, reference)
-    source_json: dict[str, Any] = (
-        {
+    if source.kind == "baseline":
+        source_json: dict[str, Any] = {
             "kind": "baseline",
             "model": source.model,
             "variant": source.variant,
             "path": network_rel,
             "run_id": run_id,
         }
-        if source.kind == "baseline"
-        else {"kind": "network", "path": network_rel}
-    )
+    else:
+        source_json = {"kind": "network", "path": network_rel}
+        if source.run_id is not None:
+            source_json["run_id"] = source.run_id
 
     dir_name = slug or plot_id
     index, outdir = _claim_figure_dir(project, session_id, dir_name)

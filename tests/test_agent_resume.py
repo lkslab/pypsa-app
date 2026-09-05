@@ -60,6 +60,8 @@ def add_run(
     session_id: uuid.UUID | None = None,
     backend_id: uuid.UUID | None = None,
     exit_code: int | None = 0,
+    kind: str = "study",
+    configfile: str | None = None,
 ) -> Run:
     run_id = uuid.uuid4()
     run = Run(
@@ -71,6 +73,8 @@ def add_run(
         status=status,
         exit_code=exit_code,
         agent_session_id=session_id,
+        kind=kind,
+        configfile=configfile,
     )
     db.add(run)
     db.commit()
@@ -415,3 +419,73 @@ def test_resume_deleted_session_is_skipped(
 
     assert calls == []
     assert db.query(AgentMessage).count() == 0
+
+
+# --- bundle-run settlement wiring ------------------------------------------
+
+
+def test_cancelled_bundle_run_is_not_resumed(app: FastAPI, db: Session) -> None:
+    user = add_user(db)
+    session = add_session(db, user)
+    add_run(
+        db, user=user, status=RunStatus.CANCELLED, session_id=session.id, kind="bundle"
+    )
+
+    assert resume_module.find_pending_resumes() == []
+
+
+def test_study_run_resume_text_never_calls_settle_bundle_run(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _capture_start_turn(monkeypatch)
+
+    def _boom(*_args: object, **_kwargs: object) -> str:
+        msg = "settle_bundle_run must not run for a study-kind run"
+        raise AssertionError(msg)
+
+    monkeypatch.setattr(resume_module, "settle_bundle_run", _boom)
+    user = add_user(db)
+    session = add_session(db, user)
+    run = add_run(db, user=user, status=RunStatus.COMPLETED, session_id=session.id)
+
+    asyncio.run(resume_module.start_resume_turn(run.id))
+
+    session = db.get(AgentSession, session.id)
+    db.refresh(session)
+    text = session.messages[0].parts["parts"][0]["text"]
+    assert "Bundle verdict" not in text
+    assert len(calls) == 1
+
+
+def test_bundle_run_resume_text_includes_settlement_block(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _capture_start_turn(monkeypatch)
+    settle_calls: list[Run] = []
+
+    def _fake_settle(_db: Session, run: Run) -> str:
+        settle_calls.append(run)
+        return "Bundle verdict: pass\nManifest: runs/1/manifest.json (session artifact)"
+
+    monkeypatch.setattr(resume_module, "settle_bundle_run", _fake_settle)
+    user = add_user(db)
+    session = add_session(db, user)
+    run = add_run(
+        db,
+        user=user,
+        status=RunStatus.COMPLETED,
+        session_id=session.id,
+        kind="bundle",
+        configfile=f".pypsa-app/sessions/{session.id}/runs/1/config.yaml",
+    )
+
+    asyncio.run(resume_module.start_resume_turn(run.id))
+
+    session = db.get(AgentSession, session.id)
+    db.refresh(session)
+    text = session.messages[0].parts["parts"][0]["text"]
+    assert "Bundle verdict: pass" in text
+    assert "Manifest: runs/1/manifest.json (session artifact)" in text
+    assert len(settle_calls) == 1
+    assert settle_calls[0].id == run.id
+    assert len(calls) == 1

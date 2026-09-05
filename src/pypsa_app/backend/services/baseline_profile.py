@@ -20,7 +20,7 @@ from typing import Any
 import yaml
 from pydantic import BaseModel
 
-from pypsa_app.backend.referee.bundle import ModelName
+from pypsa_app.backend.referee.bundle import Invocation, ModelName
 
 VARIANT_RE = re.compile(r"^config(\.[a-z0-9]+)?\.yaml$")
 DEFAULT_VARIANT = "config.yaml"
@@ -169,6 +169,63 @@ def _render_one(template: str, cfg: Mapping[str, Any]) -> list[str]:
         piece = template[: match.start()] + str(v) + template[match.end() :]
         rendered.extend(_render_one(piece, cfg))
     return rendered
+
+
+def deep_set(mapping: dict[str, Any], dotted_key: str, value: Any) -> None:
+    """Set a dotted path into `mapping`, creating nested dicts as needed.
+
+    A non-dict intermediate is replaced outright, so a folded config change
+    always wins over whatever shape was there before.
+    """
+    parts = dotted_key.split(".")
+    node = mapping
+    for part in parts[:-1]:
+        child = node.get(part)
+        if not isinstance(child, dict):
+            child = {}
+            node[part] = child
+        node = child
+    node[parts[-1]] = value
+
+
+_VERIFY_STAGE_ORDER: tuple[str, ...] = ("prepared", "solved")
+
+
+def run_targets(profile: BaselineProfile, invocation: Invocation | None) -> list[str]:
+    """Target templates, the invocation's when it overrides them, else the
+    profile's own extended by `extra_targets`. Extending is the default,
+    used as long as the baseline heads stay buildable.
+    """
+    if invocation is not None and invocation.targets is not None:
+        return list(invocation.targets)
+    extra = list(invocation.extra_targets) if invocation is not None else []
+    return list(profile.targets) + extra
+
+
+def verify_pairs(
+    profile: BaselineProfile, invocation: Invocation | None
+) -> list[tuple[str, str]]:
+    """(stage, template) pairs to verify, the profile's verify networks in
+    `("prepared", "solved")` order by default, replaced wholesale by the
+    invocation's `replace_verify_networks` when set, then extended by its
+    `verify_networks`. `collected` entries are recorded only, never
+    asserted, by the post-run checkers.
+    """
+    base: list[tuple[str, str]]
+    if invocation is not None and invocation.replace_verify_networks is not None:
+        base = [(vn.stage, vn.path) for vn in invocation.replace_verify_networks]
+    else:
+        base = [
+            (stage, profile.verify[stage])
+            for stage in _VERIFY_STAGE_ORDER
+            if stage in profile.verify
+        ]
+    extra = (
+        [(vn.stage, vn.path) for vn in invocation.verify_networks]
+        if invocation is not None
+        else []
+    )
+    return base + extra
 
 
 def solved_network_path(profile: BaselineProfile, cfg: Mapping[str, Any]) -> str:

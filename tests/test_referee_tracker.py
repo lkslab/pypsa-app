@@ -2,7 +2,11 @@
 
 from pathlib import Path
 
-from pypsa_app.backend.referee.tracker import check_tracker, tracker_scaffold
+from pypsa_app.backend.referee.tracker import (
+    check_tracker,
+    settled_value,
+    tracker_scaffold,
+)
 from pypsa_app.backend.referee.verdict import Verdict
 
 GOOD_TRACKER = """
@@ -156,3 +160,26 @@ def test_baseline_content_without_variant_warns(tmp_path: Path) -> None:
     warn_codes = [f.code for f in verdict.findings if f.level == "warn"]
     assert "baseline-mismatch" in warn_codes
     assert "baseline-mismatch" not in _fail_codes(verdict)
+
+
+# --- settled_value ------------------------------------------------------------
+
+
+def test_settled_value_returns_a_settled_string() -> None:
+    assert settled_value(GOOD_TRACKER, "model") == "pypsa-eur"
+
+
+def test_settled_value_returns_none_for_an_unsettled_key() -> None:
+    assert settled_value(GOOD_TRACKER, "assumptions") is None
+
+
+def test_settled_value_returns_none_on_garbage_yaml() -> None:
+    assert settled_value("not: valid: yaml: [", "model") is None
+
+
+def test_settled_value_returns_none_when_top_level_is_not_a_mapping() -> None:
+    assert settled_value("- a\n- b\n", "model") is None
+
+
+def test_settled_value_returns_none_when_keys_is_not_a_mapping() -> None:
+    assert settled_value('schema_version: "1"\nkeys: []\n', "model") is None

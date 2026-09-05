@@ -194,7 +194,7 @@ export default function RunDetailPage() {
                 onClick={() => showDialog({ kind: "newRun", initial: runToForm(run) })}
               >
                 <RotateCcw className="size-4" />
-                Run again
+                <span className="hidden md:inline">Run again</span>
               </Button>
             )}
             {writable && !terminal && (
@@ -204,7 +204,7 @@ export default function RunDetailPage() {
                 onClick={() => showDialog({ kind: "cancelRun", id, label })}
               >
                 <Ban className="size-4" />
-                Cancel
+                <span className="hidden md:inline">Cancel</span>
               </Button>
             )}
             {/* Filing under a project (the owner's alone) and deleting live behind
@@ -239,12 +239,17 @@ export default function RunDetailPage() {
           </>
         }
       >
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="min-w-0 truncate text-sm font-medium">{run.workflow}</span>
+        <div className="flex min-w-0 items-center gap-2 overflow-hidden">
+          <span className="min-w-24 truncate text-sm font-medium">{run.workflow}</span>
           <RunStatusBadge status={run.status} />
           {run.kind === "baseline" && (
             <Badge variant="outline" className="shrink-0 whitespace-nowrap">
               Baseline
+            </Badge>
+          )}
+          {run.kind === "bundle" && (
+            <Badge variant="outline" className="shrink-0 whitespace-nowrap">
+              Bundle
             </Badge>
           )}
           {run.git_dirty && (

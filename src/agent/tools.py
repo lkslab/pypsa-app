@@ -18,6 +18,7 @@ from pydantic_ai.tools import ToolDefinition
 
 from agent.artifact_tools import artifact_toolset
 from agent.baseline_tools import baseline_toolset
+from agent.bundle_tools import bundle_toolset
 from agent.deps import TurnDeps, back_channel_error
 from agent.deps import headers as _headers
 from agent.executor import ExecResult
@@ -70,7 +71,13 @@ geographies outside Europe. Retrieval discipline:
 agent: Agent[TurnDeps, str] = Agent(
     deps_type=TurnDeps,
     instructions=INSTRUCTIONS,
-    toolsets=[knowledge_toolset, artifact_toolset, baseline_toolset, plot_toolset],
+    toolsets=[
+        knowledge_toolset,
+        artifact_toolset,
+        baseline_toolset,
+        plot_toolset,
+        bundle_toolset,
+    ],
 )
 
 
@@ -127,6 +134,21 @@ def artifact_instructions(ctx: RunContext[TurnDeps]) -> str:
         ".pypsa-app/ directly. Each write or edit returns a verdict of "
         "pass/warn/fail/skip findings; any finding at level fail ([FAIL]) must "
         "be fixed before moving on, warn findings are advisory."
+    )
+
+
+@agent.instructions
+def bundle_instructions(ctx: RunContext[TurnDeps]) -> str:
+    """Tell the model when and how a bundle executes as a run."""
+    if ctx.deps.project is None:
+        return ""
+    return (
+        "A bundle executes only through submit_bundle, and only once report.md, "
+        "tracker.yaml and bundle.yaml all pass their checks. In this deployment "
+        "only config changes execute: a bundle declaring any other change kind "
+        "is refused at submit. When the run's verdict arrives on resume, record "
+        "it in the tracker's runs key and the iteration's run record before "
+        "interpreting the results."
     )
 
 

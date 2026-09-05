@@ -1,6 +1,6 @@
 """check_bundle: parse + structurally validate a bundle YAML, text-in verdict-out."""
 
-from pypsa_app.backend.referee.bundle import KIND_RUNGS, Bundle, check_bundle
+from pypsa_app.backend.referee.bundle import KIND_RUNGS, Bundle, check_bundle, fold
 
 VALID_BUNDLE = """
 schema_version: "1"
@@ -233,3 +233,102 @@ def test_superseding_code_revision_passes() -> None:
     assert bundle is not None
     fail_codes = [f.code for f in verdict.findings if f.level == "fail"]
     assert "unsuperseded-revision" not in fail_codes
+
+
+def test_invocation_with_extra_targets_and_verify_networks_round_trips() -> None:
+    text = VALID_BUNDLE.replace(
+        "iterations:",
+        "invocation:\n"
+        "  extra_targets:\n"
+        "    - \"results/networks/{clusters}/extra.nc\"\n"
+        "  verify_networks:\n"
+        "    - stage: solved\n"
+        "      path: \"results/networks/{clusters}/solved.nc\"\n"
+        "iterations:",
+    )
+
+    bundle, verdict = check_bundle(text)
+
+    assert bundle is not None
+    assert verdict.failed is False
+    assert bundle.invocation is not None
+    assert bundle.invocation.extra_targets == ["results/networks/{clusters}/extra.nc"]
+    assert bundle.invocation.verify_networks[0].stage == "solved"
+    assert bundle.invocation.verify_networks[0].path == (
+        "results/networks/{clusters}/solved.nc"
+    )
+    assert bundle.invocation.targets is None
+    assert bundle.invocation.replace_verify_networks is None
+
+
+def test_invocation_targets_not_a_list_fails_schema_naming_loc() -> None:
+    text = VALID_BUNDLE.replace(
+        "iterations:",
+        "invocation:\n  targets: notalist\niterations:",
+    )
+
+    bundle, verdict = check_bundle(text)
+
+    assert bundle is None
+    assert verdict.failed is True
+    fail_codes = [f.code for f in verdict.findings if f.level == "fail"]
+    assert fail_codes == ["schema"]
+    assert "invocation.targets" in verdict.findings[0].msg
+
+
+def test_invocation_replace_verify_networks_with_collected_stage_parses() -> None:
+    text = VALID_BUNDLE.replace(
+        "iterations:",
+        "invocation:\n"
+        "  replace_verify_networks:\n"
+        "    - stage: collected\n"
+        "      path: \"results/zygon_collect/metric.csv\"\n"
+        "iterations:",
+    )
+
+    bundle, verdict = check_bundle(text)
+
+    assert bundle is not None
+    assert verdict.failed is False
+    assert bundle.invocation is not None
+    replaced = bundle.invocation.replace_verify_networks
+    assert replaced is not None
+    assert replaced[0].stage == "collected"
+    assert replaced[0].path == "results/zygon_collect/metric.csv"
+    assert bundle.invocation.verify_networks == []
+
+
+def test_fold_supersedes_and_collapses_config_last_write_wins() -> None:
+    bundle, _ = check_bundle(VALID_BUNDLE)
+    assert bundle is not None
+
+    effective = fold(bundle)
+
+    addrs = {addr for addr, _ in effective}
+    assert addrs == {"2/0"}
+    (_, change) = effective[0]
+    assert change.payload.value == 60  # type: ignore[union-attr]
+
+
+def test_fold_keeps_unsuperseded_code_changes() -> None:
+    bundle, _ = check_bundle(CODE_BUNDLE)
+    assert bundle is not None
+
+    effective = fold(bundle)
+
+    addrs = {addr for addr, _ in effective}
+    assert addrs == {"1/0", "2/0"}
+
+
+def test_fold_drops_superseded_code_change() -> None:
+    text = CODE_BUNDLE.replace(
+        '          content: "print(\'v2\')"\n',
+        '          content: "print(\'v2\')"\n        supersedes: "1/0"\n',
+    )
+    bundle, _ = check_bundle(text)
+    assert bundle is not None
+
+    effective = fold(bundle)
+
+    addrs = {addr for addr, _ in effective}
+    assert addrs == {"2/0"}

@@ -588,6 +588,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agent/bundle/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Agent Bundle Submit
+         * @description Gate the session's bundle.yaml and dispatch it as a bundle run.
+         *
+         *     No request body: the model, variant and every input are read off the
+         *     session's own artifacts, never handed in by the caller.
+         */
+        post: operations["create_agent_bundle_submit_api_v1_agent_bundle_submit_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agent/figures": {
         parameters: {
             query?: never;
@@ -1975,6 +1998,33 @@ export interface components {
             /** Variants */
             variants: string[];
         };
+        /**
+         * AgentBundleSubmitResponse
+         * @description A submitted bundle run: where it landed and what it will build.
+         */
+        AgentBundleSubmitResponse: {
+            /** Configfile */
+            configfile: string;
+            /** Manifest Path */
+            manifest_path: string;
+            /**
+             * Model
+             * @enum {string}
+             */
+            model: "pypsa-eur" | "pypsa-earth";
+            /** Name */
+            name: string;
+            /**
+             * Run Id
+             * Format: uuid
+             */
+            run_id: string;
+            status: components["schemas"]["RunStatus"];
+            /** Targets */
+            targets: string[];
+            /** Variant */
+            variant: string;
+        };
         /** AgentFigureCreatedResponse */
         AgentFigureCreatedResponse: {
             /** Caption */
@@ -2655,6 +2705,8 @@ export interface components {
             model: "pypsa-eur" | "pypsa-earth";
             /** Path */
             path?: string | null;
+            /** Run Id */
+            run_id?: string | null;
             /**
              * Variant
              * @default config.yaml
@@ -3502,7 +3554,7 @@ export interface components {
              * @default study
              * @enum {string}
              */
-            kind: "study" | "baseline";
+            kind: "study" | "baseline" | "bundle";
             /**
              * Networks
              * @default []
@@ -3577,7 +3629,7 @@ export interface components {
              * @default study
              * @enum {string}
              */
-            kind: "study" | "baseline";
+            kind: "study" | "baseline" | "bundle";
             owner: components["schemas"]["UserPublicResponse"];
             /** Project Id */
             project_id?: string | null;
@@ -5078,6 +5130,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AgentBaselineVariants"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_agent_bundle_submit_api_v1_agent_bundle_submit_post: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentBundleSubmitResponse"];
                 };
             };
             /** @description Validation Error */
