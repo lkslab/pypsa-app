@@ -95,7 +95,7 @@ def _temp_nc_files() -> set[str]:
     ("name", "expected_filename"),
     [
         # Some ASCII survives the strip.
-        ("网格 café ⚡", "caf.nc"),
+        ("网格 café ⚡", "caf.nc"),  # codespell:ignore caf
         # Nothing does: the "network" fallback kicks in.
         ("网格电网", "network.nc"),
     ],

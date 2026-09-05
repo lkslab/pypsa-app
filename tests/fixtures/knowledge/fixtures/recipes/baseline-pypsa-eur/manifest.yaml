@@ -22,7 +22,7 @@ invocation:
   # eur installs the baseline as config/config.yaml in the template; bundles
   # overlay into that file in the runspace. No --configfile needed.
   style: installed-config
-  configfile: null
+  configfile:
   # the network targets ONLY, not rule all: the default target drags the
   # summary/plot tail into invalidation AND execution, and a cosmetic plot
   # rule crashing (a new carrier without a tech_colors entry) fails an

@@ -40,7 +40,7 @@ def compute_deviations(default_yaml: str, user_yaml: str) -> list[ConfigDeviatio
     Both sides are parsed, deep-merged, then walked in parallel. Every leaf
     whose merged value differs from the default emits one dotted-path deviation,
     with default=None when the key is absent from the stock config. Raises
-    ValueError on unparseable or non-mapping YAML.
+    ValueError on unparsable or non-mapping YAML.
     """
     default = _parse_mapping(default_yaml)
     user = _parse_mapping(user_yaml)
