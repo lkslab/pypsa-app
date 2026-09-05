@@ -30,6 +30,7 @@ from pypsa_app.backend.services import run_status
 from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
 from pypsa_app.backend.services.snakedispatch import SnakedispatchError
 from pypsa_app.backend.tasks import run_hpc
+from tests.helpers.flows import new_flow_run
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -70,18 +71,10 @@ def _backend(db: Session) -> SnakedispatchBackend:
     return backend
 
 
-def _new_flow_run():
-    """Register a flow run up front, so its id can be the Run's id."""
-    from prefect.client.orchestration import get_client
-
-    with get_client(sync_client=True) as client:
-        return client.create_flow_run(run_hpc.run_workflow_snakedispatch_flow)
-
-
 def _queued_run(
     db: Session, project: Project, backend: SnakedispatchBackend, **kwargs: Any
 ) -> Run:
-    flow_run = _new_flow_run()
+    flow_run = new_flow_run(run_hpc.run_workflow_snakedispatch_flow)
     user = db.scalar(select(User).where(User.username == "system"))
     run = Run(
         id=flow_run.id,

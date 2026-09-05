@@ -673,7 +673,7 @@ class TestSyncSnkmtCounts:
         assert record.jobs_finished is None
 
     async def test_updates_count_fields_from_real_db(self, tmp_path):
-        from conftest import create_snkmt_db
+        from tests.snakedispatch.conftest import create_snkmt_db
 
         snkmt_path = tmp_path / "snkmt.db"
         create_snkmt_db(snkmt_path)

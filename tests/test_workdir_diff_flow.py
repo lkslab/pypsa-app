@@ -14,11 +14,9 @@ import json
 import os
 import re
 import subprocess
-import tempfile
 import time
 import uuid
 from pathlib import Path
-from unittest.mock import Mock
 
 import pytest
 from fastapi import FastAPI
@@ -35,7 +33,13 @@ from pypsa_app.backend.models import Project, SnakedispatchBackend
 from pypsa_app.backend.services import project_workdir, workdir_git
 from pypsa_app.backend.services.project_workdir import project_dir
 from pypsa_app.backend.services.workspace import clone_workspace, ensure_ground_truth
-from pypsa_app.backend.tasks import run_hpc
+from tests.helpers.flows import (
+    create_project,
+    create_project_full,
+    local_git_origin,
+    mock_snakedispatch_client,
+    wait_for_submit_calls,
+)
 
 pytestmark = pytest.mark.prefect
 
@@ -65,39 +69,6 @@ def add_backend(db) -> SnakedispatchBackend:
     return b
 
 
-def _mock_client(monkeypatch: pytest.MonkeyPatch) -> Mock:
-    """A Snakedispatch client for the wrapper flow to submit through.
-
-    Submission now happens inside the flow (in the background), not on the
-    route, so this patches ``client_for_backend`` rather than the registry. A
-    terminal status lets each submission return without entering the flow's
-    poll loop.
-    """
-    client = Mock()
-    client.submit_job.side_effect = lambda _p: {
-        "job_id": str(uuid.uuid4()),
-        "status": "COMPLETED",
-    }
-    monkeypatch.setattr(run_hpc, "client_for_backend", lambda _backend: client)
-    return client
-
-
-def _create_project(client: TestClient) -> str:
-    res = client.post("/projects/", json={"name": "p"})
-    assert res.status_code == 201, res.text
-    return res.json()["id"]
-
-
-def _wait_for_submit_calls(mock: Mock, count: int, timeout: float = 5.0) -> None:
-    """Block until the flow's background submission has run ``count`` times."""
-    deadline = time.monotonic() + timeout
-    while mock.submit_job.call_count < count:
-        if time.monotonic() > deadline:
-            msg = f"submit_job was called {mock.submit_job.call_count} times, expected {count}"
-            raise AssertionError(msg)
-        time.sleep(0.02)
-
-
 def _pin_project(project_id: str, sha: str, ref: str | None = None) -> None:
     with new_session() as db:
         project = db.get(Project, uuid.UUID(project_id))
@@ -115,9 +86,9 @@ def test_a_ground_truth_pin_without_a_workflow_url_still_needs_a_workspace(
     shape a repaired-but-never-cloned project can be in) still fails the
     resolver's workspace check, same as an entirely unpinned project."""
     add_backend(db)
-    _mock_client(monkeypatch)
+    mock_snakedispatch_client(monkeypatch)
     client = TestClient(app)
-    project_id = _create_project(client)
+    project_id = create_project(client)
     _pin_project(project_id, "abc123", ref="main")
 
     res = client.post("/runs/", json={"project_id": project_id})
@@ -133,9 +104,9 @@ def test_run_ignores_a_git_ref_in_the_body_and_dispatches_the_pin(
     older client, or one naming a ref that would have conflicted with the
     pin under the old guard) is ignored outright."""
     add_backend(db)
-    mock = _mock_client(monkeypatch)
+    mock = mock_snakedispatch_client(monkeypatch)
     client = TestClient(app)
-    project_id = _create_project(client)
+    project_id = create_project(client)
     _pin_project(project_id, "abc123", ref="main")
     with new_session() as db_session:
         project = db_session.get(Project, uuid.UUID(project_id))
@@ -149,7 +120,7 @@ def test_run_ignores_a_git_ref_in_the_body_and_dispatches_the_pin(
     )
 
     assert res.status_code == 201, res.text
-    _wait_for_submit_calls(mock, 1)
+    wait_for_submit_calls(mock, 1)
     assert mock.submit_job.call_args[0][0]["workflow"] == WORKFLOW
 
 
@@ -349,7 +320,7 @@ def test_create_workspace_clones_pins_and_reports_ready(
     app: FastAPI, clone_stub: None
 ) -> None:
     client = TestClient(app)
-    project_id = _create_project(client)
+    project_id = create_project(client)
 
     res = client.post(
         f"/projects/{project_id}/workspace",
@@ -368,7 +339,7 @@ def test_materialized_workspace_is_the_checkout_with_an_app_dir(
     app: FastAPI, clone_stub: None
 ) -> None:
     client = TestClient(app)
-    project_id = _create_project(client)
+    project_id = create_project(client)
 
     client.post(f"/projects/{project_id}/workspace", json={"workflow": WORKFLOW})
     _wait_ready(client, project_id)
@@ -387,7 +358,7 @@ def test_workspace_edit_shows_up_in_the_diff_and_the_listing(
     app: FastAPI, clone_stub: None
 ) -> None:
     client = TestClient(app)
-    project_id = _create_project(client)
+    project_id = create_project(client)
     client.post(f"/projects/{project_id}/workspace", json={"workflow": WORKFLOW})
     _wait_ready(client, project_id)
 
@@ -408,7 +379,7 @@ def test_workspace_edit_shows_up_in_the_diff_and_the_listing(
 
 def test_second_create_workspace_is_409(app: FastAPI, clone_stub: None) -> None:
     client = TestClient(app)
-    project_id = _create_project(client)
+    project_id = create_project(client)
     client.post(f"/projects/{project_id}/workspace", json={"workflow": WORKFLOW})
     _wait_ready(client, project_id)
 
@@ -418,7 +389,7 @@ def test_second_create_workspace_is_409(app: FastAPI, clone_stub: None) -> None:
 
 def test_create_workspace_conflicting_url_is_409(app: FastAPI, db) -> None:
     client = TestClient(app)
-    project_id = _create_project(client)
+    project_id = create_project(client)
     _pin_project(project_id, "abc123")
     with new_session() as fresh:
         fresh.get(Project, uuid.UUID(project_id)).workflow_url = WORKFLOW
@@ -437,7 +408,7 @@ def test_create_workspace_conflicting_url_is_409(app: FastAPI, db) -> None:
 
 def test_create_workspace_non_url_is_422(app: FastAPI) -> None:
     client = TestClient(app)
-    project_id = _create_project(client)
+    project_id = create_project(client)
 
     res = client.post(
         f"/projects/{project_id}/workspace", json={"workflow": "not-a-url"}
@@ -452,7 +423,7 @@ def test_create_workspace_501_without_runs_deps(
         "pypsa_app.backend.api.routes.projects.runs_deps_installed", lambda: False
     )
     client = TestClient(app)
-    project_id = _create_project(client)
+    project_id = create_project(client)
 
     res = client.post(f"/projects/{project_id}/workspace", json={"workflow": WORKFLOW})
     assert res.status_code == 501, res.text
@@ -460,7 +431,7 @@ def test_create_workspace_501_without_runs_deps(
 
 def test_get_workspace_absent_when_never_materialized(app: FastAPI) -> None:
     client = TestClient(app)
-    project_id = _create_project(client)
+    project_id = create_project(client)
 
     res = client.get(f"/projects/{project_id}/workspace")
     assert res.status_code == 200, res.text
@@ -475,16 +446,16 @@ def test_run_creation_succeeds_after_workspace_created(
 ) -> None:
     """Agent-first flow. Materialize the workspace, then a run needs no workflow."""
     add_backend(db)
-    mock = _mock_client(monkeypatch)
+    mock = mock_snakedispatch_client(monkeypatch)
     client = TestClient(app)
-    project_id = _create_project(client)
+    project_id = create_project(client)
     client.post(f"/projects/{project_id}/workspace", json={"workflow": WORKFLOW})
     _wait_ready(client, project_id)
 
     # No workflow in the body. The earlier workspace pin is the only source.
     res = client.post("/runs/", json={"project_id": project_id})
     assert res.status_code == 201, res.text
-    _wait_for_submit_calls(mock, 1)
+    wait_for_submit_calls(mock, 1)
     assert mock.submit_job.call_args[0][0]["workflow"] == WORKFLOW
 
 
@@ -947,29 +918,6 @@ def local_app(tmp_path, monkeypatch: pytest.MonkeyPatch):
         yield client
 
 
-def _create_project_full(client: TestClient) -> str:
-    res = client.post(f"{API}/projects/", headers=JSON, json={"name": "p"})
-    assert res.status_code == 201, res.text
-    return res.json()["id"]
-
-
-def _local_git_origin() -> str:
-    """A throwaway git remote with one commit, for a local run to clone."""
-    repo = Path(tempfile.mkdtemp(prefix="pypsa-app-test-origin-"))
-    for args in (
-        ["git", "init", "-b", "main"],
-        ["git", "config", "user.email", "t@example.invalid"],
-        ["git", "config", "user.name", "t"],
-    ):
-        subprocess.run(args, cwd=repo, check=True, capture_output=True)  # noqa: S603
-    (repo / "Snakefile").write_text("rule all:\n    shell: 'true'\n")
-    subprocess.run(["git", "add", "-A"], cwd=repo, check=True, capture_output=True)  # noqa: S603, S607
-    subprocess.run(  # noqa: S603, S607
-        ["git", "commit", "-m", "init"], cwd=repo, check=True, capture_output=True
-    )
-    return str(repo)
-
-
 def _submit(client: TestClient, project_id: str) -> str:
     """Pin the project's URL to a fresh local git remote and clone it into the
     workdir directly, standing in for the workspace endpoint this suite
@@ -980,7 +928,7 @@ def _submit(client: TestClient, project_id: str) -> str:
     with new_session() as db:
         project = db.get(Project, uuid.UUID(project_id))
         if project.workflow_url is None:
-            origin = _local_git_origin()
+            origin = local_git_origin()
             clone = provisioned_dir(project_id)
             clone.parent.mkdir(parents=True, exist_ok=True)
             subprocess.run(
@@ -1006,7 +954,7 @@ def _poll(client: TestClient, run_id: str, target: str) -> str:
 
 
 def test_first_completed_run_pins_workflow_sha(local_app: TestClient) -> None:
-    project_id = _create_project_full(local_app)
+    project_id = create_project_full(local_app)
     run_id = _submit(local_app, project_id)
     assert _poll(local_app, run_id, "COMPLETED") == "COMPLETED"
 
@@ -1023,7 +971,7 @@ def test_first_completed_run_pins_workflow_sha(local_app: TestClient) -> None:
 
 
 def test_second_run_never_moves_the_pin(local_app: TestClient) -> None:
-    project_id = _create_project_full(local_app)
+    project_id = create_project_full(local_app)
     first = _submit(local_app, project_id)
     _poll(local_app, first, "COMPLETED")
 

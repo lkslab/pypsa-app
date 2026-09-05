@@ -45,6 +45,9 @@ from pypsa_app.backend.services.project_workdir import project_dir, snkmt_db_pat
 from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.tasks import run_local
+from tests.helpers.flows import new_flow_run
+from tests.helpers.git import git
+from tests.helpers.waiting import wait_for
 
 pytestmark = pytest.mark.prefect
 
@@ -62,29 +65,22 @@ def app(app_factory) -> FastAPI:
     return app_factory((runs_router, "/runs"))
 
 
-def _git(cwd: Path, *args: str) -> str:
-    result = subprocess.run(
-        ["git", *args], cwd=cwd, check=True, capture_output=True, text=True
-    )
-    return result.stdout
-
-
 @pytest.fixture
 def origin_repo(tmp_path: Path) -> Path:
     """A git remote with one commit, clonable by local path."""
     repo = tmp_path / "origin"
     repo.mkdir()
-    _git(repo, "init", "-b", "main")
-    _git(repo, "config", "user.email", "t@example.invalid")
-    _git(repo, "config", "user.name", "t")
+    git("init", "-b", "main", cwd=repo)
+    git("config", "user.email", "t@example.invalid", cwd=repo)
+    git("config", "user.name", "t", cwd=repo)
     (repo / "Snakefile").write_text("rule all:\n    shell: 'true'\n")
-    _git(repo, "add", "-A")
-    _git(repo, "commit", "-m", "init")
+    git("add", "-A", cwd=repo)
+    git("commit", "-m", "init", cwd=repo)
     return repo
 
 
 def _head_sha(repo: Path) -> str:
-    return _git(repo, "rev-parse", "HEAD").strip()
+    return git("rev-parse", "HEAD", cwd=repo)
 
 
 def _project(db: Session, **kwargs) -> Project:
@@ -267,17 +263,9 @@ def _canned_snkmt_db(path: Path, total: int, finished: int) -> Path:
     return path
 
 
-def _new_flow_run():
-    """Register a flow run up front, so its id can be the Run's id."""
-    from prefect.client.orchestration import get_client
-
-    with get_client(sync_client=True) as client:
-        return client.create_flow_run(run_local.run_workflow_local_flow)
-
-
 def _queued_run(db: Session, project: Project, workflow: str, **kwargs) -> Run:
     """A QUEUED run whose id is a fresh Prefect flow run's id."""
-    flow_run = _new_flow_run()
+    flow_run = new_flow_run(run_local.run_workflow_local_flow)
     user = db.scalar(select(User).where(User.username == "system"))
     run = Run(
         id=flow_run.id,
@@ -337,8 +325,8 @@ def test_registered_project_run_leaves_the_registration_pin(
     )
     project = _project(db, path=str(origin_repo), workflow_sha="pinned")
     (origin_repo / "extra.txt").write_text("x")
-    _git(origin_repo, "add", "-A")
-    _git(origin_repo, "commit", "-m", "second")
+    git("add", "-A", cwd=origin_repo)
+    git("commit", "-m", "second", cwd=origin_repo)
     run = _queued_run(db, project, str(origin_repo))
 
     _execute(run)
@@ -546,14 +534,14 @@ def test_heartbeat_loop_bumps_the_row_until_stopped(
 
 
 def _wait_for_terminal_row(run_id: uuid.UUID, timeout: float = 30.0) -> Run:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
+    def _check() -> Run | None:
         with new_session() as session:
             row = session.get(Run, run_id)
-        if row is not None and row.status in TERMINAL_STATUSES:
-            return row
-        time.sleep(0.1)
-    raise AssertionError(f"run {run_id} never reached a terminal status")
+        return row if row is not None and row.status in TERMINAL_STATUSES else None
+
+    return wait_for(
+        _check, timeout=timeout, message=f"run {run_id} never reached a terminal status"
+    )
 
 
 def test_local_run_completes_end_to_end_through_the_api(
@@ -598,14 +586,14 @@ def test_local_run_completes_end_to_end_through_the_api(
 
 
 def _wait_for_pidfile(path: Path, timeout: float = 60.0) -> int:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
+    def _check() -> int | None:
         if path.is_file():
             text = path.read_text().strip()
             if text:
                 return int(text)
-        time.sleep(0.1)
-    raise AssertionError(f"{path} was never written")
+        return None
+
+    return wait_for(_check, timeout=timeout, message=f"{path} was never written")
 
 
 def _wait_for_deployment(name: str, timeout: float = 60) -> None:

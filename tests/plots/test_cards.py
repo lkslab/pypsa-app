@@ -15,13 +15,13 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from plots import conftest
-from plots.cards import CARDS
+from tests.plots import conftest
+from tests.plots.cards import CARDS
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from plots.cards import CardCase
+    from tests.plots.cards import CardCase
 
 
 @pytest.mark.parametrize("case", CARDS, ids=lambda c: f"{c.card}{c.suffix}")

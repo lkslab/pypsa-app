@@ -8,8 +8,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from plots.conftest import NETWORK
 from pypsa_app.plots import lib, style
+from tests.plots.conftest import NETWORK
 
 if TYPE_CHECKING:
     from pathlib import Path

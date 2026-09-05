@@ -10,12 +10,10 @@ from __future__ import annotations
 
 import os
 import subprocess
-import tempfile
 import time
 import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING
-from unittest.mock import Mock
 
 import pytest
 from fastapi import FastAPI
@@ -29,7 +27,13 @@ from pypsa_app.backend.database import new_session
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.models import Project, SnakedispatchBackend
 from pypsa_app.backend.services.project_workdir import project_dir
-from pypsa_app.backend.tasks import run_hpc
+from tests.helpers.flows import (
+    create_project,
+    create_project_full,
+    local_git_origin,
+    mock_snakedispatch_client,
+    wait_for_submit_calls,
+)
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -63,39 +67,6 @@ def add_backend(db: Session) -> SnakedispatchBackend:
     return b
 
 
-def _mock_client(monkeypatch: pytest.MonkeyPatch) -> Mock:
-    """A Snakedispatch client for the wrapper flow to submit through.
-
-    Submission now happens inside the flow (in the background), not on the
-    route, so this patches ``client_for_backend`` rather than the registry.
-    A terminal status lets each submission return without entering the flow's
-    poll loop.
-    """
-    client = Mock()
-    client.submit_job.side_effect = lambda _p: {
-        "job_id": str(uuid.uuid4()),
-        "status": "COMPLETED",
-    }
-    monkeypatch.setattr(run_hpc, "client_for_backend", lambda _backend: client)
-    return client
-
-
-def _create_project(client: TestClient) -> str:
-    res = client.post("/projects/", json={"name": "p"})
-    assert res.status_code == 201, res.text
-    return res.json()["id"]
-
-
-def _wait_for_submit_calls(mock: Mock, count: int, timeout: float = 5.0) -> None:
-    """Block until the flow's background submission has run ``count`` times."""
-    deadline = time.monotonic() + timeout
-    while mock.submit_job.call_count < count:
-        if time.monotonic() > deadline:
-            msg = f"submit_job was called {mock.submit_job.call_count} times, expected {count}"
-            raise AssertionError(msg)
-        time.sleep(0.02)
-
-
 def _pin_and_clone(project_id: str, workflow_url: str) -> None:
     """Pin the project directly and drop a marker clone on disk.
 
@@ -121,9 +92,9 @@ def test_unpinned_project_without_a_workspace_is_409(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     add_backend(db)
-    _mock_client(monkeypatch)
+    mock_snakedispatch_client(monkeypatch)
     client = TestClient(app)
-    project_id = _create_project(client)
+    project_id = create_project(client)
 
     res = client.post("/runs/", json={"project_id": project_id})
 
@@ -135,9 +106,9 @@ def test_pinned_project_without_a_clone_on_disk_is_409(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     add_backend(db)
-    _mock_client(monkeypatch)
+    mock_snakedispatch_client(monkeypatch)
     client = TestClient(app)
-    project_id = _create_project(client)
+    project_id = create_project(client)
     with new_session() as session:
         project = session.get(Project, uuid.UUID(project_id))
         project.workflow_url = WORKFLOW
@@ -153,16 +124,16 @@ def test_pinned_project_with_a_clone_dispatches_the_pinned_workflow(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     add_backend(db)
-    mock = _mock_client(monkeypatch)
+    mock = mock_snakedispatch_client(monkeypatch)
     client = TestClient(app)
-    project_id = _create_project(client)
+    project_id = create_project(client)
     _pin_and_clone(project_id, WORKFLOW)
 
     res = client.post("/runs/", json={"project_id": project_id})
 
     assert res.status_code == 201, res.text
     # Submission happens inside the flow, in the background.
-    _wait_for_submit_calls(mock, 1)
+    wait_for_submit_calls(mock, 1)
     payload = mock.submit_job.call_args[0][0]
     assert payload["workflow"] == WORKFLOW
     assert payload["workdir_key"] == project_id
@@ -178,9 +149,9 @@ def test_a_body_still_carrying_workflow_or_git_ref_changes_nothing(
     client's body still carrying them is ignored, and a pinned project
     dispatches its own pinned workflow regardless of what the body claims."""
     add_backend(db)
-    mock = _mock_client(monkeypatch)
+    mock = mock_snakedispatch_client(monkeypatch)
     client = TestClient(app)
-    project_id = _create_project(client)
+    project_id = create_project(client)
     _pin_and_clone(project_id, WORKFLOW)
 
     res = client.post(
@@ -193,7 +164,7 @@ def test_a_body_still_carrying_workflow_or_git_ref_changes_nothing(
     )
 
     assert res.status_code == 201, res.text
-    _wait_for_submit_calls(mock, 1)
+    wait_for_submit_calls(mock, 1)
     assert mock.submit_job.call_args[0][0]["workflow"] == WORKFLOW
 
 
@@ -224,29 +195,6 @@ def local_app(tmp_path, monkeypatch: pytest.MonkeyPatch):
         yield client
 
 
-def _create_project_full(client: TestClient) -> str:
-    res = client.post(f"{API}/projects/", headers=JSON, json={"name": "p"})
-    assert res.status_code == 201, res.text
-    return res.json()["id"]
-
-
-def _local_git_origin() -> str:
-    """A throwaway git remote with one commit, for a local run to clone."""
-    repo = Path(tempfile.mkdtemp(prefix="pypsa-app-test-origin-"))
-    for args in (
-        ["git", "init", "-b", "main"],
-        ["git", "config", "user.email", "t@example.invalid"],
-        ["git", "config", "user.name", "t"],
-    ):
-        subprocess.run(args, cwd=repo, check=True, capture_output=True)  # noqa: S603
-    (repo / "Snakefile").write_text("rule all:\n    shell: 'true'\n")
-    subprocess.run(["git", "add", "-A"], cwd=repo, check=True, capture_output=True)  # noqa: S603, S607
-    subprocess.run(  # noqa: S603, S607
-        ["git", "commit", "-m", "init"], cwd=repo, check=True, capture_output=True
-    )
-    return str(repo)
-
-
 def _submit(client: TestClient, project_id: str) -> str:
     """Pin the project to a fresh local git remote and clone it into the
     workdir directly, standing in for the workspace endpoint these tests
@@ -254,7 +202,7 @@ def _submit(client: TestClient, project_id: str) -> str:
     with new_session() as db:
         project = db.get(Project, uuid.UUID(project_id))
         if project.workflow_url is None:
-            origin = _local_git_origin()
+            origin = local_git_origin()
             clone = provisioned_dir(project_id)
             clone.parent.mkdir(parents=True, exist_ok=True)
             subprocess.run(
@@ -288,7 +236,7 @@ def _poll(client: TestClient, run_id: str, target: str) -> str:
 
 
 def test_run_completes_and_records_git_state(local_app: TestClient) -> None:
-    project_id = _create_project_full(local_app)
+    project_id = create_project_full(local_app)
     run_id = _submit(local_app, project_id)
 
     assert _poll(local_app, run_id, "COMPLETED") == "COMPLETED"
@@ -309,7 +257,7 @@ def test_run_completes_and_records_git_state(local_app: TestClient) -> None:
 def test_second_run_on_the_same_project_queues_then_completes(
     local_app: TestClient,
 ) -> None:
-    project_id = _create_project_full(local_app)
+    project_id = create_project_full(local_app)
     first = _submit(local_app, project_id)
     second = _submit(local_app, project_id)
 
@@ -318,7 +266,7 @@ def test_second_run_on_the_same_project_queues_then_completes(
 
 
 def test_run_deletion_leaves_workdir_files_on_disk(local_app: TestClient) -> None:
-    project_id = _create_project_full(local_app)
+    project_id = create_project_full(local_app)
     run_id = _submit(local_app, project_id)
     _poll(local_app, run_id, "COMPLETED")
 
@@ -351,7 +299,7 @@ def _materialize_workspace(project_id: str) -> None:
 
 
 def test_workdir_lists_and_downloads_files(local_app: TestClient) -> None:
-    project_id = _create_project_full(local_app)
+    project_id = create_project_full(local_app)
     _write_workdir_file(project_id, "results/output.csv", b"a,b\n1,2\n")
     # App state and git internals sit dot-hidden inside the same checkout.
     _write_workdir_file(project_id, ".pypsa-app/project.json", b"{}")
@@ -381,7 +329,7 @@ def test_workdir_lists_and_downloads_files(local_app: TestClient) -> None:
 
 
 def test_upload_lands_at_relative_path(local_app: TestClient) -> None:
-    project_id = _create_project_full(local_app)
+    project_id = create_project_full(local_app)
     _materialize_workspace(project_id)
     res = local_app.post(
         f"{API}/projects/{project_id}/workdir/files",
@@ -401,7 +349,7 @@ def test_upload_lands_at_relative_path(local_app: TestClient) -> None:
 
 
 def test_upload_to_networks_is_ordinary_repo_content(local_app: TestClient) -> None:
-    project_id = _create_project_full(local_app)
+    project_id = create_project_full(local_app)
     _materialize_workspace(project_id)
 
     res = local_app.post(
@@ -421,7 +369,7 @@ def test_upload_to_networks_is_ordinary_repo_content(local_app: TestClient) -> N
 
 
 def test_upload_before_the_workspace_exists_is_409(local_app: TestClient) -> None:
-    project_id = _create_project_full(local_app)
+    project_id = create_project_full(local_app)
 
     res = local_app.post(
         f"{API}/projects/{project_id}/workdir/files",
@@ -436,7 +384,7 @@ def test_upload_before_the_workspace_exists_is_409(local_app: TestClient) -> Non
 
 
 def test_traversal_rejected_on_read_and_write(local_app: TestClient) -> None:
-    project_id = _create_project_full(local_app)
+    project_id = create_project_full(local_app)
     _materialize_workspace(project_id)
     # Read escape via percent-encoded dot segments, which the URL keeps intact.
     read = local_app.get(
@@ -457,7 +405,7 @@ def test_traversal_rejected_on_read_and_write(local_app: TestClient) -> None:
 def test_promote_creates_network_with_provenance(
     local_app: TestClient, nc_file: Path
 ) -> None:
-    project_id = _create_project_full(local_app)
+    project_id = create_project_full(local_app)
     run_id = _submit(local_app, project_id)
     _poll(local_app, run_id, "COMPLETED")
     _write_workdir_file(project_id, "results/net.nc", nc_file.read_bytes())
@@ -485,7 +433,7 @@ def test_promote_creates_network_with_provenance(
 def test_promoting_the_same_output_twice_makes_two_networks(
     local_app: TestClient, nc_file: Path
 ) -> None:
-    project_id = _create_project_full(local_app)
+    project_id = create_project_full(local_app)
     _write_workdir_file(project_id, "results/net.nc", nc_file.read_bytes())
     first = local_app.post(
         f"{API}/projects/{project_id}/promote",
@@ -506,7 +454,7 @@ def test_promoting_the_same_output_twice_makes_two_networks(
 
 
 def test_promote_of_an_unsupported_file_is_422(local_app: TestClient) -> None:
-    project_id = _create_project_full(local_app)
+    project_id = create_project_full(local_app)
     _write_workdir_file(project_id, "results/output.csv", b"x")
     res = local_app.post(
         f"{API}/projects/{project_id}/promote",
@@ -517,8 +465,8 @@ def test_promote_of_an_unsupported_file_is_422(local_app: TestClient) -> None:
 
 
 def test_promote_with_foreign_run_is_422(local_app: TestClient, nc_file: Path) -> None:
-    project_id = _create_project_full(local_app)
-    other_id = _create_project_full(local_app)
+    project_id = create_project_full(local_app)
+    other_id = create_project_full(local_app)
     other_run = _submit(local_app, other_id)
     _poll(local_app, other_run, "COMPLETED")
     _write_workdir_file(project_id, "results/net.nc", nc_file.read_bytes())
@@ -532,7 +480,7 @@ def test_promote_with_foreign_run_is_422(local_app: TestClient, nc_file: Path) -
 
 
 def test_run_output_download_serves_a_workdir_file(local_app: TestClient) -> None:
-    project_id = _create_project_full(local_app)
+    project_id = create_project_full(local_app)
     run_id = _submit(local_app, project_id)
     _poll(local_app, run_id, "COMPLETED")
     _write_workdir_file(project_id, "results/output.csv", b"data")

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import os
-import subprocess
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
@@ -11,6 +10,7 @@ import pytest
 from snakedispatch.backends.base import CONTROL_DIR, control_path
 from snakedispatch.backends.local import LocalBackend
 from snakedispatch.config import LocalConfig
+from tests.helpers.git import git
 
 
 def _control_dir(work_dir: Path) -> Path:
@@ -20,26 +20,15 @@ def _control_dir(work_dir: Path) -> Path:
     return control
 
 
-def _git(*args: str, cwd: Path | None = None) -> str:
-    result = subprocess.run(
-        ["git", "-c", "user.email=test@test", "-c", "user.name=test", *args],
-        cwd=cwd,
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    return result.stdout.strip()
-
-
 @pytest.fixture
 def checkout(tmp_path) -> Path:
     """A user-owned git checkout, as a registered project directory would be."""
     repo = tmp_path / "user-project"
     repo.mkdir()
-    _git("init", "-b", "main", cwd=repo)
+    git("init", "-b", "main", cwd=repo)
     (repo / "Snakefile").write_text("rule all: pass\n")
-    _git("add", ".", cwd=repo)
-    _git("commit", "-m", "initial", cwd=repo)
+    git("add", ".", cwd=repo)
+    git("commit", "-m", "initial", cwd=repo)
     return repo
 
 
@@ -437,7 +426,7 @@ class TestPrepareWorkdirPath:
     async def test_runs_dirty_tree_in_place_without_touching_git_state(
         self, backend, checkout
     ):
-        head_before = _git("rev-parse", "HEAD", cwd=checkout)
+        head_before = git("rev-parse", "HEAD", cwd=checkout)
         (checkout / "Snakefile").write_text("rule all: shell('edited')\n")
         (checkout / "untracked.txt").write_text("scratch\n")
 
@@ -452,8 +441,8 @@ class TestPrepareWorkdirPath:
         # The working tree is the payload, so nothing resets or cleans it.
         assert (checkout / "Snakefile").read_text() == "rule all: shell('edited')\n"
         assert (checkout / "untracked.txt").read_text() == "scratch\n"
-        assert _git("rev-parse", "HEAD", cwd=checkout) == head_before
-        assert _git("rev-parse", "--abbrev-ref", "HEAD", cwd=checkout) == "main"
+        assert git("rev-parse", "HEAD", cwd=checkout) == head_before
+        assert git("rev-parse", "--abbrev-ref", "HEAD", cwd=checkout) == "main"
 
     async def test_clean_tree_reports_not_dirty(self, backend, checkout):
         result = await backend.prepare_keyed(
@@ -461,7 +450,7 @@ class TestPrepareWorkdirPath:
         )
 
         assert result.git_dirty is False
-        assert result.git_sha == _git("rev-parse", "HEAD", cwd=checkout)
+        assert result.git_sha == git("rev-parse", "HEAD", cwd=checkout)
 
     async def test_stale_control_files_removed_and_dir_excluded_once(
         self, backend, checkout

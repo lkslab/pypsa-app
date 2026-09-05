@@ -8,8 +8,6 @@ from __future__ import annotations
 
 import json
 import shutil
-import subprocess
-import time
 import uuid
 from pathlib import Path
 
@@ -29,6 +27,8 @@ from pypsa_app.backend.services.project_registry import (
     clone_and_register,
     register_project_dir,
 )
+from tests.helpers.git import git
+from tests.helpers.waiting import wait_for
 
 pytestmark = pytest.mark.prefect
 
@@ -40,31 +40,20 @@ def app(app_factory) -> FastAPI:
     return app_factory((local_router, "/projects"), (projects_router, "/projects"))
 
 
-def _git(*args: str, cwd: Path) -> str:
-    result = subprocess.run(
-        ["git", "-c", "user.email=test@test", "-c", "user.name=test", *args],
-        cwd=cwd,
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    return result.stdout.strip()
-
-
 def make_repo(path: Path, origin: str | None = None) -> Path:
     """A checkout with one commit, optionally carrying an origin remote."""
     path.mkdir(parents=True, exist_ok=True)
-    _git("init", "-q", "-b", "main", cwd=path)
+    git("init", "-q", "-b", "main", cwd=path)
     (path / "Snakefile").write_text("rule all:\n    shell: 'echo hi'\n")
-    _git("add", ".", cwd=path)
-    _git("commit", "-q", "-m", "init", cwd=path)
+    git("add", ".", cwd=path)
+    git("commit", "-q", "-m", "init", cwd=path)
     if origin is not None:
-        _git("remote", "add", "origin", origin, cwd=path)
+        git("remote", "add", "origin", origin, cwd=path)
     return path
 
 
 def head_of(path: Path) -> str:
-    return _git("rev-parse", "HEAD", cwd=path)
+    return git("rev-parse", "HEAD", cwd=path)
 
 
 def identity_of(path: Path) -> dict:
@@ -378,8 +367,8 @@ def test_register_with_a_workflow_queues_the_clone(
 
 def _wait_for_project(path: str, timeout: float = 20.0) -> dict:
     """Poll for the row the background clone flow registers."""
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
+
+    def _check() -> dict | None:
         with new_session() as db:
             project = db.scalar(select(Project).where(Project.path == path))
             if project is not None:
@@ -388,8 +377,14 @@ def _wait_for_project(path: str, timeout: float = 20.0) -> dict:
                     "workflow_url": project.workflow_url,
                     "workflow_sha": project.workflow_sha,
                 }
-        time.sleep(0.05)
-    raise AssertionError(f"no project was registered at {path}")
+        return None
+
+    return wait_for(
+        _check,
+        timeout=timeout,
+        interval=0.05,
+        message=f"no project was registered at {path}",
+    )
 
 
 # --- the service, directly ------------------------------------------------

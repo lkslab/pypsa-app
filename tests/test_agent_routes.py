@@ -1,7 +1,5 @@
 """Agent route authorization and back-channel behavior."""
 
-import subprocess
-import tempfile
 import time
 import uuid
 from pathlib import Path
@@ -37,6 +35,7 @@ from pypsa_app.backend.services.project_workdir import project_dir
 from pypsa_app.backend.settings import API_V1_PREFIX, Settings
 from pypsa_app.backend.tasks import run_hpc
 from pypsa_app.backend.utils.agent_token import mint_turn_token
+from tests.helpers.flows import local_git_origin
 
 pytestmark = pytest.mark.prefect
 
@@ -1046,22 +1045,6 @@ def test_agent_run_happy_path(
     assert "local_path" not in payload
 
 
-def _local_git_origin() -> str:
-    """A throwaway git remote with one commit, for a local run to clone."""
-    repo = Path(tempfile.mkdtemp(prefix="pypsa-app-test-origin-"))
-    for args in (
-        ["git", "init", "-b", "main"],
-        ["git", "config", "user.email", "t@example.invalid"],
-        ["git", "config", "user.name", "t"],
-    ):
-        subprocess.run(args, cwd=repo, check=True, capture_output=True)  # noqa: S603
-    (repo / "Snakefile").write_text("rule all:\n    shell: 'true'\n")
-    subprocess.run(["git", "add", "-A"], cwd=repo, check=True, capture_output=True)  # noqa: S603, S607
-    subprocess.run(  # noqa: S603, S607
-        ["git", "commit", "-m", "init"], cwd=repo, check=True, capture_output=True
-    )
-    return str(repo)
-
 
 def test_agent_run_local_backend_dispatches_the_flow(
     agent_client: TestClient, db: Session
@@ -1070,7 +1053,7 @@ def test_agent_run_local_backend_dispatches_the_flow(
     branch, but dispatches through run_dispatch onto the run-workflow-local
     flow instead of a SnakedispatchClient."""
     user = add_user(db, UserRole.ADMIN)
-    origin = _local_git_origin()
+    origin = local_git_origin()
     token, session, project = _mint_turn_with_project(db, user, workflow_url=origin)
     _mark_workflow_cloned(project)
     db.add(SnakedispatchBackend(name="local", url=registry_module.LOCAL_BACKEND_URL))
@@ -1149,7 +1132,7 @@ def test_agent_run_on_a_registered_project_runs_the_directory_in_place(
     the row records the directory as its workflow and never gets a job id."""
     user = add_user(db, UserRole.ADMIN)
     token, _, project = _mint_turn_with_project(db, user, workflow_url=None)
-    repo = _local_git_origin()
+    repo = local_git_origin()
     project.path = repo
     db.commit()
     db.add(SnakedispatchBackend(name="local", url=registry_module.LOCAL_BACKEND_URL))

@@ -13,7 +13,6 @@ import pytest
 import respx
 from pydantic_ai import ModelRetry
 from pydantic_ai.models.function import AgentInfo, FunctionModel
-from pydantic_ai.models.test import TestModel
 
 from agent import artifact_tools, tools
 from agent.deps import TurnDeps
@@ -25,6 +24,7 @@ from agent.schemas import (
     ProjectDirInfo,
     TurnRequest,
 )
+from tests.helpers.agent import tool_names
 
 ARTIFACTS_BACKCHANNEL = "http://app:8000/api/v1/agent/artifacts"
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"
@@ -51,27 +51,21 @@ async def deps(project: ProjectDirInfo):
 # --- visibility gate --------------------------------------------------------
 
 
-async def _tool_names(deps: TurnDeps) -> set[str]:
-    model = TestModel(call_tools=[], custom_output_text="ok")
-    await tools.agent.run("hi", deps=deps, model=model)
-    return {t.name for t in model.last_model_request_parameters.function_tools}
-
-
 async def test_artifact_tools_exposed_with_a_project(deps: TurnDeps) -> None:
-    assert ARTIFACT_TOOLS <= await _tool_names(deps)
+    assert ARTIFACT_TOOLS <= await tool_names(deps)
 
 
 async def test_artifact_tools_exposed_without_exec_config(deps: TurnDeps) -> None:
     """The gate is on project, not exec_config, so server mode with exec off works."""
     assert deps.exec_config is None
 
-    assert ARTIFACT_TOOLS <= await _tool_names(deps)
+    assert ARTIFACT_TOOLS <= await tool_names(deps)
 
 
 async def test_artifact_tools_hidden_without_a_project(deps: TurnDeps) -> None:
     deps.project = None
 
-    names = await _tool_names(deps)
+    names = await tool_names(deps)
 
     assert names & ARTIFACT_TOOLS == set()
     assert {"list_networks", "save_report"} <= names

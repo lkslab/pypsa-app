@@ -11,9 +11,7 @@ from typing import Any
 import httpx
 import pytest
 
-# Sibling module, not a package import. pytest puts this directory on
-# sys.path, which is how a test reaches the shared helpers in conftest.
-from conftest import FIXTURE_WORKFLOW_URL, ensure_workspace, poll_run
+from tests.integration.conftest import FIXTURE_WORKFLOW_URL, ensure_workspace, poll_run
 
 # Mirrors `TERMINAL_STATUSES` in the backend. Spelled out rather than imported,
 # because the suite is black-box and only knows the public status strings.

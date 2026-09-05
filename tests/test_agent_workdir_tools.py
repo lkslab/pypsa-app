@@ -13,6 +13,7 @@ from agent import tools
 from agent.executor import ExecResult, LocalExecutor
 from agent.schemas import ExecConfig, ProjectDirInfo
 from agent.tools import TurnDeps
+from tests.helpers.agent import tool_names
 
 PROMOTE_BACKCHANNEL = "http://app:8000/api/v1/agent/networks/promote"
 RUNS_BACKCHANNEL = "http://app:8000/api/v1/agent/runs"
@@ -518,16 +519,10 @@ EXEC_TOOLS = {
 }
 
 
-async def _tool_names(deps: TurnDeps) -> set[str]:
-    model = TestModel(call_tools=[], custom_output_text="ok")
-    await tools.agent.run("hi", deps=deps, model=model)
-    return {t.name for t in model.last_model_request_parameters.function_tools}
-
-
 async def test_exec_tools_hidden_without_exec_config(deps: TurnDeps) -> None:
     deps.exec_config = None
 
-    names = await _tool_names(deps)
+    names = await tool_names(deps)
 
     assert names & EXEC_TOOLS == set()
     assert {"list_networks", "save_report"} <= names
@@ -536,14 +531,14 @@ async def test_exec_tools_hidden_without_exec_config(deps: TurnDeps) -> None:
 async def test_exec_tools_hidden_without_project(deps: TurnDeps) -> None:
     deps.project = None
 
-    names = await _tool_names(deps)
+    names = await tool_names(deps)
 
     assert names & EXEC_TOOLS == set()
     assert {"list_networks", "save_report"} <= names
 
 
 async def test_exec_tools_exposed_with_exec_config_and_project(deps: TurnDeps) -> None:
-    names = await _tool_names(deps)
+    names = await tool_names(deps)
 
     assert EXEC_TOOLS <= names
 
