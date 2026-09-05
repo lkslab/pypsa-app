@@ -26,7 +26,9 @@ from pypsa_app.backend.models import (
     User,
 )
 from pypsa_app.backend.referee.bundle import ModelName
+from pypsa_app.backend.referee.verdict import Stage
 from pypsa_app.backend.schemas.agent import (
+    AgentArtifactCheckResponse,
     AgentBaselineRequest,
     AgentBaselineResponse,
     AgentBaselineVariants,
@@ -52,7 +54,9 @@ from pypsa_app.backend.schemas.artifacts import (
 from pypsa_app.backend.schemas.project import PromoteRequest, WorkspaceStatusResponse
 from pypsa_app.backend.services.agent_artifacts import (
     ArtifactError,
+    check_artifacts,
     edit_artifact,
+    latest_bundle_run_id,
     read_artifact,
     write_artifact,
 )
@@ -404,6 +408,41 @@ def get_agent_run(
         jobs_finished=run.jobs_finished,
         total_job_count=run.total_job_count,
         completed_at=run.completed_at,
+    )
+
+
+@router.get("/artifacts/check")
+def check_agent_artifacts(
+    db: Annotated[Session, Depends(get_db)],
+    context: Annotated[TurnContext, Depends(get_turn_context)],
+    stage: Stage = "scoping",
+) -> AgentArtifactCheckResponse:
+    """Run the report and tracker checks at stage. Read-only, scaffolds on first read.
+
+    Registered ahead of ``/artifacts/{name}`` so "check" is never swallowed as
+    an artifact name. ``run_prefix`` is only looked up for stage
+    ``post-oracle``, the newest completed bundle run of the session if one
+    exists, else None.
+    """
+    project = _session_project(db, context)
+    session = context.turn.session
+    run_prefix = (
+        latest_bundle_run_id(db, session.id) if stage == "post-oracle" else None
+    )
+    try:
+        verdicts = check_artifacts(project, session.id, stage, run_prefix)
+    except ArtifactError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except WorkspaceNotReadyError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    report = verdicts["report.md"]
+    tracker = verdicts["tracker.yaml"]
+    return AgentArtifactCheckResponse(
+        stage=stage,
+        run_prefix=run_prefix,
+        report=report,
+        tracker=tracker,
+        passed=not report.failed and not tracker.failed,
     )
 
 

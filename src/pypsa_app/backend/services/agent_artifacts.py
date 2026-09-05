@@ -11,6 +11,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from sqlalchemy import select
+
+from pypsa_app.backend.models import Run, RunStatus
 from pypsa_app.backend.referee.bundle import check_bundle
 from pypsa_app.backend.referee.config_static import check_config_static
 from pypsa_app.backend.referee.report import check_report, report_scaffold
@@ -24,6 +27,8 @@ from pypsa_app.backend.settings import settings
 
 if TYPE_CHECKING:
     import uuid
+
+    from sqlalchemy.orm import Session
 
     from pypsa_app.backend.models import Project
     from pypsa_app.backend.referee.verdict import Stage, Verdict
@@ -111,3 +116,42 @@ def edit_artifact(
         raise ArtifactError(msg)
     new_content = content.replace(old_string, new_string)
     return write_artifact(project, session_id, name, new_content)
+
+
+def latest_bundle_run_id(db: Session, session_id: uuid.UUID) -> str | None:
+    """The session's newest completed bundle run id, or None without one.
+
+    Used as the report checker's ``run_prefix``, the string a Results
+    figure's source must cite to count as this run's own.
+    """
+    run = db.scalars(
+        select(Run)
+        .where(
+            Run.agent_session_id == session_id,
+            Run.kind == "bundle",
+            Run.status == RunStatus.COMPLETED,
+        )
+        .order_by(Run.created_at.desc())
+        .limit(1)
+    ).first()
+    return str(run.id) if run is not None else None
+
+
+def check_artifacts(
+    project: Project, session_id: uuid.UUID, stage: Stage, run_prefix: str | None
+) -> dict[str, Verdict]:
+    """Run the report and tracker checks at stage. Read-only, scaffolds on first read.
+
+    Reads both artifacts through `read_artifact` first, so a fresh session
+    scaffolds them exactly like the artifact routes do, then checks each
+    against the same session dir.
+    """
+    read_artifact(project, session_id, "report.md")
+    read_artifact(project, session_id, "tracker.yaml")
+    sdir = session_dir(project, session_id)
+    return {
+        "report.md": check_report(
+            sdir, stage, run_prefix=run_prefix, knowledge_root=settings.knowledge_path
+        ),
+        "tracker.yaml": check_tracker(sdir, stage),
+    }

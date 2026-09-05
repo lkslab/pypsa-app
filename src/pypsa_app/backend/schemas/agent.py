@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from pypsa_app.backend.models import DEFAULT_SESSION_NAME, RunStatus
 from pypsa_app.backend.referee.bundle import ModelName
+from pypsa_app.backend.referee.verdict import Stage, Verdict
 from pypsa_app.backend.services.agent_plots import FigureSource, RenderedFigure
 
 
@@ -250,6 +251,16 @@ class AgentBaselineResponse(BaseModel):
 class AgentBaselineVariants(BaseModel):
     model: ModelName
     variants: list[str]
+
+
+class AgentArtifactCheckResponse(BaseModel):
+    """The report and tracker checks' verdicts at one stage of the harness."""
+
+    stage: Stage
+    run_prefix: str | None
+    report: Verdict
+    tracker: Verdict
+    passed: bool
 
 
 class AgentBundleSubmitResponse(BaseModel):

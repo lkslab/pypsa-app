@@ -19,6 +19,7 @@ from pydantic_ai.tools import ToolDefinition
 from agent.artifact_tools import artifact_toolset
 from agent.baseline_tools import baseline_toolset
 from agent.bundle_tools import bundle_toolset
+from agent.check_tools import check_toolset
 from agent.deps import TurnDeps, back_channel_error
 from agent.deps import headers as _headers
 from agent.executor import ExecResult
@@ -79,6 +80,7 @@ agent: Agent[TurnDeps, str] = Agent(
         baseline_toolset,
         plot_toolset,
         bundle_toolset,
+        check_toolset,
     ],
 )
 
