@@ -34,6 +34,8 @@ from pypsa_app.backend.tasks import run_hpc
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+pytestmark = pytest.mark.prefect
+
 WORKFLOW_URL = "https://example.invalid/workflow.git"
 
 

@@ -35,6 +35,8 @@ from pypsa_app.backend.tasks import dispatch
 from pypsa_app.backend.tasks.flows import get_statistics_flow
 from pypsa_app.backend.tasks.serving import DEPLOYMENT_NAME, start_local_prefect
 
+pytestmark = pytest.mark.prefect
+
 
 @pytest.fixture
 def app(app_factory) -> FastAPI:

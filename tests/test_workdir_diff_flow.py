@@ -37,6 +37,8 @@ from pypsa_app.backend.services.project_workdir import project_dir
 from pypsa_app.backend.services.workspace import clone_workspace, ensure_ground_truth
 from pypsa_app.backend.tasks import run_hpc
 
+pytestmark = pytest.mark.prefect
+
 
 def provisioned_dir(project_id) -> Path:
     """The workdir of a provisioned project, for a test holding only its id."""

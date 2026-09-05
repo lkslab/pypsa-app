@@ -27,6 +27,8 @@ from pypsa_app.backend.services import agent_resume as resume_module
 from pypsa_app.backend.services import run_reconcile
 from pypsa_app.backend.services.callback import PendingCallback
 
+pytestmark = pytest.mark.prefect
+
 
 @pytest.fixture
 def app(app_factory) -> FastAPI:

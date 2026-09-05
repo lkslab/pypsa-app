@@ -21,6 +21,8 @@ from pypsa_app.backend.services.run_status import (
     coarse_from_prefect_state,
 )
 
+pytestmark = pytest.mark.prefect
+
 # --- snakedispatch JobStatus -> coarse RunStatus ---------------------------
 
 JOB_STATUS_CASES = [

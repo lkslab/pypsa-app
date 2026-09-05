@@ -41,6 +41,8 @@ from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
 from pypsa_app.backend.tasks import run_hpc
 from pypsa_app.backend.tasks.run_local import run_workflow_local_flow
 
+pytestmark = pytest.mark.prefect
+
 JSON = {"Accept": "application/json"}
 
 

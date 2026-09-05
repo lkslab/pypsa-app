@@ -38,6 +38,8 @@ from pypsa_app.backend.settings import API_V1_PREFIX, Settings
 from pypsa_app.backend.tasks import run_hpc
 from pypsa_app.backend.utils.agent_token import mint_turn_token
 
+pytestmark = pytest.mark.prefect
+
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 
 

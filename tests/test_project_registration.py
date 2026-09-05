@@ -30,6 +30,8 @@ from pypsa_app.backend.services.project_registry import (
     register_project_dir,
 )
 
+pytestmark = pytest.mark.prefect
+
 
 @pytest.fixture
 def app(app_factory) -> FastAPI:

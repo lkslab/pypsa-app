@@ -34,6 +34,8 @@ from pypsa_app.backend.tasks import run_hpc
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+pytestmark = pytest.mark.prefect
+
 
 def provisioned_dir(project_id) -> Path:
     """The workdir of a provisioned project, for a test holding only its id."""
