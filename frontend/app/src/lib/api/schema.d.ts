@@ -493,6 +493,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agent/artifacts/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Check Agent Artifacts
+         * @description Run the report and tracker checks at stage. Read-only, scaffolds on first read.
+         *
+         *     Registered ahead of ``/artifacts/{name}`` so "check" is never swallowed as
+         *     an artifact name. ``run_prefix`` is only looked up for stage
+         *     ``post-oracle``, the newest completed bundle run of the session if one
+         *     exists, else None.
+         */
+        get: operations["check_agent_artifacts_api_v1_agent_artifacts_check_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agent/artifacts/{name}": {
         parameters: {
             query?: never;
@@ -601,7 +626,7 @@ export interface paths {
          * Create Agent Bundle Submit
          * @description Gate the session's bundle.yaml and dispatch it as a bundle run.
          *
-         *     No request body: the model, variant and every input are read off the
+         *     No request body. The model, variant, and every input are read off the
          *     session's own artifacts, never handed in by the caller.
          */
         post: operations["create_agent_bundle_submit_api_v1_agent_bundle_submit_post"];
@@ -1951,6 +1976,23 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /**
+         * AgentArtifactCheckResponse
+         * @description The report and tracker checks' verdicts at one stage of the harness.
+         */
+        AgentArtifactCheckResponse: {
+            /** Passed */
+            passed: boolean;
+            report: components["schemas"]["Verdict"];
+            /** Run Prefix */
+            run_prefix: string | null;
+            /**
+             * Stage
+             * @enum {string}
+             */
+            stage: "scoping" | "pre-bundle" | "post-oracle";
+            tracker: components["schemas"]["Verdict"];
+        };
+        /**
          * AgentBaselineRequest
          * @description Ensure the session project's baseline run for a model and variant.
          */
@@ -2000,7 +2042,7 @@ export interface components {
         };
         /**
          * AgentBundleSubmitResponse
-         * @description A submitted bundle run: where it landed and what it will build.
+         * @description Where a submitted bundle run landed and what it will build.
          */
         AgentBundleSubmitResponse: {
             /** Configfile */
@@ -4921,6 +4963,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserStatsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    check_agent_artifacts_api_v1_agent_artifacts_check_get: {
+        parameters: {
+            query?: {
+                stage?: "scoping" | "pre-bundle" | "post-oracle";
+            };
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentArtifactCheckResponse"];
                 };
             };
             /** @description Validation Error */

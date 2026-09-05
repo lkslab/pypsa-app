@@ -266,6 +266,58 @@ async def test_retrieval_discipline_reaches_the_model_request() -> None:
 
 
 @respx.mock
+async def test_consultant_instructions_reach_every_request() -> None:
+    """CONSULTANT is always on, with or without a project."""
+    received: list[list] = []
+
+    async def stream_model(messages, info: AgentInfo):
+        received.append(list(messages))
+        yield "ok"
+
+    with agent.override(model=FunctionModel(stream_function=stream_model)):
+        [e async for e in turn_events(_request())]
+        [e async for e in turn_events(_exec_request())]
+
+    assert len(received) == 2
+    for messages in received:
+        assert "PyPSA study consultant" in messages[-1].instructions
+
+
+@respx.mock
+async def test_study_instructions_reach_the_model_request_with_a_project() -> None:
+    received: list[list] = []
+
+    async def stream_model(messages, info: AgentInfo):
+        received.append(list(messages))
+        yield "ok"
+
+    with agent.override(model=FunctionModel(stream_function=stream_model)):
+        [e async for e in turn_events(_exec_request())]
+
+    assert received
+    instructions = received[0][-1].instructions
+    assert "check_artifacts" in instructions
+    assert "submit_bundle" in instructions
+
+
+@respx.mock
+async def test_study_instructions_absent_without_a_project() -> None:
+    received: list[list] = []
+
+    async def stream_model(messages, info: AgentInfo):
+        received.append(list(messages))
+        yield "ok"
+
+    with agent.override(model=FunctionModel(stream_function=stream_model)):
+        [e async for e in turn_events(_request())]
+
+    assert received
+    instructions = received[0][-1].instructions
+    assert "check_artifacts" not in instructions
+    assert "submit_bundle" not in instructions
+
+
+@respx.mock
 async def test_usage_carries_cache_token_counts() -> None:
     with agent.override(
         model=TestModel(call_tools=[], custom_output_text="Hello there")

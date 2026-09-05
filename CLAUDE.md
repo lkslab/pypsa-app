@@ -142,6 +142,13 @@ cookbook content. It is fetched in place into `settings.knowledge_path` on first
 (`KNOWLEDGE_REPO_TOKEN` in server mode); the retrieval toolset (`src/agent/knowledge_tools.py`) is
 hidden when the turn carries no knowledge config.
 
+`src/agent/interview.py` holds the assistant's whole instruction text as plain string constants,
+`CONSULTANT` always on and `STUDY` the interview method for a project session, so the wording that
+drives every turn lives in one place instead of scattered per-toolset fragments. `src/agent/policy_tools.py`
+exposes the country policy registry (`get_policy_coverage`, `query_policy`) as two model-facing tools,
+coverage checked before any table query, so a study's Policy Context section cites real targets and
+rules instead of the model's memory.
+
 ### Frontend (`frontend/app/`)
 
 - Vite 7 + React 19 + TypeScript SPA (builds to static files served by FastAPI at `/`)

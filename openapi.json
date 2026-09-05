@@ -1,6 +1,50 @@
 {
  "components": {
   "schemas": {
+   "AgentArtifactCheckResponse": {
+    "description": "The report and tracker checks' verdicts at one stage of the harness.",
+    "properties": {
+     "passed": {
+      "title": "Passed",
+      "type": "boolean"
+     },
+     "report": {
+      "$ref": "#/components/schemas/Verdict"
+     },
+     "run_prefix": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Run Prefix"
+     },
+     "stage": {
+      "enum": [
+       "scoping",
+       "pre-bundle",
+       "post-oracle"
+      ],
+      "title": "Stage",
+      "type": "string"
+     },
+     "tracker": {
+      "$ref": "#/components/schemas/Verdict"
+     }
+    },
+    "required": [
+     "stage",
+     "run_prefix",
+     "report",
+     "tracker",
+     "passed"
+    ],
+    "title": "AgentArtifactCheckResponse",
+    "type": "object"
+   },
    "AgentBaselineRequest": {
     "description": "Ensure the session project's baseline run for a model and variant.",
     "properties": {
@@ -6769,6 +6813,64 @@
     "summary": "Get User Stats",
     "tags": [
      "admin"
+    ]
+   }
+  },
+  "/api/v1/agent/artifacts/check": {
+   "get": {
+    "description": "Run the report and tracker checks at stage. Read-only, scaffolds on first read.\n\nRegistered ahead of ``/artifacts/{name}`` so \"check\" is never swallowed as\nan artifact name. ``run_prefix`` is only looked up for stage\n``post-oracle``, the newest completed bundle run of the session if one\nexists, else None.",
+    "operationId": "check_agent_artifacts_api_v1_agent_artifacts_check_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "stage",
+      "required": false,
+      "schema": {
+       "default": "scoping",
+       "enum": [
+        "scoping",
+        "pre-bundle",
+        "post-oracle"
+       ],
+       "title": "Stage",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentArtifactCheckResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Check Agent Artifacts",
+    "tags": [
+     "agent"
     ]
    }
   },

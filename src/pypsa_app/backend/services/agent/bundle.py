@@ -145,7 +145,9 @@ def gate_bundle(project: Project, session_id: uuid.UUID) -> tuple[Bundle, str]:
         )
     verdict.merge(check_extraction_static(bundle, project_dir(project)))
 
-    verdict.merge(check_report(sdir, "pre-bundle"))
+    verdict.merge(
+        check_report(sdir, "pre-bundle", knowledge_root=settings.knowledge_path)
+    )
     verdict.merge(check_tracker(sdir, "pre-bundle"))
 
     if verdict.failed:

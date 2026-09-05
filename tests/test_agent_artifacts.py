@@ -1,6 +1,8 @@
 """Artifact back-channel: report.md, tracker.yaml, bundle.yaml over turn tokens."""
 
+import json
 import uuid
+from pathlib import Path
 
 import pytest
 from fastapi import FastAPI
@@ -8,13 +10,24 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.routes.agent import router as agent_router
-from pypsa_app.backend.models import Project, User, UserRole
-from pypsa_app.backend.services.project_workdir import project_dir, session_dir
+from pypsa_app.backend.models import (
+    Project,
+    Run,
+    RunStatus,
+    User,
+    UserRole,
+)
+from pypsa_app.backend.services.project_workdir import (
+    ensure_session_dir,
+    project_dir,
+    session_dir,
+)
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.utils.agent_token import mint_turn_token
 from tests.helpers.agent import mint_turn
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
+FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
 
 _BUNDLE_TEXT = """\
 schema_version: "1"
@@ -51,6 +64,7 @@ def app(app_factory) -> FastAPI:
         mode="server",
         agent_service_url="http://agent:8000",
         agent_service_secret="test-secret",
+        knowledge_dir=str(FIXTURE_ROOT),
     )
 
 
@@ -274,6 +288,155 @@ def test_unmaterialized_provisioned_project_is_409(
     token, _session = mint_turn(db, user, project)
 
     r = _get(agent_client, token, "report.md")
+
+    assert r.status_code == 409
+
+
+def test_put_report_with_bad_ref_carries_refs_unresolvable(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db)
+    project = _add_project(db, user)
+    materialize(project)
+    token, _session = mint_turn(db, user, project)
+    content = "<!-- refs: regulation.csv DE-does-not-exist -->\n"
+
+    r = _put(agent_client, token, "report.md", content)
+
+    assert r.status_code == 200, r.text
+    codes = {f["code"] for f in r.json()["verdict"]["findings"]}
+    assert "refs-unresolvable" in codes
+
+
+def _check(agent_client: TestClient, token: str, stage: str | None = None):
+    params = {"stage": stage} if stage is not None else {}
+    return agent_client.get(
+        f"{AGENT_PREFIX}/artifacts/check",
+        params=params,
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+
+def test_check_at_scoping_scaffolds_both_files_and_passes(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db)
+    project = _add_project(db, user)
+    materialize(project)
+    token, session = mint_turn(db, user, project)
+
+    r = _check(agent_client, token, "scoping")
+
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["stage"] == "scoping"
+    assert body["run_prefix"] is None
+    assert body["passed"] is True
+    assert not any(f["level"] == "fail" for f in body["report"]["findings"])
+    assert not any(f["level"] == "fail" for f in body["tracker"]["findings"])
+    assert (session_dir(project, session.id) / "report.md").is_file()
+    assert (session_dir(project, session.id) / "tracker.yaml").is_file()
+
+
+def test_check_at_pre_bundle_on_scaffold_fails_missing_slots(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db)
+    project = _add_project(db, user)
+    materialize(project)
+    token, _session = mint_turn(db, user, project)
+
+    r = _check(agent_client, token, "pre-bundle")
+
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["passed"] is False
+    report_fail_codes = {
+        f["code"] for f in body["report"]["findings"] if f["level"] == "fail"
+    }
+    tracker_fail_codes = {
+        f["code"] for f in body["tracker"]["findings"] if f["level"] == "fail"
+    }
+    assert report_fail_codes
+    assert "key-missing" in tracker_fail_codes
+
+
+def test_check_post_oracle_uses_bundle_run_prefix_and_fails_uncited_figure(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db)
+    project = _add_project(db, user)
+    materialize(project)
+    token, session = mint_turn(db, user, project)
+    run = Run(
+        id=uuid.uuid4(),
+        user_id=user.id,
+        project_id=project.id,
+        agent_session_id=session.id,
+        workflow="https://example.invalid/wf",
+        configfile="config.yaml",
+        kind="bundle",
+        status=RunStatus.COMPLETED,
+    )
+    db.add(run)
+    db.commit()
+
+    sdir = ensure_session_dir(project, session.id)
+    figdir = sdir / "figures" / "1-result"
+    figdir.mkdir(parents=True)
+    (figdir / "figure.png").write_bytes(b"fake")
+    (figdir / "meta.json").write_text(
+        json.dumps({"plot_id": "capacity_mix", "source": {"kind": "network"}})
+    )
+    (sdir / "report.md").write_text(
+        "# Study\n\n## Results\n<!-- z:fig-result -->\n"
+        "![result](figures/1-result/figure.png)\n"
+    )
+
+    r = _check(agent_client, token, "post-oracle")
+
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["run_prefix"] == str(run.id)
+    report_fail_codes = {
+        f["code"] for f in body["report"]["findings"] if f["level"] == "fail"
+    }
+    assert "figure-result" in report_fail_codes
+    assert body["passed"] is False
+
+
+def test_check_post_oracle_without_bundle_run_has_null_run_prefix(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db)
+    project = _add_project(db, user)
+    materialize(project)
+    token, _session = mint_turn(db, user, project)
+
+    r = _check(agent_client, token, "post-oracle")
+
+    assert r.status_code == 200, r.text
+    assert r.json()["run_prefix"] is None
+
+
+def test_check_invalid_stage_is_422(agent_client: TestClient, db: Session) -> None:
+    user = add_user(db)
+    project = _add_project(db, user)
+    materialize(project)
+    token, _session = mint_turn(db, user, project)
+
+    r = _check(agent_client, token, "not-a-stage")
+
+    assert r.status_code == 422
+
+
+def test_check_projectless_session_is_409(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db)
+    token, _session = mint_turn(db, user)
+
+    r = _check(agent_client, token, "scoping")
 
     assert r.status_code == 409
 
