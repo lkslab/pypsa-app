@@ -16,7 +16,6 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.deps import get_db, load_run
-from pypsa_app.backend.api.routes.projects import resolve_workspace_workflow
 from pypsa_app.backend.models import (
     AgentMessage,
     Network,
@@ -93,7 +92,12 @@ from pypsa_app.backend.services.run_dispatch import (
     resolve_run_target,
 )
 from pypsa_app.backend.services.workdir_git import GitReadError
-from pypsa_app.backend.services.workspace import ensure_ground_truth, workspace_status
+from pypsa_app.backend.services.workspace import (
+    WorkspaceRequestError,
+    ensure_ground_truth,
+    resolve_workspace_workflow,
+    workspace_status,
+)
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.tasks import create_workspace_flow, queue_task
 from pypsa_app.backend.utils.agent_token import verify_turn_token
@@ -309,7 +313,10 @@ async def create_agent_workspace(
     project = _session_project(db, context)
     if workspace_status(project) == "ready" or project.workflow_sha is not None:
         raise HTTPException(409, "project already has a workspace")
-    workflow_url = resolve_workspace_workflow(project, body.workflow)
+    try:
+        workflow_url = resolve_workspace_workflow(project, body.workflow)
+    except WorkspaceRequestError as exc:
+        raise HTTPException(exc.status_code, exc.detail) from exc
     queued = await queue_task(
         create_workspace_flow,
         owner=context.user,
