@@ -83,6 +83,13 @@ and `tests/integration/conftest.py` auto-marks everything under the directory, s
 `uv run pytest` never touches it and a later `-m integration` re-selects it. It is strictly
 black-box — HTTP only, real auth endpoints, no app imports, no DB access.
 
+In the unit suite, the Prefect test harness is marker-gated: tests that submit or execute Prefect
+flows (or read flow-run state through the API) carry `pytest.mark.prefect` (usually file-level
+`pytestmark`), which lazily boots the shared session harness; unmarked tests skip the ~4s boot and
+any flow submission from one raises a RuntimeError telling you to add the marker. Shared test
+helpers live in the `tests/helpers/` package (`git`, `wait_for`, flow/agent/network fixtures) —
+extend those instead of redefining per-file `_git`-style helpers.
+
 Both stack suites bootstrap the *first admin* through `POST /api/v1/auth/setup`, which succeeds
 exactly once per database. So `BOOTSTRAP_USER` in `tests/integration/conftest.py` and `E2E_USER` in
 `e2e/helpers/api.ts` **must hold identical credentials** — whichever suite runs second falls through
