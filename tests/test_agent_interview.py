@@ -1,0 +1,84 @@
+"""CONSULTANT and STUDY text: line budget and drift against the registered tools."""
+
+import re
+
+from pydantic_ai.models.function import AgentInfo, FunctionModel
+
+from agent.interview import CONSULTANT, STUDY
+from agent.loop import turn_events
+from agent.schemas import (
+    AppConfig,
+    ExecConfig,
+    KnowledgeConfig,
+    ModelConfig,
+    ProjectDirInfo,
+    TurnRequest,
+)
+from agent.tools import agent
+
+# A bare identifier, or a call on one, is a plausible tool mention. Anything
+# else backticked (file names, anchors, markdown syntax) carries a dot,
+# slash, space or bracket and never matches this.
+_TOOL_MENTION_RE = re.compile(r"`([a-z_][a-z0-9_]*)(?:\([^`]*\))?`")
+
+
+def _backticked_tool_mentions(text: str) -> set[str]:
+    return set(_TOOL_MENTION_RE.findall(text))
+
+
+def _full_request() -> TurnRequest:
+    """A turn with a project, exec and knowledge all active.
+
+    Every conditionally hidden toolset (project-scoped, exec-scoped,
+    knowledge-scoped) is visible under this request, so the registered tool
+    names it yields are the widest possible set.
+    """
+    return TurnRequest(
+        session_id="s1",
+        prompt="hello",
+        model=ModelConfig(
+            model="claude-sonnet-4-5",
+            api_key="k",
+            base_url="https://api.anthropic.com/v1/",
+        ),
+        app=AppConfig(base_url="http://app:8000", turn_token="tok"),
+        exec=ExecConfig(
+            projects_root="/nonexistent/projects",
+            python="python3",
+            timeout=30,
+            output_cap=4096,
+            default_repo_url="http://repo",
+        ),
+        project=ProjectDirInfo(
+            project_id="dead0000-0000-0000-0000-000000000000",
+            workflow_url="http://repo",
+        ),
+        knowledge=KnowledgeConfig(root="/nonexistent/knowledge", token=None),
+    )
+
+
+async def _registered_tool_names() -> set[str]:
+    captured: list[AgentInfo] = []
+
+    async def stream_model(messages, info: AgentInfo):
+        captured.append(info)
+        yield "ok"
+
+    with agent.override(model=FunctionModel(stream_function=stream_model)):
+        [e async for e in turn_events(_full_request())]
+
+    assert captured, "the model was never called"
+    return {tool.name for tool in captured[0].function_tools}
+
+
+def test_instruction_text_is_under_the_line_budget() -> None:
+    total_lines = CONSULTANT.count("\n") + STUDY.count("\n")
+    assert total_lines < 250
+
+
+async def test_every_tool_mention_is_a_registered_tool_name() -> None:
+    """A backticked tool name that drifts from tools.py breaks this test."""
+    mentioned = _backticked_tool_mentions(CONSULTANT) | _backticked_tool_mentions(STUDY)
+    assert mentioned, "expected at least one backticked tool mention"
+    registered = await _registered_tool_names()
+    assert mentioned <= registered, mentioned - registered

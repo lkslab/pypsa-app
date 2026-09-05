@@ -23,6 +23,7 @@ from agent.check_tools import check_toolset
 from agent.deps import TurnDeps, back_channel_error
 from agent.deps import headers as _headers
 from agent.executor import ExecResult
+from agent.interview import CONSULTANT, study_instructions
 from agent.knowledge_tools import knowledge_toolset
 from agent.plot_tools import plot_toolset
 from agent.policy_tools import policy_toolset
@@ -30,44 +31,7 @@ from agent.schemas import ExecConfig, ProjectDirInfo
 
 logger = logging.getLogger(__name__)
 
-INSTRUCTIONS = """\
-You are the PyPSA App assistant. You help users understand their energy system
-networks and write reports about them.
-
-You can list the user's networks and save markdown reports into the app.
-Reports use `## ` headings for sections. Do not include a `# ` title line,
-the report name is passed separately. When the user asks for a report or a
-written summary, save it with save_report and tell them where to find it.
-Keep chat answers concise.
-
-Workflows run only through the snakemake tool. Never run snakemake in the shell,
-it is rejected there and would time out anyway. Call snakemake with execute=False
-first to dry-run-validate in the project, then execute=True to dispatch. A
-dispatched run finishes later. The turn ends after dispatch and the conversation
-resumes automatically when the run completes, so do not wait or poll in a loop.
-After a failed run, diagnose it, then prepare and dry-run-validate a fix. Wait for
-the user's confirmation before re-dispatching. Never auto-redispatch a fix.
-Once a run has solved a network, promote its output file (.nc, .h5 or .xlsx)
-with promote_network to turn it into a saved network in the app.
-A figure (.png, .svg or .html) written into the project directory is shown in
-the chat when you call attach_figure on it.
-
-You answer questions about PyPSA energy models from a curated knowledge base,
-never from memory. pypsa-eur is the default model; use pypsa-earth for
-geographies outside Europe. Retrieval discipline:
-1. Before promising anything, read the country's data-quality grades with
-   get_data_quality and the topic's verdict with get_topic_card. Say the
-   coverage verdict (ready, partial, gap) and the gap assessment to the user
-   before any "yes we can model that".
-2. A topic card without schema_version 2 cannot scope a study. Say so and stop.
-   A method whose status is draft does not exist for promises.
-3. Open one card at a time: list_topics, then one get_topic_card, then only
-   the recipes and methods that card names. Never enumerate the whole base.
-4. Every factual claim about the model names the card, recipe or method it
-   came from, with its version anchor when you quote a mechanism.
-5. If the knowledge base has no card for the question, say that plainly and
-   name the nearest topic instead of improvising.
-"""
+INSTRUCTIONS = CONSULTANT
 
 
 agent: Agent[TurnDeps, str] = Agent(
@@ -126,66 +90,7 @@ def project_instructions(ctx: RunContext[TurnDeps]) -> str:
     )
 
 
-@agent.instructions
-def artifact_instructions(ctx: RunContext[TurnDeps]) -> str:
-    """Tell the model about the session's tracked artifacts and their discipline."""
-    if ctx.deps.project is None:
-        return ""
-    return (
-        "report.md, tracker.yaml and bundle.yaml are the session's tracked "
-        "artifacts; read, write and edit them only through the artifact tools "
-        "(read_artifact, write_artifact, edit_artifact), never by writing into "
-        ".pypsa-app/ directly. Each write or edit returns a verdict of "
-        "pass/warn/fail/skip findings; any finding at level fail ([FAIL]) must "
-        "be fixed before moving on, warn findings are advisory."
-    )
-
-
-@agent.instructions
-def bundle_instructions(ctx: RunContext[TurnDeps]) -> str:
-    """Tell the model when and how a bundle executes as a run."""
-    if ctx.deps.project is None:
-        return ""
-    return (
-        "A bundle executes only through submit_bundle, and only once report.md, "
-        "tracker.yaml and bundle.yaml all pass their checks. In this deployment "
-        "only config changes execute: a bundle declaring any other change kind "
-        "is refused at submit. When the run's verdict arrives on resume, record "
-        "it in the tracker's runs key and the iteration's run record before "
-        "interpreting the results."
-    )
-
-
-@agent.instructions
-def baseline_instructions(ctx: RunContext[TurnDeps]) -> str:
-    """Tell the model when and how to use the session's baseline run."""
-    if ctx.deps.project is None:
-        return ""
-    return (
-        "The baseline is the status quo every figure in this study compares "
-        "against: one solved run per model and config variant. Call "
-        "ensure_baseline once per study, before the validation figures, and "
-        "reuse its result rather than calling it again. A baseline that is "
-        "not ready yet is still running; report that to the user as running "
-        "and end the turn, the session resumes automatically once it "
-        "settles. Never poll it in a loop."
-    )
-
-
-@agent.instructions
-def figure_instructions(ctx: RunContext[TurnDeps]) -> str:
-    """Tell the model how figures reach the report, when a project is active."""
-    if ctx.deps.project is None:
-        return ""
-    return (
-        "Figures come only from the plot tool, one per call. The four "
-        "Validation figures are assumptions, network_map with layer fleet, "
-        "network_map with layer grid, and demand_validation, all on the "
-        "baseline. Embed a figure in report.md as "
-        "`![<what it shows>](figures/<figure_id>)` followed by one italic "
-        "caption line, using the exact figure_id the tool returned. Never "
-        "reuse a figure index across figures."
-    )
+agent.instructions(study_instructions)
 
 
 @agent.instructions

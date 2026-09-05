@@ -102,9 +102,9 @@ async def plot(  # noqa: PLR0913, PLR0917 the tool's full parameter set, exposed
     file at `network_path`. `reference` adds the baseline as a comparison
     when the source is a network. Pass "none" to disable it. Pass
     `nearest_card` only when a prior dispatch already named one and this
-    call is retrying the same request. Pass `run_id` from a run's
-    settlement message when plotting that run's own results, so the figure
-    records which run produced it.
+    call is retrying the same request. Pass `run_id` from the run's resume
+    message when plotting that run's own results, so the figure records
+    which run produced it.
 
     Returns a PlotOutcome-shaped dict (figure_id, interactive_id, caption,
     numbers, params) on success, or {"error": ...} when no card fit.
