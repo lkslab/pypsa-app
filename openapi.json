@@ -4189,6 +4189,17 @@
      "status": {
       "$ref": "#/components/schemas/RunStatus"
      },
+     "status_reason": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Status Reason"
+     },
      "total_job_count": {
       "anyOf": [
        {
@@ -4387,6 +4398,17 @@
      },
      "status": {
       "$ref": "#/components/schemas/RunStatus"
+     },
+     "status_reason": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Status Reason"
      },
      "total_job_count": {
       "anyOf": [

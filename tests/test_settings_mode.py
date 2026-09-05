@@ -18,6 +18,8 @@ EXPECTED_SERVER_ONLY = {
     "projects_root",
     "max_upload_size_mb",
     "run_sync_interval",
+    "run_max_queue_age",
+    "run_max_duration",
     "snakedispatch_backends",
     "callback_url_allowed_domains",
     "workflow_default_config",
@@ -61,6 +63,8 @@ NEWLY_SERVER_ONLY = [
     "projects_root",
     "max_upload_size_mb",
     "run_sync_interval",
+    "run_max_queue_age",
+    "run_max_duration",
     "workflow_default_config",
     "agent_turn_timeout",
     "agent_exec_enabled",
@@ -76,6 +80,8 @@ NEWLY_SERVER_ONLY_VALUES: dict[str, object] = {
     "projects_root": "/tmp/projects",
     "max_upload_size_mb": 100,
     "run_sync_interval": 5.0,
+    "run_max_queue_age": 3600,
+    "run_max_duration": 86400,
     "workflow_default_config": "config/other.yaml",
     "agent_turn_timeout": 60,
     "agent_exec_enabled": True,
@@ -156,6 +162,12 @@ def test_database_url_is_rejected_in_local_even_when_sqlite() -> None:
     """database_url now lives in SERVER_ONLY_FIELDS, subsuming the old sqlite-only check."""
     with pytest.raises(ValueError, match="DATABASE_URL.*MODE=local"):
         Settings(database_url="sqlite:////tmp/explicit.db")
+
+
+def test_run_lifecycle_caps_have_the_specified_defaults() -> None:
+    s = Settings()
+    assert s.run_max_queue_age == 1800
+    assert s.run_max_duration == 259200
 
 
 def test_database_url_still_required_postgres_in_server() -> None:

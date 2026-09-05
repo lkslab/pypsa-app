@@ -550,6 +550,11 @@ class Run(Base, ProjectScoped):
         nullable=False,
     )
     exit_code: Mapped[int | None] = mapped_column(Integer)
+    # Client-facing explanation set when a forced terminal fires: the
+    # reconcile loop's two caps and the flows' own forced-terminal sites
+    # (see services/run_status.py's REASON_* constants). Never set for a run
+    # that ends through its own natural report.
+    status_reason: Mapped[str | None] = mapped_column(Text)
     started_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
     completed_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
     # Bumped by the executing flow while it is alive (both wrapper flows); the

@@ -214,6 +214,22 @@ class Settings(BaseSettings):
         ),
         json_schema_extra={"category": "Runs"},
     )
+    run_max_queue_age: int = Field(
+        default=1800,
+        description=(
+            "Maximum seconds a run may stay QUEUED before the reconcile loop "
+            "fails the run with a 'no worker' reason"
+        ),
+        json_schema_extra={"server_only": True, "category": "Runs"},
+    )
+    run_max_duration: int = Field(
+        default=259200,
+        description=(
+            "Maximum seconds a run may stay RUNNING before the reconcile loop "
+            "stops and fails the run"
+        ),
+        json_schema_extra={"server_only": True, "category": "Runs"},
+    )
     callback_url_allowed_domains: str = Field(
         default="",
         description=(

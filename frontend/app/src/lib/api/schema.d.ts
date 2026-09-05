@@ -601,7 +601,7 @@ export interface paths {
          * Create Agent Bundle Submit
          * @description Gate the session's bundle.yaml and dispatch it as a bundle run.
          *
-         *     No request body: the model, variant and every input are read off the
+         *     No request body. The model, variant, and every input are read off the
          *     session's own artifacts, never handed in by the caller.
          */
         post: operations["create_agent_bundle_submit_api_v1_agent_bundle_submit_post"];
@@ -2000,7 +2000,7 @@ export interface components {
         };
         /**
          * AgentBundleSubmitResponse
-         * @description A submitted bundle run: where it landed and what it will build.
+         * @description Where a submitted bundle run landed and what it will build.
          */
         AgentBundleSubmitResponse: {
             /** Configfile */
@@ -3568,6 +3568,8 @@ export interface components {
             /** Started At */
             started_at?: string | null;
             status: components["schemas"]["RunStatus"];
+            /** Status Reason */
+            status_reason?: string | null;
             /** Total Job Count */
             total_job_count?: number | null;
             /** @default private */
@@ -3636,6 +3638,8 @@ export interface components {
             /** Started At */
             started_at?: string | null;
             status: components["schemas"]["RunStatus"];
+            /** Status Reason */
+            status_reason?: string | null;
             /** Total Job Count */
             total_job_count?: number | null;
             /** @default private */

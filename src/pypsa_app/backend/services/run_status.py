@@ -46,6 +46,20 @@ TERMINAL_STATUSES = frozenset(
     }
 )
 
+# Client-facing reason strings for forced terminals, written to
+# ``Run.status_reason`` by the reconcile loop's two caps and by the flows'
+# own forced-terminal sites. No filesystem paths, no Prefect jargon: these
+# are shown to users as-is.
+REASON_NO_WORKER = "No worker picked up the run within the allowed queue time"
+REASON_TIMED_OUT = "The run exceeded the maximum allowed duration and was stopped"
+REASON_WORKER_LOST = "The worker executing the run stopped responding"
+REASON_RECORD_LOST = "The run's execution record was lost before it reported a result"
+REASON_PREPARATION_FAILED = "The workflow directory could not be prepared"
+REASON_NONZERO_EXIT = "snakemake exited with code {code}"  # str.format(code=...)
+REASON_JOB_UNKNOWN = "The execution backend no longer knows the job"
+REASON_BACKEND_UNREACHABLE = "The execution backend stopped answering status polls"
+REASON_SUBMIT_FAILED = "Submitting the job to the execution backend failed"
+
 
 def bump_heartbeat(run_id: uuid.UUID) -> None:
     """Mark the run as still alive, for the reconcile poller's dead-worker check.
@@ -245,6 +259,15 @@ def apply_job_progress(run: Run, job: dict[str, Any]) -> None:
 
 
 __all__ = [
+    "REASON_BACKEND_UNREACHABLE",
+    "REASON_JOB_UNKNOWN",
+    "REASON_NONZERO_EXIT",
+    "REASON_NO_WORKER",
+    "REASON_PREPARATION_FAILED",
+    "REASON_RECORD_LOST",
+    "REASON_SUBMIT_FAILED",
+    "REASON_TIMED_OUT",
+    "REASON_WORKER_LOST",
     "TERMINAL_STATUSES",
     "apply_job_progress",
     "apply_job_snapshot",
