@@ -13,10 +13,10 @@ from limits.errors import StorageError
 import pypsa_app.backend.auth.authenticate as authenticate_module
 import pypsa_app.backend.main as main_module
 import pypsa_app.backend.settings as settings_module
-from pypsa_app.backend.alembic import run_migrations
 from pypsa_app.backend.api.deps import get_current_user_optional
 from pypsa_app.backend.api.routes.statistics import router as statistics_router
 from pypsa_app.backend.main import create_app
+from pypsa_app.backend.migrations import run_migrations
 from pypsa_app.backend.ratelimit import (
     build_rate_limiter,
     get_client_ip,

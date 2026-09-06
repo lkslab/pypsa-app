@@ -1,11 +1,106 @@
-"""Alembic schema checks.
+"""Alembic schema checks and the boot guard against drift.
 
-Built-in pytest-alembic checks, re-exported so pytest collects them.
-See https://pytest-alembic.readthedocs.io/en/latest/running.html
+The built-in pytest-alembic checks are re-exported so pytest collects them. The
+rest exercises `pypsa_app.backend.migrations`: `verify_schema` against a live
+database and the startup refusal `create_app` wires into its lifespan.
 """
 
+import pytest
+from fastapi.testclient import TestClient
 from pytest_alembic.tests import (  # noqa: F401
     test_model_definitions_match_ddl,
     test_single_head_revision,
     test_upgrade,
 )
+from sqlalchemy import Engine, text
+
+import pypsa_app.backend.settings as settings_module
+from pypsa_app.backend.main import create_app
+from pypsa_app.backend.migrations import (
+    SchemaDriftError,
+    run_migrations,
+    verify_schema,
+)
+
+
+def test_verify_schema_passes_on_a_freshly_migrated_database(
+    db_engine: Engine,
+) -> None:
+    run_migrations()
+
+    verify_schema(db_engine)  # no raise
+
+
+def test_verify_schema_flags_a_stray_column(db_engine: Engine) -> None:
+    run_migrations()
+    with db_engine.begin() as conn:
+        conn.execute(text("ALTER TABLE users ADD COLUMN stray INTEGER"))
+
+    with pytest.raises(SchemaDriftError) as excinfo:
+        verify_schema(db_engine)
+
+    message = str(excinfo.value)
+    assert "remove_column: users.stray" in message
+    assert "recreate the database" in message or "delete the database file" in message
+
+
+def test_verify_schema_flags_a_dropped_index(db_engine: Engine) -> None:
+    run_migrations()
+    with db_engine.begin() as conn:
+        conn.execute(text("DROP INDEX ix_networks_visibility"))
+
+    with pytest.raises(SchemaDriftError) as excinfo:
+        verify_schema(db_engine)
+
+    assert "ix_networks_visibility" in str(excinfo.value)
+
+
+def test_run_migrations_refuses_an_unknown_stamped_revision(
+    db_engine: Engine,
+) -> None:
+    run_migrations()
+    with db_engine.begin() as conn:
+        conn.execute(text("UPDATE alembic_version SET version_num = 'deadbeef'"))
+
+    with pytest.raises(SchemaDriftError) as excinfo:
+        run_migrations()
+
+    message = str(excinfo.value)
+    assert "deadbeef" in message
+    assert "0001" in message  # the head this build knows
+
+
+def _point_settings_at(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Local mode on a fresh sqlite under tmp_path, as the lifespan tests do."""
+    monkeypatch.setattr(settings_module.settings, "mode", "local")
+    monkeypatch.setattr(settings_module.settings, "data_dir", str(tmp_path))
+    monkeypatch.setattr(
+        settings_module.settings, "database_url", f"sqlite:///{tmp_path}/test.db"
+    )
+
+
+def test_startup_refuses_a_drifted_database(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    """Entering the lifespan over a drifted sqlite raises before serving."""
+    _point_settings_at(tmp_path, monkeypatch)
+
+    # Migrate, then drift the freshly created database.
+    run_migrations()
+    from pypsa_app.backend.database import get_engine
+
+    with get_engine().begin() as conn:
+        conn.execute(text("ALTER TABLE users ADD COLUMN stray INTEGER"))
+
+    with pytest.raises(SchemaDriftError):
+        with TestClient(create_app()):
+            pass
+
+
+def test_startup_boots_over_a_clean_database(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    _point_settings_at(tmp_path, monkeypatch)
+
+    with TestClient(create_app()) as client:
+        assert client.get("/health").json()["status"] == "healthy"

@@ -144,10 +144,13 @@ def _register(target: Path) -> None:
 
     Imports are local so `--version` and `--info` never pay for them.
     """
-    from pypsa_app.backend.alembic import run_migrations  # noqa: PLC0415
     from pypsa_app.backend.auth.authenticate import ensure_system_user  # noqa: PLC0415
-    from pypsa_app.backend.database import new_session  # noqa: PLC0415
+    from pypsa_app.backend.database import get_engine, new_session  # noqa: PLC0415
     from pypsa_app.backend.errors import RegistrationError  # noqa: PLC0415
+    from pypsa_app.backend.migrations import (  # noqa: PLC0415
+        run_migrations,
+        verify_schema,
+    )
     from pypsa_app.backend.services import (  # noqa: PLC0415
         network_import,
         project_registry,
@@ -167,6 +170,9 @@ def _register(target: Path) -> None:
 
     settings.networks_path.mkdir(parents=True, exist_ok=True)
     run_migrations()
+    # A drifted database is refused before the CLI writes a project or network
+    # row into it.
+    verify_schema(get_engine())
 
     with new_session() as db:
         user = ensure_system_user(db)

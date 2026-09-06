@@ -12,8 +12,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import pypsa_app.backend.settings as settings_module
-from pypsa_app.backend.alembic import run_migrations
 from pypsa_app.backend.main import create_app
+from pypsa_app.backend.migrations import run_migrations
 from pypsa_app.backend.settings import API_V1_PREFIX, Settings
 
 # Server mode wants postgres plus redis. Nothing connects: create_app only

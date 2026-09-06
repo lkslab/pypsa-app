@@ -23,7 +23,6 @@ from sqlalchemy import select, text
 from starlette.responses import Response
 
 from pypsa_app.backend.__version__ import __description__, __version__
-from pypsa_app.backend.alembic import run_migrations
 from pypsa_app.backend.api.error_handlers import install_exception_handlers
 from pypsa_app.backend.api.routes import (
     admin,
@@ -44,6 +43,7 @@ from pypsa_app.backend.auth import session
 from pypsa_app.backend.auth.authenticate import ensure_system_user
 from pypsa_app.backend.cache import get_cache_service
 from pypsa_app.backend.database import get_engine, new_session
+from pypsa_app.backend.migrations import run_migrations, verify_schema
 from pypsa_app.backend.models import SnakedispatchBackend
 from pypsa_app.backend.ratelimit import build_rate_limiter, rate_limit_default
 from pypsa_app.backend.services.agent.resume import heal_orphaned_streaming
@@ -196,6 +196,9 @@ def _prepare_database(settings: Settings) -> None:
     """Migrate, verify the connection, and seed the implicit user if there is one."""
     settings.networks_path.mkdir(parents=True, exist_ok=True)
     run_migrations()
+    # Refuse to serve against a schema this build does not describe, before
+    # Prefect, the reconcile loop, or auth start.
+    verify_schema(get_engine())
 
     db = new_session()
     try:

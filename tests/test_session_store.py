@@ -12,10 +12,10 @@ from types import SimpleNamespace
 import pytest
 
 import pypsa_app.backend.settings as settings_module
-from pypsa_app.backend.alembic import run_migrations
 from pypsa_app.backend.auth import authenticate
 from pypsa_app.backend.auth.session import SessionStore
 from pypsa_app.backend.database import new_session
+from pypsa_app.backend.migrations import run_migrations
 from pypsa_app.backend.models import User, UserRole
 from pypsa_app.backend.settings import SESSION_COOKIE_NAME
 

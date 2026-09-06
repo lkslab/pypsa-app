@@ -1,0 +1,121 @@
+"""Runtime Alembic operations: upgrade to head and guard the live schema.
+
+Lives outside the ruff-ignored alembic package so its logic is linted and
+covered. Both boot paths call it: the app lifespan (`_prepare_database`) and the
+CLI's pre-boot registration (`_register`). The guard has no off switch: a
+database that does not match this build refuses to boot, in line with the
+greenfield policy that keeps one squashed revision and no data migrations.
+"""
+
+from pathlib import Path
+from typing import Any
+
+from alembic import command
+from alembic.autogenerate import compare_metadata
+from alembic.config import Config
+from alembic.migration import MigrationContext
+from alembic.script import ScriptDirectory
+from alembic.script.revision import ResolutionError
+from alembic.util.exc import CommandError
+from sqlalchemy import Engine
+
+from pypsa_app.backend.database import Base, get_engine
+
+_ALEMBIC_DIR = Path(__file__).parent / "alembic"
+
+
+class SchemaDriftError(RuntimeError):
+    """Live database does not match this build.
+
+    The message is operator-facing and lists the differences, or names the
+    unknown revision the database is stamped with. Raised at boot, before the
+    app serves, so a filesystem path in the message is fine here.
+    """
+
+
+def _config() -> Config:
+    cfg = Config()
+    cfg.set_main_option("script_location", str(_ALEMBIC_DIR))
+    return cfg
+
+
+def run_migrations() -> None:
+    """Upgrade the database to head, refusing an unknown stamped revision.
+
+    Before upgrading, read the stamped revision. If ``alembic_version`` holds a
+    revision this build's script directory does not know, raise
+    ``SchemaDriftError`` naming it rather than letting alembic fail with a raw
+    ``CommandError``. This is what makes a bumped revision id fail loudly on an
+    old database. A fresh database (no stamp) proceeds to upgrade.
+    """
+    cfg = _config()
+    script = ScriptDirectory.from_config(cfg)
+    with get_engine().connect() as conn:
+        stamped = MigrationContext.configure(conn).get_current_revision()
+    if stamped is not None:
+        try:
+            script.get_revision(stamped)
+        # get_revision wraps an unknown id's ResolutionError in a CommandError,
+        # so catch both rather than let the raw alembic error leak.
+        except (ResolutionError, CommandError):
+            head = script.get_current_head()
+            msg = (
+                f"Database is stamped with revision {stamped}, which this build "
+                f"does not know (head is {head}). The greenfield policy has no "
+                "data migrations: recreate the database."
+            )
+            raise SchemaDriftError(msg) from None
+    command.upgrade(cfg, "head")
+
+
+def _difference_target(entry: tuple[Any, ...]) -> str:
+    """The subject of one compare_metadata difference, for the message."""
+    kind = entry[0]
+    if kind in ("add_table", "remove_table"):
+        return str(entry[1].name)
+    if kind in ("add_column", "remove_column"):
+        return f"{entry[2]}.{entry[3].name}"
+    if kind.startswith("modify_"):
+        return f"{entry[2]}.{entry[3]}"
+    if kind in ("add_index", "remove_index"):
+        return str(entry[1].name)
+    # Constraint ops (add/remove of foreign key, unique, primary, check).
+    obj = entry[1]
+    return str(getattr(obj, "name", None) or repr(obj))
+
+
+def verify_schema(engine: Engine) -> None:
+    """Raise if the live schema diverges from ``Base.metadata``.
+
+    Uses the same ``compare_metadata`` autogenerate runs. An empty diff returns;
+    anything else raises ``SchemaDriftError`` listing each difference and telling
+    the operator to recreate the database, since the greenfield policy has no
+    data migrations to reconcile the two.
+    """
+    with engine.connect() as conn:
+        context = MigrationContext.configure(conn)
+        diff = compare_metadata(context, Base.metadata)
+
+    # Alembic groups per-column modify_* entries into a nested list; flatten one
+    # level so each difference renders as its own line.
+    entries: list[tuple[Any, ...]] = []
+    for entry in diff:
+        if isinstance(entry, list):
+            entries.extend(entry)
+        else:
+            entries.append(entry)
+    if not entries:
+        return
+
+    detail = "\n".join(f"  {e[0]}: {_difference_target(e)}" for e in entries)
+    if engine.dialect.name == "sqlite":
+        recreate = f"delete the database file {engine.url.database} and restart"
+    else:
+        recreate = "drop and recreate the database"
+    msg = (
+        f"Live database schema does not match this build: "
+        f"{len(entries)} difference(s).\n"
+        f"{detail}\n"
+        f"The greenfield policy has no data migrations: {recreate}."
+    )
+    raise SchemaDriftError(msg)
