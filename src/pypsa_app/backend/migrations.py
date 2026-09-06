@@ -96,8 +96,8 @@ def verify_schema(engine: Engine) -> None:
         context = MigrationContext.configure(conn)
         diff = compare_metadata(context, Base.metadata)
 
-    # Alembic groups per-column modify_* entries into a nested list; flatten one
-    # level so each difference renders as its own line.
+    # Alembic groups per-column modify_* entries into a nested list, so flatten
+    # one level to render each difference on its own line.
     entries: list[tuple[Any, ...]] = []
     for entry in diff:
         if isinstance(entry, list):

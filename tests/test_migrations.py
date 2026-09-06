@@ -85,7 +85,6 @@ def test_startup_refuses_a_drifted_database(
     """Entering the lifespan over a drifted sqlite raises before serving."""
     _point_settings_at(tmp_path, monkeypatch)
 
-    # Migrate, then drift the freshly created database.
     run_migrations()
     from pypsa_app.backend.database import get_engine
 
