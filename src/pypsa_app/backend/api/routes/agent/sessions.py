@@ -249,9 +249,8 @@ def check_session_artifacts(
 ) -> AgentArtifactCheckResponse:
     """Run the report and tracker checks at stage, for an owner or reader.
 
-    Mirrors the back-channel check route the model itself uses. Registered
-    ahead of ``/artifacts/{name}`` so "check" is never swallowed as an
-    artifact name.
+    Registered ahead of ``/artifacts/{name}`` so check is never swallowed as
+    an artifact name.
     """
     session = _readable_session(db, user, session_id)
     project = session.project
@@ -286,8 +285,8 @@ def get_session_artifact(
 ) -> ArtifactContent:
     """Peek a session artifact for an owner or reader, never scaffolding it.
 
-    Unlike the model's own back-channel read, an observer leaves no trace in
-    the session dir: a fresh report.md/tracker.yaml stay unwritten.
+    Unlike the model's own back-channel read, an observer leaves no trace.
+    A fresh report.md/tracker.yaml stay unwritten.
     """
     session = _readable_session(db, user, session_id)
     project = session.project

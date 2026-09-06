@@ -1485,7 +1485,7 @@ def test_a_strangers_artifact_check_is_404(
 def test_peek_artifact_leaves_a_fresh_session_dir_without_report(
     db: Session,
 ) -> None:
-    """The observer route never scaffolds -- it must leave no trace."""
+    """The observer route never scaffolds and leaves no trace."""
     session_id, project = _session_with_project(db, _caller(db))
 
     content = peek_artifact(project, uuid.UUID(session_id), "report.md")

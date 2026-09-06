@@ -72,8 +72,9 @@ def read_artifact(project: Project, session_id: uuid.UUID, name: str) -> str:
 def peek_artifact(project: Project, session_id: uuid.UUID, name: str) -> str | None:
     """Read an artifact without scaffolding. None when the file does not exist.
 
-    For an observer, not the model: unlike `read_artifact`, a fresh session's
-    report.md/tracker.yaml stay unwritten, so a read leaves no trace.
+    For an observer, not the model. Unlike `read_artifact`, a fresh
+    session's report.md/tracker.yaml stay unwritten, so a read leaves no
+    trace.
     """
     _require_known(name)
     path = session_dir(project, session_id) / name
