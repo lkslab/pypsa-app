@@ -207,10 +207,7 @@ def get_run_config_deviations(
     default_yaml = show_file(run.project, pin, settings.workflow_default_config)
     if default_yaml is None:
         raise HTTPException(404, "Default config is absent at the pinned commit")
-    try:
-        deviations = compute_deviations(default_yaml, run.config_snapshot)
-    except ValueError as exc:
-        raise HTTPException(422, str(exc)) from exc
+    deviations = compute_deviations(default_yaml, run.config_snapshot)
     return ConfigDeviationsResponse(
         base_sha=pin,
         configfile=run.configfile or "",
@@ -335,15 +332,14 @@ def get_run_workflow(
     """
     run = auth.model
     if _is_local_backend(run):
-        if run.project is not None:
-            try:
-                return local_run_workflow(run.project)
-            except NoWorkflowDataError:
-                pass
-        raise HTTPException(404, "Workflow data not available for this run")
+        if run.project is None:
+            msg = "Workflow data not available for this run"
+            raise NoWorkflowDataError(msg)
+        return local_run_workflow(run.project)
 
     if run.snakedispatch_job_id is None:
-        raise HTTPException(404, "Workflow data not available for this run")
+        msg = "Workflow data not available for this run"
+        raise NoWorkflowDataError(msg)
     client = backend_registry.require_client(run.backend_id)
     return client.get_job_workflow(str(run.snakedispatch_job_id))
 

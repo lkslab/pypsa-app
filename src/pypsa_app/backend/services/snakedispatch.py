@@ -8,18 +8,18 @@ from typing import Any, cast
 
 import httpx
 
+from pypsa_app.backend.errors import DomainError
+
 logger = logging.getLogger(__name__)
 
 DEFAULT_TIMEOUT = 30.0
 
 
-class SnakedispatchError(Exception):
+class SnakedispatchError(DomainError):
     """Error communicating with Snakedispatch service."""
 
     def __init__(self, status_code: int, detail: str) -> None:
-        self.status_code = status_code
-        self.detail = detail
-        super().__init__(detail)
+        super().__init__(detail, status_code=status_code)
 
 
 class SnakedispatchClient:

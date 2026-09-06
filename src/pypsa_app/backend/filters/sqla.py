@@ -7,10 +7,10 @@ import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
-from fastapi import HTTPException
 from pydantic import ValidationError
 from sqlalchemy import and_, false, not_, or_, select, true
 
+from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.filters.ast import (
     AndNode,
     FilterAst,
@@ -28,11 +28,10 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import InstrumentedAttribute, Session
 
 
-class FilterError(ValueError):
-    """Raised for unknown fields, bad values, or malformed AST nodes.
+class FilterError(DomainError):
+    """Raised for unknown fields, bad values, or malformed AST nodes."""
 
-    Routes catch this and translate to HTTP 422.
-    """
+    status_code = 422
 
 
 @dataclass(frozen=True)
@@ -169,7 +168,8 @@ def resolve_filter_ast(filter_q: str | None) -> FilterAst:
     try:
         return FilterAstAdapter.validate_json(filter_q)
     except ValidationError as e:
-        raise HTTPException(422, f"Invalid filter_q: {e}") from None
+        msg = f"Invalid filter_q: {e}"
+        raise FilterError(msg) from None
 
 
 def apply_filter_to_query(
@@ -178,9 +178,6 @@ def apply_filter_to_query(
     field_map: FieldMap,
     text_fields: tuple[InstrumentedAttribute[Any], ...] = (),
 ) -> Select[Any]:
-    """Parse and apply a JSON filter to a query. Raises 422 on invalid input."""
+    """Parse and apply a JSON filter to a query. Raises `FilterError` on bad input."""
     ast = resolve_filter_ast(filter_q)
-    try:
-        return query.filter(to_sqla(ast, field_map, text_fields))
-    except FilterError as e:
-        raise HTTPException(422, str(e)) from None
+    return query.filter(to_sqla(ast, field_map, text_fields))

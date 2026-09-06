@@ -121,8 +121,10 @@ class CacheService:
         """
         try:
             cached_data = self.redis_client.get(key)
-        except Exception:  # noqa: BLE001
-            logger.warning("Cache read failed for %s, treating as a miss", key)
+        except Exception:
+            logger.warning(
+                "Cache read failed for %s, treating as a miss", key, exc_info=True
+            )
             return None
         if cached_data:
             return json.loads(cached_data)
@@ -137,8 +139,10 @@ class CacheService:
         size_mb = len(serialized) / (1024 * 1024)
         try:
             self.redis_client.setex(key, ttl, serialized)
-        except Exception:  # noqa: BLE001
-            logger.warning("Cache write failed for %s, continuing uncached", key)
+        except Exception:
+            logger.warning(
+                "Cache write failed for %s, continuing uncached", key, exc_info=True
+            )
             return False
         logger.info(
             "Cached data (%.2f MB)",
@@ -185,7 +189,8 @@ class CacheService:
         """
         try:
             return bool(self.redis_client.ping())
-        except Exception:  # noqa: BLE001
+        except Exception:
+            logger.debug("Redis ping failed", exc_info=True)
             return False
 
 

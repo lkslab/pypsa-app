@@ -20,13 +20,7 @@ from pypsa_app.backend.schemas.agent import (
     FigureRenderRequest,
 )
 from pypsa_app.backend.services.agent.figures import FIGURE_MEDIA, store_figure
-from pypsa_app.backend.services.agent.plots import (
-    CARD_IDS,
-    PlotError,
-    cards_index,
-    render_figure,
-)
-from pypsa_app.backend.services.project_workdir import WorkspaceNotReadyError
+from pypsa_app.backend.services.agent.plots import CARD_IDS, cards_index, render_figure
 from pypsa_app.backend.settings import settings
 
 router = APIRouter()
@@ -54,19 +48,13 @@ def create_agent_figure(
     if project is None:
         raise HTTPException(409, "Figures need a project")
     max_bytes = settings.max_upload_size_mb * 1024 * 1024
-    try:
-        figure_id = store_figure(
-            project,
-            session.id,
-            file.filename or "",
-            _iter_upload_file(file),
-            max_bytes,
-        )
-    except WorkspaceNotReadyError as exc:
-        raise HTTPException(409, str(exc)) from exc
-    except ValueError as exc:
-        status = 413 if "too large" in str(exc) else 422
-        raise HTTPException(status, str(exc)) from exc
+    figure_id = store_figure(
+        project,
+        session.id,
+        file.filename or "",
+        _iter_upload_file(file),
+        max_bytes,
+    )
     media_type = FIGURE_MEDIA[Path(figure_id).suffix]
     return AgentFigureCreatedResponse(
         figure_id=figure_id, name=name, caption=caption, media_type=media_type
@@ -89,19 +77,14 @@ def render_agent_figure(
 ) -> AgentFigureRenderedResponse:
     """Render a plot card into the session's figures dir."""
     project = session_project(db, context)
-    try:
-        rendered = render_figure(
-            db,
-            project,
-            context.turn.session.id,
-            plot_id=body.plot_id,
-            params=body.params,
-            source=body.source,
-            reference=body.reference,
-            slug=body.slug,
-        )
-    except PlotError as exc:
-        raise HTTPException(422, str(exc)) from exc
-    except WorkspaceNotReadyError as exc:
-        raise HTTPException(409, str(exc)) from exc
+    rendered = render_figure(
+        db,
+        project,
+        context.turn.session.id,
+        plot_id=body.plot_id,
+        params=body.params,
+        source=body.source,
+        reference=body.reference,
+        slug=body.slug,
+    )
     return AgentFigureRenderedResponse(**rendered.model_dump())

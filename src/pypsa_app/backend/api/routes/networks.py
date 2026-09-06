@@ -39,18 +39,14 @@ from pypsa_app.backend.schemas.network import (
     NetworkResponse,
     NetworkUpdate,
 )
-from pypsa_app.backend.services.map_geo import UnknownBusCarrierError, network_map
-from pypsa_app.backend.services.network_import import (
-    NetworkRegistrationError,
-    register_network_path,
-)
+from pypsa_app.backend.services.map_geo import network_map
+from pypsa_app.backend.services.network_import import register_network_path
 from pypsa_app.backend.services.network_load import load_network
 from pypsa_app.backend.services.network_queries import (
     delete_network_and_record,
     list_networks_page,
 )
 from pypsa_app.backend.services.record import component_page
-from pypsa_app.backend.utils.validation import InvalidPathError
 
 # Anything outside printable ASCII (so headers, which starlette encodes as
 # latin-1, never choke on it), plus quotes and slashes that would break out
@@ -83,13 +79,7 @@ def register_network(
     Registering a path already known re-reads the file onto its existing row, so
     the same call both adds a network and picks up an edit to one.
     """
-    try:
-        return register_network_path(db, Path(body.path), user)
-    except NetworkRegistrationError as exc:
-        raise HTTPException(exc.status_code, exc.message) from exc
-    except InvalidPathError as exc:
-        # The file vanished between the check and the read.
-        raise HTTPException(exc.status_code, exc.detail) from exc
+    return register_network_path(db, Path(body.path), user)
 
 
 @router.get("/{network_id}", response_model=NetworkResponse)
@@ -148,20 +138,17 @@ def get_component_data(
     """
     if auth.model.record_missing:
         raise HTTPException(404, "Network record not found")
-    try:
-        page = component_page(
-            Path(auth.model.record_path),
-            component_name,
-            offset=pagination.offset,
-            limit=pagination.limit,
-            sort_by=pagination.sort_by,
-            # None means "not asked for", the component table defaults to ascending.
-            sort_dir=pagination.sort_dir or "asc",
-            search=search,
-            name_eq=name_eq,
-        )
-    except KeyError as exc:
-        raise HTTPException(404, f"Component '{component_name}' not found") from exc
+    page = component_page(
+        Path(auth.model.record_path),
+        component_name,
+        offset=pagination.offset,
+        limit=pagination.limit,
+        sort_by=pagination.sort_by,
+        # None means "not asked for", the component table defaults to ascending.
+        sort_dir=pagination.sort_dir or "asc",
+        search=search,
+        name_eq=name_eq,
+    )
 
     return ComponentDataResponse(**page)
 
@@ -177,10 +164,7 @@ def get_network_map(
     """
     if auth.model.record_missing:
         raise HTTPException(404, "Network record not found")
-    try:
-        payload = network_map(Path(auth.model.record_path), carrier)
-    except UnknownBusCarrierError as exc:
-        raise HTTPException(404, str(exc)) from exc
+    payload = network_map(Path(auth.model.record_path), carrier)
     return MapGeoResponse(**payload)
 
 

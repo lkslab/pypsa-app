@@ -17,6 +17,12 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 
+from pypsa_app.backend.errors import (
+    DomainError,
+    PayloadTooLargeError,
+    RegistrationError,
+    UnsupportedSourceError,
+)
 from pypsa_app.backend.models import Network, Permission, User, Visibility
 from pypsa_app.backend.permissions import has_permission
 from pypsa_app.backend.services.network_info import NetworkDbInfo, extract_network_info
@@ -40,7 +46,7 @@ logger = logging.getLogger(__name__)
 
 
 def check_source_suffix(filename: str) -> str:
-    """The ingest suffix of ``filename``, lowercased, or a `ValueError`.
+    """The ingest suffix of ``filename``, lowercased, or an `UnsupportedSourceError`.
 
     pypsa picks its reader off the file name, so the suffix has to survive the
     trip through a temp path, and it matches it case-sensitively, hence the
@@ -49,7 +55,7 @@ def check_source_suffix(filename: str) -> str:
     suffix = PurePosixPath(filename).suffix.lower()
     if suffix not in SUPPORTED_SOURCE_SUFFIXES:
         msg = f"Only {ACCEPTED_SOURCE_SUFFIXES} files are accepted"
-        raise ValueError(msg)
+        raise UnsupportedSourceError(msg)
     return suffix
 
 
@@ -67,7 +73,7 @@ def make_temp_path(user_id: uuid.UUID | str, suffix: str) -> Path:
 def stream_to_file_with_limit(
     chunks: Iterable[bytes], dest: Path, max_bytes: int
 ) -> int:
-    """Stream chunks to file, raise `ValueError` if `max_bytes` exceeded."""
+    """Stream chunks to file, raise `PayloadTooLargeError` if `max_bytes` exceeded."""
     bytes_written = 0
     with dest.open("wb") as f:
         for chunk in chunks:
@@ -76,7 +82,7 @@ def stream_to_file_with_limit(
             bytes_written += len(chunk)
             if bytes_written > max_bytes:
                 msg = f"File too large. Maximum: {settings.max_upload_size_mb} MB"
-                raise ValueError(msg)
+                raise PayloadTooLargeError(msg)
             f.write(chunk)
     return bytes_written
 
@@ -95,13 +101,15 @@ def _apply_network_info(network: Network, info: NetworkDbInfo) -> None:
     ]
 
 
-class NetworkPermissionError(ValueError):
+class NetworkPermissionError(DomainError):
     """The caller may not import networks.
 
-    A ValueError rather than the builtin PermissionError, which is an OSError
+    A DomainError rather than the builtin PermissionError, which is an OSError
     and so gets sanitized into "A file system error occurred" before the user
     ever sees the real reason.
     """
+
+    status_code = 403
 
 
 def import_network_file(  # noqa: PLR0913
@@ -180,19 +188,6 @@ def _write_record(n: pypsa.Network, target_dir: Path, network_id: uuid.UUID) -> 
     return dest
 
 
-class NetworkRegistrationError(Exception):
-    """A file was refused. Carries the status the API should answer with.
-
-    Not an HTTPException, since this also runs from the CLI where that would
-    surface as an opaque unexpected error.
-    """
-
-    def __init__(self, status_code: int, message: str) -> None:
-        self.status_code = status_code
-        self.message = message
-        super().__init__(message)
-
-
 def register_network_path(db: Session, path: Path, user: User) -> Network:
     """Adopt the network file at ``path`` as a network owned by ``user``.
 
@@ -218,7 +213,7 @@ def register_network_path(db: Session, path: Path, user: User) -> Network:
     except (OSError, RecordError) as exc:
         # The user picks the file, so a read failure is a refusal, not a crash.
         msg = f"{path.name} is not a readable network file"
-        raise NetworkRegistrationError(422, msg) from exc
+        raise RegistrationError(422, msg) from exc
 
 
 def _register_or_refresh(
@@ -285,9 +280,9 @@ def _refresh_registered_network(network: Network, path: Path) -> Path:
 def _validate_registration_path(path: Path) -> None:
     """Refuse anything but an existing network file at an absolute path."""
     if not path.is_absolute():
-        raise NetworkRegistrationError(422, "path must be absolute")
+        raise RegistrationError(422, "path must be absolute")
     if path.suffix.lower() not in SUPPORTED_SOURCE_SUFFIXES:
         msg = f"only {ACCEPTED_SOURCE_SUFFIXES} files can be registered"
-        raise NetworkRegistrationError(422, msg)
+        raise RegistrationError(422, msg)
     if not path.is_file():
-        raise NetworkRegistrationError(404, f"File not found: {path}")
+        raise RegistrationError(404, f"File not found: {path}")

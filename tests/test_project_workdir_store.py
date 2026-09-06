@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 
 from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.database import new_session
+from pypsa_app.backend.errors import PayloadTooLargeError, UnsupportedSourceError
 from pypsa_app.backend.models import Project, Run, User, Visibility
 from pypsa_app.backend.services.network_queries import delete_network_and_record
 from pypsa_app.backend.services.project import delete_project_cascade
@@ -563,7 +564,7 @@ def test_write_refuses_escapes(store_env) -> None:
 def test_write_over_the_limit_raises_and_leaves_no_file(store_env) -> None:
     _db, _user, project = store_env
 
-    with pytest.raises(ValueError, match="too large"):
+    with pytest.raises(PayloadTooLargeError, match="too large"):
         write_workdir_file(project, "data/big.bin", [b"x" * 6], max_bytes=5)
 
     assert not (project_dir(project) / "data" / "big.bin").exists()
@@ -625,7 +626,7 @@ def test_promotion_rejects_files_of_other_types(promote_env) -> None:
     db, user, project, _source = promote_env
     put_file(project, "results/notes.txt")
 
-    with pytest.raises(ValueError, match=r"\.h5, \.nc, \.xlsx"):
+    with pytest.raises(UnsupportedSourceError, match=r"\.h5, \.nc, \.xlsx"):
         promote_network(db, project, "results/notes.txt", user)
 
 

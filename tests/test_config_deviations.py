@@ -10,6 +10,7 @@ from __future__ import annotations
 import pytest
 
 from pypsa_app.backend.services.config_deviations import (
+    ConfigParseError,
     compute_deviations,
     deep_merge,
 )
@@ -123,11 +124,11 @@ def test_empty_yaml_is_treated_as_empty_mapping() -> None:
     assert deviations[0].current == 1
 
 
-def test_unparseable_yaml_raises_value_error() -> None:
-    with pytest.raises(ValueError):  # noqa: PT011
+def test_unparseable_yaml_raises_config_parse_error() -> None:
+    with pytest.raises(ConfigParseError):
         compute_deviations("a: [1, 2", "a: 1\n")
 
 
-def test_non_mapping_top_level_raises_value_error() -> None:
-    with pytest.raises(ValueError):  # noqa: PT011
+def test_non_mapping_top_level_raises_config_parse_error() -> None:
+    with pytest.raises(ConfigParseError, match="config must be a YAML mapping"):
         compute_deviations("- just\n- a\n- list\n", "a: 1\n")

@@ -56,12 +56,8 @@ from pypsa_app.backend.services.project import (
     list_projects_page,
     project_contents,
 )
-from pypsa_app.backend.services.project_registry import (
-    RegistrationError,
-    register_project_dir,
-)
+from pypsa_app.backend.services.project_registry import register_project_dir
 from pypsa_app.backend.services.project_workdir import (
-    WorkspaceNotReadyError,
     has_workflow_clone,
     list_workdir,
     promote_network,
@@ -79,7 +75,6 @@ from pypsa_app.backend.services.workdir_git import (
     snapshot_tree,
 )
 from pypsa_app.backend.services.workspace import (
-    WorkspaceRequestError,
     ensure_ground_truth,
     resolve_workspace_workflow,
     workspace_status,
@@ -261,10 +256,7 @@ async def register_project(
             user_id=str(user.id),
         )
         return JSONResponse(status_code=202, content=queued.model_dump())
-    try:
-        return register_project_dir(db, Path(body.path), user)
-    except RegistrationError as exc:
-        raise HTTPException(exc.status_code, exc.message) from exc
+    return register_project_dir(db, Path(body.path), user)
 
 
 def _is_git_repo(path: Path) -> bool:
@@ -335,10 +327,7 @@ async def create_project_workspace(
     project = auth.model
     if workspace_status(project) == "ready" or project.workflow_sha is not None:
         raise HTTPException(409, "project already has a workspace")
-    try:
-        workflow_url = resolve_workspace_workflow(project, body.workflow)
-    except WorkspaceRequestError as exc:
-        raise HTTPException(exc.status_code, exc.detail) from exc
+    workflow_url = resolve_workspace_workflow(project, body.workflow)
     return await queue_task(
         create_workspace_flow,
         owner=auth.user,
@@ -384,27 +373,22 @@ def get_project_diff(
     project = auth.model
     if not has_workflow_clone(project):
         raise HTTPException(404, "project has no workspace")
-    try:
-        pin = ensure_ground_truth(db, project)
-        base_sha = pin if pin is not None else head_sha(project)
-        if base_sha is None:
-            raise HTTPException(404, "project workspace has no commits")
-        from_tree = commit_tree_of(project, from_ if from_ is not None else base_sha)
-        to_tree = (
-            commit_tree_of(project, to) if to is not None else snapshot_tree(project)
+    pin = ensure_ground_truth(db, project)
+    base_sha = pin if pin is not None else head_sha(project)
+    if base_sha is None:
+        raise HTTPException(404, "project workspace has no commits")
+    from_tree = commit_tree_of(project, from_ if from_ is not None else base_sha)
+    to_tree = commit_tree_of(project, to) if to is not None else snapshot_tree(project)
+    files = [
+        DiffFileEntry(
+            path=change.path,
+            status=change.status,
+            additions=change.additions,
+            deletions=change.deletions,
+            old_path=change.old_path,
         )
-        files = [
-            DiffFileEntry(
-                path=change.path,
-                status=change.status,
-                additions=change.additions,
-                deletions=change.deletions,
-                old_path=change.old_path,
-            )
-            for change in diff_summary(project, from_tree, to_tree)
-        ]
-    except GitReadError as exc:
-        raise HTTPException(422, str(exc)) from exc
+        for change in diff_summary(project, from_tree, to_tree)
+    ]
     return DiffSummaryResponse(
         base_sha=base_sha, from_tree=from_tree, to_tree=to_tree, files=files
     )
@@ -425,12 +409,9 @@ def get_project_diff_file(
     project = auth.model
     if not has_workflow_clone(project):
         raise HTTPException(404, "project has no workspace")
-    try:
-        from_tree = commit_tree_of(project, from_)
-        to_tree = commit_tree_of(project, to)
-        patch = file_patch(project, from_tree, to_tree, path)
-    except GitReadError as exc:
-        raise HTTPException(422, str(exc)) from exc
+    from_tree = commit_tree_of(project, from_)
+    to_tree = commit_tree_of(project, to)
+    patch = file_patch(project, from_tree, to_tree, path)
     if not patch:
         raise HTTPException(404, "path not changed in this diff")
     return PlainTextResponse(patch)
@@ -459,10 +440,7 @@ def get_project_config_deviations(
         user_yaml = user_path.read_text()
     except (InvalidPathError, OSError) as exc:
         raise HTTPException(404, "configfile not found in the workspace") from exc
-    try:
-        deviations = compute_deviations(default_yaml, user_yaml)
-    except ValueError as exc:
-        raise HTTPException(422, str(exc)) from exc
+    deviations = compute_deviations(default_yaml, user_yaml)
     return ConfigDeviationsResponse(
         base_sha=pin,
         configfile=configfile,
@@ -513,14 +491,7 @@ def upload_project_workdir_file(
 ) -> WorkdirEntryResponse:
     """Upload a file to a workdir-relative path. Needs a materialized workspace."""
     max_bytes = settings.max_upload_size_mb * 1024 * 1024
-    try:
-        entry = write_workdir_file(auth.model, path, _iter_upload_file(file), max_bytes)
-    except WorkspaceNotReadyError as exc:
-        raise HTTPException(409, str(exc)) from exc
-    except ValueError as exc:
-        # The only remaining service-level refusal is a size overflow.
-        status = 413 if "too large" in str(exc) else 422
-        raise HTTPException(status, str(exc)) from exc
+    entry = write_workdir_file(auth.model, path, _iter_upload_file(file), max_bytes)
     return WorkdirEntryResponse(
         name=entry.name, path=entry.path, kind=entry.kind, size=entry.size
     )
@@ -542,10 +513,7 @@ def promote_project_network(
         run = load_run(db, body.run_id)
         if run is None or run.project_id != auth.model.id:
             raise HTTPException(422, "run does not belong to this project")
-    try:
-        network = promote_network(db, auth.model, body.path, auth.user, run)
-    except ValueError as exc:
-        raise HTTPException(422, str(exc)) from exc
+    network = promote_network(db, auth.model, body.path, auth.user, run)
     commit_imported_network(db, network)
     db.refresh(network)
     return network

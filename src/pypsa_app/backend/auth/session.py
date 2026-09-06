@@ -154,7 +154,8 @@ class SessionStore:
         """Check if Redis is accessible"""
         try:
             return bool(self.redis_client.ping())
-        except Exception:  # noqa: BLE001 any Redis failure means not reachable
+        except Exception:
+            logger.debug("Redis ping failed", exc_info=True)
             return False
 
 

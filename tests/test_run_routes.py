@@ -1092,6 +1092,7 @@ def test_local_run_workflow_tab_404_without_a_db(app: FastAPI, db: Session) -> N
     res = TestClient(app).get(f"/runs/{run.id}/workflow")
 
     assert res.status_code == 404
+    assert res.json()["detail"] == "Workflow data not available for this run"
 
 
 def test_get_run_refreshes_job_counts_for_a_running_local_run(

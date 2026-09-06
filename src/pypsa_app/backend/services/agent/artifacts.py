@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 
+from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import Run, RunStatus
 from pypsa_app.backend.referee.bundle import check_bundle
 from pypsa_app.backend.referee.config_static import check_config_static
@@ -40,8 +41,10 @@ ARTIFACT_NAMES: frozenset[str] = frozenset({"report.md", "tracker.yaml", "bundle
 _STAGE: Stage = "scoping"
 
 
-class ArtifactError(Exception):
+class ArtifactError(DomainError):
     """Client-facing: names the artifact, never a filesystem path."""
+
+    status_code = 422
 
 
 def _require_known(name: str) -> None:

@@ -147,6 +147,7 @@ def _register(target: Path) -> None:
     from pypsa_app.backend.alembic import run_migrations  # noqa: PLC0415
     from pypsa_app.backend.auth.authenticate import ensure_system_user  # noqa: PLC0415
     from pypsa_app.backend.database import new_session  # noqa: PLC0415
+    from pypsa_app.backend.errors import RegistrationError  # noqa: PLC0415
     from pypsa_app.backend.services import (  # noqa: PLC0415
         network_import,
         project_registry,
@@ -176,11 +177,7 @@ def _register(target: Path) -> None:
             else:
                 imported = network_import.register_network_path(db, target, user)
                 click.echo(f"   Network: {imported.name} ({target})")
-        except (
-            project_registry.RegistrationError,
-            network_import.NetworkRegistrationError,
-            InvalidPathError,
-        ) as exc:
+        except (RegistrationError, InvalidPathError) as exc:
             raise click.ClickException(str(exc)) from exc
 
 

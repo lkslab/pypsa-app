@@ -440,6 +440,47 @@ def test_read_only_user_cannot_promote_in_public_project(
     assert res.status_code == 404
 
 
+def test_upload_over_the_limit_is_a_413(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner = admin_user(db)
+    project = add_project(db, owner)
+    (project_dir(project) / ".git").mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(settings, "max_upload_size_mb", 1)
+
+    res = TestClient(app).post(
+        f"/projects/{project.id}/workdir/files",
+        data={"path": "big.bin"},
+        files={
+            "file": (
+                "big.bin",
+                b"x" * (2 * 1024 * 1024),
+                "application/octet-stream",
+            )
+        },
+    )
+
+    assert res.status_code == 413, res.text
+    assert not (project_dir(project) / "big.bin").exists()
+
+
+def test_promote_route_appends_the_path_to_an_unsupported_suffix(
+    app: FastAPI, db: Session
+) -> None:
+    owner = admin_user(db)
+    project = add_project(db, owner)
+    dest = project_dir(project) / "results" / "notes.txt"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_text("not a network")
+
+    res = TestClient(app).post(
+        f"/projects/{project.id}/promote", json={"path": "results/notes.txt"}
+    )
+
+    assert res.status_code == 422, res.text
+    assert "got: results/notes.txt" in res.json()["detail"]
+
+
 def test_create_workspace_without_workflow_is_409(app: FastAPI, db: Session) -> None:
     owner = add_user(db)
     project = add_project(db, owner)

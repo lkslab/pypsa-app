@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any, TypedDict
 
 import pandas as pd
 
+from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.services.record import connection_table, static_table
 from pypsa_app.backend.utils.serializers import is_nonfinite_float
 
@@ -42,8 +43,10 @@ _LON_RANGE = (-180.0, 180.0)
 _LAT_RANGE = (-90.0, 90.0)
 
 
-class UnknownBusCarrierError(ValueError):
+class UnknownBusCarrierError(DomainError):
     """`bus_carrier` was asked for but no bus in the network carries it."""
+
+    status_code = 404
 
 
 class MapCarrier(TypedDict):

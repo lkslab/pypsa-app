@@ -18,6 +18,7 @@ import shutil
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
+from pypsa_app.backend.errors import DomainError, UnsupportedSourceError
 from pypsa_app.backend.services.network_import import (
     check_source_suffix,
     import_network_file,
@@ -46,8 +47,10 @@ class WorkdirEntry(NamedTuple):
     size: int | None
 
 
-class WorkspaceNotReadyError(Exception):
+class WorkspaceNotReadyError(DomainError):
     """A write needs the workflow checkout, which is not materialized yet."""
+
+    status_code = 409
 
 
 def project_dir(project: Project) -> Path:
@@ -292,9 +295,9 @@ def promote_network(
     source = resolve_workdir_file(project, rel_path)
     try:
         suffix = check_source_suffix(source.name)
-    except ValueError as exc:
+    except UnsupportedSourceError as exc:
         msg = f"{exc}, got: {rel_path}"
-        raise ValueError(msg) from exc
+        raise UnsupportedSourceError(msg) from exc
     tmp = make_temp_path(user.id, suffix)
     shutil.copy(source, tmp)
     try:

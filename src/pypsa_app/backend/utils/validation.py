@@ -9,24 +9,23 @@ from typing import Annotated
 
 from pydantic import AfterValidator, HttpUrl
 
+from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.settings import settings
 
 logger = logging.getLogger(__name__)
 
 
-class InvalidPathError(Exception):
+class InvalidPathError(DomainError):
     """A path was refused. Carries the status the API layer should answer with.
 
     Not an HTTPException: a background flow loads networks through the same
     validation, and an HTTPException escaping there degrades to a generic
-    "unexpected error" instead of saying what was wrong. main.py translates
-    this one, the same way it translates SnakedispatchError.
+    "unexpected error" instead of saying what was wrong. The DomainError
+    handler translates this one, the same way it translates SnakedispatchError.
     """
 
     def __init__(self, status_code: int, detail: str) -> None:
-        self.status_code = status_code
-        self.detail = detail
-        super().__init__(detail)
+        super().__init__(detail, status_code=status_code)
 
 
 def _check_exists(path: Path) -> None:
