@@ -1,6 +1,8 @@
 from logging.config import fileConfig
+from typing import Any, Literal
 
 from sqlalchemy import engine_from_config, pool
+from sqlalchemy.sql.elements import False_, True_
 
 from alembic import context
 from pypsa_app.backend import models  # noqa: F401  registers the tables on Base
@@ -30,6 +32,21 @@ target_metadata = Base.metadata
 # ... etc.
 
 
+def render_item(type_: str, obj: Any, autogen_context: Any) -> str | Literal[False]:
+    """Render boolean server defaults portably.
+
+    Autogenerate renders a boolean server_default as the dialect-dependent
+    sa.text("0"), which then fails to upgrade on Postgres. Emit the portable
+    sa.false()/sa.true() instead. Everything else falls through to alembic's
+    default rendering by returning False.
+    """
+    if type_ == "server_default" and isinstance(obj.arg, False_):
+        return "sa.false()"
+    if type_ == "server_default" and isinstance(obj.arg, True_):
+        return "sa.true()"
+    return False
+
+
 def run_migrations_offline() -> None:
     """Run migrations in 'offline' mode.
 
@@ -48,6 +65,7 @@ def run_migrations_offline() -> None:
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
+        render_item=render_item,
     )
 
     with context.begin_transaction():
@@ -71,7 +89,11 @@ def run_migrations_online() -> None:
     )
 
     with connectable.connect() as connection:
-        context.configure(connection=connection, target_metadata=target_metadata)
+        context.configure(
+            connection=connection,
+            target_metadata=target_metadata,
+            render_item=render_item,
+        )
 
         with context.begin_transaction():
             context.run_migrations()
