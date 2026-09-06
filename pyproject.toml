@@ -219,9 +219,18 @@ ignore = [
     'ANN',      # flake8-annotations
     'SLF001',   # private-member-access, tests legitimately reach into internals
 ]
+"src/pypsa_app/backend/api/**" = ['TID251']
+"src/pypsa_app/backend/main.py" = ['TID251']
+"src/pypsa_app/backend/auth/**" = ['TID251']
+"src/pypsa_app/backend/ratelimit.py" = ['TID251']
+"src/snakedispatch/**" = ['TID251']
+"tests/**" = ['TID251']
 
 [tool.ruff.lint.pylint]
 max-args = 7
 
 [tool.ruff.lint.flake8-tidy-imports]
 ban-relative-imports = "all"
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"fastapi.HTTPException".msg = "Raise a DomainError subclass (backend/errors.py); only the API layer speaks HTTP."

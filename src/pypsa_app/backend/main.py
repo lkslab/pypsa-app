@@ -153,11 +153,12 @@ def _sync_backends(settings: Settings) -> None:
                     backend_name,
                     health.get("status"),
                 )
-            except Exception as e:  # noqa: BLE001
+            except Exception as e:
                 logger.warning(
                     "Snakedispatch backend %s unreachable at startup: %s",
                     backend_name,
                     e,
+                    exc_info=True,
                 )
     finally:
         db.close()

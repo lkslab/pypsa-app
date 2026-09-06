@@ -114,7 +114,7 @@ def _check_output(path: Path, contract: str, verdict: Verdict, label: str) -> No
                     return
         elif path.suffix == ".json":
             json.loads(path.read_text())
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:  # noqa: BLE001 recorded in the verdict, not logged
         verdict.fail(
             "output-unparseable", f"{label}: {path.name}: {type(e).__name__}: {e}"
         )
