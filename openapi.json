@@ -7884,7 +7884,7 @@
   },
   "/api/v1/agent/sessions/{session_id}/artifacts/check": {
    "get": {
-    "description": "Run the report and tracker checks at stage, for an owner or reader.\n\nMirrors the back-channel check route the model itself uses. Registered\nahead of ``/artifacts/{name}`` so \"check\" is never swallowed as an\nartifact name.",
+    "description": "Run the report and tracker checks at stage, for an owner or reader.\n\nRegistered ahead of ``/artifacts/{name}`` so check is never swallowed as\nan artifact name.",
     "operationId": "check_session_artifacts_api_v1_agent_sessions__session_id__artifacts_check_get",
     "parameters": [
      {
@@ -7943,7 +7943,7 @@
   },
   "/api/v1/agent/sessions/{session_id}/artifacts/{name}": {
    "get": {
-    "description": "Peek a session artifact for an owner or reader, never scaffolding it.\n\nUnlike the model's own back-channel read, an observer leaves no trace in\nthe session dir: a fresh report.md/tracker.yaml stay unwritten.",
+    "description": "Peek a session artifact for an owner or reader, never scaffolding it.\n\nUnlike the model's own back-channel read, an observer leaves no trace.\nA fresh report.md/tracker.yaml stay unwritten.",
     "operationId": "get_session_artifact_api_v1_agent_sessions__session_id__artifacts__name__get",
     "parameters": [
      {
