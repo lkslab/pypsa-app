@@ -25,6 +25,7 @@ from prefect.exceptions import ObjectNotFound
 from prefect.states import Cancelling
 
 from pypsa_app.backend.database import new_session
+from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import Project, Run, RunStatus
 from pypsa_app.backend.services.project_workdir import (
     snkmt_db_path as _project_snkmt_db_path,
@@ -58,8 +59,13 @@ _DRAIN_MIN_WAIT = 2.0
 _DRAIN_TIMEOUT = 10.0
 
 
-class NoWorkflowDataError(Exception):
+_NO_WORKFLOW_DATA_MSG = "Workflow data not available for this run"
+
+
+class NoWorkflowDataError(DomainError):
     """No snkmt workflow data exists yet for this run's project."""
+
+    status_code = 404
 
 
 def snkmt_db_path(project: Project) -> Path:
@@ -265,10 +271,10 @@ def local_run_workflow(project: Project) -> dict[str, Any]:
     """
     db_path = snkmt_db_path(project)
     if not db_path.is_file():
-        raise NoWorkflowDataError
+        raise NoWorkflowDataError(_NO_WORKFLOW_DATA_MSG)
     data = snkmt.fetch_workflow_data(db_path)
     if data.workflow is None or data.workflow_id is None:
-        raise NoWorkflowDataError
+        raise NoWorkflowDataError(_NO_WORKFLOW_DATA_MSG)
 
     jobs_by_rule: dict[str, list[dict[str, Any]]] = {}
     for j in data.jobs:

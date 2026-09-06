@@ -22,3 +22,15 @@ class RegistrationError(DomainError):
 
     def __init__(self, status_code: int, detail: str) -> None:
         super().__init__(detail, status_code=status_code)
+
+
+class UnsupportedSourceError(DomainError):
+    """A file's extension is not one of the accepted network source formats."""
+
+    status_code = 422
+
+
+class PayloadTooLargeError(DomainError):
+    """A streamed upload exceeded the configured size limit."""
+
+    status_code = 413

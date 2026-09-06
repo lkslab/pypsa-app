@@ -136,10 +136,32 @@ def test_an_unsupported_extension_is_refused_before_a_task_is_queued(
         "/networks/", files={"file": (archive.name, archive.read_bytes())}
     )
 
-    assert res.status_code == 400
+    assert res.status_code == 422
     assert res.json()["detail"] == "Only .h5, .nc, .xlsx files are accepted"
     with new_session() as db:
         assert not db.scalars(select(Network)).all()
+
+
+def test_an_upload_over_the_limit_is_a_413_and_leaves_no_temp_file(
+    app: FastAPI, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "max_upload_size_mb", 1)
+    oversized = tmp_path / "big.nc"
+    oversized.write_bytes(b"x" * (2 * 1024 * 1024))
+
+    res = TestClient(app).post(
+        "/networks/",
+        files={
+            "file": (
+                oversized.name,
+                oversized.read_bytes(),
+                "application/octet-stream",
+            )
+        },
+    )
+
+    assert res.status_code == 413, res.text
+    assert list(settings.networks_path.rglob("_upload_*")) == []
 
 
 def test_a_corrupt_source_fails_the_task_and_files_no_network(
@@ -208,5 +230,5 @@ def test_a_url_of_an_unsupported_type_is_refused(app: FastAPI) -> None:
         "/networks/from-url", json={"url": "https://example.com/grid.zip"}
     )
 
-    assert res.status_code == 400
+    assert res.status_code == 422
     assert res.json()["detail"] == "Only .h5, .nc, .xlsx files are accepted"
