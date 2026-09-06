@@ -87,12 +87,12 @@ def test_a_queueing_failure_does_not_orphan_the_uploaded_temp_file(
     app: FastAPI, sources: dict[str, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A 503 while the task backend is still starting up must not leak a temp file."""
-    from fastapi import HTTPException
-
     from pypsa_app.backend.api.routes import network_ingest
+    from pypsa_app.backend.errors import TaskBackendUnavailableError
 
     async def failing_queue_task(*args: object, **kwargs: object) -> None:
-        raise HTTPException(503, "Task backend is starting up, retry shortly")
+        msg = "Task backend is starting up, retry shortly"
+        raise TaskBackendUnavailableError(msg)
 
     monkeypatch.setattr(network_ingest, "queue_task", failing_queue_task)
     client = TestClient(app)

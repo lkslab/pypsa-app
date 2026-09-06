@@ -173,7 +173,8 @@ async def test_queue_task_is_503_while_the_prefect_api_is_unreachable(
     """Local mode boots its ephemeral API behind the HTTP server, so a task
     submitted in that window must read as retryable, not as a 500."""
     import httpx
-    from fastapi import HTTPException
+
+    from pypsa_app.backend.errors import TaskBackendUnavailableError
 
     async def _unreachable(*args: object, **kwargs: object) -> None:
         raise httpx.ConnectError("All connection attempts failed")
@@ -182,7 +183,7 @@ async def test_queue_task_is_503_while_the_prefect_api_is_unreachable(
 
     with new_session() as db:
         owner = db.scalar(select(User).where(User.username == "system"))
-        with pytest.raises(HTTPException) as excinfo:
+        with pytest.raises(TaskBackendUnavailableError) as excinfo:
             await dispatch.queue_task(
                 get_statistics_flow,
                 owner=owner,

@@ -11,7 +11,6 @@ from typing import Any
 from uuid import UUID
 
 import httpx
-from fastapi import HTTPException
 from prefect.client.orchestration import get_client
 from prefect.client.schemas.objects import FlowRun, State, StateType
 from prefect.deployments.flow_runs import arun_deployment
@@ -20,6 +19,7 @@ from prefect.flows import Flow
 from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
+from pypsa_app.backend.errors import TaskBackendUnavailableError
 from pypsa_app.backend.models import TaskOwner, User
 from pypsa_app.backend.schemas.task import TaskQueuedResponse, TaskStatusResponse
 from pypsa_app.backend.settings import API_V1_PREFIX
@@ -59,7 +59,8 @@ async def queue_task(
         # registers its deployments asynchronously (no deployment yet), and in
         # local mode the ephemeral Prefect API comes up behind the HTTP server
         # (nothing listening yet).
-        raise HTTPException(503, "Task backend is starting up, retry shortly") from e
+        msg = "Task backend is starting up, retry shortly"
+        raise TaskBackendUnavailableError(msg) from e
     task_id = str(flow_run.id)
     _record_owner(db, task_id, owner.id)
     logger.debug("Queued flow run", extra={"flow_name": flow.name, "task_id": task_id})
