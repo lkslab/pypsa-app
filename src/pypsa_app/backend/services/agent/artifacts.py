@@ -69,6 +69,17 @@ def read_artifact(project: Project, session_id: uuid.UUID, name: str) -> str:
     return scaffold
 
 
+def peek_artifact(project: Project, session_id: uuid.UUID, name: str) -> str | None:
+    """Read an artifact without scaffolding. None when the file does not exist.
+
+    For an observer, not the model: unlike `read_artifact`, a fresh session's
+    report.md/tracker.yaml stay unwritten, so a read leaves no trace.
+    """
+    _require_known(name)
+    path = session_dir(project, session_id) / name
+    return path.read_text() if path.is_file() else None
+
+
 def _check(project: Project, session_id: uuid.UUID, name: str, text: str) -> Verdict:
     sdir = session_dir(project, session_id)
     if name == "report.md":
