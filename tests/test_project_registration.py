@@ -19,10 +19,10 @@ from sqlalchemy import select
 from pypsa_app.backend.api.routes.projects import local_router
 from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.database import new_session
+from pypsa_app.backend.errors import RegistrationError
 from pypsa_app.backend.models import Project, User
 from pypsa_app.backend.services import workdir_git
 from pypsa_app.backend.services.project_registry import (
-    RegistrationError,
     clone_and_register,
     register_project_dir,
 )

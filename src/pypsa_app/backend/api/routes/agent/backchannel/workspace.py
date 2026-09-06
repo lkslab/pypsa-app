@@ -19,7 +19,6 @@ from pypsa_app.backend.schemas.agent import (
 from pypsa_app.backend.schemas.project import WorkspaceStatusResponse
 from pypsa_app.backend.services.workdir_git import GitReadError
 from pypsa_app.backend.services.workspace import (
-    WorkspaceRequestError,
     ensure_ground_truth,
     resolve_workspace_workflow,
     workspace_status,
@@ -39,10 +38,7 @@ async def create_agent_workspace(
     project = session_project(db, context)
     if workspace_status(project) == "ready" or project.workflow_sha is not None:
         raise HTTPException(409, "project already has a workspace")
-    try:
-        workflow_url = resolve_workspace_workflow(project, body.workflow)
-    except WorkspaceRequestError as exc:
-        raise HTTPException(exc.status_code, exc.detail) from exc
+    workflow_url = resolve_workspace_workflow(project, body.workflow)
     queued = await queue_task(
         create_workspace_flow,
         owner=context.user,

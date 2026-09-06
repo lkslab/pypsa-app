@@ -16,10 +16,10 @@ from unittest.mock import MagicMock, patch
 import pytest
 from click.testing import CliRunner
 
+from pypsa_app.backend.errors import RegistrationError
 from pypsa_app.backend.services.network_import import (
     register_network_path as real_register_network_path,
 )
-from pypsa_app.backend.services.project_registry import RegistrationError
 from pypsa_app.backend.settings import SERVER_ONLY_FIELDS, Settings, settings
 from pypsa_app.cli import main
 

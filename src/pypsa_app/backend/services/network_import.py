@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 
+from pypsa_app.backend.errors import RegistrationError
 from pypsa_app.backend.models import Network, Permission, User, Visibility
 from pypsa_app.backend.permissions import has_permission
 from pypsa_app.backend.services.network_info import NetworkDbInfo, extract_network_info
@@ -180,19 +181,6 @@ def _write_record(n: pypsa.Network, target_dir: Path, network_id: uuid.UUID) -> 
     return dest
 
 
-class NetworkRegistrationError(Exception):
-    """A file was refused. Carries the status the API should answer with.
-
-    Not an HTTPException, since this also runs from the CLI where that would
-    surface as an opaque unexpected error.
-    """
-
-    def __init__(self, status_code: int, message: str) -> None:
-        self.status_code = status_code
-        self.message = message
-        super().__init__(message)
-
-
 def register_network_path(db: Session, path: Path, user: User) -> Network:
     """Adopt the network file at ``path`` as a network owned by ``user``.
 
@@ -218,7 +206,7 @@ def register_network_path(db: Session, path: Path, user: User) -> Network:
     except (OSError, RecordError) as exc:
         # The user picks the file, so a read failure is a refusal, not a crash.
         msg = f"{path.name} is not a readable network file"
-        raise NetworkRegistrationError(422, msg) from exc
+        raise RegistrationError(422, msg) from exc
 
 
 def _register_or_refresh(
@@ -285,9 +273,9 @@ def _refresh_registered_network(network: Network, path: Path) -> Path:
 def _validate_registration_path(path: Path) -> None:
     """Refuse anything but an existing network file at an absolute path."""
     if not path.is_absolute():
-        raise NetworkRegistrationError(422, "path must be absolute")
+        raise RegistrationError(422, "path must be absolute")
     if path.suffix.lower() not in SUPPORTED_SOURCE_SUFFIXES:
         msg = f"only {ACCEPTED_SOURCE_SUFFIXES} files can be registered"
-        raise NetworkRegistrationError(422, msg)
+        raise RegistrationError(422, msg)
     if not path.is_file():
-        raise NetworkRegistrationError(404, f"File not found: {path}")
+        raise RegistrationError(404, f"File not found: {path}")

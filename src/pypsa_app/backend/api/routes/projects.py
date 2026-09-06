@@ -56,10 +56,7 @@ from pypsa_app.backend.services.project import (
     list_projects_page,
     project_contents,
 )
-from pypsa_app.backend.services.project_registry import (
-    RegistrationError,
-    register_project_dir,
-)
+from pypsa_app.backend.services.project_registry import register_project_dir
 from pypsa_app.backend.services.project_workdir import (
     WorkspaceNotReadyError,
     has_workflow_clone,
@@ -79,7 +76,6 @@ from pypsa_app.backend.services.workdir_git import (
     snapshot_tree,
 )
 from pypsa_app.backend.services.workspace import (
-    WorkspaceRequestError,
     ensure_ground_truth,
     resolve_workspace_workflow,
     workspace_status,
@@ -261,10 +257,7 @@ async def register_project(
             user_id=str(user.id),
         )
         return JSONResponse(status_code=202, content=queued.model_dump())
-    try:
-        return register_project_dir(db, Path(body.path), user)
-    except RegistrationError as exc:
-        raise HTTPException(exc.status_code, exc.message) from exc
+    return register_project_dir(db, Path(body.path), user)
 
 
 def _is_git_repo(path: Path) -> bool:
@@ -335,10 +328,7 @@ async def create_project_workspace(
     project = auth.model
     if workspace_status(project) == "ready" or project.workflow_sha is not None:
         raise HTTPException(409, "project already has a workspace")
-    try:
-        workflow_url = resolve_workspace_workflow(project, body.workflow)
-    except WorkspaceRequestError as exc:
-        raise HTTPException(exc.status_code, exc.detail) from exc
+    workflow_url = resolve_workspace_workflow(project, body.workflow)
     return await queue_task(
         create_workspace_flow,
         owner=auth.user,

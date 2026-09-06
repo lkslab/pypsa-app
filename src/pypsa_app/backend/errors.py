@@ -11,3 +11,14 @@ class DomainError(Exception):
         if status_code is not None:
             self.status_code = status_code
         super().__init__(detail)
+
+
+class RegistrationError(DomainError):
+    """A directory or network file was refused for registration.
+
+    Not an HTTPException, since this also runs from the CLI and from a
+    background flow, where that would surface as an opaque unexpected error.
+    """
+
+    def __init__(self, status_code: int, detail: str) -> None:
+        super().__init__(detail, status_code=status_code)
