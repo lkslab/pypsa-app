@@ -434,7 +434,7 @@ def test_get_baseline_with_missing_overlay_is_409(
 
 
 def test_variants_route_unknown_model_is_422(client: TestClient, db: Session) -> None:
-    """The knowledge fixture carries no `pypsa-earth` recipe: `list_variants`
+    """The knowledge fixture carries no `pypsa-earth` recipe, so `list_variants`
     raises `ProfileError`, answered directly by the DomainError handler."""
     user = add_user(db, UserRole.ADMIN)
     token = _mint_turn_without_project(db, user)
