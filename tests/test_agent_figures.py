@@ -204,6 +204,7 @@ def test_upload_unsupported_extension_is_422(
     r = _upload(agent_client, token, filename="report.pdf", content=b"%PDF-1.4")
 
     assert r.status_code == 422
+    assert r.json()["detail"] == "unsupported figure type"
 
 
 def test_upload_oversize_is_413_and_leaves_no_file(
