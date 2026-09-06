@@ -15,7 +15,7 @@ from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
+from fastapi import APIRouter, Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -24,6 +24,7 @@ from starlette.responses import Response
 
 from pypsa_app.backend.__version__ import __description__, __version__
 from pypsa_app.backend.alembic import run_migrations
+from pypsa_app.backend.api.error_handlers import install_exception_handlers
 from pypsa_app.backend.api.routes import (
     admin,
     agent,
@@ -45,7 +46,6 @@ from pypsa_app.backend.cache import get_cache_service
 from pypsa_app.backend.database import get_engine, new_session
 from pypsa_app.backend.models import SnakedispatchBackend
 from pypsa_app.backend.ratelimit import build_rate_limiter, rate_limit_default
-from pypsa_app.backend.services.agent.client import AgentServiceError
 from pypsa_app.backend.services.agent.resume import heal_orphaned_streaming
 from pypsa_app.backend.services.backend_registry import (
     LOCAL_BACKEND_NAME,
@@ -53,7 +53,6 @@ from pypsa_app.backend.services.backend_registry import (
     backend_registry,
 )
 from pypsa_app.backend.services.run_reconcile import ReconcileHealth, run_reconcile_loop
-from pypsa_app.backend.services.snakedispatch import SnakedispatchError
 from pypsa_app.backend.settings import (
     API_V1_PREFIX,
     Settings,
@@ -61,7 +60,6 @@ from pypsa_app.backend.settings import (
 )
 from pypsa_app.backend.settings import settings as default_settings
 from pypsa_app.backend.tasks.serving import start_local_prefect
-from pypsa_app.backend.utils.validation import InvalidPathError
 
 
 class _ContextFormatter(logging.Formatter):
@@ -320,48 +318,6 @@ def _add_middleware(app: FastAPI, settings: Settings) -> None:
     )
 
 
-def _add_exception_handlers(app: FastAPI) -> None:
-    @app.exception_handler(SnakedispatchError)
-    async def snakedispatch_exception_handler(
-        request: Request,  # noqa: ARG001 FastAPI exception handler signature
-        exc: SnakedispatchError,
-    ) -> JSONResponse:
-        return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
-
-    @app.exception_handler(AgentServiceError)
-    async def agent_service_exception_handler(
-        request: Request,  # noqa: ARG001 FastAPI exception handler signature
-        exc: AgentServiceError,
-    ) -> JSONResponse:
-        return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
-
-    @app.exception_handler(InvalidPathError)
-    async def invalid_path_handler(
-        request: Request,  # noqa: ARG001 FastAPI exception handler signature
-        exc: InvalidPathError,
-    ) -> JSONResponse:
-        return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
-
-    @app.exception_handler(Exception)
-    async def global_exception_handler(
-        request: Request, exc: Exception
-    ) -> JSONResponse:
-        if isinstance(exc, HTTPException):
-            raise exc
-
-        logger.error(
-            "Unexpected %s handling %s %s",
-            exc.__class__.__name__,
-            request.method,
-            request.url.path,
-            exc_info=exc,
-        )
-        return JSONResponse(
-            status_code=500,
-            content={"detail": "An internal server error occurred"},
-        )
-
-
 def _include_routers(app: FastAPI, settings: Settings) -> None:
     """Mount the routers this deployment offers.
 
@@ -509,7 +465,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
 
     _add_middleware(app, settings)
-    _add_exception_handlers(app)
+    install_exception_handlers(app)
     _include_routers(app, settings)
     _add_service_routes(app, settings)
     # Last: its catch-all route would otherwise swallow everything after it.

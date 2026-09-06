@@ -8,16 +8,15 @@ from typing import Any
 
 import httpx
 
+from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.settings import settings
 
 
-class AgentServiceError(Exception):
+class AgentServiceError(DomainError):
     """Error communicating with the agent service."""
 
     def __init__(self, status_code: int, detail: str) -> None:
-        self.status_code = status_code
-        self.detail = detail
-        super().__init__(detail)
+        super().__init__(detail, status_code=status_code)
 
 
 @dataclass
