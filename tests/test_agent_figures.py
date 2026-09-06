@@ -16,7 +16,11 @@ from pypsa_app.backend.models import (
     UserRole,
     Visibility,
 )
-from pypsa_app.backend.services.agent.figures import figure_path, next_figure_index
+from pypsa_app.backend.services.agent.figures import (
+    FigureError,
+    figure_path,
+    next_figure_index,
+)
 from pypsa_app.backend.services.project_workdir import project_dir, session_dir
 from pypsa_app.backend.settings import API_V1_PREFIX
 from tests.helpers.agent import mint_turn
@@ -246,7 +250,7 @@ def test_get_with_trailing_newline_figure_id_is_404(
     project = _add_project(db, user)
     _token, session = mint_turn(db, user, project)
 
-    with pytest.raises(ValueError, match="malformed figure id"):
+    with pytest.raises(FigureError, match="Figure not found"):
         figure_path(project, session.id, f"{uuid.uuid4().hex}.png\n")
 
     r = agent_client.get(
@@ -342,7 +346,7 @@ def test_figure_path_rejects_malformed_rendered_card_ids(
     project = _add_project(db, user)
     _token, session = mint_turn(db, user, project)
 
-    with pytest.raises(ValueError, match="malformed figure id"):
+    with pytest.raises(FigureError, match="Figure not found"):
         figure_path(project, session.id, figure_id)
 
 

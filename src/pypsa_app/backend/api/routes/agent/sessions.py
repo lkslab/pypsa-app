@@ -214,10 +214,7 @@ def get_agent_figure(
     project = session.project
     if project is None:
         raise HTTPException(404, "Figure not found")
-    try:
-        path = figure_path(project, session.id, figure_id)
-    except ValueError as exc:
-        raise HTTPException(404, "Figure not found") from exc
+    path = figure_path(project, session.id, figure_id)
     if not path.is_file():
         raise HTTPException(404, "Figure not found")
     media_type = FIGURE_MEDIA[path.suffix]

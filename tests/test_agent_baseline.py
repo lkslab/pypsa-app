@@ -41,6 +41,7 @@ from pypsa_app.backend.services.agent.baseline import (
 from pypsa_app.backend.services.agent.baseline_profile import read_variant
 from pypsa_app.backend.services.backend_registry import LOCAL_BACKEND_URL
 from pypsa_app.backend.services.project_workdir import (
+    baseline_config_relpath,
     project_dir,
     write_baseline_config,
 )
@@ -399,6 +400,53 @@ def test_get_baseline_without_a_run_is_404(
     )
 
     assert r.status_code == 404
+
+
+def test_get_baseline_with_missing_overlay_is_409(
+    client: TestClient, db: Session, tmp_path: Path
+) -> None:
+    """A completed baseline run whose overlay was never written (or has since
+    gone missing) answers 409, converted by `baseline_state` itself with no
+    route-level except needed."""
+    user = add_user(db, UserRole.ADMIN)
+    repo = _local_git_repo(tmp_path)
+    token, project = _mint_turn_with_registered_project(db, user, repo)
+    run = Run(
+        id=uuid.uuid4(),
+        user_id=project.user_id,
+        project_id=project.id,
+        workflow="https://example.invalid/wf",
+        configfile=baseline_config_relpath(DEFAULT_VARIANT),
+        kind="baseline",
+        status=RunStatus.COMPLETED,
+    )
+    db.add(run)
+    db.commit()
+
+    r = client.get(
+        f"{AGENT_PREFIX}/baseline",
+        params={"model": MODEL, "variant": DEFAULT_VARIANT},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 409, r.text
+    assert r.json()["detail"] == "Baseline overlay is missing from the workdir"
+
+
+def test_variants_route_unknown_model_is_422(client: TestClient, db: Session) -> None:
+    """The knowledge fixture carries no `pypsa-earth` recipe: `list_variants`
+    raises `ProfileError`, answered directly by the DomainError handler."""
+    user = add_user(db, UserRole.ADMIN)
+    token = _mint_turn_without_project(db, user)
+
+    r = client.get(
+        f"{AGENT_PREFIX}/baseline/variants",
+        params={"model": "pypsa-earth"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 422, r.text
+    assert "pypsa-earth" in r.json()["detail"]
 
 
 def test_post_baseline_creates_a_run_and_is_idempotent(

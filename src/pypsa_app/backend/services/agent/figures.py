@@ -12,6 +12,7 @@ import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from pypsa_app.backend.errors import DomainError, UnsupportedSourceError
 from pypsa_app.backend.services.network_import import stream_to_file_with_limit
 from pypsa_app.backend.services.project_workdir import ensure_session_dir, session_dir
 
@@ -35,6 +36,12 @@ _FIGURE_ID_RE = re.compile(
 _INDEX_DIR_RE = re.compile(r"^(\d+)-")
 
 
+class FigureError(DomainError):
+    """A figure could not be stored or resolved. Client-facing."""
+
+    status_code = 422
+
+
 def store_figure(
     project: Project,
     session_id: uuid.UUID,
@@ -51,7 +58,7 @@ def store_figure(
     suffix = Path(filename).suffix.lower()
     if suffix not in FIGURE_MEDIA:
         msg = "unsupported figure type"
-        raise ValueError(msg)
+        raise UnsupportedSourceError(msg)
     figures_dir = ensure_session_dir(project, session_id) / "figures"
     figures_dir.mkdir(parents=True, exist_ok=True)
     figure_id = f"{uuid.uuid4().hex}{suffix}"
@@ -67,8 +74,8 @@ def store_figure(
 def figure_path(project: Project, session_id: uuid.UUID, figure_id: str) -> Path:
     """The path a `figure_id` names, validated but not checked for existence."""
     if not _FIGURE_ID_RE.fullmatch(figure_id):
-        msg = "malformed figure id"
-        raise ValueError(msg)
+        msg = "Figure not found"
+        raise FigureError(msg, status_code=404)
     return session_dir(project, session_id) / "figures" / figure_id
 
 

@@ -19,16 +19,11 @@ from pypsa_app.backend.schemas.agent import (
     AgentBaselineVariants,
 )
 from pypsa_app.backend.services.agent.baseline import (
-    BaselineError,
     baseline_state,
     ensure_baseline,
     find_baseline,
 )
-from pypsa_app.backend.services.agent.baseline_profile import (
-    ProfileError,
-    list_variants,
-)
-from pypsa_app.backend.services.project_workdir import WorkspaceNotReadyError
+from pypsa_app.backend.services.agent.baseline_profile import list_variants
 from pypsa_app.backend.services.run_dispatch import get_user_backends
 from pypsa_app.backend.settings import settings
 
@@ -47,10 +42,7 @@ def get_agent_baseline_variants(
     A pure knowledge-base lookup, unscoped to the session's project. Still
     turn-token gated, like every other back-channel route.
     """
-    try:
-        variants = list_variants(settings.knowledge_path, model)
-    except ProfileError as exc:
-        raise HTTPException(422, str(exc)) from exc
+    variants = list_variants(settings.knowledge_path, model)
     return AgentBaselineVariants(model=model, variants=variants)
 
 
@@ -66,14 +58,7 @@ def get_agent_baseline(
     run = find_baseline(db, project, variant)
     if run is None:
         raise HTTPException(404, "No baseline run for this variant")
-    try:
-        state = baseline_state(project, run, model=model)
-    except (BaselineError, ProfileError) as exc:
-        raise HTTPException(422, str(exc)) from exc
-    except FileNotFoundError as exc:
-        raise HTTPException(
-            409, "Baseline overlay is missing from the workdir"
-        ) from exc
+    state = baseline_state(project, run, model=model)
     return AgentBaselineResponse(
         run_id=state.run_id,
         name=state.variant,
@@ -115,25 +100,16 @@ async def create_agent_baseline(
             400, "backend_id is required when multiple backends are available"
         )
 
-    try:
-        run, created = await ensure_baseline(
-            db,
-            user=user,
-            session=session,
-            project=project,
-            backend=backend,
-            model=body.model,
-            variant=body.variant,
-        )
-        state = baseline_state(project, run, model=body.model)
-    except (BaselineError, ProfileError) as exc:
-        raise HTTPException(422, str(exc)) from exc
-    except WorkspaceNotReadyError as exc:
-        raise HTTPException(409, str(exc)) from exc
-    except FileNotFoundError as exc:
-        raise HTTPException(
-            409, "Baseline overlay is missing from the workdir"
-        ) from exc
+    run, created = await ensure_baseline(
+        db,
+        user=user,
+        session=session,
+        project=project,
+        backend=backend,
+        model=body.model,
+        variant=body.variant,
+    )
+    state = baseline_state(project, run, model=body.model)
 
     logger.info(
         "Agent baseline %s",
