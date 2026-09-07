@@ -231,7 +231,7 @@ export function ChatPane({
     return (
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col items-stretch justify-center gap-6 px-6">
-          <h2 className="text-center text-lg font-medium">Where would you like to start?</h2>
+          <h2 className="text-center text-2xl font-semibold">Where would you like to start?</h2>
           <p className="text-center text-sm text-muted-foreground">
             Ask about this project&apos;s networks, or have a report written.
           </p>

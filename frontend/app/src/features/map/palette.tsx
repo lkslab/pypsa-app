@@ -53,7 +53,7 @@ export function MapPalette(props: {
   const hits = search.hits.slice(0, HIT_CAP)
 
   return (
-    <div className="absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-0.5 rounded-full border border-border bg-popover p-1 text-popover-foreground shadow-sm ring-1 ring-foreground/10 @max-2xl:bottom-9">
+    <div className="absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-0.5 rounded-full border border-border bg-popover p-1 text-popover-foreground shadow-sm ring-1 ring-foreground/10 @max-3xl:bottom-9">
       <IconButton
         label="Pan"
         aria-pressed={mode === "pan"}
