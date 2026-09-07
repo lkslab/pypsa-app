@@ -24,12 +24,42 @@ from sqlalchemy.orm import Session
 import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.api.deps import get_current_user_optional
 from pypsa_app.backend.api.error_handlers import install_exception_handlers
+from pypsa_app.backend.auth import oidc as oidc_module
 from pypsa_app.backend.auth import session as session_module
 from pypsa_app.backend.database import _session_factory, get_engine, new_session
 from pypsa_app.backend.migrations import run_migrations
 from pypsa_app.backend.models import User, UserRole
 from pypsa_app.backend.services.record import write_network_record
 from pypsa_app.backend.settings import settings
+
+
+class FakeFlowRedis:
+    """In-memory stand-in for the generic key ops oidc.py's flow store uses.
+
+    Only setex/get/getdel/delete: the subset of the redis-py surface the
+    OIDC state store touches. TTL is accepted but not clock-driven - tests
+    that need an expired key call expire_now instead of sleeping.
+    """
+
+    def __init__(self) -> None:
+        self._kv: dict[str, str] = {}
+
+    def setex(self, key: str, ttl: int, value: str) -> None:
+        del ttl  # matches redis-py's signature; TTL is not clock-enforced here
+        self._kv[key] = value
+
+    def get(self, key: str) -> str | None:
+        return self._kv.get(key)
+
+    def getdel(self, key: str) -> str | None:
+        return self._kv.pop(key, None)
+
+    def delete(self, key: str) -> int:
+        return 1 if self._kv.pop(key, None) is not None else 0
+
+    def expire_now(self, key: str) -> None:
+        """Test hook: simulate the key's TTL having elapsed."""
+        self._kv.pop(key, None)
 
 
 class FakeSessionStore:
@@ -46,6 +76,9 @@ class FakeSessionStore:
         # session_id -> (user_id, remaining_ttl_seconds)
         self._sessions: dict[str, tuple[UUID, int]] = {}
         self.expire_calls = 0
+        # Backs oidc.py's flow-state store, which reaches through
+        # get_session_store().redis_client rather than a session-specific method.
+        self.redis_client = FakeFlowRedis()
 
     def create_session(self, user_id: UUID) -> str:
         session_id = secrets.token_urlsafe(32)
@@ -106,6 +139,7 @@ def fake_session_store(
     import pypsa_app.backend.auth.authenticate as authenticate_module
 
     monkeypatch.setattr(authenticate_module, "get_session_store", lambda: store)
+    monkeypatch.setattr(oidc_module, "get_session_store", lambda: store)
     return store
 
 
