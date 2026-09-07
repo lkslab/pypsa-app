@@ -977,7 +977,9 @@ export interface paths {
         /**
          * Post Message
          * @description Async on purpose. start_turn needs the running event loop, and a sync
-         *     route would execute in a threadpool thread without one.
+         *     route would execute in a threadpool thread without one. Every DB touch
+         *     behind the refusals and the new message pair happens in `open_turn`,
+         *     off the loop.
          */
         post: operations["post_message_api_v1_agent_sessions__session_id__messages_post"];
         delete?: never;

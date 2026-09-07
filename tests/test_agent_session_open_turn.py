@@ -18,8 +18,6 @@ from pypsa_app.backend.services.agent.session import (
 )
 from pypsa_app.backend.settings import settings
 
-pytestmark = pytest.mark.prefect
-
 
 @pytest.fixture
 def app(app_factory) -> FastAPI:
