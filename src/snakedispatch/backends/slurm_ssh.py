@@ -92,8 +92,8 @@ class SlurmSSHBackend(ComputeBackend):
     runs Snakemake via pixi in a detached process, and monitors via polling.
     """
 
-    # Keyed workdirs need storage shared with the caller, which SSH lacks.
-    accepts_workdir_key = False
+    # An in-place workdir needs storage shared with the caller, which SSH lacks.
+    accepts_workdir_path = False
 
     def __init__(self, config: SlurmSSHConfig) -> None:
         self._config = config

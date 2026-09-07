@@ -25,7 +25,6 @@ class ExecuteJobParams:
 
     configfile: str | None = None
     git_ref: str | None = None
-    workdir_key: str | None = None
     workdir_path: str | None = None
     snakemake_args: list[str] | None = None
     extra_files: dict[str, str] | None = None
@@ -34,7 +33,7 @@ class ExecuteJobParams:
     @property
     def workdir_lock_key(self) -> str | None:
         """Serialization key of the persistent workdir, None for ephemeral jobs."""
-        return self.workdir_key or self.workdir_path
+        return self.workdir_path
 
 
 logger = logging.getLogger(__name__)
@@ -147,9 +146,9 @@ async def try_cleanup_keyed_job(
 ) -> None:
     """Clean up an in-place job without disturbing a successor on the same workdir.
 
-    lock_key is the job's workdir_key or workdir_path, whichever it ran under.
-    Callers passing kill=True must schedule this before cancelling the job's
-    execute task, so the pid file still belongs to the job being killed.
+    lock_key is the job's workdir_path. Callers passing kill=True must schedule
+    this before cancelling the job's execute task, so the pid file still
+    belongs to the job being killed.
     Control files are only removed under that lock, never while another
     job runs in the shared workdir. Without a kill the job is long terminal,
     a busy key then means a successor already scrubbed its control files and
@@ -193,9 +192,8 @@ async def execute_job(
 ) -> None:
     """Background task: prepare, launch, and monitor a Snakemake workflow.
 
-    Jobs sharing a persistent workdir (same workdir_key or same workdir_path)
-    are serialized FIFO via the workdir_locks registry. The job stays PENDING
-    while it waits for that lock.
+    Jobs sharing the same workdir_path are serialized FIFO via the
+    workdir_locks registry. The job stays PENDING while it waits for that lock.
     """
     params = params or ExecuteJobParams()
     record = store.get_job(job_id)
@@ -209,18 +207,12 @@ async def execute_job(
     try:
         async with lock:
             git_dirty: bool | None = None
-            if lock_key is not None:
-                keyed = await backend.prepare_keyed(
-                    job_id,
-                    params.workdir_key,
-                    cast("str", workflow),
-                    params.git_ref,
-                    workdir_path=params.workdir_path,
-                )
-                work_dir = keyed.work_dir
-                git_ref = keyed.git_ref
-                git_sha = keyed.git_sha
-                git_dirty = keyed.git_dirty
+            if params.workdir_path is not None:
+                in_place = await backend.prepare_in_place(job_id, params.workdir_path)
+                work_dir = in_place.work_dir
+                git_ref = in_place.git_ref
+                git_sha = in_place.git_sha
+                git_dirty = in_place.git_dirty
             else:
                 work_dir, git_ref, git_sha = await backend.prepare(
                     job_id, cast("str", workflow), params.git_ref
