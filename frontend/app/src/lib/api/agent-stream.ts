@@ -164,10 +164,12 @@ export function useAgentTurn(sessionId: string | null, messageId: string | null)
       setUsage(data)
     })
     source.addEventListener("error", (e: MessageEvent) => {
-      // A transport drop fires the same event type without a payload; the
-      // browser retries on its own, so just count consecutive drops.
+      // A transport drop fires the same event type without a payload. The
+      // browser retries on its own, so a drop is only counted, except a
+      // fatal close (readyState CLOSED, e.g. the reconnect got an HTTP
+      // error) never retries, so it errors at once.
       if (!e.data) {
-        if (++reconnects > MAX_RECONNECTS) {
+        if (source.readyState === EventSource.CLOSED || ++reconnects > MAX_RECONNECTS) {
           source.close()
           setError("Connection to the assistant was lost.")
           setStatus("error")

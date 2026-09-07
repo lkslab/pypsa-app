@@ -675,8 +675,8 @@ async def test_generic_failure_message_is_truncated_and_typed(
     )
     buffer = turns.get_buffer(msg.id)
     task = turns._tasks[msg.id]
-    events = [event async for event in buffer.subscribe()]
     await asyncio.wait_for(task, 5)
+    events = [event async for event in buffer.subscribe()]
 
     error = next(e for e in events if e.event == "error")
     assert error.data["kind"] == "internal"

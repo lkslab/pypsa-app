@@ -5,10 +5,10 @@ resubscribes and replays, and a closed tab does not kill the turn. In-memory
 is fine for the single API process. Redis streams can replace this for
 multi-process deployments behind the same interface.
 
-Every exit of `_run_turn` after the accumulator is created goes through the
-same `finally`: an `error` event, a `done`, closing the buffer, and clearing
-the registries, whether the failure came from building the payload or from
-the stream itself.
+Every exit of `_run_turn` after the accumulator is created runs the except
+ladder, which emits the `error` event, then the shared `finally`, which emits
+`done`, closes the buffer, persists the message, and clears the registries,
+whether the failure came from building the payload or from the stream itself.
 """
 
 import asyncio

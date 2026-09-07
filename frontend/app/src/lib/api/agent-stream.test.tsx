@@ -11,9 +11,13 @@ import { useAgentTurn } from "./agent-stream"
 /** Minimal stand-in, since jsdom ships no EventSource and named events need driving. */
 class MockEventSource {
   static instances: MockEventSource[] = []
+  static readonly CONNECTING = 0
+  static readonly OPEN = 1
+  static readonly CLOSED = 2
   onopen: (() => void) | null = null
   onerror: (() => void) | null = null
   closed = false
+  readyState: number = MockEventSource.OPEN
   url: string
   private listeners: Record<string, ((e: MessageEvent) => void)[]> = {}
 
@@ -201,7 +205,11 @@ describe("useAgentTurn", () => {
   /**
    * The server's named `error` event and the transport-level connection error
    * share the `error` type string, so the hook tells them apart by payload: a
-   * named error carries JSON data, a transport drop's event carries none.
+   * named error carries JSON data, a transport drop's event carries none. A
+   * payload-less drop is tolerated up to a reconnect cap of consecutive drops
+   * before it errors out, except a fatal close (readyState CLOSED, meaning
+   * the browser's own reconnect got an HTTP error and gave up for good) never
+   * retries, so it errors out immediately instead of counting.
    */
   it("ends a failed turn in error status, surviving the backend's terminal done", () => {
     vi.useFakeTimers()
@@ -236,6 +244,22 @@ describe("useAgentTurn", () => {
     expect(result.current.status).toBe("streaming")
     expect(result.current.error).toBeNull()
     expect(result.current.parts).toEqual([{ type: "text", text: "Look" }])
+  })
+
+  it("errors immediately on a payload-less error once the source has fatally closed", () => {
+    vi.useFakeTimers()
+    const { result } = renderHook(() => useAgentTurn("s1", "m1"))
+    const source = MockEventSource.last()
+
+    act(() => {
+      source.emitOpen()
+      source.readyState = MockEventSource.CLOSED
+      source.emit("error")
+    })
+
+    expect(result.current.status).toBe("error")
+    expect(result.current.error).toBe("Connection to the assistant was lost.")
+    expect(source.closed).toBe(true)
   })
 
   it("gives up after the reconnect cap of consecutive transport errors", () => {

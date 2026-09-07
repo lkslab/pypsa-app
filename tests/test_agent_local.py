@@ -102,6 +102,15 @@ def test_server_capability_matches_env(
     assert off.models == ["env-a", "env-b"]
 
     monkeypatch.setattr(settings_module.settings, "agent_service_url", "http://agent")
+    off_missing_secret = agent_capability(db)
+    assert off_missing_secret.enabled is False
+
+    monkeypatch.setattr(settings_module.settings, "agent_service_url", None)
+    monkeypatch.setattr(settings_module.settings, "agent_service_secret", "s")
+    off_missing_url = agent_capability(db)
+    assert off_missing_url.enabled is False
+
+    monkeypatch.setattr(settings_module.settings, "agent_service_url", "http://agent")
     monkeypatch.setattr(settings_module.settings, "agent_service_secret", "s")
     on = agent_capability(db)
     assert on.enabled is True
