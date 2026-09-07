@@ -20,6 +20,7 @@ if TYPE_CHECKING:
     from sqlalchemy.engine import CursorResult
     from sqlalchemy.orm import Session
 
+    from pypsa_app.backend.services.agent.turns import TurnRegistry
     from pypsa_app.backend.services.backend_registry import BackendRegistry
 
 from pypsa_app.backend.database import new_session
@@ -31,7 +32,6 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.services.agent.bundle import settle_bundle_run
 from pypsa_app.backend.services.agent.history import build_history
-from pypsa_app.backend.services.agent.turns import start_turn
 from pypsa_app.backend.services.project_workdir import project_dir
 from pypsa_app.backend.services.run_live import prefect_log_text
 
@@ -170,7 +170,7 @@ def _prepare_resume(
 ) -> dict[str, Any] | None:
     """Build the payload and message rows for a resume, run in a thread.
 
-    Returns the kwargs for start_turn, or None when there is nothing to resume
+    Returns the kwargs for TurnRegistry.start, or None when there is nothing to resume
     (run gone, unlinked, or the session was deleted without nulling the link).
     """
     with new_session() as db:
@@ -225,7 +225,9 @@ def _prepare_resume(
         }
 
 
-async def start_resume_turn(run_id: uuid.UUID, registry: BackendRegistry) -> None:
+async def start_resume_turn(
+    run_id: uuid.UUID, registry: BackendRegistry, turns: TurnRegistry
+) -> None:
     """Resume the run's session on the loop, contained so it cannot kill reconcile."""
     try:
         kwargs = await asyncio.to_thread(_prepare_resume, run_id, registry)
@@ -235,6 +237,6 @@ async def start_resume_turn(run_id: uuid.UUID, registry: BackendRegistry) -> Non
     if kwargs is None:
         return
     try:
-        start_turn(**kwargs)
+        turns.start(**kwargs)
     except Exception:
         logger.warning("Resume turn start failed for run %s", run_id, exc_info=True)

@@ -35,7 +35,7 @@ from pypsa_app.backend.models import (
     UserRole,
 )
 from pypsa_app.backend.services import run_reconcile
-from pypsa_app.backend.services.agent import resume as resume_module
+from pypsa_app.backend.services.agent.turns import TurnRegistry
 from pypsa_app.backend.services.backend_registry import (
     LOCAL_BACKEND_NAME,
     BackendRegistry,
@@ -47,6 +47,7 @@ from pypsa_app.backend.services.run_status import (
     REASON_TIMED_OUT,
     REASON_WORKER_LOST,
 )
+from pypsa_app.backend.tasks.serving import LocalPrefect
 from tests.helpers.flows import new_flow_run
 
 if TYPE_CHECKING:
@@ -676,9 +677,8 @@ async def test_run_reconcile_loop_resumes_a_settled_agent_run(
     db.commit()
 
     turn_calls: list[dict[str, object]] = []
-    monkeypatch.setattr(
-        resume_module, "start_turn", lambda **kwargs: turn_calls.append(kwargs)
-    )
+    turns = TurnRegistry()
+    monkeypatch.setattr(turns, "start", lambda **kwargs: turn_calls.append(kwargs))
 
     real_sleep = asyncio.sleep
     sleep_calls = 0
@@ -693,15 +693,15 @@ async def test_run_reconcile_loop_resumes_a_settled_agent_run(
     monkeypatch.setattr(run_reconcile.asyncio, "sleep", fake_sleep)
 
     with pytest.raises(asyncio.CancelledError):
+        # The loop's own `finally` awaits whatever resume task it scheduled
+        # just before this cancellation, so it has already finished by the
+        # time this call returns; no separate gather is needed here.
         await run_reconcile.run_reconcile_loop(
             interval=0,
             health=run_reconcile.ReconcileHealth(),
             registry=BackendRegistry(),
+            turns=turns,
         )
-
-    # The resume runs as a fire-and-forget task created just before the
-    # loop's cancelling sleep; give it a chance to actually finish.
-    await asyncio.gather(*run_reconcile._background_tasks, return_exceptions=True)
 
     assert len(turn_calls) == 1
     assert turn_calls[0]["session_id"] == session.id
@@ -752,7 +752,7 @@ async def test_run_reconcile_loop_logs_warning_below_escalation_threshold(
         pytest.raises(asyncio.CancelledError),
     ):
         await run_reconcile.run_reconcile_loop(
-            interval=0, health=health, registry=BackendRegistry()
+            interval=0, health=health, registry=BackendRegistry(), turns=TurnRegistry()
         )
 
     assert health.consecutive_failures == below_threshold
@@ -777,7 +777,7 @@ async def test_run_reconcile_loop_escalates_at_threshold(
         pytest.raises(asyncio.CancelledError),
     ):
         await run_reconcile.run_reconcile_loop(
-            interval=0, health=health, registry=BackendRegistry()
+            interval=0, health=health, registry=BackendRegistry(), turns=TurnRegistry()
         )
 
     assert health.consecutive_failures == threshold
@@ -815,7 +815,7 @@ async def test_run_reconcile_loop_recovers_after_failures_resets_counter(
         pytest.raises(asyncio.CancelledError),
     ):
         await run_reconcile.run_reconcile_loop(
-            interval=0, health=health, registry=BackendRegistry()
+            interval=0, health=health, registry=BackendRegistry(), turns=TurnRegistry()
         )
 
     assert health.consecutive_failures == 0
@@ -835,7 +835,9 @@ def test_lifespan_exposes_reconcile_health_on_app_state(app_factory) -> None:
     app.state, regardless of whether the reconcile loop actually starts. It
     also syncs the configured backends into the DB and loads them into
     app.state.backend_registry (local mode's sentinel here, since the unit
-    suite always runs with the runs deps installed)."""
+    suite always runs with the runs deps installed), and exposes the turn
+    registry and the local-serving object every route/health check reaches
+    through app.state too."""
     app_factory()  # isolated sqlite db, migrated, settings patched onto tmp_path
 
     real_app = create_app(settings_module.settings)
@@ -843,6 +845,8 @@ def test_lifespan_exposes_reconcile_health_on_app_state(app_factory) -> None:
         pass
 
     assert isinstance(real_app.state.reconcile_health, run_reconcile.ReconcileHealth)
+    assert isinstance(real_app.state.turns, TurnRegistry)
+    assert isinstance(real_app.state.local_prefect, LocalPrefect)
 
     registry = real_app.state.backend_registry
     assert isinstance(registry, BackendRegistry)

@@ -50,6 +50,7 @@ from pypsa_app.backend.observability.metrics import build_registry, render
 from pypsa_app.backend.observability.tracking import init_error_tracking
 from pypsa_app.backend.ratelimit import build_rate_limiter, rate_limit_default
 from pypsa_app.backend.services.agent.resume import heal_orphaned_streaming
+from pypsa_app.backend.services.agent.turns import TurnRegistry
 from pypsa_app.backend.services.backend_registry import (
     BackendRegistry,
     probe_backends,
@@ -63,7 +64,7 @@ from pypsa_app.backend.settings import (
     agent_deps_installed,
 )
 from pypsa_app.backend.settings import settings as default_settings
-from pypsa_app.backend.tasks.serving import start_local_prefect
+from pypsa_app.backend.tasks.serving import LocalPrefect
 
 configure_logging(default_settings.resolved_log_format)
 
@@ -131,7 +132,7 @@ async def _sync_backend_registry(app: FastAPI, settings: Settings) -> None:
     if settings.is_local:
         # Server mode never serves flows from the API process. The worker
         # container does (python -m pypsa_app.worker).
-        start_local_prefect()
+        app.state.local_prefect.start()
         if not settings.runs_enabled:
             logger.info("Local mode without runs dependencies; runs disabled")
             return
@@ -204,13 +205,14 @@ def _make_lifespan(
         reconcile_health = ReconcileHealth()
         app.state.reconcile_health = reconcile_health
         app.state.metrics_registry = build_registry(reconcile_health)
-        reconcile_task = None
+        app.state.reconcile_task = None
         if settings.runs_enabled:
-            reconcile_task = asyncio.create_task(
+            app.state.reconcile_task = asyncio.create_task(
                 run_reconcile_loop(
                     interval=settings.run_sync_interval,
                     health=reconcile_health,
                     registry=app.state.backend_registry,
+                    turns=app.state.turns,
                 )
             )
             logger.info(
@@ -220,10 +222,10 @@ def _make_lifespan(
         yield
 
         logger.info("Shutting down PyPSA Web App API")
-        if reconcile_task is not None:
-            reconcile_task.cancel()
+        if app.state.reconcile_task is not None:
+            app.state.reconcile_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
-                await reconcile_task
+                await app.state.reconcile_task
         get_engine().dispose()
         logger.info("Shutdown complete")
 
@@ -313,8 +315,10 @@ def _add_service_routes(app: FastAPI, settings: Settings) -> None:
     """Health and the API root, which belong to the app rather than a domain."""
 
     @app.get("/health")
-    async def health_check() -> Response:
-        report = await check_health(settings)
+    async def health_check(request: Request) -> Response:
+        report = await check_health(
+            settings, local_prefect=request.app.state.local_prefect
+        )
         status_code = 503 if report["status"] == "unhealthy" else 200
         return JSONResponse(report, status_code=status_code)
 
@@ -380,6 +384,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # Empty until the lifespan runs, so an app built but never started (a
     # schema-only build, or a route test with its own lifespan) still has one.
     app.state.backend_registry = BackendRegistry()
+    app.state.turns = TurnRegistry()
+    app.state.local_prefect = LocalPrefect()
 
     init_error_tracking(settings)
     _add_middleware(app, settings)

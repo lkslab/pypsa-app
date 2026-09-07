@@ -8198,7 +8198,7 @@
     ]
    },
    "post": {
-    "description": "Async on purpose. start_turn needs the running event loop, and a sync\nroute would execute in a threadpool thread without one. Every DB touch\nbehind the refusals and the new message pair happens in `open_turn`,\noff the loop.",
+    "description": "Async on purpose. turns.start needs the running event loop, and a sync\nroute would execute in a threadpool thread without one. Every DB touch\nbehind the refusals and the new message pair happens in `open_turn`,\noff the loop.",
     "operationId": "post_message_api_v1_agent_sessions__session_id__messages_post",
     "parameters": [
      {

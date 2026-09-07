@@ -195,22 +195,26 @@ def test_heal_orphaned_streaming_leaves_settled_rows_untouched(
 # --- start_resume_turn ----------------------------------------------------
 
 
-def _capture_start_turn(monkeypatch: pytest.MonkeyPatch) -> list[dict]:
+def _capture_start_turn(app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> list[dict]:
     calls: list[dict] = []
-    monkeypatch.setattr(resume_module, "start_turn", lambda **kw: calls.append(kw))
+    monkeypatch.setattr(app.state.turns, "start", lambda **kw: calls.append(kw))
     return calls
 
 
 def test_resume_completed_run_injects_user_and_assistant(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    calls = _capture_start_turn(monkeypatch)
+    calls = _capture_start_turn(app, monkeypatch)
     user = add_user(db)
     session = add_session(db, user)
     run = add_run(db, user=user, status=RunStatus.COMPLETED, session_id=session.id)
     net = add_network(db, user=user, run=run, name="base")
 
-    asyncio.run(resume_module.start_resume_turn(run.id, app.state.backend_registry))
+    asyncio.run(
+        resume_module.start_resume_turn(
+            run.id, app.state.backend_registry, app.state.turns
+        )
+    )
 
     with_msgs = db.get(AgentSession, session.id)
     db.refresh(with_msgs)
@@ -234,14 +238,18 @@ def test_resume_completed_run_injects_user_and_assistant(
 def test_resume_passes_session_instructions_to_start_turn(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    calls = _capture_start_turn(monkeypatch)
+    calls = _capture_start_turn(app, monkeypatch)
     user = add_user(db)
     session = add_session(db, user)
     session.instructions = "Answer in French."
     db.commit()
     run = add_run(db, user=user, status=RunStatus.COMPLETED, session_id=session.id)
 
-    asyncio.run(resume_module.start_resume_turn(run.id, app.state.backend_registry))
+    asyncio.run(
+        resume_module.start_resume_turn(
+            run.id, app.state.backend_registry, app.state.turns
+        )
+    )
 
     assert calls[0]["instructions"] == "Answer in French."
 
@@ -250,12 +258,16 @@ def test_event_message_reaches_model_as_a_user_turn(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The event row is the fresh prompt, so it rides `prompt`, not `history`."""
-    calls = _capture_start_turn(monkeypatch)
+    calls = _capture_start_turn(app, monkeypatch)
     user = add_user(db)
     session = add_session(db, user)
     run = add_run(db, user=user, status=RunStatus.COMPLETED, session_id=session.id)
 
-    asyncio.run(resume_module.start_resume_turn(run.id, app.state.backend_registry))
+    asyncio.run(
+        resume_module.start_resume_turn(
+            run.id, app.state.backend_registry, app.state.turns
+        )
+    )
 
     assert "COMPLETED" in calls[0]["prompt"]
     assert calls[0]["history"] == []
@@ -265,7 +277,7 @@ def test_resume_passes_prompt_and_history_built_by_build_history(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The kwargs handed to start_turn are exactly what build_history/prompt produce."""
-    calls = _capture_start_turn(monkeypatch)
+    calls = _capture_start_turn(app, monkeypatch)
     user = add_user(db)
     session = add_session(db, user)
     add_message(db, session, role="user", status="complete")
@@ -285,7 +297,11 @@ def test_resume_passes_prompt_and_history_built_by_build_history(
     db.refresh(session)
     run = add_run(db, user=user, status=RunStatus.COMPLETED, session_id=session.id)
 
-    asyncio.run(resume_module.start_resume_turn(run.id, app.state.backend_registry))
+    asyncio.run(
+        resume_module.start_resume_turn(
+            run.id, app.state.backend_registry, app.state.turns
+        )
+    )
 
     db.refresh(session)
     expected_history = build_history_module.build_history(session)
@@ -300,7 +316,7 @@ def test_resume_passes_prompt_and_history_built_by_build_history(
 def test_resume_failed_run_includes_log_tail(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    calls = _capture_start_turn(monkeypatch)
+    calls = _capture_start_turn(app, monkeypatch)
     user = add_user(db)
     backend = add_backend(db)
     session = add_session(db, user)
@@ -322,7 +338,11 @@ def test_resume_failed_run_includes_log_tail(
         app.state.backend_registry, "get_client", lambda _bid: _Client()
     )
 
-    asyncio.run(resume_module.start_resume_turn(run.id, app.state.backend_registry))
+    asyncio.run(
+        resume_module.start_resume_turn(
+            run.id, app.state.backend_registry, app.state.turns
+        )
+    )
 
     session = db.get(AgentSession, session.id)
     db.refresh(session)
@@ -335,7 +355,7 @@ def test_resume_failed_run_includes_log_tail(
 def test_resume_failed_run_log_fetch_failure_degrades(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _capture_start_turn(monkeypatch)
+    _capture_start_turn(app, monkeypatch)
     user = add_user(db)
     backend = add_backend(db)
     session = add_session(db, user)
@@ -350,7 +370,11 @@ def test_resume_failed_run_log_fetch_failure_degrades(
 
     monkeypatch.setattr(app.state.backend_registry, "get_client", lambda _bid: None)
 
-    asyncio.run(resume_module.start_resume_turn(run.id, app.state.backend_registry))
+    asyncio.run(
+        resume_module.start_resume_turn(
+            run.id, app.state.backend_registry, app.state.turns
+        )
+    )
 
     session = db.get(AgentSession, session.id)
     db.refresh(session)
@@ -379,7 +403,7 @@ def test_resume_failed_local_run_reads_the_log_tail_from_prefect(
     except RuntimeError:
         pass
 
-    calls = _capture_start_turn(monkeypatch)
+    calls = _capture_start_turn(app, monkeypatch)
     user = add_user(db)
     session = add_session(db, user)
     run_id = flow_run.id
@@ -396,7 +420,11 @@ def test_resume_failed_local_run_reads_the_log_tail_from_prefect(
     db.add(run)
     db.commit()
 
-    asyncio.run(resume_module.start_resume_turn(run.id, app.state.backend_registry))
+    asyncio.run(
+        resume_module.start_resume_turn(
+            run.id, app.state.backend_registry, app.state.turns
+        )
+    )
 
     session = db.get(AgentSession, session.id)
     db.refresh(session)
@@ -410,14 +438,18 @@ def test_resume_deleted_session_is_skipped(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """P3: SQLite does not enforce SET NULL, so a run can point at a gone session."""
-    calls = _capture_start_turn(monkeypatch)
+    calls = _capture_start_turn(app, monkeypatch)
     user = add_user(db)
     ghost_session_id = uuid.uuid4()
     run = add_run(
         db, user=user, status=RunStatus.COMPLETED, session_id=ghost_session_id
     )
 
-    asyncio.run(resume_module.start_resume_turn(run.id, app.state.backend_registry))
+    asyncio.run(
+        resume_module.start_resume_turn(
+            run.id, app.state.backend_registry, app.state.turns
+        )
+    )
 
     assert calls == []
     assert db.query(AgentMessage).count() == 0
@@ -439,7 +471,7 @@ def test_cancelled_bundle_run_is_not_resumed(app: FastAPI, db: Session) -> None:
 def test_study_run_resume_text_never_calls_settle_bundle_run(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    calls = _capture_start_turn(monkeypatch)
+    calls = _capture_start_turn(app, monkeypatch)
 
     def _boom(*_args: object, **_kwargs: object) -> str:
         msg = "settle_bundle_run must not run for a study-kind run"
@@ -450,7 +482,11 @@ def test_study_run_resume_text_never_calls_settle_bundle_run(
     session = add_session(db, user)
     run = add_run(db, user=user, status=RunStatus.COMPLETED, session_id=session.id)
 
-    asyncio.run(resume_module.start_resume_turn(run.id, app.state.backend_registry))
+    asyncio.run(
+        resume_module.start_resume_turn(
+            run.id, app.state.backend_registry, app.state.turns
+        )
+    )
 
     session = db.get(AgentSession, session.id)
     db.refresh(session)
@@ -462,7 +498,7 @@ def test_study_run_resume_text_never_calls_settle_bundle_run(
 def test_bundle_run_resume_text_includes_settlement_block(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    calls = _capture_start_turn(monkeypatch)
+    calls = _capture_start_turn(app, monkeypatch)
     settle_calls: list[Run] = []
 
     def _fake_settle(_db: Session, run: Run) -> str:
@@ -481,7 +517,11 @@ def test_bundle_run_resume_text_includes_settlement_block(
         configfile=f".pypsa-app/sessions/{session.id}/runs/1/config.yaml",
     )
 
-    asyncio.run(resume_module.start_resume_turn(run.id, app.state.backend_registry))
+    asyncio.run(
+        resume_module.start_resume_turn(
+            run.id, app.state.backend_registry, app.state.turns
+        )
+    )
 
     session = db.get(AgentSession, session.id)
     db.refresh(session)

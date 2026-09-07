@@ -644,10 +644,7 @@ def test_local_run_cancel_kills_the_workflow_subprocess_through_the_real_serve_l
     """
     from prefect.settings import PREFECT_SERVER_DATABASE_CONNECTION_URL
 
-    from pypsa_app.backend.tasks.serving import (
-        RUN_DEPLOYMENT_NAME,
-        start_local_prefect,
-    )
+    from pypsa_app.backend.tasks.serving import RUN_DEPLOYMENT_NAME, LocalPrefect
 
     # The flow subprocess builds its own app Settings() straight from the
     # environment, not from this process's monkeypatched settings object.
@@ -666,7 +663,7 @@ def test_local_run_cancel_kills_the_workflow_subprocess_through_the_real_serve_l
     _materialize_clone(project, origin_repo)
     add_local_backend(db)
 
-    start_local_prefect()
+    LocalPrefect().start()
     _wait_for_deployment(f"run-workflow-local/{RUN_DEPLOYMENT_NAME}")
 
     client = TestClient(app)

@@ -67,54 +67,70 @@ class TurnBuffer:
             yield event
 
 
-_buffers: dict[uuid.UUID, TurnBuffer] = {}
-_tasks: dict[uuid.UUID, asyncio.Task[None]] = {}
+class TurnRegistry:
+    """The live turn buffers and tasks for one API process.
 
+    A process-wide singleton lives on ``app.state.turns``, reached from routes
+    through ``api/deps.get_turn_registry``. Two instances never see each
+    other's turns, which is the point: a test builds its own.
+    """
 
-def get_buffer(message_id: uuid.UUID) -> TurnBuffer | None:
-    return _buffers.get(message_id)
+    def __init__(self) -> None:
+        self._buffers: dict[uuid.UUID, TurnBuffer] = {}
+        self._tasks: dict[uuid.UUID, asyncio.Task[None]] = {}
 
+    def get_buffer(self, message_id: uuid.UUID) -> TurnBuffer | None:
+        return self._buffers.get(message_id)
 
-def cancel_turn(message_id: uuid.UUID) -> bool:
-    task = _tasks.get(message_id)
-    if task is None or task.done():
-        return False
-    task.cancel()
-    return True
+    def cancel(self, message_id: uuid.UUID) -> bool:
+        task = self._tasks.get(message_id)
+        if task is None or task.done():
+            return False
+        task.cancel()
+        return True
 
-
-def start_turn(  # noqa: PLR0913 keyword-only turn context threaded to the payload
-    *,
-    session_id: uuid.UUID,
-    message_id: uuid.UUID,
-    user_id: uuid.UUID,
-    history: list[dict[str, Any]],
-    prompt: str,
-    project_id: uuid.UUID | None = None,
-    workflow_url: str | None = None,
-    workdir: Path | None = None,
-    model: str | None = None,
-    instructions: str | None = None,
-) -> None:
-    """Spawn the background task streaming one turn from the agent service."""
-    buffer = TurnBuffer()
-    _buffers[message_id] = buffer
-    task = asyncio.get_running_loop().create_task(
-        _run_turn(
-            session_id=session_id,
-            message_id=message_id,
-            user_id=user_id,
-            history=history,
-            prompt=prompt,
-            project_id=project_id,
-            workflow_url=workflow_url,
-            workdir=workdir,
-            model=model,
-            instructions=instructions,
-            buffer=buffer,
+    def start(  # noqa: PLR0913 keyword-only turn context threaded to the payload
+        self,
+        *,
+        session_id: uuid.UUID,
+        message_id: uuid.UUID,
+        user_id: uuid.UUID,
+        history: list[dict[str, Any]],
+        prompt: str,
+        project_id: uuid.UUID | None = None,
+        workflow_url: str | None = None,
+        workdir: Path | None = None,
+        model: str | None = None,
+        instructions: str | None = None,
+    ) -> None:
+        """Spawn the background task streaming one turn from the agent service."""
+        buffer = TurnBuffer()
+        self._buffers[message_id] = buffer
+        task = asyncio.get_running_loop().create_task(
+            _run_turn(
+                session_id=session_id,
+                message_id=message_id,
+                user_id=user_id,
+                history=history,
+                prompt=prompt,
+                project_id=project_id,
+                workflow_url=workflow_url,
+                workdir=workdir,
+                model=model,
+                instructions=instructions,
+                buffer=buffer,
+                registry=self,
+            )
         )
-    )
-    _tasks[message_id] = task
+        self._tasks[message_id] = task
+
+    @property
+    def active(self) -> frozenset[uuid.UUID]:
+        """Message ids with a live task."""
+        return frozenset(self._tasks)
+
+    def task(self, message_id: uuid.UUID) -> asyncio.Task[None] | None:
+        return self._tasks.get(message_id)
 
 
 def _model_block(
@@ -254,6 +270,7 @@ async def _run_turn(  # noqa: PLR0913 keyword-only turn context threaded to the 
     model: str | None,
     instructions: str | None,
     buffer: TurnBuffer,
+    registry: TurnRegistry,
 ) -> None:
     acc = _PartsAccumulator()
     # A short-lived session just to resolve the LLM config in local mode.
@@ -285,34 +302,34 @@ async def _run_turn(  # noqa: PLR0913 keyword-only turn context threaded to the 
                     await buffer.append(event)
     except asyncio.CancelledError:
         # Drop the task from the registry before the next await so a
-        # concurrent cancel_turn() call can no longer re-cancel us mid-cleanup.
-        _tasks.pop(message_id, None)
+        # concurrent cancel() call can no longer re-cancel us mid-cleanup.
+        registry._tasks.pop(message_id, None)  # noqa: SLF001 same-module registry internals
         cancelled = True
         acc.status = "cancelled"
         await buffer.append(
             TurnEvent("error", {"kind": "cancelled", "message": "Turn cancelled"})
         )
     except TimeoutError:
-        _tasks.pop(message_id, None)
+        registry._tasks.pop(message_id, None)  # noqa: SLF001 same-module registry internals
         acc.status = "error"
         await buffer.append(
             TurnEvent("error", {"kind": "timeout", "message": "Turn timed out"})
         )
     except AgentServiceError as e:
-        _tasks.pop(message_id, None)
+        registry._tasks.pop(message_id, None)  # noqa: SLF001 same-module registry internals
         acc.status = "error"
         await buffer.append(
             TurnEvent("error", {"kind": "service", "message": e.detail})
         )
     except Exception:
-        _tasks.pop(message_id, None)
+        registry._tasks.pop(message_id, None)  # noqa: SLF001 same-module registry internals
         logger.exception("Agent turn failed", extra={"message_id": str(message_id)})
         acc.status = "error"
         await buffer.append(
             TurnEvent("error", {"kind": "internal", "message": "Turn failed"})
         )
     finally:
-        _tasks.pop(message_id, None)
+        registry._tasks.pop(message_id, None)  # noqa: SLF001 same-module registry internals
         try:
             # Upstream already emits its own terminal done on the happy path.
             # Only synthesize one if the stream ended without it.
@@ -330,7 +347,7 @@ async def _run_turn(  # noqa: PLR0913 keyword-only turn context threaded to the 
                     extra={"message_id": str(message_id)},
                 )
         finally:
-            _buffers.pop(message_id, None)
+            registry._buffers.pop(message_id, None)  # noqa: SLF001 same-module registry internals
     if cancelled:
         raise asyncio.CancelledError
 

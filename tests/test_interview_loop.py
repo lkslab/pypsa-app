@@ -273,9 +273,9 @@ async def test_interview_loop_walks_policy_to_post_oracle(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(knowledge_tools, "_ready", {str(KNOWLEDGE_ROOT)})
-    # _prepare_resume never calls start_turn itself, but a resume that did
+    # _prepare_resume never calls turns.start itself, but a resume that did
     # would otherwise try to reach a real model. Stubbed defensively.
-    monkeypatch.setattr(resume_module, "start_turn", lambda **_kw: None)
+    monkeypatch.setattr(app.state.turns, "start", lambda **_kw: None)
 
     user = db.scalar(select(User).where(User.username == "system"))
     repo = _local_git_repo(tmp_path)

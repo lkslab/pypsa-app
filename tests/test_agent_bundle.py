@@ -35,7 +35,6 @@ from pypsa_app.backend.models import (
     Visibility,
 )
 from pypsa_app.backend.referee.report import report_scaffold
-from pypsa_app.backend.services.agent import resume as resume_module
 from pypsa_app.backend.services.agent.bundle import (
     BundleError,
     build_run_spec,
@@ -781,9 +780,9 @@ def test_settle_bundle_run_pass_updates_manifest_and_resume_prompt(
     assert "settled_at" in manifest
 
     calls: list[dict] = []
-    monkeypatch.setattr(resume_module, "start_turn", lambda **kw: calls.append(kw))
+    monkeypatch.setattr(app.state.turns, "start", lambda **kw: calls.append(kw))
 
-    asyncio.run(start_resume_turn(run.id, app.state.backend_registry))
+    asyncio.run(start_resume_turn(run.id, app.state.backend_registry, app.state.turns))
 
     db.refresh(session)
     prompt_text = session.messages[0].parts["parts"][0]["text"]

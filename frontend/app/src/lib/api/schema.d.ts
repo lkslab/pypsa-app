@@ -976,7 +976,7 @@ export interface paths {
         put?: never;
         /**
          * Post Message
-         * @description Async on purpose. start_turn needs the running event loop, and a sync
+         * @description Async on purpose. turns.start needs the running event loop, and a sync
          *     route would execute in a threadpool thread without one. Every DB touch
          *     behind the refusals and the new message pair happens in `open_turn`,
          *     off the loop.

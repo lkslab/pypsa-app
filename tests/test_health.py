@@ -73,9 +73,10 @@ def _hanging_get_client() -> Any:
     return get_client
 
 
-def test_local_health_checks(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(health_module, "is_serving", lambda: False)
-    response = TestClient(build()).get("/health")
+def test_local_health_checks() -> None:
+    app = build()
+    app.state.local_prefect = SimpleNamespace(is_serving=False)
+    response = TestClient(app).get("/health")
 
     assert response.status_code == 200
     body = response.json()
@@ -87,8 +88,8 @@ def test_local_health_checks(monkeypatch: pytest.MonkeyPatch) -> None:
     assert checks["worker"]["status"] == "unhealthy"
     assert body["status"] == "degraded"
 
-    monkeypatch.setattr(health_module, "is_serving", lambda: True)
-    body = TestClient(build()).get("/health").json()
+    app.state.local_prefect = SimpleNamespace(is_serving=True)
+    body = TestClient(app).get("/health").json()
     assert body["checks"]["worker"] == {"status": "healthy", "detail": ""}
     assert body["status"] == "healthy"
 

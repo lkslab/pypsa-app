@@ -15,6 +15,7 @@ from pypsa_app.backend.api.deps import (
     UNSET,
     get_active_user,
     get_db,
+    get_turn_registry,
     resolve_project_assignment,
 )
 from pypsa_app.backend.filters import FieldSpec, apply_filter_to_query, project_coercer
@@ -48,7 +49,7 @@ from pypsa_app.backend.services.agent.artifacts import (
 from pypsa_app.backend.services.agent.capability import agent_capability
 from pypsa_app.backend.services.agent.figures import FIGURE_MEDIA, figure_path
 from pypsa_app.backend.services.agent.session import delete_agent_session, open_turn
-from pypsa_app.backend.services.agent.turns import cancel_turn, get_buffer, start_turn
+from pypsa_app.backend.services.agent.turns import TurnRegistry
 from pypsa_app.backend.services.project_workdir import (
     WorkspaceNotReadyError,
     project_dir,
@@ -305,14 +306,15 @@ async def post_message(
     body: AgentMessageCreate,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
+    turns: Annotated[TurnRegistry, Depends(get_turn_registry)],
 ) -> TurnStartedResponse:
-    """Async on purpose. start_turn needs the running event loop, and a sync
+    """Async on purpose. turns.start needs the running event loop, and a sync
     route would execute in a threadpool thread without one. Every DB touch
     behind the refusals and the new message pair happens in `open_turn`,
     off the loop."""
     session = _owned_session(db, user, session_id)
     opened = await run_in_threadpool(open_turn, db, session, user, body.content)
-    start_turn(
+    turns.start(
         session_id=session.id,
         message_id=opened.message_id,
         user_id=user.id,
@@ -333,6 +335,7 @@ def stream_events(
     message: Annotated[uuid.UUID, Query()],
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
+    turns: Annotated[TurnRegistry, Depends(get_turn_registry)],
 ) -> StreamingResponse:
     """SSE for one turn. Replays the buffer, or a bare done for finished turns.
 
@@ -348,7 +351,7 @@ def stream_events(
     if row is None or row.session_id != session_id or row.role != "assistant":
         raise HTTPException(404, "Message not found")
 
-    buffer = get_buffer(message)
+    buffer = turns.get_buffer(message)
     if buffer is None and row.status == "streaming" and session.user_id == user.id:
         row.status = "interrupted"
         db.commit()
@@ -368,10 +371,11 @@ async def cancel(
     session_id: uuid.UUID,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
+    turns: Annotated[TurnRegistry, Depends(get_turn_registry)],
 ) -> dict[str, bool]:
     """Async so task.cancel() runs on the event loop that owns the task."""
     session = _owned_session(db, user, session_id)
     cancelled = any(
-        cancel_turn(m.id) for m in session.messages if m.status == "streaming"
+        turns.cancel(m.id) for m in session.messages if m.status == "streaming"
     )
     return {"cancelled": cancelled}

@@ -124,7 +124,7 @@ private members.
 ### Backend (`src/pypsa_app/`)
 
 - **`cli.py`** — Click entry point: one flat command, `pypsa-app [TARGET]`, which registers TARGET (local mode only) and then serves
-- **`backend/main.py`** — FastAPI app factory, mounts static frontend
+- **`backend/main.py`** — FastAPI app factory, mounts static frontend. Process-wide runtime objects live on `app.state` (`backend_registry`, `turns`, `local_prefect`, `reconcile_health`, `metrics_registry`, `rate_limiter`) and reach routes through `api/deps.py`; no module-level registries.
 - **`backend/settings.py`** — All config via env vars (pydantic-settings); server-only fields are rejected in local mode
 - **`backend/models.py`** — SQLAlchemy 2.0 ORM models
 - **`backend/alembic/`** — Migrations (config in root `alembic.ini`, tested by `tests/test_migrations.py`)

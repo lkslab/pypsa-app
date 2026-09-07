@@ -85,6 +85,10 @@ def other_user_client(app: FastAPI, db: Session) -> TestClient:
     other_app = FastAPI()
     other_app.include_router(agent_router, prefix=AGENT_PREFIX)
     other_app.dependency_overrides[get_current_user_optional] = _override
+    # Shares the primary app's turn registry: a live buffer is process-global
+    # by design (keyed only by message id), and these two apps stand in for
+    # two requests hitting the same process.
+    other_app.state.turns = app.state.turns
     return TestClient(other_app)
 
 
@@ -664,15 +668,13 @@ def test_session_list_filters_by_project_and_by_unassigned(
     assert [s["id"] for s in unassigned.json()] == [loose]
 
 
-def test_post_message_starts_turn(agent_client, monkeypatch) -> None:
+def test_post_message_starts_turn(agent_client, app: FastAPI, monkeypatch) -> None:
     started: dict = {}
 
     def fake_start_turn(**kwargs) -> None:
         started.update(kwargs)
 
-    monkeypatch.setattr(
-        "pypsa_app.backend.api.routes.agent.sessions.start_turn", fake_start_turn
-    )
+    monkeypatch.setattr(app.state.turns, "start", fake_start_turn)
     session_id = _create_session(agent_client)
     r = agent_client.post(
         f"{AGENT_PREFIX}/sessions/{session_id}/messages", json={"content": "hello"}
@@ -688,10 +690,8 @@ def test_post_message_starts_turn(agent_client, monkeypatch) -> None:
 
 
 @pytest.fixture
-def stub_turn(monkeypatch) -> None:
-    monkeypatch.setattr(
-        "pypsa_app.backend.api.routes.agent.sessions.start_turn", lambda **kw: None
-    )
+def stub_turn(app: FastAPI, monkeypatch) -> None:
+    monkeypatch.setattr(app.state.turns, "start", lambda **kw: None)
 
 
 def _default_session(agent_client) -> str:
@@ -761,13 +761,10 @@ def test_custom_session_name_survives_first_message(agent_client, stub_turn) -> 
 
 
 def test_post_message_passes_session_instructions_to_start_turn(
-    agent_client, monkeypatch
+    agent_client, app: FastAPI, monkeypatch
 ) -> None:
     calls: list[dict] = []
-    monkeypatch.setattr(
-        "pypsa_app.backend.api.routes.agent.sessions.start_turn",
-        lambda **kw: calls.append(kw),
-    )
+    monkeypatch.setattr(app.state.turns, "start", lambda **kw: calls.append(kw))
     r = agent_client.post(
         f"{AGENT_PREFIX}/sessions/",
         json={"name": "chat", "instructions": "Answer in French."},
@@ -792,10 +789,10 @@ def test_messages_expose_usage(agent_client, stub_turn, db: Session) -> None:
     assert (messages[1]["input_tokens"], messages[1]["output_tokens"]) == (120, 34)
 
 
-def test_second_message_while_streaming_conflicts(agent_client, monkeypatch) -> None:
-    monkeypatch.setattr(
-        "pypsa_app.backend.api.routes.agent.sessions.start_turn", lambda **kw: None
-    )
+def test_second_message_while_streaming_conflicts(
+    agent_client, app: FastAPI, monkeypatch
+) -> None:
+    monkeypatch.setattr(app.state.turns, "start", lambda **kw: None)
     session_id = _create_session(agent_client)
     agent_client.post(
         f"{AGENT_PREFIX}/sessions/{session_id}/messages", json={"content": "a"}
@@ -806,10 +803,10 @@ def test_second_message_while_streaming_conflicts(agent_client, monkeypatch) -> 
     assert r.status_code == 409
 
 
-def test_events_for_finished_turn_replays_done(agent_client, monkeypatch) -> None:
-    monkeypatch.setattr(
-        "pypsa_app.backend.api.routes.agent.sessions.start_turn", lambda **kw: None
-    )
+def test_events_for_finished_turn_replays_done(
+    agent_client, app: FastAPI, monkeypatch
+) -> None:
+    monkeypatch.setattr(app.state.turns, "start", lambda **kw: None)
     session_id = _create_session(agent_client)
     r = agent_client.post(
         f"{AGENT_PREFIX}/sessions/{session_id}/messages", json={"content": "a"}
@@ -871,7 +868,7 @@ def test_a_project_reader_does_not_self_heal_someone_else_s_orphan(
 
 
 def test_events_cannot_tail_another_users_live_buffer(
-    agent_client, other_user_client, db: Session, monkeypatch
+    agent_client, other_user_client, app: FastAPI, db: Session, monkeypatch
 ) -> None:
     """A live buffer is keyed only by message id (process-global); the route
     must still reject subscribing to it through a session the caller does not
@@ -895,9 +892,7 @@ def test_events_cannot_tail_another_users_live_buffer(
     def fake_get_buffer(message_id):
         return _StubBuffer() if message_id == a_message.id else None
 
-    monkeypatch.setattr(
-        "pypsa_app.backend.api.routes.agent.sessions.get_buffer", fake_get_buffer
-    )
+    monkeypatch.setattr(app.state.turns, "get_buffer", fake_get_buffer)
 
     b_session_id = other_user_client.post(
         f"{AGENT_PREFIX}/sessions/", json={"name": "b-chat"}
