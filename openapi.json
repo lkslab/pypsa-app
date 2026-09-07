@@ -7603,7 +7603,7 @@
   },
   "/api/v1/agent/runs": {
    "post": {
-    "description": "Dispatch a run in the session's project workdir.\n\nA provisioned project runs a keyed clone of its pinned workflow. A\nregistered project runs the user's checkout in place, like the runs route.\nOne creation path for every backend: ``dispatch_run`` picks the flow that\nexecutes it.",
+    "description": "Dispatch a run in the session's project workdir.\n\nA provisioned project runs its pinned workflow's workspace clone in\nplace. A registered project runs the user's checkout in place, like the\nruns route. One creation path for every backend: ``dispatch_run`` picks\nthe flow that executes it.",
     "operationId": "create_agent_run_api_v1_agent_runs_post",
     "parameters": [
      {
