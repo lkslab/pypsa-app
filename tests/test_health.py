@@ -7,6 +7,7 @@ report type. Prefect is never live, the worker check gets a fake
 """
 
 import asyncio
+import re
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -113,7 +114,12 @@ def test_server_health_fresh_worker_is_healthy(monkeypatch: pytest.MonkeyPatch) 
     assert body["status"] == "healthy"
     assert body["checks"]["prefect"] == {"status": "healthy", "detail": ""}
     assert body["checks"]["worker"]["status"] == "healthy"
-    assert "5" in body["checks"]["worker"]["detail"]
+    # The detail reports how long ago the worker last polled; the deployment was
+    # marked 5s stale, so the age is at least 5s (a hair more on a slow runner).
+    detail = body["checks"]["worker"]["detail"]
+    match = re.fullmatch(r"last polled (\d+)s ago", detail)
+    assert match is not None, detail
+    assert int(match.group(1)) >= 5
 
 
 def test_server_health_prefect_unreachable_is_degraded(
