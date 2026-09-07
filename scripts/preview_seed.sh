@@ -31,6 +31,12 @@ api() {  # api <method> <path> [curl args...]
 }
 field() { python3 -c "import json,sys; print(json.load(sys.stdin)[\"$1\"])"; }
 
+# Provision the first admin the seed then logs in as. Nothing else creates it,
+# so a fresh stack sits on the setup page until this runs. 409 (already set up)
+# is expected on a warm stack; curl exits 0 on it, so it does not abort the seed.
+api POST /auth/setup -H 'Content-Type: application/json' \
+  -d '{"username":"dev","email":"dev@pypsa.org","password":"dev-preview-pw"}' -o /dev/null
+
 api POST /auth/login -H 'Content-Type: application/json' \
   -d '{"identifier":"dev","password":"dev-preview-pw"}' -o /dev/null
 
