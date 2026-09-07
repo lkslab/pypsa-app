@@ -25,7 +25,7 @@ from pypsa_app.backend.database import new_session
 from pypsa_app.backend.migrations import run_migrations
 from pypsa_app.backend.models import Run, RunStatus, User, UserRole, utcnow
 from pypsa_app.backend.observability import metrics as metrics_module
-from pypsa_app.backend.observability.metrics import build_registry
+from pypsa_app.backend.observability.metrics import RUN_DURATION_BUCKETS, build_registry
 from pypsa_app.backend.services.run_reconcile import ReconcileHealth
 from tests.test_app_wiring import build, build_authenticated
 
@@ -164,6 +164,50 @@ def test_completed_run_lands_in_the_right_duration_bucket(app: FastAPI) -> None:
     assert bucket("300") == 0.0
     assert bucket("900") == 1.0
     assert bucket("+Inf") == 1.0
+
+
+def test_run_past_the_top_bucket_still_emits_its_series(app: FastAPI) -> None:
+    """A run longer than every finite bucket must not vanish from the histogram:
+    all finite buckets stay 0, but +Inf, _count and _sum are still emitted."""
+    duration_seconds = 90000
+    with new_session() as session:
+        owner = _add_user(session)
+        started = utcnow() - timedelta(seconds=duration_seconds)
+        _add_run(
+            session,
+            owner,
+            status=RunStatus.FAILED,
+            started_at=started,
+            completed_at=utcnow(),
+        )
+
+    samples = _samples(TestClient(app).get("/metrics").text)
+
+    for bound in RUN_DURATION_BUCKETS:
+        assert (
+            samples[
+                (
+                    "pypsa_app_run_duration_seconds_bucket",
+                    (("le", str(bound)), ("status", "failed")),
+                )
+            ]
+            == 0.0
+        )
+    assert (
+        samples[
+            (
+                "pypsa_app_run_duration_seconds_bucket",
+                (("le", "+Inf"), ("status", "failed")),
+            )
+        ]
+        == 1.0
+    )
+    assert (
+        samples[("pypsa_app_run_duration_seconds_count", (("status", "failed"),))]
+        == 1.0
+    )
+    sum_value = samples[("pypsa_app_run_duration_seconds_sum", (("status", "failed"),))]
+    assert abs(sum_value - duration_seconds) < 1.0
 
 
 def test_database_failure_still_returns_reconcile_metrics(

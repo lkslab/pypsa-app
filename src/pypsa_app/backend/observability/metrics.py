@@ -155,7 +155,7 @@ class RunCollector(Collector):
                 if duration <= bound:
                     bucket_counts[label][i] += 1
 
-        for label in sorted(bucket_counts):
+        for label in sorted(counts):
             buckets = [
                 (str(bound), float(count))
                 for bound, count in zip(
