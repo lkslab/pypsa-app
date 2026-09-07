@@ -40,7 +40,7 @@ export default function WorkspaceShell() {
       <ProjectUrlSync />
       <WorkspaceTitle />
       {projectId && (
-        <WorkspaceFrame chat={agentEnabled ? <ProjectAssistantPanel projectId={projectId} /> : undefined}>
+        <WorkspaceFrame chat={agentEnabled ? () => <ProjectAssistantPanel projectId={projectId} /> : undefined}>
           <EditorArea />
         </WorkspaceFrame>
       )}

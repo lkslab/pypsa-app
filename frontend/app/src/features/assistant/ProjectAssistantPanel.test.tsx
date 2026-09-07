@@ -11,6 +11,7 @@ import { beforeEach, afterEach, describe, expect, it, vi } from "vitest"
 import { AppShell } from "@/components/shell/AppShell"
 import { WorkspaceFrame } from "@/features/workspace/WorkspaceFrame"
 import { AuthProvider } from "@/stores/auth-provider"
+import { useTabStore } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { LIST_META, VERSION, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import ProjectAssistantPanel from "./ProjectAssistantPanel"
@@ -50,6 +51,7 @@ let http: FetchStub
 beforeEach(() => {
   vi.clearAllMocks()
   useWorkspaceLayout.setState({ activeSessions: {}, chat: true, sidebar: true, sizes: {} })
+  useTabStore.setState({ projects: {}, activeProjectId: null })
   http = stubFetch()
   vi.stubGlobal(
     "EventSource",
@@ -264,6 +266,13 @@ describe("ProjectAssistantPanel", () => {
  * workspace route, and only where the agent is enabled.
  */
 describe("shell header chat toggle", () => {
+  beforeEach(() => {
+    // A tab open so the split state applies and the four cases below keep
+    // their clickable toggle rather than the chat filling the empty frame.
+    useTabStore.getState().setActiveProject(ALPHA)
+    useTabStore.getState().open({ kind: "network", networkId: "n1" })
+  })
+
   const renderShell = (path: string) => {
     const Wrapper = wrapper(testQueryClient(), [path])
     return render(
@@ -274,7 +283,7 @@ describe("shell header chat toggle", () => {
               <Route
                 path="projects/:projectId/*"
                 element={
-                  <WorkspaceFrame chat={<ProjectAssistantPanel projectId={ALPHA} />}>
+                  <WorkspaceFrame chat={() => <ProjectAssistantPanel projectId={ALPHA} />}>
                     <div>editor area</div>
                   </WorkspaceFrame>
                 }
