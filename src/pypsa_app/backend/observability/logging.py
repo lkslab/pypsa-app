@@ -1,7 +1,7 @@
-"""Log formatting: the `extra={...}` context, in text or one-JSON-line form.
+"""Log formatting for the `extra={...}` context, in text or one-JSON-line form.
 
 Half the app logs context through `extra`, which the stdlib renders only if
-the format string names each key. Neither formatter here needs to: both walk
+the format string names each key. Neither formatter here needs to, both walk
 whatever `extra=` added to the record. `ContextFilter` extends that context
 with the correlation ids `observability.correlation` binds, without
 clobbering a call site's own explicit `extra={"run_id": ...}`.
@@ -56,7 +56,7 @@ class TextFormatter(logging.Formatter):
 
 
 class JsonFormatter(logging.Formatter):
-    """One JSON object per line: fixed keys, then the extra={...} context."""
+    """One JSON object per line, fixed keys followed by the extra={...} context."""
 
     def format(self, record: logging.LogRecord) -> str:
         payload: dict[str, Any] = {

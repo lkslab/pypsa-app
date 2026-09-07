@@ -1,8 +1,8 @@
-"""The deep health endpoint: one check per dependency, not one blob.
+"""The deep health endpoint, one check per dependency rather than one blob.
 
 HTTP seam over the app builders, since what matters is what a caller
-actually receives — the JSON shape and the status code — not the internal
-report type. Prefect is never live: the worker check gets a fake
+actually receives, the JSON shape and the status code, not the internal
+report type. Prefect is never live, the worker check gets a fake
 `get_client`, the prefect check gets `respx`.
 """
 
@@ -31,7 +31,7 @@ PREFECT_URL = "http://prefect:4200/api"
 @pytest.fixture(autouse=True)
 def _isolated_database(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """The database check reads the process-global settings, same as the rest
-    of the app; point it at a private sqlite file so the test doesn't depend
+    of the app. Point it at a private sqlite file so the test doesn't depend
     on whatever the real data directory holds."""
     monkeypatch.setattr(
         settings_module.settings, "database_url", f"sqlite:///{tmp_path}/health.db"
@@ -156,7 +156,7 @@ def test_server_health_worker_probe_times_out_quickly(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A hung Prefect call must not stall /health past the compose healthcheck's
-    5s timeout; the probe gives up at 3s."""
+    5s timeout. The probe gives up at 3s."""
     monkeypatch.setattr(health_module, "get_client", _hanging_get_client())
 
     with respx.mock:

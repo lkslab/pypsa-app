@@ -144,7 +144,7 @@ def _start_serve_thread(
 
 
 def is_serving() -> bool:
-    """Whether both local serve loops are up. Local-mode worker health check."""
+    """Whether both local serve loops are up, the local-mode worker health check."""
     return bool(
         _serve_thread
         and _serve_thread.is_alive()

@@ -44,7 +44,7 @@ dependencies = [
     "limits>=5.8,<6",
     "argon2-cffi>=25.1,<26",
     "prefect>=3.4,<4",
-    # already installed transitively via Prefect; declared directly since
+    # Already installed transitively via Prefect, declared directly since
     # observability/metrics.py imports it.
     "prometheus-client>=0.21,<1",
     # referee parses tracker/bundle YAML in backend core.

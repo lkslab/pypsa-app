@@ -1,4 +1,4 @@
-"""Sentry init: opt-in, off unless a DSN is configured.
+"""Sentry init, opt-in and off unless a DSN is configured.
 
 `sentry_sdk` is imported lazily, inside the DSN branch, so a deployment that
 never sets ``SENTRY_DSN`` never needs the dependency installed and never

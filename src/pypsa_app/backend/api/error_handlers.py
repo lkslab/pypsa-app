@@ -50,8 +50,8 @@ def install_exception_handlers(app: FastAPI) -> None:
             sentry_sdk.capture_exception(exc)
         # RequestIdMiddleware sits outermost, above Starlette's own
         # ServerErrorMiddleware, which builds this response after that
-        # middleware's frame has already unwound; the var survives that
-        # unwind (see RequestIdMiddleware), so it is still readable here.
+        # middleware's frame has already unwound. The var survives that
+        # unwind, so it is still readable here.
         request_id = request_id_var.get()
         return JSONResponse(
             status_code=500,

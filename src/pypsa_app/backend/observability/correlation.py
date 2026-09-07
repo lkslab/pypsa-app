@@ -1,8 +1,8 @@
 """Correlation ids threaded through a request, a Prefect flow, or a task.
 
-Three independent contextvars rather than one bag: a background flow binds
-``run_id`` with no request in flight, and ``_execute`` layers ``task_id`` on
-top of whichever of the other two is already set.
+Three independent contextvars rather than one bag, since a background flow
+binds ``run_id`` with no request in flight, and ``_execute`` layers ``task_id``
+on top of whichever of the other two is already set.
 """
 
 import uuid
@@ -19,7 +19,7 @@ request_id_var: ContextVar[str | None] = ContextVar("request_id", default=None)
 run_id_var: ContextVar[str | None] = ContextVar("run_id", default=None)
 task_id_var: ContextVar[str | None] = ContextVar("task_id", default=None)
 
-# 1-128 printable ASCII: permissive enough for a caller's own trace id
+# 1-128 printable ASCII, permissive enough for a caller's own trace id
 # format, tight enough to keep the header out of log injection.
 _MAX_LEN = 128
 
@@ -62,9 +62,9 @@ def bound(
 
 
 class RequestIdMiddleware:
-    """Pure ASGI: binds ``request_id_var`` and echoes ``X-Request-ID``.
+    """Pure ASGI, binds ``request_id_var`` and echoes ``X-Request-ID``.
 
-    Non-HTTP scopes (lifespan, websocket) pass through untouched — there is
+    Non-HTTP scopes (lifespan, websocket) pass through untouched. There is
     no response to stamp a header onto, and lifespan has no request to
     correlate.
     """
@@ -101,7 +101,7 @@ class RequestIdMiddleware:
             # included, straight to Starlette's ServerErrorMiddleware, which
             # sits outside all of them and builds its 500 response only
             # after this frame has already unwound. Leave the var bound so
-            # the catch-all handler can still read it; the request ends
+            # the catch-all handler can still read it. The request ends
             # right after, so nothing else ever observes the leftover value.
             raise
         else:

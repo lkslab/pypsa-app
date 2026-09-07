@@ -17,7 +17,7 @@ def test_health_ok(anon: httpx.Client) -> None:
     # has no auth to bootstrap and no separate snakedispatch to submit to.
     assert body["mode"] == "server"
 
-    # Not `in {"healthy", "degraded"}`: a real dependency unreachable on the
+    # Not `in {"healthy", "degraded"}`, a real dependency unreachable on the
     # compose stack is a miswired stack, the one thing this test exists to
     # catch.
     assert body["status"] == "healthy"

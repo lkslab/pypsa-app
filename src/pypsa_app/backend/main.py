@@ -278,9 +278,7 @@ def _make_lifespan(
 
 
 def _add_middleware(app: FastAPI, settings: Settings) -> None:
-    """Middleware, outermost last: Starlette wraps the stack in reverse of
-    add_middleware call order, so the last one added runs first on the way in.
-    """
+    """Middleware, outermost last, since Starlette runs the last one added first."""
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[o.strip() for o in settings.cors_origins.split(",")],
@@ -288,8 +286,7 @@ def _add_middleware(app: FastAPI, settings: Settings) -> None:
         allow_methods=["*"],
         allow_headers=["*"],
     )
-    # Outermost: every response, including one CORS itself refuses, carries
-    # a request id.
+    # Outermost, so every response carries a request id, even one CORS refuses.
     app.add_middleware(RequestIdMiddleware)
 
 

@@ -102,7 +102,7 @@ def test_startup_boots_over_a_clean_database(
     _point_settings_at(tmp_path, monkeypatch)
 
     with TestClient(create_app()) as client:
-        # Not the overall status: the test harness stubs out the local serve
+        # Not the overall status, the test harness stubs out the local serve
         # loops for every test, so `worker` never reports healthy here. What
         # this test cares about is that the boot guard let a clean schema
         # through.

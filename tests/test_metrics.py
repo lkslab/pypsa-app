@@ -1,8 +1,8 @@
-"""The /metrics endpoint: everything recomputed from the DB and ReconcileHealth
+"""The /metrics endpoint, everything recomputed from the DB and ReconcileHealth
 per scrape, never an in-process counter.
 
 HTTP seam over build()/build_authenticated(), same as test_health.py.
-app.state.metrics_registry is normally stashed by the lifespan; these tests
+app.state.metrics_registry is normally stashed by the lifespan. These tests
 assign it directly with build_registry() instead of running the full
 lifespan, which would try to reach the fake postgres/redis
 build_authenticated() points at.
@@ -167,8 +167,8 @@ def test_completed_run_lands_in_the_right_duration_bucket(app: FastAPI) -> None:
 
 
 def test_run_past_the_top_bucket_still_emits_its_series(app: FastAPI) -> None:
-    """A run longer than every finite bucket must not vanish from the histogram:
-    all finite buckets stay 0, but +Inf, _count and _sum are still emitted."""
+    """A run longer than every finite bucket must not vanish from the histogram.
+    All finite buckets stay 0, but +Inf, _count and _sum are still emitted."""
     duration_seconds = 90000
     with new_session() as session:
         owner = _add_user(session)

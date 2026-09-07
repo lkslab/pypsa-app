@@ -1,4 +1,4 @@
-"""Correlation ids: contextvars, the request-id middleware, and their reach
+"""Correlation id contextvars, the request-id middleware, and their reach
 into the catch-all error handler.
 """
 

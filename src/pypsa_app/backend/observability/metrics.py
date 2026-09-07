@@ -1,6 +1,6 @@
-"""Prometheus /metrics: everything computed from the DB and ReconcileHealth
+"""Prometheus /metrics, everything computed from the DB and ReconcileHealth
 per scrape, mirroring health.py's stance that nothing here is in-process
-state — a server-mode run finishes in the worker process, so counting runs
+state. A server-mode run finishes in the worker process, so counting runs
 in the API process would just be wrong.
 """
 
@@ -33,7 +33,7 @@ class RunCollector(Collector):
     """One Collector holding every metric, recomputed fresh on each collect().
 
     Reconcile metrics come straight from the shared ``ReconcileHealth``
-    object; run metrics need the database, so a failure there is fault
+    object. Run metrics need the database, so a failure there is fault
     isolation rather than a failed scrape.
     """
 
@@ -143,8 +143,8 @@ class RunCollector(Collector):
         sums: dict[str, float] = defaultdict(float)
         counts: dict[str, int] = defaultdict(int)
         for status, started_at, completed_at in rows:
-            # The query's own WHERE clause already excludes nulls; this is
-            # only to satisfy the columns' nullable type.
+            # The query's own WHERE clause already excludes nulls, this check
+            # only satisfies the columns' nullable type.
             if started_at is None or completed_at is None:
                 continue
             label = status.value.lower()

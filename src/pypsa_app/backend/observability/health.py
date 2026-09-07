@@ -1,8 +1,8 @@
-"""Deep health checks: one verdict per dependency, computed at request time.
+"""Deep health checks, one verdict per dependency, computed at request time.
 
-Nothing here is in-process state — a server-mode run finishes in the worker
-process, so the only honest way to answer "is the worker alive" is to ask
-Prefect, not to count something the API process itself tracked.
+Nothing here is in-process state. A server-mode run finishes in the worker
+process, so the only honest way to know whether the worker is alive is to
+ask Prefect, not to count something the API process itself tracked.
 """
 
 import asyncio
@@ -93,7 +93,7 @@ def _age_detail(age: timedelta) -> str:
 
 
 async def _check_worker_deployments(settings: Settings) -> Check:
-    """The server-mode worker check: at least one fresh `last_polled`."""
+    """The server-mode worker check, at least one fresh `last_polled`."""
     if not settings.runs_enabled:
         return _SKIPPED
     try:
@@ -130,11 +130,11 @@ async def _check_worker(settings: Settings) -> Check:
 
 
 async def check_health(settings: Settings) -> HealthReport:
-    """The report `/health` publishes: one status per dependency, overall status.
+    """The report `/health` publishes, one status per dependency plus an overall status.
 
-    `unhealthy` iff the database is down; `degraded` if only some other check
-    failed; `healthy` otherwise. `checks` never disagrees with `status` about
-    whether the app can serve requests.
+    `unhealthy` when the database is down, `degraded` when only some other
+    check failed, `healthy` otherwise. `checks` never disagrees with `status`
+    about whether the app can serve requests.
     """
     checks: dict[str, Check] = {
         "database": await _check_database(),
