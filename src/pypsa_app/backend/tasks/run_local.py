@@ -28,6 +28,7 @@ from prefect import flow, get_run_logger
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Project, Run, RunStatus, utcnow
 from pypsa_app.backend.observability.correlation import bound
+from pypsa_app.backend.observability.logging import configure_logging
 from pypsa_app.backend.services.callback import (
     PendingCallback,
     pending_callback,
@@ -426,7 +427,14 @@ def run_workflow_local_flow() -> None:
     """
     run_id = _flow_run_id()
     with bound(run_id=run_id):
+        # A fresh subprocess per flow run never ran configure_logging, so
+        # nothing app-side would otherwise be correlated or formatted.
+        configure_logging(settings.resolved_log_format)
         spec = _load_spec(run_id)
+        logger.info(
+            "Run flow started",
+            extra={"workflow": spec.workflow_url, "configfile": spec.configfile},
+        )
         # A row that sat QUEUED past the worker's own pickup must not read as
         # heartbeat-less to the reconcile poller before this flow ever reaches
         # _mark_running.
@@ -468,6 +476,13 @@ def run_workflow_local_flow() -> None:
             exit_code = _execute(spec, workdir.path, db_path)
             if exit_code == 0:
                 status = RunStatus.COMPLETED
+                logger.info(
+                    "Run flow completed",
+                    extra={
+                        "workflow": spec.workflow_url,
+                        "configfile": spec.configfile,
+                    },
+                )
             else:
                 status = RunStatus.FAILED
                 reason = REASON_NONZERO_EXIT.format(code=exit_code)

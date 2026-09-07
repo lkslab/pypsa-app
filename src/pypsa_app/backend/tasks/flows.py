@@ -14,6 +14,7 @@ from prefect.context import FlowRunContext, get_run_context
 from pypsa_app.backend.cache import cache
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.observability.correlation import bound
+from pypsa_app.backend.observability.logging import configure_logging
 from pypsa_app.backend.schemas.task import TaskResult, TaskResultResponse
 from pypsa_app.backend.services.network_import import (
     check_source_suffix,
@@ -51,6 +52,9 @@ def _execute(name: str, func: Callable[..., Any], **kwargs: Any) -> TaskResult:
     """Execute work with error handling and result formatting"""
     task_id = _flow_run_id()
     with bound(task_id=task_id or None):
+        # A fresh subprocess per flow run never ran configure_logging, so
+        # nothing app-side would otherwise be correlated or formatted.
+        configure_logging(settings.resolved_log_format)
         try:
             data = func(**kwargs)
             # model_dump loses the TypedDict shape. The model's fields are

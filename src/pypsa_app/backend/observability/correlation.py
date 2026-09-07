@@ -5,6 +5,8 @@ binds ``run_id`` with no request in flight, and ``_execute`` layers ``task_id``
 on top of whichever of the other two is already set.
 """
 
+import logging
+import time
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -13,7 +15,13 @@ from contextvars import ContextVar
 from starlette.datastructures import MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+logger = logging.getLogger(__name__)
+
 REQUEST_ID_HEADER = "X-Request-ID"
+
+# Healthcheck/scrape traffic: excluded from the per-request access line so it
+# doesn't drown out everything else.
+_ACCESS_LOG_EXCLUDED_PATHS = frozenset({"/health", "/metrics"})
 
 request_id_var: ContextVar[str | None] = ContextVar("request_id", default=None)
 run_id_var: ContextVar[str | None] = ContextVar("run_id", default=None)
@@ -86,13 +94,17 @@ class RequestIdMiddleware:
             candidate if candidate and _is_valid(candidate) else uuid.uuid4().hex
         )
 
+        status_holder: dict[str, int] = {}
+
         async def send_with_request_id(message: Message) -> None:
             if message["type"] == "http.response.start":
+                status_holder["status"] = message["status"]
                 MutableHeaders(raw=message["headers"]).append(
                     REQUEST_ID_HEADER, request_id
                 )
             await send(message)
 
+        started = time.perf_counter()
         token = request_id_var.set(request_id)
         try:
             await self.app(scope, receive, send_with_request_id)
@@ -103,6 +115,27 @@ class RequestIdMiddleware:
             # after this frame has already unwound. Leave the var bound so
             # the catch-all handler can still read it. The request ends
             # right after, so nothing else ever observes the leftover value.
+            # The catch-all handler already logs with the request id, so no
+            # access line here.
             raise
         else:
+            method = scope["method"]
+            path = scope["path"]
+            if path not in _ACCESS_LOG_EXCLUDED_PATHS:
+                duration_ms = (time.perf_counter() - started) * 1000
+                status = status_holder.get("status", 0)
+                # Logged before the reset below, so ContextFilter still sees
+                # this request's id bound.
+                logger.info(
+                    "%s %s -> %d",
+                    method,
+                    path,
+                    status,
+                    extra={
+                        "method": method,
+                        "path": path,
+                        "status": status,
+                        "duration_ms": round(duration_ms, 2),
+                    },
+                )
             request_id_var.reset(token)

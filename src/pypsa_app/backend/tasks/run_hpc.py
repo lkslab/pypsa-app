@@ -20,6 +20,7 @@ from prefect import flow
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Run, RunStatus, SnakedispatchBackend, utcnow
 from pypsa_app.backend.observability.correlation import bound
+from pypsa_app.backend.observability.logging import configure_logging
 from pypsa_app.backend.services.backend_registry import client_for_backend
 from pypsa_app.backend.services.callback import (
     PendingCallback,
@@ -35,6 +36,7 @@ from pypsa_app.backend.services.run_status import (
     bump_heartbeat,
 )
 from pypsa_app.backend.services.snakedispatch import SnakedispatchError
+from pypsa_app.backend.settings import settings
 from pypsa_app.backend.tasks.run_flows import (
     _LOAD_ATTEMPTS,
     _LOAD_INTERVAL,
@@ -308,7 +310,14 @@ def run_workflow_snakedispatch_flow() -> None:
     """
     run_id = _flow_run_id()
     with bound(run_id=run_id):
+        # A fresh subprocess per flow run never ran configure_logging, so
+        # nothing app-side would otherwise be correlated or formatted.
+        configure_logging(settings.resolved_log_format)
         spec = _load_hpc_spec(run_id)
+        logger.info(
+            "Run flow started",
+            extra={"workflow": spec.workflow, "configfile": spec.configfile},
+        )
         # First write after the row loads: without this, a row that sat
         # QUEUED past the worker's own pickup, or a slow first submit call,
         # has no heartbeat at all until the poll loop's first tick — the same
@@ -350,6 +359,11 @@ def run_workflow_snakedispatch_flow() -> None:
                     consecutive_errors = 0
                 status = polled
                 terminal = status in TERMINAL_STATUSES
+            if status == RunStatus.COMPLETED:
+                logger.info(
+                    "Run flow completed",
+                    extra={"workflow": spec.workflow, "configfile": spec.configfile},
+                )
         except Exception:
             status = RunStatus.FAILED
             status_reason = REASON_SUBMIT_FAILED
