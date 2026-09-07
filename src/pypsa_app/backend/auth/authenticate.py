@@ -50,19 +50,6 @@ def get_auth_disabled_user() -> User | None:
         db.close()
 
 
-def login_capable_user_exists(db: Session) -> bool:
-    """Whether any user can actually sign in.
-
-    The implicit system user seeded by local mode carries no password hash and
-    must not count, or a database that once ran local mode would suppress the
-    first-run setup page forever.
-    """
-    return (
-        db.scalar(select(User.id).where(User.password_hash.is_not(None)).limit(1))
-        is not None
-    )
-
-
 def ensure_system_user(db: Session) -> User:
     """Return the system admin user, creating it if missing.
 
