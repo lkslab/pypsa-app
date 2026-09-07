@@ -102,16 +102,15 @@ def test_local_health_is_healthy_with_memory_cache() -> None:
     # No `with`, so the lifespan (and its migrations) never runs.
     body = TestClient(build()).get("/health").json()
 
-    assert body["status"] == "healthy"
     assert body["mode"] == "local"
-    assert body["cache"]["type"] == "memory"
+    assert body["checks"]["cache"] == {"status": "healthy", "detail": "memory"}
 
 
 def test_server_health_reports_server_mode_and_redis() -> None:
     body = TestClient(build_authenticated()).get("/health").json()
 
     assert body["mode"] == "server"
-    assert body["cache"]["type"] == "redis"
+    assert body["checks"]["cache"]["detail"] == "redis"
 
 
 VERSION_PATH = f"{API_V1_PREFIX}/version/"

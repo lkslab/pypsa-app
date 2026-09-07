@@ -13,7 +13,6 @@ import secrets
 from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from pathlib import Path
-from typing import Any
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -46,6 +45,7 @@ from pypsa_app.backend.database import get_engine, new_session
 from pypsa_app.backend.migrations import run_migrations, verify_schema
 from pypsa_app.backend.models import SnakedispatchBackend
 from pypsa_app.backend.observability.correlation import RequestIdMiddleware
+from pypsa_app.backend.observability.health import check_health
 from pypsa_app.backend.observability.logging import configure_logging
 from pypsa_app.backend.ratelimit import build_rate_limiter, rate_limit_default
 from pypsa_app.backend.services.agent.resume import heal_orphaned_streaming
@@ -359,26 +359,10 @@ def _add_service_routes(app: FastAPI, settings: Settings) -> None:
     """Health and the API root, which belong to the app rather than a domain."""
 
     @app.get("/health")
-    def health_check() -> dict[str, Any]:
-        if settings.is_local:
-            # No Redis to reach, so the cache is in-memory and always healthy.
-            return {
-                "status": "healthy",
-                "version": __version__,
-                "mode": "local",
-                "cache": {"status": "healthy", "type": "memory"},
-            }
-        # ping answers False rather than raising, so there is nothing to catch.
-        cache_healthy = get_cache_service().ping()
-        return {
-            "status": "healthy" if cache_healthy else "degraded",
-            "version": __version__,
-            "mode": "server",
-            "cache": {
-                "status": "healthy" if cache_healthy else "unhealthy",
-                "type": "redis",
-            },
-        }
+    async def health_check() -> Response:
+        report = await check_health(settings)
+        status_code = 503 if report["status"] == "unhealthy" else 200
+        return JSONResponse(report, status_code=status_code)
 
     @app.get("/")
     def root() -> Response:
