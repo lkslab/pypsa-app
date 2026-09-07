@@ -13,6 +13,7 @@ interface PromptInputProps {
   disabled?: boolean
   placeholder?: string
   className?: string
+  autoFocus?: boolean
 }
 
 /**
@@ -28,6 +29,7 @@ function PromptInput({
   disabled,
   placeholder = "Ask anything…",
   className,
+  autoFocus,
 }: PromptInputProps) {
   const streaming = status === "streaming"
   const canSubmit = !disabled && !streaming && value.trim().length > 0
@@ -59,6 +61,7 @@ function PromptInput({
         rows={1}
         disabled={disabled}
         placeholder={placeholder}
+        autoFocus={autoFocus}
         onChange={(event) => onChange(event.target.value)}
         onKeyDown={handleKeyDown}
         className="max-h-48 min-h-8 flex-1 resize-none border-transparent bg-transparent px-2 py-1.5 text-sm focus-visible:border-transparent focus-visible:ring-0 md:text-sm dark:bg-transparent"

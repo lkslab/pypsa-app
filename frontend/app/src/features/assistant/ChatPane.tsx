@@ -1,9 +1,12 @@
 import { useQueryClient } from "@tanstack/react-query"
 import { Loader2 } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
+import { Link } from "react-router"
 import { Conversation, ConversationContent } from "@/components/ai-elements/conversation"
 import { PromptInput } from "@/components/ai-elements/prompt-input"
 import { RunChip } from "@/features/runs"
+import { Button } from "@/components/ui/button"
+import { Kbd } from "@/components/ui/kbd"
 import {
   Select,
   SelectContent,
@@ -26,6 +29,8 @@ import {
   useUpdateAgentSession,
   projectFilterQ,
 } from "@/lib/api/queries"
+import { KEYS } from "@/lib/keys"
+import { cn } from "@/lib/utils"
 import { useAuth } from "@/stores/auth"
 
 // The server commits the resume turn a beat after the run flips terminal, and
@@ -39,7 +44,15 @@ const RESUME_POLL_ATTEMPTS = 12
  * A project id only says which session list this pane reads from, so the
  * project panel shares the cache entry it already filled.
  */
-export function ChatPane({ sessionId, projectId }: { sessionId: string; projectId?: string }) {
+export function ChatPane({
+  sessionId,
+  projectId,
+  fill,
+}: {
+  sessionId: string
+  projectId?: string
+  fill?: boolean
+}) {
   const qc = useQueryClient()
   const { data: messages, refetch, isLoading } = useAgentMessages(sessionId)
   const { data: sessions } = useAgentSessions(projectId ? projectFilterQ(projectId) : undefined)
@@ -151,6 +164,9 @@ export function ChatPane({ sessionId, projectId }: { sessionId: string; projectI
 
   const persisted = (messages ?? []).filter((m) => m.id !== liveMessageId)
   const streaming = liveMessageId !== null && turn.status === "streaming"
+  // Never true while the history is still in flight, so a session with turns
+  // never flashes the greeting before its messages have loaded.
+  const fresh = !isLoading && persisted.length === 0 && !liveMessageId
   // Name comes from the polled shell list, so a run past its 50-row window shows
   // the generic label. ponytail: fine until sessions routinely outrun the window.
   const waitingRun = activeRuns?.find((r) => r.id === pendingRun?.run_id)
@@ -194,13 +210,56 @@ export function ChatPane({ sessionId, projectId }: { sessionId: string; projectI
     return undefined
   }
 
+  const composer = (
+    <PromptInput
+      className="mx-auto w-full max-w-3xl"
+      value={input}
+      onChange={setInput}
+      onSubmit={submit}
+      status={streaming ? "streaming" : "ready"}
+      onStop={() => cancel.mutate()}
+      disabled={send.isPending}
+      placeholder="Ask about your networks…"
+      autoFocus={fill}
+    />
+  )
+
+  // The greeting only ever renders once the wide pane's own history has loaded,
+  // so a fresh mount never shows the centered layout for a session that turns
+  // out to have turns.
+  if (fill && fresh) {
+    return (
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col items-stretch justify-center gap-6 px-6">
+          <h2 className="text-center text-lg font-medium">Where would you like to start?</h2>
+          <p className="text-center text-sm text-muted-foreground">
+            Ask about this project&apos;s networks, or have a report written.
+          </p>
+          {composer}
+          <OpenerChips onPick={setInput} className="justify-center" />
+          <ModelPicker sessionId={sessionId} projectId={projectId} />
+          <div className="flex flex-wrap items-center justify-center gap-1.5 text-center text-xs text-muted-foreground">
+            <span>Open a network from the sidebar to work beside the chat</span>
+            <span aria-hidden="true">·</span>
+            <span className="inline-flex items-center gap-1.5">
+              <Kbd>{KEYS.palette}</Kbd>
+              command palette
+            </span>
+            <span aria-hidden="true">·</span>
+            <Button variant="link" render={<Link to="/networks" />}>
+              Browse networks
+            </Button>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className="flex min-w-0 flex-1 flex-col">
       <Conversation>
         <ConversationContent className="mx-auto w-full max-w-3xl gap-4 px-6 py-6">
-          {!isLoading && persisted.length === 0 && !liveMessageId && (
-            <SessionOpeners onPick={setInput} />
-          )}
+          {fresh && <SessionOpeners onPick={setInput} />}
           {persisted.map((m, i) => (
             <ChatMessage
               key={m.id}
@@ -233,16 +292,7 @@ export function ChatPane({ sessionId, projectId }: { sessionId: string; projectI
             <RunChip runId={pendingRun.run_id} name={waitingName} />
           </div>
         )}
-        <PromptInput
-          className="mx-auto w-full max-w-3xl"
-          value={input}
-          onChange={setInput}
-          onSubmit={submit}
-          status={streaming ? "streaming" : "ready"}
-          onStop={() => cancel.mutate()}
-          disabled={send.isPending}
-          placeholder="Ask about your networks…"
-        />
+        {composer}
         <ModelPicker sessionId={sessionId} projectId={projectId} />
       </div>
     </div>
@@ -279,24 +329,38 @@ function liveStatus(status: AgentTurnStatus): TurnView["status"] {
   return "streaming"
 }
 
-/** What a new session opens with. Picking one only loads the composer, the
- * reader still decides whether to send it. */
+/** The suggestion buttons alone, shared between the side-pane greeting and the
+ * wide empty-session layout, which supplies its own heading instead. */
+function OpenerChips({
+  onPick,
+  className,
+}: {
+  onPick: (text: string) => void
+  className?: string
+}) {
+  return (
+    <div className={cn("flex flex-wrap gap-2", className)}>
+      {SUGGESTIONS.map((s) => (
+        <button
+          key={s}
+          type="button"
+          className="rounded-full border border-border px-3 py-1.5 text-xs hover:bg-list-item-hover"
+          onClick={() => onPick(s)}
+        >
+          {s}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** What a new session opens with, inside the log. Picking one only loads the
+ * composer, the reader still decides whether to send it. */
 function SessionOpeners({ onPick }: { onPick: (text: string) => void }) {
   return (
     <div className="flex flex-col gap-3 py-8">
       <p className="text-sm text-muted-foreground">Where would you like to start?</p>
-      <div className="flex flex-wrap gap-2">
-        {SUGGESTIONS.map((s) => (
-          <button
-            key={s}
-            type="button"
-            className="rounded-full border border-border px-3 py-1.5 text-xs hover:bg-list-item-hover"
-            onClick={() => onPick(s)}
-          >
-            {s}
-          </button>
-        ))}
-      </div>
+      <OpenerChips onPick={onPick} />
     </div>
   )
 }
