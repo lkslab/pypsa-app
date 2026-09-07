@@ -61,7 +61,9 @@ def supervise(
 
     The whole process group is killed in `finally`, whatever gets this flow
     out of the loop — `on_line` raising, or Prefect's own cancellation
-    `BaseException` — so nothing outlives the call.
+    `BaseException` — so nothing outlives the call. Unlike `run_command`,
+    `env` is passed straight to `Popen` as the full environment, not overrides
+    merged over `os.environ`.
     """
     proc = subprocess.Popen(  # noqa: S603
         argv,

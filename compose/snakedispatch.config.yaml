@@ -6,9 +6,9 @@ local:
   pixi_path: pixi
   poll_interval: 5
   # /data/projects (bind-mounted below in compose.yaml) is the shared project
-  # tree: the app resolves a project's workdir_path under it and hands it over
-  # absolute, so this container needs the same path to run a job's checkout
-  # in place.
+  # tree. The app resolves a project's workdir_path under it and hands over an
+  # absolute path, so this container needs the same mount to run a job's
+  # checkout in place.
   # Directories symlinked into every clone's checkout root as {basename}, for shared caches.
   # shared_dirs: ["/data/shared/cutouts"]
   # Snakemake refuses to run without a core count.

@@ -300,11 +300,10 @@ def _eager_flow_runs(request: pytest.FixtureRequest, fresh_engine, monkeypatch):
         yield
         return
 
-    # A lifespan run in an unrelated test must not start the real serve loop.
-    # The daemon thread and its environment edits are process-wide and would
-    # outlive the test that spawned them. Scoped to the branches below: a
-    # `prefect_serve` test drives its own `LocalPrefect` instance for real
-    # (see the early return above) and must not have that neutered too.
+    # A lifespan run in an unrelated test must not start the real serve loop,
+    # since the daemon thread and its env edits are process-wide and would
+    # outlive the test. A `prefect_serve` test skips this patch and drives its
+    # own `LocalPrefect` instance for real.
     monkeypatch.setattr(LocalPrefect, "start", lambda self: None)
 
     if not request.node.get_closest_marker("prefect"):

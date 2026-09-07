@@ -119,7 +119,7 @@ def test_routes_never_import_other_route_modules() -> None:
     assert not offenders, offenders
 
 
-# The workdir path is resolved exactly once, in project_workdir.py: everywhere
+# The workdir path is resolved exactly once, in project_workdir.py. Everywhere
 # else derives it from a value that module already handed back (a Project's
 # resolved dir, an HpcRunSpec's workdir, a ProjectDirInfo's workdir), never
 # from these raw settings again.

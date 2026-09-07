@@ -360,20 +360,18 @@ def run_workflow_local_flow() -> None:
         # db_path hold this run's own data rather than its predecessor's.
         counts_valid = False
 
-        # Entering this context bumps the heartbeat once immediately — a row
-        # that sat QUEUED past the worker's own pickup must not read as
-        # heartbeat-less to the reconcile poller before this flow ever reaches
-        # _mark_running — then keeps it fresh for everything from here on,
-        # started before _prepare_workdir so preparation is covered too.
+        # Entering this context bumps the heartbeat immediately, so a row that
+        # sat QUEUED past pickup never reads as heartbeat-less to the
+        # reconcile poller before _mark_running runs. Started before
+        # _prepare_workdir so preparation is covered too.
         with heartbeat(lambda: bump_heartbeat(spec.run_id), _HEARTBEAT_INTERVAL):
             try:
                 workdir = _prepare_workdir(spec)
                 _write_extra_files(workdir.path, spec.extra_files)
                 if not _mark_running(spec, workdir):
-                    # The row already settled — a route cancel or the
-                    # reconcile poller's dead-worker check — before this flow
-                    # got here. Leave it exactly as it is: no snakemake
-                    # launch, no callback.
+                    # The row already settled (a route cancel, or the reconcile
+                    # poller's dead-worker check) before this flow got here, so
+                    # leave it exactly as it is: no snakemake launch, no callback.
                     return
                 _reset_snkmt_db(db_path)
                 counts_valid = True

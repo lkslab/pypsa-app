@@ -123,8 +123,8 @@ def ensure_app_dir(project: Project) -> Path:
     """Create the app-owned dir with its identity file and return it.
 
     For a provisioned project this only ever runs once a checkout exists, since
-    creating it earlier would leave a non-empty non-git directory that the keyed
-    clone refuses to clone into.
+    creating it earlier would leave a non-empty non-git directory that
+    `workspace.clone_workspace` refuses to clone into.
     """
     path = app_dir(project)
     path.mkdir(parents=True, exist_ok=True)
@@ -143,9 +143,9 @@ def ensure_session_dir(project: Project, session_id: uuid.UUID) -> Path:
     """Create a session's dir and return it.
 
     A provisioned project needs its workflow checkout first, same as
-    `ensure_app_dir`: creating the tree earlier would leave the keyed clone a
-    non-empty target it refuses to clone into. A registered directory has no
-    such clone step, so it is never gated on one.
+    `ensure_app_dir`: creating the tree earlier would leave
+    `workspace.clone_workspace` a non-empty target it refuses to clone into.
+    A registered directory has no such clone step, so it is never gated on one.
     """
     if project.path is None and not has_workflow_clone(project):
         msg = "workspace not ready"
@@ -305,7 +305,8 @@ def write_workdir_file(
     """Stream chunks to a key inside the workdir, creating parent dirs.
 
     Needs the checkout to exist, since a write into an empty project dir would
-    leave the keyed clone with a non-empty target it refuses to clone into.
+    leave `workspace.clone_workspace` with a non-empty target it refuses to
+    clone into.
     """
     root = project_dir(project)
     # Key first, so an escape is refused as one whether or not a clone exists.

@@ -378,15 +378,15 @@ class LocalBackend(ComputeBackend):
         logger.info("Cleaned up job %s at %s", job_id, work_dir)
 
     async def kill_in_place(self, job_id: str, work_dir: str) -> None:
-        """Terminate the wrapper process of a keyed job, keeping all files."""
+        """Terminate the wrapper process for `job_id`, keeping all files."""
         await self._kill_wrapper(job_id, Path(work_dir))
 
     async def remove_control_files(self, job_id: str, work_dir: str) -> None:  # noqa: ARG002 job_id part of the ComputeBackend interface
-        """Drop control files from a keyed work directory."""
+        """Drop control files from the work directory, in place."""
         await asyncio.to_thread(self._remove_control_files, Path(work_dir))
 
     async def cleanup_in_place(self, job_id: str, work_dir: str) -> None:
-        """Stop a keyed job and drop control files, keeping user content."""
+        """Stop the job and drop control files, keeping user content."""
         await self.kill_in_place(job_id, work_dir)
         await self.remove_control_files(job_id, work_dir)
-        logger.info("Cleaned up keyed job %s at %s (dir kept)", job_id, work_dir)
+        logger.info("Cleaned up job %s at %s (dir kept)", job_id, work_dir)

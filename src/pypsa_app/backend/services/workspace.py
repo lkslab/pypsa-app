@@ -86,7 +86,7 @@ def clone_workspace(project_id: uuid.UUID, workflow_url: str, ref: str | None) -
 
 
 def workspace_status(project: Project) -> Literal["absent", "ready"]:
-    """ "ready" once the workflow clone exists on disk, else "absent"."""
+    """Report "ready" once the workflow clone exists on disk, else "absent"."""
     return "ready" if project_workdir.has_workflow_clone(project) else "absent"
 
 

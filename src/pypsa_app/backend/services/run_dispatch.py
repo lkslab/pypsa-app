@@ -35,10 +35,7 @@ from pypsa_app.backend.models import (
     Visibility,
 )
 from pypsa_app.backend.permissions import has_permission
-from pypsa_app.backend.services.backend_registry import (
-    LOCAL_BACKEND_NAME,
-    is_local_backend,
-)
+from pypsa_app.backend.services.backend_registry import is_local_backend
 from pypsa_app.backend.services.config_snapshot import run_config_snapshot
 from pypsa_app.backend.services.project_workdir import has_workflow_clone
 from pypsa_app.backend.tasks.serving import RUN_DEPLOYMENT_NAME
@@ -131,7 +128,7 @@ def resolve_run_target(
         )
 
     if project.path is not None:
-        if backend.name != LOCAL_BACKEND_NAME:
+        if not is_local_backend(backend):
             raise RunRequestError(
                 422, "registered projects can only run on the local backend"
             )

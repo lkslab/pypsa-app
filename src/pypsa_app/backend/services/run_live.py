@@ -57,11 +57,9 @@ _DRAIN_MIN_WAIT = 2.0
 # Absolute ceiling on the drain phase, regardless of activity, so a backend
 # that never goes quiet can't hang a caller forever.
 _DRAIN_TIMEOUT = 10.0
-# How often to poll a run's row while an HPC run has not yet reported a
-# Snakedispatch job id. That window is normally a single network round trip
-# (the wrapper flow's own submit call), not the remote job's runtime, so a
-# short interval and no absolute timeout: a terminal row (a submit failure)
-# always ends the wait regardless.
+# How often to poll a run's row while awaiting its Snakedispatch job id. Short
+# is fine, this window is just the wrapper flow's own submit round trip, not
+# the remote job's runtime.
 HPC_SUBMIT_POLL_INTERVAL = 1.0
 
 

@@ -523,10 +523,9 @@ def test_cancellation_kills_the_process_group_and_cancels_the_row(
 # --- heartbeat ----------------------------------------------------------
 #
 # The main thread is blocked streaming the subprocess's stdout for the run's
-# whole duration, so the generic `process.supervise.heartbeat` (contracted on
-# its own terms in test_process.py) is what bumps the row's heartbeat instead
-# — the reconcile poller's only way to tell a live local worker from one that
-# got SIGKILLed.
+# whole duration, so `process.supervise.heartbeat` (contracted in
+# test_process.py) bumps the row's heartbeat instead. That's the reconcile
+# poller's only way to tell a live local worker from one that got SIGKILLed.
 
 
 def test_completed_run_gets_at_least_one_heartbeat_bump(
