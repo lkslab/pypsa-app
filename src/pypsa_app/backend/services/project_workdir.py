@@ -22,9 +22,8 @@ from pypsa_app.backend.errors import DomainError, UnsupportedSourceError
 from pypsa_app.backend.services.network_import import (
     check_source_suffix,
     import_network_file,
-    make_temp_path,
-    stream_to_file_with_limit,
 )
+from pypsa_app.backend.services.uploads import make_temp_path, stream_to_file_with_limit
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.validation import InvalidPathError, validate_path
 from pypsa_app.constants import APP_DIR_NAME

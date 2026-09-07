@@ -20,8 +20,6 @@ from pypsa_app.backend.services.network_import import (
     check_source_suffix,
     commit_imported_network,
     import_network_file,
-    make_temp_path,
-    stream_to_file_with_limit,
 )
 from pypsa_app.backend.services.project_registry import clone_and_register
 from pypsa_app.backend.services.statistics import get_plot as get_plot_service
@@ -31,6 +29,7 @@ from pypsa_app.backend.services.statistics import (
 from pypsa_app.backend.services.statistics import (
     get_statistics_batch as get_statistics_batch_service,
 )
+from pypsa_app.backend.services.uploads import make_temp_path, stream_to_file_with_limit
 from pypsa_app.backend.services.workspace import clone_workspace
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.errors import sanitize_task_error
