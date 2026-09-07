@@ -42,7 +42,8 @@ async def test_two_registries_do_not_share_turns(
     test_user, session, msg = seed_streaming_message(db)
 
     async def fake_stream(payload):
-        await asyncio.Event().wait()  # never completes; only the bookkeeping matters
+        yield TurnEvent("text-delta", {"delta": "hi"})
+        await asyncio.Event().wait()  # blocks until the task is cancelled
 
     monkeypatch.setattr(turns, "stream_turn", fake_stream)
     monkeypatch.setattr(
@@ -65,10 +66,16 @@ async def test_two_registries_do_not_share_turns(
     assert registry_b.get_buffer(msg.id) is None
     assert registry_b.cancel(msg.id) is False
 
+    # Let the task actually start streaming (reach the blocking await inside
+    # fake_stream) before cancelling it, so the cancellation lands inside
+    # _run_turn's try/except and its cleanup actually runs.
+    await asyncio.sleep(0.01)
     assert registry_a.cancel(msg.id) is True
     task = registry_a.task(msg.id)
     with contextlib.suppress(asyncio.CancelledError):
         await asyncio.wait_for(task, 5)
+
+    assert msg.id not in registry_a.active
 
 
 def add_user(db: Session, role: UserRole = UserRole.USER) -> User:

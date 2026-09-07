@@ -1,7 +1,8 @@
 """Event-driven resume of agent sessions when a linked run reaches terminal.
 
 find_pending_resumes claims terminal linked runs once; start_resume_turn injects
-the result payload as a fresh user turn. start_turn is faked so no real turn runs.
+the result payload as a fresh user turn. TurnRegistry.start is faked so no real
+turn runs.
 """
 
 import asyncio

@@ -37,7 +37,7 @@ class AssistantUnavailableError(DomainError):
 
 @dataclass(frozen=True)
 class OpenedTurn:
-    """The new assistant message id and the history payload for `start_turn`."""
+    """The new assistant message id and the history payload for `TurnRegistry.start`."""
 
     message_id: uuid.UUID
     history: list[dict[str, Any]]
@@ -55,12 +55,12 @@ def open_turn(
     db: Session, session: AgentSession, user: User, content: str
 ) -> OpenedTurn:
     """The sync block of posting a message: validate, persist, and hand back
-    what `start_turn` needs.
+    what `TurnRegistry.start` needs.
 
     Refuses a disabled assistant or a session already mid-turn. Titles a
     still-default-named session from its first message, adds the user and
     streaming assistant messages, commits, and returns the assistant message
-    id with the history `start_turn` sends onward.
+    id with the history `TurnRegistry.start` sends onward.
     """
     if not agent_capability(db, user.id).enabled:
         msg = "The assistant is not configured. Set an LLM provider in Settings."
