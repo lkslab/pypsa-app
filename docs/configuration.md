@@ -72,9 +72,9 @@ Environment variables for PyPSA App.
 | `AGENT_SERVICE_URL` | URL of the agent service (e.g. http://agent:8000). Unset disables the assistant. | - | server |
 | `AGENT_SERVICE_SECRET` | Shared secret signing turn tokens for the agent back-channel. | - | server |
 | `AGENT_APP_URL` | URL the agent service uses to reach the app API. Falls back to base_url. | - | server |
-| `AGENT_LLM_MODELS` | Comma-separated model names users may pick for the assistant. The first entry is the default. Planned to become an admin setting. | `claude-sonnet-4-5` | server |
+| `AGENT_LLM_MODELS` | Comma-separated model names users may pick for the assistant. The first entry is the default. Left unset (or blank) with a non-default AGENT_LLM_BASE_URL, the list is discovered from the provider's /models endpoint instead. Planned to become an admin setting. | `claude-sonnet-4-5` | server |
 | `AGENT_LLM_API_KEY` | API key for the LLM provider. Optional for local endpoints. | - | server |
-| `AGENT_LLM_BASE_URL` | OpenAI-compatible API base URL. Anthropic by default. OpenAI: https://api.openai.com/v1/. Ollama: http://localhost:11434/v1. | `https://api.anthropic.com/v1/` | server |
+| `AGENT_LLM_BASE_URL` | OpenAI-compatible API base URL. Anthropic by default. OpenAI: https://api.openai.com/v1/. Ollama: http://localhost:11434/v1. A non-default value with no configured model list makes the assistant discover its models from this endpoint's /models. | `https://api.anthropic.com/v1/` | server |
 | `AGENT_TURN_TIMEOUT` | Wall clock limit in seconds for one agent turn. | `600` | server |
 | `AGENT_EXEC_ENABLED` | Enable agent code execution tools (unsandboxed, keep off on multi-user deployments). Unset defaults on in local mode, off in server mode. | - | server |
 | `AGENT_EXEC_TIMEOUT` | Wall clock limit in seconds for one execution tool call. | `120` | server |
