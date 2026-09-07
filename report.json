@@ -1,0 +1,114 @@
+[
+ {
+  "route": "/projects/1b5197b8-4dca-4528-babc-d3f401dce3fb",
+  "viewport": 1280,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8100/projects/1b5197b8-4dca-4528-babc-d3f401dce3fb",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects_1b5197b8_4dca_4528_babc_d3f401dce3fb-1280-light.png"
+ },
+ {
+  "route": "/projects/1b5197b8-4dca-4528-babc-d3f401dce3fb",
+  "viewport": 1280,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8100/projects/1b5197b8-4dca-4528-babc-d3f401dce3fb",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects_1b5197b8_4dca_4528_babc_d3f401dce3fb-1280-dark.png"
+ },
+ {
+  "route": "/projects/1b5197b8-4dca-4528-babc-d3f401dce3fb",
+  "viewport": 375,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8100/projects/1b5197b8-4dca-4528-babc-d3f401dce3fb",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects_1b5197b8_4dca_4528_babc_d3f401dce3fb-375-light.png"
+ },
+ {
+  "route": "/projects/1b5197b8-4dca-4528-babc-d3f401dce3fb",
+  "viewport": 375,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8100/projects/1b5197b8-4dca-4528-babc-d3f401dce3fb",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects_1b5197b8_4dca_4528_babc_d3f401dce3fb-375-dark.png"
+ },
+ {
+  "route": "/networks",
+  "viewport": 1280,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8100/networks",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "networks-1280-light.png"
+ },
+ {
+  "route": "/networks",
+  "viewport": 1280,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8100/networks",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "networks-1280-dark.png"
+ },
+ {
+  "route": "/networks",
+  "viewport": 375,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8100/networks",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "networks-375-light.png"
+ },
+ {
+  "route": "/networks",
+  "viewport": 375,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8100/networks",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "networks-375-dark.png"
+ }
+]
