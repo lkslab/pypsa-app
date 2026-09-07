@@ -11,6 +11,9 @@ from pypsa_app.backend.referee.report import (
     report_scaffold,
 )
 
+FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
+_VALID_RECORD_ID = "DE-coal-phaseout-2038-kvbg"
+
 
 def _write(sdir: Path, text: str) -> None:
     (sdir / "report.md").write_text(text)
@@ -117,11 +120,10 @@ def _pre_bundle_report(tmp_path: Path) -> str:
         _filled_bullets("<!-- z:policy-context -->", 3, "policy"),
     )
     src = _figure_dir(tmp_path, "1-assumptions", "assumptions")
-    text = text.replace(
+    return text.replace(
         "<!-- z:fig-assumptions -->\n",
         f"<!-- z:fig-assumptions -->\n![assumptions]({src})\n",
     )
-    return text
 
 
 def test_matching_figure_satisfies_required_figure_at_pre_bundle(
@@ -141,7 +143,9 @@ def test_matching_figure_satisfies_required_figure_at_pre_bundle(
 def test_figure_todo_instructs_embedding_under_the_figures_prefix() -> None:
     """The scaffold's TODO must match how the plot tool's figure_id resolves:
     session-relative under `figures/`, never the bare figure_id."""
-    fig = next(fig for sec in SECTIONS for fig in sec.figures if fig.id == "assumptions")
+    fig = next(
+        fig for sec in SECTIONS for fig in sec.figures if fig.id == "assumptions"
+    )
 
     todo = _figure_todo(fig)
 
@@ -317,3 +321,144 @@ def test_results_prose_ahead_of_incomplete_earlier_section_fails_fill_order(
 
     fail_codes = [f.code for f in verdict.findings if f.level == "fail"]
     assert "fill-order" in fail_codes
+
+
+def test_policy_jargon_in_visible_text_fails_registry_jargon(tmp_path: Path) -> None:
+    text = _pre_bundle_report(tmp_path)
+    text = text.replace(
+        "- policy agreement 0",
+        "- policy agreement 0, see targets.csv for detail",
+    )
+    _write(tmp_path, text)
+
+    verdict = check_report(tmp_path, "pre-bundle")
+
+    fail_codes = [f.code for f in verdict.findings if f.level == "fail"]
+    assert "registry-jargon" in fail_codes
+
+
+def test_policy_context_without_refs_warns_registry_uncited(tmp_path: Path) -> None:
+    text = _pre_bundle_report(tmp_path)
+    _write(tmp_path, text)
+
+    verdict = check_report(tmp_path, "pre-bundle")
+
+    warn_codes = [f.code for f in verdict.findings if f.level == "warn"]
+    assert "registry-uncited" in warn_codes
+
+
+def test_policy_context_with_refs_comment_does_not_warn_registry_uncited(
+    tmp_path: Path,
+) -> None:
+    text = _pre_bundle_report(tmp_path)
+    refs_comment = f"<!-- refs: regulation.csv {_VALID_RECORD_ID} -->\n"
+    text = text.replace(
+        "<!-- z:policy-context -->\n",
+        f"<!-- z:policy-context -->\n{refs_comment}",
+    )
+    _write(tmp_path, text)
+
+    verdict = check_report(tmp_path, "pre-bundle", knowledge_root=FIXTURE_ROOT)
+
+    warn_codes = [f.code for f in verdict.findings if f.level == "warn"]
+    assert "registry-uncited" not in warn_codes
+
+
+def test_filled_policy_slot_without_link_warns_source_unlinked(tmp_path: Path) -> None:
+    text = _pre_bundle_report(tmp_path)
+    _write(tmp_path, text)
+
+    verdict = check_report(tmp_path, "pre-bundle")
+
+    warn_codes = [f.code for f in verdict.findings if f.level == "warn"]
+    assert "source-unlinked" in warn_codes
+
+
+def test_filled_policy_slot_with_markdown_link_does_not_warn_source_unlinked(
+    tmp_path: Path,
+) -> None:
+    text = _pre_bundle_report(tmp_path)
+    text = text.replace(
+        "- policy agreement 0",
+        "- policy agreement 0 [KVBG](https://www.gesetze-im-internet.de/kvbg)",
+    )
+    _write(tmp_path, text)
+
+    verdict = check_report(tmp_path, "pre-bundle")
+
+    warn_codes = [f.code for f in verdict.findings if f.level == "warn"]
+    assert "source-unlinked" not in warn_codes
+
+
+def test_refs_comment_naming_unknown_id_fails_refs_unresolvable(
+    tmp_path: Path,
+) -> None:
+    text = _pre_bundle_report(tmp_path)
+    text = text.replace(
+        "<!-- z:policy-context -->\n",
+        "<!-- z:policy-context -->\n<!-- refs: regulation.csv DE-does-not-exist -->\n",
+    )
+    _write(tmp_path, text)
+
+    verdict = check_report(tmp_path, "pre-bundle", knowledge_root=FIXTURE_ROOT)
+
+    fail_codes = [f.code for f in verdict.findings if f.level == "fail"]
+    assert "refs-unresolvable" in fail_codes
+    unresolvable = [f for f in verdict.findings if f.code == "refs-unresolvable"]
+    assert any("DE-does-not-exist" in f.msg for f in unresolvable)
+
+
+def test_refs_comment_with_no_knowledge_root_yields_refs_skip(tmp_path: Path) -> None:
+    text = _pre_bundle_report(tmp_path)
+    text = text.replace(
+        "<!-- z:policy-context -->\n",
+        "<!-- z:policy-context -->\n<!-- refs: regulation.csv DE-does-not-exist -->\n",
+    )
+    _write(tmp_path, text)
+
+    verdict = check_report(tmp_path, "pre-bundle", knowledge_root=None)
+
+    skip_codes = [f.code for f in verdict.findings if f.level == "skip"]
+    fail_codes = [f.code for f in verdict.findings if f.level == "fail"]
+    assert "refs-skip" in skip_codes
+    assert "refs-unresolvable" not in fail_codes
+
+
+def test_refs_entry_with_unknown_table_fails_refs_table(tmp_path: Path) -> None:
+    text = _pre_bundle_report(tmp_path)
+    text = text.replace(
+        "<!-- z:policy-context -->\n",
+        "<!-- z:policy-context -->\n<!-- refs: prices.csv x -->\n",
+    )
+    _write(tmp_path, text)
+
+    verdict = check_report(tmp_path, "pre-bundle", knowledge_root=FIXTURE_ROOT)
+
+    fail_codes = [f.code for f in verdict.findings if f.level == "fail"]
+    assert "refs-table" in fail_codes
+
+
+def test_refs_entry_with_no_record_id_fails_refs_table_even_without_a_root(
+    tmp_path: Path,
+) -> None:
+    """A bare table name with no record id is malformed, not merely
+    unresolvable. It must fail regardless of registry availability."""
+    text = _pre_bundle_report(tmp_path)
+    text = text.replace(
+        "<!-- z:policy-context -->\n",
+        "<!-- z:policy-context -->\n<!-- refs: targets.csv -->\n",
+    )
+    _write(tmp_path, text)
+
+    verdict = check_report(tmp_path, "pre-bundle", knowledge_root=None)
+
+    fail_codes = [f.code for f in verdict.findings if f.level == "fail"]
+    assert "refs-table" in fail_codes
+
+
+def test_scaffold_still_has_zero_fails_with_knowledge_root(tmp_path: Path) -> None:
+    _write(tmp_path, report_scaffold())
+
+    verdict = check_report(tmp_path, "scoping", knowledge_root=FIXTURE_ROOT)
+
+    assert verdict.failed is False

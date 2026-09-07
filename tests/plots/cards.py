@@ -94,9 +94,7 @@ CARDS: list[CardCase] = [
     # real-world default min_mt=0.01 (CCGT 0.006, OCGT 0.001 Mt/a over one
     # week): a plain render would draw zero bars. Lower it so it isn't empty.
     CardCase(card="emissions", suffix="", params={"min_mt": 0.0005}, mode="single"),
-    CardCase(
-        card="emissions", suffix="+ref", params={"min_mt": 0.0005}, mode="ref"
-    ),
+    CardCase(card="emissions", suffix="+ref", params={"min_mt": 0.0005}, mode="ref"),
     CardCase(card="energy_flows", suffix="", mode="single"),
     # the fixture carries only AC/DC transmission, no H2/gas/co2 pipeline
     # links, so flow_map's non-elec carriers hit its own "wrong ask" error

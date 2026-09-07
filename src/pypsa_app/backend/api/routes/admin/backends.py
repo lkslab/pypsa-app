@@ -1,10 +1,9 @@
 """Admin Snakedispatch-backend management + backend-side user assignments."""
 
-import logging
 from collections.abc import Sequence
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -18,9 +17,9 @@ from pypsa_app.backend.models import Permission, SnakedispatchBackend, User
 from pypsa_app.backend.schemas.auth import UserResponse
 from pypsa_app.backend.schemas.backend import BackendResponse, UserBackendAssign
 from pypsa_app.backend.schemas.common import MessageResponse
+from pypsa_app.backend.services import users as users_service
 
 router = APIRouter()
-logger = logging.getLogger(__name__)
 
 
 @router.get("/backends", response_model=list[BackendResponse])
@@ -63,20 +62,8 @@ def assign_user_to_backend(
     ],
 ) -> MessageResponse:
     """Assign a user to a backend."""
-    user = db.get(User, body.user_id)
-    if not user:
-        raise HTTPException(404, "User not found")
-
-    if user in backend.users:
-        raise HTTPException(409, "User already assigned to this backend")
-
-    backend.users.append(user)
-    db.commit()
-    logger.info(
-        "User %s assigned to backend %s",
-        user.username,
-        backend.name,
-    )
+    user = users_service.get_user_or_raise(db, body.user_id)
+    users_service.assign_backend(db, user, backend)
     return MessageResponse(
         message=f"User {user.username} assigned to backend {backend.name}"
     )
@@ -91,16 +78,7 @@ def unassign_user_from_backend(
     db: Annotated[Session, Depends(get_db)],
 ) -> MessageResponse:
     """Remove a user from a backend."""
-    if user not in backend.users:
-        raise HTTPException(404, "User is not assigned to this backend")
-
-    backend.users.remove(user)
-    db.commit()
-    logger.info(
-        "User %s unassigned from backend %s",
-        user.username,
-        backend.name,
-    )
+    users_service.unassign_backend(db, user, backend)
     return MessageResponse(
         message=f"User {user.username} removed from backend {backend.name}"
     )

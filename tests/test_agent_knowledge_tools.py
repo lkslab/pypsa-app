@@ -15,12 +15,12 @@ from pathlib import Path
 import httpx
 import pytest
 from pydantic_ai import ModelRetry
-from pydantic_ai.models.test import TestModel
 
-from agent import knowledge, knowledge_tools, tools
+from agent import knowledge, knowledge_tools
 from agent.deps import TurnDeps
 from agent.knowledge import KnowledgeError
 from agent.schemas import KnowledgeConfig
+from tests.helpers.agent import tool_names
 
 FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
 
@@ -55,16 +55,10 @@ async def deps(ready: set[str]):
 # --- visibility gate --------------------------------------------------------
 
 
-async def _tool_names(deps: TurnDeps) -> set[str]:
-    model = TestModel(call_tools=[], custom_output_text="ok")
-    await tools.agent.run("hi", deps=deps, model=model)
-    return {t.name for t in model.last_model_request_parameters.function_tools}
-
-
 async def test_knowledge_tools_exposed_with_a_knowledge_config(
     deps: TurnDeps,
 ) -> None:
-    assert KNOWLEDGE_TOOLS <= await _tool_names(deps)
+    assert KNOWLEDGE_TOOLS <= await tool_names(deps)
 
 
 async def test_knowledge_tools_hidden_without_a_knowledge_config(
@@ -72,7 +66,7 @@ async def test_knowledge_tools_hidden_without_a_knowledge_config(
 ) -> None:
     deps.knowledge = None
 
-    names = await _tool_names(deps)
+    names = await tool_names(deps)
 
     assert names & KNOWLEDGE_TOOLS == set()
     assert {"list_networks", "save_report"} <= names

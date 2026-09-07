@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 
+from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import Run, RunStatus
 from pypsa_app.backend.services.agent.baseline_profile import (
     effective_config,
@@ -49,8 +50,16 @@ if TYPE_CHECKING:
     from pypsa_app.backend.referee.bundle import ModelName
 
 
-class BaselineError(Exception):
+class BaselineError(DomainError):
     """A baseline could not be ensured. Client-facing."""
+
+    status_code = 422
+
+
+class BaselineOverlayMissingError(DomainError):
+    """A baseline run's overlay config no longer exists in the workdir."""
+
+    status_code = 409
 
 
 @dataclass(frozen=True)
@@ -85,7 +94,11 @@ def baseline_state(project: Project, run: Run, *, model: ModelName) -> BaselineS
         raise BaselineError(msg)
     variant = configfile.rsplit("/", 1)[-1]
     profile = load_profile(settings.knowledge_path, model)
-    overlay_text = read_baseline_config(project, variant)
+    try:
+        overlay_text = read_baseline_config(project, variant)
+    except FileNotFoundError as exc:
+        msg = "Baseline overlay is missing from the workdir"
+        raise BaselineOverlayMissingError(msg) from exc
     cfg = effective_config(project_dir(project), overlay_text)
     solved_path = solved_network_path(profile, cfg)
     ready = run.status == RunStatus.COMPLETED and _solved_exists(project, solved_path)
@@ -193,6 +206,7 @@ async def ensure_baseline(
 
 __all__ = [
     "BaselineError",
+    "BaselineOverlayMissingError",
     "BaselineState",
     "baseline_state",
     "ensure_baseline",

@@ -11,12 +11,8 @@ touching prose.
 Ported from zygon's referee/check_report.py, replacing the loaded YAML dict
 with the SECTIONS spec below and the print-based Report with Verdict.
 
-Not ported from zygon: the registry-jargon/registry-uncited citation checks
-(zygon-specific vocabulary tied to its own data registry, real citation
-resolution is a separate future task per the epic), the source-unlinked WARN
-(check_report.py:552-558 -- a filled cites: slot without a markdown source
-link, deliberately deferred to that same citation-resolution phase), and the
---init/--repair CLI (callers own writing report_scaffold()'s output to disk).
+Not ported from zygon, the --init/--repair CLI (callers own writing
+report_scaffold()'s output to disk).
 """
 
 import json
@@ -28,6 +24,11 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from pypsa_app.backend.referee.citations import (
+    TABLE_FILES,
+    parse_refs,
+    unresolved_refs,
+)
 from pypsa_app.backend.referee.verdict import Stage, Verdict
 
 _TITLE_PLACEHOLDER = "<what the study is about>"
@@ -48,6 +49,21 @@ _EXTRA_RE = re.compile(r'<!--\s*z:extra\s+reason\s*=\s*"([^"]*)"\s*-->')
 _MISSING = object()
 _STAGE_ORDER: tuple[Stage, ...] = ("scoping", "pre-bundle", "post-oracle")
 _H2_LEVEL = 2
+
+# Provenance vocabulary for the policy registry, allowed only in the
+# machine-facing refs comment, never in the report's visible text.
+REGISTRY_MARKS = (
+    "energy_brockhaus",
+    "record_id",
+    "targets.csv",
+    "regulation.csv",
+    "subsidies.csv",
+    "assets.csv",
+)
+# Adds the word `registry` itself, checked only against the visible text.
+JARGON_MARKS = (*REGISTRY_MARKS, "registry")
+_REFS_TABLES = TABLE_FILES
+_SOURCE_LINK_RE = re.compile(r"\]\(https?://")
 
 
 # ── contract spec ────────────────────────────────────────────────────────────
@@ -763,6 +779,21 @@ def _check_due_slots(sec: SectionSpec, entry: _SectionEntry, verdict: Verdict) -
             )
 
 
+def _check_citation_links(
+    sec: SectionSpec, entry: _SectionEntry, body: list[str], verdict: Verdict
+) -> None:
+    """A filled `cites:` slot shows its sources as markdown links."""
+    stripped = "\n".join(_strip_comments(body))
+    for s in entry.slots:
+        if s.spec.cites and s.count and not _SOURCE_LINK_RE.search(stripped):
+            verdict.warn(
+                "source-unlinked",
+                f"{sec.heading}: no markdown source link -- cite each "
+                f"load-bearing fact as [source name](source_url) from "
+                f"the registry row, or say plainly that nothing covers it",
+            )
+
+
 def _check_due_figures(
     sec: SectionSpec, entry: _SectionEntry, text: str, verdict: Verdict
 ) -> None:
@@ -846,6 +877,7 @@ def _check_stage_requirements(
         body = lines[span[0] + 1 : span[1]]
 
         _check_due_slots(sec, entry, verdict)
+        _check_citation_links(sec, entry, body, verdict)
         _check_due_figures(sec, entry, text, verdict)
         _check_closing_paragraph(sec, span, body, anchor_idx, verdict)
         _check_stale_todos(sec, body, verdict)
@@ -871,11 +903,88 @@ def _check_figure_index(sdir: Path, verdict: Verdict) -> None:
             )
 
 
-def check_report(sdir: Path, stage: Stage, run_prefix: str | None = None) -> Verdict:
+def _check_registry_citations(
+    lines: list[str],
+    text: str,
+    survey: list[_SectionEntry],
+    stage: Stage,
+    verdict: Verdict,
+) -> None:
+    """User-facing citations are markdown links, row ids stay in comments."""
+    visible = "\n".join(_strip_comments(lines)).lower()
+    leaked = [mark for mark in JARGON_MARKS if mark in visible]
+    if leaked:
+        verdict.fail(
+            "registry-jargon",
+            "internal registry vocabulary in the rendered report ("
+            + ", ".join(leaked)
+            + ") -- the reader has no reference for it. Cite as a markdown "
+            "link [source name](source_url) from the row, and keep row "
+            "ids in an HTML comment (e.g. <!-- refs: targets.csv "
+            "<record_id> -->)",
+        )
+    policy = next((e for e in survey if e.sec.id == "policy-context"), None)
+    if (
+        policy is not None
+        and _due(stage, policy.sec.required_from)
+        and not any(mark in text for mark in REGISTRY_MARKS)
+    ):
+        verdict.warn(
+            "registry-uncited",
+            "no row provenance anywhere in report.md -- keep the "
+            "load-bearing row ids in an HTML comment beside the policy "
+            "bullets (e.g. <!-- refs: targets.csv <record_id> -->); the "
+            "reader sees only the source links",
+        )
+
+
+def _check_refs(text: str, knowledge_root: Path | None, verdict: Verdict) -> None:
+    """Every refs comment's row id must resolve against the policy registry."""
+    good: list[tuple[str, str]] = []
+    for table, record_id in parse_refs(text):
+        if table not in _REFS_TABLES:
+            verdict.fail(
+                "refs-table",
+                f"refs entry {table} {record_id!r} names a table outside "
+                f"the policy registry -- valid tables are "
+                f"{', '.join(_REFS_TABLES)}",
+            )
+            continue
+        if not record_id:
+            verdict.fail(
+                "refs-table",
+                f"refs entry {table!r} names no record id -- cite the "
+                "specific row (e.g. <!-- refs: targets.csv <record_id> -->)",
+            )
+            continue
+        good.append((table, record_id))
+
+    unresolved = unresolved_refs(good, knowledge_root)
+    if unresolved is None:
+        verdict.skip(
+            "refs-skip",
+            "policy registry not available -- refs comments were not "
+            "checked against it",
+        )
+        return
+    for entry in unresolved:
+        verdict.fail(
+            "refs-unresolvable",
+            f"refs entry {entry!r} does not match any row in the policy registry",
+        )
+
+
+def check_report(
+    sdir: Path,
+    stage: Stage,
+    run_prefix: str | None = None,
+    knowledge_root: Path | None = None,
+) -> Verdict:
     """Validate sdir/report.md against SECTIONS for the given stage.
 
     run_prefix=None (the phase-2 default, before runspaces exist) turns
     every source_cites_run figure's check into a SKIP finding.
+    knowledge_root=None turns the refs-unresolvable check into a SKIP.
     """
     verdict = Verdict(checker="report")
     report_path = sdir / "report.md"
@@ -903,6 +1012,8 @@ def check_report(sdir: Path, stage: Stage, run_prefix: str | None = None) -> Ver
     _check_fill_order(survey, verdict)
     _check_stage_requirements(lines, text, survey, stage, anchor_idx, verdict)
     _check_figure_index(sdir, verdict)
+    _check_registry_citations(lines, text, survey, stage, verdict)
+    _check_refs(text, knowledge_root, verdict)
 
     return verdict
 

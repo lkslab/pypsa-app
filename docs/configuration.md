@@ -15,6 +15,14 @@ Environment variables for PyPSA App.
 | `MAP_STYLE_URL_DARK` | MapLibre style URL used for the map lens in dark mode | `https://tiles.openfreemap.org/styles/dark` | both |
 | `CORS_ORIGINS` | Comma-separated list of allowed CORS origins for the separate frontend | `http://localhost:5173,http://localhost:5174` | server |
 
+## Observability
+
+| Variable | Description | Default | Mode |
+|----------|-------------|---------|------|
+| `LOG_FORMAT` | Log line format. Defaults to json in server mode, text in local mode. | - | both |
+| `SENTRY_DSN` | Sentry DSN. Unset disables error tracking entirely. | - | server |
+| `SENTRY_ENVIRONMENT` | Sentry environment tag. | `production` | server |
+
 ## Database
 
 | Variable | Description | Default | Mode |
@@ -46,6 +54,8 @@ Environment variables for PyPSA App.
 |----------|-------------|---------|------|
 | `RUN_SYNC_INTERVAL` | Interval in seconds between background run-reconciliation cycles (the crash net that catches a run whose flow never got to report its own terminal status) | `10.0` | server |
 | `PIXI_PATH` | Pixi executable a local-mode run uses to execute snakemake. A bare name is resolved via PATH; a full path bypasses PATH lookup. | `pixi` | both |
+| `RUN_MAX_QUEUE_AGE` | Maximum seconds a run may stay QUEUED before the reconcile loop fails the run with a 'no worker' reason | `1800` | server |
+| `RUN_MAX_DURATION` | Maximum seconds a run may stay RUNNING before the reconcile loop stops and fails the run | `259200` | server |
 | `CALLBACK_URL_ALLOWED_DOMAINS` | Comma-separated list of allowed domains for run callback URLs (e.g. hooks.myorg.dev,example.com). Callbacks are rejected unless the host matches. Empty disables callbacks entirely. | `` | server |
 | `SNAKEDISPATCH_BACKENDS` | Comma-separated list of Snakedispatch backends in name=url format (e.g. cluster-a=http://sd-a:8000,cluster-b=http://sd-b:8000) | - | server |
 

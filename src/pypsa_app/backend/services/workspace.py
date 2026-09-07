@@ -13,6 +13,7 @@ import asyncio
 from typing import TYPE_CHECKING, Literal
 
 from pypsa_app.backend.database import new_session
+from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import Project
 from pypsa_app.backend.services import project_workdir, workdir_git
 from pypsa_app.backend.settings import settings
@@ -24,16 +25,11 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
 
-class WorkspaceRequestError(Exception):
-    """Rejected workspace request.
-
-    status_code is the HTTP status the routes translate to.
-    """
+class WorkspaceRequestError(DomainError):
+    """Rejected workspace request."""
 
     def __init__(self, status_code: int, detail: str) -> None:
-        super().__init__(detail)
-        self.status_code = status_code
-        self.detail = detail
+        super().__init__(detail, status_code=status_code)
 
 
 def clone_workspace(project_id: uuid.UUID, workflow_url: str, ref: str | None) -> str:

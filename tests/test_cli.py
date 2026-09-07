@@ -16,10 +16,10 @@ from unittest.mock import MagicMock, patch
 import pytest
 from click.testing import CliRunner
 
+from pypsa_app.backend.errors import RegistrationError
 from pypsa_app.backend.services.network_import import (
     register_network_path as real_register_network_path,
 )
-from pypsa_app.backend.services.project_registry import RegistrationError
 from pypsa_app.backend.settings import SERVER_ONLY_FIELDS, Settings, settings
 from pypsa_app.cli import main
 
@@ -48,7 +48,8 @@ def cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     with (
         patch("pypsa_app.cli.uvicorn.run") as uvicorn_run,
         patch("pypsa_app.cli.threading.Thread") as thread,
-        patch("pypsa_app.backend.alembic.run_migrations") as run_migrations,
+        patch("pypsa_app.backend.migrations.run_migrations") as run_migrations,
+        patch("pypsa_app.backend.migrations.verify_schema"),
         patch("pypsa_app.backend.database.new_session", MagicMock()),
         patch("pypsa_app.backend.auth.authenticate.ensure_system_user"),
         patch(

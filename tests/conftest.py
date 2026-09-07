@@ -22,10 +22,11 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 import pypsa_app.backend.settings as settings_module
-from pypsa_app.backend.alembic import run_migrations
 from pypsa_app.backend.api.deps import get_current_user_optional
+from pypsa_app.backend.api.error_handlers import install_exception_handlers
 from pypsa_app.backend.auth import session as session_module
 from pypsa_app.backend.database import _session_factory, get_engine, new_session
+from pypsa_app.backend.migrations import run_migrations
 from pypsa_app.backend.models import User, UserRole
 from pypsa_app.backend.services.record import write_network_record
 from pypsa_app.backend.settings import settings
@@ -238,13 +239,15 @@ def fresh_engine():
     _session_factory.cache_clear()
 
 
-@pytest.fixture(scope="session", autouse=True)
+@pytest.fixture(scope="session")
 def _prefect_harness() -> Iterator[None]:
     """One throwaway Prefect API server for the whole test session.
 
-    Everything in-process (the eager seam below, direct flow calls) inherits
-    the harness settings through the context. Result storage is pinned to one
-    session directory on top, because Prefect's default resolves to
+    Pulled lazily by tests marked `prefect` or `prefect_serve`, so the ~4s
+    boot is paid once per session and only if something needs it. Everything
+    in-process (the eager seam below, direct flow calls) inherits the harness
+    settings through the context. Result storage is pinned to one session
+    directory on top, because Prefect's default resolves to
     ``~/.prefect/storage`` regardless of PREFECT_HOME. Deliberately not
     exported to the environment, because PREFECT_API_URL in the env would read
     into the app's server-only `prefect_api_url` setting and break every
@@ -268,34 +271,57 @@ def _prefect_harness() -> Iterator[None]:
 def _eager_flow_runs(request: pytest.FixtureRequest, fresh_engine, monkeypatch):
     """Execute submitted flows in-process instead of through a serve loop.
 
-    A real serve loop runs flow runs as fresh subprocesses, which would see
-    neither the per-test database nor any monkeypatched service. This seam
-    replaces only the submission: a real flow run is created against the
-    session's Prefect API and executed by the real flow engine in a worker
-    thread, so ids, states, and persisted results stay authentic.
+    Branches on marker to keep the Prefect harness out of the common path:
+
+    - `prefect`: pulls the harness lazily, then installs the seam below. A
+      real serve loop runs flow runs as fresh subprocesses, which would see
+      neither the per-test database nor any monkeypatched service. This seam
+      replaces only the submission: a real flow run is created against the
+      session's Prefect API and executed by the real flow engine in a worker
+      thread, so ids, states, and persisted results stay authentic.
+    - `prefect_serve`: pulls the harness lazily and yields, driving the real
+      deployment path instead.
+    - no marker: skips the harness entirely and monkeypatches the submission
+      points to raise, so a test that starts submitting flows without the
+      marker fails loudly instead of quietly hitting a real API.
 
     Depending on fresh_engine and monkeypatch orders this teardown before
     theirs, so a still-running flow finishes against its own test's engine and
-    settings instead of leaking into the next. Tests marked `prefect_serve`
-    opt out and drive the real deployment path.
+    settings instead of leaking into the next.
     """
+    import pypsa_app.backend.main as main_module
+    from pypsa_app.backend.services import run_dispatch
+    from pypsa_app.backend.tasks import dispatch
+
+    # A lifespan run in an unrelated test must not start the real serve loop.
+    # The daemon thread and its environment edits are process-wide and would
+    # outlive the test that spawned them.
+    monkeypatch.setattr(main_module, "start_local_prefect", lambda: None)
+
     if request.node.get_closest_marker("prefect_serve"):
+        request.getfixturevalue("_prefect_harness")
         yield
         return
+
+    if not request.node.get_closest_marker("prefect"):
+
+        async def _unmarked_submit(*_args, **_kwargs):
+            msg = "this test submits a Prefect flow - mark it with @pytest.mark.prefect"
+            raise RuntimeError(msg)
+
+        monkeypatch.setattr(dispatch, "arun_deployment", _unmarked_submit)
+        monkeypatch.setattr(run_dispatch, "arun_deployment", _unmarked_submit)
+        yield
+        return
+
+    request.getfixturevalue("_prefect_harness")
 
     from concurrent.futures import ThreadPoolExecutor
 
     from prefect.client.orchestration import get_client
     from prefect.flow_engine import run_flow
 
-    import pypsa_app.backend.main as main_module
-    from pypsa_app.backend.services import run_dispatch
-    from pypsa_app.backend.tasks import dispatch, serving
-
-    # A lifespan run in an unrelated test must not start the real serve loop.
-    # The daemon thread and its environment edits are process-wide and would
-    # outlive the test that spawned them.
-    monkeypatch.setattr(main_module, "start_local_prefect", lambda: None)
+    from pypsa_app.backend.tasks import serving
 
     flows_by_path = {
         f"{fl.name}/{serving.DEPLOYMENT_NAME}": fl for fl in serving.SERVED_FLOWS
@@ -349,6 +375,7 @@ def app_factory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
             user_id = admin.id
 
         app = FastAPI()
+        install_exception_handlers(app)
         for router, prefix in routers:
             app.include_router(router, prefix=prefix)
 

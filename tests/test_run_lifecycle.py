@@ -145,6 +145,7 @@ def test_create_with_multiple_backends_and_no_id_is_400(
     assert res.status_code == 400
 
 
+@pytest.mark.prefect
 def test_create_submits_through_the_mocked_client(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:

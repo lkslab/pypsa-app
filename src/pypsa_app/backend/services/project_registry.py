@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from pypsa_app.backend.database import new_session
+from pypsa_app.backend.errors import RegistrationError
 from pypsa_app.backend.models import Project, User, Visibility
 from pypsa_app.backend.services import workdir_git
 from pypsa_app.backend.services.project_workdir import ensure_app_dir
@@ -30,19 +31,6 @@ logger = logging.getLogger(__name__)
 
 # The exclude line, directory-anchored so it never matches a file.
 _EXCLUDE_LINE = f"{APP_DIR_NAME}/"
-
-
-class RegistrationError(Exception):
-    """A directory was refused. Carries the status the API should answer with.
-
-    Not an HTTPException, since this also runs from the CLI and from a
-    background flow, where that would surface as an opaque unexpected error.
-    """
-
-    def __init__(self, status_code: int, message: str) -> None:
-        self.status_code = status_code
-        self.message = message
-        super().__init__(message)
 
 
 def register_project_dir(db: Session, path: Path, user: User) -> Project:

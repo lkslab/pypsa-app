@@ -106,9 +106,7 @@ def test_render_templates_collapses_single_element_list() -> None:
 def test_render_templates_fans_out_multi_element_list() -> None:
     cfg = {"scenario": {"planning_horizons": [2030, 2050]}}
 
-    rendered = render_templates(
-        ["networks/base_{scenario.planning_horizons}.nc"], cfg
-    )
+    rendered = render_templates(["networks/base_{scenario.planning_horizons}.nc"], cfg)
 
     assert rendered == [
         "networks/base_2030.nc",

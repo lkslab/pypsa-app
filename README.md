@@ -186,6 +186,19 @@ Migration tests also run against Postgres if `TEST_POSTGRES_URL` is set:
 TEST_POSTGRES_URL=postgresql://user:pass@localhost/testdb uv run pytest
 ```
 
+The schema is kept in a single squashed Alembic revision. On a model change,
+regenerate it rather than appending a migration:
+
+```bash
+make migration
+```
+
+This deletes the current revision and autogenerates a fresh one with the next
+sequential id, then applies it to a throwaway database to prove it upgrades
+cleanly. The app refuses to boot against a database whose schema has drifted or
+that is stamped with an unknown revision, so recreate the database after
+regenerating.
+
 ## License
 
 The PyPSA App is licensed under the `AGPL-3.0` license.

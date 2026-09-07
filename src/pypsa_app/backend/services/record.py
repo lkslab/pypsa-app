@@ -34,6 +34,7 @@ import pypsa
 from datarecord import DirectoryRecord, connect, write_record
 from datarecord.tools.pypsa import PyPSA
 
+from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.utils.serializers import is_nonfinite_float
 
 if TYPE_CHECKING:
@@ -56,12 +57,10 @@ ACCEPTED_SOURCE_SUFFIXES = ", ".join(sorted(SUPPORTED_SOURCE_SUFFIXES))
 _source_load_lock = threading.Lock()
 
 
-class RecordError(ValueError):
-    """A network and a record could not be turned into one another.
+class RecordError(DomainError):
+    """A network and a record could not be turned into one another."""
 
-    A `ValueError`, because that is what the routes and the CLI already treat
-    as an unusable file handed in by the user rather than as a server fault.
-    """
+    status_code = 422
 
 
 class SourceLoadError(RecordError):
@@ -74,6 +73,12 @@ class RecordWriteError(RecordError):
 
 class RecordBuildError(RecordError):
     """A record could not be materialised back into a network."""
+
+
+class ComponentNotFoundError(DomainError):
+    """The record holds no such component type."""
+
+    status_code = 404
 
 
 def load_source_network(
@@ -199,10 +204,13 @@ def component_page(  # noqa: PLR0913
     Static means non-varying, an attribute that varies over a snapshot lives in
     the record's long frames and is no column here.
 
-    Raises `KeyError` for a component type the record does not hold. The route
-    maps that to a 404.
+    Raises `ComponentNotFoundError` for a component type the record does not hold.
     """
-    frame = _component_frame(open_record(record_path), component)
+    try:
+        frame = _component_frame(open_record(record_path), component)
+    except KeyError:
+        msg = f"Component '{component}' not found"
+        raise ComponentNotFoundError(msg) from None
     schema = frame.collect_schema()
     columns = [
         name

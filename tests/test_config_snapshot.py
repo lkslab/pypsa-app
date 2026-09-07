@@ -69,9 +69,7 @@ def test_fetch_returns_none_on_timeout() -> None:
 
 
 def test_fetch_returns_none_for_non_github_host() -> None:
-    assert (
-        fetch_config_snapshot("https://gitlab.com/foo/bar", CONFIGFILE, None) is None
-    )
+    assert fetch_config_snapshot("https://gitlab.com/foo/bar", CONFIGFILE, None) is None
 
 
 def test_fetch_returns_none_without_a_configfile() -> None:

@@ -44,6 +44,9 @@ dependencies = [
     "limits>=5.8,<6",
     "argon2-cffi>=25.1,<26",
     "prefect>=3.4,<4",
+    # Already installed transitively via Prefect, declared directly since
+    # observability/metrics.py imports it.
+    "prometheus-client>=0.21,<1",
     # referee parses tracker/bundle YAML in backend core.
     "pyyaml>=6,<7",
 ]
@@ -53,6 +56,7 @@ dependencies = [
 server = [
     "psycopg2-binary>=2.9,<3",
     "redis>=6.4,<9",
+    "sentry-sdk[fastapi]>=2.30,<3",
 ]
 
 agent = [
@@ -72,7 +76,7 @@ runs = [
 dev = [
     # Pinned to the .pre-commit-config.yaml rev so `make check` and the hook
     # cannot disagree about what is a lint error. Bump both together.
-    "ruff==0.16.4",
+    "ruff==0.16.5",
     "mypy>=1.19,<3",
     "types-PyYAML>=6",
     "pytest>=9.1.1,<10",
@@ -130,6 +134,7 @@ testpaths = ["tests"]
 asyncio_mode = "auto"
 markers = [
     "integration: needs the running compose stack",
+    "prefect: submits or executes Prefect flows and needs the harness",
     "prefect_serve: drives the real serve loop instead of the eager test seam",
 ]
 # tests/integration talks to a live stack, so it stays out of a plain run.
@@ -216,10 +221,20 @@ ignore = [
     'PL',       # pylint
     'TRY',      # tryceratops
     'ANN',      # flake8-annotations
+    'SLF001',   # private-member-access, tests legitimately reach into internals
 ]
+"src/pypsa_app/backend/api/**" = ['TID251']
+"src/pypsa_app/backend/main.py" = ['TID251']
+"src/pypsa_app/backend/auth/**" = ['TID251']
+"src/pypsa_app/backend/ratelimit.py" = ['TID251']
+"src/snakedispatch/**" = ['TID251']
+"tests/**" = ['TID251']
 
 [tool.ruff.lint.pylint]
 max-args = 7
 
 [tool.ruff.lint.flake8-tidy-imports]
 ban-relative-imports = "all"
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"fastapi.HTTPException".msg = "Raise a DomainError subclass (backend/errors.py); only the API layer speaks HTTP."

@@ -184,6 +184,10 @@ services:
     container_name: pypsa-app-snakedispatch
     # watchfiles restarts the app on src changes, matching the API's --reload.
     command: ["watchfiles", "--filter", "python", "uvicorn snakedispatch.main:app --host 0.0.0.0 --port 8000", "/app/src"]
+    environment:
+      # Puts pixi's package cache on the /data bind mount instead of the
+      # container's writable layer, so a CI cache step can persist it.
+      PIXI_CACHE_DIR: /data/pixi-cache
     volumes:
     - ../src:/app/src
     - ./snakedispatch.config.yaml:/app/config.yaml:ro

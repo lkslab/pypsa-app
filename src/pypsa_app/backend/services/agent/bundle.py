@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import yaml
 
+from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import Project, Run, RunStatus
 from pypsa_app.backend.referee.bundle import Bundle, ConfigChange, check_bundle, fold
 from pypsa_app.backend.referee.config_static import check_config_static
@@ -88,9 +89,11 @@ _BUNDLE_CONFIGFILE_RE = re.compile(
 )
 
 
-class BundleError(Exception):
+class BundleError(DomainError):
     """A bundle could not be submitted. Client-facing, so the message is
     fail lines or a plain sentence, never a filesystem path."""
+
+    status_code = 422
 
 
 @dataclass(frozen=True)
@@ -145,7 +148,9 @@ def gate_bundle(project: Project, session_id: uuid.UUID) -> tuple[Bundle, str]:
         )
     verdict.merge(check_extraction_static(bundle, project_dir(project)))
 
-    verdict.merge(check_report(sdir, "pre-bundle"))
+    verdict.merge(
+        check_report(sdir, "pre-bundle", knowledge_root=settings.knowledge_path)
+    )
     verdict.merge(check_tracker(sdir, "pre-bundle"))
 
     if verdict.failed:

@@ -20,6 +20,7 @@ import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
+from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.services.project_workdir import (
     has_workflow_clone,
     project_dir,
@@ -37,8 +38,10 @@ _IDENTITY = ("-c", "user.email=pypsa-app@localhost", "-c", "user.name=pypsa-app"
 _STATUS_MAP: dict[str, _Status] = {"A": "added", "M": "modified", "D": "deleted"}
 
 
-class GitReadError(Exception):
+class GitReadError(DomainError):
     """A git invocation failed. The message carries git's stderr."""
+
+    status_code = 422
 
 
 class ChangedFile(NamedTuple):

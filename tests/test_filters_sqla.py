@@ -8,7 +8,6 @@ escaping whose replace ordering silently changes match semantics if touched.
 from typing import Any
 
 import pytest
-from fastapi import HTTPException
 from sqlalchemy import ColumnElement, select
 from sqlalchemy.orm import Session
 
@@ -166,14 +165,14 @@ def test_resolve_valid_json() -> None:
     ids=["not-json", "unknown-type", "missing-fields"],
 )
 def test_resolve_malformed_json_is_a_422(filter_q: str) -> None:
-    with pytest.raises(HTTPException) as raised:
+    with pytest.raises(FilterError) as raised:
         resolve_filter_ast(filter_q)
 
     assert raised.value.status_code == 422
 
 
 def test_apply_filter_translates_filter_errors_to_422() -> None:
-    with pytest.raises(HTTPException) as raised:
+    with pytest.raises(FilterError) as raised:
         apply_filter_to_query(
             select(User),
             '{"type": "in", "field": "nope", "values": ["x"]}',
@@ -210,7 +209,7 @@ def test_name_to_id_unknown_name_is_a_422(db: Session) -> None:
         "owner": FieldSpec(User.id, name_to_id(db, User, "username", "user"))
     }
 
-    with pytest.raises(HTTPException) as raised:
+    with pytest.raises(FilterError) as raised:
         apply_filter_to_query(
             select(User),
             '{"type": "in", "field": "owner", "values": ["nobody"]}',

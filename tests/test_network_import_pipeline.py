@@ -14,6 +14,7 @@ import pytest
 import sqlalchemy as sa
 
 from pypsa_app.backend.database import new_session
+from pypsa_app.backend.errors import PayloadTooLargeError, UnsupportedSourceError
 from pypsa_app.backend.models import Network, Project, User, Visibility
 from pypsa_app.backend.services.network_import import (
     check_source_suffix,
@@ -44,7 +45,7 @@ def test_stream_writes_all_chunks(tmp_path: Path) -> None:
 def test_stream_raises_when_the_limit_is_exceeded(tmp_path: Path) -> None:
     dest = tmp_path / "toobig.bin"
 
-    with pytest.raises(ValueError, match="too large"):
+    with pytest.raises(PayloadTooLargeError, match="too large"):
         stream_to_file_with_limit([b"x" * 6, b"y" * 6], dest, max_bytes=10)
 
 
@@ -61,7 +62,7 @@ def test_accepted_extensions_are_normalized(filename: str, expected: str) -> Non
 
 @pytest.mark.parametrize("filename", ["net.zip", "net", "net.csv"])
 def test_other_extensions_are_refused_naming_the_accepted_ones(filename: str) -> None:
-    with pytest.raises(ValueError, match=r"\.h5, \.nc, \.xlsx") as excinfo:
+    with pytest.raises(UnsupportedSourceError, match=r"\.h5, \.nc, \.xlsx") as excinfo:
         check_source_suffix(filename)
 
     assert "Only" in str(excinfo.value)
@@ -271,7 +272,7 @@ def test_an_unreadable_source_leaves_no_row_and_no_record(import_env) -> None:
     garbage = make_temp_path(user.id, ".nc")
     garbage.write_bytes(b"definitely not netCDF")
 
-    with pytest.raises(Exception, match=".*"):
+    with pytest.raises(Exception, match=r".*"):
         import_network_file(garbage, "net.nc", user.id, db)
 
     user_dir = settings.networks_path / str(user.id)

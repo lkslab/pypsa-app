@@ -8,10 +8,10 @@ from sqlalchemy.orm import Session
 
 from pypsa_app.backend.__version__ import __version__
 from pypsa_app.backend.api.deps import get_current_user_optional, get_db
-from pypsa_app.backend.auth.authenticate import login_capable_user_exists
 from pypsa_app.backend.models import User
 from pypsa_app.backend.schemas.version import AuthCapabilities, VersionResponse
 from pypsa_app.backend.services.agent.capability import agent_capability
+from pypsa_app.backend.services.auth import login_capable_user_exists
 from pypsa_app.backend.settings import settings
 
 router = APIRouter()

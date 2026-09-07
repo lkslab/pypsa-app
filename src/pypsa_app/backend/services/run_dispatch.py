@@ -20,12 +20,12 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import httpx
-from fastapi import HTTPException
 from fastapi.concurrency import run_in_threadpool
 from prefect.deployments.flow_runs import arun_deployment
 from prefect.exceptions import ObjectNotFound
 from sqlalchemy import select
 
+from pypsa_app.backend.errors import DomainError, TaskBackendUnavailableError
 from pypsa_app.backend.models import (
     Permission,
     Run,
@@ -57,6 +57,13 @@ logger = logging.getLogger(__name__)
 # Flow names, matching the ``@flow(name=...)`` decorators in tasks/run_flows.py.
 _LOCAL_FLOW_NAME = "run-workflow-local"
 _SNAKEDISPATCH_FLOW_NAME = "run-workflow-snakedispatch"
+
+
+class RunRequestError(DomainError):
+    """A run request was refused before dispatch. Status is per refusal."""
+
+    def __init__(self, status_code: int, detail: str) -> None:
+        super().__init__(detail, status_code=status_code)
 
 
 @dataclass(frozen=True)
@@ -110,28 +117,28 @@ def resolve_run_target(
     """
     available = get_user_backends(user, db)
     if not available:
-        raise HTTPException(503, "No execution backends available")
+        raise RunRequestError(503, "No execution backends available")
 
     if backend_id is not None:
         backend = next((b for b in available if b.id == backend_id), None)
         if backend is None:
-            raise HTTPException(403, "You don't have access to the requested backend")
+            raise RunRequestError(403, "You don't have access to the requested backend")
     elif len(available) == 1:
         backend = available[0]
     else:
-        raise HTTPException(
+        raise RunRequestError(
             400, "backend_id is required when multiple backends are available"
         )
 
     if project.path is not None:
         if backend.name != LOCAL_BACKEND_NAME:
-            raise HTTPException(
+            raise RunRequestError(
                 422, "registered projects can only run on the local backend"
             )
         if not has_workflow_clone(project):
-            raise HTTPException(409, f"project directory unavailable: {project.path}")
+            raise RunRequestError(409, f"project directory unavailable: {project.path}")
         if extra_files is not None:
-            raise HTTPException(
+            raise RunRequestError(
                 422,
                 "registered projects run the working tree as-is; drop extra_files "
                 "and write them into the directory",
@@ -139,9 +146,9 @@ def resolve_run_target(
         return backend, project.path
 
     if project.workflow_url is None:
-        raise HTTPException(409, "project has no workflow; create a workspace first")
+        raise RunRequestError(409, "project has no workflow; create a workspace first")
     if not has_workflow_clone(project):
-        raise HTTPException(409, "project workspace is missing on disk")
+        raise RunRequestError(409, "project workspace is missing on disk")
     return backend, project.workflow_url
 
 
@@ -221,7 +228,8 @@ async def dispatch_run(
         # registers its deployments asynchronously (no deployment yet), and in
         # local mode the ephemeral Prefect API comes up behind the HTTP server
         # (nothing listening yet).
-        raise HTTPException(503, "Run backend is starting up") from e
+        msg = "Run backend is starting up"
+        raise TaskBackendUnavailableError(msg) from e
 
     run = await run_in_threadpool(
         _insert_run,
@@ -244,6 +252,7 @@ async def dispatch_run(
 
 __all__ = [
     "RunCreateParams",
+    "RunRequestError",
     "dispatch_run",
     "get_user_backends",
     "resolve_run_target",

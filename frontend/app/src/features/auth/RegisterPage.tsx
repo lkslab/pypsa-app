@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button"
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { MIN_PASSWORD, PasswordInput } from "@/components/password-input"
-import { PypsaIcon } from "@/components/PypsaIcon"
+import pypsaLogo from "@/assets/pypsa-logo.svg"
 import { errorMessage } from "@/lib/api/client"
 import { useRegister } from "@/lib/api/queries"
 import { useDocumentTitle } from "@/lib/document-title"
@@ -48,9 +48,7 @@ export default function RegisterPage() {
       <div className="flex flex-col gap-4 p-6 md:p-10">
         <div className="flex justify-center gap-2 md:justify-start">
           <span className="flex items-center gap-2 font-medium">
-            <div className="flex size-6 items-center justify-center rounded-md bg-primary text-primary-foreground">
-              <PypsaIcon className="size-4" />
-            </div>
+            <img src={pypsaLogo} alt="" className="size-8" />
             PyPSA App
           </span>
         </div>
@@ -127,8 +125,10 @@ export default function RegisterPage() {
           </div>
         </div>
       </div>
-      <div className="relative hidden items-center justify-center bg-muted lg:flex">
-        <PypsaIcon className="size-32 text-muted-foreground" />
+      <div className="relative hidden bg-muted lg:block">
+        <div className="absolute inset-0 flex items-center justify-center p-24">
+          <img src={pypsaLogo} alt="PyPSA" className="h-full w-full object-contain" />
+        </div>
       </div>
     </div>
   )

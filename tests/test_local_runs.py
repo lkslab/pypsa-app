@@ -22,14 +22,12 @@ import subprocess
 import threading
 import time
 import uuid
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from prefect.exceptions import TerminationSignal
 from sqlalchemy import select
-from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.routes.runs import router as runs_router
 from pypsa_app.backend.database import new_session
@@ -42,9 +40,25 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.services.backend_registry import LOCAL_BACKEND_URL
 from pypsa_app.backend.services.project_workdir import project_dir, snkmt_db_path
-from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
+from pypsa_app.backend.services.run_status import (
+    REASON_NONZERO_EXIT,
+    REASON_PREPARATION_FAILED,
+    TERMINAL_STATUSES,
+)
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.tasks import run_local
+from tests.helpers.flows import new_flow_run
+from tests.helpers.git import git
+from tests.helpers.waiting import wait_for
+
+if TYPE_CHECKING:
+    from datetime import datetime
+    from pathlib import Path
+
+    from fastapi import FastAPI
+    from sqlalchemy.orm import Session
+
+pytestmark = pytest.mark.prefect
 
 API = "/runs"
 JSON = {"Accept": "application/json"}
@@ -60,29 +74,22 @@ def app(app_factory) -> FastAPI:
     return app_factory((runs_router, "/runs"))
 
 
-def _git(cwd: Path, *args: str) -> str:
-    result = subprocess.run(
-        ["git", *args], cwd=cwd, check=True, capture_output=True, text=True
-    )
-    return result.stdout
-
-
 @pytest.fixture
 def origin_repo(tmp_path: Path) -> Path:
     """A git remote with one commit, clonable by local path."""
     repo = tmp_path / "origin"
     repo.mkdir()
-    _git(repo, "init", "-b", "main")
-    _git(repo, "config", "user.email", "t@example.invalid")
-    _git(repo, "config", "user.name", "t")
+    git("init", "-b", "main", cwd=repo)
+    git("config", "user.email", "t@example.invalid", cwd=repo)
+    git("config", "user.name", "t", cwd=repo)
     (repo / "Snakefile").write_text("rule all:\n    shell: 'true'\n")
-    _git(repo, "add", "-A")
-    _git(repo, "commit", "-m", "init")
+    git("add", "-A", cwd=repo)
+    git("commit", "-m", "init", cwd=repo)
     return repo
 
 
 def _head_sha(repo: Path) -> str:
-    return _git(repo, "rev-parse", "HEAD").strip()
+    return git("rev-parse", "HEAD", cwd=repo)
 
 
 def _project(db: Session, **kwargs) -> Project:
@@ -265,17 +272,9 @@ def _canned_snkmt_db(path: Path, total: int, finished: int) -> Path:
     return path
 
 
-def _new_flow_run():
-    """Register a flow run up front, so its id can be the Run's id."""
-    from prefect.client.orchestration import get_client
-
-    with get_client(sync_client=True) as client:
-        return client.create_flow_run(run_local.run_workflow_local_flow)
-
-
 def _queued_run(db: Session, project: Project, workflow: str, **kwargs) -> Run:
     """A QUEUED run whose id is a fresh Prefect flow run's id."""
-    flow_run = _new_flow_run()
+    flow_run = new_flow_run(run_local.run_workflow_local_flow)
     user = db.scalar(select(User).where(User.username == "system"))
     run = Run(
         id=flow_run.id,
@@ -313,6 +312,7 @@ def test_completed_run_records_exit_code_counts_and_pin(
     row = db.get(Run, run.id)
     assert row.status is RunStatus.COMPLETED
     assert row.exit_code == 0
+    assert row.status_reason is None
     assert (row.total_job_count, row.jobs_finished) == (7, 7)
     assert row.started_at is not None
     assert row.completed_at is not None
@@ -326,6 +326,21 @@ def test_completed_run_records_exit_code_counts_and_pin(
     assert argv[argv.index("--configfile") + 1] == "config/test.yaml"
 
 
+def test_flow_entry_configures_logging(
+    db: Session, origin_repo: Path, pixi: _Pixi, monkeypatch
+) -> None:
+    """A fresh flow-run subprocess never ran configure_logging itself."""
+    calls: list[str] = []
+    monkeypatch.setattr(run_local, "configure_logging", lambda fmt: calls.append(fmt))
+    project = _project(db)
+    _materialize_clone(project, origin_repo)
+    run = _queued_run(db, project, str(origin_repo))
+
+    _execute(run)
+
+    assert calls == [settings.resolved_log_format]
+
+
 def test_registered_project_run_leaves_the_registration_pin(
     db: Session, origin_repo: Path, pixi: _Pixi, tmp_path: Path, monkeypatch
 ) -> None:
@@ -335,8 +350,8 @@ def test_registered_project_run_leaves_the_registration_pin(
     )
     project = _project(db, path=str(origin_repo), workflow_sha="pinned")
     (origin_repo / "extra.txt").write_text("x")
-    _git(origin_repo, "add", "-A")
-    _git(origin_repo, "commit", "-m", "second")
+    git("add", "-A", cwd=origin_repo)
+    git("commit", "-m", "second", cwd=origin_repo)
     run = _queued_run(db, project, str(origin_repo))
 
     _execute(run)
@@ -404,10 +419,28 @@ def test_a_run_that_fails_before_execution_does_not_inherit_the_previous_runs_co
     assert row.jobs_finished is None
 
 
+def test_preparation_failure_stores_a_path_free_reason(
+    db: Session, origin_repo: Path
+) -> None:
+    """The path-bearing detail stays in the raised exception and Prefect log
+    only. The row gets the client-facing REASON_PREPARATION_FAILED string."""
+    project = _project(db)
+    run = _queued_run(db, project, str(origin_repo))
+
+    with pytest.raises(run_local.PreparationError):
+        _execute(run)
+
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.FAILED
+    assert row.status_reason == REASON_PREPARATION_FAILED
+    assert str(project_dir(project)) not in row.status_reason
+
+
 def test_nonzero_exit_fails_the_row_and_the_flow_run(
     db: Session, origin_repo: Path, pixi: _Pixi, monkeypatch
 ) -> None:
-    monkeypatch.setenv("SHIM_EXIT", "2")
+    monkeypatch.setenv("SHIM_EXIT", "3")
     project = _project(db)
     _materialize_clone(project, origin_repo)
     run = _queued_run(db, project, str(origin_repo))
@@ -418,8 +451,9 @@ def test_nonzero_exit_fails_the_row_and_the_flow_run(
     db.expire_all()
     row = db.get(Run, run.id)
     assert row.status is RunStatus.FAILED
-    assert row.exit_code == 2
+    assert row.exit_code == 3
     assert row.completed_at is not None
+    assert row.status_reason == REASON_NONZERO_EXIT.format(code=3)
 
 
 def test_pre_terminal_row_aborts_before_launching_snakemake(
@@ -433,6 +467,7 @@ def test_pre_terminal_row_aborts_before_launching_snakemake(
     _materialize_clone(project, origin_repo)
     run = _queued_run(db, project, str(origin_repo))
     run.status = RunStatus.CANCELLED
+    run.status_reason = "already settled"
     db.commit()
 
     _execute(run)
@@ -442,6 +477,7 @@ def test_pre_terminal_row_aborts_before_launching_snakemake(
     row = db.get(Run, run.id)
     assert row.status is RunStatus.CANCELLED
     assert row.started_at is None
+    assert row.status_reason == "already settled"
 
 
 def _wait_dead(pid: int, timeout: float = 10.0) -> bool:
@@ -526,9 +562,18 @@ def test_heartbeat_loop_bumps_the_row_until_stopped(
     stop = threading.Event()
     thread = threading.Thread(target=run_local._heartbeat_loop, args=(run.id, stop))
     thread.start()
-    time.sleep(0.2)
-    stop.set()
-    thread.join(timeout=2.0)
+
+    def _first_heartbeat() -> datetime | None:
+        db.expire_all()
+        return db.get(Run, run.id).heartbeat_at
+
+    try:
+        wait_for(_first_heartbeat, timeout=2.0, message="heartbeat loop never bumped")
+    finally:
+        # always stop and join the non-daemon thread, even if wait_for raised,
+        # or a failed assertion above leaks a running thread that hangs pytest
+        stop.set()
+        thread.join(timeout=2.0)
     assert not thread.is_alive()
 
     db.expire_all()
@@ -544,14 +589,14 @@ def test_heartbeat_loop_bumps_the_row_until_stopped(
 
 
 def _wait_for_terminal_row(run_id: uuid.UUID, timeout: float = 30.0) -> Run:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
+    def _check() -> Run | None:
         with new_session() as session:
             row = session.get(Run, run_id)
-        if row is not None and row.status in TERMINAL_STATUSES:
-            return row
-        time.sleep(0.1)
-    raise AssertionError(f"run {run_id} never reached a terminal status")
+        return row if row is not None and row.status in TERMINAL_STATUSES else None
+
+    return wait_for(
+        _check, timeout=timeout, message=f"run {run_id} never reached a terminal status"
+    )
 
 
 def test_local_run_completes_end_to_end_through_the_api(
@@ -596,14 +641,14 @@ def test_local_run_completes_end_to_end_through_the_api(
 
 
 def _wait_for_pidfile(path: Path, timeout: float = 60.0) -> int:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
+    def _check() -> int | None:
         if path.is_file():
             text = path.read_text().strip()
             if text:
                 return int(text)
-        time.sleep(0.1)
-    raise AssertionError(f"{path} was never written")
+        return None
+
+    return wait_for(_check, timeout=timeout, message=f"{path} was never written")
 
 
 def _wait_for_deployment(name: str, timeout: float = 60) -> None:

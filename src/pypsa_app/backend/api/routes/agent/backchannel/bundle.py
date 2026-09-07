@@ -13,18 +13,12 @@ from pypsa_app.backend.api.routes.agent.backchannel.auth import (
     session_project,
 )
 from pypsa_app.backend.schemas.agent import AgentBundleSubmitResponse
-from pypsa_app.backend.services.agent.artifacts import ArtifactError
-from pypsa_app.backend.services.agent.baseline_profile import ProfileError
 from pypsa_app.backend.services.agent.bundle import (
     MANIFEST_NAME,
-    BundleError,
     read_manifest,
     submit_bundle,
 )
-from pypsa_app.backend.services.project_workdir import (
-    SESSION_RUNS_DIR,
-    WorkspaceNotReadyError,
-)
+from pypsa_app.backend.services.project_workdir import SESSION_RUNS_DIR
 from pypsa_app.backend.services.run_dispatch import get_user_backends
 
 logger = logging.getLogger(__name__)
@@ -55,14 +49,9 @@ async def create_agent_bundle_submit(
         )
     backend = available[0]
 
-    try:
-        run, index = await submit_bundle(
-            db, user=user, session=session, project=project, backend=backend
-        )
-    except (BundleError, ProfileError, ArtifactError) as exc:
-        raise HTTPException(422, str(exc)) from exc
-    except WorkspaceNotReadyError as exc:
-        raise HTTPException(409, str(exc)) from exc
+    run, index = await submit_bundle(
+        db, user=user, session=session, project=project, backend=backend
+    )
 
     manifest = read_manifest(project, session.id, index)
     logger.info(

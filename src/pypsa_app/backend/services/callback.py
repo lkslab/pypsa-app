@@ -52,7 +52,7 @@ def _post(url: str, payload: dict[str, Any]) -> None:
     """Blocking POST. Never raises."""
     try:
         httpx.post(url, json=payload, timeout=_TIMEOUT, follow_redirects=False)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001 best-effort delivery, never raises
         _log_failure(url, payload, exc)
 
 
@@ -95,5 +95,5 @@ async def send_async(pending: PendingCallback) -> None:
                 timeout=_TIMEOUT,
                 follow_redirects=False,
             )
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001 best-effort delivery, never raises
         _log_failure(pending.url, pending.payload, exc)

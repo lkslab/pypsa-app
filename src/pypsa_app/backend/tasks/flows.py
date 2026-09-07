@@ -13,6 +13,8 @@ from prefect.context import FlowRunContext, get_run_context
 
 from pypsa_app.backend.cache import cache
 from pypsa_app.backend.database import new_session
+from pypsa_app.backend.observability.correlation import bound
+from pypsa_app.backend.observability.logging import configure_logging
 from pypsa_app.backend.schemas.task import TaskResult, TaskResultResponse
 from pypsa_app.backend.services.network_import import (
     check_source_suffix,
@@ -49,37 +51,43 @@ def _flow_run_id() -> str:
 def _execute(name: str, func: Callable[..., Any], **kwargs: Any) -> TaskResult:
     """Execute work with error handling and result formatting"""
     task_id = _flow_run_id()
-    try:
-        data = func(**kwargs)
-        # model_dump loses the TypedDict shape. The model's fields are TaskResult's.
-        return cast(
-            "TaskResult",
-            TaskResultResponse(
-                status="success",
-                task_id=task_id,
-                # SQLite stores naive datetimes, so strip tzinfo but always generate UTC
-                generated_at=datetime.now(UTC).replace(tzinfo=None).isoformat(),
-                data=data,
-                request=kwargs,
-            ).model_dump(),
-        )
-    except Exception as e:
-        logger.exception(
-            "%s failed",
-            name,
-            extra={
-                "task_id": task_id,
-                "error": str(e),
-                "error_type": type(e).__name__,
-                **kwargs,
-            },
-        )
-        return cast(
-            "TaskResult",
-            TaskResultResponse(
-                status="error", task_id=task_id, error=sanitize_task_error(e)
-            ).model_dump(),
-        )
+    with bound(task_id=task_id or None):
+        # A fresh subprocess per flow run never ran configure_logging, so
+        # nothing app-side would otherwise be correlated or formatted.
+        configure_logging(settings.resolved_log_format)
+        try:
+            data = func(**kwargs)
+            # model_dump loses the TypedDict shape. The model's fields are
+            # TaskResult's.
+            return cast(
+                "TaskResult",
+                TaskResultResponse(
+                    status="success",
+                    task_id=task_id,
+                    # SQLite stores naive datetimes, so strip tzinfo but always
+                    # generate UTC
+                    generated_at=datetime.now(UTC).replace(tzinfo=None).isoformat(),
+                    data=data,
+                    request=kwargs,
+                ).model_dump(),
+            )
+        except Exception as e:
+            logger.exception(
+                "%s failed",
+                name,
+                extra={
+                    "task_id": task_id,
+                    "error": str(e),
+                    "error_type": type(e).__name__,
+                    **kwargs,
+                },
+            )
+            return cast(
+                "TaskResult",
+                TaskResultResponse(
+                    status="error", task_id=task_id, error=sanitize_task_error(e)
+                ).model_dump(),
+            )
 
 
 @flow(persist_result=True)

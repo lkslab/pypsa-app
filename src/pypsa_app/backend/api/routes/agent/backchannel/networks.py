@@ -57,10 +57,7 @@ def promote_agent_network(
         run = load_run(db, body.run_id)
         if run is None or run.project_id != project.id:
             raise HTTPException(422, "run does not belong to this project")
-    try:
-        network = promote_network(db, project, body.path, context.user, run)
-    except ValueError as exc:
-        raise HTTPException(422, str(exc)) from exc
+    network = promote_network(db, project, body.path, context.user, run)
     commit_imported_network(db, network)
     db.refresh(network)
     logger.info(

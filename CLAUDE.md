@@ -6,7 +6,7 @@ dev-chain: github-issues
 
 GitHub issues/PRs currently live on `lkslab/pypsa-app`, not `PyPSA/pypsa-app`. Use `--repo lkslab/pypsa-app` for all `gh` operations.
 
-Greenfield policy: while version < 1.0.0 there is no backwards compatibility. No data migrations, no deprecation paths, no compat shims. Delete, don't preserve. Staging data is disposable. Alembic stays squashed to a single revision (regenerate it instead of appending) and `downgrade()` raises. When regenerating against SQLite, autogenerate renders boolean server defaults as `sa.text("0")`, which breaks `alembic upgrade` on Postgres — restore `sa.false()` by hand. The `/api/v1` prefix stays, but its contents break freely. Ends at 1.0.0.
+Greenfield policy: while version < 1.0.0 there is no backwards compatibility. No data migrations, no deprecation paths, no compat shims. Delete, don't preserve. Staging data is disposable. Alembic stays squashed to a single revision: regenerate it with `make migration` (which deletes the old revision, autogenerates a fresh one with the next sequential id, and renders boolean server defaults portably as `sa.false()`), never append. `downgrade()` raises. The app refuses to boot when the live schema diverges from the ORM metadata or carries a revision the code does not know, so after a regeneration recreate the database (the bumped id makes an old one refuse to boot). The `/api/v1` prefix stays, but its contents break freely. Ends at 1.0.0.
 
 ## Common Commands
 
@@ -83,6 +83,13 @@ and `tests/integration/conftest.py` auto-marks everything under the directory, s
 `uv run pytest` never touches it and a later `-m integration` re-selects it. It is strictly
 black-box — HTTP only, real auth endpoints, no app imports, no DB access.
 
+In the unit suite, the Prefect test harness is marker-gated: tests that submit or execute Prefect
+flows (or read flow-run state through the API) carry `pytest.mark.prefect` (usually file-level
+`pytestmark`), which lazily boots the shared session harness; unmarked tests skip the ~4s boot and
+any flow submission from one raises a RuntimeError telling you to add the marker. Shared test
+helpers live in the `tests/helpers/` package (`git`, `wait_for`, flow/agent/network fixtures) —
+extend those instead of redefining per-file `_git`-style helpers.
+
 Both stack suites bootstrap the *first admin* through `POST /api/v1/auth/setup`, which succeeds
 exactly once per database. So `BOOTSTRAP_USER` in `tests/integration/conftest.py` and `E2E_USER` in
 `e2e/helpers/api.ts` **must hold identical credentials** — whichever suite runs second falls through
@@ -101,9 +108,11 @@ bind-mounted to a `data/fixture-repo/` inode that `build_fixture_repo.sh` has si
 Both suites must stay re-runnable against a stack that is never reset: unique names everywhere, no
 assertions on list length or emptiness.
 
-Ruff is scoped to `src/`. `tests/` carries ~197 pre-existing violations (mostly `INP001`, `SLF001`,
-`RUF100`), so `pre-commit run --all-files` cannot pass on any branch until that debt is cleared;
-lint changed files instead.
+Ruff runs repo-wide (`make check`, CI, and `pre-commit run --all-files` all call plain
+`ruff check .` / `ruff format --check .`; pyproject excludes still govern what it skips). `tests/`
+is ruff-clean, with `SLF001` (private-member access) exempted under the shared
+`{test,tests,examples,doc,docs}/**` per-file-ignore block, since tests legitimately reach into
+private members.
 
 ## Architecture
 
@@ -120,10 +129,11 @@ lint changed files instead.
 - **`backend/models.py`** — SQLAlchemy 2.0 ORM models
 - **`backend/alembic/`** — Migrations (config in root `alembic.ini`, tested by `tests/test_migrations.py`)
 - **`backend/api/routes/`** — Endpoints under `/api/v1`, incl. `agent/` (assistant chat) and `admin/`
-- **`backend/services/`** — Business logic (network_info/load/import/queries, project, runs/snakedispatch, `services/agent/`, statistics, sync). Networks are stored as datarecord parquet directories, `services/record.py` is the only module allowed to import datarecord, and its `RecordError` messages are client-facing (keep them path-free). The agent-facing services live under `services/agent/` (prefix dropped, e.g. `services/agent/client.py`, `services/agent/artifacts.py`); their back-channel routes live one module per resource under `routes/agent/backchannel/`, each taking the shared `get_turn_context` turn-token dependency from `backchannel/auth.py`. Rule for later Zygon phases: new agent-facing services go in `services/agent/`; new back-channel resources get their own module under `routes/agent/backchannel/` and take `get_turn_context`.
+- **`backend/services/`** — Business logic (`auth.py` for account lifecycle, `users.py` for user administration and backend assignment, network_info/load/import/queries, project, runs/snakedispatch, `services/agent/`, statistics, sync). Every failure raises a `DomainError` subclass from `backend/errors.py` or its own module; `api/error_handlers.py` is the only place that translates one to HTTP (see Code Style). Networks are stored as datarecord parquet directories, `services/record.py` is the only module allowed to import datarecord, and its `RecordError` messages are client-facing (keep them path-free). The agent-facing services live under `services/agent/` (prefix dropped, e.g. `services/agent/client.py`, `services/agent/artifacts.py`); their back-channel routes live one module per resource under `routes/agent/backchannel/`, each taking the shared `get_turn_context` turn-token dependency from `backchannel/auth.py`. Rule for later Zygon phases: new agent-facing services go in `services/agent/`; new back-channel resources get their own module under `routes/agent/backchannel/` and take `get_turn_context`.
 - **`backend/tasks/`** — Background flows (Prefect): definitions in `flows.py`, serving in `serving.py`, submission/status in `dispatch.py`. Local mode serves in-process (ephemeral Prefect under data_dir); server mode serves from `python -m pypsa_app.worker`
 - **`backend/schemas/`** — Pydantic request/response schemas
 - **`backend/auth/`** — Session and password auth (server mode)
+- **`backend/observability/`** — owns correlation contextvars, log formatting, the deep `/health` checks, `/metrics`, and Sentry init; `main.py` only wires them
 - **`plots/`** — The assistant's plot-card library, ported from zygon. Pure CLI modules (`python -m pypsa_app.plots.cards.<card>`) with a fixed contract: exit 0 + `emitted: figure.png figure.html meta.json`, exit 2 + legal values on a params error, exit 1 + one stderr line otherwise (`lib.run_card` enforces the one-line rule). `services/agent/plots.py` runs them as subprocesses of the app's own interpreter into the session's `figures/<k>-<slug>/` triple. QA: `tests/plots/` renders every card in `tests/plots/cards.py` against the committed fixture network (`tests/fixtures/plots/`, built by `scripts/build_plot_fixture.py`) and diffs `meta.json` numbers against pins in `tests/fixtures/plots/expected/`; `PLOT_BLESS=1 uv run pytest tests/plots` regenerates pins. Cards' `INDEX.md` ships as package data and feeds the nested plotter agent (`src/agent/plotter.py`)
 - **`backend/referee/`** — Pure contracts and checks for the assistant's session artifacts (`report.md`, `tracker.yaml`, `bundle.yaml`), ported from zygon (github.com/lkslab/zygon is the porting reference for later phases). Path/text in → `Verdict` out, no app machinery. The artifact service (`services/agent/artifacts.py`) and the agent's artifact tools run the matching check on every write and hand the model the verdict; findings are model- and client-facing (session-relative paths only). Exception to layering: two sanctioned backend→agent imports exist. `referee/citations.py` imports `agent.knowledge` loaders, so citations resolve through the same code as retrieval; `services/agent/client.py` imports `agent.main` as the local-mode in-process transport that drives the agent app directly
 
@@ -132,6 +142,13 @@ The assistant's knowledge base (`src/agent/knowledge.py`) is a clone of the priv
 cookbook content. It is fetched in place into `settings.knowledge_path` on first tool use
 (`KNOWLEDGE_REPO_TOKEN` in server mode); the retrieval toolset (`src/agent/knowledge_tools.py`) is
 hidden when the turn carries no knowledge config.
+
+`src/agent/interview.py` holds the assistant's whole instruction text as plain string constants,
+`CONSULTANT` always on and `STUDY` the interview method for a project session, so the wording that
+drives every turn lives in one place instead of scattered per-toolset fragments. `src/agent/policy_tools.py`
+exposes the country policy registry (`get_policy_coverage`, `query_policy`) as two model-facing tools,
+coverage checked before any table query, so a study's Policy Context section cites real targets and
+rules instead of the model's memory.
 
 ### Frontend (`frontend/app/`)
 
@@ -166,7 +183,10 @@ Client → FastAPI → Prefect flows (tasks + run wrappers) → local snakemake 
 Every run — local or HPC — is one Prefect flow run: the local flow (`tasks/run_local.py`)
 executes snakemake under pixi directly, the HPC flow (`tasks/run_hpc.py`) only submits to and
 polls Snakedispatch; `tasks/run_flows.py` keeps their shared base (exceptions, load constants).
-A reconcile poller (`run_sync_interval`) is the crash net for both.
+A reconcile poller (`run_sync_interval`) is the crash net for both. The same poller also
+enforces `RUN_MAX_QUEUE_AGE` and `RUN_MAX_DURATION`, writing `status_reason` on the forced
+terminal it produces, and its health (consecutive-failure escalation) lives on
+`app.state.reconcile_health`.
 
 ## Config
 
@@ -260,3 +280,7 @@ docker logs snakedispatch-cluster-1-dev --tail 50
 - **Python ≥3.13** required. Relative imports are banned (`ban-relative-imports = "all"`).
 - **Ruff** enforces extensive lint rules including type annotations (ANN), bandit security (S), and no-print (T20). See `pyproject.toml [tool.ruff.lint]` for full list.
 - Commits follow conventional commits format (e.g., `fix:`, `feat:`, `refactor(backend):`).
+- **Routes.** Routes are thin adapters over services, holding only HTTP concerns: dependencies, cookies, background tasks, response models. Queries, commits and refusals belong to a service. A route body that needs more than one service call plus response assembly is a signal to grow the service instead. `services/auth.py` and `services/users.py` are the reference shape.
+- **Errors.** Services, tasks, filters and utils raise `DomainError` subclasses from `backend/errors.py` or their own module, never `fastapi.HTTPException` (ruff `TID251` enforces it outside `backend/api/`, `main.py`, `auth/`, `ratelimit.py`). `api/error_handlers.py` holds the only translation to HTTP; routes call services bare and never `try/except` a domain error to re-raise it as HTTP. Background flows and `sanitize_task_error` render `DomainError.detail` verbatim, so the detail is client-facing: name the artifact or the rule, never a filesystem path.
+- **Broad excepts.** `except Exception` is allowed at four kinds of site: cleanup-then-reraise (`unlink`/`rmtree`/`rollback` then bare `raise`, no log needed); a best-effort side effect whose failure must not fail the caller (cancel, callback, cache access, startup backend probe); fault isolation so the rest of a batch, loop, flow wrapper, or referee check proceeds; a liveness probe whose `False` return is the whole report. Every swallow logs at WARNING or above with `exc_info=True` and the subject id (run, task, key), or records the failure in the result the caller reads (a referee `Verdict`, a flow's error field, the plots CLI's one stderr line). Probes log at DEBUG. `# noqa: BLE001` is legal only where the body neither re-raises nor logs with `exc_info`, and every such noqa carries a trailing reason.
+- **Logging.** Log context goes through `extra={...}` with the subject id; request/run/task ids come from `observability/correlation.py` contextvars and are never passed by hand.

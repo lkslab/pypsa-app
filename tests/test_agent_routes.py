@@ -1,7 +1,5 @@
 """Agent route authorization and back-channel behavior."""
 
-import subprocess
-import tempfile
 import time
 import uuid
 from pathlib import Path
@@ -33,10 +31,14 @@ from pypsa_app.backend.models import (
     Visibility,
 )
 from pypsa_app.backend.services import backend_registry as registry_module
-from pypsa_app.backend.services.project_workdir import project_dir
+from pypsa_app.backend.services.agent.artifacts import peek_artifact, write_artifact
+from pypsa_app.backend.services.project_workdir import project_dir, session_dir
 from pypsa_app.backend.settings import API_V1_PREFIX, Settings
 from pypsa_app.backend.tasks import run_hpc
 from pypsa_app.backend.utils.agent_token import mint_turn_token
+from tests.helpers.flows import local_git_origin
+
+pytestmark = pytest.mark.prefect
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 
@@ -135,7 +137,7 @@ def _add_network(
         project_id=project.id if project else None,
         name=name,
         filename=f"{name}.nc",
-        record_path=f"/tmp/{uuid.uuid4().hex}",  # noqa: S108
+        record_path=f"/tmp/{uuid.uuid4().hex}",
     )
     db.add(network)
     db.commit()
@@ -1044,23 +1046,6 @@ def test_agent_run_happy_path(
     assert "local_path" not in payload
 
 
-def _local_git_origin() -> str:
-    """A throwaway git remote with one commit, for a local run to clone."""
-    repo = Path(tempfile.mkdtemp(prefix="pypsa-app-test-origin-"))
-    for args in (
-        ["git", "init", "-b", "main"],
-        ["git", "config", "user.email", "t@example.invalid"],
-        ["git", "config", "user.name", "t"],
-    ):
-        subprocess.run(args, cwd=repo, check=True, capture_output=True)  # noqa: S603
-    (repo / "Snakefile").write_text("rule all:\n    shell: 'true'\n")
-    subprocess.run(["git", "add", "-A"], cwd=repo, check=True, capture_output=True)  # noqa: S603, S607
-    subprocess.run(  # noqa: S603, S607
-        ["git", "commit", "-m", "init"], cwd=repo, check=True, capture_output=True
-    )
-    return str(repo)
-
-
 def test_agent_run_local_backend_dispatches_the_flow(
     agent_client: TestClient, db: Session
 ) -> None:
@@ -1068,7 +1053,7 @@ def test_agent_run_local_backend_dispatches_the_flow(
     branch, but dispatches through run_dispatch onto the run-workflow-local
     flow instead of a SnakedispatchClient."""
     user = add_user(db, UserRole.ADMIN)
-    origin = _local_git_origin()
+    origin = local_git_origin()
     token, session, project = _mint_turn_with_project(db, user, workflow_url=origin)
     _mark_workflow_cloned(project)
     db.add(SnakedispatchBackend(name="local", url=registry_module.LOCAL_BACKEND_URL))
@@ -1147,7 +1132,7 @@ def test_agent_run_on_a_registered_project_runs_the_directory_in_place(
     the row records the directory as its workflow and never gets a job id."""
     user = add_user(db, UserRole.ADMIN)
     token, _, project = _mint_turn_with_project(db, user, workflow_url=None)
-    repo = _local_git_origin()
+    repo = local_git_origin()
     project.path = repo
     db.commit()
     db.add(SnakedispatchBackend(name="local", url=registry_module.LOCAL_BACKEND_URL))
@@ -1371,6 +1356,144 @@ def test_agent_promote_without_project_is_409(
     assert r.status_code == 409
 
 
+# --- owner-facing artifact routes -------------------------------------------
+
+
+def _session_with_project(db: Session, user: User) -> tuple[str, Project]:
+    """A session in a fresh project owned by user, its clone marker set."""
+    project = _add_project(db, user)
+    session = AgentSession(user_id=user.id, project_id=project.id)
+    db.add(session)
+    db.commit()
+    _mark_workflow_cloned(project)
+    return str(session.id), project
+
+
+def test_owner_artifact_missing_before_any_write_is_404(
+    agent_client: TestClient, db: Session
+) -> None:
+    session_id, _project = _session_with_project(db, _caller(db))
+
+    r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/artifacts/report.md")
+
+    assert r.status_code == 404
+
+
+def test_owner_artifact_reads_back_exact_written_content(
+    agent_client: TestClient, db: Session
+) -> None:
+    session_id, project = _session_with_project(db, _caller(db))
+    write_artifact(project, uuid.UUID(session_id), "report.md", "# My Study\n")
+
+    r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/artifacts/report.md")
+
+    assert r.status_code == 200
+    assert r.json() == {"name": "report.md", "content": "# My Study\n"}
+
+
+def test_owner_artifact_bundle_yaml_absent_is_404(
+    agent_client: TestClient, db: Session
+) -> None:
+    session_id, _project = _session_with_project(db, _caller(db))
+
+    r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/artifacts/bundle.yaml")
+
+    assert r.status_code == 404
+
+
+def test_owner_artifact_unknown_name_is_404(
+    agent_client: TestClient, db: Session
+) -> None:
+    session_id, _project = _session_with_project(db, _caller(db))
+
+    r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/artifacts/notes.txt")
+
+    assert r.status_code == 404
+
+
+def test_a_strangers_artifact_read_is_404(
+    agent_client: TestClient, other_user_client: TestClient, db: Session
+) -> None:
+    session_id, _project = _session_with_project(db, _caller(db))
+
+    r = other_user_client.get(
+        f"{AGENT_PREFIX}/sessions/{session_id}/artifacts/report.md"
+    )
+
+    assert r.status_code == 404
+
+
+def test_artifact_read_without_a_project_is_409(agent_client: TestClient) -> None:
+    session_id = _create_session(agent_client)
+
+    r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/artifacts/report.md")
+
+    assert r.status_code == 409
+    assert r.json()["detail"] == "Session has no project"
+
+
+def test_owner_artifact_check_reports_two_verdicts_and_passed(
+    agent_client: TestClient, db: Session
+) -> None:
+    session_id, _project = _session_with_project(db, _caller(db))
+
+    r = agent_client.get(
+        f"{AGENT_PREFIX}/sessions/{session_id}/artifacts/check",
+        params={"stage": "scoping"},
+    )
+
+    assert r.status_code == 200
+    body = r.json()
+    assert body["stage"] == "scoping"
+    assert body["run_prefix"] is None
+    assert isinstance(body["passed"], bool)
+    assert set(body) >= {"report", "tracker", "passed"}
+
+
+def test_artifact_check_bad_stage_is_422(agent_client: TestClient, db: Session) -> None:
+    session_id, _project = _session_with_project(db, _caller(db))
+
+    r = agent_client.get(
+        f"{AGENT_PREFIX}/sessions/{session_id}/artifacts/check",
+        params={"stage": "nope"},
+    )
+
+    assert r.status_code == 422
+
+
+def test_artifact_check_without_a_project_is_409(agent_client: TestClient) -> None:
+    session_id = _create_session(agent_client)
+
+    r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/artifacts/check")
+
+    assert r.status_code == 409
+    assert r.json()["detail"] == "Session has no project"
+
+
+def test_a_strangers_artifact_check_is_404(
+    agent_client: TestClient, other_user_client: TestClient, db: Session
+) -> None:
+    session_id, _project = _session_with_project(db, _caller(db))
+
+    r = other_user_client.get(
+        f"{AGENT_PREFIX}/sessions/{session_id}/artifacts/check",
+    )
+
+    assert r.status_code == 404
+
+
+def test_peek_artifact_leaves_a_fresh_session_dir_without_report(
+    db: Session,
+) -> None:
+    """The observer route never scaffolds and leaves no trace."""
+    session_id, project = _session_with_project(db, _caller(db))
+
+    content = peek_artifact(project, uuid.UUID(session_id), "report.md")
+
+    assert content is None
+    assert not (session_dir(project, uuid.UUID(session_id)) / "report.md").is_file()
+
+
 # --- back-channel workspace ------------------------------------------------
 
 
@@ -1379,7 +1502,7 @@ def local_agent_client(
     app_factory, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> TestClient:
     """A local-mode agent app so queue_task runs the clone eagerly in-process."""
-    from snakedispatch.backends.base import KeyedPrepareResult  # noqa: PLC0415
+    from snakedispatch.backends.base import KeyedPrepareResult
 
     class _Stub:
         def __init__(self, config: object) -> None:
@@ -1388,14 +1511,14 @@ def local_agent_client(
         async def prepare_keyed(
             self, *, job_id, workdir_key, workflow_url, git_ref
         ) -> object:
-            import subprocess  # noqa: PLC0415
+            import subprocess
 
             clone = Path(self._root) / workdir_key
             clone.mkdir(parents=True, exist_ok=True)
 
             def g(*a: str) -> str:
-                return subprocess.run(  # noqa: S603
-                    ["git", *a],  # noqa: S607
+                return subprocess.run(
+                    ["git", *a],
                     cwd=clone,
                     check=True,
                     capture_output=True,

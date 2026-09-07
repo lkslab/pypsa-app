@@ -15,13 +15,14 @@ from limits.aio.storage import MemoryStorage
 
 import pypsa_app.backend.auth.authenticate as authenticate_module
 import pypsa_app.backend.settings as settings_module
-from pypsa_app.backend.alembic import run_migrations
+from pypsa_app.backend.api.error_handlers import install_exception_handlers
 from pypsa_app.backend.api.routes.admin import router as admin_router
 from pypsa_app.backend.api.routes.auth import router as auth_router
 from pypsa_app.backend.api.routes.version import router as version_router
 from pypsa_app.backend.auth.password import hash_password
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.main import create_app
+from pypsa_app.backend.migrations import run_migrations
 from pypsa_app.backend.models import User, UserRole
 from pypsa_app.backend.ratelimit import build_rate_limiter
 from pypsa_app.backend.settings import API_V1_PREFIX, SESSION_COOKIE_NAME, Settings
@@ -54,6 +55,7 @@ def build_app(
         monkeypatch.setattr(authenticate_module, "get_auth_disabled_user", lambda: None)
 
         app = FastAPI()
+        install_exception_handlers(app)
         app.include_router(auth_router, prefix="/auth")
         app.include_router(version_router, prefix="/version")
         return app

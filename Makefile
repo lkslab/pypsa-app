@@ -16,7 +16,14 @@ FOLLOW = nohup $(COMPOSE) logs -f > .compose.log 2>&1 & echo "logs -> .compose.l
 # after one `make dev` frontend edits are live (hard-refresh); backend uses --reload.
 WATCH = cd frontend/app && nohup npx vite build --watch > ../../.vite.log 2>&1 & echo "frontend watch -> .vite.log"
 
-.PHONY: dev check down logs test-stack-up test-stack-up-isolated test-stack-down test-stack-down-isolated test-integration test-e2e
+.PHONY: dev check migration down logs test-stack-up test-stack-up-isolated test-stack-down test-stack-down-isolated test-integration test-e2e
+
+# Regenerate the single squashed Alembic revision, bumping its id. Deletes the
+# current revision and autogenerates a fresh one from the models, then applies
+# it to a throwaway database to prove it upgrades cleanly. Recreate any existing
+# database afterwards: the bumped id makes an old one refuse to boot.
+migration:
+	uv run python scripts/regenerate_migration.py
 
 # One command: start the stack (backend --reload) and a frontend watcher. --wait
 # blocks until every healthcheck passes, so this returns only once the app is up.
@@ -35,13 +42,14 @@ dev:
 
 # Every check the repo has, run before committing, ordered fastest-to-fail first.
 # One `uv sync` up front, then `--no-sync`, so all three Python steps share one
-# environment. ruff runs on src/ only: tests/ still carries pre-existing violations.
+# environment. ruff runs repo-wide (pyproject excludes govern what it skips).
 # pytest keeps the stack-dependent suites out via the marker in pyproject.toml.
 # design-lint.sh runs before the frontend lint step since it is the fastest
 # frontend check (grep, no toolchain).
 check:
 	uv sync --extra dev --extra server --extra runs --extra agent
-	uv run --no-sync ruff check src/
+	uv run --no-sync ruff check .
+	uv run --no-sync ruff format --check .
 	uv run --no-sync mypy
 	uv run --no-sync pytest
 	bash scripts/design-lint.sh

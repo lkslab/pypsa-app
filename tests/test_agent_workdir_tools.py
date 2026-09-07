@@ -13,6 +13,7 @@ from agent import tools
 from agent.executor import ExecResult, LocalExecutor
 from agent.schemas import ExecConfig, ProjectDirInfo
 from agent.tools import TurnDeps
+from tests.helpers.agent import tool_names
 
 PROMOTE_BACKCHANNEL = "http://app:8000/api/v1/agent/networks/promote"
 RUNS_BACKCHANNEL = "http://app:8000/api/v1/agent/runs"
@@ -117,9 +118,7 @@ async def test_file_tools_reject_escapes(deps: TurnDeps, bad_path: str) -> None:
         await tools.write_file_impl(deps, bad_path, "x")
 
 
-async def test_file_tools_reject_symlink_escape(
-    deps: TurnDeps, tmp_path: Path
-) -> None:
+async def test_file_tools_reject_symlink_escape(deps: TurnDeps, tmp_path: Path) -> None:
     path = _project_path(deps)
     outside = tmp_path / "outside.txt"
     outside.write_text("secret")
@@ -246,9 +245,7 @@ async def test_promote_network_dispatches_and_returns_reference(
 ) -> None:
     network_id = "22222222-3333-4444-5555-666666666666"
     route = respx.post(PROMOTE_BACKCHANNEL).mock(
-        return_value=httpx.Response(
-            201, json={"network_id": network_id, "name": "net"}
-        )
+        return_value=httpx.Response(201, json={"network_id": network_id, "name": "net"})
     )
 
     result = await tools.promote_network_impl(deps, "data/net.nc", run_id="r1")
@@ -518,16 +515,10 @@ EXEC_TOOLS = {
 }
 
 
-async def _tool_names(deps: TurnDeps) -> set[str]:
-    model = TestModel(call_tools=[], custom_output_text="ok")
-    await tools.agent.run("hi", deps=deps, model=model)
-    return {t.name for t in model.last_model_request_parameters.function_tools}
-
-
 async def test_exec_tools_hidden_without_exec_config(deps: TurnDeps) -> None:
     deps.exec_config = None
 
-    names = await _tool_names(deps)
+    names = await tool_names(deps)
 
     assert names & EXEC_TOOLS == set()
     assert {"list_networks", "save_report"} <= names
@@ -536,14 +527,14 @@ async def test_exec_tools_hidden_without_exec_config(deps: TurnDeps) -> None:
 async def test_exec_tools_hidden_without_project(deps: TurnDeps) -> None:
     deps.project = None
 
-    names = await _tool_names(deps)
+    names = await tool_names(deps)
 
     assert names & EXEC_TOOLS == set()
     assert {"list_networks", "save_report"} <= names
 
 
 async def test_exec_tools_exposed_with_exec_config_and_project(deps: TurnDeps) -> None:
-    names = await _tool_names(deps)
+    names = await tool_names(deps)
 
     assert EXEC_TOOLS <= names
 

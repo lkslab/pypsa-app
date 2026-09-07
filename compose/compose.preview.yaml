@@ -27,10 +27,10 @@ services:
     # Image already carries src; one shared data volume replaces the ../data and
     # ../data/projects binds (same volume across services = shared in place).
     volumes: !override
-      - preview_data:/data
+    - preview_data:/data
     networks:
-      - default
-      - traefik
+    - default
+    - traefik
     # The Host router (name embeds PREVIEW_NAME) lives in compose.preview-labels.yaml,
     # rendered per stack by the reconciler: compose does not interpolate label keys,
     # so the unique router name cannot come from a variable here.
@@ -44,25 +44,22 @@ services:
     container_name: !reset null
     command: ["python", "-m", "pypsa_app.worker"]
     volumes: !override
-      - preview_data:/data
-
+    - preview_data:/data
   snakedispatch:
     build: !reset null
     image: ${PYPSA_APP_IMAGE:?}
     container_name: !reset null
     command: ["uvicorn", "snakedispatch.main:app", "--host", "0.0.0.0", "--port", "8000"]
     volumes: !override
-      - preview_data:/data
-      - ./snakedispatch.config.yaml:/app/config.yaml:ro
-
+    - preview_data:/data
+    - ./snakedispatch.config.yaml:/app/config.yaml:ro
   agent:
     build: !reset null
     image: ${PYPSA_APP_IMAGE:?}
     container_name: !reset null
     command: ["uvicorn", "agent.main:app", "--host", "0.0.0.0", "--port", "8000"]
     volumes: !override
-      - preview_data:/data
-
+    - preview_data:/data
   postgres:
     container_name: !reset null
     ports: !reset []

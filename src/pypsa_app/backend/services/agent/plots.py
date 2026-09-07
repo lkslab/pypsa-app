@@ -19,10 +19,12 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from sqlalchemy import select
 
+from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import Run
 from pypsa_app.backend.schemas.agent import FigureSource, RenderedFigure
 from pypsa_app.backend.services.agent.baseline import (
     BaselineError,
+    BaselineOverlayMissingError,
     baseline_state,
     ready_baseline,
 )
@@ -48,8 +50,10 @@ if TYPE_CHECKING:
 RENDER_TIMEOUT_S = 300
 
 
-class PlotError(Exception):
+class PlotError(DomainError):
     """A card could not be rendered. Client-facing, never carries a host path."""
+
+    status_code = 422
 
 
 def _card_ids() -> frozenset[str]:
@@ -103,7 +107,7 @@ def _resolve_source(
             state = baseline_state(project, run, model=source.model)
         except (BaselineError, ProfileError) as exc:
             raise PlotError(str(exc)) from exc
-        except FileNotFoundError as exc:
+        except BaselineOverlayMissingError as exc:
             msg = "baseline overlay is missing from the workdir"
             raise PlotError(msg) from exc
         path = resolve_workdir_file(project, state.solved_path)
@@ -129,7 +133,7 @@ def _resolve_reference(
         return None
     try:
         run = ready_baseline(db, project, model=source.model)
-    except (BaselineError, ProfileError, FileNotFoundError):
+    except (BaselineError, ProfileError, BaselineOverlayMissingError):
         return None
     if run is None:
         return None

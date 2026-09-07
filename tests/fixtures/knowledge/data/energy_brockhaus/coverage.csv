@@ -1,0 +1,4 @@
+country,record_type,technology_group,year_min,year_max,source_count,row_count,best_tier,last_reviewed,completeness,known_gaps
+DE,targets,*,2024,2050,17,55,1,2026-07-25,complete,
+DE,regulation,*,2011,2025,16,17,1,2026-07-25,complete,
+NG,targets,*,2025,2060,6,8,1,2026-07-25,seed,

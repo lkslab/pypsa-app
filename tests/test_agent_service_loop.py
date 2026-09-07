@@ -133,9 +133,7 @@ async def test_tool_calling_turn_emits_one_history_event_with_call_and_return() 
     assert len(history_events) == 1
     messages = history_events[0]["messages"]
     part_kinds = {
-        part["part_kind"]
-        for message in messages
-        for part in message["parts"]
+        part["part_kind"] for message in messages for part in message["parts"]
     }
     assert "tool-call" in part_kinds
     assert "tool-return" in part_kinds
@@ -147,6 +145,7 @@ async def test_tool_calling_turn_emits_one_history_event_with_call_and_return() 
 @respx.mock
 async def test_replaying_recorded_history_hands_tool_return_to_the_model() -> None:
     """A second turn replaying a RecordedEntry must see the prior tool call/return."""
+
     async def stream_model(messages, info: AgentInfo):
         if len(messages) == 1:
             yield {0: DeltaToolCall(name="list_networks", json_args="{}")}
@@ -264,6 +263,58 @@ async def test_retrieval_discipline_reaches_the_model_request() -> None:
 
     assert received
     assert "Retrieval discipline" in received[0][-1].instructions
+
+
+@respx.mock
+async def test_consultant_instructions_reach_every_request() -> None:
+    """CONSULTANT is always on, with or without a project."""
+    received: list[list] = []
+
+    async def stream_model(messages, info: AgentInfo):
+        received.append(list(messages))
+        yield "ok"
+
+    with agent.override(model=FunctionModel(stream_function=stream_model)):
+        [e async for e in turn_events(_request())]
+        [e async for e in turn_events(_exec_request())]
+
+    assert len(received) == 2
+    for messages in received:
+        assert "PyPSA study consultant" in messages[-1].instructions
+
+
+@respx.mock
+async def test_study_instructions_reach_the_model_request_with_a_project() -> None:
+    received: list[list] = []
+
+    async def stream_model(messages, info: AgentInfo):
+        received.append(list(messages))
+        yield "ok"
+
+    with agent.override(model=FunctionModel(stream_function=stream_model)):
+        [e async for e in turn_events(_exec_request())]
+
+    assert received
+    instructions = received[0][-1].instructions
+    assert "check_artifacts" in instructions
+    assert "submit_bundle" in instructions
+
+
+@respx.mock
+async def test_study_instructions_absent_without_a_project() -> None:
+    received: list[list] = []
+
+    async def stream_model(messages, info: AgentInfo):
+        received.append(list(messages))
+        yield "ok"
+
+    with agent.override(model=FunctionModel(stream_function=stream_model)):
+        [e async for e in turn_events(_request())]
+
+    assert received
+    instructions = received[0][-1].instructions
+    assert "check_artifacts" not in instructions
+    assert "submit_bundle" not in instructions
 
 
 @respx.mock

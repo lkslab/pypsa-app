@@ -128,6 +128,32 @@ class Settings(BaseSettings):
             return Path(self.knowledge_dir)
         return self.data_dir_path / "knowledge"
 
+    # Observability
+    log_format: Literal["text", "json"] | None = Field(
+        default=None,
+        description=(
+            "Log line format. Defaults to json in server mode, text in local mode."
+        ),
+        json_schema_extra={"category": "Observability"},
+    )
+    sentry_dsn: str | None = Field(
+        default=None,
+        description="Sentry DSN. Unset disables error tracking entirely.",
+        json_schema_extra={"server_only": True, "category": "Observability"},
+    )
+    sentry_environment: str = Field(
+        default="production",
+        description="Sentry environment tag.",
+        json_schema_extra={"server_only": True, "category": "Observability"},
+    )
+
+    @property
+    def resolved_log_format(self) -> Literal["text", "json"]:
+        """log_format if set, else json in server mode, text in local mode."""
+        if self.log_format is not None:
+            return self.log_format
+        return "text" if self.is_local else "json"
+
     # Database
     database_url: str = Field(
         default=_DEFAULT_DATABASE_URL_SENTINEL,
@@ -213,6 +239,22 @@ class Settings(BaseSettings):
             "A bare name is resolved via PATH; a full path bypasses PATH lookup."
         ),
         json_schema_extra={"category": "Runs"},
+    )
+    run_max_queue_age: int = Field(
+        default=1800,
+        description=(
+            "Maximum seconds a run may stay QUEUED before the reconcile loop "
+            "fails the run with a 'no worker' reason"
+        ),
+        json_schema_extra={"server_only": True, "category": "Runs"},
+    )
+    run_max_duration: int = Field(
+        default=259200,
+        description=(
+            "Maximum seconds a run may stay RUNNING before the reconcile loop "
+            "stops and fails the run"
+        ),
+        json_schema_extra={"server_only": True, "category": "Runs"},
     )
     callback_url_allowed_domains: str = Field(
         default="",

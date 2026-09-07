@@ -5,7 +5,6 @@ drives the module the way the routes do. Nothing here touches a real working
 tree the module isn't allowed to mutate.
 """
 
-import subprocess
 import uuid
 from pathlib import Path
 
@@ -31,17 +30,7 @@ from pypsa_app.backend.services.workdir_git import (
     snapshot_tree,
 )
 from pypsa_app.backend.settings import settings
-
-
-def _git(*args: str, cwd: Path) -> str:
-    result = subprocess.run(
-        ["git", "-c", "user.email=test@test", "-c", "user.name=test", *args],
-        cwd=cwd,
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    return result.stdout.strip()
+from tests.helpers.git import git
 
 
 @pytest.fixture
@@ -50,17 +39,17 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Project, P
     monkeypatch.setattr(settings, "projects_root", str(tmp_path / "projects"))
     origin = tmp_path / "origin"
     origin.mkdir()
-    _git("init", "-b", "main", cwd=origin)
+    git("init", "-b", "main", cwd=origin)
     (origin / "Snakefile").write_text("rule all:\n    shell: 'echo hi'\n")
     (origin / "config.yaml").write_text("scenario: base\nyears:\n  - 2030\n")
     (origin / ".gitignore").write_text("results/\nresources/\n.snakemake/\n")
-    _git("add", ".", cwd=origin)
-    _git("commit", "-m", "init", cwd=origin)
+    git("add", ".", cwd=origin)
+    git("commit", "-m", "init", cwd=origin)
 
     proj = Project(id=uuid.uuid4(), name="p")
     wd = project_dir(proj)
     wd.parent.mkdir(parents=True)
-    _git("clone", str(origin), str(wd), cwd=tmp_path)
+    git("clone", str(origin), str(wd), cwd=tmp_path)
     # What prepare_keyed leaves behind, so the app dir never dirties the tree.
     (wd / ".git" / "info" / "exclude").write_text(".pypsa-app/\n")
     return proj, wd
@@ -70,7 +59,7 @@ def test_clone_detection_and_head(project: tuple[Project, Path]) -> None:
     proj, wd = project
 
     assert has_workflow_clone(proj) is True
-    assert head_sha(proj) == _git("rev-parse", "HEAD", cwd=wd)
+    assert head_sha(proj) == git("rev-parse", "HEAD", cwd=wd)
 
 
 def test_no_clone_project() -> None:
@@ -215,12 +204,12 @@ def test_anchor_ref_keeps_snapshot_tree_alive_across_gc(
     proj, wd = project
     (wd / "config.yaml").write_text("scenario: gc-test\n")
     snap = snapshot_tree(proj)
-    assert _git("cat-file", "-t", snap, cwd=wd) == "tree"
+    assert git("cat-file", "-t", snap, cwd=wd) == "tree"
 
     anchor_ref(proj, "snap-1", snap)
-    _git("gc", "--prune=now", cwd=wd)
+    git("gc", "--prune=now", cwd=wd)
 
-    assert _git("cat-file", "-t", snap, cwd=wd) == "tree"
+    assert git("cat-file", "-t", snap, cwd=wd) == "tree"
 
 
 def test_git_failure_surfaces_as_git_read_error(
@@ -250,7 +239,7 @@ def test_a_registered_project_reads_its_own_directory(
     registered = Project(id=uuid.uuid4(), name="r", path=str(wd))
 
     assert has_workflow_clone(registered) is True
-    assert head_sha(registered) == _git("rev-parse", "HEAD", cwd=wd)
+    assert head_sha(registered) == git("rev-parse", "HEAD", cwd=wd)
     assert project_dir(registered) == wd
 
 
@@ -260,7 +249,7 @@ def test_a_registered_project_reads_its_own_directory(
 def test_head_sha_at_reads_a_repo_by_path(project: tuple[Project, Path]) -> None:
     _proj, wd = project
 
-    assert head_sha_at(wd) == _git("rev-parse", "HEAD", cwd=wd)
+    assert head_sha_at(wd) == git("rev-parse", "HEAD", cwd=wd)
 
 
 def test_head_sha_at_is_none_for_a_non_repo(tmp_path: Path) -> None:
@@ -281,6 +270,6 @@ def test_origin_url_reads_the_remote_by_path(
 def test_origin_url_is_none_without_a_remote(tmp_path: Path) -> None:
     solo = tmp_path / "solo"
     solo.mkdir()
-    _git("init", "-b", "main", cwd=solo)
+    git("init", "-b", "main", cwd=solo)
 
     assert origin_url(solo) is None

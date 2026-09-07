@@ -7,12 +7,10 @@ queued at all.
 
 from __future__ import annotations
 
-import time
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pypsa
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
@@ -22,6 +20,14 @@ from pypsa_app.backend.api.routes.tasks import router as tasks_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Network
 from pypsa_app.backend.settings import settings
+from tests.helpers.networks import await_task, imported_network, upload
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from fastapi import FastAPI
+
+pytestmark = pytest.mark.prefect
 
 
 @pytest.fixture
@@ -43,40 +49,6 @@ def sources(sample_network: pypsa.Network, tmp_path: Path) -> dict[str, Path]:
     sample_network.export_to_hdf5(h5)
     sample_network.export_to_excel(xlsx)
     return {".nc": nc, ".h5": h5, ".xlsx": xlsx}
-
-
-def upload(client: TestClient, path: Path) -> str:
-    """Upload ``path`` and return the queued task id."""
-    res = client.post(
-        "/networks/",
-        files={"file": (path.name, path.read_bytes(), "application/octet-stream")},
-    )
-    assert res.status_code == 202, res.text
-    return res.json()["task_id"]
-
-
-def await_task(client: TestClient, task_id: str) -> dict:
-    """Poll a queued task until it settles, and return its result envelope."""
-    for _ in range(200):
-        res = client.get(f"/tasks/status/{task_id}")
-        assert res.status_code == 200, res.text
-        body = res.json()
-        if body["state"] in {"SUCCESS", "FAILURE"}:
-            # A flow that raised still settles as SUCCESS carrying an error
-            # envelope, so the envelope is what the caller has to read.
-            return body["result"] or {"status": "error", "error": body["error"]}
-        time.sleep(0.05)
-    pytest.fail(f"task {task_id} never finished")
-
-
-def imported_network(client: TestClient, path: Path) -> dict:
-    """Upload ``path``, wait for the import, and return the network resource."""
-    result = await_task(client, upload(client, path))
-    assert result["status"] == "success", result
-    network_id = result["data"]["network_id"]
-    res = client.get(f"/networks/{network_id}")
-    assert res.status_code == 200, res.text
-    return res.json()
 
 
 @pytest.mark.parametrize("suffix", [".nc", ".h5", ".xlsx"])
@@ -115,12 +87,12 @@ def test_a_queueing_failure_does_not_orphan_the_uploaded_temp_file(
     app: FastAPI, sources: dict[str, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A 503 while the task backend is still starting up must not leak a temp file."""
-    from fastapi import HTTPException
-
     from pypsa_app.backend.api.routes import network_ingest
+    from pypsa_app.backend.errors import TaskBackendUnavailableError
 
     async def failing_queue_task(*args: object, **kwargs: object) -> None:
-        raise HTTPException(503, "Task backend is starting up, retry shortly")
+        msg = "Task backend is starting up, retry shortly"
+        raise TaskBackendUnavailableError(msg)
 
     monkeypatch.setattr(network_ingest, "queue_task", failing_queue_task)
     client = TestClient(app)
@@ -164,10 +136,32 @@ def test_an_unsupported_extension_is_refused_before_a_task_is_queued(
         "/networks/", files={"file": (archive.name, archive.read_bytes())}
     )
 
-    assert res.status_code == 400
+    assert res.status_code == 422
     assert res.json()["detail"] == "Only .h5, .nc, .xlsx files are accepted"
     with new_session() as db:
         assert not db.scalars(select(Network)).all()
+
+
+def test_an_upload_over_the_limit_is_a_413_and_leaves_no_temp_file(
+    app: FastAPI, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "max_upload_size_mb", 1)
+    oversized = tmp_path / "big.nc"
+    oversized.write_bytes(b"x" * (2 * 1024 * 1024))
+
+    res = TestClient(app).post(
+        "/networks/",
+        files={
+            "file": (
+                oversized.name,
+                oversized.read_bytes(),
+                "application/octet-stream",
+            )
+        },
+    )
+
+    assert res.status_code == 413, res.text
+    assert list(settings.networks_path.rglob("_upload_*")) == []
 
 
 def test_a_corrupt_source_fails_the_task_and_files_no_network(
@@ -236,5 +230,5 @@ def test_a_url_of_an_unsupported_type_is_refused(app: FastAPI) -> None:
         "/networks/from-url", json={"url": "https://example.com/grid.zip"}
     )
 
-    assert res.status_code == 400
+    assert res.status_code == 422
     assert res.json()["detail"] == "Only .h5, .nc, .xlsx files are accepted"

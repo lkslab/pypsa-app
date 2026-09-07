@@ -89,7 +89,7 @@ def test_explicit_desc_on_a_named_column(db: Session) -> None:
 
 
 def test_unsortable_column_is_refused(db: Session) -> None:
-    from fastapi import HTTPException  # noqa: PLC0415
+    from fastapi import HTTPException
 
     with pytest.raises(HTTPException) as raised:
         usernames(db, PaginationParams(sort_by="email"))

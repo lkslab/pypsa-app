@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import subprocess
 from pathlib import Path
 from unittest.mock import AsyncMock
 
@@ -22,6 +21,7 @@ from snakedispatch.tasks import (
     execute_job,
     try_cleanup_keyed_job,
 )
+from tests.helpers.git import git
 
 _JOB_ARTIFACTS = (".run.sh", ".pid", ".exitcode", ".stdout.log", "snkmt.db")
 
@@ -33,31 +33,20 @@ def _write_job_artifacts(work_dir: Path) -> None:
         (control / name).write_text("stale")
 
 
-def _git(*args: str, cwd: Path | None = None) -> str:
-    result = subprocess.run(
-        ["git", "-c", "user.email=test@test", "-c", "user.name=test", *args],
-        cwd=cwd,
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    return result.stdout.strip()
-
-
 @pytest.fixture
 def origin_repo(tmp_path: Path) -> Path:
     """A local git repo acting as the remote, with main and feature branches."""
     repo = tmp_path / "origin"
     repo.mkdir()
-    _git("init", "-b", "main", cwd=repo)
+    git("init", "-b", "main", cwd=repo)
     (repo / "Snakefile").write_text("rule all: pass\n")
-    _git("add", ".", cwd=repo)
-    _git("commit", "-m", "initial", cwd=repo)
-    _git("checkout", "-b", "feature", cwd=repo)
+    git("add", ".", cwd=repo)
+    git("commit", "-m", "initial", cwd=repo)
+    git("checkout", "-b", "feature", cwd=repo)
     (repo / "extra.txt").write_text("feature content\n")
-    _git("add", ".", cwd=repo)
-    _git("commit", "-m", "feature commit", cwd=repo)
-    _git("checkout", "main", cwd=repo)
+    git("add", ".", cwd=repo)
+    git("commit", "-m", "feature commit", cwd=repo)
+    git("checkout", "main", cwd=repo)
     return repo
 
 
@@ -82,7 +71,7 @@ class TestPrepareKeyed:
         work_dir = tmp_path / "workdirs" / "proj-1"
         assert result1.work_dir == str(work_dir)
         assert (work_dir / "Snakefile").exists()
-        assert result1.git_sha == _git("rev-parse", "HEAD", cwd=origin_repo)
+        assert result1.git_sha == git("rev-parse", "HEAD", cwd=origin_repo)
         assert result1.git_dirty is False
 
         marker = work_dir / "marker.txt"
@@ -100,7 +89,7 @@ class TestPrepareKeyed:
 
         result2 = await backend.prepare_keyed("job-2", "proj-1", str(origin_repo), None)
         assert result2.git_dirty is True
-        assert result2.git_sha == _git("rev-parse", "HEAD", cwd=origin_repo)
+        assert result2.git_sha == git("rev-parse", "HEAD", cwd=origin_repo)
 
     async def test_ref_on_dirty_tree_raises(
         self, backend: LocalBackend, origin_repo: Path
@@ -122,7 +111,7 @@ class TestPrepareKeyed:
         result = await backend.prepare_keyed(
             "job-2", "proj-1", str(origin_repo), "feature"
         )
-        feature_sha = _git("rev-parse", "feature", cwd=origin_repo)
+        feature_sha = git("rev-parse", "feature", cwd=origin_repo)
         assert result.git_sha == feature_sha
         assert result.git_ref == "feature"
         assert result.git_dirty is False
@@ -135,7 +124,7 @@ class TestPrepareKeyed:
 
         other = tmp_path / "other-origin"
         other.mkdir()
-        _git("init", "-b", "main", cwd=other)
+        git("init", "-b", "main", cwd=other)
 
         with pytest.raises(RuntimeError, match="origin"):
             await backend.prepare_keyed("job-2", "proj-1", str(other), None)
@@ -185,7 +174,7 @@ class TestPrepareKeyed:
             "job-2", "proj-1", str(origin_repo), "feature"
         )
         assert result2.git_dirty is False
-        assert result2.git_sha == _git("rev-parse", "feature", cwd=origin_repo)
+        assert result2.git_sha == git("rev-parse", "feature", cwd=origin_repo)
 
     async def test_shared_dir_symlinked_into_clone(
         self, origin_repo: Path, tmp_path: Path
@@ -237,7 +226,7 @@ class TestPrepareKeyed:
         result2 = await backend.prepare_keyed(
             "job-2", "proj-1", str(origin_repo), "feature"
         )
-        assert result2.git_sha == _git("rev-parse", "feature", cwd=origin_repo)
+        assert result2.git_sha == git("rev-parse", "feature", cwd=origin_repo)
         assert result2.git_dirty is False
 
     async def test_stale_control_files_removed_and_not_dirty(
@@ -367,7 +356,7 @@ class TestKeyedExecuteJob:
         record = store.get_job("keyed-2")
         assert record.status == JobStatus.COMPLETED
         assert record.git_dirty is True
-        assert record.git_sha == _git("rev-parse", "HEAD", cwd=origin_repo)
+        assert record.git_sha == git("rev-parse", "HEAD", cwd=origin_repo)
         assert record.work_dir == seed.work_dir
 
 

@@ -12,10 +12,10 @@ from types import SimpleNamespace
 import pytest
 
 import pypsa_app.backend.settings as settings_module
-from pypsa_app.backend.alembic import run_migrations
 from pypsa_app.backend.auth import authenticate
 from pypsa_app.backend.auth.session import SessionStore
 from pypsa_app.backend.database import new_session
+from pypsa_app.backend.migrations import run_migrations
 from pypsa_app.backend.models import User, UserRole
 from pypsa_app.backend.settings import SESSION_COOKIE_NAME
 
@@ -36,7 +36,7 @@ class _FakeRedis:
         self._ttl = ttl
         self.expire_call: tuple[str, int] | None = None
 
-    def ttl(self, key: str) -> int:  # noqa: ARG002
+    def ttl(self, key: str) -> int:
         return self._ttl
 
     def expire(self, key: str, ttl: int) -> None:
@@ -58,7 +58,7 @@ class _FakeRedisKV:
         self.kv: dict[str, str] = {}
         self.sets: dict[str, set[str]] = {}
 
-    def setex(self, key: str, ttl: int, value: str) -> None:  # noqa: ARG002
+    def setex(self, key: str, ttl: int, value: str) -> None:
         self.kv[key] = value
 
     def get(self, key: str) -> str | None:

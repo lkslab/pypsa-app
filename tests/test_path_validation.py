@@ -99,17 +99,18 @@ def test_the_worker_reports_the_reason(status_code: int, detail: str) -> None:
 
 
 def test_the_real_app_translates_it_to_the_carried_status() -> None:
-    """create_app must register the handler, or routes would 500 on a bad path."""
+    """create_app must register the DomainError handler InvalidPathError uses."""
+    from pypsa_app.backend.errors import DomainError
     from pypsa_app.backend.main import create_app
     from pypsa_app.backend.settings import Settings
 
     app: FastAPI = create_app(Settings())
-    assert InvalidPathError in app.exception_handlers
+    assert DomainError in app.exception_handlers
 
     # Called directly rather than through a test route: when the SPA is built
     # into the package its catch-all answers every unclaimed path, so a route
     # added after create_app can never be reached. That ordering is deliberate.
-    handler = app.exception_handlers[InvalidPathError]
+    handler = app.exception_handlers[DomainError]
     response = asyncio.run(
         handler(None, InvalidPathError(403, "Access denied: Path outside"))
     )

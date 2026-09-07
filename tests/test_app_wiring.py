@@ -12,8 +12,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import pypsa_app.backend.settings as settings_module
-from pypsa_app.backend.alembic import run_migrations
 from pypsa_app.backend.main import create_app
+from pypsa_app.backend.migrations import run_migrations
 from pypsa_app.backend.settings import API_V1_PREFIX, Settings
 
 # Server mode wants postgres plus redis. Nothing connects: create_app only
@@ -44,7 +44,7 @@ def paths(app: FastAPI) -> set[str]:
 
 def test_the_module_level_app_is_importable() -> None:
     """The point of the refactor: importing main used to be all-or-nothing."""
-    from pypsa_app.backend.main import app  # noqa: PLC0415
+    from pypsa_app.backend.main import app
 
     assert isinstance(app, FastAPI)
     assert f"{API_V1_PREFIX}/networks/" in paths(app)
@@ -97,21 +97,20 @@ def test_every_deployment_serves_health_and_the_api_root() -> None:
         assert "/" in paths(app)
 
 
-def test_local_health_is_healthy_with_memory_cache() -> None:
+def test_local_health_reports_memory_cache() -> None:
     """Local health never dials Redis; the cache is in-memory by definition."""
     # No `with`, so the lifespan (and its migrations) never runs.
     body = TestClient(build()).get("/health").json()
 
-    assert body["status"] == "healthy"
     assert body["mode"] == "local"
-    assert body["cache"]["type"] == "memory"
+    assert body["checks"]["cache"] == {"status": "healthy", "detail": "memory"}
 
 
 def test_server_health_reports_server_mode_and_redis() -> None:
     body = TestClient(build_authenticated()).get("/health").json()
 
     assert body["mode"] == "server"
-    assert body["cache"]["type"] == "redis"
+    assert body["checks"]["cache"]["detail"] == "redis"
 
 
 VERSION_PATH = f"{API_V1_PREFIX}/version/"

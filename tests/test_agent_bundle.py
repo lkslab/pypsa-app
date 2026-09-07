@@ -103,6 +103,7 @@ keys:
     why: "the number that answers the question"
 """
 
+
 def _bundle_doc(
     *,
     invocation: dict | None = None,
@@ -444,6 +445,29 @@ def test_gate_bundle_failing_report_gate_fails(
         gate_bundle(project, session.id)
 
 
+def test_gate_bundle_unresolvable_refs_fails(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    """The report gate must resolve refs against the knowledge root, not skip
+    the check for want of `knowledge_root`. A bundle citing a nonexistent
+    policy row is not ready for execution."""
+    user = db.scalar(select(User).where(User.username == "system"))
+    repo = _local_git_repo(tmp_path)
+    project = _registered_project(db, user, repo)
+    session = AgentSession(user_id=user.id, project_id=project.id)
+    db.add(session)
+    db.commit()
+    sdir = ensure_session_dir(project, session.id)
+    _write_passing_session(sdir, _bundle_text())
+    report_path = sdir / "report.md"
+    report_path.write_text(
+        report_path.read_text() + "\n<!-- refs: targets.csv DE-does-not-exist -->\n"
+    )
+
+    with pytest.raises(BundleError, match="refs-unresolvable"):
+        gate_bundle(project, session.id)
+
+
 def test_gate_bundle_failing_tracker_gate_fails(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
@@ -508,6 +532,7 @@ def test_build_run_spec_renders_invocation_extra_targets(
 # --- submit_bundle / route ----------------------------------------------------
 
 
+@pytest.mark.prefect
 async def test_submit_bundle_dispatches_a_run(
     app: FastAPI, db: Session, tmp_path: Path, pixi: None
 ) -> None:
@@ -564,6 +589,7 @@ async def test_submit_bundle_on_hpc_backend_raises(
         )
 
 
+@pytest.mark.prefect
 def test_route_submits_and_returns_manifest_path(
     client: TestClient, db: Session, tmp_path: Path, pixi: None
 ) -> None:

@@ -13,7 +13,6 @@ import secrets
 from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from pathlib import Path
-from typing import Any
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -23,7 +22,7 @@ from sqlalchemy import select, text
 from starlette.responses import Response
 
 from pypsa_app.backend.__version__ import __description__, __version__
-from pypsa_app.backend.alembic import run_migrations
+from pypsa_app.backend.api.error_handlers import install_exception_handlers
 from pypsa_app.backend.api.routes import (
     admin,
     agent,
@@ -43,17 +42,21 @@ from pypsa_app.backend.auth import session
 from pypsa_app.backend.auth.authenticate import ensure_system_user
 from pypsa_app.backend.cache import get_cache_service
 from pypsa_app.backend.database import get_engine, new_session
+from pypsa_app.backend.migrations import run_migrations, verify_schema
 from pypsa_app.backend.models import SnakedispatchBackend
+from pypsa_app.backend.observability.correlation import RequestIdMiddleware
+from pypsa_app.backend.observability.health import check_health
+from pypsa_app.backend.observability.logging import configure_logging
+from pypsa_app.backend.observability.metrics import build_registry, render
+from pypsa_app.backend.observability.tracking import init_error_tracking
 from pypsa_app.backend.ratelimit import build_rate_limiter, rate_limit_default
-from pypsa_app.backend.services.agent.client import AgentServiceError
 from pypsa_app.backend.services.agent.resume import heal_orphaned_streaming
 from pypsa_app.backend.services.backend_registry import (
     LOCAL_BACKEND_NAME,
     LOCAL_BACKEND_URL,
     backend_registry,
 )
-from pypsa_app.backend.services.run_reconcile import run_reconcile_loop
-from pypsa_app.backend.services.snakedispatch import SnakedispatchError
+from pypsa_app.backend.services.run_reconcile import ReconcileHealth, run_reconcile_loop
 from pypsa_app.backend.settings import (
     API_V1_PREFIX,
     Settings,
@@ -61,49 +64,8 @@ from pypsa_app.backend.settings import (
 )
 from pypsa_app.backend.settings import settings as default_settings
 from pypsa_app.backend.tasks.serving import start_local_prefect
-from pypsa_app.backend.utils.validation import InvalidPathError
 
-
-class _ContextFormatter(logging.Formatter):
-    """Append the extra={...} context to the message.
-
-    Half the app logs context through `extra`, which the stdlib renders only if
-    the format string names each key. It named none, so that context was built
-    and dropped. Anything not part of a LogRecord is ours.
-    """
-
-    def format(self, record: logging.LogRecord) -> str:
-        base = super().format(record)
-        context = {
-            key: value
-            for key, value in record.__dict__.items()
-            if key not in _RESERVED_LOG_KEYS
-        }
-        if not context:
-            return base
-        rendered = " ".join(f"{k}={v!r}" for k, v in sorted(context.items()))
-        return f"{base} [{rendered}]"
-
-
-# Everything logging itself puts on a record; the rest came from extra=.
-_RESERVED_LOG_KEYS = frozenset(
-    logging.LogRecord("", 0, "", 0, "", None, None).__dict__
-) | {"message", "asctime", "taskName"}
-
-
-def configure_logging(level: int = logging.INFO) -> None:
-    """Install the root handler. Idempotent, so a second call is harmless."""
-    handler = logging.StreamHandler()
-    handler.setFormatter(
-        _ContextFormatter("%(asctime)s - %(name)s - %(levelname)s - %(message)s")
-    )
-    logging.basicConfig(level=level, handlers=[handler], force=True)
-    # httpx logs every request at INFO; the Prefect runner polls constantly.
-    for noisy in ("httpx", "httpcore"):
-        logging.getLogger(noisy).setLevel(logging.WARNING)
-
-
-configure_logging()
+configure_logging(default_settings.resolved_log_format)
 
 logger = logging.getLogger(__name__)
 
@@ -116,6 +78,7 @@ _SPA_EXCLUDED_PREFIXES = (
     "docs",
     "redoc",
     "health",
+    "metrics",
     "openapi.json",
     "assets/",
 )
@@ -155,11 +118,12 @@ def _sync_backends(settings: Settings) -> None:
                     backend_name,
                     health.get("status"),
                 )
-            except Exception as e:  # noqa: BLE001
+            except Exception as e:
                 logger.warning(
                     "Snakedispatch backend %s unreachable at startup: %s",
                     backend_name,
                     e,
+                    exc_info=True,
                 )
     finally:
         db.close()
@@ -197,6 +161,9 @@ def _prepare_database(settings: Settings) -> None:
     """Migrate, verify the connection, and seed the implicit user if there is one."""
     settings.networks_path.mkdir(parents=True, exist_ok=True)
     run_migrations()
+    # Refuse to serve against a schema this build does not describe, before
+    # Prefect, the reconcile loop, or auth start.
+    verify_schema(get_engine())
 
     db = new_session()
     try:
@@ -281,10 +248,17 @@ def _make_lifespan(
         # One reconcile loop in both modes: every run executes as a Prefect
         # flow now, local or HPC, so the crash net that catches a flow that
         # never got to report its own terminal status applies either way.
+        # The health object is exposed on app.state unconditionally, so a
+        # deployment with runs disabled still has something to read.
+        reconcile_health = ReconcileHealth()
+        app.state.reconcile_health = reconcile_health
+        app.state.metrics_registry = build_registry(reconcile_health)
         reconcile_task = None
         if settings.runs_enabled:
             reconcile_task = asyncio.create_task(
-                run_reconcile_loop(interval=settings.run_sync_interval)
+                run_reconcile_loop(
+                    interval=settings.run_sync_interval, health=reconcile_health
+                )
             )
             logger.info(
                 "Run reconcile loop started, every %ss", settings.run_sync_interval
@@ -304,7 +278,7 @@ def _make_lifespan(
 
 
 def _add_middleware(app: FastAPI, settings: Settings) -> None:
-    """Middleware, outermost first. Order is behaviour, so it lives in one place."""
+    """Middleware, outermost last, since Starlette runs the last one added first."""
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[o.strip() for o in settings.cors_origins.split(",")],
@@ -312,48 +286,8 @@ def _add_middleware(app: FastAPI, settings: Settings) -> None:
         allow_methods=["*"],
         allow_headers=["*"],
     )
-
-
-def _add_exception_handlers(app: FastAPI) -> None:
-    @app.exception_handler(SnakedispatchError)
-    async def snakedispatch_exception_handler(
-        request: Request,  # noqa: ARG001 FastAPI exception handler signature
-        exc: SnakedispatchError,
-    ) -> JSONResponse:
-        return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
-
-    @app.exception_handler(AgentServiceError)
-    async def agent_service_exception_handler(
-        request: Request,  # noqa: ARG001 FastAPI exception handler signature
-        exc: AgentServiceError,
-    ) -> JSONResponse:
-        return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
-
-    @app.exception_handler(InvalidPathError)
-    async def invalid_path_handler(
-        request: Request,  # noqa: ARG001 FastAPI exception handler signature
-        exc: InvalidPathError,
-    ) -> JSONResponse:
-        return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
-
-    @app.exception_handler(Exception)
-    async def global_exception_handler(
-        request: Request, exc: Exception
-    ) -> JSONResponse:
-        if isinstance(exc, HTTPException):
-            raise exc
-
-        logger.error(
-            "Unexpected %s handling %s %s",
-            exc.__class__.__name__,
-            request.method,
-            request.url.path,
-            exc_info=exc,
-        )
-        return JSONResponse(
-            status_code=500,
-            content={"detail": "An internal server error occurred"},
-        )
+    # Outermost, so every response carries a request id, even one CORS refuses.
+    app.add_middleware(RequestIdMiddleware)
 
 
 def _include_routers(app: FastAPI, settings: Settings) -> None:
@@ -426,26 +360,15 @@ def _add_service_routes(app: FastAPI, settings: Settings) -> None:
     """Health and the API root, which belong to the app rather than a domain."""
 
     @app.get("/health")
-    def health_check() -> dict[str, Any]:
-        if settings.is_local:
-            # No Redis to reach, so the cache is in-memory and always healthy.
-            return {
-                "status": "healthy",
-                "version": __version__,
-                "mode": "local",
-                "cache": {"status": "healthy", "type": "memory"},
-            }
-        # ping answers False rather than raising, so there is nothing to catch.
-        cache_healthy = get_cache_service().ping()
-        return {
-            "status": "healthy" if cache_healthy else "degraded",
-            "version": __version__,
-            "mode": "server",
-            "cache": {
-                "status": "healthy" if cache_healthy else "unhealthy",
-                "type": "redis",
-            },
-        }
+    async def health_check() -> Response:
+        report = await check_health(settings)
+        status_code = 503 if report["status"] == "unhealthy" else 200
+        return JSONResponse(report, status_code=status_code)
+
+    @app.get("/metrics", include_in_schema=False)
+    def metrics(request: Request) -> Response:
+        payload, content_type = render(request.app.state.metrics_registry)
+        return Response(content=payload, media_type=content_type)
 
     @app.get("/")
     def root() -> Response:
@@ -502,8 +425,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         build_rate_limiter(settings) if settings.ratelimit_active else None
     )
 
+    init_error_tracking(settings)
     _add_middleware(app, settings)
-    _add_exception_handlers(app)
+    install_exception_handlers(app)
     _include_routers(app, settings)
     _add_service_routes(app, settings)
     # Last: its catch-all route would otherwise swallow everything after it.

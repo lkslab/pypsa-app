@@ -9,23 +9,24 @@ from __future__ import annotations
 
 import uuid
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pandas as pd
 import pypsa
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
-from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.routes.networks import local_router
 from pypsa_app.backend.api.routes.networks import router as networks_router
+from pypsa_app.backend.errors import RegistrationError
 from pypsa_app.backend.models import Network, User
-from pypsa_app.backend.services.network_import import (
-    NetworkRegistrationError,
-    register_network_path,
-)
+from pypsa_app.backend.services.network_import import register_network_path
 from pypsa_app.backend.settings import settings
+
+if TYPE_CHECKING:
+    from fastapi import FastAPI
+    from sqlalchemy.orm import Session
 
 
 @pytest.fixture
@@ -222,7 +223,7 @@ def test_the_service_refuses_an_unconvertible_file_too(
     """The CLI registers through the service, so it must refuse, not traceback."""
     source = write_unconvertible_nc(tmp_path / "nets" / "toy.nc")
 
-    with pytest.raises(NetworkRegistrationError) as excinfo:
+    with pytest.raises(RegistrationError) as excinfo:
         register_network_path(db, source, system_user(db))
 
     assert excinfo.value.status_code == 422
@@ -386,7 +387,7 @@ def test_register_network_path_returns_the_row(
 def test_register_network_path_refuses_a_relative_path(
     app: FastAPI, db: Session
 ) -> None:
-    with pytest.raises(NetworkRegistrationError) as excinfo:
+    with pytest.raises(RegistrationError) as excinfo:
         register_network_path(db, Path("study.nc"), system_user(db))
 
     assert excinfo.value.status_code == 422

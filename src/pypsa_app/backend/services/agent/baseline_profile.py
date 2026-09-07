@@ -20,6 +20,7 @@ from typing import Any
 import yaml
 from pydantic import BaseModel
 
+from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.referee.bundle import Invocation, ModelName
 
 VARIANT_RE = re.compile(r"^config(\.[a-z0-9]+)?\.yaml$")
@@ -29,8 +30,10 @@ _PLACEHOLDER = re.compile(r"\{([A-Za-z0-9_.]+)\}")
 _MISSING = object()
 
 
-class ProfileError(Exception):
+class ProfileError(DomainError):
     """A baseline profile could not be loaded or rendered."""
+
+    status_code = 422
 
 
 class BaselineProfile(BaseModel):

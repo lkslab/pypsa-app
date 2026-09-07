@@ -93,7 +93,7 @@ def _evaluate_asserts(
         try:
             # recipe-authored, provenance-checked content, trusted
             result = eval(check, {"__builtins__": {}}, scope)  # noqa: S307
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:  # noqa: BLE001 recorded in the verdict, not logged
             verdict.fail(
                 "assert-error",
                 f"{variant_label}: check raised {type(e).__name__}: {e} -- "

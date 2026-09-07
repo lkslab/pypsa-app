@@ -85,7 +85,7 @@ class TestParseDefaultBranch:
         output = "ref: refs/heads/develop\tHEAD\nabc123\tHEAD\n"
         assert parse_default_branch(output) == "develop"
 
-    def test_falls_back_to_HEAD_without_symref(self):
+    def test_falls_back_to_head_without_symref(self):
         output = "abc123\tHEAD\n"
         assert parse_default_branch(output) == "HEAD"
 

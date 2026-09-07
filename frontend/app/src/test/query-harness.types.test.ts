@@ -23,8 +23,10 @@ export function routeTypeContract(stub: FetchStub): void {
   // A complete schema-shaped body at a parameterised path compiles.
   stub.route("/api/v1/networks/n1", networkDetail)
 
-  // @ts-expect-error the same body without its required `owner` field
-  stub.route("/api/v1/networks/n1", {
+  // The same body without its required `owner` field is rejected. Written as a
+  // `satisfies` check (like `networkDetail` above) so the error anchors on the
+  // literal in every tsc version, not on a line that moves between them.
+  const _missingOwner = {
     id: "n1",
     name: "n1",
     filename: "n1.nc",
@@ -32,7 +34,9 @@ export function routeTypeContract(stub: FetchStub): void {
     visibility: "private",
     effective_visibility: "private",
     record_missing: false,
-  })
+    // @ts-expect-error missing required `owner`
+  } satisfies RouteBody<"/api/v1/networks/n1">
+  void _missingOwner
 
   // @ts-expect-error a path matching no schema key rejects any body
   stub.route("/api/v1/does-not-exist", { anything: true })
