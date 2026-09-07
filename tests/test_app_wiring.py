@@ -76,6 +76,23 @@ def test_oauth_login_route_is_gone() -> None:
     assert response.status_code == 404
 
 
+def test_oidc_router_is_absent_when_oidc_unconfigured() -> None:
+    """auth_enabled alone is not enough: oidc also needs issuer/client/secret."""
+    app = build_authenticated()
+
+    assert not any(p.startswith(f"{API_V1_PREFIX}/auth/oidc") for p in paths(app))
+
+
+def test_oidc_router_is_present_once_oidc_is_configured() -> None:
+    app = build_authenticated(
+        oidc_issuer_url="https://idp.example.com",
+        oidc_client_id="client",
+        oidc_client_secret="secret",
+    )
+
+    assert any(p.startswith(f"{API_V1_PREFIX}/auth/oidc") for p in paths(app))
+
+
 def test_runs_are_absent_without_a_configured_backend() -> None:
     # A backend is a server-mode concept; server with none mounts no runs.
     assert not any(

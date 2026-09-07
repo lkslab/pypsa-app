@@ -13,83 +13,36 @@ from typing import Any
 import httpx
 import pytest
 import respx
-from authlib.jose import JsonWebKey, jwt
 
 import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.auth.oidc import OIDCClient, OIDCError, get_oidc_client
 from tests.conftest import FakeSessionStore
+from tests.helpers.oidc import (
+    CLIENT_ID,
+    CLIENT_SECRET,
+    DISCOVERY_URL,
+    ISSUER,
+    TOKEN_ENDPOINT,
+)
+from tests.helpers.oidc import generate_rsa_key as _generate_rsa_key
+from tests.helpers.oidc import id_token_claims as _id_token_claims
+from tests.helpers.oidc import jwks_for as _jwks_for
+from tests.helpers.oidc import mock_discovery as _mock_discovery
+from tests.helpers.oidc import mock_jwks as _mock_jwks
+from tests.helpers.oidc import mock_token as _mock_token
+from tests.helpers.oidc import sign as _sign
 
-ISSUER = "https://idp.example.com"
-DISCOVERY_URL = f"{ISSUER}/.well-known/openid-configuration"
-AUTHORIZATION_ENDPOINT = f"{ISSUER}/authorize"
-TOKEN_ENDPOINT = f"{ISSUER}/token"
-JWKS_URI = f"{ISSUER}/jwks"
-CLIENT_ID = "test-client"
-CLIENT_SECRET = "test-secret"
 REDIRECT_URI = "https://app.example.com/api/v1/auth/oidc/callback"
-KID = "test-kid"
-
-DISCOVERY_DOCUMENT = {
-    "issuer": ISSUER,
-    "authorization_endpoint": AUTHORIZATION_ENDPOINT,
-    "token_endpoint": TOKEN_ENDPOINT,
-    "jwks_uri": JWKS_URI,
-}
 
 
 @pytest.fixture(scope="module")
 def rsa_key() -> Any:
-    return JsonWebKey.generate_key("RSA", 2048, is_private=True)
+    return _generate_rsa_key()
 
 
 @pytest.fixture
 def jwks(rsa_key: Any) -> dict[str, Any]:
-    public = rsa_key.as_dict(is_private=False)
-    public["kid"] = KID
-    return {"keys": [public]}
-
-
-def _sign(rsa_key: Any, claims: dict[str, Any], *, kid: str = KID) -> str:
-    header = {"alg": "RS256", "kid": kid}
-    return jwt.encode(header, claims, rsa_key).decode("utf-8")
-
-
-def _id_token_claims(**overrides: Any) -> dict[str, Any]:
-    claims = {
-        "iss": ISSUER,
-        "sub": "user-123",
-        "aud": CLIENT_ID,
-        "exp": int(time.time()) + 300,
-        "nonce": "placeholder",
-        "email": "user@example.com",
-        "preferred_username": "user1",
-        "name": "User One",
-    }
-    claims.update(overrides)
-    return claims
-
-
-def _mock_discovery(**kwargs: Any) -> respx.Route:
-    return respx.get(DISCOVERY_URL).mock(
-        return_value=httpx.Response(200, json=DISCOVERY_DOCUMENT), **kwargs
-    )
-
-
-def _mock_jwks(jwks: dict[str, Any]) -> respx.Route:
-    return respx.get(JWKS_URI).mock(return_value=httpx.Response(200, json=jwks))
-
-
-def _mock_token(id_token: str) -> respx.Route:
-    return respx.post(TOKEN_ENDPOINT).mock(
-        return_value=httpx.Response(
-            200,
-            json={
-                "access_token": "at-1",
-                "token_type": "Bearer",
-                "id_token": id_token,
-            },
-        )
-    )
+    return _jwks_for(rsa_key)
 
 
 def _start_login(
