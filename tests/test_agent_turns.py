@@ -628,6 +628,113 @@ def _cloned_project(db: Session, user: User, tmp_path: Path) -> Project:
     return project
 
 
+async def test_empty_model_list_ends_turn_with_service_error(
+    db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
+) -> None:
+    """No configured model must refuse the turn instead of crashing on allowed[0]."""
+    test_user, session, msg = seed_streaming_message(db)
+
+    monkeypatch.setattr(turns.settings, "agent_llm_models", "")
+    monkeypatch.setattr(
+        "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
+    )
+
+    registry.start(
+        session_id=session.id,
+        message_id=msg.id,
+        user_id=test_user.id,
+        history=[],
+        prompt="hi",
+    )
+    buffer = registry.get_buffer(msg.id)
+    task = registry._tasks[msg.id]
+    await asyncio.wait_for(task, 5)
+    events = [event async for event in buffer.subscribe()]
+
+    assert [e.event for e in events] == ["error", "done"]
+    error = events[0]
+    assert error.data["kind"] == "service"
+    assert "model" in error.data["message"].lower()
+
+    db.expire_all()
+    saved = db.get(AgentMessage, msg.id)
+    assert saved.status == "error"
+    assert msg.id not in registry._tasks
+    assert msg.id not in registry._buffers
+
+
+async def test_build_payload_failure_ends_turn_with_internal_error(
+    db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
+) -> None:
+    """A crash while assembling the payload must go through the error/done path."""
+    test_user, session, msg = seed_streaming_message(db)
+
+    def broken_build_payload(*args, **kwargs):
+        error_message = "payload boom"
+        raise RuntimeError(error_message)
+
+    monkeypatch.setattr(turns, "_build_payload", broken_build_payload)
+    monkeypatch.setattr(
+        "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
+    )
+
+    registry.start(
+        session_id=session.id,
+        message_id=msg.id,
+        user_id=test_user.id,
+        history=[],
+        prompt="hi",
+    )
+    buffer = registry.get_buffer(msg.id)
+    task = registry._tasks[msg.id]
+    await asyncio.wait_for(task, 5)
+    events = [event async for event in buffer.subscribe()]
+
+    assert [e.event for e in events] == ["error", "done"]
+    error = events[0]
+    assert error.data["kind"] == "internal"
+    assert error.data["message"] == "RuntimeError: payload boom"
+
+    db.expire_all()
+    saved = db.get(AgentMessage, msg.id)
+    assert saved.status == "error"
+
+
+async def test_generic_failure_message_is_truncated_and_typed(
+    db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
+) -> None:
+    """A generic exception's message is capped at 500 chars and typed by class name."""
+    test_user, session, msg = seed_streaming_message(db)
+
+    async def fake_stream(payload):
+        yield TurnEvent("text-delta", {"delta": "hi"})
+        error_message = "x" * 600
+        raise ValueError(error_message)
+        yield  # pragma: no cover, unreachable, keeps this an async generator
+
+    monkeypatch.setattr(turns, "stream_turn", fake_stream)
+    monkeypatch.setattr(
+        "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
+    )
+
+    registry.start(
+        session_id=session.id,
+        message_id=msg.id,
+        user_id=test_user.id,
+        history=[],
+        prompt="hi",
+    )
+    buffer = registry.get_buffer(msg.id)
+    task = registry._tasks[msg.id]
+    await asyncio.wait_for(task, 5)
+    events = [event async for event in buffer.subscribe()]
+
+    error = next(e for e in events if e.event == "error")
+    assert error.data["kind"] == "internal"
+    assert len(error.data["message"]) <= 500
+    assert error.data["message"].startswith("ValueError: ")
+
+
 async def _run_stream(
     monkeypatch: pytest.MonkeyPatch,
     registry: TurnRegistry,

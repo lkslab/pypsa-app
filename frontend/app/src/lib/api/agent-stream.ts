@@ -13,6 +13,8 @@ import type {
   ToolCallPart,
 } from "./client"
 
+const MAX_RECONNECTS = 5
+
 export type AgentTurnStatus = "idle" | "streaming" | "done" | "error" | "cancelled"
 
 export interface AgentUsage {
@@ -68,8 +70,25 @@ export function useAgentTurn(sessionId: string | null, messageId: string | null)
       if (dirty) publish()
     }, 100)
 
+    // Counts the browser's own reconnect attempts instead of recreating the source.
+    let reconnects = 0
+
+    // Parses one event's JSON. On failure it errors out and returns null so
+    // the caller can bail.
+    function parse<T>(e: MessageEvent, name: string): T | null {
+      try {
+        return JSON.parse(e.data) as T
+      } catch {
+        setError(`Received a malformed ${name} event from the server.`)
+        setStatus("error")
+        source.close()
+        return null
+      }
+    }
+
     source.onopen = () => {
       // Full replay follows, drop anything from the previous connection.
+      reconnects = 0
       partsRef.current = []
       dirty = false
       setParts([])
@@ -77,7 +96,9 @@ export function useAgentTurn(sessionId: string | null, messageId: string | null)
       setError(null)
     }
     source.addEventListener("text-delta", (e) => {
-      const { delta } = JSON.parse(e.data) as { delta: string }
+      const data = parse<{ delta: string }>(e, "text-delta")
+      if (!data) return
+      const { delta } = data
       const last = partsRef.current.at(-1)
       if (last?.type === "text") {
         partsRef.current = [...partsRef.current.slice(0, -1), { ...last, text: last.text + delta }]
@@ -87,7 +108,8 @@ export function useAgentTurn(sessionId: string | null, messageId: string | null)
       dirty = true
     })
     source.addEventListener("tool-call", (e) => {
-      const data = JSON.parse(e.data) as Omit<ToolCallPart, "type" | "summary">
+      const data = parse<Omit<ToolCallPart, "type" | "summary">>(e, "tool-call")
+      if (!data) return
       partsRef.current = [
         ...partsRef.current,
         { type: "tool-call", id: data.id, name: data.name, args: data.args, summary: "" },
@@ -95,14 +117,16 @@ export function useAgentTurn(sessionId: string | null, messageId: string | null)
       dirty = true
     })
     source.addEventListener("tool-result", (e) => {
-      const data = JSON.parse(e.data) as { id: string; summary: string }
+      const data = parse<{ id: string; summary: string }>(e, "tool-result")
+      if (!data) return
       partsRef.current = partsRef.current.map((part) =>
         part.type === "tool-call" && part.id === data.id ? { ...part, summary: data.summary } : part,
       )
       dirty = true
     })
     source.addEventListener("report-created", (e) => {
-      const data = JSON.parse(e.data) as Omit<ReportRefPart, "type">
+      const data = parse<Omit<ReportRefPart, "type">>(e, "report-created")
+      if (!data) return
       partsRef.current = [
         ...partsRef.current,
         { type: "report-ref", report_id: data.report_id, name: data.name },
@@ -110,7 +134,8 @@ export function useAgentTurn(sessionId: string | null, messageId: string | null)
       dirty = true
     })
     source.addEventListener("run-created", (e) => {
-      const data = JSON.parse(e.data) as Omit<RunRefPart, "type">
+      const data = parse<Omit<RunRefPart, "type">>(e, "run-created")
+      if (!data) return
       partsRef.current = [
         ...partsRef.current,
         { type: "run-ref", run_id: data.run_id, name: data.name },
@@ -118,7 +143,8 @@ export function useAgentTurn(sessionId: string | null, messageId: string | null)
       dirty = true
     })
     source.addEventListener("change-card", (e) => {
-      const data = JSON.parse(e.data) as Omit<ChangeCardPart, "type">
+      const data = parse<Omit<ChangeCardPart, "type">>(e, "change-card")
+      if (!data) return
       partsRef.current = [
         ...partsRef.current,
         { type: "change-card", files: data.files, from_tree: data.from_tree, to_tree: data.to_tree },
@@ -126,17 +152,30 @@ export function useAgentTurn(sessionId: string | null, messageId: string | null)
       dirty = true
     })
     source.addEventListener("figure", (e) => {
-      const data = JSON.parse(e.data) as Omit<FigurePart, "type">
+      const data = parse<Omit<FigurePart, "type">>(e, "figure")
+      if (!data) return
       partsRef.current = [...partsRef.current, { type: "figure", ...data }]
       dirty = true
     })
     source.addEventListener("usage", (e) => {
-      setUsage(JSON.parse(e.data) as AgentUsage)
+      const data = parse<AgentUsage>(e, "usage")
+      if (!data) return
+      setUsage(data)
     })
     source.addEventListener("error", (e: MessageEvent) => {
-      // A transport drop fires the same event type without a payload.
-      if (!e.data) return
-      const data = JSON.parse(e.data) as { kind?: string; message: string }
+      // A transport drop fires the same event type without a payload. The
+      // browser retries on its own, so just count it, unless the source is
+      // already closed or the reconnect cap is hit, then error at once.
+      if (!e.data) {
+        if (source.readyState === EventSource.CLOSED || ++reconnects > MAX_RECONNECTS) {
+          source.close()
+          setError("Connection to the assistant was lost.")
+          setStatus("error")
+        }
+        return
+      }
+      const data = parse<{ kind?: string; message: string }>(e, "error")
+      if (!data) return
       if (data.kind === "cancelled") {
         setStatus("cancelled")
         return
@@ -149,9 +188,6 @@ export function useAgentTurn(sessionId: string | null, messageId: string | null)
       setStatus((s) => (s === "streaming" ? "done" : s))
       source.close()
     })
-    source.onerror = () => {
-      // Native reconnect handles transient drops, the replay makes it safe.
-    }
 
     return () => {
       clearInterval(flushTimer)
