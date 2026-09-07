@@ -19,6 +19,7 @@ from prefect import flow
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Run, RunStatus, SnakedispatchBackend, utcnow
+from pypsa_app.backend.observability.correlation import bound
 from pypsa_app.backend.services.backend_registry import client_for_backend
 from pypsa_app.backend.services.callback import (
     PendingCallback,
@@ -305,60 +306,63 @@ def run_workflow_snakedispatch_flow() -> None:
     own cancellation (a BaseException that never reaches ``except Exception``),
     best-effort cancelling any remote job that was actually obtained.
     """
-    spec = _load_hpc_spec(_flow_run_id())
-    # First write after the row loads: without this, a row that sat QUEUED
-    # past the worker's own pickup, or a slow first submit call, has no
-    # heartbeat at all until the poll loop's first tick — the same
-    # heartbeat-less gap the local flow closes above.
-    bump_heartbeat(spec.run_id)
+    run_id = _flow_run_id()
+    with bound(run_id=run_id):
+        spec = _load_hpc_spec(run_id)
+        # First write after the row loads: without this, a row that sat
+        # QUEUED past the worker's own pickup, or a slow first submit call,
+        # has no heartbeat at all until the poll loop's first tick — the same
+        # heartbeat-less gap the local flow closes above.
+        bump_heartbeat(spec.run_id)
 
-    client: SnakedispatchClient | None = None
-    job_id: uuid.UUID | None = None
-    # The default a cancellation mid-flight leaves behind; the paths that
-    # know better overwrite it (mirrors run_workflow_local_flow).
-    status = RunStatus.CANCELLED
-    # The client-facing reason for a status this flow itself forces. Stays
-    # None for a status Snakedispatch reported on its own, or a cancellation.
-    status_reason: str | None = None
-    terminal = False
-    consecutive_errors = 0
+        client: SnakedispatchClient | None = None
+        job_id: uuid.UUID | None = None
+        # The default a cancellation mid-flight leaves behind; the paths that
+        # know better overwrite it (mirrors run_workflow_local_flow).
+        status = RunStatus.CANCELLED
+        # The client-facing reason for a status this flow itself forces.
+        # Stays None for a status Snakedispatch reported on its own, or a
+        # cancellation.
+        status_reason: str | None = None
+        terminal = False
+        consecutive_errors = 0
 
-    try:
-        client = _resolve_client(spec.backend_id)
-        result = client.submit_job(_submit_payload(spec))
-        job_id = uuid.UUID(result["job_id"])
-        status = _mark_submitted(spec, job_id, result)
-        terminal = status in TERMINAL_STATUSES
-
-        while not terminal:
-            time.sleep(_HPC_POLL_INTERVAL)
-            polled = _poll_job(spec, client, job_id)
-            if polled is None:
-                consecutive_errors += 1
-                if consecutive_errors < _MAX_CONSECUTIVE_POLL_ERRORS:
-                    continue
-                polled = _mark_crashed(
-                    spec,
-                    f"{consecutive_errors} consecutive Snakedispatch poll errors",
-                    status_reason=REASON_BACKEND_UNREACHABLE,
-                )
-            else:
-                consecutive_errors = 0
-            status = polled
+        try:
+            client = _resolve_client(spec.backend_id)
+            result = client.submit_job(_submit_payload(spec))
+            job_id = uuid.UUID(result["job_id"])
+            status = _mark_submitted(spec, job_id, result)
             terminal = status in TERMINAL_STATUSES
-    except Exception:
-        status = RunStatus.FAILED
-        status_reason = REASON_SUBMIT_FAILED
-        raise
-    finally:
-        if not terminal:
-            _finalize_non_terminal_row(
-                spec, client, job_id, status, status_reason=status_reason
-            )
 
-    if status in (RunStatus.FAILED, RunStatus.CRASHED):
-        msg = f"Snakedispatch job {job_id} ended with status {status}"
-        raise WorkflowFailedError(msg)
+            while not terminal:
+                time.sleep(_HPC_POLL_INTERVAL)
+                polled = _poll_job(spec, client, job_id)
+                if polled is None:
+                    consecutive_errors += 1
+                    if consecutive_errors < _MAX_CONSECUTIVE_POLL_ERRORS:
+                        continue
+                    polled = _mark_crashed(
+                        spec,
+                        f"{consecutive_errors} consecutive Snakedispatch poll errors",
+                        status_reason=REASON_BACKEND_UNREACHABLE,
+                    )
+                else:
+                    consecutive_errors = 0
+                status = polled
+                terminal = status in TERMINAL_STATUSES
+        except Exception:
+            status = RunStatus.FAILED
+            status_reason = REASON_SUBMIT_FAILED
+            raise
+        finally:
+            if not terminal:
+                _finalize_non_terminal_row(
+                    spec, client, job_id, status, status_reason=status_reason
+                )
+
+        if status in (RunStatus.FAILED, RunStatus.CRASHED):
+            msg = f"Snakedispatch job {job_id} ended with status {status}"
+            raise WorkflowFailedError(msg)
 
 
 __all__ = ["run_workflow_snakedispatch_flow"]

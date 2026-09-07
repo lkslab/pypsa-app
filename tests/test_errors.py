@@ -63,7 +63,10 @@ def test_an_unexpected_exception_still_answers_500(app_factory) -> None:
     response = client.get("/oops")
 
     assert response.status_code == 500
-    assert response.json() == {"detail": "An internal server error occurred"}
+    assert response.json() == {
+        "detail": "An internal server error occurred",
+        "request_id": None,
+    }
 
 
 def test_an_http_exception_passes_through_untouched(app_factory) -> None:

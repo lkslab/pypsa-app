@@ -7,6 +7,10 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.observability.correlation import (
+    REQUEST_ID_HEADER,
+    request_id_var,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -39,7 +43,16 @@ def install_exception_handlers(app: FastAPI) -> None:
             request.url.path,
             exc_info=exc,
         )
+        # RequestIdMiddleware sits outermost, above Starlette's own
+        # ServerErrorMiddleware, which builds this response after that
+        # middleware's frame has already unwound; the var survives that
+        # unwind (see RequestIdMiddleware), so it is still readable here.
+        request_id = request_id_var.get()
         return JSONResponse(
             status_code=500,
-            content={"detail": "An internal server error occurred"},
+            content={
+                "detail": "An internal server error occurred",
+                "request_id": request_id,
+            },
+            headers={REQUEST_ID_HEADER: request_id} if request_id else None,
         )

@@ -45,6 +45,7 @@ from pypsa_app.backend.cache import get_cache_service
 from pypsa_app.backend.database import get_engine, new_session
 from pypsa_app.backend.migrations import run_migrations, verify_schema
 from pypsa_app.backend.models import SnakedispatchBackend
+from pypsa_app.backend.observability.correlation import RequestIdMiddleware
 from pypsa_app.backend.ratelimit import build_rate_limiter, rate_limit_default
 from pypsa_app.backend.services.agent.resume import heal_orphaned_streaming
 from pypsa_app.backend.services.backend_registry import (
@@ -312,7 +313,9 @@ def _make_lifespan(
 
 
 def _add_middleware(app: FastAPI, settings: Settings) -> None:
-    """Middleware, outermost first. Order is behaviour, so it lives in one place."""
+    """Middleware, outermost last: Starlette wraps the stack in reverse of
+    add_middleware call order, so the last one added runs first on the way in.
+    """
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[o.strip() for o in settings.cors_origins.split(",")],
@@ -320,6 +323,9 @@ def _add_middleware(app: FastAPI, settings: Settings) -> None:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    # Outermost: every response, including one CORS itself refuses, carries
+    # a request id.
+    app.add_middleware(RequestIdMiddleware)
 
 
 def _include_routers(app: FastAPI, settings: Settings) -> None:
