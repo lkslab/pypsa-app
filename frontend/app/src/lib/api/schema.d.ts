@@ -858,9 +858,8 @@ export interface paths {
          * Check Session Artifacts
          * @description Run the report and tracker checks at stage, for an owner or reader.
          *
-         *     Mirrors the back-channel check route the model itself uses. Registered
-         *     ahead of ``/artifacts/{name}`` so "check" is never swallowed as an
-         *     artifact name.
+         *     Registered ahead of ``/artifacts/{name}`` so check is never swallowed as
+         *     an artifact name.
          */
         get: operations["check_session_artifacts_api_v1_agent_sessions__session_id__artifacts_check_get"];
         put?: never;
@@ -882,8 +881,8 @@ export interface paths {
          * Get Session Artifact
          * @description Peek a session artifact for an owner or reader, never scaffolding it.
          *
-         *     Unlike the model's own back-channel read, an observer leaves no trace in
-         *     the session dir: a fresh report.md/tracker.yaml stay unwritten.
+         *     Unlike the model's own back-channel read, an observer leaves no trace.
+         *     A fresh report.md/tracker.yaml stay unwritten.
          */
         get: operations["get_session_artifact_api_v1_agent_sessions__session_id__artifacts__name__get"];
         put?: never;
@@ -4415,6 +4414,7 @@ export interface operations {
                 limit?: number;
                 sort_by?: string | null;
                 sort_dir?: ("asc" | "desc") | null;
+                /** @description JSON-encoded FilterAst (see backend.filters). */
                 filter_q?: string | null;
             };
             header?: never;
@@ -4536,6 +4536,7 @@ export interface operations {
                 limit?: number;
                 sort_by?: string | null;
                 sort_dir?: ("asc" | "desc") | null;
+                /** @description JSON-encoded FilterAst (see backend.filters). */
                 filter_q?: string | null;
             };
             header?: never;
@@ -4637,6 +4638,7 @@ export interface operations {
                 limit?: number;
                 sort_by?: string | null;
                 sort_dir?: ("asc" | "desc") | null;
+                /** @description JSON-encoded FilterAst (see backend.filters). */
                 filter_q?: string | null;
             };
             header?: never;
@@ -6173,6 +6175,7 @@ export interface operations {
                 limit?: number;
                 sort_by?: string | null;
                 sort_dir?: ("asc" | "desc") | null;
+                /** @description JSON-encoded FilterAst (see backend.filters). */
                 filter_q?: string | null;
             };
             header?: never;
@@ -6546,6 +6549,7 @@ export interface operations {
                 limit?: number;
                 sort_by?: string | null;
                 sort_dir?: ("asc" | "desc") | null;
+                /** @description JSON-encoded FilterAst (see backend.filters). */
                 filter_q?: string | null;
             };
             header?: never;
@@ -7306,6 +7310,7 @@ export interface operations {
                 limit?: number;
                 sort_by?: string | null;
                 sort_dir?: ("asc" | "desc") | null;
+                /** @description JSON-encoded FilterAst (see backend.filters). */
                 filter_q?: string | null;
             };
             header?: never;

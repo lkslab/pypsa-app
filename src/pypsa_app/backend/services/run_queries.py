@@ -18,11 +18,6 @@ if TYPE_CHECKING:
 from sqlalchemy import or_, select
 from sqlalchemy.orm import joinedload
 
-from pypsa_app.backend.api.pagination import (
-    FilteredListParams,
-    apply_pagination,
-    list_meta,
-)
 from pypsa_app.backend.filters import (
     FieldMap,
     FieldSpec,
@@ -38,6 +33,11 @@ from pypsa_app.backend.models import (
     SnakedispatchBackend,
     User,
     Visibility,
+)
+from pypsa_app.backend.pagination import (
+    FilteredListParams,
+    apply_pagination,
+    list_meta,
 )
 from pypsa_app.backend.permissions import (
     effective_visibility_clause,

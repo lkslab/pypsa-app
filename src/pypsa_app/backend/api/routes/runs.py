@@ -20,7 +20,6 @@ from pypsa_app.backend.api.deps import (
     require_run,
     resolve_project_assignment,
 )
-from pypsa_app.backend.api.pagination import FilteredListParams
 from pypsa_app.backend.api.routes.projects import file_download_response
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
@@ -31,6 +30,7 @@ from pypsa_app.backend.models import (
     User,
     utcnow,
 )
+from pypsa_app.backend.pagination import FilteredListParams
 from pypsa_app.backend.permissions import can_modify
 from pypsa_app.backend.schemas.backend import BackendPublicResponse
 from pypsa_app.backend.schemas.common import MessageResponse
@@ -138,7 +138,7 @@ async def create_run(
 
 @router.get("/")
 def list_runs(
-    filters: Annotated[FilteredListParams, Depends()],
+    filters: Annotated[FilteredListParams, Query()],
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_permission(Permission.RUNS_VIEW))],
 ) -> RunListResponse:

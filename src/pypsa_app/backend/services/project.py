@@ -8,11 +8,6 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import or_, select
 
-from pypsa_app.backend.api.pagination import (
-    FilteredListParams,
-    apply_pagination,
-    list_meta,
-)
 from pypsa_app.backend.filters import (
     FieldMap,
     FieldSpec,
@@ -29,6 +24,11 @@ from pypsa_app.backend.models import (
     Run,
     User,
     Visibility,
+)
+from pypsa_app.backend.pagination import (
+    FilteredListParams,
+    apply_pagination,
+    list_meta,
 )
 from pypsa_app.backend.permissions import has_permission
 from pypsa_app.backend.schemas.project import (

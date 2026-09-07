@@ -7,7 +7,7 @@ many-to-many relationship.
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, Response
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.deps import (
@@ -16,12 +16,12 @@ from pypsa_app.backend.api.deps import (
     get_user,
     require_permission,
 )
-from pypsa_app.backend.api.pagination import FilteredListParams
 from pypsa_app.backend.models import (
     Permission,
     SnakedispatchBackend,
     User,
 )
+from pypsa_app.backend.pagination import FilteredListParams
 from pypsa_app.backend.schemas.auth import (
     PasswordResetRequest,
     UserCreate,
@@ -41,7 +41,7 @@ router = APIRouter()
 @router.get("/users")
 def list_users(
     admin: Annotated[User, Depends(require_permission(Permission.USERS_MANAGE))],  # noqa: ARG001 auth dependency gates the route
-    filters: Annotated[FilteredListParams, Depends()],
+    filters: Annotated[FilteredListParams, Query()],
     db: Annotated[Session, Depends(get_db)],
 ) -> UserListResponse:
     """List all users"""

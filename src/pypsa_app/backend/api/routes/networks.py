@@ -24,11 +24,11 @@ from pypsa_app.backend.api.deps import (
     require_permission,
     resolve_project_assignment,
 )
-from pypsa_app.backend.api.pagination import (
+from pypsa_app.backend.models import Network, Permission, User
+from pypsa_app.backend.pagination import (
     FilteredListParams,
     PaginationParams,
 )
-from pypsa_app.backend.models import Network, Permission, User
 from pypsa_app.backend.ratelimit import rate_limit_expensive
 from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.schemas.network import (
@@ -60,7 +60,7 @@ logger = logging.getLogger(__name__)
 
 @router.get("/")
 def list_networks(
-    filters: Annotated[FilteredListParams, Depends()],
+    filters: Annotated[FilteredListParams, Query()],
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_permission(Permission.NETWORKS_VIEW))],
 ) -> NetworkListResponse:

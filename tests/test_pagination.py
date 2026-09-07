@@ -12,13 +12,14 @@ from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.api.pagination import (
+from pypsa_app.backend.database import new_session
+from pypsa_app.backend.models import User, UserRole
+from pypsa_app.backend.pagination import (
+    PaginationError,
     PaginationParams,
     apply_pagination,
     list_meta,
 )
-from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import User, UserRole
 
 SORTABLE = {"created_at", "username"}
 
@@ -89,9 +90,7 @@ def test_explicit_desc_on_a_named_column(db: Session) -> None:
 
 
 def test_unsortable_column_is_refused(db: Session) -> None:
-    from fastapi import HTTPException
-
-    with pytest.raises(HTTPException) as raised:
+    with pytest.raises(PaginationError) as raised:
         usernames(db, PaginationParams(sort_by="email"))
 
     assert raised.value.status_code == 422

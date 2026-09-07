@@ -20,10 +20,10 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import httpx
-from fastapi.concurrency import run_in_threadpool
 from prefect.deployments.flow_runs import arun_deployment
 from prefect.exceptions import ObjectNotFound
 from sqlalchemy import select
+from starlette.concurrency import run_in_threadpool
 
 from pypsa_app.backend.errors import DomainError, TaskBackendUnavailableError
 from pypsa_app.backend.models import (

@@ -26,8 +26,8 @@ from pypsa_app.backend.api.deps import (
     require_permission,
     require_project,
 )
-from pypsa_app.backend.api.pagination import FilteredListParams
 from pypsa_app.backend.models import Network, Permission, Project, User
+from pypsa_app.backend.pagination import FilteredListParams
 from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.schemas.network import NetworkResponse
 from pypsa_app.backend.schemas.project import (
@@ -133,7 +133,7 @@ def file_download_response(
 
 @router.get("/")
 def list_projects(
-    filters: Annotated[FilteredListParams, Depends()],
+    filters: Annotated[FilteredListParams, Query()],
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_permission(Permission.PROJECTS_VIEW))],
 ) -> ProjectListResponse:

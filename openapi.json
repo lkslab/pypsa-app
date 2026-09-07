@@ -5836,6 +5836,7 @@
       }
      },
      {
+      "description": "JSON-encoded FilterAst (see backend.filters).",
       "in": "query",
       "name": "filter_q",
       "required": false,
@@ -5848,6 +5849,7 @@
          "type": "null"
         }
        ],
+       "description": "JSON-encoded FilterAst (see backend.filters).",
        "title": "Filter Q"
       }
      }
@@ -6063,6 +6065,7 @@
       }
      },
      {
+      "description": "JSON-encoded FilterAst (see backend.filters).",
       "in": "query",
       "name": "filter_q",
       "required": false,
@@ -6075,6 +6078,7 @@
          "type": "null"
         }
        ],
+       "description": "JSON-encoded FilterAst (see backend.filters).",
        "title": "Filter Q"
       }
      }
@@ -6268,6 +6272,7 @@
       }
      },
      {
+      "description": "JSON-encoded FilterAst (see backend.filters).",
       "in": "query",
       "name": "filter_q",
       "required": false,
@@ -6280,6 +6285,7 @@
          "type": "null"
         }
        ],
+       "description": "JSON-encoded FilterAst (see backend.filters).",
        "title": "Filter Q"
       }
      }
@@ -8601,6 +8607,7 @@
       }
      },
      {
+      "description": "JSON-encoded FilterAst (see backend.filters).",
       "in": "query",
       "name": "filter_q",
       "required": false,
@@ -8613,6 +8620,7 @@
          "type": "null"
         }
        ],
+       "description": "JSON-encoded FilterAst (see backend.filters).",
        "title": "Filter Q"
       }
      }
@@ -9272,6 +9280,7 @@
       }
      },
      {
+      "description": "JSON-encoded FilterAst (see backend.filters).",
       "in": "query",
       "name": "filter_q",
       "required": false,
@@ -9284,6 +9293,7 @@
          "type": "null"
         }
        ],
+       "description": "JSON-encoded FilterAst (see backend.filters).",
        "title": "Filter Q"
       }
      }
@@ -10526,6 +10536,7 @@
       }
      },
      {
+      "description": "JSON-encoded FilterAst (see backend.filters).",
       "in": "query",
       "name": "filter_q",
       "required": false,
@@ -10538,6 +10549,7 @@
          "type": "null"
         }
        ],
+       "description": "JSON-encoded FilterAst (see backend.filters).",
        "title": "Filter Q"
       }
      }
