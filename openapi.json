@@ -1034,6 +1034,25 @@
       "title": "Enabled",
       "type": "boolean"
      },
+     "oidc_enabled": {
+      "title": "Oidc Enabled",
+      "type": "boolean"
+     },
+     "oidc_provider_name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Oidc Provider Name"
+     },
+     "password_login_enabled": {
+      "title": "Password Login Enabled",
+      "type": "boolean"
+     },
      "registration_enabled": {
       "title": "Registration Enabled",
       "type": "boolean"
@@ -1046,7 +1065,10 @@
     "required": [
      "enabled",
      "registration_enabled",
-     "setup_required"
+     "setup_required",
+     "password_login_enabled",
+     "oidc_enabled",
+     "oidc_provider_name"
     ],
     "title": "AuthCapabilities",
     "type": "object"

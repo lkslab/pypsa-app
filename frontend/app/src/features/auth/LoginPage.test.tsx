@@ -2,11 +2,13 @@
  * The login page posts {identifier, password} to /auth/login. A pending account
  * comes back 403 "pending" and must be told inline, not bounced. The register
  * link only exists where the server allows self-service sign-up. The payload
- * shapes here mirror backend/api/routes/auth.py.
+ * shapes here mirror backend/api/routes/auth.py. SSO is a separate path: a
+ * button that hands off to the backend's redirect dance, and a set of inline
+ * errors the callback bounces back as `?error=`.
  */
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import LoginPage from "./LoginPage"
 
@@ -14,7 +16,14 @@ vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
 }))
 
-const authState = { mode: "anonymous", setupRequired: false, registrationEnabled: false }
+const authState = {
+  mode: "anonymous",
+  setupRequired: false,
+  registrationEnabled: false,
+  passwordLoginEnabled: true,
+  oidcEnabled: false,
+  oidcProviderName: null as string | null,
+}
 vi.mock("@/stores/auth", () => ({
   useAuth: () => authState,
 }))
@@ -26,10 +35,15 @@ beforeEach(() => {
   authState.mode = "anonymous"
   authState.setupRequired = false
   authState.registrationEnabled = false
+  authState.passwordLoginEnabled = true
+  authState.oidcEnabled = false
+  authState.oidcProviderName = null
 })
 
-const setup = () => {
-  const Wrapper = wrapper(testQueryClient())
+afterEach(() => vi.unstubAllGlobals())
+
+const setup = (initialEntries?: string[]) => {
+  const Wrapper = wrapper(testQueryClient(), initialEntries)
   render(
     <Wrapper>
       <LoginPage />
@@ -90,5 +104,54 @@ describe("LoginPage", () => {
     authState.registrationEnabled = true
     setup()
     expect(screen.getByRole("link", { name: /sign up/i })).toBeInTheDocument()
+  })
+
+  it("hides the SSO button when oidc is off", () => {
+    authState.oidcEnabled = false
+    setup()
+    expect(screen.queryByRole("button", { name: /sign in with/i })).not.toBeInTheDocument()
+  })
+
+  it("shows the SSO button with the provider name when oidc is on", () => {
+    authState.oidcEnabled = true
+    authState.oidcProviderName = "Okta"
+    setup()
+    expect(screen.getByRole("button", { name: "Sign in with Okta" })).toBeInTheDocument()
+  })
+
+  it("hands off to the backend's oidc login route with the encoded next", async () => {
+    authState.oidcEnabled = true
+    authState.oidcProviderName = "Okta"
+    const assign = vi.fn()
+    vi.stubGlobal("location", { ...window.location, assign })
+    setup(["/login?next=%2Fprojects%2F1"])
+
+    await userEvent.click(screen.getByRole("button", { name: "Sign in with Okta" }))
+
+    expect(assign).toHaveBeenCalledWith(
+      "/api/v1/auth/oidc/login?next=" + encodeURIComponent("/projects/1"),
+    )
+  })
+
+  it("hides the password form, forgot-password hint and register link when password login is disabled", () => {
+    authState.passwordLoginEnabled = false
+    authState.oidcEnabled = true
+    authState.oidcProviderName = "Okta"
+    setup()
+    expect(screen.queryByLabelText("Username or email")).not.toBeInTheDocument()
+    expect(screen.queryByLabelText("Password")).not.toBeInTheDocument()
+    expect(screen.queryByText(/forgot your password/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/don't have an account/i)).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Sign in with Okta" })).toBeInTheDocument()
+  })
+
+  it.each([
+    ["pending", /awaiting approval/i],
+    ["email_conflict", /already exists/i],
+    ["jit_disabled", /sign-ups via sso are disabled/i],
+    ["oidc", /sign-in failed/i],
+  ])("renders the inline error for ?error=%s", async (code, expected) => {
+    setup([`/login?error=${code}`])
+    expect(await screen.findByText(expected)).toBeInTheDocument()
   })
 })

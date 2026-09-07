@@ -2370,6 +2370,12 @@ export interface components {
         AuthCapabilities: {
             /** Enabled */
             enabled: boolean;
+            /** Oidc Enabled */
+            oidc_enabled: boolean;
+            /** Oidc Provider Name */
+            oidc_provider_name: string | null;
+            /** Password Login Enabled */
+            password_login_enabled: boolean;
             /** Registration Enabled */
             registration_enabled: boolean;
             /** Setup Required */
