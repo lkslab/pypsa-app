@@ -262,19 +262,23 @@ async def _run_turn(  # noqa: PLR0913 keyword-only turn context threaded to the 
     cancelled = False
     try:
         # A short-lived session just to resolve the LLM config in local mode.
-        with new_session() as db:
-            payload = _build_payload(
-                session_id,
-                message_id,
-                user_id,
-                history,
-                project_id,
-                workflow_url,
-                model,
-                db,
-                prompt=prompt,
-                instructions=instructions,
-            )
+        # Off the event loop, since resolution may fetch the provider's models.
+        def _resolve_payload() -> dict[str, Any]:
+            with new_session() as db:
+                return _build_payload(
+                    session_id,
+                    message_id,
+                    user_id,
+                    history,
+                    project_id,
+                    workflow_url,
+                    model,
+                    db,
+                    prompt=prompt,
+                    instructions=instructions,
+                )
+
+        payload = await asyncio.to_thread(_resolve_payload)
         async with asyncio.timeout(settings.agent_turn_timeout):
             async for event in stream_turn(payload):
                 acc.take(event)

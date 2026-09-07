@@ -24,7 +24,10 @@ KEY_BASE_URL = "agent_llm_base_url"
 
 # The base URL the built-in claude-sonnet-4-5 default belongs to, so a resolved
 # URL that differs is treated as another provider whose models are discovered.
-_ANTHROPIC_DEFAULT_BASE_URL: str = Settings.model_fields["agent_llm_base_url"].default
+# Stored without a trailing slash so the comparison ignores that difference.
+_ANTHROPIC_DEFAULT_BASE_URL: str = Settings.model_fields[
+    "agent_llm_base_url"
+].default.rstrip("/")
 
 _DISCOVERY_TTL_SECONDS = 300.0
 # Per (base_url, api_key), the monotonic fetch time and the discovered ids.
@@ -144,10 +147,11 @@ def resolve_agent_llm(db: Session, user_id: UUID | None = None) -> AgentLLMConfi
     if base_url is None:
         base_url = settings.agent_llm_base_url
 
+    is_anthropic_default = base_url.rstrip("/") == _ANTHROPIC_DEFAULT_BASE_URL
     models_raw = get_value(db, KEY_MODELS, user_id)
     if models_raw is not None:
         models = _parse_models(models_raw)
-    elif _env_models_configured() or base_url == _ANTHROPIC_DEFAULT_BASE_URL:
+    elif _env_models_configured() or is_anthropic_default:
         models = settings.resolved_agent_models
     else:
         models = _discover_models(base_url, api_key)

@@ -1,5 +1,6 @@
 """Assistant chat sessions. Owner-only, refusals are 404 like other resources."""
 
+import asyncio
 import json
 import uuid
 from collections.abc import AsyncIterator
@@ -319,7 +320,10 @@ async def post_message(
     """Async on purpose. start_turn needs the running event loop, and a sync
     route would execute in a threadpool thread without one."""
     session = _owned_session(db, user, session_id)
-    if not agent_capability(db, user.id).enabled:
+    # agent_capability may fetch the provider's model list, a blocking call kept
+    # off the event loop this async route runs on.
+    capability = await asyncio.to_thread(agent_capability, db, user.id)
+    if not capability.enabled:
         raise HTTPException(
             409, "The assistant is not configured. Set an LLM provider in Settings."
         )
