@@ -32,8 +32,11 @@ def imports_of(path: Path) -> set[str]:
     """The dotted module names `path` imports, via `import` and `from ... import`.
 
     Returns the module named in the statement itself (`import a.b` -> `"a.b"`,
-    `from a.b import c` -> `"a.b"`), not the names pulled out of a `from`
-    import.
+    `from a.b import c` -> `"a.b"`), plus, for a `from` import, each imported
+    name appended to it (`from a.b import c` -> also `"a.b.c"`) — so `from
+    pypsa_app.backend import api` is caught by a rule matching
+    `pypsa_app.backend.api`, not just one matching the bare `pypsa_app.backend`
+    package.
     """
     tree = ast.parse(path.read_text(), filename=str(path))
     modules: set[str] = set()
@@ -42,6 +45,7 @@ def imports_of(path: Path) -> set[str]:
             modules.update(alias.name for alias in node.names)
         elif isinstance(node, ast.ImportFrom) and node.module:
             modules.add(node.module)
+            modules.update(f"{node.module}.{alias.name}" for alias in node.names)
     return modules
 
 

@@ -412,6 +412,13 @@ def test_invalid_filter_q_is_422(app: FastAPI) -> None:
     assert res.status_code == 422
 
 
+def test_disallowed_sort_by_is_422(app: FastAPI) -> None:
+    res = TestClient(app).get("/runs/", params={"sort_by": "bogus"})
+
+    assert res.status_code == 422
+    assert "Cannot sort by" in res.json()["detail"]
+
+
 # --- local-backend creation: dispatches the run flow ----------------------
 
 
