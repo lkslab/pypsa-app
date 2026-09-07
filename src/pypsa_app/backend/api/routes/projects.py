@@ -15,6 +15,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Query, UploadFile
 from fastapi import Path as PathParam
 from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from pypsa_app.backend.api.deps import (
     Authorized,
@@ -219,7 +220,7 @@ async def register_project(
             user_id=str(user.id),
         )
         return JSONResponse(status_code=202, content=queued.model_dump())
-    return register_project_dir(db, Path(body.path), user)
+    return await run_in_threadpool(register_project_dir, db, Path(body.path), user)
 
 
 @local_router.get(
