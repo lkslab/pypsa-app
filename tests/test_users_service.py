@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from pypsa_app.backend.api.pagination import FilteredListParams
 from pypsa_app.backend.auth.password import hash_password, verify_password
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import Network, Run, User, UserRole
+from pypsa_app.backend.models import Network, Run, SnakedispatchBackend, User, UserRole
 from pypsa_app.backend.schemas.auth import UserCreate
 from pypsa_app.backend.services import users as users_service
 
@@ -52,6 +52,14 @@ def _seed_user(
 
 def _system_admin(db: Session) -> User:
     return db.query(User).filter_by(username="system").one()
+
+
+def _seed_backend(db: Session, name: str = "local") -> SnakedispatchBackend:
+    backend = SnakedispatchBackend(name=name, url="http://backend.invalid")
+    db.add(backend)
+    db.commit()
+    db.refresh(backend)
+    return backend
 
 
 def _params(filter_q: str | None = None) -> FilteredListParams:
@@ -333,3 +341,81 @@ def test_delete_user_removes_row_and_returns_username(db: Session) -> None:
 
     assert username == "alice"
     assert db.get(User, user_id) is None
+
+
+# --- get_backend_or_raise / get_user_or_raise ----------------------------------
+
+
+def test_get_backend_or_raise_returns_row(db: Session) -> None:
+    backend = _seed_backend(db)
+
+    assert users_service.get_backend_or_raise(db, backend.id) is backend
+
+
+def test_get_backend_or_raise_unknown_id_is_404(db: Session) -> None:
+    with pytest.raises(users_service.UserAdminError) as exc_info:
+        users_service.get_backend_or_raise(db, uuid.uuid4())
+
+    assert exc_info.value.status_code == 404
+    assert exc_info.value.detail == "Backend not found"
+
+
+def test_get_user_or_raise_returns_row(db: Session) -> None:
+    user = _seed_user(db, "alice", email="alice@example.com")
+
+    assert users_service.get_user_or_raise(db, user.id) is user
+
+
+def test_get_user_or_raise_unknown_id_is_404(db: Session) -> None:
+    with pytest.raises(users_service.UserAdminError) as exc_info:
+        users_service.get_user_or_raise(db, uuid.uuid4())
+
+    assert exc_info.value.status_code == 404
+    assert exc_info.value.detail == "User not found"
+
+
+# --- assign_backend / unassign_backend -----------------------------------------
+
+
+def test_assign_backend_links_the_pair(db: Session) -> None:
+    user = _seed_user(db, "alice", email="alice@example.com")
+    backend = _seed_backend(db)
+
+    users_service.assign_backend(db, user, backend)
+
+    db.refresh(user)
+    assert backend in user.backends
+
+
+def test_assign_backend_twice_raises_409(db: Session) -> None:
+    user = _seed_user(db, "alice", email="alice@example.com")
+    backend = _seed_backend(db)
+    users_service.assign_backend(db, user, backend)
+
+    with pytest.raises(users_service.UserAdminError) as exc_info:
+        users_service.assign_backend(db, user, backend)
+
+    assert exc_info.value.status_code == 409
+    assert exc_info.value.detail == "User already assigned to this backend"
+
+
+def test_unassign_backend_never_assigned_raises_404(db: Session) -> None:
+    user = _seed_user(db, "alice", email="alice@example.com")
+    backend = _seed_backend(db)
+
+    with pytest.raises(users_service.UserAdminError) as exc_info:
+        users_service.unassign_backend(db, user, backend)
+
+    assert exc_info.value.status_code == 404
+    assert exc_info.value.detail == "User is not assigned to this backend"
+
+
+def test_unassign_backend_on_linked_pair_removes_it(db: Session) -> None:
+    user = _seed_user(db, "alice", email="alice@example.com")
+    backend = _seed_backend(db)
+    users_service.assign_backend(db, user, backend)
+
+    users_service.unassign_backend(db, user, backend)
+
+    db.refresh(user)
+    assert backend not in user.backends

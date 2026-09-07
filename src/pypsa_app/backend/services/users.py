@@ -1,6 +1,8 @@
-"""Users service: admin list/stats/create/role/approve/reset/deactivate/delete."""
+"""Users service: admin list/stats/create/role/approve/reset/deactivate/delete,
+plus user-backend assignment."""
 
 import logging
+from uuid import UUID
 
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -246,3 +248,43 @@ def delete_user(db: Session, user: User, *, actor: User) -> str:
     logger.info("User deleted: %s by %s", username, actor.username)
 
     return username
+
+
+def get_backend_or_raise(db: Session, backend_id: UUID) -> SnakedispatchBackend:
+    """Fetch a backend by id, refusing with 404 if it does not exist."""
+    backend = db.get(SnakedispatchBackend, backend_id)
+    if backend is None:
+        raise UserAdminError(404, "Backend not found")
+    return backend
+
+
+def get_user_or_raise(db: Session, user_id: UUID) -> User:
+    """Fetch a user by id, refusing with 404 if it does not exist."""
+    user = db.get(User, user_id)
+    if user is None:
+        raise UserAdminError(404, "User not found")
+    return user
+
+
+def assign_backend(db: Session, user: User, backend: SnakedispatchBackend) -> None:
+    """Link a user to a backend. Refuses if the pair already exists."""
+    if backend in user.backends:
+        msg = "User already assigned to this backend"
+        raise UserAdminError(409, msg)
+
+    user.backends.append(backend)
+    db.commit()
+
+    logger.info("User %s assigned to backend %s", user.username, backend.name)
+
+
+def unassign_backend(db: Session, user: User, backend: SnakedispatchBackend) -> None:
+    """Unlink a user from a backend. Refuses if the pair does not exist."""
+    if backend not in user.backends:
+        msg = "User is not assigned to this backend"
+        raise UserAdminError(404, msg)
+
+    user.backends.remove(backend)
+    db.commit()
+
+    logger.info("User %s unassigned from backend %s", user.username, backend.name)
