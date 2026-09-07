@@ -4,7 +4,7 @@
  * also what the agent is allowed to reach. The open session lives in the layout
  * store, so each project comes back to the one it was left on. The panel swaps
  * between the conversation and a full session-history view. `fill` distinguishes
- * the wide, editor-less presentation from the narrow side pane; the header looks
+ * the wide, editor-less presentation from the narrow side pane. The header looks
  * the same in both.
  */
 import { useState } from "react"

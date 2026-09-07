@@ -1,5 +1,5 @@
 /**
- * The workspace frame's three states: the chat filling the frame while the
+ * The workspace frame's three states, the chat filling the frame while the
  * editor is empty, the editor and the chat split once a tab is open, and the
  * editor alone when the chat is closed, off-screen, or the agent is disabled.
  */

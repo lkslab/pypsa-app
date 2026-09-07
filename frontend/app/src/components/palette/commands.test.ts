@@ -29,6 +29,10 @@ const FULL: CommandCtx = {
 }
 
 describe("groupedCommands", () => {
+  afterEach(() => {
+    useTabStore.setState({ projects: {}, activeProjectId: null })
+  })
+
   it("groups in declaration order, each group appearing once", () => {
     const names = groupedCommands(FULL).map(([name]) => name)
     expect(names).toEqual([...new Set(names)])
@@ -98,8 +102,6 @@ describe("groupedCommands", () => {
     expect(all).toContain("panel.chat")
     expect(all).not.toContain("panel.outline")
     expect(all).not.toContain("panel.inspector")
-
-    useTabStore.setState({ projects: {}, activeProjectId: null })
   })
 
   it("hides the chat toggle in a workspace whose sole group has no entries", () => {
@@ -108,8 +110,6 @@ describe("groupedCommands", () => {
     const all = ids(groupedCommands(FULL))
     expect(all).not.toContain("panel.chat")
     expect(all).toContain("panel.sidebar")
-
-    useTabStore.setState({ projects: {}, activeProjectId: null })
   })
 
   it("hides the chat toggle with no active project", () => {
