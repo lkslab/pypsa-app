@@ -239,13 +239,15 @@ export function ChatPane({
           <OpenerChips onPick={setInput} className="justify-center" />
           <ModelPicker sessionId={sessionId} projectId={projectId} />
           <div className="flex flex-wrap items-center justify-center gap-1.5 text-center text-xs text-muted-foreground">
-            <span>Open a network from the sidebar to work beside the chat</span>
-            <span aria-hidden="true">·</span>
-            <span className="inline-flex items-center gap-1.5">
+            <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+              <span>Open a network from the sidebar to work beside the chat</span>
+              <span aria-hidden="true">·</span>
+            </span>
+            <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
               <Kbd>{KEYS.palette}</Kbd>
               command palette
+              <span aria-hidden="true">·</span>
             </span>
-            <span aria-hidden="true">·</span>
             <Button variant="link" render={<Link to="/networks" />}>
               Browse networks
             </Button>
@@ -344,7 +346,7 @@ function OpenerChips({
         <button
           key={s}
           type="button"
-          className="rounded-full border border-border px-3 py-1.5 text-xs hover:bg-list-item-hover"
+          className="rounded-full border border-border px-3 py-1.5 text-xs hover:bg-list-item-hover max-md:min-h-11"
           onClick={() => onPick(s)}
         >
           {s}
