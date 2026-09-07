@@ -2,9 +2,9 @@
   "compilerOptions": {
     "target": "es2023",
     "lib": ["ES2023", "DOM"],
-    "module": "commonjs",
+    "module": "node16",
     "esModuleInterop": true,
-    "moduleResolution": "node",
+    "moduleResolution": "node16",
     "types": ["node"],
     "strict": true,
     "noUnusedLocals": true,
