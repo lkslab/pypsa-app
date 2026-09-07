@@ -90,11 +90,34 @@ describe("groupedCommands", () => {
   })
 
   it("names the panel toggles after the columns the frame has", () => {
+    useTabStore.getState().setActiveProject("p1")
+    useTabStore.getState().open({ kind: "network", networkId: "n1" })
+
     const all = ids(groupedCommands(FULL))
     expect(all).toContain("panel.sidebar")
     expect(all).toContain("panel.chat")
     expect(all).not.toContain("panel.outline")
     expect(all).not.toContain("panel.inspector")
+
+    useTabStore.setState({ projects: {}, activeProjectId: null })
+  })
+
+  it("hides the chat toggle in a workspace whose sole group has no entries", () => {
+    useTabStore.getState().setActiveProject("p1")
+
+    const all = ids(groupedCommands(FULL))
+    expect(all).not.toContain("panel.chat")
+    expect(all).toContain("panel.sidebar")
+
+    useTabStore.setState({ projects: {}, activeProjectId: null })
+  })
+
+  it("hides the chat toggle with no active project", () => {
+    useTabStore.setState({ projects: {}, activeProjectId: null })
+
+    const all = ids(groupedCommands(FULL))
+    expect(all).not.toContain("panel.chat")
+    expect(all).toContain("panel.sidebar")
   })
 
   it("appends dynamic commands into their group", () => {
