@@ -37,7 +37,7 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.permissions import has_permission
 from pypsa_app.backend.services.backend_registry import (
     LOCAL_BACKEND_NAME,
-    LOCAL_BACKEND_URL,
+    is_local_backend,
 )
 from pypsa_app.backend.services.config_snapshot import run_config_snapshot
 from pypsa_app.backend.services.project_workdir import has_workflow_clone
@@ -201,9 +201,7 @@ async def dispatch_run(
 ) -> Run:
     """Submit the run flow for ``backend`` and insert the row it will load by its id."""
     flow_name = (
-        _LOCAL_FLOW_NAME
-        if backend.url == LOCAL_BACKEND_URL
-        else _SNAKEDISPATCH_FLOW_NAME
+        _LOCAL_FLOW_NAME if is_local_backend(backend) else _SNAKEDISPATCH_FLOW_NAME
     )
 
     # Captured before submission: the flow's own _load_spec retries for the

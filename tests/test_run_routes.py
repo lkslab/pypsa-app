@@ -829,8 +829,9 @@ def test_hpc_pre_submit_logs_wait_for_the_job_id_then_proxy_snakedispatch(
     the wrapper flow's submit call to land, then proxies the real
     Snakedispatch job logs."""
     from pypsa_app.backend.api.routes import runs as runs_module
+    from pypsa_app.backend.services import run_live
 
-    monkeypatch.setattr(runs_module, "_HPC_SUBMIT_POLL_INTERVAL", 0.02)
+    monkeypatch.setattr(run_live, "HPC_SUBMIT_POLL_INTERVAL", 0.02)
 
     owner = admin_user(db)
     hpc_backend = _add_hpc_backend(db)
@@ -876,9 +877,9 @@ def test_hpc_submit_failure_falls_back_to_the_wrapper_flows_own_logs(
     """A submit-time failure settles the row terminal without ever getting a
     job id. The route must serve the wrapper flow's own Prefect logs (which
     carry the failure) rather than waiting on a job id that will never come."""
-    from pypsa_app.backend.api.routes import runs as runs_module
+    from pypsa_app.backend.services import run_live
 
-    monkeypatch.setattr(runs_module, "_HPC_SUBMIT_POLL_INTERVAL", 0.02)
+    monkeypatch.setattr(run_live, "HPC_SUBMIT_POLL_INTERVAL", 0.02)
     owner = admin_user(db)
     hpc_backend = _add_hpc_backend(db)
     flow_run_id = _run_log_emitting_flow(["submit failed: backend unreachable"])

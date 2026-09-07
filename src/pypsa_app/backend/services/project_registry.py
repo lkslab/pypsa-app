@@ -20,8 +20,10 @@ from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import RegistrationError
 from pypsa_app.backend.models import Project, User, Visibility
 from pypsa_app.backend.process.command import GitError
+from pypsa_app.backend.schemas.project import DirectoryEntry, DirectoryListingResponse
 from pypsa_app.backend.services import workdir_git
 from pypsa_app.backend.services.project_workdir import ensure_app_dir
+from pypsa_app.backend.services.record import SUPPORTED_SOURCE_SUFFIXES
 from pypsa_app.backend.utils.validation import is_http_git_url
 from pypsa_app.constants import APP_DIR_NAME
 
@@ -92,6 +94,53 @@ def clone_and_register(
             msg = f"user {user_id} not found"
             raise RegistrationError(404, msg)
         return str(register_project_dir(db, target, user).id)
+
+
+def browse_directory(path: str | None) -> DirectoryListingResponse:
+    """List the immediate children of a directory, for picking one in the UI.
+
+    Directories and registerable network files (`.nc`, `.h5`, `.xlsx`).
+    Dot-prefixed names stay hidden, the same rule the workdir listing applies.
+    """
+    root = Path(path).expanduser() if path else Path.cwd()
+    if not root.is_absolute():
+        raise RegistrationError(422, "path must be absolute")
+    if not root.is_dir():
+        raise RegistrationError(404, "Directory not found")
+    try:
+        children = sorted(root.iterdir(), key=lambda child: child.name.lower())
+    except OSError as exc:
+        raise RegistrationError(403, "Directory not readable") from exc
+
+    entries = []
+    for child in children:
+        if child.name.startswith("."):
+            continue
+        if child.is_dir():
+            entries.append(
+                DirectoryEntry(
+                    name=child.name,
+                    path=str(child),
+                    kind="dir",
+                    is_git_repo=_is_git_repo(child),
+                )
+            )
+        elif child.is_file() and child.suffix.lower() in SUPPORTED_SOURCE_SUFFIXES:
+            entries.append(
+                DirectoryEntry(name=child.name, path=str(child), kind="file")
+            )
+    # Directories first, so the way down the tree is not buried in files.
+    entries.sort(key=lambda entry: entry.kind != "dir")
+    parent = str(root.parent) if root.parent != root else None
+    return DirectoryListingResponse(path=str(root), parent=parent, entries=entries)
+
+
+def _is_git_repo(path: Path) -> bool:
+    """Whether a directory is a checkout, tolerating one we cannot look into."""
+    try:
+        return (path / ".git").is_dir()
+    except OSError:
+        return False
 
 
 def _validate_checkout(path: Path) -> None:

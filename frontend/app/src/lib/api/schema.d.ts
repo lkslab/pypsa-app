@@ -1350,9 +1350,6 @@ export interface paths {
         /**
          * Browse Directories
          * @description List the immediate children of a directory, for picking one in the UI.
-         *
-         *     Directories and registerable network files (`.nc`, `.h5`, `.xlsx`).
-         *     Dot-prefixed names stay hidden, the same rule the workdir listing applies.
          */
         get: operations["browse_directories_api_v1_projects_browse_get"];
         put?: never;

@@ -99,6 +99,20 @@ class BackendRegistry:
 backend_registry = BackendRegistry()
 
 
+def is_local_backend(backend: SnakedispatchBackend | None) -> bool:
+    """True when ``backend`` is the local Prefect sentinel backend.
+
+    Distinct from a null Snakedispatch job id on a run: an HPC run has no job
+    id yet either, for the brief window between dispatch and its wrapper
+    flow's submit call actually landing (``tasks/run_flows.py``'s
+    ``_mark_submitted``). ``backend`` is None when a run's backend row was
+    since deleted (SET NULL), which has no way left to tell, so it resolves
+    to False here — never local — and callers fall through to whichever
+    check they already apply for that case.
+    """
+    return backend is not None and backend.url == LOCAL_BACKEND_URL
+
+
 def client_for_backend(backend: SnakedispatchBackend) -> SnakedispatchClient | None:
     """A client built straight from a backend row, or None for the local sentinel.
 

@@ -9368,7 +9368,7 @@
   },
   "/api/v1/projects/browse": {
    "get": {
-    "description": "List the immediate children of a directory, for picking one in the UI.\n\nDirectories and registerable network files (`.nc`, `.h5`, `.xlsx`).\nDot-prefixed names stay hidden, the same rule the workdir listing applies.",
+    "description": "List the immediate children of a directory, for picking one in the UI.",
     "operationId": "browse_directories_api_v1_projects_browse_get",
     "parameters": [
      {

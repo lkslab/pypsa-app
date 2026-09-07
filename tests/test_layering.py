@@ -74,3 +74,27 @@ def test_lower_layers_never_import_the_api_layer_or_fastapi() -> None:
         if hits
     }
     assert not offenders, offenders
+
+
+# The only route module a route may import: the shared turn-token dependency
+# every agent back-channel route takes, one level below the resource routes
+# that use it.
+_ROUTES_ROOT = "pypsa_app.backend.api.routes"
+_ALLOWED_ROUTE_IMPORT = f"{_ROUTES_ROOT}.agent.backchannel.auth"
+
+
+def test_routes_never_import_other_route_modules() -> None:
+    """A route delegates to a service or a shared `api/utils/` helper, never to
+    another route module. `__init__.py` aggregators (which wire sub-routers
+    into one `router`) and the shared backchannel turn-token dependency are
+    the two sanctioned exceptions.
+    """
+    offenders = {}
+    for path in _python_files("api/routes"):
+        if path.name == "__init__.py":
+            continue
+        route_imports = _matches(imports_of(path), _ROUTES_ROOT)
+        offending = route_imports - _matches(route_imports, _ALLOWED_ROUTE_IMPORT)
+        if offending:
+            offenders[str(path.relative_to(BACKEND_ROOT))] = offending
+    assert not offenders, offenders
