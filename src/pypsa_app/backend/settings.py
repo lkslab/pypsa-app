@@ -129,6 +129,32 @@ class Settings(BaseSettings):
             return Path(self.knowledge_dir)
         return self.data_dir_path / "knowledge"
 
+    # Observability
+    log_format: Literal["text", "json"] | None = Field(
+        default=None,
+        description=(
+            "Log line format. Defaults to json in server mode, text in local mode."
+        ),
+        json_schema_extra={"category": "Observability"},
+    )
+    sentry_dsn: str | None = Field(
+        default=None,
+        description="Sentry DSN. Unset disables error tracking entirely.",
+        json_schema_extra={"server_only": True, "category": "Observability"},
+    )
+    sentry_environment: str = Field(
+        default="production",
+        description="Sentry environment tag.",
+        json_schema_extra={"server_only": True, "category": "Observability"},
+    )
+
+    @property
+    def resolved_log_format(self) -> Literal["text", "json"]:
+        """log_format if set, else json in server mode, text in local mode."""
+        if self.log_format is not None:
+            return self.log_format
+        return "text" if self.is_local else "json"
+
     # Database
     database_url: str = Field(
         default=_DEFAULT_DATABASE_URL_SENTINEL,

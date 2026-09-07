@@ -27,6 +27,8 @@ from prefect import flow, get_run_logger
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Project, Run, RunStatus, utcnow
+from pypsa_app.backend.observability.correlation import bound
+from pypsa_app.backend.observability.logging import configure_logging
 from pypsa_app.backend.services.callback import (
     PendingCallback,
     pending_callback,
@@ -423,68 +425,89 @@ def run_workflow_local_flow() -> None:
     Raises when the workflow does, so the flow run's state and the row's status
     tell the same story.
     """
-    spec = _load_spec(_flow_run_id())
-    # A row that sat QUEUED past the worker's own pickup must not read as
-    # heartbeat-less to the reconcile poller before this flow ever reaches
-    # _mark_running.
-    bump_heartbeat(spec.run_id)
-    db_path = spec.snkmt_db
-
-    exit_code: int | None = None
-    # Cancellation arrives as a BaseException Prefect raises inside the flow;
-    # it never reaches an `except Exception`, so CANCELLED is the default and
-    # the paths that know better overwrite it.
-    status = RunStatus.CANCELLED
-    # The client-facing reason for a status this flow itself forces. Stays
-    # None for a clean exit or a cancellation.
-    reason: str | None = None
-    # True once _reset_snkmt_db has run: only from that point on does
-    # db_path hold this run's own data rather than its predecessor's.
-    counts_valid = False
-
-    # Started here, before _prepare_workdir, so preparation is covered too —
-    # not just execution. The row already got its first bump above; this
-    # thread keeps it fresh for everything from here on.
-    heartbeat_stop = threading.Event()
-    heartbeat_thread = threading.Thread(
-        target=_heartbeat_loop,
-        args=(spec.run_id, heartbeat_stop),
-        daemon=True,
-    )
-    heartbeat_thread.start()
-    try:
-        workdir = _prepare_workdir(spec)
-        _write_extra_files(workdir.path, spec.extra_files)
-        if not _mark_running(spec, workdir):
-            # The row already settled — a route cancel or the reconcile
-            # poller's dead-worker check — before this flow got here. Leave
-            # it exactly as it is: no snakemake launch, no callback.
-            return
-        _reset_snkmt_db(db_path)
-        counts_valid = True
-        exit_code = _execute(spec, workdir.path, db_path)
-        if exit_code == 0:
-            status = RunStatus.COMPLETED
-        else:
-            status = RunStatus.FAILED
-            reason = REASON_NONZERO_EXIT.format(code=exit_code)
-    except PreparationError:
-        status = RunStatus.FAILED
-        reason = REASON_PREPARATION_FAILED
-        raise
-    except Exception:
-        status = RunStatus.FAILED
-        raise
-    finally:
-        heartbeat_stop.set()
-        heartbeat_thread.join(timeout=5.0)
-        _finalize(
-            spec, status, exit_code, db_path, counts_valid=counts_valid, reason=reason
+    run_id = _flow_run_id()
+    with bound(run_id=run_id):
+        # A fresh subprocess per flow run never ran configure_logging, so
+        # nothing app-side would otherwise be correlated or formatted.
+        configure_logging(settings.resolved_log_format)
+        spec = _load_spec(run_id)
+        logger.info(
+            "Run flow started",
+            extra={"workflow": spec.workflow_url, "configfile": spec.configfile},
         )
+        # A row that sat QUEUED past the worker's own pickup must not read as
+        # heartbeat-less to the reconcile poller before this flow ever reaches
+        # _mark_running.
+        bump_heartbeat(spec.run_id)
+        db_path = spec.snkmt_db
 
-    if exit_code != 0:
-        msg = f"snakemake exited with code {exit_code}"
-        raise WorkflowFailedError(msg)
+        exit_code: int | None = None
+        # Cancellation arrives as a BaseException Prefect raises inside the
+        # flow; it never reaches an `except Exception`, so CANCELLED is the
+        # default and the paths that know better overwrite it.
+        status = RunStatus.CANCELLED
+        # The client-facing reason for a status this flow itself forces. Stays
+        # None for a clean exit or a cancellation.
+        reason: str | None = None
+        # True once _reset_snkmt_db has run: only from that point on does
+        # db_path hold this run's own data rather than its predecessor's.
+        counts_valid = False
+
+        # Started here, before _prepare_workdir, so preparation is covered too
+        # — not just execution. The row already got its first bump above;
+        # this thread keeps it fresh for everything from here on.
+        heartbeat_stop = threading.Event()
+        heartbeat_thread = threading.Thread(
+            target=_heartbeat_loop,
+            args=(spec.run_id, heartbeat_stop),
+            daemon=True,
+        )
+        heartbeat_thread.start()
+        try:
+            workdir = _prepare_workdir(spec)
+            _write_extra_files(workdir.path, spec.extra_files)
+            if not _mark_running(spec, workdir):
+                # The row already settled — a route cancel or the reconcile
+                # poller's dead-worker check — before this flow got here.
+                # Leave it exactly as it is: no snakemake launch, no callback.
+                return
+            _reset_snkmt_db(db_path)
+            counts_valid = True
+            exit_code = _execute(spec, workdir.path, db_path)
+            if exit_code == 0:
+                status = RunStatus.COMPLETED
+                logger.info(
+                    "Run flow completed",
+                    extra={
+                        "workflow": spec.workflow_url,
+                        "configfile": spec.configfile,
+                    },
+                )
+            else:
+                status = RunStatus.FAILED
+                reason = REASON_NONZERO_EXIT.format(code=exit_code)
+        except PreparationError:
+            status = RunStatus.FAILED
+            reason = REASON_PREPARATION_FAILED
+            raise
+        except Exception:
+            status = RunStatus.FAILED
+            raise
+        finally:
+            heartbeat_stop.set()
+            heartbeat_thread.join(timeout=5.0)
+            _finalize(
+                spec,
+                status,
+                exit_code,
+                db_path,
+                counts_valid=counts_valid,
+                reason=reason,
+            )
+
+        if exit_code != 0:
+            msg = f"snakemake exited with code {exit_code}"
+            raise WorkflowFailedError(msg)
 
 
 __all__ = ["run_workflow_local_flow"]

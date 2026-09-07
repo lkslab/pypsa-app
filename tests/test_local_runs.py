@@ -326,6 +326,21 @@ def test_completed_run_records_exit_code_counts_and_pin(
     assert argv[argv.index("--configfile") + 1] == "config/test.yaml"
 
 
+def test_flow_entry_configures_logging(
+    db: Session, origin_repo: Path, pixi: _Pixi, monkeypatch
+) -> None:
+    """A fresh flow-run subprocess never ran configure_logging itself."""
+    calls: list[str] = []
+    monkeypatch.setattr(run_local, "configure_logging", lambda fmt: calls.append(fmt))
+    project = _project(db)
+    _materialize_clone(project, origin_repo)
+    run = _queued_run(db, project, str(origin_repo))
+
+    _execute(run)
+
+    assert calls == [settings.resolved_log_format]
+
+
 def test_registered_project_run_leaves_the_registration_pin(
     db: Session, origin_repo: Path, pixi: _Pixi, tmp_path: Path, monkeypatch
 ) -> None:
