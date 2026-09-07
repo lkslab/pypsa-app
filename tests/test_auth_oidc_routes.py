@@ -12,6 +12,7 @@ from collections.abc import Callable
 from typing import Any
 from uuid import UUID
 
+import httpx
 import pytest
 import respx
 from fastapi import FastAPI
@@ -32,6 +33,7 @@ from tests.conftest import FakeSessionStore
 from tests.helpers.oidc import (
     CLIENT_ID,
     CLIENT_SECRET,
+    DISCOVERY_URL,
     ISSUER,
 )
 from tests.helpers.oidc import generate_rsa_key as _generate_rsa_key
@@ -170,6 +172,25 @@ def test_login_redirect_carries_state_cookie_and_idp_url(
     assert "httponly" in set_cookie
     assert "samesite=lax" in set_cookie
     assert "max-age=600" in set_cookie
+
+
+@respx.mock
+def test_login_with_unreachable_idp_redirects_error_oidc(
+    build_app: Callable[..., FastAPI],
+) -> None:
+    """build_login_redirect's OIDCError must not escape as a raw 500.
+
+    The browser is mid-navigation here, same as at the callback: a dead IdP
+    has to land on the SPA's own error page, not a JSON error body.
+    """
+    respx.get(DISCOVERY_URL).mock(side_effect=httpx.ConnectError("boom"))
+    app = build_app()
+
+    res = TestClient(app).get("/auth/oidc/login", follow_redirects=False)
+
+    assert res.status_code == 307
+    assert res.headers["location"] == "/login?error=oidc"
+    assert SESSION_COOKIE_NAME not in res.cookies
 
 
 # --- callback -------------------------------------------------------------------
@@ -333,11 +354,21 @@ def test_state_mismatch_rejected(
 
 
 @respx.mock
+@pytest.mark.parametrize(
+    "unsafe_next",
+    [
+        "https://evil.example/steal",
+        "//evil.example/steal",
+        "/\\evil.example/steal",
+    ],
+    ids=["absolute", "protocol-relative", "backslash"],
+)
 def test_absolute_next_url_is_ignored(
     build_app: Callable[..., FastAPI],
     fake_session_store: FakeSessionStore,
     rsa_key: Any,
     jwks: dict[str, Any],
+    unsafe_next: str,
 ) -> None:
     _mock_discovery()
     _mock_jwks(jwks)
@@ -347,7 +378,7 @@ def test_absolute_next_url_is_ignored(
     )
 
     client = TestClient(app)
-    state = _login_and_get_state(client, next_path="https://evil.example/steal")
+    state = _login_and_get_state(client, next_path=unsafe_next)
     res = _complete_callback(client, fake_session_store, state, rsa_key)
 
     assert res.status_code == 307

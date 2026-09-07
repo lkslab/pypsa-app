@@ -43,9 +43,17 @@ def _safe_next_path(next_path: str | None) -> str:
     """A relative path starting with "/" and not "//"; "/" otherwise.
 
     Rejects absolute and protocol-relative targets, so a crafted `next` can
-    never send a signed-in browser off the app's own origin.
+    never send a signed-in browser off the app's own origin. A backslash is
+    rejected too: browsers normalize a leading `/\\` the same as `//`, so
+    `/\\evil.com` is protocol-relative in practice even though it passes the
+    plain "//" check.
     """
-    if next_path and next_path.startswith("/") and not next_path.startswith("//"):
+    if (
+        next_path
+        and next_path.startswith("/")
+        and not next_path.startswith("//")
+        and "\\" not in next_path
+    ):
         return next_path
     return "/"
 
@@ -65,9 +73,12 @@ def login(next: str | None = None) -> RedirectResponse:  # noqa: A002 -- query p
     """Start a login: redirect to the IdP, with the flow's state in a cookie."""
     next_path = _safe_next_path(next)
     client = get_oidc_client()
-    authorization_url, state = client.build_login_redirect(
-        _callback_redirect_uri(), next_path
-    )
+    try:
+        authorization_url, state = client.build_login_redirect(
+            _callback_redirect_uri(), next_path
+        )
+    except OIDCError:
+        return _error_redirect("oidc")
 
     response = RedirectResponse(url=authorization_url, status_code=307)
     response.set_cookie(
