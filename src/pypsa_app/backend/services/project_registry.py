@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import RegistrationError
 from pypsa_app.backend.models import Project, User, Visibility
+from pypsa_app.backend.process.command import GitError
 from pypsa_app.backend.services import workdir_git
 from pypsa_app.backend.services.project_workdir import ensure_app_dir
 from pypsa_app.backend.utils.validation import is_http_git_url
@@ -82,7 +83,7 @@ def clone_and_register(
 
     try:
         workdir_git.clone_repo(workflow_url, target, ref)
-    except workdir_git.GitReadError as exc:
+    except GitError as exc:
         raise RegistrationError(422, f"clone failed: {exc}") from exc
 
     with new_session() as db:

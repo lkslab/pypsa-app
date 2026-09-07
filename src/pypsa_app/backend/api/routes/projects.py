@@ -28,6 +28,7 @@ from pypsa_app.backend.api.deps import (
 )
 from pypsa_app.backend.models import Network, Permission, Project, User
 from pypsa_app.backend.pagination import FilteredListParams
+from pypsa_app.backend.process.command import GitError
 from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.schemas.network import NetworkResponse
 from pypsa_app.backend.schemas.project import (
@@ -66,7 +67,6 @@ from pypsa_app.backend.services.project_workdir import (
 )
 from pypsa_app.backend.services.record import SUPPORTED_SOURCE_SUFFIXES
 from pypsa_app.backend.services.workdir_git import (
-    GitReadError,
     commit_tree_of,
     diff_summary,
     file_patch,
@@ -347,7 +347,7 @@ def get_project_workspace(
     project = auth.model
     # A clone still materializing has no resolvable HEAD yet. The pin fills
     # in once it lands. Report the status we can rather than 500 a poll.
-    with contextlib.suppress(GitReadError):
+    with contextlib.suppress(GitError):
         ensure_ground_truth(db, project)
     return WorkspaceStatusResponse(
         status=workspace_status(project),

@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from pypsa_app.backend.models import Project
+from pypsa_app.backend.process.command import GitError
 from pypsa_app.backend.services.project_workdir import (
     app_dir,
     has_workflow_clone,
@@ -18,7 +19,6 @@ from pypsa_app.backend.services.project_workdir import (
 )
 from pypsa_app.backend.services.workdir_git import (
     ChangedFile,
-    GitReadError,
     anchor_ref,
     commit_tree_of,
     diff_summary,
@@ -212,12 +212,12 @@ def test_anchor_ref_keeps_snapshot_tree_alive_across_gc(
     assert git("cat-file", "-t", snap, cwd=wd) == "tree"
 
 
-def test_git_failure_surfaces_as_git_read_error(
+def test_git_failure_surfaces_as_git_error(
     project: tuple[Project, Path],
 ) -> None:
     proj, _wd = project
 
-    with pytest.raises(GitReadError):
+    with pytest.raises(GitError):
         commit_tree_of(proj, "no-such-committish")
 
 

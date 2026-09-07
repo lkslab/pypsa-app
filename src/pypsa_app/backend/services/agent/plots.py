@@ -13,7 +13,6 @@ import importlib.resources
 import json
 import os
 import shutil
-import subprocess
 import sys
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -21,6 +20,7 @@ from sqlalchemy import select
 
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import Run
+from pypsa_app.backend.process.command import CommandTimeoutError, run_command
 from pypsa_app.backend.schemas.agent import FigureSource, RenderedFigure
 from pypsa_app.backend.services.agent.baseline import (
     BaselineError,
@@ -231,20 +231,15 @@ def render_figure(  # noqa: PLR0913 (the render call's full parameter set)
     if basemaps_dir.is_dir():
         cmd += ["--basemaps", str(basemaps_dir)]
 
-    env = os.environ.copy()
-    env["MPLBACKEND"] = "Agg"
-
     try:
-        result = subprocess.run(  # noqa: S603 (a fixed module path plus this service's own JSON args, not shell input)
+        result = run_command(
             cmd,
             cwd=root,
-            env=env,
-            capture_output=True,
-            text=True,
             timeout=RENDER_TIMEOUT_S,
+            env={"MPLBACKEND": "Agg"},
             check=False,
         )
-    except subprocess.TimeoutExpired as exc:
+    except CommandTimeoutError as exc:
         shutil.rmtree(outdir, ignore_errors=True)
         msg = f"card {plot_id} timed out after {RENDER_TIMEOUT_S}s"
         raise PlotError(msg) from exc
