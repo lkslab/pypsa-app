@@ -129,8 +129,8 @@ function VersionBadge() {
   }, [freshVersion])
 
   if (!version) return null
-  // Drop the local segment (+g<sha>.d<date>), the badge keeps just the release and dev count.
-  const short = version.version.split("+")[0]
+  // Drop the local segment (+g<sha>.d<date>) and the .postN tag, the badge keeps just the release and dev count.
+  const short = version.version.split("+")[0].replace(/\.post\d+/, "")
   return (
     <Tooltip>
       <TooltipTrigger

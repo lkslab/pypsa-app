@@ -6,7 +6,9 @@ dev-chain: github-issues
 
 GitHub issues/PRs currently live on `lkslab/pypsa-app`, not `PyPSA/pypsa-app`. Use `--repo lkslab/pypsa-app` for all `gh` operations.
 
-Greenfield policy: while version < 1.0.0 there is no backwards compatibility. No data migrations, no deprecation paths, no compat shims. Delete, don't preserve. Staging data is disposable. Alembic stays squashed to a single revision: regenerate it with `make migration` (which deletes the old revision, autogenerates a fresh one with the next sequential id, and renders boolean server defaults portably as `sa.false()`), never append. `downgrade()` raises. The app refuses to boot when the live schema diverges from the ORM metadata or carries a revision the code does not know, so after a regeneration recreate the database (the bumped id makes an old one refuse to boot). The `/api/v1` prefix stays, but its contents break freely. Ends at 1.0.0.
+Greenfield policy: while releases carry a prerelease suffix (see Versioning below) there is no backwards compatibility. No data migrations, no deprecation paths, no compat shims. Delete, don't preserve. Staging data is disposable. Alembic stays squashed to a single revision: regenerate it with `make migration` (which deletes the old revision, autogenerates a fresh one with the next sequential id, and renders boolean server defaults portably as `sa.false()`), never append. `downgrade()` raises. The app refuses to boot when the live schema diverges from the ORM metadata or carries a revision the code does not know, so after a regeneration recreate the database (the bumped id makes an old one refuse to boot). The `/api/v1` prefix stays, but its contents break freely. Ends at the first suffix-free (stable) release.
+
+Versioning: CalVer, `YYYY.MINOR.MICRO` (MINOR is the month, MICRO the same-month patch), e.g. `2026.9.0`. Pre-stable releases carry a PEP 440 prerelease suffix (`2026.9.0a1`, tagged `v2026.9.0-alpha`); the first suffix-free tag marks stable and there is no suffix after it. The `/api/v1` prefix carries HTTP API compatibility, not the app version. Tags are prefixed `v`.
 
 ## Common Commands
 
