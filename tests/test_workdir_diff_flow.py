@@ -31,7 +31,11 @@ from pypsa_app.backend.main import create_app
 from pypsa_app.backend.models import Project, SnakedispatchBackend
 from pypsa_app.backend.services import project_workdir, workdir_git
 from pypsa_app.backend.services.project_workdir import project_dir
-from pypsa_app.backend.services.workspace import clone_workspace, ensure_ground_truth
+from pypsa_app.backend.services.workspace import (
+    WorkspaceRequestError,
+    clone_workspace,
+    ensure_ground_truth,
+)
 from tests.helpers.flows import (
     create_project,
     create_project_full,
@@ -252,6 +256,64 @@ def test_clone_workspace_is_idempotent_once(app: FastAPI, db, tmp_path) -> None:
         pinned = fresh.get(Project, project_id)
         assert pinned.workflow_url == repo
         assert pinned.workflow_sha == first
+
+
+def test_clone_workspace_treats_an_existing_clone_as_already_in_progress(
+    app: FastAPI, db, tmp_path
+) -> None:
+    """A concurrent writer's `.git` dir must never be reclone'd into.
+
+    Simulates the race the review flagged: another clone_workspace call already
+    cloned into the workdir (complete, in this test) before this one runs. A
+    second `git clone` into that non-empty directory would fail with git's own
+    stderr naming the absolute destination path, breaching the
+    detail-never-a-path rule. Reading the existing clone's state instead avoids
+    that entirely.
+    """
+    repo = _make_local_repo(tmp_path)
+    project = Project(user_id=_only_user(db), name="p")
+    db.add(project)
+    db.commit()
+    project_id = project.id
+
+    dest = provisioned_dir(project_id)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["git", "clone", repo, str(dest)], check=True, capture_output=True)
+    head_sha = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=dest,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+
+    sha = clone_workspace(project_id, repo, "master")
+
+    assert sha == head_sha
+    with new_session() as fresh:
+        pinned = fresh.get(Project, project_id)
+        assert pinned.workflow_sha == sha
+
+
+def test_clone_workspace_non_git_non_empty_target_error_has_no_path(
+    app: FastAPI, db, tmp_path
+) -> None:
+    """The refusal names the rule, never the server's internal workdir path."""
+    repo = _make_local_repo(tmp_path)
+    project = Project(user_id=_only_user(db), name="p")
+    db.add(project)
+    db.commit()
+    project_id = project.id
+
+    dest = provisioned_dir(project_id)
+    dest.mkdir(parents=True)
+    (dest / "leftover.txt").write_text("not a clone")
+
+    with pytest.raises(WorkspaceRequestError) as exc_info:
+        clone_workspace(project_id, repo, "master")
+
+    assert str(dest) not in str(exc_info.value)
+    assert str(dest.parent) not in str(exc_info.value)
 
 
 # --- workspace routes, against a stubbed clone ---------------------------

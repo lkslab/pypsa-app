@@ -12,6 +12,7 @@ workdir paths.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import shutil
@@ -35,6 +36,8 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.models import Network, Project, Run, User
+
+logger = logging.getLogger(__name__)
 
 
 class WorkdirEntry(NamedTuple):
@@ -71,6 +74,39 @@ def under_projects_root(path: Path) -> bool:
 def has_workflow_clone(project: Project) -> bool:
     """True when the workdir has been materialized as a workflow checkout."""
     return (project_dir(project) / ".git").exists()
+
+
+# The exclude line, directory-anchored so it never matches a file.
+_EXCLUDE_LINE = f"{APP_DIR_NAME}/"
+
+
+def exclude_app_dir(path: Path, *, best_effort: bool = False) -> None:
+    """Keep `.pypsa-app/` out of the checkout's git status at `path`. Idempotent.
+
+    `.git/info/exclude` rather than `.gitignore`, because the ignore file is the
+    checkout's own tracked content and this is the app's business alone. The one
+    shared write path for a fresh clone (`workspace.clone_workspace`), a
+    registered directory (`project_registry.register_project_dir`), and a run's
+    prepared workdir (`run_local._prepare_workdir`).
+
+    best_effort swallows a write failure (logged instead) rather than raising:
+    for a registered directory a read-only `.git` costs the user a dirty status
+    line, not a failed registration or run.
+    """
+    info = path / ".git" / "info"
+    exclude = info / "exclude"
+    try:
+        current = exclude.read_text() if exclude.exists() else ""
+        if _EXCLUDE_LINE in [line.strip() for line in current.splitlines()]:
+            return
+        info.mkdir(parents=True, exist_ok=True)
+        separator = "" if current == "" or current.endswith("\n") else "\n"
+        with exclude.open("a") as handle:
+            handle.write(f"{separator}{_EXCLUDE_LINE}\n")
+    except OSError:
+        if not best_effort:
+            raise
+        logger.warning("Could not write %s", exclude, exc_info=True)
 
 
 def app_dir(project: Project) -> Path:

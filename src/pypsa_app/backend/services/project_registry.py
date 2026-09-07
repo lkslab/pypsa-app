@@ -22,7 +22,7 @@ from pypsa_app.backend.models import Project, User, Visibility
 from pypsa_app.backend.process.command import GitError
 from pypsa_app.backend.schemas.project import DirectoryEntry, DirectoryListingResponse
 from pypsa_app.backend.services import workdir_git
-from pypsa_app.backend.services.project_workdir import ensure_app_dir
+from pypsa_app.backend.services.project_workdir import ensure_app_dir, exclude_app_dir
 from pypsa_app.backend.services.record import SUPPORTED_SOURCE_SUFFIXES
 from pypsa_app.backend.utils.validation import is_http_git_url
 from pypsa_app.constants import APP_DIR_NAME
@@ -31,9 +31,6 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
-
-# The exclude line, directory-anchored so it never matches a file.
-_EXCLUDE_LINE = f"{APP_DIR_NAME}/"
 
 
 def register_project_dir(db: Session, path: Path, user: User) -> Project:
@@ -60,7 +57,7 @@ def register_project_dir(db: Session, path: Path, user: User) -> Project:
         db.refresh(project)
         _write_identity(project)
 
-    _exclude_app_dir(path)
+    exclude_app_dir(path, best_effort=True)
     logger.info(
         "Registered project directory",
         extra={"project_id": str(project.id), "path": str(path)},
@@ -204,25 +201,3 @@ def _write_identity(project: Project) -> None:
     """Stamp the directory with the project it belongs to, overwriting a stale id."""
     identity = ensure_app_dir(project) / "project.json"
     identity.write_text(json.dumps({"project_id": str(project.id)}))
-
-
-def _exclude_app_dir(path: Path) -> None:
-    """Keep `.pypsa-app/` out of the user's git status. Idempotent.
-
-    `.git/info/exclude` rather than `.gitignore`, because the ignore file is the
-    user's tracked content and this is the app's business alone.
-    """
-    info = path / ".git" / "info"
-    exclude = info / "exclude"
-    try:
-        current = exclude.read_text() if exclude.exists() else ""
-        if _EXCLUDE_LINE in [line.strip() for line in current.splitlines()]:
-            return
-        info.mkdir(parents=True, exist_ok=True)
-        separator = "" if current == "" or current.endswith("\n") else "\n"
-        with exclude.open("a") as handle:
-            handle.write(f"{separator}{_EXCLUDE_LINE}\n")
-    except OSError:
-        # A read-only .git costs the user a dirty status line, not a failed
-        # registration.
-        logger.warning("Could not write %s", exclude)

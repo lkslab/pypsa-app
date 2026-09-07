@@ -37,7 +37,11 @@ from pypsa_app.backend.services.callback import (
     pending_callback,
     send_pending,
 )
-from pypsa_app.backend.services.project_workdir import project_dir, snkmt_db_path
+from pypsa_app.backend.services.project_workdir import (
+    exclude_app_dir,
+    project_dir,
+    snkmt_db_path,
+)
 from pypsa_app.backend.services.run_status import (
     REASON_NONZERO_EXIT,
     REASON_PREPARATION_FAILED,
@@ -64,10 +68,6 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
-
-# The app's own directory, excluded from the clone so nothing the app writes
-# can ever read as a user change to the workflow tree.
-_EXCLUDED = ".pypsa-app/"
 
 # How often the local flow's heartbeat bumps the row while snakemake runs. The
 # main thread is blocked streaming the subprocess's stdout for the run's whole
@@ -119,16 +119,6 @@ def _user_dirty(status: str) -> bool:
     return bool(status.strip())
 
 
-def _exclude_app_files(clone_dir: Path) -> None:
-    """Keep the app's own directory out of the clone's git status."""
-    exclude = clone_dir / ".git" / "info" / "exclude"
-    exclude.parent.mkdir(parents=True, exist_ok=True)
-    lines = exclude.read_text().splitlines() if exclude.exists() else []
-    if _EXCLUDED not in lines:
-        lines.append(_EXCLUDED)
-        exclude.write_text("\n".join(lines) + "\n")
-
-
 def _prepare_workdir(spec: RunSpec) -> Workdir:
     """Reuse the project's workflow checkout and report what it holds.
 
@@ -150,7 +140,7 @@ def _prepare_workdir(spec: RunSpec) -> Workdir:
         )
         raise PreparationError(msg)
 
-    _exclude_app_files(clone_dir)
+    exclude_app_dir(clone_dir)
     sha = run_git(["rev-parse", "HEAD"], cwd=clone_dir).stdout.strip()
     dirty = _user_dirty(run_git(["status", "--porcelain"], cwd=clone_dir).stdout)
     return Workdir(path=clone_dir, sha=sha, dirty=dirty)
