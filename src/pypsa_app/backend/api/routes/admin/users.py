@@ -9,8 +9,6 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response
-from sqlalchemy import func, select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.deps import (
@@ -19,26 +17,11 @@ from pypsa_app.backend.api.deps import (
     get_user,
     require_permission,
 )
-from pypsa_app.backend.api.pagination import (
-    FilteredListParams,
-    apply_pagination,
-    list_meta,
-)
-from pypsa_app.backend.auth import session as session_module
-from pypsa_app.backend.auth.password import hash_password
-from pypsa_app.backend.filters import (
-    FieldMap,
-    FieldSpec,
-    apply_filter_to_query,
-    enum_coercer,
-)
+from pypsa_app.backend.api.pagination import FilteredListParams
 from pypsa_app.backend.models import (
-    Network,
     Permission,
-    Run,
     SnakedispatchBackend,
     User,
-    UserRole,
 )
 from pypsa_app.backend.schemas.auth import (
     PasswordResetRequest,
@@ -49,26 +32,12 @@ from pypsa_app.backend.schemas.auth import (
     UserStatsResponse,
 )
 from pypsa_app.backend.schemas.backend import BackendAssign, BackendResponse
-from pypsa_app.backend.schemas.common import ListMeta, MessageResponse
+from pypsa_app.backend.schemas.common import MessageResponse
+from pypsa_app.backend.services import users as users_service
 from pypsa_app.backend.services.email import send_account_approved_email
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
-
-
-_USER_FIELD_MAP: FieldMap = {
-    "role": FieldSpec(User.role, enum_coercer(UserRole)),
-}
-
-
-def _is_last_admin(db: Session, user: User) -> bool:
-    """Whether demoting or disabling this user would leave no admin at all."""
-    if user.role != UserRole.ADMIN:
-        return False
-    admin_count = db.scalar(
-        select(func.count()).select_from(User).where(User.role == UserRole.ADMIN)
-    )
-    return admin_count == 1
 
 
 @router.get("/users")
@@ -78,28 +47,7 @@ def list_users(
     db: Annotated[Session, Depends(get_db)],
 ) -> UserListResponse:
     """List all users"""
-    query = select(User)
-
-    query = apply_filter_to_query(
-        query,
-        filters.filter_q,
-        _USER_FIELD_MAP,
-        text_fields=(User.username, User.email),
-    )
-
-    users_query, total = apply_pagination(
-        query,
-        User,
-        filters,
-        session=db,
-        allowed_sort_fields={"created_at", "username", "email", "last_login", "role"},
-    )
-    users = db.scalars(users_query).all()
-
-    return UserListResponse(
-        data=[UserResponse.model_validate(u) for u in users],
-        meta=ListMeta.model_validate(list_meta(total, filters, len(users))),
-    )
+    return users_service.list_users_page(db, filters)
 
 
 @router.get("/users/{user_id}", response_model=UserResponse)
@@ -116,56 +64,7 @@ def get_user_stats(
     db: Annotated[Session, Depends(get_db)],
 ) -> UserStatsResponse:
     """Aggregated activity stats for a single user."""
-    user_id = user.id
-
-    net_row = db.execute(
-        select(
-            func.count(Network.id),
-            func.coalesce(func.sum(Network.record_size), 0),
-            func.max(Network.created_at),
-        ).where(Network.user_id == user_id)
-    ).one()
-    networks_count, total_storage_bytes, max_network_created = net_row
-
-    run_rows = db.execute(
-        select(Run.status, func.count())
-        .where(Run.user_id == user_id)
-        .group_by(Run.status)
-    ).all()
-    runs_by_status = {str(status): count for status, count in run_rows}
-    runs_total = sum(runs_by_status.values())
-
-    backend_rows = (
-        db.execute(
-            select(SnakedispatchBackend.name, func.count())
-            .join(Run, Run.backend_id == SnakedispatchBackend.id)
-            .where(Run.user_id == user_id)
-            .group_by(SnakedispatchBackend.name)
-        )
-        .tuples()
-        .all()
-    )
-    runs_by_backend = dict(backend_rows)
-
-    max_run_created = db.scalar(
-        select(func.max(Run.created_at)).where(Run.user_id == user_id)
-    )
-
-    candidates = [
-        user.last_login,
-        max_network_created,
-        max_run_created,
-    ]
-    last_activity = max((c for c in candidates if c is not None), default=None)
-
-    return UserStatsResponse(
-        networks_count=networks_count,
-        runs_total=runs_total,
-        runs_by_status=runs_by_status,
-        runs_by_backend=runs_by_backend,
-        total_storage_bytes=int(total_storage_bytes),
-        last_activity=last_activity,
-    )
+    return users_service.user_stats(db, user)
 
 
 @router.post("/users", response_model=UserResponse, status_code=201)
@@ -175,38 +74,7 @@ def create_user(
     db: Annotated[Session, Depends(get_db)],
 ) -> User:
     """Create an active user with a password. USER or ADMIN only."""
-    if body.role not in (UserRole.USER, UserRole.ADMIN):
-        raise HTTPException(400, f"Cannot create a user with role '{body.role.value}'")
-
-    if db.scalar(select(User.id).where(User.username == body.username)) is not None:
-        raise HTTPException(409, "Username already taken")
-    if body.email is not None and (
-        db.scalar(select(User.id).where(User.email == body.email)) is not None
-    ):
-        raise HTTPException(409, "Email already taken")
-
-    user = User(
-        username=body.username,
-        email=body.email,
-        role=body.role,
-        avatar_url=body.avatar_url,
-        password_hash=hash_password(body.password),
-    )
-    db.add(user)
-    try:
-        db.commit()
-    except IntegrityError as e:
-        db.rollback()
-        raise HTTPException(409, "Username or email already taken") from e
-    db.refresh(user)
-
-    logger.info(
-        "User created: %s (role=%s) by %s",
-        user.username,
-        body.role,
-        admin.username,
-    )
-    return user
+    return users_service.create_user(db, body, actor=admin)
 
 
 @router.patch("/users/{user_id}/role", response_model=UserResponse)
@@ -217,25 +85,7 @@ def update_user_role(
     db: Annotated[Session, Depends(get_db)],
 ) -> User:
     """Update user role"""
-    if role_update.role != UserRole.ADMIN and _is_last_admin(db, user):
-        raise HTTPException(409, "Cannot demote the last admin")
-    if user.id == admin.id and role_update.role != UserRole.ADMIN:
-        raise HTTPException(400, "Cannot remove your own admin role")
-
-    old_role = user.role
-    user.role = role_update.role
-    db.commit()
-    db.refresh(user)
-
-    logger.info(
-        "User role updated: %s (%s -> %s) by %s",
-        user.username,
-        old_role,
-        user.role,
-        admin.username,
-    )
-
-    return user
+    return users_service.update_role(db, user, role_update.role, actor=admin)
 
 
 @router.post("/users/{user_id}/approve", response_model=UserResponse)
@@ -246,26 +96,16 @@ def approve_user(
     db: Annotated[Session, Depends(get_db)],
 ) -> User:
     """Approve a pending user"""
-    if user.role != UserRole.PENDING:
-        raise HTTPException(
-            400,
-            f"User is not pending approval (current role: {user.role.value})",
-        )
+    approved = users_service.approve_user(db, user, actor=admin)
 
-    user.role = UserRole.USER
-    db.commit()
-    db.refresh(user)
-
-    logger.info("User approved: %s by %s", user.username, admin.username)
-
-    if user.email:
+    if approved.email:
         background_tasks.add_task(
             send_account_approved_email,
-            user.username,
-            user.email,
+            approved.username,
+            approved.email,
         )
 
-    return user
+    return approved
 
 
 @router.post("/users/{user_id}/reset-password", status_code=204)
@@ -276,17 +116,7 @@ def reset_user_password(
     db: Annotated[Session, Depends(get_db)],
 ) -> Response:
     """Set a user's password. No current password needed, this is an admin act."""
-    user.password_hash = hash_password(body.password)
-    db.commit()
-
-    # Revoke all of the target's sessions so the old password's holder is out.
-    # A store outage must not undo the committed reset.
-    try:
-        session_module.get_session_store().delete_user_sessions(user.id)
-    except session_module.STORE_TRANSIENT_ERRORS:
-        logger.exception("Could not revoke sessions after password reset")
-
-    logger.info("Password reset for %s by %s", user.username, admin.username)
+    users_service.reset_password(db, user, body.password, actor=admin)
     return Response(status_code=204)
 
 
@@ -297,13 +127,7 @@ def deactivate_user(
     db: Annotated[Session, Depends(get_db)],
 ) -> Response:
     """Block a user's login by moving them to pending. Also serves as reject."""
-    if _is_last_admin(db, user):
-        raise HTTPException(409, "Cannot deactivate the last admin")
-
-    user.role = UserRole.PENDING
-    db.commit()
-
-    logger.info("User deactivated: %s by %s", user.username, admin.username)
+    users_service.deactivate_user(db, user, actor=admin)
     return Response(status_code=204)
 
 
@@ -314,15 +138,7 @@ def delete_user(
     db: Annotated[Session, Depends(get_db)],
 ) -> MessageResponse:
     """Delete a user"""
-    if user.id == admin.id:
-        raise HTTPException(400, "Cannot delete yourself")
-
-    username = user.username
-    db.delete(user)
-    db.commit()
-
-    logger.info("User deleted: %s by %s", username, admin.username)
-
+    username = users_service.delete_user(db, user, actor=admin)
     return MessageResponse(message=f"User {username} deleted successfully")
 
 
