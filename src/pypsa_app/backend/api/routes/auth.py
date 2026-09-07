@@ -28,9 +28,20 @@ from pypsa_app.backend.schemas.auth import (
 )
 from pypsa_app.backend.services import auth as auth_service
 from pypsa_app.backend.services.email import send_new_user_pending_email
+from pypsa_app.backend.services.runtime_settings import password_login_enabled
 from pypsa_app.backend.settings import SESSION_COOKIE_NAME, settings
 
 router = APIRouter()
+
+
+def _require_password_login(db: Session) -> None:
+    """403 the password routes when the instance is OIDC-only and unoverridden.
+
+    Logout and /me stay reachable either way; only the routes that create or
+    verify a password go through this.
+    """
+    if not password_login_enabled(db):
+        raise HTTPException(status_code=403, detail="Password login is disabled")
 
 
 def _sign_in(response: Response, user: User) -> None:
@@ -54,6 +65,7 @@ def setup(
     The password-less system row from local mode does not count, so a reused
     database still reaches setup.
     """
+    _require_password_login(db)
     user = auth_service.setup(db, body)
     _sign_in(response, user)
     return user
@@ -71,6 +83,7 @@ def register(
     db: Annotated[Session, Depends(get_db)],
 ) -> User:
     """Register a pending account awaiting admin approval."""
+    _require_password_login(db)
     result = auth_service.register(db, body)
 
     # Notify admins out of band. A failed send must not fail the signup, so it
@@ -92,6 +105,7 @@ def login(
     db: Annotated[Session, Depends(get_db)],
 ) -> User:
     """Sign in by username or email. 401 on bad creds, 403 for a pending user."""
+    _require_password_login(db)
     user = auth_service.login(db, body)
     _sign_in(response, user)
     return user
@@ -123,6 +137,7 @@ def change_password(
     user: Annotated[User | None, Depends(get_current_user_optional)],
 ) -> Response:
     """Change the signed-in user's password. 403 on a wrong current password."""
+    _require_password_login(db)
     if user is None:
         raise HTTPException(status_code=401, detail="Authentication required")
 

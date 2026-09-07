@@ -695,6 +695,126 @@ def test_setup_not_required_under_oidc_only_with_no_users(
     assert auth["setup_required"] is False
 
 
+def test_setup_403s_under_oidc_only(build_app: Callable[..., FastAPI]) -> None:
+    app = build_app(oidc_only=True)
+
+    res = TestClient(app).post(
+        "/auth/setup",
+        json={
+            "username": "root",
+            "email": "root@example.com",
+            "password": GOOD_PASSWORD,
+        },
+    )
+
+    assert res.status_code == 403
+    assert res.json()["detail"] == "Password login is disabled"
+
+
+def test_register_403s_under_oidc_only(build_app: Callable[..., FastAPI]) -> None:
+    app = build_app(oidc_only=True, auth_registration_enabled=True)
+
+    res = TestClient(app).post(
+        "/auth/register",
+        json={
+            "username": "newbie",
+            "email": "n@example.com",
+            "password": GOOD_PASSWORD,
+        },
+    )
+
+    assert res.status_code == 403
+
+
+def test_login_403s_under_oidc_only(build_app: Callable[..., FastAPI]) -> None:
+    app = build_app(oidc_only=True)
+    _seed_user("alice", email="alice@example.com")
+
+    res = TestClient(app).post(
+        "/auth/login", json={"identifier": "alice", "password": GOOD_PASSWORD}
+    )
+
+    assert res.status_code == 403
+
+
+def test_password_change_403s_under_oidc_only(
+    build_app: Callable[..., FastAPI],
+) -> None:
+    """Password login enabled at login time, then turned off before the change."""
+    app = build_app(oidc_only=True)
+    with new_session() as db:
+        runtime_settings.set_value(
+            db, runtime_settings.KEY_PASSWORD_LOGIN_OVERRIDE, "true"
+        )
+    _seed_user("alice", email="alice@example.com")
+
+    with TestClient(app) as client:
+        client.post(
+            "/auth/login", json={"identifier": "alice", "password": GOOD_PASSWORD}
+        )
+        with new_session() as db:
+            runtime_settings.set_value(
+                db, runtime_settings.KEY_PASSWORD_LOGIN_OVERRIDE, None
+            )
+        res = client.put(
+            "/auth/password",
+            json={
+                "current_password": GOOD_PASSWORD,
+                "new_password": "brand-new-secret",
+            },
+        )
+
+    assert res.status_code == 403
+
+
+def test_override_reenables_the_password_routes(
+    build_app: Callable[..., FastAPI],
+) -> None:
+    app = build_app(oidc_only=True)
+    with new_session() as db:
+        runtime_settings.set_value(
+            db, runtime_settings.KEY_PASSWORD_LOGIN_OVERRIDE, "true"
+        )
+
+    res = TestClient(app).post(
+        "/auth/setup",
+        json={
+            "username": "root",
+            "email": "root@example.com",
+            "password": GOOD_PASSWORD,
+        },
+    )
+
+    assert res.status_code == 201
+
+
+def test_logout_and_me_untouched_under_oidc_only(
+    build_app: Callable[..., FastAPI],
+) -> None:
+    """Logout and /me stay reachable even though password login is off."""
+    app = build_app(oidc_only=True)
+    with new_session() as db:
+        runtime_settings.set_value(
+            db, runtime_settings.KEY_PASSWORD_LOGIN_OVERRIDE, "true"
+        )
+    _seed_user("alice", email="alice@example.com")
+
+    with TestClient(app) as client:
+        login = client.post(
+            "/auth/login", json={"identifier": "alice", "password": GOOD_PASSWORD}
+        )
+        assert login.status_code == 200
+
+        with new_session() as db:
+            runtime_settings.set_value(
+                db, runtime_settings.KEY_PASSWORD_LOGIN_OVERRIDE, None
+            )
+
+        assert client.get("/auth/me").status_code == 200
+        assert client.post("/auth/logout").status_code == 204
+        assert client.get("/auth/me").status_code == 401
+
+
 def test_admin_bot_management_route_is_gone(
     build_app: Callable[..., FastAPI],
     fake_session_store,
