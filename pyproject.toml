@@ -44,6 +44,9 @@ dependencies = [
     "limits>=5.8,<6",
     "argon2-cffi>=25.1,<26",
     "prefect>=3.4,<4",
+    # Already installed transitively via Prefect, declared directly since
+    # observability/metrics.py imports it.
+    "prometheus-client>=0.21,<1",
     # referee parses tracker/bundle YAML in backend core.
     "pyyaml>=6,<7",
 ]
@@ -58,6 +61,7 @@ server = [
     # prefer the separate httpx2 package (pulled in transitively by the agent
     # extra) over httpx, which respx (pinned to httpx) cannot intercept.
     "authlib>=1.6,<1.8",
+    "sentry-sdk[fastapi]>=2.30,<3",
 ]
 
 agent = [

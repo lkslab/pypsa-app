@@ -847,6 +847,53 @@ export interface paths {
         patch: operations["update_session_api_v1_agent_sessions__session_id__patch"];
         trace?: never;
     };
+    "/api/v1/agent/sessions/{session_id}/artifacts/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Check Session Artifacts
+         * @description Run the report and tracker checks at stage, for an owner or reader.
+         *
+         *     Mirrors the back-channel check route the model itself uses. Registered
+         *     ahead of ``/artifacts/{name}`` so "check" is never swallowed as an
+         *     artifact name.
+         */
+        get: operations["check_session_artifacts_api_v1_agent_sessions__session_id__artifacts_check_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/sessions/{session_id}/artifacts/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Session Artifact
+         * @description Peek a session artifact for an owner or reader, never scaffolding it.
+         *
+         *     Unlike the model's own back-channel read, an observer leaves no trace in
+         *     the session dir: a fresh report.md/tracker.yaml stay unwritten.
+         */
+        get: operations["get_session_artifact_api_v1_agent_sessions__session_id__artifacts__name__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agent/sessions/{session_id}/cancel": {
         parameters: {
             query?: never;
@@ -5662,6 +5709,71 @@ export interface operations {
             };
         };
     };
+    check_session_artifacts_api_v1_agent_sessions__session_id__artifacts_check_get: {
+        parameters: {
+            query?: {
+                stage?: "scoping" | "pre-bundle" | "post-oracle";
+            };
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentArtifactCheckResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_session_artifact_api_v1_agent_sessions__session_id__artifacts__name__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArtifactContent"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     cancel_api_v1_agent_sessions__session_id__cancel_post: {
         parameters: {
             query?: never;
@@ -7768,9 +7880,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": unknown;
                 };
             };
         };

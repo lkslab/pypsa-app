@@ -59,6 +59,8 @@ EXPECTED_SERVER_ONLY = {
     "smtp_password",
     "smtp_use_tls",
     "smtp_from_address",
+    "sentry_dsn",
+    "sentry_environment",
 }
 
 # Every field the SERVER_ONLY_FIELDS matrix rejects under MODE=local, minus

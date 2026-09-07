@@ -143,6 +143,16 @@ def _start_serve_thread(
     return thread
 
 
+def is_serving() -> bool:
+    """Whether both local serve loops are up, the local-mode worker health check."""
+    return bool(
+        _serve_thread
+        and _serve_thread.is_alive()
+        and _run_serve_thread
+        and _run_serve_thread.is_alive()
+    )
+
+
 def start_local_prefect() -> None:
     """Serve the background flows in this process, on daemon threads.
 

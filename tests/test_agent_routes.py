@@ -31,7 +31,8 @@ from pypsa_app.backend.models import (
     Visibility,
 )
 from pypsa_app.backend.services import backend_registry as registry_module
-from pypsa_app.backend.services.project_workdir import project_dir
+from pypsa_app.backend.services.agent.artifacts import peek_artifact, write_artifact
+from pypsa_app.backend.services.project_workdir import project_dir, session_dir
 from pypsa_app.backend.settings import API_V1_PREFIX, Settings
 from pypsa_app.backend.tasks import run_hpc
 from pypsa_app.backend.utils.agent_token import mint_turn_token
@@ -1353,6 +1354,144 @@ def test_agent_promote_without_project_is_409(
     )
 
     assert r.status_code == 409
+
+
+# --- owner-facing artifact routes -------------------------------------------
+
+
+def _session_with_project(db: Session, user: User) -> tuple[str, Project]:
+    """A session in a fresh project owned by user, its clone marker set."""
+    project = _add_project(db, user)
+    session = AgentSession(user_id=user.id, project_id=project.id)
+    db.add(session)
+    db.commit()
+    _mark_workflow_cloned(project)
+    return str(session.id), project
+
+
+def test_owner_artifact_missing_before_any_write_is_404(
+    agent_client: TestClient, db: Session
+) -> None:
+    session_id, _project = _session_with_project(db, _caller(db))
+
+    r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/artifacts/report.md")
+
+    assert r.status_code == 404
+
+
+def test_owner_artifact_reads_back_exact_written_content(
+    agent_client: TestClient, db: Session
+) -> None:
+    session_id, project = _session_with_project(db, _caller(db))
+    write_artifact(project, uuid.UUID(session_id), "report.md", "# My Study\n")
+
+    r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/artifacts/report.md")
+
+    assert r.status_code == 200
+    assert r.json() == {"name": "report.md", "content": "# My Study\n"}
+
+
+def test_owner_artifact_bundle_yaml_absent_is_404(
+    agent_client: TestClient, db: Session
+) -> None:
+    session_id, _project = _session_with_project(db, _caller(db))
+
+    r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/artifacts/bundle.yaml")
+
+    assert r.status_code == 404
+
+
+def test_owner_artifact_unknown_name_is_404(
+    agent_client: TestClient, db: Session
+) -> None:
+    session_id, _project = _session_with_project(db, _caller(db))
+
+    r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/artifacts/notes.txt")
+
+    assert r.status_code == 404
+
+
+def test_a_strangers_artifact_read_is_404(
+    agent_client: TestClient, other_user_client: TestClient, db: Session
+) -> None:
+    session_id, _project = _session_with_project(db, _caller(db))
+
+    r = other_user_client.get(
+        f"{AGENT_PREFIX}/sessions/{session_id}/artifacts/report.md"
+    )
+
+    assert r.status_code == 404
+
+
+def test_artifact_read_without_a_project_is_409(agent_client: TestClient) -> None:
+    session_id = _create_session(agent_client)
+
+    r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/artifacts/report.md")
+
+    assert r.status_code == 409
+    assert r.json()["detail"] == "Session has no project"
+
+
+def test_owner_artifact_check_reports_two_verdicts_and_passed(
+    agent_client: TestClient, db: Session
+) -> None:
+    session_id, _project = _session_with_project(db, _caller(db))
+
+    r = agent_client.get(
+        f"{AGENT_PREFIX}/sessions/{session_id}/artifacts/check",
+        params={"stage": "scoping"},
+    )
+
+    assert r.status_code == 200
+    body = r.json()
+    assert body["stage"] == "scoping"
+    assert body["run_prefix"] is None
+    assert isinstance(body["passed"], bool)
+    assert set(body) >= {"report", "tracker", "passed"}
+
+
+def test_artifact_check_bad_stage_is_422(agent_client: TestClient, db: Session) -> None:
+    session_id, _project = _session_with_project(db, _caller(db))
+
+    r = agent_client.get(
+        f"{AGENT_PREFIX}/sessions/{session_id}/artifacts/check",
+        params={"stage": "nope"},
+    )
+
+    assert r.status_code == 422
+
+
+def test_artifact_check_without_a_project_is_409(agent_client: TestClient) -> None:
+    session_id = _create_session(agent_client)
+
+    r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/artifacts/check")
+
+    assert r.status_code == 409
+    assert r.json()["detail"] == "Session has no project"
+
+
+def test_a_strangers_artifact_check_is_404(
+    agent_client: TestClient, other_user_client: TestClient, db: Session
+) -> None:
+    session_id, _project = _session_with_project(db, _caller(db))
+
+    r = other_user_client.get(
+        f"{AGENT_PREFIX}/sessions/{session_id}/artifacts/check",
+    )
+
+    assert r.status_code == 404
+
+
+def test_peek_artifact_leaves_a_fresh_session_dir_without_report(
+    db: Session,
+) -> None:
+    """The observer route never scaffolds and leaves no trace."""
+    session_id, project = _session_with_project(db, _caller(db))
+
+    content = peek_artifact(project, uuid.UUID(session_id), "report.md")
+
+    assert content is None
+    assert not (session_dir(project, uuid.UUID(session_id)) / "report.md").is_file()
 
 
 # --- back-channel workspace ------------------------------------------------

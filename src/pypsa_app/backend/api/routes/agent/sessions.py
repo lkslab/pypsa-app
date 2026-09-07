@@ -28,7 +28,9 @@ from pypsa_app.backend.models import (
     utcnow,
 )
 from pypsa_app.backend.permissions import has_permission
+from pypsa_app.backend.referee.verdict import Stage
 from pypsa_app.backend.schemas.agent import (
+    AgentArtifactCheckResponse,
     AgentMessageCreate,
     AgentMessageResponse,
     AgentSessionCreate,
@@ -37,11 +39,19 @@ from pypsa_app.backend.schemas.agent import (
     PendingRun,
     TurnStartedResponse,
 )
+from pypsa_app.backend.schemas.artifacts import ArtifactContent
+from pypsa_app.backend.services.agent.artifacts import (
+    ArtifactError,
+    check_artifacts,
+    latest_bundle_run_id,
+    peek_artifact,
+)
 from pypsa_app.backend.services.agent.capability import agent_capability
 from pypsa_app.backend.services.agent.figures import FIGURE_MEDIA, figure_path
 from pypsa_app.backend.services.agent.history import build_history
 from pypsa_app.backend.services.agent.session import delete_agent_session
 from pypsa_app.backend.services.agent.turns import cancel_turn, get_buffer, start_turn
+from pypsa_app.backend.services.project_workdir import WorkspaceNotReadyError
 from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
 
 router = APIRouter()
@@ -225,6 +235,67 @@ def get_agent_figure(
     if media_type in ("text/html", "image/svg+xml"):
         headers["Content-Security-Policy"] = "sandbox allow-scripts"
     return FileResponse(path, media_type=media_type, headers=headers)
+
+
+@router.get("/sessions/{session_id}/artifacts/check")
+def check_session_artifacts(
+    session_id: uuid.UUID,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_active_user)],
+    stage: Stage = "scoping",
+) -> AgentArtifactCheckResponse:
+    """Run the report and tracker checks at stage, for an owner or reader.
+
+    Registered ahead of ``/artifacts/{name}`` so check is never swallowed as
+    an artifact name.
+    """
+    session = _readable_session(db, user, session_id)
+    project = session.project
+    if project is None:
+        raise HTTPException(409, "Session has no project")
+    run_prefix = (
+        latest_bundle_run_id(db, session.id) if stage == "post-oracle" else None
+    )
+    try:
+        verdicts = check_artifacts(project, session.id, stage, run_prefix)
+    except ArtifactError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except WorkspaceNotReadyError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    report = verdicts["report.md"]
+    tracker = verdicts["tracker.yaml"]
+    return AgentArtifactCheckResponse(
+        stage=stage,
+        run_prefix=run_prefix,
+        report=report,
+        tracker=tracker,
+        passed=not report.failed and not tracker.failed,
+    )
+
+
+@router.get("/sessions/{session_id}/artifacts/{name}")
+def get_session_artifact(
+    session_id: uuid.UUID,
+    name: str,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_active_user)],
+) -> ArtifactContent:
+    """Peek a session artifact for an owner or reader, never scaffolding it.
+
+    Unlike the model's own back-channel read, an observer leaves no trace.
+    A fresh report.md/tracker.yaml stay unwritten.
+    """
+    session = _readable_session(db, user, session_id)
+    project = session.project
+    if project is None:
+        raise HTTPException(409, "Session has no project")
+    try:
+        content = peek_artifact(project, session.id, name)
+    except ArtifactError as exc:
+        raise HTTPException(404, "Unknown artifact") from exc
+    if content is None:
+        raise HTTPException(404, f"{name} does not exist yet")
+    return ArtifactContent(name=name, content=content)
 
 
 TITLE_MAX_LENGTH = 80
