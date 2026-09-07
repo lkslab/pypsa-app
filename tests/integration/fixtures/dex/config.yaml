@@ -1,0 +1,39 @@
+# Dex config for the integration suite's real-IdP coverage (tests/integration/test_oidc.py).
+# Mounted read-only into the dex container by compose/compose.test.yaml at the
+# image's default config path, so no command override is needed.
+#
+# In-memory storage: nothing here needs to survive a stack restart, and a fresh
+# store on every boot keeps the suite deterministic.
+#
+# The one static user's password is "oidc-password" (plaintext, documented here
+# and in test_oidc.py since staticPasswords only ever stores a hash). The hash
+# below is bcrypt("oidc-password"), generated once with:
+#   htpasswd -bnBC 10 "" oidc-password | tr -d ':\n'
+
+issuer: http://dex:5556/dex
+
+storage:
+  type: memory
+
+web:
+  http: 0.0.0.0:5556
+
+oauth2:
+  skipApprovalScreen: true
+  passwordConnector: local
+
+staticClients:
+- id: pypsa-app
+  secret: integration-test-oidc-secret
+  name: pypsa-app
+  redirectURIs:
+  - http://localhost:8000/api/v1/auth/oidc/callback
+
+enablePasswordDB: true
+
+staticPasswords:
+- email: "oidc-user@example.com"
+  username: "oidc-user"
+  userID: "08a8684b-db88-4b73-90a9-3cd1661f5466"
+  # bcrypt("oidc-password")
+  hash: "$2y$10$4J6fMn8iKRARQ4xDFkFMR.Bu6JRFjn/TZ/NYEN1q1UHufJsiPfz.6"
