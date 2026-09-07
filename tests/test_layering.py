@@ -12,7 +12,8 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-BACKEND_ROOT = Path(__file__).resolve().parent.parent / "src" / "pypsa_app" / "backend"
+SRC_ROOT = Path(__file__).resolve().parent.parent / "src"
+BACKEND_ROOT = SRC_ROOT / "pypsa_app" / "backend"
 
 # Layers below the API: none of them may know FastAPI exists, or reach up into
 # the routing layer that translates a DomainError to HTTP.
@@ -52,6 +53,24 @@ def imports_of(path: Path) -> set[str]:
 def _python_files(package: str) -> list[Path]:
     directory = BACKEND_ROOT / package
     return sorted(directory.rglob("*.py")) if directory.is_dir() else []
+
+
+def names_and_attrs_of(path: Path) -> set[str]:
+    """Every bare name and attribute access `path` contains.
+
+    `ast.Name.id` catches a plain reference (`workdir_root`, a local or a
+    parameter), `ast.Attribute.attr` catches `settings.projects_path`-style
+    access — together the one AST walk a rule needs to prove an identifier
+    never appears in a module, independent of how it is reached.
+    """
+    tree = ast.parse(path.read_text(), filename=str(path))
+    found: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name):
+            found.add(node.id)
+        elif isinstance(node, ast.Attribute):
+            found.add(node.attr)
+    return found
 
 
 def _matches(modules: set[str], *prefixes: str) -> set[str]:
@@ -97,4 +116,38 @@ def test_routes_never_import_other_route_modules() -> None:
         offending = route_imports - _matches(route_imports, _ALLOWED_ROUTE_IMPORT)
         if offending:
             offenders[str(path.relative_to(BACKEND_ROOT))] = offending
+    assert not offenders, offenders
+
+
+# The workdir path is resolved exactly once, in project_workdir.py: everywhere
+# else derives it from a value that module already handed back (a Project's
+# resolved dir, an HpcRunSpec's workdir, a ProjectDirInfo's workdir), never
+# from these raw settings again.
+_WORKDIR_ROOT_NAMES = frozenset({"projects_path", "projects_root", "workdir_root"})
+_WORKDIR_ROOT_ALLOWED_FILES = frozenset(
+    {
+        "pypsa_app/backend/settings.py",
+        "pypsa_app/backend/services/project_workdir.py",
+    }
+)
+
+
+def test_workdir_root_names_are_confined_to_settings_and_project_workdir() -> None:
+    """`projects_path`/`projects_root`/`workdir_root` never appear outside the
+    two modules allowed to read them, across the whole backend, the agent
+    service, and snakedispatch.
+    """
+    packages = (
+        SRC_ROOT / "pypsa_app",
+        SRC_ROOT / "agent",
+        SRC_ROOT / "snakedispatch",
+    )
+    offenders = {
+        str(path.relative_to(SRC_ROOT)): hits
+        for package in packages
+        for path in (sorted(package.rglob("*.py")) if package.is_dir() else [])
+        if str(path.relative_to(SRC_ROOT)) not in _WORKDIR_ROOT_ALLOWED_FILES
+        for hits in [names_and_attrs_of(path) & _WORKDIR_ROOT_NAMES]
+        if hits
+    }
     assert not offenders, offenders

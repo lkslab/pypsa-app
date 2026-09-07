@@ -176,7 +176,9 @@ the same project row on re-registration. App-owned
 state lives in a git-excluded `.pypsa-app/` inside it (`project.json`, promoted networks, the run
 control files snakedispatch writes). Listings and file resolution hide every dot-prefixed segment, so
 `.pypsa-app/`, `.git/` and `.snakemake/` never surface through the API.
-`backend/services/project_workdir.py` is the only module allowed to touch workdir paths.
+`backend/services/project_workdir.py` is the only module allowed to touch workdir paths. The app
+hands snakedispatch and the agent the resolved absolute path (`workdir_path`, `ProjectDirInfo.workdir`);
+neither derives a project directory from an id.
 
 ### Execution flow
 
