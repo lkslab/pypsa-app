@@ -258,6 +258,37 @@ describe("ProjectAssistantPanel", () => {
     expect(screen.queryByRole("button", { name: "Start chat" })).not.toBeInTheDocument()
     expect(http.requests.some((r) => r.path === SESSIONS_PATH)).toBe(false)
   })
+
+  it("shows the header and the wide heading for an empty session when filling", async () => {
+    routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
+    renderUi(<ProjectAssistantPanel projectId={ALPHA} fill />)
+
+    await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
+    expect(
+      await screen.findByRole("heading", { name: "Where would you like to start?" }),
+    ).toBeInTheDocument()
+  })
+
+  it("shows the Start chat CTA and no heading when filling with no sessions", async () => {
+    routes({ sessions: [] })
+    renderUi(<ProjectAssistantPanel projectId={ALPHA} fill />)
+
+    expect(await screen.findAllByRole("button", { name: "Start chat" })).toHaveLength(2)
+    expect(
+      screen.queryByRole("heading", { name: "Where would you like to start?" }),
+    ).not.toBeInTheDocument()
+  })
+
+  it("keeps the greeting inside the log for an empty session when not filling", async () => {
+    routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
+    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
+
+    await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
+    expect(
+      screen.queryByRole("heading", { name: "Where would you like to start?" }),
+    ).not.toBeInTheDocument()
+    expect(await screen.findByText("Where would you like to start?")).toBeInTheDocument()
+  })
 })
 
 /**

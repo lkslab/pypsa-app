@@ -3,7 +3,9 @@
  * page, but every session it opens or starts belongs to this project, which is
  * also what the agent is allowed to reach. The open session lives in the layout
  * store, so each project comes back to the one it was left on. The panel swaps
- * between the conversation and a full session-history view.
+ * between the conversation and a full session-history view. `fill` distinguishes
+ * the wide, editor-less presentation from the narrow side pane; the header looks
+ * the same in both.
  */
 import { useState } from "react"
 import { History, Sparkles } from "lucide-react"
@@ -14,10 +16,17 @@ import { SessionHistory } from "./SessionHistory"
 import { RunStatusDot } from "@/components/run-status"
 import type { RunStatus } from "@/lib/api/client"
 import { projectFilterQ, useAgentSessions, useCreateAgentSession } from "@/lib/api/queries"
+import { cn } from "@/lib/utils"
 import { useAuth } from "@/stores/auth"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 
-export default function ProjectAssistantPanel({ projectId }: { projectId: string }) {
+export default function ProjectAssistantPanel({
+  projectId,
+  fill,
+}: {
+  projectId: string
+  fill?: boolean
+}) {
   const { agentEnabled, mode } = useAuth()
   const openedId = useWorkspaceLayout((s) => s.activeSessions[projectId])
   const setActiveSession = useWorkspaceLayout((s) => s.setActiveSession)
@@ -80,9 +89,14 @@ export default function ProjectAssistantPanel({ projectId }: { projectId: string
         </Button>
       </div>
       {active ? (
-        <ChatPane key={active.id} sessionId={active.id} projectId={projectId} />
+        <ChatPane key={active.id} sessionId={active.id} projectId={projectId} fill={fill} />
       ) : (
-        <div className="flex flex-1 flex-col items-start justify-center gap-3 px-4">
+        <div
+          className={cn(
+            "flex flex-1 flex-col justify-center gap-3 px-4",
+            fill ? "items-center text-center" : "items-start",
+          )}
+        >
           <Sparkles className="size-6 text-muted-foreground" />
           <p className="text-panel text-muted-foreground">
             Ask about this project's networks, or have a report written.
