@@ -783,7 +783,7 @@ def test_settle_bundle_run_pass_updates_manifest_and_resume_prompt(
     calls: list[dict] = []
     monkeypatch.setattr(resume_module, "start_turn", lambda **kw: calls.append(kw))
 
-    asyncio.run(start_resume_turn(run.id))
+    asyncio.run(start_resume_turn(run.id, app.state.backend_registry))
 
     db.refresh(session)
     prompt_text = session.messages[0].parts["parts"][0]["text"]

@@ -19,6 +19,7 @@ from starlette.concurrency import run_in_threadpool
 
 from pypsa_app.backend.api.deps import (
     Authorized,
+    get_backend_registry,
     get_db,
     load_run,
     require_permission,
@@ -51,6 +52,7 @@ from pypsa_app.backend.schemas.project import (
 )
 from pypsa_app.backend.schemas.run import ConfigDeviationsResponse
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
+from pypsa_app.backend.services.backend_registry import BackendRegistry
 from pypsa_app.backend.services.config_deviations import compute_deviations
 from pypsa_app.backend.services.network_import import commit_imported_network
 from pypsa_app.backend.services.project import (
@@ -170,6 +172,7 @@ def update_project(
 def delete_project(
     auth: Annotated[Authorized[Project], Depends(require_project("modify"))],
     db: Annotated[Session, Depends(get_db)],
+    registry: Annotated[BackendRegistry, Depends(get_backend_registry)],
 ) -> MessageResponse:
     """Delete a project and everything in it.
 
@@ -180,7 +183,7 @@ def delete_project(
     project_id = project.id
     registered = project.path is not None
     try:
-        delete_project_cascade(project, db)
+        delete_project_cascade(project, db, registry)
     except Exception as exc:
         # Deletes commit per object, so a failure leaves the project partly
         # emptied. Undo only what is still pending and report the failure.

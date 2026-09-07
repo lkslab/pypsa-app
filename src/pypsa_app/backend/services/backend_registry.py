@@ -1,8 +1,14 @@
-"""Registry mapping backend IDs to SnakedispatchClient instances."""
+"""Registry mapping backend IDs to SnakedispatchClient instances, and the
+startup DB sync that feeds it.
+"""
 
 import logging
 import uuid
+from collections.abc import Iterable, Mapping
 from typing import NamedTuple
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from pypsa_app.backend.models import SnakedispatchBackend
 from pypsa_app.backend.services.snakedispatch import (
@@ -94,9 +100,91 @@ class BackendRegistry:
         """Remove all registrations."""
         self._backends = {}
 
+    def load(self, rows: Iterable[SnakedispatchBackend]) -> None:
+        """Replace every registration with the active rows in ``rows``.
 
-# Module-level singleton
-backend_registry = BackendRegistry()
+        Called by the lifespan after ``sync_backends``/``sync_local_backend``
+        has committed, so ids are always real DB ids. An inactive row is
+        dropped silently rather than registered and immediately unreachable.
+        """
+        self.clear()
+        for row in rows:
+            if row.is_active:
+                self.register(row.id, row.name, row.url)
+
+
+def sync_backends(
+    db: Session, configured: Mapping[str, str]
+) -> list[SnakedispatchBackend]:
+    """Upsert ``configured`` (name -> url) into the DB. Commits, returns every row.
+
+    A configured name updates its url and flips ``is_active`` on; a name no
+    longer configured flips off rather than being deleted, so a run that still
+    points at it keeps a display name; anything left in ``configured`` after
+    matching existing rows is a brand new backend, inserted active. Includes
+    both active and inactive rows in the return, so a caller wanting only the
+    live set filters on ``is_active`` itself (``BackendRegistry.load`` does).
+    """
+    remaining = dict(configured)
+    for backend in db.scalars(select(SnakedispatchBackend)).all():
+        if backend.name in remaining:
+            backend.url = remaining.pop(backend.name)
+            backend.is_active = True
+        else:
+            backend.is_active = False
+
+    for name, url in remaining.items():
+        db.add(SnakedispatchBackend(name=name, url=url, is_active=True))
+
+    db.commit()
+    return list(db.scalars(select(SnakedispatchBackend)).all())
+
+
+def sync_local_backend(db: Session) -> SnakedispatchBackend:
+    """Upsert the single local sentinel row, deactivating every other row.
+
+    Local runs execute as a Prefect flow, not through a SnakedispatchClient, so
+    the row this seeds carries no client once registered (see ``_make_client``).
+    """
+    local_row = None
+    for backend in db.scalars(select(SnakedispatchBackend)).all():
+        if backend.name == LOCAL_BACKEND_NAME:
+            backend.url = LOCAL_BACKEND_URL
+            backend.is_active = True
+            local_row = backend
+        else:
+            backend.is_active = False
+
+    if local_row is None:
+        local_row = SnakedispatchBackend(
+            name=LOCAL_BACKEND_NAME, url=LOCAL_BACKEND_URL, is_active=True
+        )
+        db.add(local_row)
+
+    db.commit()
+    return local_row
+
+
+def probe_backends(registry: BackendRegistry) -> None:
+    """Non-fatal startup health check over every client the registry holds.
+
+    Logs at INFO on success, WARNING on failure; never raises, so an
+    unreachable backend at startup does not stop the app from serving.
+    """
+    for backend_id, client in registry.all_clients().items():
+        name = registry.get_name(backend_id)
+        try:
+            health = client.health_check()
+            logger.info(
+                "Snakedispatch backend %s connected: %s", name, health.get("status")
+            )
+        except Exception as e:
+            logger.warning(
+                "Snakedispatch backend %s unreachable at startup: %s",
+                name,
+                e,
+                exc_info=True,
+            )
 
 
 def is_local_backend(backend: SnakedispatchBackend | None) -> bool:

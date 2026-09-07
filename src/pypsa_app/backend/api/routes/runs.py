@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from pypsa_app.backend.api.deps import (
     UNSET,
     Authorized,
+    get_backend_registry,
     get_db,
     load_project,
     require_permission,
@@ -40,7 +41,7 @@ from pypsa_app.backend.schemas.run import (
     RunUpdate,
 )
 from pypsa_app.backend.services.backend_registry import (
-    backend_registry,
+    BackendRegistry,
     is_local_backend,
 )
 from pypsa_app.backend.services.callback import send_after_response
@@ -149,6 +150,7 @@ def list_runs(
 def get_run(
     auth: Annotated[Authorized[Run], Depends(require_run("read"))],
     db: Annotated[Session, Depends(get_db)],
+    registry: Annotated[BackendRegistry, Depends(get_backend_registry)],
 ) -> RunResponse:
     """Get run detail."""
     run = auth.model
@@ -158,7 +160,7 @@ def get_run(
             # start and completion. A live read only refreshes job counts.
             refresh_local_run(run, db)
         else:
-            client = backend_registry.get_client(run.backend_id)
+            client = registry.get_client(run.backend_id)
             if client:
                 try:
                     job = client.get_job(str(run.snakedispatch_job_id))
@@ -236,6 +238,7 @@ def update_run(
 @router.get("/{run_id}/logs")
 async def stream_run_logs(
     auth: Annotated[Authorized[Run], Depends(require_run("read"))],
+    registry: Annotated[BackendRegistry, Depends(get_backend_registry)],
     output_format: Annotated[
         Literal["text"] | None,
         Query(alias="format", description="'text' for plain text logs"),
@@ -264,7 +267,7 @@ async def stream_run_logs(
             prefect_log_sse(run.id), media_type="text/event-stream"
         )
 
-    sd_client = backend_registry.require_client(run.backend_id)
+    sd_client = registry.require_client(run.backend_id)
     if output_format == "text":
         return StreamingResponse(
             sd_client.get_job_logs_text(str(job_id)),
@@ -279,6 +282,7 @@ async def stream_run_logs(
 @router.get("/{run_id}/workflow")
 def get_run_workflow(
     auth: Annotated[Authorized[Run], Depends(require_run("read"))],
+    registry: Annotated[BackendRegistry, Depends(get_backend_registry)],
 ) -> dict[str, Any]:
     """Get workflow metadata (DAG, rules, jobs, errors) for a run.
 
@@ -298,7 +302,7 @@ def get_run_workflow(
     if run.snakedispatch_job_id is None:
         msg = "Workflow data not available for this run"
         raise NoWorkflowDataError(msg)
-    client = backend_registry.require_client(run.backend_id)
+    client = registry.require_client(run.backend_id)
     return client.get_job_workflow(str(run.snakedispatch_job_id))
 
 
@@ -324,6 +328,7 @@ def cancel_run(
     background_tasks: BackgroundTasks,
     auth: Annotated[Authorized[Run], Depends(require_run("modify"))],
     db: Annotated[Session, Depends(get_db)],
+    registry: Annotated[BackendRegistry, Depends(get_backend_registry)],
 ) -> MessageResponse:
     """Cancel a running run. Keeps the record visible.
 
@@ -337,7 +342,7 @@ def cancel_run(
     run = auth.model
 
     if run.snakedispatch_job_id is not None:
-        sd_client = backend_registry.require_client(run.backend_id)
+        sd_client = registry.require_client(run.backend_id)
         try:
             sd_client.cancel_job(str(run.snakedispatch_job_id))
         except SnakedispatchError:
@@ -377,11 +382,12 @@ def cancel_run(
 def delete_run(
     auth: Annotated[Authorized[Run], Depends(require_run("modify"))],
     db: Annotated[Session, Depends(get_db)],
+    registry: Annotated[BackendRegistry, Depends(get_backend_registry)],
 ) -> MessageResponse:
     """Delete a run, cancel if still active, and delete the DB row."""
     run = auth.model
     run_id = str(run.id)
-    message = delete_run_and_remote(run, db)
+    message = delete_run_and_remote(run, db, registry)
 
     logger.info(
         "Run removed",

@@ -19,6 +19,7 @@ from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import PayloadTooLargeError, UnsupportedSourceError
 from pypsa_app.backend.models import Project, Run, User, Visibility
+from pypsa_app.backend.services.backend_registry import BackendRegistry
 from pypsa_app.backend.services.network_queries import delete_network_and_record
 from pypsa_app.backend.services.project import delete_project_cascade
 from pypsa_app.backend.services.project_workdir import (
@@ -719,7 +720,7 @@ def test_cascade_delete_removes_the_workdir(promote_env) -> None:
     db.commit()
     workdir = project_dir(project)
 
-    delete_project_cascade(project, db)
+    delete_project_cascade(project, db, BackendRegistry())
 
     assert not workdir.exists()
 
@@ -748,7 +749,7 @@ def test_cascade_delete_keeps_a_registered_directory(
     db.commit()
     owned = Path(project.path)
 
-    delete_project_cascade(project, db)
+    delete_project_cascade(project, db, BackendRegistry())
 
     assert owned.is_dir()
     assert source.exists()

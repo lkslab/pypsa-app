@@ -39,6 +39,8 @@ if TYPE_CHECKING:
 
     from prefect.client.schemas.objects import FlowRun
 
+    from pypsa_app.backend.services.backend_registry import BackendRegistry
+
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Run, RunStatus, utcnow
 from pypsa_app.backend.services.callback import (
@@ -340,7 +342,9 @@ def _track(task: asyncio.Task[Any]) -> None:
     task.add_done_callback(_background_tasks.discard)
 
 
-async def run_reconcile_loop(interval: float, health: ReconcileHealth) -> None:
+async def run_reconcile_loop(
+    interval: float, health: ReconcileHealth, *, registry: BackendRegistry
+) -> None:
     """Periodically reconcile non-terminal runs and resume settled agent runs.
 
     ``health`` tracks consecutive failures so a broken loop stays loud in the
@@ -365,7 +369,7 @@ async def run_reconcile_loop(interval: float, health: ReconcileHealth) -> None:
                 _track(asyncio.create_task(send_async(cb)))
             resume_ids = await asyncio.to_thread(find_pending_resumes)
             for run_id in resume_ids:
-                _track(asyncio.create_task(start_resume_turn(run_id)))
+                _track(asyncio.create_task(start_resume_turn(run_id, registry)))
         except Exception:
             health.consecutive_failures += 1
             health.total_failures += 1

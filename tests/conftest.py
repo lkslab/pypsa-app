@@ -28,6 +28,7 @@ from pypsa_app.backend.auth import session as session_module
 from pypsa_app.backend.database import _session_factory, get_engine, new_session
 from pypsa_app.backend.migrations import run_migrations
 from pypsa_app.backend.models import User, UserRole
+from pypsa_app.backend.services.backend_registry import BackendRegistry
 from pypsa_app.backend.services.record import write_network_record
 from pypsa_app.backend.settings import settings
 
@@ -376,6 +377,9 @@ def app_factory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
         app = FastAPI()
         install_exception_handlers(app)
+        # Empty by default: a test that needs a backend registers it on this
+        # same instance (app.state.backend_registry), mirroring create_app.
+        app.state.backend_registry = BackendRegistry()
         for router, prefix in routers:
             app.include_router(router, prefix=prefix)
 

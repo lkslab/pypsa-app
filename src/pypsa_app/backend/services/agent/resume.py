@@ -20,6 +20,8 @@ if TYPE_CHECKING:
     from sqlalchemy.engine import CursorResult
     from sqlalchemy.orm import Session
 
+    from pypsa_app.backend.services.backend_registry import BackendRegistry
+
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
     AgentMessage,
@@ -30,7 +32,6 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.services.agent.bundle import settle_bundle_run
 from pypsa_app.backend.services.agent.history import build_history
 from pypsa_app.backend.services.agent.turns import start_turn
-from pypsa_app.backend.services.backend_registry import backend_registry
 from pypsa_app.backend.services.project_workdir import project_dir
 from pypsa_app.backend.services.run_live import prefect_log_text
 
@@ -109,7 +110,7 @@ def _truncate_tail(text: str) -> str:
     return tail
 
 
-def _log_tail(run: Run) -> str:
+def _log_tail(run: Run, registry: BackendRegistry) -> str:
     """The last log lines of a failed run, degrading to a note on any failure.
 
     A local run has no Snakedispatch client to read from; its log lives in
@@ -125,7 +126,7 @@ def _log_tail(run: Run) -> str:
             return _LOGS_UNAVAILABLE
         return _truncate_tail(text) or _LOGS_UNAVAILABLE
 
-    client = backend_registry.get_client(run.backend_id)
+    client = registry.get_client(run.backend_id)
     if client is None:
         return _LOGS_UNAVAILABLE
     try:
@@ -145,7 +146,7 @@ def _log_tail(run: Run) -> str:
     return _truncate_tail(text) or _LOGS_UNAVAILABLE
 
 
-def _build_message_text(db: Session, run: Run) -> str:
+def _build_message_text(db: Session, run: Run, registry: BackendRegistry) -> str:
     """The injected user turn with status, imported networks, an optional
     bundle verdict, and a failure log tail."""
     networks = run.networks
@@ -160,11 +161,13 @@ def _build_message_text(db: Session, run: Run) -> str:
     if run.kind == "bundle":
         lines += ["", settle_bundle_run(db, run)]
     if run.status in _FAILURE_STATUSES:
-        lines += ["", "Recent logs:", _log_tail(run)]
+        lines += ["", "Recent logs:", _log_tail(run, registry)]
     return "\n".join(lines)
 
 
-def _prepare_resume(run_id: uuid.UUID) -> dict[str, Any] | None:
+def _prepare_resume(
+    run_id: uuid.UUID, registry: BackendRegistry
+) -> dict[str, Any] | None:
     """Build the payload and message rows for a resume, run in a thread.
 
     Returns the kwargs for start_turn, or None when there is nothing to resume
@@ -180,7 +183,7 @@ def _prepare_resume(run_id: uuid.UUID) -> dict[str, Any] | None:
         if session is None:
             return None
 
-        text = _build_message_text(db, run)
+        text = _build_message_text(db, run, registry)
         run_name = run.configfile or run.workflow
         # An "event" turn, a system-styled chat row the model still reads as user.
         user_message = AgentMessage(
@@ -222,10 +225,10 @@ def _prepare_resume(run_id: uuid.UUID) -> dict[str, Any] | None:
         }
 
 
-async def start_resume_turn(run_id: uuid.UUID) -> None:
+async def start_resume_turn(run_id: uuid.UUID, registry: BackendRegistry) -> None:
     """Resume the run's session on the loop, contained so it cannot kill reconcile."""
     try:
-        kwargs = await asyncio.to_thread(_prepare_resume, run_id)
+        kwargs = await asyncio.to_thread(_prepare_resume, run_id, registry)
     except Exception:
         logger.warning("Resume preparation failed for run %s", run_id, exc_info=True)
         return

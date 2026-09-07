@@ -15,6 +15,8 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from pypsa_app.backend.services.backend_registry import BackendRegistry
+
 from sqlalchemy import or_, select
 from sqlalchemy.orm import joinedload
 
@@ -50,7 +52,6 @@ from pypsa_app.backend.schemas.run import (
     RunListResponse,
     RunSummary,
 )
-from pypsa_app.backend.services.backend_registry import backend_registry
 from pypsa_app.backend.services.run_live import cancel_prefect_run
 from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
 
@@ -77,7 +78,7 @@ def _cancel_prefect_run_blocking(run_id: Any) -> None:
         pool.submit(asyncio.run, cancel_prefect_run(run_id)).result()
 
 
-def delete_run_and_remote(run: Run, db: Session) -> str:
+def delete_run_and_remote(run: Run, db: Session, registry: BackendRegistry) -> str:
     """Delete a run from the DB, cleaning up remotely first. Returns a message.
 
     Every run, local or HPC, executes as a Prefect flow (``Run.id`` is the
@@ -96,7 +97,7 @@ def delete_run_and_remote(run: Run, db: Session) -> str:
             logger.warning("Prefect cancel failed for run %s", run.id, exc_info=True)
 
     if run.snakedispatch_job_id is not None:
-        client = backend_registry.get_client(run.backend_id)
+        client = registry.get_client(run.backend_id)
         if client:
             try:
                 client.delete_job(str(run.snakedispatch_job_id))

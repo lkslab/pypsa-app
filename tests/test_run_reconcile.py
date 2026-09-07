@@ -21,13 +21,25 @@ from prefect import flow
 from prefect.client.orchestration import get_client
 from prefect.client.schemas.objects import StateType
 from prefect.states import State
+from sqlalchemy import select
 
 import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.main import create_app
-from pypsa_app.backend.models import AgentSession, Run, RunStatus, User, UserRole
+from pypsa_app.backend.models import (
+    AgentSession,
+    Run,
+    RunStatus,
+    SnakedispatchBackend,
+    User,
+    UserRole,
+)
 from pypsa_app.backend.services import run_reconcile
 from pypsa_app.backend.services.agent import resume as resume_module
+from pypsa_app.backend.services.backend_registry import (
+    LOCAL_BACKEND_NAME,
+    BackendRegistry,
+)
 from pypsa_app.backend.services.callback import PendingCallback
 from pypsa_app.backend.services.run_status import (
     REASON_NO_WORKER,
@@ -682,7 +694,9 @@ async def test_run_reconcile_loop_resumes_a_settled_agent_run(
 
     with pytest.raises(asyncio.CancelledError):
         await run_reconcile.run_reconcile_loop(
-            interval=0, health=run_reconcile.ReconcileHealth()
+            interval=0,
+            health=run_reconcile.ReconcileHealth(),
+            registry=BackendRegistry(),
         )
 
     # The resume runs as a fire-and-forget task created just before the
@@ -737,7 +751,9 @@ async def test_run_reconcile_loop_logs_warning_below_escalation_threshold(
         caplog.at_level(logging.WARNING, logger=run_reconcile.__name__),
         pytest.raises(asyncio.CancelledError),
     ):
-        await run_reconcile.run_reconcile_loop(interval=0, health=health)
+        await run_reconcile.run_reconcile_loop(
+            interval=0, health=health, registry=BackendRegistry()
+        )
 
     assert health.consecutive_failures == below_threshold
     assert health.total_failures == below_threshold
@@ -760,7 +776,9 @@ async def test_run_reconcile_loop_escalates_at_threshold(
         caplog.at_level(logging.WARNING, logger=run_reconcile.__name__),
         pytest.raises(asyncio.CancelledError),
     ):
-        await run_reconcile.run_reconcile_loop(interval=0, health=health)
+        await run_reconcile.run_reconcile_loop(
+            interval=0, health=health, registry=BackendRegistry()
+        )
 
     assert health.consecutive_failures == threshold
     assert health.escalated is True
@@ -796,7 +814,9 @@ async def test_run_reconcile_loop_recovers_after_failures_resets_counter(
         caplog.at_level(logging.INFO, logger=run_reconcile.__name__),
         pytest.raises(asyncio.CancelledError),
     ):
-        await run_reconcile.run_reconcile_loop(interval=0, health=health)
+        await run_reconcile.run_reconcile_loop(
+            interval=0, health=health, registry=BackendRegistry()
+        )
 
     assert health.consecutive_failures == 0
     assert health.total_failures == failures_before_recovery
@@ -812,7 +832,10 @@ async def test_run_reconcile_loop_recovers_after_failures_resets_counter(
 
 def test_lifespan_exposes_reconcile_health_on_app_state(app_factory) -> None:
     """create_app's lifespan constructs the ReconcileHealth and stores it on
-    app.state, regardless of whether the reconcile loop actually starts."""
+    app.state, regardless of whether the reconcile loop actually starts. It
+    also syncs the configured backends into the DB and loads them into
+    app.state.backend_registry (local mode's sentinel here, since the unit
+    suite always runs with the runs deps installed)."""
     app_factory()  # isolated sqlite db, migrated, settings patched onto tmp_path
 
     real_app = create_app(settings_module.settings)
@@ -820,3 +843,14 @@ def test_lifespan_exposes_reconcile_health_on_app_state(app_factory) -> None:
         pass
 
     assert isinstance(real_app.state.reconcile_health, run_reconcile.ReconcileHealth)
+
+    registry = real_app.state.backend_registry
+    assert isinstance(registry, BackendRegistry)
+    with new_session() as fresh:
+        local_row = fresh.scalar(
+            select(SnakedispatchBackend).where(
+                SnakedispatchBackend.name == LOCAL_BACKEND_NAME
+            )
+        )
+    assert local_row is not None
+    assert registry.get_name(local_row.id) == LOCAL_BACKEND_NAME

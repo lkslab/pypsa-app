@@ -828,7 +828,6 @@ def test_hpc_pre_submit_logs_wait_for_the_job_id_then_proxy_snakedispatch(
     whole life (the frontend opens this stream once on mount). It waits for
     the wrapper flow's submit call to land, then proxies the real
     Snakedispatch job logs."""
-    from pypsa_app.backend.api.routes import runs as runs_module
     from pypsa_app.backend.services import run_live
 
     monkeypatch.setattr(run_live, "HPC_SUBMIT_POLL_INTERVAL", 0.02)
@@ -853,7 +852,7 @@ def test_hpc_pre_submit_logs_wait_for_the_job_id_then_proxy_snakedispatch(
             yield "hpc log line\n"
 
     monkeypatch.setattr(
-        runs_module.backend_registry, "require_client", lambda _bid: _StubClient()
+        app.state.backend_registry, "require_client", lambda _bid: _StubClient()
     )
 
     def _set_job_id_soon() -> None:

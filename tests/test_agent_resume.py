@@ -210,7 +210,7 @@ def test_resume_completed_run_injects_user_and_assistant(
     run = add_run(db, user=user, status=RunStatus.COMPLETED, session_id=session.id)
     net = add_network(db, user=user, run=run, name="base")
 
-    asyncio.run(resume_module.start_resume_turn(run.id))
+    asyncio.run(resume_module.start_resume_turn(run.id, app.state.backend_registry))
 
     with_msgs = db.get(AgentSession, session.id)
     db.refresh(with_msgs)
@@ -241,7 +241,7 @@ def test_resume_passes_session_instructions_to_start_turn(
     db.commit()
     run = add_run(db, user=user, status=RunStatus.COMPLETED, session_id=session.id)
 
-    asyncio.run(resume_module.start_resume_turn(run.id))
+    asyncio.run(resume_module.start_resume_turn(run.id, app.state.backend_registry))
 
     assert calls[0]["instructions"] == "Answer in French."
 
@@ -255,7 +255,7 @@ def test_event_message_reaches_model_as_a_user_turn(
     session = add_session(db, user)
     run = add_run(db, user=user, status=RunStatus.COMPLETED, session_id=session.id)
 
-    asyncio.run(resume_module.start_resume_turn(run.id))
+    asyncio.run(resume_module.start_resume_turn(run.id, app.state.backend_registry))
 
     assert "COMPLETED" in calls[0]["prompt"]
     assert calls[0]["history"] == []
@@ -285,7 +285,7 @@ def test_resume_passes_prompt_and_history_built_by_build_history(
     db.refresh(session)
     run = add_run(db, user=user, status=RunStatus.COMPLETED, session_id=session.id)
 
-    asyncio.run(resume_module.start_resume_turn(run.id))
+    asyncio.run(resume_module.start_resume_turn(run.id, app.state.backend_registry))
 
     db.refresh(session)
     expected_history = build_history_module.build_history(session)
@@ -319,10 +319,10 @@ def test_resume_failed_run_includes_log_tail(
             yield b"boom: it failed\n"
 
     monkeypatch.setattr(
-        resume_module.backend_registry, "get_client", lambda _bid: _Client()
+        app.state.backend_registry, "get_client", lambda _bid: _Client()
     )
 
-    asyncio.run(resume_module.start_resume_turn(run.id))
+    asyncio.run(resume_module.start_resume_turn(run.id, app.state.backend_registry))
 
     session = db.get(AgentSession, session.id)
     db.refresh(session)
@@ -348,9 +348,9 @@ def test_resume_failed_run_log_fetch_failure_degrades(
         exit_code=1,
     )
 
-    monkeypatch.setattr(resume_module.backend_registry, "get_client", lambda _bid: None)
+    monkeypatch.setattr(app.state.backend_registry, "get_client", lambda _bid: None)
 
-    asyncio.run(resume_module.start_resume_turn(run.id))
+    asyncio.run(resume_module.start_resume_turn(run.id, app.state.backend_registry))
 
     session = db.get(AgentSession, session.id)
     db.refresh(session)
@@ -396,7 +396,7 @@ def test_resume_failed_local_run_reads_the_log_tail_from_prefect(
     db.add(run)
     db.commit()
 
-    asyncio.run(resume_module.start_resume_turn(run.id))
+    asyncio.run(resume_module.start_resume_turn(run.id, app.state.backend_registry))
 
     session = db.get(AgentSession, session.id)
     db.refresh(session)
@@ -417,7 +417,7 @@ def test_resume_deleted_session_is_skipped(
         db, user=user, status=RunStatus.COMPLETED, session_id=ghost_session_id
     )
 
-    asyncio.run(resume_module.start_resume_turn(run.id))
+    asyncio.run(resume_module.start_resume_turn(run.id, app.state.backend_registry))
 
     assert calls == []
     assert db.query(AgentMessage).count() == 0
@@ -450,7 +450,7 @@ def test_study_run_resume_text_never_calls_settle_bundle_run(
     session = add_session(db, user)
     run = add_run(db, user=user, status=RunStatus.COMPLETED, session_id=session.id)
 
-    asyncio.run(resume_module.start_resume_turn(run.id))
+    asyncio.run(resume_module.start_resume_turn(run.id, app.state.backend_registry))
 
     session = db.get(AgentSession, session.id)
     db.refresh(session)
@@ -481,7 +481,7 @@ def test_bundle_run_resume_text_includes_settlement_block(
         configfile=f".pypsa-app/sessions/{session.id}/runs/1/config.yaml",
     )
 
-    asyncio.run(resume_module.start_resume_turn(run.id))
+    asyncio.run(resume_module.start_resume_turn(run.id, app.state.backend_registry))
 
     session = db.get(AgentSession, session.id)
     db.refresh(session)

@@ -369,7 +369,9 @@ async def test_interview_loop_walks_policy_to_post_oracle(
         assert settled.status is RunStatus.COMPLETED
 
         # 6. _prepare_resume settles the bundle and reports the verdict.
-        resume_payload = resume_module._prepare_resume(run_id)
+        resume_payload = resume_module._prepare_resume(
+            run_id, app.state.backend_registry
+        )
         assert resume_payload is not None
         assert "Bundle verdict: pass" in resume_payload["prompt"]
 
