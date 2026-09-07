@@ -111,7 +111,6 @@ def test_turn_request_history_discriminates_text_and_recorded_entries() -> None:
 def test_turn_request_roundtrips_exec_and_project() -> None:
     raw = _base_turn_request()
     raw["exec"] = {
-        "projects_root": "/data/projects",
         "python": "/usr/bin/python3",
         "timeout": 120,
         "output_cap": 32768,
@@ -120,6 +119,7 @@ def test_turn_request_roundtrips_exec_and_project() -> None:
     raw["project"] = {
         "project_id": "p1",
         "workflow_url": "https://github.com/PyPSA/pypsa-eur",
+        "workdir": "/data/projects/p1",
     }
     parsed = TurnRequest.model_validate(raw)
     assert parsed.exec == ExecConfig(**raw["exec"])

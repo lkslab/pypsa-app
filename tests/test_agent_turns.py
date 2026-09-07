@@ -85,7 +85,6 @@ def test_build_payload_exec_present_when_enabled(
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
     # Local mode defaults exec on.
     monkeypatch.setattr(turns.settings, "mode", "local")
-    monkeypatch.setattr(turns.settings, "projects_root", "/data/projects")
     monkeypatch.setattr(turns.settings, "agent_exec_python", "/usr/bin/python3")
     monkeypatch.setattr(turns.settings, "agent_exec_timeout", 120)
     monkeypatch.setattr(turns.settings, "agent_exec_output_cap", 32768)
@@ -96,7 +95,6 @@ def test_build_payload_exec_present_when_enabled(
     )
     payload = turns._build_payload(uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), [])
     assert payload["exec"] == {
-        "projects_root": "/data/projects",
         "python": "/usr/bin/python3",
         "timeout": 120,
         "output_cap": 32768,
@@ -122,10 +120,12 @@ def test_build_payload_project_maps_fields(monkeypatch: pytest.MonkeyPatch) -> N
         [],
         project_id=project_id,
         workflow_url="https://github.com/PyPSA/pypsa-eur",
+        workdir=Path("/data/projects/x"),
     )
     assert payload["project"] == {
         "project_id": str(project_id),
         "workflow_url": "https://github.com/PyPSA/pypsa-eur",
+        "workdir": "/data/projects/x",
     }
 
 
@@ -258,12 +258,14 @@ async def test_start_turn_passes_session_project_into_payload(
         prompt="hi",
         project_id=session.project_id,
         workflow_url=project.workflow_url,
+        workdir=project_dir(project),
     )
     await asyncio.wait_for(turns._tasks[msg.id], 5)
 
     assert captured["project"] == {
         "project_id": str(project.id),
         "workflow_url": "https://github.com/PyPSA/pypsa-eur",
+        "workdir": str(project_dir(project)),
     }
 
 
@@ -560,7 +562,7 @@ def _cloned_project(db: Session, user: User, tmp_path: Path) -> Project:
     wd = project_dir(project)
     wd.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(["git", "clone", origin, str(wd)], check=True, capture_output=True)
-    # What prepare_keyed leaves behind, so the app dir never dirties the tree.
+    # What clone_workspace leaves behind, so the app dir never dirties the tree.
     (wd / ".git" / "info" / "exclude").write_text(".pypsa-app/\n")
     head = subprocess.run(
         ["git", "rev-parse", "HEAD"],
@@ -596,6 +598,7 @@ async def _run_stream(
         history=[],
         prompt="hi",
         project_id=session.project_id,
+        workdir=project_dir(session.project) if session.project else None,
     )
     task = turns._tasks[msg.id]
     buffer = turns.get_buffer(msg.id)

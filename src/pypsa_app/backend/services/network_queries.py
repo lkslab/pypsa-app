@@ -40,6 +40,7 @@ from pypsa_app.backend.schemas.network import (
     NetworkListResponse,
     NetworkResponse,
 )
+from pypsa_app.backend.services.project_workdir import under_projects_root
 from pypsa_app.backend.settings import settings
 
 if TYPE_CHECKING:
@@ -62,7 +63,7 @@ def delete_network_and_record(network: Network, db: Session) -> str:
     resolved = record_path.resolve()
     owned = resolved.is_relative_to(
         settings.networks_path.resolve()
-    ) or resolved.is_relative_to(settings.projects_path.resolve())
+    ) or under_projects_root(record_path)
 
     db.delete(network)
     db.commit()

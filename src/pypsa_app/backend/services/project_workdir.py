@@ -63,6 +63,11 @@ def project_dir(project: Project) -> Path:
     return settings.projects_path / str(project.id)
 
 
+def under_projects_root(path: Path) -> bool:
+    """True when the resolved path sits inside the provisioned-projects root."""
+    return path.resolve().is_relative_to(settings.projects_path.resolve())
+
+
 def has_workflow_clone(project: Project) -> bool:
     """True when the workdir has been materialized as a workflow checkout."""
     return (project_dir(project) / ".git").exists()

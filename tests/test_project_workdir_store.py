@@ -40,6 +40,7 @@ from pypsa_app.backend.services.project_workdir import (
     read_baseline_config,
     resolve_workdir_file,
     session_dir,
+    under_projects_root,
     write_baseline_config,
     write_workdir_file,
 )
@@ -124,6 +125,22 @@ def test_explicit_projects_root_wins(app_factory, tmp_path: Path) -> None:
     app_factory(projects_root=str(tmp_path / "proot"))
 
     assert settings.projects_path == tmp_path / "proot"
+
+
+def test_under_projects_root_is_true_for_a_provisioned_project(app_factory) -> None:
+    app_factory()
+    project = _detached()
+
+    assert under_projects_root(project_dir(project)) is True
+
+
+def test_under_projects_root_is_false_for_a_registered_path_outside_it(
+    app_factory, tmp_path: Path
+) -> None:
+    app_factory()
+    project = _detached(path=str(tmp_path / "elsewhere" / "wf"))
+
+    assert under_projects_root(project_dir(project)) is False
 
 
 def test_app_dir_is_dot_hidden_inside_the_workdir(store_env) -> None:

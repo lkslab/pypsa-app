@@ -291,7 +291,9 @@ async def test_interview_loop_walks_policy_to_post_oracle(
             app_base_url="http://app:8000",
             turn_token=token,
             http=http,
-            project=ProjectDirInfo(project_id=str(project.id), workflow_url=None),
+            project=ProjectDirInfo(
+                project_id=str(project.id), workflow_url=None, workdir=str(repo)
+            ),
             knowledge=KnowledgeConfig(root=str(KNOWLEDGE_ROOT)),
         )
 

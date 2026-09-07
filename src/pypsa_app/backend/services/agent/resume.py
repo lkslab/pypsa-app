@@ -31,6 +31,7 @@ from pypsa_app.backend.services.agent.bundle import settle_bundle_run
 from pypsa_app.backend.services.agent.history import build_history
 from pypsa_app.backend.services.agent.turns import start_turn
 from pypsa_app.backend.services.backend_registry import backend_registry
+from pypsa_app.backend.services.project_workdir import project_dir
 from pypsa_app.backend.services.run_live import prefect_log_text
 
 logger = logging.getLogger(__name__)
@@ -215,6 +216,7 @@ def _prepare_resume(run_id: uuid.UUID) -> dict[str, Any] | None:
             "prompt": text,
             "project_id": session.project_id,
             "workflow_url": project.workflow_url if project else None,
+            "workdir": project_dir(project) if project else None,
             "model": session.model,
             "instructions": session.instructions,
         }

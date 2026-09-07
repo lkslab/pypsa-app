@@ -10,6 +10,7 @@ import asyncio
 import logging
 import uuid
 from collections.abc import AsyncIterator
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -91,6 +92,7 @@ def start_turn(  # noqa: PLR0913 keyword-only turn context threaded to the paylo
     prompt: str,
     project_id: uuid.UUID | None = None,
     workflow_url: str | None = None,
+    workdir: Path | None = None,
     model: str | None = None,
     instructions: str | None = None,
 ) -> None:
@@ -106,6 +108,7 @@ def start_turn(  # noqa: PLR0913 keyword-only turn context threaded to the paylo
             prompt=prompt,
             project_id=project_id,
             workflow_url=workflow_url,
+            workdir=workdir,
             model=model,
             instructions=instructions,
             buffer=buffer,
@@ -137,6 +140,7 @@ def _build_payload(  # noqa: PLR0913, PLR0917 aggregates the full turn context i
     history: list[dict[str, Any]],
     project_id: uuid.UUID | None = None,
     workflow_url: str | None = None,
+    workdir: Path | None = None,
     model: str | None = None,
     db: Session | None = None,
     *,
@@ -146,17 +150,17 @@ def _build_payload(  # noqa: PLR0913, PLR0917 aggregates the full turn context i
     exec_config = None
     if settings.agent_exec_active:
         exec_config = {
-            "projects_root": str(settings.projects_path),
             "python": settings.agent_exec_python,
             "timeout": settings.agent_exec_timeout,
             "output_cap": settings.agent_exec_output_cap,
             "default_repo_url": settings.agent_default_workflow_repo,
         }
     project_info = None
-    if project_id is not None:
+    if project_id is not None and workdir is not None:
         project_info = {
             "project_id": str(project_id),
             "workflow_url": workflow_url,
+            "workdir": str(workdir),
         }
     return {
         "session_id": str(session_id),
@@ -246,6 +250,7 @@ async def _run_turn(  # noqa: PLR0913 keyword-only turn context threaded to the 
     prompt: str,
     project_id: uuid.UUID | None,
     workflow_url: str | None,
+    workdir: Path | None,
     model: str | None,
     instructions: str | None,
     buffer: TurnBuffer,
@@ -260,6 +265,7 @@ async def _run_turn(  # noqa: PLR0913 keyword-only turn context threaded to the 
             history,
             project_id,
             workflow_url,
+            workdir,
             model,
             db,
             prompt=prompt,

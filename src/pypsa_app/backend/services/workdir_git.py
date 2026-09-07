@@ -154,13 +154,17 @@ def origin_url(path: Path) -> str | None:
 def clone_repo(url: str, dest: Path, ref: str | None = None) -> None:
     """Clone url into dest, at ref when given, creating the parent directory.
 
-    Terminal prompts are disabled (`run_git`'s standing behavior), so a
-    private url fails instead of hanging a background flow on a credential
-    prompt.
+    ref may be a branch, tag, or commit sha: cloned at the default branch first,
+    then fetched and checked out detached, since a plain `--branch` clone only
+    accepts a branch or tag, never a sha. Terminal prompts are disabled
+    (`run_git`'s standing behavior), so a private url fails instead of hanging a
+    background flow on a credential prompt.
     """
     dest.parent.mkdir(parents=True, exist_ok=True)
-    branch = ("--branch", ref) if ref else ()
-    run_git(["clone", *branch, url, str(dest)], cwd=dest.parent, timeout=CLONE_TIMEOUT)
+    run_git(["clone", url, str(dest)], cwd=dest.parent, timeout=CLONE_TIMEOUT)
+    if ref is not None:
+        run_git(["fetch", "origin", ref], cwd=dest, timeout=CLONE_TIMEOUT)
+        run_git(["checkout", "--detach", "FETCH_HEAD"], cwd=dest, timeout=CLONE_TIMEOUT)
 
 
 def _git(

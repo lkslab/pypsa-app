@@ -53,7 +53,6 @@ def _exec_request(project: ProjectDirInfo | None = None) -> TurnRequest:
         ),
         app=AppConfig(base_url="http://app:8000", turn_token="tok"),
         exec=ExecConfig(
-            projects_root="/nonexistent/projects",
             python="python3",
             timeout=30,
             output_cap=4096,
@@ -63,6 +62,7 @@ def _exec_request(project: ProjectDirInfo | None = None) -> TurnRequest:
         or ProjectDirInfo(
             project_id="dead0000-0000-0000-0000-000000000000",
             workflow_url="http://repo",
+            workdir="/nonexistent/projects/dead0000-0000-0000-0000-000000000000",
         ),
     )
 
@@ -481,6 +481,7 @@ async def test_snakemake_dry_run_emits_no_run_created() -> None:
     project = ProjectDirInfo(
         project_id="dead0000-0000-0000-0000-000000000000",
         workflow_url="http://repo",
+        workdir="/nonexistent/projects/dead0000-0000-0000-0000-000000000000",
     )
 
     async def stream_model(messages, info: AgentInfo):
@@ -534,13 +535,14 @@ async def test_attach_figure_emits_figure_event(tmp_path: Path) -> None:
         ),
         app=AppConfig(base_url="http://app:8000", turn_token="tok"),
         exec=ExecConfig(
-            projects_root=str(tmp_path / "projects"),
             python="python3",
             timeout=30,
             output_cap=4096,
             default_repo_url="http://repo",
         ),
-        project=ProjectDirInfo(project_id=project_id, workflow_url="http://repo"),
+        project=ProjectDirInfo(
+            project_id=project_id, workflow_url="http://repo", workdir=str(project_dir)
+        ),
     )
 
     with agent.override(model=FunctionModel(stream_function=stream_model)):
@@ -595,6 +597,7 @@ async def test_plot_result_with_figure_id_emits_figure_event() -> None:
         project=ProjectDirInfo(
             project_id="dead0000-0000-0000-0000-000000000000",
             workflow_url="http://repo",
+            workdir="/nonexistent/projects/dead0000-0000-0000-0000-000000000000",
         ),
     )
 

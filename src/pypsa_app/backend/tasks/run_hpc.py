@@ -27,6 +27,7 @@ from pypsa_app.backend.services.callback import (
     pending_callback,
     send_pending,
 )
+from pypsa_app.backend.services.project_workdir import project_dir
 from pypsa_app.backend.services.run_status import (
     REASON_BACKEND_UNREACHABLE,
     REASON_JOB_UNKNOWN,
@@ -46,6 +47,8 @@ from pypsa_app.backend.tasks.run_flows import (
 )
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from pypsa_app.backend.services.snakedispatch import SnakedispatchClient
 
 logger = logging.getLogger(__name__)
@@ -68,7 +71,7 @@ class HpcRunSpec:
 
     run_id: uuid.UUID
     backend_id: uuid.UUID
-    project_id: uuid.UUID
+    workdir: Path
     workflow: str
     configfile: str | None
     # None (rather than an empty container), same as the Run columns
@@ -80,13 +83,13 @@ class HpcRunSpec:
 
 def _hpc_spec_from(run: Run) -> HpcRunSpec:
     """Flatten a run row into what the flow needs, or refuse to run it."""
-    if run.backend_id is None or run.project_id is None:
+    if run.backend_id is None or run.project_id is None or run.project is None:
         msg = f"run {run.id} has no backend or project to submit to"
         raise RunNotFoundError(msg)
     return HpcRunSpec(
         run_id=run.id,
         backend_id=run.backend_id,
-        project_id=run.project_id,
+        workdir=project_dir(run.project),
         workflow=run.workflow,
         configfile=run.configfile,
         snakemake_args=run.snakemake_args,
@@ -134,7 +137,7 @@ def _submit_payload(spec: HpcRunSpec) -> dict[str, Any]:
     """
     payload: dict[str, Any] = {
         "workflow": spec.workflow,
-        "workdir_key": str(spec.project_id),
+        "workdir_path": str(spec.workdir),
         "configfile": spec.configfile,
         "snakemake_args": spec.snakemake_args,
         "extra_files": spec.extra_files,

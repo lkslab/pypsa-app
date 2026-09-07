@@ -28,7 +28,11 @@ BASELINE_TOOLS = {"list_baseline_variants", "ensure_baseline", "get_baseline"}
 
 @pytest.fixture
 def project() -> ProjectDirInfo:
-    return ProjectDirInfo(project_id=PROJECT_ID, workflow_url="http://repo")
+    return ProjectDirInfo(
+        project_id=PROJECT_ID,
+        workflow_url="http://repo",
+        workdir=f"/nonexistent/projects/{PROJECT_ID}",
+    )
 
 
 @pytest.fixture

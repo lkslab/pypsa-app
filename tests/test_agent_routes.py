@@ -1030,10 +1030,10 @@ def test_agent_run_happy_path(
     assert run.snakemake_args == ["--cores", "4", "results/net.nc", "logs/run.log"]
     assert run.workflow == _WORKFLOW
 
-    # The keyed payload carries the project's workflow and its id as the key.
+    # The payload carries the project's workflow and its resolved workdir.
     payload = client.submit_job.call_args.args[0]
     assert payload["workflow"] == _WORKFLOW
-    assert payload["workdir_key"] == str(project.id)
+    assert payload["workdir_path"] == str(project_dir(project))
     assert payload["configfile"] == "config/test.yaml"
     # Targets fold into the tail of snakemake_args, no targets field on the payload.
     assert payload["snakemake_args"] == [
@@ -1501,48 +1501,43 @@ def test_peek_artifact_leaves_a_fresh_session_dir_without_report(
 def local_agent_client(
     app_factory, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> TestClient:
-    """A local-mode agent app so queue_task runs the clone eagerly in-process."""
-    from snakedispatch.backends.base import KeyedPrepareResult
+    """A local-mode agent app so queue_task runs the clone eagerly in-process.
 
-    class _Stub:
-        def __init__(self, config: object) -> None:
-            self._root = config.workdir_root
+    Patches ``workdir_git.clone_repo`` to materialize a real, throwaway git repo
+    in place: a real network clone is out of scope here, and the pinned
+    ``workflow_url`` on the row is whatever the caller passed regardless of what
+    actually lands on disk.
+    """
+    import subprocess
 
-        async def prepare_keyed(
-            self, *, job_id, workdir_key, workflow_url, git_ref
-        ) -> object:
-            import subprocess
+    from pypsa_app.backend.services import workspace as workspace_module
 
-            clone = Path(self._root) / workdir_key
-            clone.mkdir(parents=True, exist_ok=True)
+    def _fake_clone(_url: str, dest: Path, _ref: str | None = None) -> None:
+        dest.mkdir(parents=True, exist_ok=True)
 
-            def g(*a: str) -> str:
-                return subprocess.run(
-                    ["git", *a],
-                    cwd=clone,
-                    check=True,
-                    capture_output=True,
-                    text=True,
-                ).stdout.strip()
+        def g(*a: str) -> str:
+            return subprocess.run(
+                ["git", *a],
+                cwd=dest,
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout.strip()
 
-            g("init", "-b", "main")
-            g(
-                "-c",
-                "user.email=t@t",
-                "-c",
-                "user.name=t",
-                "commit",
-                "--allow-empty",
-                "-m",
-                "i",
-            )
-            (clone / ".git" / "info" / "exclude").write_text(".pypsa-app/\n")
-            sha = g("rev-parse", "HEAD")
-            return KeyedPrepareResult(
-                work_dir=str(clone), git_ref=git_ref, git_sha=sha, git_dirty=False
-            )
+        g("init", "-b", "main")
+        g(
+            "-c",
+            "user.email=t@t",
+            "-c",
+            "user.name=t",
+            "commit",
+            "--allow-empty",
+            "-m",
+            "i",
+        )
+        (dest / ".git" / "info" / "exclude").write_text(".pypsa-app/\n")
 
-    monkeypatch.setattr("snakedispatch.backends.local.LocalBackend", _Stub)
+    monkeypatch.setattr(workspace_module.workdir_git, "clone_repo", _fake_clone)
     app = app_factory(
         (agent_router, AGENT_PREFIX),
         mode="local",

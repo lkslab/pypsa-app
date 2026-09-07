@@ -49,7 +49,10 @@ from pypsa_app.backend.services.agent.capability import agent_capability
 from pypsa_app.backend.services.agent.figures import FIGURE_MEDIA, figure_path
 from pypsa_app.backend.services.agent.session import delete_agent_session, open_turn
 from pypsa_app.backend.services.agent.turns import cancel_turn, get_buffer, start_turn
-from pypsa_app.backend.services.project_workdir import WorkspaceNotReadyError
+from pypsa_app.backend.services.project_workdir import (
+    WorkspaceNotReadyError,
+    project_dir,
+)
 from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
 
 router = APIRouter()
@@ -317,6 +320,7 @@ async def post_message(
         prompt=body.content,
         project_id=session.project_id,
         workflow_url=session.project.workflow_url if session.project else None,
+        workdir=project_dir(session.project) if session.project else None,
         model=session.model,
         instructions=session.instructions,
     )
