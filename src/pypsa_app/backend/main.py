@@ -14,7 +14,7 @@ from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, FastAPI, HTTPException
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -47,6 +47,7 @@ from pypsa_app.backend.models import SnakedispatchBackend
 from pypsa_app.backend.observability.correlation import RequestIdMiddleware
 from pypsa_app.backend.observability.health import check_health
 from pypsa_app.backend.observability.logging import configure_logging
+from pypsa_app.backend.observability.metrics import build_registry, render
 from pypsa_app.backend.ratelimit import build_rate_limiter, rate_limit_default
 from pypsa_app.backend.services.agent.resume import heal_orphaned_streaming
 from pypsa_app.backend.services.backend_registry import (
@@ -76,6 +77,7 @@ _SPA_EXCLUDED_PREFIXES = (
     "docs",
     "redoc",
     "health",
+    "metrics",
     "openapi.json",
     "assets/",
 )
@@ -249,6 +251,7 @@ def _make_lifespan(
         # deployment with runs disabled still has something to read.
         reconcile_health = ReconcileHealth()
         app.state.reconcile_health = reconcile_health
+        app.state.metrics_registry = build_registry(reconcile_health)
         reconcile_task = None
         if settings.runs_enabled:
             reconcile_task = asyncio.create_task(
@@ -363,6 +366,11 @@ def _add_service_routes(app: FastAPI, settings: Settings) -> None:
         report = await check_health(settings)
         status_code = 503 if report["status"] == "unhealthy" else 200
         return JSONResponse(report, status_code=status_code)
+
+    @app.get("/metrics", include_in_schema=False)
+    def metrics(request: Request) -> Response:
+        payload, content_type = render(request.app.state.metrics_registry)
+        return Response(content=payload, media_type=content_type)
 
     @app.get("/")
     def root() -> Response:
