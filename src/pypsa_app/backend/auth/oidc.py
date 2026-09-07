@@ -202,7 +202,9 @@ class OIDCClient:
                     code=code,
                     code_verifier=flow["code_verifier"],
                 )
-            except (httpx.HTTPError, OAuthError) as exc:
+            except (httpx.HTTPError, OAuthError, ValueError) as exc:
+                # ValueError covers a 200 response with a non-JSON body
+                # (json.JSONDecodeError is a ValueError subclass).
                 logger.warning("OIDC token exchange failed", exc_info=True)
                 raise OIDCError(_MSG_SIGNIN_FAILED) from exc
 
@@ -230,7 +232,12 @@ class OIDCClient:
         try:
             claims = jwt.decode(id_token, jwks, claims_options=claims_options)
             claims.validate()
-        except JoseError as exc:
+        except (JoseError, ValueError) as exc:
+            # ValueError covers authlib's joserfc-backed key lookup: an
+            # unknown kid ("Invalid JSON Web Key Set", e.g. a key-rotation
+            # race) or an alg/key-type mismatch ('Missing required field:
+            # "k"', an HS256-confusion probe) raise plain ValueError rather
+            # than a JoseError.
             logger.warning("OIDC ID token failed validation", exc_info=True)
             raise OIDCError(_MSG_BAD_IDENTITY) from exc
 

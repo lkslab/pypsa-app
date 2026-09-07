@@ -49,8 +49,8 @@ def jwks(rsa_key: Any) -> dict[str, Any]:
     return {"keys": [public]}
 
 
-def _sign(rsa_key: Any, claims: dict[str, Any]) -> str:
-    header = {"alg": "RS256", "kid": KID}
+def _sign(rsa_key: Any, claims: dict[str, Any], *, kid: str = KID) -> str:
+    header = {"alg": "RS256", "kid": kid}
     return jwt.encode(header, claims, rsa_key).decode("utf-8")
 
 
@@ -104,12 +104,11 @@ def _start_login(
 
 @pytest.fixture(autouse=True)
 def _oidc_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    # get_oidc_client itself is cleared by tests/conftest.py's autouse
+    # _fresh_oidc_client fixture, alongside the other lru_cache accessors.
     monkeypatch.setattr(settings_module.settings, "oidc_issuer_url", ISSUER)
     monkeypatch.setattr(settings_module.settings, "oidc_client_id", CLIENT_ID)
     monkeypatch.setattr(settings_module.settings, "oidc_client_secret", CLIENT_SECRET)
-    get_oidc_client.cache_clear()
-    yield
-    get_oidc_client.cache_clear()
 
 
 def test_construction_requires_oidc_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -216,6 +215,29 @@ def test_tampered_signature_rejected(
     tampered_signature = ("A" if signature[0] != "A" else "B") + signature[1:]
     tampered_token = f"{header}.{payload}.{tampered_signature}"
     _mock_token(tampered_token)
+
+    with pytest.raises(OIDCError):
+        client.complete_login(code="auth-code", state=state, redirect_uri=REDIRECT_URI)
+
+
+@respx.mock
+def test_unknown_kid_rejected(
+    rsa_key: Any, jwks: dict[str, Any], fake_session_store: FakeSessionStore
+) -> None:
+    """A kid absent from the JWKS (key-rotation race, or an alg-confusion probe).
+
+    authlib's joserfc-backed jwt.decode raises a plain ValueError here
+    ("Invalid JSON Web Key Set"), not a JoseError - regression coverage for
+    that split.
+    """
+    _mock_discovery()
+    _mock_jwks(jwks)
+
+    client = get_oidc_client()
+    state, flow = _start_login(client, fake_session_store)
+
+    id_token = _sign(rsa_key, _id_token_claims(nonce=flow["nonce"]), kid="unknown-kid")
+    _mock_token(id_token)
 
     with pytest.raises(OIDCError):
         client.complete_login(code="auth-code", state=state, redirect_uri=REDIRECT_URI)

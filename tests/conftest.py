@@ -273,6 +273,20 @@ def fresh_engine():
     _session_factory.cache_clear()
 
 
+@pytest.fixture(autouse=True)
+def _fresh_oidc_client():
+    """Rebuild the cached OIDC client per test.
+
+    OIDCClient snapshots settings.oidc_* at construction, so a client cached
+    from one test's monkeypatched settings would otherwise leak into the
+    next test module (get_oidc_client is process-lifetime @lru_cache,
+    same shape as get_engine above).
+    """
+    oidc_module.get_oidc_client.cache_clear()
+    yield
+    oidc_module.get_oidc_client.cache_clear()
+
+
 @pytest.fixture(scope="session")
 def _prefect_harness() -> Iterator[None]:
     """One throwaway Prefect API server for the whole test session.
