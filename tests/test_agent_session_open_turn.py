@@ -26,6 +26,7 @@ def app(app_factory) -> FastAPI:
         mode="server",
         agent_service_url="http://agent:8000",
         agent_service_secret="test-secret",
+        agent_llm_api_key="sk-test",
     )
 
 
