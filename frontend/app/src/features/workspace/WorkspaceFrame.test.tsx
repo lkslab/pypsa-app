@@ -4,6 +4,7 @@
  * editor alone when the chat is closed, off-screen, or the agent is disabled.
  */
 import { act, render, screen } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import { MemoryRouter } from "react-router"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -86,6 +87,26 @@ const renderFrame = ({ chat = true, agentEnabled = true } = {}) => {
       <QueryClientProvider client={testQueryClient()}>
         <AuthProvider>
           <AgentProbe />
+          <WorkspaceFrame
+            chat={chat ? ({ fill }) => <div data-testid="chat-pane" data-fill={String(fill)}>chat</div> : undefined}
+          >
+            <EditorArea />
+          </WorkspaceFrame>
+        </AuthProvider>
+      </QueryClientProvider>
+    </MemoryRouter>,
+  )
+}
+
+/** The frame plus a standalone header toggle beside it, as the shell composes them. */
+const renderFrameWithToggle = ({ chat = true, agentEnabled = true } = {}) => {
+  fetchStub.route("/api/v1/version/", { ...VERSION, agent_enabled: agentEnabled })
+  return render(
+    <MemoryRouter initialEntries={["/projects/A"]}>
+      <QueryClientProvider client={testQueryClient()}>
+        <AuthProvider>
+          <AgentProbe />
+          <ChatToggle />
           <WorkspaceFrame
             chat={chat ? ({ fill }) => <div data-testid="chat-pane" data-fill={String(fill)}>chat</div> : undefined}
           >
@@ -274,5 +295,41 @@ describe("ChatToggle", () => {
 
     expect(screen.queryByRole("button", { name: /show chat/i })).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /hide chat/i })).not.toBeInTheDocument()
+  })
+
+  it("is pressed and disabled while the editor is empty, and a click leaves the chat in place", async () => {
+    renderFrameWithToggle()
+    await screen.findByTestId("chat-pane")
+
+    const toggle = await screen.findByRole("button", { name: /hide chat/i })
+    expect(toggle).toHaveAttribute("aria-pressed", "true")
+    expect(toggle).toHaveAttribute("aria-disabled", "true")
+
+    await userEvent.click(toggle)
+    expect(screen.getByTestId("chat-pane")).toBeInTheDocument()
+    expect(useWorkspaceLayout.getState().chat).toBe(true)
+  })
+
+  it("is enabled once a tab is open and a click hides the chat", async () => {
+    renderFrameWithToggle()
+    await screen.findByTestId("chat-pane")
+    act(() => openTab())
+    await screen.findByRole("tab")
+
+    const toggle = await screen.findByRole("button", { name: /hide chat/i })
+    expect(toggle).not.toHaveAttribute("aria-disabled")
+
+    await userEvent.click(toggle)
+    expect(screen.queryByTestId("chat-pane")).not.toBeInTheDocument()
+  })
+
+  it("shows the hint on hover while disabled", async () => {
+    renderFrameWithToggle()
+    await screen.findByTestId("chat-pane")
+
+    const toggle = await screen.findByRole("button", { name: /hide chat/i })
+    await userEvent.hover(toggle)
+
+    expect(await screen.findByText(/cannot be hidden while nothing else is open/i)).toBeInTheDocument()
   })
 })

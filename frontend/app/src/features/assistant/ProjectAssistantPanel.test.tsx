@@ -4,7 +4,7 @@
  * session it starts is filed under that project, and each project remembers the
  * session it was last on.
  */
-import { render, screen, waitFor, within } from "@testing-library/react"
+import { act, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { Route, Routes } from "react-router"
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest"
@@ -342,5 +342,17 @@ describe("shell header chat toggle", () => {
     await screen.findByText("editor area")
     await waitFor(() => expect(http.requests.some((r) => r.path === "/api/v1/version/")).toBe(true))
     expect(toggles()).toHaveLength(0)
+  })
+
+  it("disables the toggle once the preset tab closes, keeping the chat visible", async () => {
+    routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
+    renderShell(`/projects/${ALPHA}`)
+
+    await screen.findByRole("button", { name: "Start chat" })
+    act(() => useTabStore.getState().close("g1", "network:n1"))
+
+    const toggle = await screen.findByRole("button", { name: /hide chat/i })
+    expect(toggle).toHaveAttribute("aria-disabled", "true")
+    expect(screen.getByRole("button", { name: "Start chat" })).toBeInTheDocument()
   })
 })

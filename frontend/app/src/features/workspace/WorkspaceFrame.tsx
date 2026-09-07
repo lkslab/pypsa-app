@@ -27,13 +27,37 @@ import { useWorkspaceLayout } from "@/stores/workspace-layout"
 /** The split's key in the layout store's per-surface sizes. */
 const SURFACE = "workspace-split"
 
-/** The one chat toggle, at home in the shell header. Renders nothing where the agent is disabled or below `md`. */
+/**
+ * The one chat toggle, at home in the shell header. Renders nothing where the
+ * agent is disabled or below `md`. Disabled (but still hoverable, for the
+ * tooltip) while the editor is empty, since the chat already fills the frame
+ * there and cannot be hidden.
+ */
 export function ChatToggle() {
   const open = useWorkspaceLayout((s) => s.chat)
   const toggle = useWorkspaceLayout((s) => s.toggle)
   const { agentEnabled } = useAuth()
   const isMobile = useIsMobile()
+  const editorEmpty = useTabStore(isEditorEmpty)
   if (!agentEnabled || isMobile) return null
+
+  if (editorEmpty) {
+    return (
+      <IconButton
+        label="Hide chat"
+        hint="The chat cannot be hidden while nothing else is open"
+        shortcut={KEYS.chat}
+        side="bottom"
+        aria-pressed={true}
+        aria-disabled={true}
+        onClick={() => {}}
+        className="cursor-not-allowed self-center text-foreground opacity-60"
+      >
+        <PanelRight className="size-4" />
+      </IconButton>
+    )
+  }
+
   const label = open ? "Hide chat" : "Show chat"
   return (
     <IconButton
