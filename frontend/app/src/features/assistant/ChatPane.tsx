@@ -243,10 +243,9 @@ export function ChatPane({ sessionId, projectId }: { sessionId: string; projectI
             cancel.mutate(undefined, {
               onSuccess: (result) => {
                 if (result.cancelled || !liveMessageId) return
-                // The server no longer knows this turn, so the running stream
-                // will never emit its own cancelled error. Clear it here and
-                // refetch: the events route already healed the message to
-                // "interrupted" on the connect this live id made.
+                // The server no longer knows this turn, so its stream never
+                // emits its own cancelled error. Refetch instead, the events
+                // route already healed the message to interrupted.
                 finishedRef.current.add(liveMessageId)
                 setLiveMessageId(null)
                 void refetch()

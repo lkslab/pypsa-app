@@ -659,7 +659,7 @@ async def test_generic_failure_message_is_truncated_and_typed(
         yield TurnEvent("text-delta", {"delta": "hi"})
         error_message = "x" * 600
         raise ValueError(error_message)
-        yield  # pragma: no cover - unreachable, keeps this an async generator
+        yield  # pragma: no cover, unreachable, keeps this an async generator
 
     monkeypatch.setattr(turns, "stream_turn", fake_stream)
     monkeypatch.setattr(

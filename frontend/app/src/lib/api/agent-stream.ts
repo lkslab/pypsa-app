@@ -70,12 +70,11 @@ export function useAgentTurn(sessionId: string | null, messageId: string | null)
       if (dirty) publish()
     }, 100)
 
-    // Unlike sse.ts, which recreates the source once the browser gives up
-    // retrying, this hook relies on the browser's own reconnect and only counts it.
+    // Counts the browser's own reconnect attempts instead of recreating the source.
     let reconnects = 0
 
-    // Wraps JSON.parse for one listener; on failure it surfaces a named error,
-    // closes the source and hands the caller null so it can return early.
+    // Parses one event's JSON. On failure it errors out and returns null so
+    // the caller can bail.
     function parse<T>(e: MessageEvent, name: string): T | null {
       try {
         return JSON.parse(e.data) as T
@@ -165,9 +164,8 @@ export function useAgentTurn(sessionId: string | null, messageId: string | null)
     })
     source.addEventListener("error", (e: MessageEvent) => {
       // A transport drop fires the same event type without a payload. The
-      // browser retries on its own, so a drop is only counted, except a
-      // fatal close (readyState CLOSED, e.g. the reconnect got an HTTP
-      // error) never retries, so it errors at once.
+      // browser retries on its own, so just count it, unless the source is
+      // already closed or the reconnect cap is hit, then error at once.
       if (!e.data) {
         if (source.readyState === EventSource.CLOSED || ++reconnects > MAX_RECONNECTS) {
           source.close()

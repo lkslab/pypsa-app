@@ -135,8 +135,8 @@ def test_server_capability_disabled_with_empty_env_models(
 def test_server_capability_disabled_without_any_provider(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """No env key and no stored override: disabled, but models still reports
-    the env list so the settings UI can show what the instance offers."""
+    """No env key and no stored override disables chat, but models still
+    reports the env list."""
     monkeypatch.setattr(settings_module.settings, "mode", "server")
     monkeypatch.setattr(settings_module.settings, "agent_service_url", "http://agent")
     monkeypatch.setattr(settings_module.settings, "agent_service_secret", "s")

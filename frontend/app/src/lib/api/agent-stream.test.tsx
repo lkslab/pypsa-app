@@ -31,8 +31,7 @@ class MockEventSource {
   }
 
   emit(type: string, data?: unknown) {
-    // A raw string passes through unchanged, so a test can hand the hook
-    // malformed JSON instead of a value that always parses.
+    // A raw string passes through unchanged, so a test can hand the hook malformed JSON.
     const raw = data === undefined ? undefined : typeof data === "string" ? data : JSON.stringify(data)
     const event = { data: raw } as MessageEvent
     this.listeners[type]?.forEach((fn) => fn(event))
@@ -206,10 +205,8 @@ describe("useAgentTurn", () => {
    * The server's named `error` event and the transport-level connection error
    * share the `error` type string, so the hook tells them apart by payload: a
    * named error carries JSON data, a transport drop's event carries none. A
-   * payload-less drop is tolerated up to a reconnect cap of consecutive drops
-   * before it errors out, except a fatal close (readyState CLOSED, meaning
-   * the browser's own reconnect got an HTTP error and gave up for good) never
-   * retries, so it errors out immediately instead of counting.
+   * payload-less drop only counts toward a reconnect cap, unless the source
+   * is already closed, then it errors out immediately.
    */
   it("ends a failed turn in error status, surviving the backend's terminal done", () => {
     vi.useFakeTimers()

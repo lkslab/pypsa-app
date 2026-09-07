@@ -1,9 +1,9 @@
 """Whether the assistant is usable, and which models it may run.
 
 Config resolves per-user, then global, then env. Local mode reads the store so
-a user can turn the assistant on from the UI; server mode requires the
-service precondition plus a usable provider (an env key, a per-user key, or a
-stored base-url override) with a non-empty model list.
+a user can turn the assistant on from the UI. Server mode also requires a
+usable provider (an env key, a per-user key, or a stored base-url override)
+with a non-empty model list.
 """
 
 from dataclasses import dataclass
@@ -30,11 +30,8 @@ def agent_capability(db: Session, user_id: UUID | None = None) -> AgentCapabilit
         # can reach an empty model list and hang the stream.
         enabled = agent_deps_installed() and config is not None and bool(models)
         return AgentCapability(enabled=enabled, models=models)
-    # Server: agent_enabled (service url + secret) is a precondition, since
-    # without it the router is not mounted. On top of that, a usable provider
-    # (env key, per-user key, or stored base-url override) with a non-empty
-    # model list is required to enable; the env list is still reported for
-    # display so the settings UI can show what the instance offers.
+    # The env model list is still reported even when disabled, so the settings
+    # UI can show what the instance offers.
     models = config.models if config is not None else settings.resolved_agent_models
     enabled = settings.agent_enabled and config is not None and bool(config.models)
     return AgentCapability(enabled=enabled, models=models)
