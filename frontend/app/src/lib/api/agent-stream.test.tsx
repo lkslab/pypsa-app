@@ -11,9 +11,13 @@ import { useAgentTurn } from "./agent-stream"
 /** Minimal stand-in, since jsdom ships no EventSource and named events need driving. */
 class MockEventSource {
   static instances: MockEventSource[] = []
+  static readonly CONNECTING = 0
+  static readonly OPEN = 1
+  static readonly CLOSED = 2
   onopen: (() => void) | null = null
   onerror: (() => void) | null = null
   closed = false
+  readyState: number = MockEventSource.OPEN
   url: string
   private listeners: Record<string, ((e: MessageEvent) => void)[]> = {}
 
@@ -27,7 +31,9 @@ class MockEventSource {
   }
 
   emit(type: string, data?: unknown) {
-    const event = { data: data === undefined ? undefined : JSON.stringify(data) } as MessageEvent
+    // A raw string passes through unchanged, so a test can hand the hook malformed JSON.
+    const raw = data === undefined ? undefined : typeof data === "string" ? data : JSON.stringify(data)
+    const event = { data: raw } as MessageEvent
     this.listeners[type]?.forEach((fn) => fn(event))
   }
 
@@ -198,7 +204,9 @@ describe("useAgentTurn", () => {
   /**
    * The server's named `error` event and the transport-level connection error
    * share the `error` type string, so the hook tells them apart by payload: a
-   * named error carries JSON data, a transport drop's event carries none.
+   * named error carries JSON data, a transport drop's event carries none. A
+   * payload-less drop only counts toward a reconnect cap, unless the source
+   * is already closed, then it errors out immediately.
    */
   it("ends a failed turn in error status, surviving the backend's terminal done", () => {
     vi.useFakeTimers()
@@ -218,7 +226,7 @@ describe("useAgentTurn", () => {
     expect(source.closed).toBe(true)
   })
 
-  it("ignores a payload-less transport error", () => {
+  it("tolerates a single payload-less transport error", () => {
     vi.useFakeTimers()
     const { result } = renderHook(() => useAgentTurn("s1", "m1"))
     const source = MockEventSource.last()
@@ -233,6 +241,84 @@ describe("useAgentTurn", () => {
     expect(result.current.status).toBe("streaming")
     expect(result.current.error).toBeNull()
     expect(result.current.parts).toEqual([{ type: "text", text: "Look" }])
+  })
+
+  it("errors immediately on a payload-less error once the source has fatally closed", () => {
+    vi.useFakeTimers()
+    const { result } = renderHook(() => useAgentTurn("s1", "m1"))
+    const source = MockEventSource.last()
+
+    act(() => {
+      source.emitOpen()
+      source.readyState = MockEventSource.CLOSED
+      source.emit("error")
+    })
+
+    expect(result.current.status).toBe("error")
+    expect(result.current.error).toBe("Connection to the assistant was lost.")
+    expect(source.closed).toBe(true)
+  })
+
+  it("gives up after the reconnect cap of consecutive transport errors", () => {
+    vi.useFakeTimers()
+    const { result } = renderHook(() => useAgentTurn("s1", "m1"))
+    const source = MockEventSource.last()
+
+    act(() => {
+      source.emitOpen()
+      for (let i = 0; i < 6; i++) source.emit("error")
+    })
+
+    expect(result.current.status).toBe("error")
+    expect(result.current.error).toBe("Connection to the assistant was lost.")
+    expect(source.closed).toBe(true)
+  })
+
+  it("resets the transport error count on a reconnect open", () => {
+    vi.useFakeTimers()
+    const { result } = renderHook(() => useAgentTurn("s1", "m1"))
+    const source = MockEventSource.last()
+
+    act(() => {
+      source.emitOpen()
+      for (let i = 0; i < 5; i++) source.emit("error")
+      source.emitOpen()
+      for (let i = 0; i < 5; i++) source.emit("error")
+    })
+
+    expect(result.current.status).toBe("streaming")
+    expect(result.current.error).toBeNull()
+    expect(source.closed).toBe(false)
+  })
+
+  it("reports a malformed text-delta frame as an error and closes the source", () => {
+    vi.useFakeTimers()
+    const { result } = renderHook(() => useAgentTurn("s1", "m1"))
+    const source = MockEventSource.last()
+
+    act(() => {
+      source.emitOpen()
+      source.emit("text-delta", "{not json")
+    })
+
+    expect(result.current.status).toBe("error")
+    expect(result.current.error).toBe("Received a malformed text-delta event from the server.")
+    expect(source.closed).toBe(true)
+  })
+
+  it("reports a malformed usage frame as an error", () => {
+    vi.useFakeTimers()
+    const { result } = renderHook(() => useAgentTurn("s1", "m1"))
+    const source = MockEventSource.last()
+
+    act(() => {
+      source.emitOpen()
+      source.emit("usage", "{not json")
+    })
+
+    expect(result.current.status).toBe("error")
+    expect(result.current.error).toBe("Received a malformed usage event from the server.")
+    expect(source.closed).toBe(true)
   })
 
   it("drops the previous connection's parts on reconnect open", () => {

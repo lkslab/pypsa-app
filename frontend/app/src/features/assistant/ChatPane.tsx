@@ -217,7 +217,19 @@ export function ChatPane({
       onChange={setInput}
       onSubmit={submit}
       status={streaming ? "streaming" : "ready"}
-      onStop={() => cancel.mutate()}
+      onStop={() =>
+        cancel.mutate(undefined, {
+          onSuccess: (result) => {
+            if (result.cancelled || !liveMessageId) return
+            // The server no longer knows this turn, so its stream never
+            // emits its own cancelled error. Refetch instead, the events
+            // route already healed the message to interrupted.
+            finishedRef.current.add(liveMessageId)
+            setLiveMessageId(null)
+            void refetch()
+          },
+        })
+      }
       disabled={send.isPending}
       placeholder="Ask about your networks…"
       autoFocus={fill}

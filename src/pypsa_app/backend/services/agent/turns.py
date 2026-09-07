@@ -4,6 +4,9 @@ The buffer decouples event production from the SSE connection. A page reload
 resubscribes and replays, and a closed tab does not kill the turn. In-memory
 is fine for the single API process. Redis streams can replace this for
 multi-process deployments behind the same interface.
+
+`_build_payload` runs inside the try block below, so a failure there still
+emits `error`/`done` and clears the registries the same as a stream failure.
 """
 
 import asyncio
@@ -125,6 +128,10 @@ def _model_block(
         allowed = settings.resolved_agent_models
         api_key = settings.agent_llm_api_key
         base_url = settings.agent_llm_base_url
+    if not allowed:
+        raise AgentServiceError(
+            503, "No assistant model is configured. Set a model list in Settings."
+        )
     # A stale session choice degrades to the default rather than erroring.
     resolved_model = model if model in allowed else allowed[0]
     return {"model": resolved_model, "api_key": api_key, "base_url": base_url}
@@ -251,23 +258,23 @@ async def _run_turn(  # noqa: PLR0913 keyword-only turn context threaded to the 
     buffer: TurnBuffer,
 ) -> None:
     acc = _PartsAccumulator()
-    # A short-lived session just to resolve the LLM config in local mode.
-    with new_session() as db:
-        payload = _build_payload(
-            session_id,
-            message_id,
-            user_id,
-            history,
-            project_id,
-            workflow_url,
-            model,
-            db,
-            prompt=prompt,
-            instructions=instructions,
-        )
     saw_done = False
     cancelled = False
     try:
+        # A short-lived session just to resolve the LLM config in local mode.
+        with new_session() as db:
+            payload = _build_payload(
+                session_id,
+                message_id,
+                user_id,
+                history,
+                project_id,
+                workflow_url,
+                model,
+                db,
+                prompt=prompt,
+                instructions=instructions,
+            )
         async with asyncio.timeout(settings.agent_turn_timeout):
             async for event in stream_turn(payload):
                 acc.take(event)
@@ -298,12 +305,13 @@ async def _run_turn(  # noqa: PLR0913 keyword-only turn context threaded to the 
         await buffer.append(
             TurnEvent("error", {"kind": "service", "message": e.detail})
         )
-    except Exception:
+    except Exception as e:
         _tasks.pop(message_id, None)
         logger.exception("Agent turn failed", extra={"message_id": str(message_id)})
         acc.status = "error"
+        message = f"{type(e).__name__}: {e}"[:500]
         await buffer.append(
-            TurnEvent("error", {"kind": "internal", "message": "Turn failed"})
+            TurnEvent("error", {"kind": "internal", "message": message})
         )
     finally:
         _tasks.pop(message_id, None)
