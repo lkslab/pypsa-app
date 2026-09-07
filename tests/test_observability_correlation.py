@@ -53,6 +53,10 @@ def _client_with_boom() -> TestClient:
         raise RuntimeError(msg)
 
     app.include_router(router)
+    # build() registers the SPA catch-all last whenever a frontend build is
+    # present (as in CI); it would serve index.html for /__boom and mask the
+    # 500 path. Move the just-added route ahead of it.
+    app.router.routes.insert(0, app.router.routes.pop())
     return TestClient(app, raise_server_exceptions=False)
 
 
