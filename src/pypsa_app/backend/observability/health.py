@@ -98,10 +98,13 @@ async def _check_worker_deployments(settings: Settings) -> Check:
         return _SKIPPED
     try:
         async with get_client() as client:
-            deployments = await client.read_deployments(
-                deployment_filter=DeploymentFilter(
-                    name=DeploymentFilterName(any_=[RUN_DEPLOYMENT_NAME])
-                )
+            deployments = await asyncio.wait_for(
+                client.read_deployments(
+                    deployment_filter=DeploymentFilter(
+                        name=DeploymentFilterName(any_=[RUN_DEPLOYMENT_NAME])
+                    )
+                ),
+                timeout=3.0,
             )
     except Exception as exc:
         logger.debug("Worker health probe failed", exc_info=True)

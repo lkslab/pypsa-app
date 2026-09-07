@@ -97,7 +97,7 @@ def test_every_deployment_serves_health_and_the_api_root() -> None:
         assert "/" in paths(app)
 
 
-def test_local_health_is_healthy_with_memory_cache() -> None:
+def test_local_health_reports_memory_cache() -> None:
     """Local health never dials Redis; the cache is in-memory by definition."""
     # No `with`, so the lifespan (and its migrations) never runs.
     body = TestClient(build()).get("/health").json()

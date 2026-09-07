@@ -11210,11 +11210,7 @@
      "200": {
       "content": {
        "application/json": {
-        "schema": {
-         "additionalProperties": true,
-         "title": "Response Health Check Health Get",
-         "type": "object"
-        }
+        "schema": {}
        }
       },
       "description": "Successful Response"

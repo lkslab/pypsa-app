@@ -19,8 +19,8 @@ request_id_var: ContextVar[str | None] = ContextVar("request_id", default=None)
 run_id_var: ContextVar[str | None] = ContextVar("run_id", default=None)
 task_id_var: ContextVar[str | None] = ContextVar("task_id", default=None)
 
-# 1-128 printable, non-whitespace ASCII: permissive enough for a caller's own
-# trace id format, tight enough to keep the header out of log injection.
+# 1-128 printable ASCII: permissive enough for a caller's own trace id
+# format, tight enough to keep the header out of log injection.
 _MAX_LEN = 128
 
 
