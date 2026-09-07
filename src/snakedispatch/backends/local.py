@@ -111,7 +111,6 @@ class LocalBackend(ComputeBackend):
 
         return InPlacePrepareResult(
             work_dir=str(work_dir),
-            git_ref=None,
             git_sha=sha,
             git_dirty=self._user_dirty(status),
         )

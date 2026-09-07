@@ -135,7 +135,7 @@ async def try_cleanup_job(
         logger.warning("Background cleanup failed for job %s", job_id, exc_info=True)
 
 
-async def try_cleanup_keyed_job(
+async def try_cleanup_in_place_job(
     backend: ComputeBackend,
     job_id: str,
     work_dir: str,
@@ -151,7 +151,7 @@ async def try_cleanup_keyed_job(
     belongs to the job being killed.
     Control files are only removed under that lock, never while another
     job runs in the shared workdir. Without a kill the job is long terminal,
-    a busy key then means a successor already scrubbed its control files and
+    a busy path then means a successor already scrubbed its control files and
     the removal is skipped instead of blocking the caller.
     """
     try:
@@ -159,13 +159,13 @@ async def try_cleanup_keyed_job(
             await backend.kill_in_place(job_id, work_dir)
         lock = workdir_locks.setdefault(lock_key, asyncio.Lock())
         if not kill and lock.locked():
-            logger.debug("Key busy, skipping control file removal for %s", job_id)
+            logger.debug("Path busy, skipping control file removal for %s", job_id)
             return
         async with lock:
             await backend.remove_control_files(job_id, work_dir)
-        logger.info("Cleaned up keyed job %s at %s (dir kept)", job_id, work_dir)
+        logger.info("Cleaned up in-place job %s at %s (dir kept)", job_id, work_dir)
     except Exception:
-        logger.warning("Keyed cleanup failed for job %s", job_id, exc_info=True)
+        logger.warning("In-place cleanup failed for job %s", job_id, exc_info=True)
 
 
 async def _collect_results(
@@ -210,7 +210,9 @@ async def execute_job(
             if params.workdir_path is not None:
                 in_place = await backend.prepare_in_place(job_id, params.workdir_path)
                 work_dir = in_place.work_dir
-                git_ref = in_place.git_ref
+                # In-place mode never checks out a ref (JobCreate rejects
+                # workdir_path with git_ref), so there is never one to record.
+                git_ref = None
                 git_sha = in_place.git_sha
                 git_dirty = in_place.git_dirty
             else:
@@ -342,7 +344,7 @@ async def gc_loop(
                             # Persistent workdirs outlive their job. Only drop
                             # control files, never signal the long-dead job's
                             # shared pid.
-                            await try_cleanup_keyed_job(
+                            await try_cleanup_in_place_job(
                                 backend,
                                 job_id,
                                 record.work_dir,

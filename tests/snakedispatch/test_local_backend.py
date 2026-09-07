@@ -434,7 +434,6 @@ class TestPrepareInPlace:
 
         assert result.work_dir == str(checkout)
         assert result.git_sha == head_before
-        assert result.git_ref is None
         assert result.git_dirty is True
         # The working tree is the payload, so nothing resets or cleans it.
         assert (checkout / "Snakefile").read_text() == "rule all: shell('edited')\n"

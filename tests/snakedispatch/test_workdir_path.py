@@ -12,7 +12,7 @@ from snakedispatch.backends.local import LocalBackend
 from snakedispatch.config import LocalConfig
 from snakedispatch.models import JobCreate, JobStatus
 from snakedispatch.store import JobStore
-from snakedispatch.tasks import ExecuteJobParams, execute_job, try_cleanup_keyed_job
+from snakedispatch.tasks import ExecuteJobParams, execute_job, try_cleanup_in_place_job
 from tests.helpers.git import git
 
 if TYPE_CHECKING:
@@ -56,7 +56,7 @@ class TestWorkdirPathSerialization:
         ) -> InPlacePrepareResult:
             prepare_order.append(job_id)
             return InPlacePrepareResult(
-                work_dir=workdir_path, git_ref=None, git_sha="abc123", git_dirty=False
+                work_dir=workdir_path, git_sha="abc123", git_dirty=False
             )
 
         async def fake_monitor(
@@ -125,7 +125,6 @@ class TestWorkdirPathRoute:
         mock_backend.prepare_in_place = AsyncMock(
             return_value=InPlacePrepareResult(
                 work_dir=str(tmp_path),
-                git_ref=None,
                 git_sha="abc123",
                 git_dirty=True,
             )
@@ -193,7 +192,6 @@ class TestWorkdirPathRoute:
         mock_backend.prepare_in_place = AsyncMock(
             return_value=InPlacePrepareResult(
                 work_dir=str(tmp_path),
-                git_ref=None,
                 git_sha="abc123",
                 git_dirty=False,
             )
@@ -238,7 +236,7 @@ class TestInPlaceCleanup:
         (control / ".pid").write_text("999999999")
         (control / ".exitcode").write_text("0")
 
-        await try_cleanup_keyed_job(
+        await try_cleanup_in_place_job(
             backend, "job-1", str(checkout), str(checkout), {}, kill=True
         )
 

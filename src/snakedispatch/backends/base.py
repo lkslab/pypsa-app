@@ -33,7 +33,6 @@ class InPlacePrepareResult(NamedTuple):
     """Outcome of preparing a user-owned checkout run in place."""
 
     work_dir: str
-    git_ref: str | None
     git_sha: str | None
     git_dirty: bool
 

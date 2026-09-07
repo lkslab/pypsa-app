@@ -41,8 +41,8 @@ from snakedispatch.store import (
 from snakedispatch.tasks import (
     ExecuteJobParams,
     execute_job,
+    try_cleanup_in_place_job,
     try_cleanup_job,
-    try_cleanup_keyed_job,
 )
 
 if TYPE_CHECKING:
@@ -339,13 +339,13 @@ async def cancel_job(
             detail=f"Job {job_id} is already in terminal state {record.status}",
         )
 
-    # Schedule keyed cleanup before cancelling the execute task, so the kill
+    # Schedule in-place cleanup before cancelling the execute task, so the kill
     # reads the pid file while this job still owns its workdir lock.
     lock_key = record.workdir_lock_key
     if record.work_dir and lock_key is not None:
         _spawn_cleanup(
             background_tasks,
-            try_cleanup_keyed_job(
+            try_cleanup_in_place_job(
                 backend,
                 job_id,
                 record.work_dir,
@@ -384,13 +384,13 @@ async def delete_job(
     lock_key = record.workdir_lock_key
     active = record.status not in TERMINAL_STATUSES
 
-    # Schedule keyed cleanup before cancelling the execute task, so the kill
+    # Schedule in-place cleanup before cancelling the execute task, so the kill
     # reads the pid file while this job still owns its workdir lock. Terminal
-    # keyed jobs are long dead, their shared pid must never be signalled.
+    # in-place jobs are long dead, their shared pid must never be signalled.
     if work_dir and lock_key is not None:
         _spawn_cleanup(
             background_tasks,
-            try_cleanup_keyed_job(
+            try_cleanup_in_place_job(
                 backend, job_id, work_dir, lock_key, workdir_locks, kill=active
             ),
         )
