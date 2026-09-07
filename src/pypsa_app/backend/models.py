@@ -631,10 +631,9 @@ class UserSetting(Base):
 
 
 class FederatedIdentity(Base):
-    """Maps one OIDC provider identity (issuer, subject) to a user.
+    """Maps one OIDC provider identity to a user.
 
-    Exact match only, no relationship attribute on User: nothing reads this yet,
-    Task 4 wires JIT provisioning and login lookups on top of it.
+    Exact match on (issuer, subject).
     """
 
     __tablename__ = "federated_identities"

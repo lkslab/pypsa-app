@@ -1,8 +1,8 @@
 """Operator CLI for server-mode maintenance tasks.
 
-Run as ``python -m pypsa_app.manage``. Distinct from ``cli.py``: this never
-serves, it just opens a session against `settings.database_url` and mutates
-it, so it works unattended (``docker compose exec api python -m
+Run as ``python -m pypsa_app.manage``, distinct from ``cli.py`` since it
+never serves, it just opens a session against `settings.database_url` and
+mutates it, so it works unattended (``docker compose exec api python -m
 pypsa_app.manage ...``) without booting the app.
 """
 
@@ -39,7 +39,7 @@ def cli() -> None:
 def enable_password_login() -> None:
     """Set the runtime override so password login works even under OIDC-only.
 
-    The dead-IdP recovery path: flips the override row back on regardless of
+    The dead-IdP recovery path, flips the override row back on regardless of
     `OIDC_ONLY`.
     """
     _prepare_db()

@@ -41,11 +41,9 @@ services:
       retries: 5
 
   # A real IdP for the OIDC integration suite (tests/integration/test_oidc.py),
-  # so that flow is exercised against actual discovery/authorization/token
-  # endpoints rather than a stub. Config mounted at the image's default config
-  # path, so no command override is needed. Reachable from the test host too
-  # (published port), since the suite drives the code flow as the browser
-  # would, over HTTP from outside the compose network.
+  # exercising actual discovery/authorization/token endpoints instead of a
+  # stub. Published on the host port since the suite drives the flow like a
+  # browser, from outside the compose network.
   dex:
     image: dexidp/dex:v2.41.1@sha256:bc7cfce7c17f52864e2bb2a4dc1d2f86a41e3019f6d42e81d92a301fad0c8a1d
     container_name: pypsa-app-dex

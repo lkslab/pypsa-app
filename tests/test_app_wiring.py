@@ -77,7 +77,7 @@ def test_oauth_login_route_is_gone() -> None:
 
 
 def test_oidc_router_is_absent_when_oidc_unconfigured() -> None:
-    """auth_enabled alone is not enough: oidc also needs issuer/client/secret."""
+    """auth_enabled alone is not enough, oidc also needs issuer/client/secret."""
     app = build_authenticated()
 
     assert not any(p.startswith(f"{API_V1_PREFIX}/auth/oidc") for p in paths(app))

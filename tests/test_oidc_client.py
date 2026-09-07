@@ -1,7 +1,7 @@
-"""Tests for the OIDC client adapter: discovery, PKCE flow, ID-token validation.
+"""Tests for the OIDC client adapter, discovery, PKCE flow, ID-token validation.
 
 respx intercepts discovery, JWKS and token-endpoint HTTP so real Authlib code
-runs minus the network; the flow state lives in the fake session store's
+runs minus the network. The flow state lives in the fake session store's
 redis_client (tests/conftest.py's FakeFlowRedis), the same fake the rest of
 the auth suite uses for sessions.
 """
@@ -93,7 +93,7 @@ def test_happy_path_yields_identity(
     assert identity.preferred_username == "user1"
     assert identity.name == "User One"
     assert next_path == "/next"
-    # Discovery is cached on the instance: one fetch serves both calls.
+    # Discovery is cached on the instance, one fetch serves both calls.
     assert discovery_route.call_count == 1
 
 
@@ -180,7 +180,7 @@ def test_unknown_kid_rejected(
     """A kid absent from the JWKS (key-rotation race, or an alg-confusion probe).
 
     authlib's joserfc-backed jwt.decode raises a plain ValueError here
-    ("Invalid JSON Web Key Set"), not a JoseError - regression coverage for
+    ("Invalid JSON Web Key Set"), not a JoseError, regression coverage for
     that split.
     """
     _mock_discovery()

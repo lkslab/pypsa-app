@@ -1,17 +1,11 @@
-"""OIDC client adapter: discovery, PKCE code flow, ID-token validation.
+"""OIDC client adapter for discovery, PKCE code flow, and ID-token validation.
 
-Wraps Authlib's sync httpx `OAuth2Client`. Per-login flow state (state,
-nonce, PKCE verifier, the post-login redirect target) lives in Redis under
-`oidc_state:{state}` for 600s, consumed exactly once by `complete_login`.
-Discovery metadata is cached on the instance for 300s and issuer-validated,
-so a compromised or misconfigured discovery document is refused rather than
-trusted.
-
-Nothing here touches the DB or FastAPI: Task 4's login/callback routes are
-the sole consumers of `OIDCClient`'s public interface, and every failure
-(network, discovery, token exchange, ID-token validation) surfaces as
-`OIDCError` with a message that is safe to show a client - no URLs, no
-token material.
+Per-login flow state (state, nonce, PKCE verifier, next path) lives in Redis
+under `oidc_state:{state}` for `_STATE_TTL` seconds, consumed once by
+`complete_login`. Discovery metadata is cached for `_DISCOVERY_TTL` seconds
+and issuer-validated, so a compromised or misconfigured discovery document is
+refused rather than trusted. Every failure surfaces as `OIDCError` with a
+client-safe message, no URLs or token material.
 """
 
 import json
@@ -39,7 +33,7 @@ _STATE_KEY_PREFIX = "oidc_state"
 _SCOPE = "openid email profile"
 _HTTP_TIMEOUT = 10.0
 
-# Client-safe messages only: no URLs, no token/claim material.
+# Client-safe messages only, no URLs or token/claim material.
 _MSG_UNREACHABLE = "Could not reach the identity provider. Please try again."
 _MSG_BAD_DISCOVERY = "The identity provider is not configured correctly."
 _MSG_BAD_STATE = "The login attempt has expired or was already used. Please try again."
@@ -70,7 +64,7 @@ class OIDCClient:
             msg = "OIDC is not configured"
             raise RuntimeError(msg)
 
-        # oidc_enabled guarantees these are set; cast so callers below don't.
+        # oidc_enabled guarantees these are set, cast so callers below don't.
         self._issuer = cast("str", settings.oidc_issuer_url).rstrip("/")
         self._client_id = cast("str", settings.oidc_client_id)
         self._client_secret = cast("str", settings.oidc_client_secret)
@@ -90,9 +84,9 @@ class OIDCClient:
         url = f"{self._issuer}/.well-known/openid-configuration"
         metadata = self._get_json(url)
 
-        # OIDC discovery 4.3: the document's own issuer must match what we
-        # asked for, or a compromised/misconfigured endpoint could redirect
-        # trust to a different provider entirely.
+        # OIDC discovery section 4.3 requires the issuer to match ours, or a
+        # compromised or misconfigured endpoint could redirect trust to
+        # another provider.
         if metadata.get("issuer") != self._issuer:
             logger.warning("OIDC discovery document issuer mismatch")
             raise OIDCError(_MSG_BAD_DISCOVERY)
@@ -121,10 +115,9 @@ class OIDCClient:
     def build_login_redirect(
         self, redirect_uri: str, next_path: str
     ) -> tuple[str, str]:
-        """Start a login: returns (authorization_url, state).
+        """Start a login, returning (authorization_url, state).
 
-        Generates state, nonce and a PKCE verifier, and stores
-        {nonce, code_verifier, next_path} in Redis under
+        Stores {nonce, code_verifier, next_path} in Redis under
         `oidc_state:{state}` for `_STATE_TTL` seconds.
         """
         metadata = self._metadata()
@@ -156,9 +149,8 @@ class OIDCClient:
     def _consume_state(self, state: str) -> dict[str, Any]:
         """Pop and return the flow state for `state`, exactly once.
 
-        Missing (never issued, already consumed, or TTL-expired) raises
-        OIDCError - the three cases are indistinguishable in Redis and all
-        mean the same thing to the caller: start over.
+        Missing state (never issued, already consumed, or expired) raises
+        OIDCError, since Redis can't distinguish the three cases.
         """
         redis_client = get_session_store().redis_client
         raw_flow = redis_client.getdel(f"{_STATE_KEY_PREFIX}:{state}")
@@ -176,13 +168,7 @@ class OIDCClient:
     def complete_login(
         self, code: str, state: str, redirect_uri: str
     ) -> tuple[OIDCIdentity, str]:
-        """Finish a login: returns (identity, next_path).
-
-        Consumes the state issued by `build_login_redirect`, exchanges the
-        code at the token endpoint with the client secret and PKCE verifier,
-        and validates the ID token's signature, issuer, audience, expiry and
-        nonce against the provider's JWKS.
-        """
+        """Finish a login, returning (identity, next_path)."""
         flow = self._consume_state(state)
         metadata = self._metadata()
 
@@ -233,11 +219,9 @@ class OIDCClient:
             claims = jwt.decode(id_token, jwks, claims_options=claims_options)
             claims.validate()
         except (JoseError, ValueError) as exc:
-            # ValueError covers authlib's joserfc-backed key lookup: an
-            # unknown kid ("Invalid JSON Web Key Set", e.g. a key-rotation
-            # race) or an alg/key-type mismatch ('Missing required field:
-            # "k"', an HS256-confusion probe) raise plain ValueError rather
-            # than a JoseError.
+            # ValueError also covers authlib's key lookup, e.g. an unknown
+            # kid from key rotation or an alg/key-type mismatch, not just
+            # JoseError.
             logger.warning("OIDC ID token failed validation", exc_info=True)
             raise OIDCError(_MSG_BAD_IDENTITY) from exc
 
@@ -258,8 +242,8 @@ class OIDCClient:
 def get_oidc_client() -> OIDCClient:
     """The process's OIDC client, built lazily on first use.
 
-    Same shape as get_session_store and get_cache_service: RuntimeError when
-    OIDC is not configured rather than a silent no-op, since the login/
-    callback routes (Task 4) only ever reach this when oidc_enabled is true.
+    Raises RuntimeError when OIDC is not configured, like get_session_store
+    and get_cache_service, since callers only reach this when oidc_enabled
+    is true.
     """
     return OIDCClient()

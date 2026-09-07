@@ -37,7 +37,7 @@ router = APIRouter()
 def _require_password_login(db: Session) -> None:
     """403 the password routes when the instance is OIDC-only and unoverridden.
 
-    Logout and /me stay reachable either way; only the routes that create or
+    Logout and /me stay reachable either way, only the routes that create or
     verify a password go through this.
     """
     if not password_login_enabled(db):

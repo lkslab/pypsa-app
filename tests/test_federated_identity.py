@@ -1,8 +1,7 @@
-"""Unit tests for the FederatedIdentity model: uniqueness and cascade delete.
+"""Unit tests for the FederatedIdentity model, uniqueness and cascade delete.
 
-Calls the ORM directly against a migrated sqlite via app_factory, matching the
-pattern in tests/test_auth_service.py. No route or service exists yet — Task 4
-wires JIT provisioning on top of this table.
+Calls the ORM directly against a migrated sqlite via app_factory, matching
+the pattern in tests/test_auth_service.py.
 """
 
 from collections.abc import Iterator
@@ -77,7 +76,7 @@ def test_same_subject_different_issuer_is_allowed(db: Session) -> None:
 
 
 def test_user_delete_cascades_the_identity_row(db: Session) -> None:
-    """No relationship carries this: it exercises the schema's ON DELETE CASCADE.
+    """No relationship carries this, it exercises the schema's ON DELETE CASCADE.
 
     SQLite ignores FK actions on a connection unless that connection opts in
     with ``PRAGMA foreign_keys=ON`` *before* any transaction starts on it (the

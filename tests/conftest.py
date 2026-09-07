@@ -36,16 +36,16 @@ from pypsa_app.backend.settings import settings
 class FakeFlowRedis:
     """In-memory stand-in for the generic key ops oidc.py's flow store uses.
 
-    Only setex/get/getdel/delete: the subset of the redis-py surface the
-    OIDC state store touches. TTL is accepted but not clock-driven - tests
-    that need an expired key call expire_now instead of sleeping.
+    Covers setex, get, getdel and delete, the subset of the redis-py surface
+    the OIDC state store touches. TTL is accepted but not clock-driven,
+    tests that need an expired key call expire_now instead of sleeping.
     """
 
     def __init__(self) -> None:
         self._kv: dict[str, str] = {}
 
     def setex(self, key: str, ttl: int, value: str) -> None:
-        del ttl  # matches redis-py's signature; TTL is not clock-enforced here
+        del ttl  # matches redis-py's signature, TTL is not clock-enforced here
         self._kv[key] = value
 
     def get(self, key: str) -> str | None:
@@ -58,7 +58,7 @@ class FakeFlowRedis:
         return 1 if self._kv.pop(key, None) is not None else 0
 
     def expire_now(self, key: str) -> None:
-        """Test hook: simulate the key's TTL having elapsed."""
+        """Simulate the key's TTL having elapsed."""
         self._kv.pop(key, None)
 
 

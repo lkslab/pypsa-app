@@ -1,6 +1,6 @@
-"""JIT provisioning: mapping a validated OIDC identity to a local user.
+"""JIT provisioning of a local user from a validated OIDC identity.
 
-Pure service layer: no FastAPI, no HTTP concerns. `resolve_oidc_user` is the
+Pure service layer, no FastAPI or HTTP concerns. `resolve_oidc_user` is the
 only entry point, consumed by the OIDC callback route (`api/routes/auth_oidc.py`),
 which translates its two exceptions into the appropriate `/login?error=` redirect.
 """
@@ -29,8 +29,8 @@ class ProvisioningDisabledError(Exception):
 class EmailConflictError(Exception):
     """The identity's email belongs to an existing, unlinked account.
 
-    Never auto-linked: an IdP that can assert an arbitrary email must not be
-    able to take over an existing local account by matching it.
+    Never auto-linked, since an IdP that can assert an arbitrary email must
+    not be able to take over an existing local account by matching it.
     """
 
 
@@ -44,7 +44,7 @@ def _email_localpart(email: str | None) -> str | None:
 def _derive_username(identity: OIDCIdentity) -> str:
     """`preferred_username`, else the email's localpart, else "user".
 
-    Lowercased and stripped to `[a-z0-9._-]`; a candidate that sanitizes to
+    Lowercased and stripped to `[a-z0-9._-]`, a candidate that sanitizes to
     nothing (e.g. an entirely non-ASCII preferred_username) also falls back
     to "user".
     """
@@ -66,8 +66,9 @@ def _unique_username(db: Session, base: str) -> str:
 def _is_initial_admin(identity: OIDCIdentity) -> bool:
     """Whether `oidc_initial_admin` names this identity.
 
-    Exact match on subject, case-insensitive match on email - the setting
-    holds whichever of the two the operator had on hand when configuring it.
+    Exact match on subject, case-insensitive match on email, since the
+    setting holds whichever of the two the operator had on hand when
+    configuring it.
     """
     initial_admin = settings.oidc_initial_admin
     if not initial_admin:
@@ -83,8 +84,8 @@ def resolve_oidc_user(db: Session, identity: OIDCIdentity) -> User:
     """Map a validated OIDC identity to a local user, provisioning if needed.
 
     A previously linked (issuer, subject) always wins and is never re-checked
-    against email: the link is the identity, not whatever email the IdP
-    hands back this time around.
+    against email, since the link is the identity, not whatever email the
+    IdP hands back this time around.
     """
     row = db.execute(
         select(FederatedIdentity, User)

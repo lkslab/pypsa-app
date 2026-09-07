@@ -1,8 +1,8 @@
-"""OIDC login/callback routes: the redirect dance and JIT-provisioning wiring.
+"""OIDC login/callback routes, the redirect dance and JIT-provisioning wiring.
 
 Mounted only when `settings.auth_enabled and settings.oidc_enabled` (main.py).
-Both routes always answer with a redirect - never a JSON error - since the
-browser is mid-navigation for the whole flow; failures redirect to the SPA's
+Both routes always answer with a redirect, never a JSON error, since the
+browser is mid-navigation for the whole flow. Failures redirect to the SPA's
 `/login` with an `error=` query param the frontend renders a message for.
 """
 
@@ -40,13 +40,13 @@ def _callback_redirect_uri() -> str:
 
 
 def _safe_next_path(next_path: str | None) -> str:
-    """A relative path starting with "/" and not "//"; "/" otherwise.
+    """A relative path starting with `/` and not `//`, `/` otherwise.
 
     Rejects absolute and protocol-relative targets, so a crafted `next` can
     never send a signed-in browser off the app's own origin. A backslash is
-    rejected too: browsers normalize a leading `/\\` the same as `//`, so
-    `/\\evil.com` is protocol-relative in practice even though it passes the
-    plain "//" check.
+    rejected too, since browsers normalize a leading `/\\` the same as `//`,
+    so `/\\evil.com` is protocol-relative in practice even though it passes
+    the plain `//` check.
     """
     if (
         next_path
@@ -69,8 +69,8 @@ def _error_redirect(error: str) -> RedirectResponse:
 
 
 @router.get("/login", dependencies=[Depends(rate_limit_login)])
-def login(next: str | None = None) -> RedirectResponse:  # noqa: A002 -- query param name is API surface
-    """Start a login: redirect to the IdP, with the flow's state in a cookie."""
+def login(next: str | None = None) -> RedirectResponse:  # noqa: A002 query param name is API surface
+    """Start a login, redirecting to the IdP with the flow's state in a cookie."""
     next_path = _safe_next_path(next)
     client = get_oidc_client()
     try:
@@ -123,7 +123,7 @@ def callback(
     state: str | None = None,
     error: str | None = None,
 ) -> RedirectResponse:
-    """Finish a login: exchange the code, resolve the user, open a session."""
+    """Finish a login, exchanging the code, resolving the user, opening a session."""
     cookie_state = request.cookies.get(STATE_COOKIE_NAME)
     if error or not code or not state or not cookie_state or state != cookie_state:
         logger.warning(

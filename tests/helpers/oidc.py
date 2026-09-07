@@ -1,9 +1,9 @@
-"""Shared fake-IdP helpers: signing and respx mocks for the OIDC test suites.
+"""Shared fake-IdP helpers, signing and respx mocks for the OIDC test suites.
 
 Used by tests/test_oidc_client.py (the adapter's own unit tests) and
 tests/test_auth_oidc_routes.py (the login/callback routes, in-process), so
-both fake the same identity provider shape - one discovery document, one
-JWKS, one signing key - rather than keeping two copies in sync by hand.
+both fake the same identity provider shape, one discovery document, one
+JWKS, one signing key, rather than keeping two copies in sync by hand.
 """
 
 import time

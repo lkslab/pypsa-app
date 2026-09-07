@@ -1,4 +1,4 @@
-"""The OIDC login/callback routes: redirect dance and JIT provisioning.
+"""The OIDC login/callback routes, redirect dance and JIT provisioning.
 
 Exercised end-to-end through a TestClient, in-process HTTP against the real
 routes (the bare-app pattern of tests/test_auth_routes.py), with the IdP
@@ -180,8 +180,8 @@ def test_login_with_unreachable_idp_redirects_error_oidc(
 ) -> None:
     """build_login_redirect's OIDCError must not escape as a raw 500.
 
-    The browser is mid-navigation here, same as at the callback: a dead IdP
-    has to land on the SPA's own error page, not a JSON error body.
+    The browser is mid-navigation here, same as at the callback, so a dead
+    IdP has to land on the SPA's own error page, not a JSON error body.
     """
     respx.get(DISCOVERY_URL).mock(side_effect=httpx.ConnectError("boom"))
     app = build_app()

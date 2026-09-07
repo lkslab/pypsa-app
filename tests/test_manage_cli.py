@@ -2,7 +2,7 @@
 
 Each command opens its own session against `settings.database_url`, so tests
 just monkeypatch that to an isolated sqlite file and invoke through
-`click.testing.CliRunner` -- no app boot involved.
+`click.testing.CliRunner`, no app boot involved.
 """
 
 from pathlib import Path

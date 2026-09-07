@@ -2,7 +2,7 @@
 # Mounted read-only into the dex container by compose/compose.test.yaml at the
 # image's default config path, so no command override is needed.
 #
-# In-memory storage: nothing here needs to survive a stack restart, and a fresh
+# In-memory storage, nothing here needs to survive a stack restart, and a fresh
 # store on every boot keeps the suite deterministic.
 #
 # The one static user's password is "oidc-password" (plaintext, documented here
