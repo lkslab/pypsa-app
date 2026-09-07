@@ -69,3 +69,27 @@ def test_knowledge_path_honours_explicit_knowledge_dir() -> None:
 def test_knowledge_repo_token_is_rejected_in_local_mode() -> None:
     with pytest.raises(ValueError, match=r"KNOWLEDGE_REPO_TOKEN.*MODE=local"):
         Settings(knowledge_repo_token="tok")
+
+
+def test_empty_agent_llm_models_env_falls_back_to_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("AGENT_LLM_MODELS", "")
+    s = server(_env_file=None)
+    assert s.resolved_agent_models == ["claude-sonnet-4-5"]
+
+
+def test_empty_agent_llm_api_key_env_falls_back_to_none(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("AGENT_LLM_API_KEY", "")
+    s = server(_env_file=None)
+    assert s.agent_llm_api_key is None
+
+
+def test_non_empty_agent_llm_models_env_still_overrides(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("AGENT_LLM_MODELS", "a,b")
+    s = server(_env_file=None)
+    assert s.resolved_agent_models == ["a", "b"]

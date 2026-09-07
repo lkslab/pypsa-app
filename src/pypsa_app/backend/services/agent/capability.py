@@ -1,8 +1,9 @@
 """Whether the assistant is usable, and which models it may run.
 
 Config resolves per-user, then global, then env. Local mode reads the store so
-a user can turn the assistant on from the UI; server mode lets each user set
-their own config over the env default.
+a user can turn the assistant on from the UI. Server mode also requires a
+usable provider (an env key, a per-user key, or a stored base-url override)
+with a non-empty model list.
 """
 
 from dataclasses import dataclass
@@ -23,15 +24,14 @@ class AgentCapability:
 def agent_capability(db: Session, user_id: UUID | None = None) -> AgentCapability:
     """The assistant's enablement and allowed models for this user and mode."""
     config = agent_llm_config(db, user_id)
-    models = config.models if config is not None else []
     if settings.is_local:
+        models = config.models if config is not None else []
         # A configured store with no usable model reads as disabled, so no turn
         # can reach an empty model list and hang the stream.
         enabled = agent_deps_installed() and config is not None and bool(models)
         return AgentCapability(enabled=enabled, models=models)
-    # Server: a per-user config enables and overrides; otherwise the env default.
-    if config is not None and models:
-        return AgentCapability(enabled=True, models=models)
-    return AgentCapability(
-        enabled=settings.agent_enabled, models=settings.resolved_agent_models
-    )
+    # The env model list is still reported even when disabled, so the settings
+    # UI can show what the instance offers.
+    models = config.models if config is not None else settings.resolved_agent_models
+    enabled = settings.agent_enabled and config is not None and bool(config.models)
+    return AgentCapability(enabled=enabled, models=models)

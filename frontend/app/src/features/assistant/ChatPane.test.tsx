@@ -402,6 +402,32 @@ describe("ChatPane live turn", () => {
     )
   })
 
+  it("clears a live turn the server answers it could not cancel", async () => {
+    ScriptedEventSource.script = [["text-delta", { delta: "Looking" }]]
+    setup({ messages: [userMessage("hi"), streamingMessage] })
+
+    const stop = await screen.findByRole("button", { name: "Stop" })
+    const before = messageGets()
+    http.reply({ cancelled: false })
+    http.route(
+      MESSAGES_PATH,
+      [
+        userMessage("hi"),
+        assistantMessage({
+          id: "m2",
+          status: "interrupted",
+          parts: { version: 1, parts: [{ type: "text", text: "Looking" }] },
+        }),
+      ],
+      200,
+    )
+    await userEvent.click(stop)
+
+    await waitFor(() => expect(messageGets()).toBeGreaterThan(before))
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Stop" })).toBeNull())
+    expect(await screen.findByRole("button", { name: "Send" })).toBeTruthy()
+    expect(await screen.findByText(/interrupted by a server restart/i)).toBeTruthy()
+  })
 })
 
 describe("ChatPane figures", () => {
