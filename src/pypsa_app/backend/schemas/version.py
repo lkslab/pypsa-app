@@ -12,6 +12,10 @@ class AuthCapabilities(BaseModel):
     registration_enabled: bool
     # True only while auth is on and no user exists yet, i.e. first-run bootstrap.
     setup_required: bool
+    password_login_enabled: bool
+    oidc_enabled: bool
+    # Login button label. None when OIDC is off.
+    oidc_provider_name: str | None
 
 
 class VersionResponse(BaseModel):

@@ -16,6 +16,7 @@ from pypsa_app.backend.settings import settings
 KEY_MODELS = "agent_llm_models"
 KEY_API_KEY = "agent_llm_api_key"
 KEY_BASE_URL = "agent_llm_base_url"
+KEY_PASSWORD_LOGIN_OVERRIDE = "password_login_override"  # noqa: S105 -- a key name, not a credential
 
 
 def get_value(db: Session, key: str, user_id: UUID | None = None) -> str | None:
@@ -60,6 +61,17 @@ def set_value(
     else:
         row.value = value
     db.commit()
+
+
+def password_login_enabled(db: Session) -> bool:
+    """Whether password login is offered: on unless oidc_only, unless overridden.
+
+    The override is a used escape hatch: an admin flips password login back on
+    for an OIDC-only instance from the runtime store when the IdP is down.
+    """
+    if not settings.oidc_only:
+        return True
+    return get_value(db, KEY_PASSWORD_LOGIN_OVERRIDE) == "true"
 
 
 @dataclass

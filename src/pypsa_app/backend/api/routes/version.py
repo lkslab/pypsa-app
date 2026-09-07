@@ -12,6 +12,7 @@ from pypsa_app.backend.models import User
 from pypsa_app.backend.schemas.version import AuthCapabilities, VersionResponse
 from pypsa_app.backend.services.agent.capability import agent_capability
 from pypsa_app.backend.services.auth import login_capable_user_exists
+from pypsa_app.backend.services.runtime_settings import password_login_enabled
 from pypsa_app.backend.settings import settings
 
 router = APIRouter()
@@ -21,12 +22,25 @@ def _auth_capabilities(db: Session) -> AuthCapabilities:
     """Report the auth surface. The user table is only read when auth is on."""
     if not settings.auth_enabled:
         return AuthCapabilities(
-            enabled=False, registration_enabled=False, setup_required=False
+            enabled=False,
+            registration_enabled=False,
+            setup_required=False,
+            password_login_enabled=True,
+            oidc_enabled=False,
+            oidc_provider_name=None,
         )
+    pw_login_enabled = password_login_enabled(db)
     return AuthCapabilities(
         enabled=True,
         registration_enabled=settings.auth_registration_enabled,
-        setup_required=not login_capable_user_exists(db),
+        # An OIDC-only instance never bounces to /setup; a used escape hatch
+        # (password login back on, zero password users) correctly does.
+        setup_required=pw_login_enabled and not login_capable_user_exists(db),
+        password_login_enabled=pw_login_enabled,
+        oidc_enabled=settings.oidc_enabled,
+        oidc_provider_name=settings.oidc_provider_name
+        if settings.oidc_enabled
+        else None,
     )
 
 
