@@ -46,7 +46,8 @@ def get_db() -> Generator[Session]:
 
 def get_backend_registry(request: Request) -> BackendRegistry:
     """The process-wide backend registry, set on ``app.state`` by ``create_app``."""
-    return request.app.state.backend_registry
+    registry: BackendRegistry = request.app.state.backend_registry
+    return registry
 
 
 def get_current_user_optional(
