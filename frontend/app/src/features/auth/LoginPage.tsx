@@ -20,19 +20,27 @@ const OIDC_ERROR_MESSAGES: Record<string, string> = {
   oidc: "Sign-in failed. Please try again.",
 }
 
+/**
+ * `code` comes straight from the URL, so a crafted `?error=toString` or
+ * `?error=__proto__` must never resolve to an inherited Object.prototype
+ * member instead of falling through to the generic message.
+ */
+function oidcErrorMessage(code: string | null): string | null {
+  if (!code) return null
+  return Object.hasOwn(OIDC_ERROR_MESSAGES, code)
+    ? OIDC_ERROR_MESSAGES[code]
+    : OIDC_ERROR_MESSAGES.oidc
+}
+
 export default function LoginPage() {
   const { mode, setupRequired, registrationEnabled, passwordLoginEnabled, oidcEnabled, oidcProviderName } =
     useAuth()
   const [searchParams] = useSearchParams()
   const next = safeNext(searchParams.get("next"))
-  const oidcError = searchParams.get("error")
-
   const [identifier, setIdentifier] = useState("")
   const [password, setPassword] = useState("")
   const [showPassword, setShowPassword] = useState(false)
-  const [error, setError] = useState<string | null>(
-    oidcError ? (OIDC_ERROR_MESSAGES[oidcError] ?? OIDC_ERROR_MESSAGES.oidc) : null,
-  )
+  const [error, setError] = useState<string | null>(oidcErrorMessage(searchParams.get("error")))
   const login = useLogin()
 
   useDocumentTitle("Sign in")

@@ -154,4 +154,9 @@ describe("LoginPage", () => {
     setup([`/login?error=${code}`])
     expect(await screen.findByText(expected)).toBeInTheDocument()
   })
+
+  it("falls back to the generic message for an unknown code, including inherited Object.prototype names", async () => {
+    setup(["/login?error=__proto__"])
+    expect(await screen.findByText(/sign-in failed/i)).toBeInTheDocument()
+  })
 })
