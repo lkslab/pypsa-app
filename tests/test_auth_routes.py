@@ -15,6 +15,7 @@ from limits.aio.storage import MemoryStorage
 
 import pypsa_app.backend.auth.authenticate as authenticate_module
 import pypsa_app.backend.settings as settings_module
+from pypsa_app.backend.api.error_handlers import install_exception_handlers
 from pypsa_app.backend.api.routes.admin import router as admin_router
 from pypsa_app.backend.api.routes.auth import router as auth_router
 from pypsa_app.backend.api.routes.version import router as version_router
@@ -54,6 +55,7 @@ def build_app(
         monkeypatch.setattr(authenticate_module, "get_auth_disabled_user", lambda: None)
 
         app = FastAPI()
+        install_exception_handlers(app)
         app.include_router(auth_router, prefix="/auth")
         app.include_router(version_router, prefix="/version")
         return app
