@@ -8,6 +8,7 @@ end-to-end by tests/test_admin_user_routes.py and tests/test_admin_authorization
 
 import uuid
 from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy.orm import Session
@@ -121,14 +122,23 @@ def test_user_stats_with_no_activity_is_all_zero(db: Session) -> None:
 def test_user_stats_with_a_run_and_a_network_reports_counts(db: Session) -> None:
     user = _seed_user(db, "alice", email="alice@example.com")
 
+    latest = datetime.now(UTC).replace(tzinfo=None)
+    older = latest - timedelta(days=1)
+
     network = Network(
         user_id=user.id,
         filename="net.nc",
         record_path=f"/nonexistent/{uuid.uuid4()}",
         record_size=1024,
+        created_at=older,
     )
     db.add(network)
-    run = Run(id=uuid.uuid4(), user_id=user.id, workflow="https://example.com/wf.git")
+    run = Run(
+        id=uuid.uuid4(),
+        user_id=user.id,
+        workflow="https://example.com/wf.git",
+        created_at=latest,
+    )
     db.add(run)
     db.commit()
 
@@ -138,7 +148,8 @@ def test_user_stats_with_a_run_and_a_network_reports_counts(db: Session) -> None
     assert stats.total_storage_bytes == 1024
     assert stats.runs_total == 1
     assert stats.runs_by_status == {"QUEUED": 1}
-    assert stats.last_activity is not None
+    assert user.last_login is None
+    assert stats.last_activity == latest
 
 
 # --- create_user ----------------------------------------------------------------

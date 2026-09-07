@@ -1,6 +1,5 @@
 """Authentication routes: setup, register, login, logout, me, password change."""
 
-import logging
 from typing import Annotated
 
 from fastapi import (
@@ -31,7 +30,6 @@ from pypsa_app.backend.services import auth as auth_service
 from pypsa_app.backend.services.email import send_new_user_pending_email
 from pypsa_app.backend.settings import SESSION_COOKIE_NAME, settings
 
-logger = logging.getLogger(__name__)
 router = APIRouter()
 
 

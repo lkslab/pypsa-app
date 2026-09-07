@@ -215,6 +215,7 @@ def test_login_by_email(db: Session) -> None:
     )
 
     assert user.username == "alice"
+    assert user.last_login is not None
 
 
 def test_login_unknown_and_wrong_password_are_identical(db: Session) -> None:
@@ -309,7 +310,11 @@ def test_change_password_commits_despite_a_transient_store_error(
 
 
 def test_sign_out_with_no_session_is_a_noop(fake_session_store) -> None:
+    session_id = fake_session_store.create_session(uuid.uuid4())
+
     auth_service.sign_out(None)
+
+    assert fake_session_store.get_user_id(session_id) is not None
 
 
 def test_sign_out_removes_the_session(fake_session_store) -> None:
