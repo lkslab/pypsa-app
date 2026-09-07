@@ -14,6 +14,7 @@ import httpx
 from prefect import aserve
 
 from pypsa_app.backend.observability.logging import configure_logging
+from pypsa_app.backend.observability.tracking import init_error_tracking
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.tasks.serving import (
     all_deployments,
@@ -78,6 +79,7 @@ async def _serve_all(limit: int, run_limit: int) -> None:
 def main() -> None:
     """Wait for the Prefect API, then serve every background flow."""
     configure_logging(settings.resolved_log_format)
+    init_error_tracking(settings)
     wait_for_api()
     limit = concurrency_limit()
     run_limit = run_concurrency_limit()

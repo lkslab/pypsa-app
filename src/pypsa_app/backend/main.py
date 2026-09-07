@@ -48,6 +48,7 @@ from pypsa_app.backend.observability.correlation import RequestIdMiddleware
 from pypsa_app.backend.observability.health import check_health
 from pypsa_app.backend.observability.logging import configure_logging
 from pypsa_app.backend.observability.metrics import build_registry, render
+from pypsa_app.backend.observability.tracking import init_error_tracking
 from pypsa_app.backend.ratelimit import build_rate_limiter, rate_limit_default
 from pypsa_app.backend.services.agent.resume import heal_orphaned_streaming
 from pypsa_app.backend.services.backend_registry import (
@@ -427,6 +428,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         build_rate_limiter(settings) if settings.ratelimit_active else None
     )
 
+    init_error_tracking(settings)
     _add_middleware(app, settings)
     install_exception_handlers(app)
     _include_routers(app, settings)

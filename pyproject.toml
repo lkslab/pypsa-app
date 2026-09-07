@@ -56,6 +56,7 @@ dependencies = [
 server = [
     "psycopg2-binary>=2.9,<3",
     "redis>=6.4,<9",
+    "sentry-sdk[fastapi]>=2.30,<3",
 ]
 
 agent = [

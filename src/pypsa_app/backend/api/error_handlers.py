@@ -11,6 +11,7 @@ from pypsa_app.backend.observability.correlation import (
     REQUEST_ID_HEADER,
     request_id_var,
 )
+from pypsa_app.backend.settings import settings
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +44,10 @@ def install_exception_handlers(app: FastAPI) -> None:
             request.url.path,
             exc_info=exc,
         )
+        if settings.sentry_dsn:
+            import sentry_sdk  # noqa: PLC0415 (only imported when Sentry is configured)
+
+            sentry_sdk.capture_exception(exc)
         # RequestIdMiddleware sits outermost, above Starlette's own
         # ServerErrorMiddleware, which builds this response after that
         # middleware's frame has already unwound; the var survives that

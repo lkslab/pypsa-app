@@ -20,6 +20,8 @@ Environment variables for PyPSA App.
 | Variable | Description | Default | Mode |
 |----------|-------------|---------|------|
 | `LOG_FORMAT` | Log line format. Defaults to json in server mode, text in local mode. | - | both |
+| `SENTRY_DSN` | Sentry DSN. Unset disables error tracking entirely. | - | server |
+| `SENTRY_ENVIRONMENT` | Sentry environment tag. | `production` | server |
 
 ## Database
 

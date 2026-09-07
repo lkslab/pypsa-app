@@ -136,6 +136,16 @@ class Settings(BaseSettings):
         ),
         json_schema_extra={"category": "Observability"},
     )
+    sentry_dsn: str | None = Field(
+        default=None,
+        description="Sentry DSN. Unset disables error tracking entirely.",
+        json_schema_extra={"server_only": True, "category": "Observability"},
+    )
+    sentry_environment: str = Field(
+        default="production",
+        description="Sentry environment tag.",
+        json_schema_extra={"server_only": True, "category": "Observability"},
+    )
 
     @property
     def resolved_log_format(self) -> Literal["text", "json"]:
