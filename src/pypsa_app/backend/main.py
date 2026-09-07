@@ -46,6 +46,7 @@ from pypsa_app.backend.database import get_engine, new_session
 from pypsa_app.backend.migrations import run_migrations, verify_schema
 from pypsa_app.backend.models import SnakedispatchBackend
 from pypsa_app.backend.observability.correlation import RequestIdMiddleware
+from pypsa_app.backend.observability.logging import configure_logging
 from pypsa_app.backend.ratelimit import build_rate_limiter, rate_limit_default
 from pypsa_app.backend.services.agent.resume import heal_orphaned_streaming
 from pypsa_app.backend.services.backend_registry import (
@@ -62,47 +63,7 @@ from pypsa_app.backend.settings import (
 from pypsa_app.backend.settings import settings as default_settings
 from pypsa_app.backend.tasks.serving import start_local_prefect
 
-
-class _ContextFormatter(logging.Formatter):
-    """Append the extra={...} context to the message.
-
-    Half the app logs context through `extra`, which the stdlib renders only if
-    the format string names each key. It named none, so that context was built
-    and dropped. Anything not part of a LogRecord is ours.
-    """
-
-    def format(self, record: logging.LogRecord) -> str:
-        base = super().format(record)
-        context = {
-            key: value
-            for key, value in record.__dict__.items()
-            if key not in _RESERVED_LOG_KEYS
-        }
-        if not context:
-            return base
-        rendered = " ".join(f"{k}={v!r}" for k, v in sorted(context.items()))
-        return f"{base} [{rendered}]"
-
-
-# Everything logging itself puts on a record; the rest came from extra=.
-_RESERVED_LOG_KEYS = frozenset(
-    logging.LogRecord("", 0, "", 0, "", None, None).__dict__
-) | {"message", "asctime", "taskName"}
-
-
-def configure_logging(level: int = logging.INFO) -> None:
-    """Install the root handler. Idempotent, so a second call is harmless."""
-    handler = logging.StreamHandler()
-    handler.setFormatter(
-        _ContextFormatter("%(asctime)s - %(name)s - %(levelname)s - %(message)s")
-    )
-    logging.basicConfig(level=level, handlers=[handler], force=True)
-    # httpx logs every request at INFO; the Prefect runner polls constantly.
-    for noisy in ("httpx", "httpcore"):
-        logging.getLogger(noisy).setLevel(logging.WARNING)
-
-
-configure_logging()
+configure_logging(default_settings.resolved_log_format)
 
 logger = logging.getLogger(__name__)
 

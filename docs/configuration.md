@@ -15,6 +15,12 @@ Environment variables for PyPSA App.
 | `MAP_STYLE_URL_DARK` | MapLibre style URL used for the map lens in dark mode | `https://tiles.openfreemap.org/styles/dark` | both |
 | `CORS_ORIGINS` | Comma-separated list of allowed CORS origins for the separate frontend | `http://localhost:5173,http://localhost:5174` | server |
 
+## Observability
+
+| Variable | Description | Default | Mode |
+|----------|-------------|---------|------|
+| `LOG_FORMAT` | Log line format. Defaults to json in server mode, text in local mode. | - | both |
+
 ## Database
 
 | Variable | Description | Default | Mode |

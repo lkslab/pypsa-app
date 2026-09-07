@@ -5,11 +5,22 @@ string named none of those keys, so the stdlib built the records and dropped
 everything but the message.
 """
 
+import json
 import logging
+import sys
 
 import pytest
 
-from pypsa_app.backend.main import configure_logging
+from pypsa_app.backend.observability.correlation import request_id_var
+from pypsa_app.backend.observability.logging import (
+    ContextFilter,
+    JsonFormatter,
+    configure_logging,
+)
+from pypsa_app.backend.settings import Settings
+
+POSTGRES_URL = "postgresql+psycopg2://u:p@localhost:5432/db"
+REDIS_URL = "redis://localhost:6379/0"
 
 
 @pytest.fixture(autouse=True)
@@ -58,3 +69,69 @@ def test_configure_logging_can_be_called_twice() -> None:
     configure_logging()
 
     assert len(logging.getLogger().handlers) == 1
+
+
+def test_json_formatter_emits_one_parseable_object_with_the_fixed_keys() -> None:
+    formatter = JsonFormatter()
+    record = logging.LogRecord(
+        "t", logging.INFO, __file__, 1, "Cached data", None, None
+    )
+    record.cache_key = "plot:abc"
+
+    parsed = json.loads(formatter.format(record))
+
+    assert parsed["msg"] == "Cached data"
+    assert parsed["level"] == "INFO"
+    assert parsed["logger"] == "t"
+    assert parsed["cache_key"] == "plot:abc"
+    assert "ts" in parsed
+
+
+def test_json_formatter_includes_exc_when_the_record_carries_exception_info() -> None:
+    formatter = JsonFormatter()
+    try:
+        raise ValueError("boom")
+    except ValueError:
+        record = logging.LogRecord(
+            "t", logging.ERROR, __file__, 1, "Failed", None, sys.exc_info()
+        )
+
+    parsed = json.loads(formatter.format(record))
+
+    assert "boom" in parsed["exc"]
+
+
+def test_context_filter_adds_request_id_and_leaves_explicit_extra_untouched() -> None:
+    filt = ContextFilter()
+    token = request_id_var.set("req-123")
+    try:
+        record = logging.LogRecord(
+            "t", logging.INFO, __file__, 1, "Started", None, None
+        )
+        record.run_id = "explicit-run"
+
+        filt.filter(record)
+
+        assert record.request_id == "req-123"
+        assert record.run_id == "explicit-run"
+    finally:
+        request_id_var.reset(token)
+
+
+def test_resolved_log_format_defaults_by_mode_and_can_be_overridden() -> None:
+    assert Settings().resolved_log_format == "text"
+    assert (
+        Settings(
+            mode="server", database_url=POSTGRES_URL, redis_url=REDIS_URL
+        ).resolved_log_format
+        == "json"
+    )
+    assert (
+        Settings(
+            mode="server",
+            database_url=POSTGRES_URL,
+            redis_url=REDIS_URL,
+            log_format="text",
+        ).resolved_log_format
+        == "text"
+    )
