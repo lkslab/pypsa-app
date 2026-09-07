@@ -22,13 +22,12 @@ KEY_MODELS = "agent_llm_models"
 KEY_API_KEY = "agent_llm_api_key"
 KEY_BASE_URL = "agent_llm_base_url"
 
-# The base URL default the built-in claude-sonnet-4-5 fallback belongs to. A
-# resolved base URL that differs points at some other provider, so the model
-# list is discovered from it rather than assumed.
+# The base URL the built-in claude-sonnet-4-5 default belongs to, so a resolved
+# URL that differs is treated as another provider whose models are discovered.
 _ANTHROPIC_DEFAULT_BASE_URL: str = Settings.model_fields["agent_llm_base_url"].default
 
 _DISCOVERY_TTL_SECONDS = 300.0
-# Per (base_url, api_key): the monotonic time the list was fetched and the ids.
+# Per (base_url, api_key), the monotonic fetch time and the discovered ids.
 _discovery_cache: dict[tuple[str, str | None], tuple[float, list[str]]] = {}
 
 
@@ -102,10 +101,10 @@ def _discover_models(base_url: str, api_key: str | None) -> list[str]:
     """The provider's model ids from its OpenAI-compatible ``/models`` endpoint.
 
     Cached per (base_url, api_key) for _DISCOVERY_TTL_SECONDS so capability
-    checks and turn starts do not hit the provider per request. Any fetch
-    failure or empty response caches and returns an empty list, which the
-    downstream bool(models) gate reads as the assistant being unavailable; the
-    failure is logged once per cache window rather than per request.
+    checks and turn starts do not fetch per request. A fetch failure or empty
+    response resolves to an empty list, which the downstream bool(models) gate
+    reads as the assistant being unavailable, and is logged once per cache
+    window.
     """
     key = (base_url, api_key)
     now = time.monotonic()
@@ -132,11 +131,10 @@ def _discover_models(base_url: str, api_key: str | None) -> list[str]:
 def resolve_agent_llm(db: Session, user_id: UUID | None = None) -> AgentLLMConfig:
     """The resolved fields for display, always populated with override-or-default.
 
-    Models resolve in order: a stored override, then an explicit
-    AGENT_LLM_MODELS env list, then — when the base URL points away from the
-    Anthropic default and no list is configured — the provider's own ``/models``
-    listing. With the Anthropic base URL and no configured list, the built-in
-    default stands.
+    Models resolve as a stored override first, then an explicit AGENT_LLM_MODELS
+    env list, then the provider's own ``/models`` listing when the base URL
+    points away from the Anthropic default and no list is configured. With the
+    Anthropic base URL and no configured list, the built-in default stands.
     """
     api_key = get_value(db, KEY_API_KEY, user_id)
     if api_key is None:
