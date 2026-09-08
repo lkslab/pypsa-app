@@ -206,6 +206,9 @@ export const activeSlice = (s: TabsRoot): ProjectTabs | undefined =>
 
 export const groupsOf = (s: TabsRoot): TabGroup[] => activeSlice(s)?.groups ?? NO_GROUPS
 
+/** True when there is nothing open to show in the editor, no project or every group empty. */
+export const isEditorEmpty = (s: TabsRoot): boolean => groupsOf(s).every((g) => g.entries.length === 0)
+
 export const focusedGroupIdOf = (s: TabsRoot): string => activeSlice(s)?.focusedGroupId ?? NO_GROUP.id
 
 /** The focused group within a slice. Internal, for the reducers below. */

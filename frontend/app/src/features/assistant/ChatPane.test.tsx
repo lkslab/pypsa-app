@@ -7,6 +7,7 @@ import { act, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { Confirmation } from "@/components/ai-elements/confirmation"
+import { KEYS } from "@/lib/keys"
 import { AuthProvider } from "@/stores/auth-provider"
 import { useTabStore } from "@/stores/tabs"
 import type { components } from "@/lib/api/schema"
@@ -126,6 +127,7 @@ interface SetupOptions {
   sessions?: AgentSession[]
   runs?: components["schemas"]["RunResponse"][]
   agentModels?: string[]
+  fill?: boolean
 }
 
 const session = (over: Partial<AgentSession> = {}): AgentSession => ({
@@ -137,7 +139,7 @@ const session = (over: Partial<AgentSession> = {}): AgentSession => ({
   ...over,
 })
 
-const setup = ({ messages = [], sessions, runs, agentModels = [] }: SetupOptions = {}) => {
+const setup = ({ messages = [], sessions, runs, agentModels = [], fill }: SetupOptions = {}) => {
   http.route("/api/v1/version/", { ...VERSION, agent_enabled: true, agent_models: agentModels })
   http.route("/api/v1/auth/me", ME)
   http.route("/api/v1/agent/sessions/", sessions ?? [session()])
@@ -149,7 +151,7 @@ const setup = ({ messages = [], sessions, runs, agentModels = [] }: SetupOptions
   render(
     <Wrapper>
       <AuthProvider>
-        <ChatPane sessionId="s1" />
+        <ChatPane sessionId="s1" fill={fill} />
       </AuthProvider>
     </Wrapper>,
   )
@@ -851,6 +853,79 @@ describe("ChatPane empty session", () => {
 
     expect(screen.getByPlaceholderText(/ask/i)).toHaveValue(SUGGESTIONS[1])
     expect(http.requests.some(isSend)).toBe(false)
+  })
+})
+
+describe("ChatPane wide", () => {
+  it("shows the greeting, all openers and the footer hints, with no log role", async () => {
+    setup({ messages: [], fill: true })
+
+    expect(await screen.findByText("Where would you like to start?")).toBeTruthy()
+    expect(
+      screen.getByText("Ask about this project's networks, or have a report written."),
+    ).toBeTruthy()
+    for (const suggestion of SUGGESTIONS) {
+      expect(screen.getByRole("button", { name: suggestion })).toBeTruthy()
+    }
+    const link = screen.getByRole("link", { name: "Browse networks" })
+    expect(link).toHaveAttribute("href", "/networks")
+    expect(screen.getByText(KEYS.palette)).toBeTruthy()
+    expect(screen.queryByRole("log")).toBeNull()
+  })
+
+  it("focuses the composer on mount", async () => {
+    setup({ messages: [], fill: true })
+
+    const box = await screen.findByPlaceholderText(/ask/i)
+    await waitFor(() => expect(box).toHaveFocus())
+  })
+
+  it("fills the composer from an opener without sending", async () => {
+    setup({ messages: [], fill: true })
+    await screen.findByText("Where would you like to start?")
+
+    await userEvent.click(screen.getByRole("button", { name: SUGGESTIONS[1] }))
+
+    expect(screen.getByPlaceholderText(/ask/i)).toHaveValue(SUGGESTIONS[1])
+    expect(http.requests.some(isSend)).toBe(false)
+  })
+
+  it("renders the ordinary log for a session with turns, no greeting or footer hints", async () => {
+    setup({
+      messages: [
+        userMessage("Compare my networks"),
+        assistantMessage({
+          parts: { version: 1, parts: [{ type: "text", text: "Two networks." }] },
+        }),
+      ],
+      fill: true,
+    })
+
+    expect(await screen.findByText("Two networks.")).toBeTruthy()
+    expect(screen.getByRole("log")).toBeTruthy()
+    expect(screen.queryByText("Where would you like to start?")).toBeNull()
+    expect(screen.queryByRole("link", { name: "Browse networks" })).toBeNull()
+  })
+
+  it("holds the greeting back until the history has loaded", async () => {
+    holdBack(MESSAGES_PATH)
+    setup({ messages: [], fill: true })
+
+    await screen.findByPlaceholderText(/ask/i)
+    expect(screen.queryByText("Where would you like to start?")).toBeNull()
+
+    expect(await screen.findByText("Where would you like to start?")).toBeTruthy()
+  })
+})
+
+describe("ChatPane side pane", () => {
+  it("renders the greeting inside the log with no footer hints or autofocus", async () => {
+    setup({ messages: [] })
+
+    expect(await screen.findByText(/where would you like to start/i)).toBeTruthy()
+    expect(screen.getByRole("log")).toBeTruthy()
+    expect(screen.queryByRole("link", { name: "Browse networks" })).toBeNull()
+    expect(screen.getByPlaceholderText(/ask/i)).not.toHaveFocus()
   })
 })
 
