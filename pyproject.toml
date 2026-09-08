@@ -60,6 +60,11 @@ dependencies = [
 server = [
     "psycopg2-binary>=2.9,<3",
     "redis>=6.4,<9",
+    # OIDC SSO needs discovery, PKCE code flow and ID-token validation.
+    # Capped below 1.8 since that release makes authlib.integrations.httpx_client
+    # prefer the separate httpx2 package (pulled in transitively by the agent
+    # extra) over httpx, which respx (pinned to httpx) cannot intercept.
+    "authlib>=1.6,<1.8",
     "sentry-sdk[fastapi]>=2.30,<3",
     "asyncssh>=2.23.1,<3",
 ]

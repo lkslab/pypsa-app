@@ -93,7 +93,7 @@ test-stack-down-isolated:
 # on the command line overrides the ini's `-m 'not integration'`, which is what
 # keeps these out of a plain `uv run pytest`.
 test-integration:
-	uv run --extra dev pytest tests/integration -m integration -v
+	uv run --extra dev --extra server pytest tests/integration -m integration -v
 
 # The browser journeys against the stack `test-stack-up` boots. Run that first.
 # No `--with-deps`, since it shells out to `sudo apt-get` and would prompt for a

@@ -1,5 +1,6 @@
 """In-process agent for local mode: capability, the 409 gate, transport, token."""
 
+import asyncio
 import secrets
 import uuid
 
@@ -180,35 +181,35 @@ def test_turn_token_round_trips_with_generated_secret(
 async def test_stream_turn_local_uses_the_in_process_agent(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Local drives the vendored agent app over ASGITransport, no service URL."""
+    """Local drives the vendored agent loop directly, no service URL, and each
+    event reaches the caller as it is produced rather than as one burst after
+    the turn ends (which an ASGI-transport hop would buffer into)."""
     monkeypatch.setattr(settings_module.settings, "mode", "local")
-
     seen: dict = {}
+    gate = asyncio.Event()
 
-    async def stub_app(scope, receive, send) -> None:
-        seen["path"] = scope["path"]
-        while True:
-            message = await receive()
-            if not message.get("more_body", False):
-                break
-        body = b'event: text-delta\ndata: {"delta": "Hi"}\n\nevent: done\ndata: {}\n\n'
-        await send(
-            {
-                "type": "http.response.start",
-                "status": 200,
-                "headers": [(b"content-type", b"text/event-stream")],
-            }
-        )
-        await send({"type": "http.response.body", "body": body})
+    async def stub_turn_events(request):
+        seen["prompt"] = request.prompt
+        yield ("text-delta", {"delta": "Hi"})
+        # Held back until the caller has observed the first event.
+        await gate.wait()
+        yield ("done", {})
 
-    import agent.main
+    import agent.loop
 
-    monkeypatch.setattr(agent.main, "app", stub_app)
+    monkeypatch.setattr(agent.loop, "turn_events", stub_turn_events)
 
-    events = [event async for event in stream_turn({"session_id": "s"})]
+    payload = {
+        "session_id": "s",
+        "prompt": "who are you",
+        "model": {"model": "m", "api_key": "k", "base_url": "http://llm"},
+        "app": {"base_url": "http://app", "turn_token": "t"},
+    }
+    stream = stream_turn(payload)
+    first = await anext(stream)
+    assert (first.event, first.data) == ("text-delta", {"delta": "Hi"})
+    gate.set()
+    rest = [event async for event in stream]
 
-    assert seen["path"] == "/turns"
-    assert [(e.event, e.data) for e in events] == [
-        ("text-delta", {"delta": "Hi"}),
-        ("done", {}),
-    ]
+    assert seen["prompt"] == "who are you"
+    assert [(e.event, e.data) for e in rest] == [("done", {})]

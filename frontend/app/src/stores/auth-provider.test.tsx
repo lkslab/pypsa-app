@@ -22,6 +22,15 @@ function Probe() {
   )
 }
 
+function CapabilitiesProbe() {
+  const { passwordLoginEnabled, oidcEnabled, oidcProviderName } = useAuth()
+  return (
+    <span data-testid="capabilities">
+      {String(passwordLoginEnabled)}:{String(oidcEnabled)}:{String(oidcProviderName)}
+    </span>
+  )
+}
+
 const renderAuth = () => {
   const Wrapper = wrapper(testQueryClient())
   render(
@@ -122,5 +131,50 @@ describe("AuthProvider mode", () => {
     http.route("/api/v1/auth/me", { ...ME, username: "ada" })
     renderAuth()
     await waitFor(() => expect(screen.getByTestId("agent").textContent).toBe("unconfigured"))
+  })
+})
+
+describe("AuthProvider capabilities", () => {
+  const renderCapabilities = () => {
+    const Wrapper = wrapper(testQueryClient())
+    render(
+      <Wrapper>
+        <AuthProvider>
+          <CapabilitiesProbe />
+        </AuthProvider>
+      </Wrapper>,
+    )
+    return () => screen.getByTestId("capabilities").textContent
+  }
+
+  it("derives password login, oidc and the provider name from the version payload", async () => {
+    http.route(
+      "/api/v1/version/",
+      {
+        version: "test",
+        pypsa_version: "0",
+        runs_enabled: false,
+        agent_enabled: false,
+        agent_models: [],
+        auth: {
+          enabled: true,
+          registration_enabled: false,
+          setup_required: false,
+          password_login_enabled: false,
+          oidc_enabled: true,
+          oidc_provider_name: "Okta",
+        },
+      },
+      200,
+    )
+    const capabilities = renderCapabilities()
+    await waitFor(() => expect(capabilities()).toBe("false:true:Okta"))
+  })
+
+  it("defaults password login on and oidc off when the auth block is absent", async () => {
+    http.route("/api/v1/version/", versionWith(null), 200)
+    http.route("/api/v1/auth/me", { ...ME, username: "ada" })
+    const capabilities = renderCapabilities()
+    await waitFor(() => expect(capabilities()).toBe("true:false:null"))
   })
 })

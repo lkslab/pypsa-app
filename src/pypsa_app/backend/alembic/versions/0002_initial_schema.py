@@ -1,8 +1,8 @@
 """initial schema
 
-Revision ID: 0001
+Revision ID: 0002
 Revises:
-Create Date: 2026-09-03 19:50:06.969383
+Create Date: 2026-09-07 11:22:56.815079
 
 """
 
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = "0001"
+revision: str = "0002"
 down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -79,6 +79,31 @@ def upgrade() -> None:
     )
     op.create_index(op.f("ix_users_email"), "users", ["email"], unique=True)
     op.create_index(op.f("ix_users_role"), "users", ["role"], unique=False)
+    op.create_table(
+        "federated_identities",
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column("user_id", sa.Uuid(), nullable=False),
+        sa.Column("issuer", sa.String(length=512), nullable=False),
+        sa.Column("subject", sa.String(length=255), nullable=False),
+        sa.Column(
+            "created_at",
+            sa.TIMESTAMP(),
+            server_default=sa.text("(CURRENT_TIMESTAMP)"),
+            nullable=True,
+        ),
+        sa.Column("last_login", sa.TIMESTAMP(), nullable=True),
+        sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
+        sa.PrimaryKeyConstraint("id"),
+        sa.UniqueConstraint(
+            "issuer", "subject", name="uq_federated_identity_issuer_subject"
+        ),
+    )
+    op.create_index(
+        op.f("ix_federated_identities_user_id"),
+        "federated_identities",
+        ["user_id"],
+        unique=False,
+    )
     op.create_table(
         "projects",
         sa.Column("id", sa.Uuid(), nullable=False),

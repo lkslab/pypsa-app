@@ -94,7 +94,14 @@ export const VERSION: components["schemas"]["VersionResponse"] = {
   runs_enabled: false,
   agent: "unavailable" as const,
   agent_models: [],
-  auth: { enabled: true, registration_enabled: false, setup_required: false },
+  auth: {
+    enabled: true,
+    registration_enabled: false,
+    setup_required: false,
+    password_login_enabled: true,
+    oidc_enabled: false,
+    oidc_provider_name: null,
+  },
   map_style_url: "",
   map_style_url_dark: "",
 }

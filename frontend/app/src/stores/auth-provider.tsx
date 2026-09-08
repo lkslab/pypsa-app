@@ -19,6 +19,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const authDisabled = auth?.enabled === false
   const setupRequired = auth?.enabled === true && auth.setup_required
   const registrationEnabled = auth?.registration_enabled ?? false
+  const passwordLoginEnabled = auth?.password_login_enabled ?? true
+  const oidcEnabled = auth?.oidc_enabled ?? false
+  const oidcProviderName = auth?.oidc_provider_name ?? null
 
   const { data: me, isError } = useQuery({
     queryKey: ["me"],
@@ -47,6 +50,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     agentModels: version?.agent_models ?? [],
     setupRequired,
     registrationEnabled,
+    passwordLoginEnabled,
+    oidcEnabled,
+    oidcProviderName,
     ...capabilities(mode, user),
   }
 
