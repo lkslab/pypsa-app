@@ -1,6 +1,11 @@
-import type { FilterFn, RowData } from "@tanstack/react-table"
+import type { FilterFn, RowData, TableFeatures } from "@tanstack/react-table"
 import type { ExtendedColumnFilter, FilterOperator } from "../types"
 import { JOIN_OPERATORS, FILTER_OPERATORS, FILTER_VARIANTS } from "./constants"
+
+// The one sanctioned wide type: registry entries must work for any feature
+// set and any row shape, since `nikoTableFeatures` fixes both at the
+// `tableFeatures()` call site, not here.
+export type NikoFilterFn = FilterFn<TableFeatures, RowData>
 
 // ============================================================================
 // Regex Cache for Performance
@@ -49,7 +54,7 @@ function getOrCreateRegex(pattern: string, flags: string): RegExp {
 /**
  * Custom filter function that handles our extended filter operators
  */
-export const extendedFilter: FilterFn<RowData> = (
+export const extendedFilter: NikoFilterFn = (
   row,
   columnId,
   filterValue,
@@ -128,7 +133,7 @@ export const extendedFilter: FilterFn<RowData> = (
  * pure OR, and mixed AND/OR (AND has higher precedence than OR — splits
  * filters into OR-separated AND-groups).
  */
-export const globalFilter: FilterFn<RowData> = (
+export const globalFilter: NikoFilterFn = (
   row,
   _columnId,
   filterValue,
@@ -491,7 +496,7 @@ function applyFilterOperator(
  * Filter function for number range (slider) filters
  * Handles array values [min, max] for range filtering
  */
-export const numberRangeFilter: FilterFn<RowData> = (
+export const numberRangeFilter: NikoFilterFn = (
   row,
   columnId,
   filterValue,
@@ -533,7 +538,7 @@ export const numberRangeFilter: FilterFn<RowData> = (
  * Filter function for date range filters
  * Handles both single date (timestamp) and date range [from, to] (timestamps)
  */
-export const dateRangeFilter: FilterFn<RowData> = (
+export const dateRangeFilter: NikoFilterFn = (
   row,
   columnId,
   filterValue,

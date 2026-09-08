@@ -1,10 +1,15 @@
 import * as React from "react"
 import type {
-  Table,
   ColumnDef,
   Row,
   RowData,
+  Column,
+  Cell,
+  Header,
+  ReactTable,
+  TableFeatures,
 } from "@tanstack/react-table"
+import type { NikoTableFeatures } from "../lib/features"
 import type {
   JOIN_OPERATORS,
   FILTER_OPERATORS,
@@ -16,7 +21,11 @@ import type {
 // ============================================================================
 declare module "@tanstack/react-table" {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  interface ColumnMeta<TData extends RowData, TValue> {
+  interface ColumnMeta<
+    TFeatures extends TableFeatures,
+    TData extends RowData,
+    TValue,
+  > {
     // Display
     label?: string
     placeholder?: string
@@ -71,7 +80,7 @@ declare module "@tanstack/react-table" {
   }
 
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  interface TableMeta<TData extends RowData> {
+  interface TableMeta<TFeatures extends TableFeatures, TData extends RowData> {
     joinOperator?: JoinOperator
     hasIndividualJoinOperators?: boolean
     /**
@@ -155,14 +164,13 @@ export interface QueryKeys {
 
 /**
  * Extended column definition for data table
- * Inherits all TanStack Table ColumnDef properties
+ * Inherits all TanStack Table ColumnDef properties, fixed to the niko-table
+ * feature set.
  */
-export type DataTableColumnDef<TData, TValue = unknown> = ColumnDef<
-  TData,
-  TValue
-> & {
-  // You can extend with additional properties if needed
-}
+export type DataTableColumnDef<
+  TData extends RowData,
+  TValue = unknown,
+> = ColumnDef<NikoTableFeatures, TData, TValue>
 
 // ============================================================================
 // ROW TYPES
@@ -170,15 +178,55 @@ export type DataTableColumnDef<TData, TValue = unknown> = ColumnDef<
 
 /**
  * Data table row type
- * Alias for TanStack Table Row
+ * Alias for TanStack Table Row, fixed to the niko-table feature set.
  */
-export type DataTableRow<TData> = Row<TData> & {
-  // You can extend with additional properties if needed
-}
+export type DataTableRow<TData extends RowData> = Row<NikoTableFeatures, TData>
 
-export type DataTableInstance<TData> = Table<TData> & {
-  // You can extend with additional properties if needed
-}
+/**
+ * Data table column type
+ * Alias for TanStack Table Column, fixed to the niko-table feature set.
+ */
+export type DataTableColumn<
+  TData extends RowData,
+  TValue = unknown,
+> = Column<NikoTableFeatures, TData, TValue>
+
+/**
+ * Data table cell type
+ * Alias for TanStack Table Cell, fixed to the niko-table feature set.
+ */
+export type DataTableCell<
+  TData extends RowData,
+  TValue = unknown,
+> = Cell<NikoTableFeatures, TData, TValue>
+
+/**
+ * Data table header type
+ * Alias for TanStack Table Header, fixed to the niko-table feature set.
+ */
+export type DataTableHeader<
+  TData extends RowData,
+  TValue = unknown,
+> = Header<NikoTableFeatures, TData, TValue>
+
+/**
+ * Data table instance type
+ * Alias for TanStack Table's React table instance, fixed to the niko-table
+ * feature set.
+ */
+export type DataTableInstance<TData extends RowData> = ReactTable<
+  NikoTableFeatures,
+  TData
+>
+
+/** Valid string names for the niko-table filter function registry. */
+export type DataTableFilterFnName =
+  | "extended"
+  | "numberRange"
+  | "dateRange"
+  | "global"
+
+export type { RowData } from "@tanstack/react-table"
 
 // ============================================================================
 // CONVENIENCE TYPE HELPERS
