@@ -24,6 +24,8 @@ flags:
   unit-tests:
     paths:
     - src/pypsa_app
+    - src/agent
+    - src/snakedispatch
     carryforward: true
   frontend:
     # Matches the repo-root paths the frontend job rebases its lcov onto before

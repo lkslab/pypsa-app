@@ -1,6 +1,7 @@
 """Auth-related settings validation."""
 
 import pytest
+from pydantic import ValidationError
 
 from pypsa_app.backend.settings import Settings
 
@@ -48,6 +49,22 @@ def test_registration_without_auth_raises() -> None:
 def test_registration_with_auth_is_accepted() -> None:
     s = Settings(**_auth_kwargs(auth_registration_enabled=True))
     assert s.auth_registration_enabled is True
+
+
+def test_concurrency_defaults() -> None:
+    s = Settings()
+    assert s.worker_concurrency == 2
+    assert s.run_concurrency == 1
+
+
+def test_run_concurrency_rejects_zero() -> None:
+    with pytest.raises(ValidationError):
+        Settings(run_concurrency=0)
+
+
+def test_run_concurrency_rejects_non_integer() -> None:
+    with pytest.raises(ValidationError):
+        Settings(run_concurrency="many")
 
 
 # --- OIDC ---------------------------------------------------------------

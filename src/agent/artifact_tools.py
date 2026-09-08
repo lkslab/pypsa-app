@@ -17,7 +17,7 @@ from pydantic_ai import ModelRetry, RunContext
 from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import FunctionToolset
 
-from agent.deps import TurnDeps
+from agent.deps import TurnDeps, json_dict
 from agent.deps import headers as _headers
 
 artifact_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
@@ -71,7 +71,7 @@ async def write_artifact_impl(
     if response.status_code == HTTPStatus.UNPROCESSABLE_ENTITY:
         raise ModelRetry(_back_channel_error(response))
     if response.is_success:
-        return response.json()
+        return json_dict(response)
     return {"error": _back_channel_error(response)}
 
 
@@ -90,7 +90,7 @@ async def edit_artifact_impl(
     if response.status_code == HTTPStatus.UNPROCESSABLE_ENTITY:
         raise ModelRetry(_back_channel_error(response))
     if response.is_success:
-        return response.json()
+        return json_dict(response)
     return {"error": _back_channel_error(response)}
 
 

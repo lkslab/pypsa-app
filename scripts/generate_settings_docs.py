@@ -8,10 +8,19 @@ from typing import Any
 from pydantic.fields import FieldInfo
 from pydantic_core import PydanticUndefined
 
-from pypsa_app.backend.settings import Settings
+from pypsa_app.backend.settings import DERIVED_DATABASE_URL, Settings
 
 ROOT = Path(__file__).parent.parent
 logger = logging.getLogger(__name__)
+
+# Fields rendered uncommented with this fixed value instead of the code
+# default, so the generated env example actually boots server mode.
+SERVER_TEMPLATE: dict[str, str] = {
+    "mode": "server",
+    "data_dir": "/var/lib/pypsa-app",
+    "database_url": "postgresql://pypsa_app:changeme@localhost:5432/pypsa_app",
+    "redis_url": "redis://localhost:6379/0",
+}
 
 DOCKER_VARS = """
 # Docker Compose
@@ -35,7 +44,9 @@ def get_extra(field: FieldInfo, key: str, default: Any = None) -> Any:
 
 def format_val(v: Any) -> str | None:
     # Required fields carry PydanticUndefined, not a real default; render blank.
-    if v is None or v is PydanticUndefined:
+    # DERIVED_DATABASE_URL is an internal sentinel, not a value to set,
+    # render it blank too.
+    if v is None or v is PydanticUndefined or v == DERIVED_DATABASE_URL:
         return None
     return str(v).lower() if isinstance(v, bool) else str(v)
 
@@ -67,9 +78,12 @@ def generate_env() -> str:
         for name, field in fields:
             if field.description:
                 lines.append(f"# {field.description}")
-            # The template is a server deployment, whatever the code default.
-            val = "server" if name == "mode" else format_val(field.default)
-            prefix = "# " if is_commented(field) else ""
+            if name in SERVER_TEMPLATE:
+                val: str | None = SERVER_TEMPLATE[name]
+                prefix = ""
+            else:
+                val = format_val(field.default)
+                prefix = "# " if is_commented(field) else ""
             lines += [f"{prefix}{name.upper()}={val or ''}", ""]
     return "\n".join(lines) + DOCKER_VARS
 

@@ -13,7 +13,7 @@ name: pypsa-app
 services:
   api:
     build: !reset null
-    image: ${PYPSA_APP_IMAGE:?set to a ghcr.io/pypsa/pypsa-app:<sha> tag}
+    image: ${PYPSA_APP_IMAGE:?set to a ghcr.io/lkslab/pypsa-app:<sha> tag}
     container_name: !reset null
     command: ["pypsa-app"]
     # Keeps env_file: .env.local (base); the infra points that at preview.env.
