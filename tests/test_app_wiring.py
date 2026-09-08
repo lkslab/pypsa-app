@@ -143,7 +143,7 @@ def test_version_reports_local_mode_without_auth(
 def test_version_reports_runs_enabled_in_local_mode(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """A plain local install always carries runs; no extra gates it."""
+    """A plain local install always carries runs, no extra gates it."""
     monkeypatch.setattr(settings_module.settings, "mode", "local")
     _migrate(monkeypatch, tmp_path)
 
@@ -189,7 +189,7 @@ def test_version_agent_flags_flip_after_a_settings_put(
 def test_version_reports_agent_tri_state_in_server_mode(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """No agent service is unavailable; a service without a key is unconfigured."""
+    """No agent service is unavailable, a service without a key is unconfigured."""
     monkeypatch.setattr(settings_module.settings, "mode", "server")
     _migrate(monkeypatch, tmp_path)
 

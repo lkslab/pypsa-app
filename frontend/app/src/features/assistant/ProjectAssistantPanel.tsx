@@ -47,8 +47,7 @@ export default function ProjectAssistantPanel({
 
   if (mode === "loading") return null
 
-  // The assistant is not ready: say what is missing in the panel's slot, so
-  // the surface exists before any key does.
+  // Say what is missing in the panel's slot, so the surface exists before any key does.
   if (agent !== "ready") {
     return (
       <div className="flex h-full min-h-0 flex-col">
