@@ -81,8 +81,6 @@ def generate_env() -> str:
             if field.description:
                 lines.append(f"# {field.description}")
             if name in SERVER_TEMPLATE:
-                # The template values make the file describe a server
-                # deployment that boots, whatever the field's code default is.
                 val: str | None = SERVER_TEMPLATE[name]
                 prefix = ""
             else:

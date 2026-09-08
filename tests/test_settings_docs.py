@@ -6,6 +6,7 @@ no subprocess, so a red assertion points at the generator, not a script exit
 code.
 """
 
+import os
 import re
 from pathlib import Path
 
@@ -22,10 +23,12 @@ _ENV_VAR_RE = re.compile(r"^(?:# )?([A-Z_][A-Z0-9_]*)=", re.MULTILINE)
 def test_generated_env_boots_the_server_mode_it_declares(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # A developer's shell may already export any of these; scrub them so the
-    # constructed Settings reflects only the generated file.
-    for name in Settings.model_fields:
-        monkeypatch.delenv(name.upper(), raising=False)
+    # A developer's shell may already export any of these, case-insensitively
+    # (Settings has case_sensitive=False) and real env outranks _env_file;
+    # scrub them so the constructed Settings reflects only the generated file.
+    for key in list(os.environ):
+        if key.lower() in Settings.model_fields:
+            monkeypatch.delenv(key)
 
     env_path = tmp_path / ".env.example"
     env_path.write_text(generate_env())
