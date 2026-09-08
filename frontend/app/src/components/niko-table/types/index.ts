@@ -220,11 +220,8 @@ export type DataTableInstance<TData extends RowData> = ReactTable<
 >
 
 /** Valid string names for the niko-table filter function registry. */
-export type DataTableFilterFnName =
-  | "extended"
-  | "numberRange"
-  | "dateRange"
-  | "global"
+export type DataTableFilterFnName = keyof NikoTableFeatures["filterFns"] &
+  string
 
 export type { RowData } from "@tanstack/react-table"
 

@@ -623,8 +623,10 @@ function DataTableRootInternal<TData extends RowData, TValue = unknown>({
     return controlledColumnPinning
   }, [controlledColumnPinning, columns, hasSelectColumn, hasExpandColumn])
 
-  // Critical: stable options reference. New object → useTable recreates the
-  // instance → state resets and sorting/filter/expand break.
+  // v9's useTable builds the instance once via useState and merges later
+  // option objects in with setOptions, so a new object here would not
+  // recreate the instance or reset state. Memoized anyway to avoid
+  // re-merging and identity churn on every render.
   const tableOptions = React.useMemo<TableOptions<NikoTableFeatures, TData>>(
     () => ({
       ...passthroughTableOptions,

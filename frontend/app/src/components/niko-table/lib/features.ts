@@ -22,6 +22,8 @@ import {
   createFacetedRowModel,
   createFacetedUniqueValues,
   createFacetedMinMaxValues,
+  sortFns,
+  aggregationFns,
 } from "@tanstack/react-table"
 import {
   extendedFilter,
@@ -63,6 +65,8 @@ export const nikoTableFeatures = tableFeatures({
     dateRange: dateRangeFilter,
     global: globalFilter,
   },
+  sortFns,
+  aggregationFns,
 })
 
 export type NikoTableFeatures = typeof nikoTableFeatures

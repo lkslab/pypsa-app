@@ -22,15 +22,17 @@ const data: FixtureRow[] = [
   { id: "row-2", n: 3 },
 ]
 
+const idAndNColumns: DataTableColumnDef<FixtureRow>[] = [
+  { accessorKey: "id" },
+  { accessorKey: "n" },
+]
+
 describe("nikoTableFeatures", () => {
   it("resolves an unset column filterFn through defaultColumn", () => {
     const { result } = renderHook(() =>
       useTable({
         features: nikoTableFeatures,
-        columns: [
-          { accessorKey: "id" },
-          { accessorKey: "n" },
-        ] as DataTableColumnDef<FixtureRow>[],
+        columns: idAndNColumns,
         data,
         defaultColumn: { filterFn: "extended" },
       }),
@@ -41,13 +43,14 @@ describe("nikoTableFeatures", () => {
   })
 
   it("filters rows with a numberRange column filter", () => {
+    const columns: DataTableColumnDef<FixtureRow>[] = [
+      { accessorKey: "id" },
+      { accessorKey: "n", filterFn: "numberRange" },
+    ]
     const { result } = renderHook(() =>
       useTable({
         features: nikoTableFeatures,
-        columns: [
-          { accessorKey: "id" },
-          { accessorKey: "n", filterFn: "numberRange" },
-        ] as DataTableColumnDef<FixtureRow>[],
+        columns,
         data,
       }),
     )
@@ -64,10 +67,7 @@ describe("nikoTableFeatures", () => {
     const { result } = renderHook(() =>
       useTable({
         features: nikoTableFeatures,
-        columns: [
-          { accessorKey: "id" },
-          { accessorKey: "n" },
-        ] as DataTableColumnDef<FixtureRow>[],
+        columns: idAndNColumns,
         data,
         globalFilterFn: "global",
       }),
@@ -86,10 +86,7 @@ describe("nikoTableFeatures", () => {
     const { result } = renderHook(() =>
       useTable({
         features: nikoTableFeatures,
-        columns: [
-          { accessorKey: "id" },
-          { accessorKey: "n" },
-        ] as DataTableColumnDef<FixtureRow>[],
+        columns: idAndNColumns,
         data,
       }),
     )
@@ -102,32 +99,112 @@ describe("nikoTableFeatures", () => {
     expect(rows.map(row => row.original.n)).toEqual([3, 2, 1])
   })
 
-  it("passes through every row when manualPagination is on", () => {
+  it("sorts a string column naturally and case-insensitively under sortFn 'auto'", () => {
+    interface LabelRow {
+      id: string
+      label: string
+    }
+
+    const labelData: LabelRow[] = [
+      { id: "a", label: "item10" },
+      { id: "b", label: "item2" },
+      { id: "c", label: "Item1" },
+    ]
+    const columns: DataTableColumnDef<LabelRow>[] = [
+      { accessorKey: "id" },
+      { accessorKey: "label" },
+    ]
+
     const { result } = renderHook(() =>
       useTable({
         features: nikoTableFeatures,
-        columns: [
-          { accessorKey: "id" },
-          { accessorKey: "n" },
-        ] as DataTableColumnDef<FixtureRow>[],
-        data,
+        columns,
+        data: labelData,
+      }),
+    )
+
+    act(() => {
+      result.current.setSorting([{ id: "label", desc: false }])
+    })
+
+    const rows = result.current.getRowModel().rows
+    expect(rows.map(row => row.original.label)).toEqual([
+      "Item1",
+      "item2",
+      "item10",
+    ])
+  })
+
+  it("auto-aggregates a numeric column on a grouped row", () => {
+    interface GroupRow {
+      group: string
+      n: number
+    }
+
+    const groupData: GroupRow[] = [
+      { group: "a", n: 1 },
+      { group: "a", n: 2 },
+      { group: "b", n: 3 },
+    ]
+    const columns: DataTableColumnDef<GroupRow>[] = [
+      { accessorKey: "group" },
+      { accessorKey: "n" },
+    ]
+
+    const { result } = renderHook(() =>
+      useTable({
+        features: nikoTableFeatures,
+        columns,
+        data: groupData,
+      }),
+    )
+
+    act(() => {
+      result.current.setGrouping(["group"])
+    })
+
+    const groupRow = result.current
+      .getRowModel()
+      .rows.find(
+        row => row.getIsGrouped() && row.getValue("group") === "a",
+      )
+
+    expect(groupRow).toBeDefined()
+    const cell = groupRow
+      ?.getAllCells()
+      .find(candidate => candidate.column.id === "n")
+    expect(cell?.getIsAggregated()).toBe(true)
+    expect(groupRow?.getValue("n")).toBe(3)
+  })
+
+  it("passes through every row when manualPagination is on", () => {
+    const manyRows: FixtureRow[] = Array.from({ length: 25 }, (_, i) => ({
+      id: `row-${i}`,
+      n: i,
+    }))
+    const { result } = renderHook(() =>
+      useTable({
+        features: nikoTableFeatures,
+        columns: idAndNColumns,
+        data: manyRows,
         manualPagination: true,
       }),
     )
 
-    expect(result.current.getRowModel().rows).toHaveLength(data.length)
+    expect(result.current.getRowModel().rows).toHaveLength(manyRows.length)
   })
 })
 
 describe("getFilteredRowsExcludingColumn", () => {
   it("applies the other column's filter but ignores the excluded one", () => {
+    const columns: DataTableColumnDef<FixtureRow>[] = [
+      { accessorKey: "id", filterFn: "extended" },
+      { accessorKey: "n", filterFn: "numberRange" },
+    ]
     const { result } = renderHook(() =>
       useTable({
         features: nikoTableFeatures,
-        columns: [
-          { accessorKey: "id", filterFn: "extended" },
-          { accessorKey: "n", filterFn: "numberRange" },
-        ] as DataTableColumnDef<FixtureRow>[],
+        columns,
         data,
       }),
     )
