@@ -6,15 +6,20 @@
 #   test      + compose.test.yaml
 #   isolated  + compose.headless.yaml
 #   preview   + compose.preview.yaml + compose.dev.yaml + the rendered
-#             compose.preview-labels.yaml.tmpl (envsubst proves the template
-#             is valid YAML after substitution; `config` proves the
-#             `!override`/`!reset` merges resolve, which pre-commit's
-#             check-yaml hook cannot).
+#             compose.preview-labels.yaml.tmpl (substituting its two known
+#             variables with sed proves the template is valid YAML after
+#             substitution; `config` proves the `!override`/`!reset` merges
+#             resolve, which pre-commit's check-yaml hook cannot). Plain sed,
+#             not envsubst: envsubst ships in gettext, which is not guaranteed
+#             on a dev machine (e.g. stock macOS), and this job stays
+#             dependency-free like the rest of the script.
 # Run via `make check-compose`. Not part of `make check`, which stays Docker-free.
 set -euo pipefail
 
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 compose_dir="$repo_root/compose"
+preview_name=pr-0
+preview_host=pr-0.dev.pypsa.org
 
 check() {  # check <label> <compose-args...>
   local label=$1
@@ -41,14 +46,14 @@ check isolated \
 # Distinct project name so this never collides with a running dev/test stack.
 labels_file=$(mktemp)
 trap 'rm -f "$labels_file"' EXIT
-PREVIEW_NAME=pr-0 PREVIEW_HOST=pr-0.dev.pypsa.org \
-  envsubst <"$compose_dir/compose.preview-labels.yaml.tmpl" >"$labels_file"
+sed -e "s/\${PREVIEW_NAME}/$preview_name/g" -e "s/\${PREVIEW_HOST}/$preview_host/g" \
+  "$compose_dir/compose.preview-labels.yaml.tmpl" >"$labels_file"
 
 PYPSA_APP_IMAGE=ghcr.io/lkslab/pypsa-app:check \
-PREVIEW_HOST=pr-0.dev.pypsa.org \
-PREVIEW_NAME=pr-0 \
+PREVIEW_HOST=$preview_host \
+PREVIEW_NAME=$preview_name \
   check preview \
-  -p pypsa-pr-0 \
+  -p "pypsa-$preview_name" \
   -f "$compose_dir/compose.yaml" -f "$compose_dir/compose.test.yaml" \
   -f "$compose_dir/compose.preview.yaml" -f "$compose_dir/compose.dev.yaml" \
   -f "$labels_file" --env-file "$compose_dir/.env.local"
