@@ -1,0 +1,274 @@
+[
+ {
+  "route": "/login",
+  "viewport": 1280,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/login",
+  "errors": [
+   "401 http://localhost:8000/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "login-1280-light.png"
+ },
+ {
+  "route": "/login",
+  "viewport": 1280,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/login",
+  "errors": [
+   "401 http://localhost:8000/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "login-1280-dark.png"
+ },
+ {
+  "route": "/login",
+  "viewport": 375,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/login",
+  "errors": [
+   "401 http://localhost:8000/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "login-375-light.png"
+ },
+ {
+  "route": "/login",
+  "viewport": 375,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/login",
+  "errors": [
+   "401 http://localhost:8000/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "login-375-dark.png"
+ },
+ {
+  "route": "/login?error=pending",
+  "viewport": 1280,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/login?error=pending",
+  "errors": [
+   "401 http://localhost:8000/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "login_error_pending-1280-light.png"
+ },
+ {
+  "route": "/login?error=pending",
+  "viewport": 1280,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/login?error=pending",
+  "errors": [
+   "401 http://localhost:8000/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "login_error_pending-1280-dark.png"
+ },
+ {
+  "route": "/login?error=pending",
+  "viewport": 375,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/login?error=pending",
+  "errors": [
+   "401 http://localhost:8000/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "login_error_pending-375-light.png"
+ },
+ {
+  "route": "/login?error=pending",
+  "viewport": 375,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/login?error=pending",
+  "errors": [
+   "401 http://localhost:8000/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "login_error_pending-375-dark.png"
+ },
+ {
+  "route": "/login?error=email_conflict",
+  "viewport": 1280,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/login?error=email_conflict",
+  "errors": [
+   "401 http://localhost:8000/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "login_error_email_conflict-1280-light.png"
+ },
+ {
+  "route": "/login?error=email_conflict",
+  "viewport": 1280,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/login?error=email_conflict",
+  "errors": [
+   "401 http://localhost:8000/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "login_error_email_conflict-1280-dark.png"
+ },
+ {
+  "route": "/login?error=email_conflict",
+  "viewport": 375,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/login?error=email_conflict",
+  "errors": [
+   "401 http://localhost:8000/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "login_error_email_conflict-375-light.png"
+ },
+ {
+  "route": "/login?error=email_conflict",
+  "viewport": 375,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/login?error=email_conflict",
+  "errors": [
+   "401 http://localhost:8000/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "login_error_email_conflict-375-dark.png"
+ },
+ {
+  "route": "/register",
+  "viewport": 1280,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/login",
+  "errors": [
+   "401 http://localhost:8000/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "register-1280-light.png"
+ },
+ {
+  "route": "/register",
+  "viewport": 1280,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/login",
+  "errors": [
+   "401 http://localhost:8000/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "register-1280-dark.png"
+ },
+ {
+  "route": "/register",
+  "viewport": 375,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/login",
+  "errors": [
+   "401 http://localhost:8000/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "register-375-light.png"
+ },
+ {
+  "route": "/register",
+  "viewport": 375,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/login",
+  "errors": [
+   "401 http://localhost:8000/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "register-375-dark.png"
+ }
+]
