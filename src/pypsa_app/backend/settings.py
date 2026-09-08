@@ -1,6 +1,5 @@
 """Application configuration using environment variables"""
 
-import importlib.util
 import logging
 from pathlib import Path
 from typing import Literal, NamedTuple, Self
@@ -16,19 +15,6 @@ SESSION_COOKIE_NAME = "pypsa_session"
 
 # Sentinel value: when database_url equals this, it is derived from data_dir.
 DERIVED_DATABASE_URL = "__derived_from_data_dir__"
-
-
-def runs_deps_installed() -> bool:
-    """Runs-extra deps present. The snakedispatch package itself is vendored."""
-    return (
-        importlib.util.find_spec("sse_starlette") is not None
-        and importlib.util.find_spec("yaml") is not None
-    )
-
-
-def agent_deps_installed() -> bool:
-    """Agent-extra deps present."""
-    return importlib.util.find_spec("pydantic_ai") is not None
 
 
 # Database pool settings (PostgreSQL only)
@@ -265,9 +251,9 @@ class Settings(BaseSettings):
 
     @property
     def runs_enabled(self) -> bool:
-        """Local mode runs need only the vendored deps, server needs a backend."""
+        """Local mode always runs on the vendored deps, server needs a backend."""
         if self.is_local:
-            return runs_deps_installed()
+            return True
         return bool(self.resolved_backends)
 
     @property

@@ -140,7 +140,7 @@ const session = (over: Partial<AgentSession> = {}): AgentSession => ({
 })
 
 const setup = ({ messages = [], sessions, runs, agentModels = [], fill }: SetupOptions = {}) => {
-  http.route("/api/v1/version/", { ...VERSION, agent_enabled: true, agent_models: agentModels })
+  http.route("/api/v1/version/", { ...VERSION, agent: "ready" as const, agent_models: agentModels })
   http.route("/api/v1/auth/me", ME)
   http.route("/api/v1/agent/sessions/", sessions ?? [session()])
   http.route("/api/v1/runs/", { data: runs ?? [], meta: LIST_META })

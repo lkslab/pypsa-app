@@ -8,6 +8,7 @@
  * the same in both.
  */
 import { useState } from "react"
+import { useNavigate } from "react-router"
 import { History, Sparkles } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { IconButton } from "@/components/icon-button"
@@ -27,13 +28,14 @@ export default function ProjectAssistantPanel({
   projectId: string
   fill?: boolean
 }) {
-  const { agentEnabled, mode } = useAuth()
+  const { agent, mode, deploymentMode } = useAuth()
+  const navigate = useNavigate()
   const openedId = useWorkspaceLayout((s) => s.activeSessions[projectId])
   const setActiveSession = useWorkspaceLayout((s) => s.setActiveSession)
   const [showHistory, setShowHistory] = useState(false)
   const { data: sessions } = useAgentSessions(
     projectFilterQ(projectId),
-    agentEnabled && mode !== "loading",
+    agent === "ready" && mode !== "loading",
   )
   const createSession = useCreateAgentSession({
     projectId,
@@ -43,7 +45,39 @@ export default function ProjectAssistantPanel({
     },
   })
 
-  if (mode === "loading" || !agentEnabled) return null
+  if (mode === "loading") return null
+
+  // Say what is missing in the panel's slot, so the surface exists before any key does.
+  if (agent !== "ready") {
+    return (
+      <div className="flex h-full min-h-0 flex-col">
+        <div
+          className={cn(
+            "flex flex-1 flex-col justify-center gap-3 px-4",
+            fill ? "items-center text-center" : "items-start",
+          )}
+        >
+          <Sparkles className="size-6 text-muted-foreground" />
+          {agent === "unconfigured" ? (
+            <>
+              <p className="text-panel text-muted-foreground">
+                The assistant needs a model and API key.
+                {deploymentMode === "server" &&
+                  " Or ask your admin to configure it for the instance."}
+              </p>
+              <Button size="sm" onClick={() => navigate("/settings")}>
+                Open settings
+              </Button>
+            </>
+          ) : (
+            <p className="text-panel text-muted-foreground">
+              The assistant is not configured on this instance. Contact your admin.
+            </p>
+          )}
+        </div>
+      </div>
+    )
+  }
 
   // Nothing remembered, or a remembered session that has since been deleted,
   // lands on the most recently touched one, which is where the reader left off.

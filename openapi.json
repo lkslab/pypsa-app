@@ -5238,9 +5238,14 @@
    },
    "VersionResponse": {
     "properties": {
-     "agent_enabled": {
-      "title": "Agent Enabled",
-      "type": "boolean"
+     "agent": {
+      "enum": [
+       "unavailable",
+       "unconfigured",
+       "ready"
+      ],
+      "title": "Agent",
+      "type": "string"
      },
      "agent_models": {
       "items": {
@@ -5291,7 +5296,7 @@
      "mode",
      "auth_enabled",
      "runs_enabled",
-     "agent_enabled",
+     "agent",
      "agent_models",
      "auth",
      "map_style_url",

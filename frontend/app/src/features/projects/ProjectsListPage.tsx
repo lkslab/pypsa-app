@@ -116,7 +116,7 @@ function NewChatLauncher() {
 
 /** The projects manager. A project is the container everything else lives in. */
 export default function ProjectsListPage() {
-  const { isAdmin, user, agentEnabled, deploymentMode } = useAuth()
+  const { isAdmin, user, agent, deploymentMode } = useAuth()
   // Local mode shares with no one, so nothing on this page speaks of visibility.
   const isLocal = deploymentMode === "local"
   const navigate = useNavigate()
@@ -156,7 +156,7 @@ export default function ProjectsListPage() {
             <FolderPlus className="size-4" />
             Create project
           </Button>
-          {agentEnabled && <NewChatLauncher />}
+          {agent === "ready" && <NewChatLauncher />}
         </>
       }
     >

@@ -68,12 +68,13 @@ afterEach(() => {
 })
 
 interface SetupOptions {
-  agentEnabled?: boolean
+  agent?: "unavailable" | "unconfigured" | "ready"
+  mode?: "local" | "server"
   sessions?: ReturnType<typeof session>[]
 }
 
-const routes = ({ agentEnabled = true, sessions = [] }: SetupOptions = {}) => {
-  http.route("/api/v1/version/", { ...VERSION, agent_enabled: agentEnabled })
+const routes = ({ agent = "ready", mode = "server", sessions = [] }: SetupOptions = {}) => {
+  http.route("/api/v1/version/", { ...VERSION, mode, agent })
   http.route("/api/v1/auth/me", {
     id: ME,
     username: "alice",
@@ -248,14 +249,39 @@ describe("ProjectAssistantPanel", () => {
     expect(screen.queryByRole("button", { name: /show chat/i })).not.toBeInTheDocument()
   })
 
-  it("stays out of the way when the agent is not enabled on this server", async () => {
-    routes({ agentEnabled: false, sessions: [session("s1", "Grid capacity", ALPHA)] })
+  it("asks for a model and key when unconfigured, without fetching sessions", async () => {
+    routes({ agent: "unconfigured", mode: "local", sessions: [session("s1", "x", ALPHA)] })
     renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
 
-    await waitFor(() =>
-      expect(http.requests.some((r) => r.path === "/api/v1/version/")).toBe(true),
-    )
+    expect(
+      await screen.findByText(/The assistant needs a model and API key\./),
+    ).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Open settings" })).toBeInTheDocument()
+    expect(screen.queryByText(/ask your admin/)).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Start chat" })).not.toBeInTheDocument()
+    expect(http.requests.some((r) => r.path === SESSIONS_PATH)).toBe(false)
+  })
+
+  it("adds the instance-wide hint when unconfigured on a server", async () => {
+    routes({ agent: "unconfigured", mode: "server" })
+    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
+
+    expect(
+      await screen.findByText(/Or ask your admin to configure it for the instance\./),
+    ).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Open settings" })).toBeInTheDocument()
+  })
+
+  it("points at the admin when the instance has no assistant at all", async () => {
+    routes({ agent: "unavailable", sessions: [session("s1", "x", ALPHA)] })
+    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
+
+    expect(
+      await screen.findByText(
+        "The assistant is not configured on this instance. Contact your admin.",
+      ),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Open settings" })).not.toBeInTheDocument()
     expect(http.requests.some((r) => r.path === SESSIONS_PATH)).toBe(false)
   })
 
@@ -294,7 +320,7 @@ describe("ProjectAssistantPanel", () => {
 /**
  * The chat toggle lives in the always-present shell header, so it survives the
  * panel unmounting and can bring the chat back. It only shows on a project
- * workspace route, and only where the agent is enabled.
+ * workspace route.
  */
 describe("shell header chat toggle", () => {
   beforeEach(() => {
@@ -366,13 +392,15 @@ describe("shell header chat toggle", () => {
     expect(toggles()).toHaveLength(0)
   })
 
-  it("stays hidden when the agent is not enabled on this server", async () => {
-    routes({ agentEnabled: false })
+  it("keeps the toggle and fills the frame with the placeholder when unconfigured", async () => {
+    useTabStore.setState({ projects: {}, activeProjectId: null })
+    routes({ agent: "unconfigured" })
     renderShell(`/projects/${ALPHA}`)
 
-    await screen.findByText("editor area")
-    await waitFor(() => expect(http.requests.some((r) => r.path === "/api/v1/version/")).toBe(true))
-    expect(toggles()).toHaveLength(0)
+    expect(
+      await screen.findByText(/The assistant needs a model and API key\./),
+    ).toBeInTheDocument()
+    expect(await screen.findByRole("button", { name: /hide chat/i })).toBeInTheDocument()
   })
 
   it("disables the toggle once the preset tab closes, keeping the chat visible", async () => {

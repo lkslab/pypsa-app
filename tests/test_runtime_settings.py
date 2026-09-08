@@ -298,7 +298,7 @@ def test_discovery_failure_disables_capability(
         cap = agent_capability(db)
 
     assert cap.models == []
-    assert cap.enabled is False
+    assert cap.state == "unconfigured"
 
 
 def test_discovery_cached_across_calls(

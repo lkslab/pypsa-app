@@ -62,7 +62,7 @@ def open_turn(
     streaming assistant messages, commits, and returns the assistant message
     id with the history `TurnRegistry.start` sends onward.
     """
-    if not agent_capability(db, user.id).enabled:
+    if agent_capability(db, user.id).state != "ready":
         msg = "The assistant is not configured. Set an LLM provider in Settings."
         raise AssistantUnavailableError(msg)
     if any(m.status == "streaming" for m in session.messages):

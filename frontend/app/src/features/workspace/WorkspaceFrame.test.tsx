@@ -68,20 +68,22 @@ beforeEach(() => {
   fetchStub.route("/api/v1/projects/A/contents", EMPTY_CONTENTS)
   fetchStub.route("/api/v1/reports/", [])
   fetchStub.route("/api/v1/auth/me", ME)
-  fetchStub.route("/api/v1/version/", { ...VERSION, agent_enabled: true })
+  fetchStub.route("/api/v1/version/", { ...VERSION, agent: "ready" as const })
   useTabStore.setState({ projects: {}, activeProjectId: null })
   useTabStore.getState().setActiveProject("A")
   useWorkspaceLayout.setState({ sidebar: true, chat: true, sizes: {} })
 })
 
-/** Visible once auth has resolved with the agent on, so absence checks can wait. */
+/** Visible once auth has resolved with the agent ready, so absence checks can wait. */
 function AgentProbe() {
-  const { agentEnabled } = useAuth()
-  return agentEnabled ? <div data-testid="agent-on" /> : null
+  const { agent } = useAuth()
+  return agent === "ready" ? <div data-testid="agent-on" /> : null
 }
 
-const renderFrame = ({ chat = true, agentEnabled = true } = {}) => {
-  fetchStub.route("/api/v1/version/", { ...VERSION, agent_enabled: agentEnabled })
+type AgentState = "unavailable" | "unconfigured" | "ready"
+
+const renderFrame = ({ chat = true, agent = "ready" as AgentState } = {}) => {
+  fetchStub.route("/api/v1/version/", { ...VERSION, agent })
   return render(
     <MemoryRouter initialEntries={["/projects/A"]}>
       <QueryClientProvider client={testQueryClient()}>
@@ -99,8 +101,8 @@ const renderFrame = ({ chat = true, agentEnabled = true } = {}) => {
 }
 
 /** The frame plus a standalone header toggle beside it, as the shell composes them. */
-const renderFrameWithToggle = ({ chat = true, agentEnabled = true } = {}) => {
-  fetchStub.route("/api/v1/version/", { ...VERSION, agent_enabled: agentEnabled })
+const renderFrameWithToggle = ({ chat = true, agent = "ready" as AgentState } = {}) => {
+  fetchStub.route("/api/v1/version/", { ...VERSION, agent })
   return render(
     <MemoryRouter initialEntries={["/projects/A"]}>
       <QueryClientProvider client={testQueryClient()}>
@@ -295,6 +297,13 @@ describe("ChatToggle", () => {
 
     expect(screen.queryByRole("button", { name: /show chat/i })).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /hide chat/i })).not.toBeInTheDocument()
+  })
+
+  it("renders even when the assistant is not configured yet", async () => {
+    renderFrameWithToggle({ agent: "unconfigured" })
+    await screen.findByTestId("chat-pane")
+
+    expect(await screen.findByRole("button", { name: /hide chat/i })).toBeInTheDocument()
   })
 
   it("is pressed and disabled while the editor is empty, and a click leaves the chat in place", async () => {

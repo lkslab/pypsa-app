@@ -84,7 +84,7 @@ from pypsa_app.backend.services.workspace import (
     resolve_workspace_workflow,
     workspace_status,
 )
-from pypsa_app.backend.settings import runs_deps_installed, settings
+from pypsa_app.backend.settings import settings
 from pypsa_app.backend.tasks import (
     create_workspace_flow,
     queue_task,
@@ -247,8 +247,6 @@ async def create_project_workspace(
     db: Annotated[Session, Depends(get_db)],
 ) -> TaskQueuedResponse:
     """Clone and pin the project's workflow in the background. Once per project."""
-    if not runs_deps_installed():
-        raise HTTPException(501, "Runs support is not installed")
     project = auth.model
     if workspace_status(project) == "ready" or project.workflow_sha is not None:
         raise HTTPException(409, "project already has a workspace")
