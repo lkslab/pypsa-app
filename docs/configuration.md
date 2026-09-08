@@ -27,7 +27,7 @@ Environment variables for PyPSA App.
 
 | Variable | Description | Default | Mode |
 |----------|-------------|---------|------|
-| `DATABASE_URL` | Database URL (SQLite and PostgreSQL are supported). Defaults to a SQLite file inside data_dir. | `__derive_from_data_dir__` | server |
+| `DATABASE_URL` | Database URL (SQLite and PostgreSQL are supported). Defaults to a SQLite file inside data_dir. | - | server |
 
 ## Authentication
 

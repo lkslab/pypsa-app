@@ -15,7 +15,7 @@ API_V1_PREFIX = "/api/v1"
 SESSION_COOKIE_NAME = "pypsa_session"
 
 # Sentinel value: when database_url equals this, it is derived from data_dir.
-_DEFAULT_DATABASE_URL_SENTINEL = "__derive_from_data_dir__"
+DERIVED_DATABASE_URL = "__derived_from_data_dir__"
 
 
 def runs_deps_installed() -> bool:
@@ -157,7 +157,7 @@ class Settings(BaseSettings):
 
     # Database
     database_url: str = Field(
-        default=_DEFAULT_DATABASE_URL_SENTINEL,
+        default=DERIVED_DATABASE_URL,
         description=(
             "Database URL (SQLite and PostgreSQL are supported). "
             "Defaults to a SQLite file inside data_dir."
@@ -639,7 +639,7 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def resolve_database_url(self) -> Self:
-        if self.database_url == _DEFAULT_DATABASE_URL_SENTINEL:
+        if self.database_url == DERIVED_DATABASE_URL:
             self.database_url = f"sqlite:///{self.data_dir_path}/pypsa-app.db"
         return self
 
