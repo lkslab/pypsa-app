@@ -57,6 +57,30 @@ describe("tabPath / resolveTab round trip", () => {
     expect(tabPath("p1", entry({ kind: "changes" }))).toBe("/projects/p1/changes")
   })
 
+  it("file keeps its nested path through the URL", () => {
+    const e = entry({ kind: "file", path: "config/test/config.validator.yaml" })
+    expect(tabPath("p1", e)).toBe("/projects/p1/files/config/test/config.validator.yaml")
+    const r = roundTrip(e)
+    expect(r.projectId).toBe("p1")
+    expect(r.desc).toEqual({ kind: "file", path: "config/test/config.validator.yaml" })
+    expect(r.addressable).toEqual({})
+    expect(tabKey(e.desc)).toBe("file::config/test/config.validator.yaml")
+  })
+
+  it("file encodes special characters per segment", () => {
+    const e = entry({ kind: "file", path: "results/a b/#1.csv" })
+    expect(tabPath("p1", e)).toBe("/projects/p1/files/results/a%20b/%231.csv")
+    expect(roundTrip(e).desc).toEqual({ kind: "file", path: "results/a b/#1.csv" })
+  })
+
+  it("session artifact file carries the session in the query and its key", () => {
+    const e = entry({ kind: "file", path: "report.md", sessionId: "s1" })
+    expect(tabPath("p1", e)).toBe("/projects/p1/files/report.md?session=s1")
+    expect(roundTrip(e).desc).toEqual({ kind: "file", path: "report.md", sessionId: "s1" })
+    expect(tabKey(e.desc)).toBe("file:s1:report.md")
+    expect(tabKey(e.desc)).not.toBe(tabKey({ kind: "file", path: "report.md" }))
+  })
+
   it("network keeps component and row", () => {
     const e = entry({ kind: "network", networkId: "n1" }, { component: "Generator", row: "coal 1" })
     expect(tabPath("p1", e)).toBe("/projects/p1/networks/n1?component=Generator&row=coal+1")

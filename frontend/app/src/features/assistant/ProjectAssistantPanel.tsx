@@ -3,16 +3,19 @@
  * page, but every session it opens or starts belongs to this project, which is
  * also what the agent is allowed to reach. The open session lives in the layout
  * store, so each project comes back to the one it was left on. The panel swaps
- * between the conversation and a full session-history view. `fill` distinguishes
- * the wide, editor-less presentation from the narrow side pane. The header looks
- * the same in both.
+ * between the conversation, a full session-history view, and the context view
+ * (the files the session's agent has read and written). The context view sits
+ * over a still-mounted chat, so a turn streaming underneath is not cut off.
+ * `fill` distinguishes the wide, editor-less presentation from the narrow side
+ * pane. The header looks the same in both.
  */
 import { useState } from "react"
 import { useNavigate } from "react-router"
-import { History, Sparkles } from "lucide-react"
+import { FolderOpen, History, Sparkles } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { IconButton } from "@/components/icon-button"
 import { ChatPane } from "./ChatPane"
+import { ContextPanel } from "./ContextPanel"
 import { SessionHistory } from "./SessionHistory"
 import { RunStatusDot } from "@/components/run-status"
 import type { RunStatus } from "@/lib/api/client"
@@ -33,6 +36,7 @@ export default function ProjectAssistantPanel({
   const openedId = useWorkspaceLayout((s) => s.activeSessions[projectId])
   const setActiveSession = useWorkspaceLayout((s) => s.setActiveSession)
   const [showHistory, setShowHistory] = useState(false)
+  const [showContext, setShowContext] = useState(false)
   const { data: sessions } = useAgentSessions(
     projectFilterQ(projectId),
     agent === "ready" && mode !== "loading",
@@ -101,15 +105,28 @@ export default function ProjectAssistantPanel({
     )
   }
 
+  const contextOpen = showContext && !!active
+
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex h-9 shrink-0 items-center gap-1 border-b border-chrome-border px-2">
+      {contextOpen && (
+        <ContextPanel sessionId={active.id} projectId={projectId} onBack={() => setShowContext(false)} />
+      )}
+      <div
+        className="flex h-9 shrink-0 items-center gap-1 border-b border-chrome-border px-2"
+        hidden={contextOpen}
+      >
         <div className="flex min-w-0 flex-1 items-center gap-1.5">
           <span data-testid="active-session-name" className="truncate text-panel font-medium">
             {active?.name ?? "No session"}
           </span>
           {active?.pending_run && <RunStatusDot status={active.pending_run.status as RunStatus} />}
         </div>
+        {active && (
+          <IconButton label="Context" onClick={() => setShowContext(true)}>
+            <FolderOpen className="size-4" />
+          </IconButton>
+        )}
         <IconButton label="Session history" onClick={() => setShowHistory(true)}>
           <History className="size-4" />
         </IconButton>
@@ -123,7 +140,9 @@ export default function ProjectAssistantPanel({
         </Button>
       </div>
       {active ? (
-        <ChatPane key={active.id} sessionId={active.id} projectId={projectId} fill={fill} />
+        <div className="flex min-h-0 flex-1 flex-col" hidden={contextOpen}>
+          <ChatPane key={active.id} sessionId={active.id} projectId={projectId} fill={fill} />
+        </div>
       ) : (
         <div
           className={cn(

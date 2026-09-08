@@ -8,6 +8,21 @@ import { api, unwrap, type AgentSessionCreate, type AgentSessionResponse } from 
 import { keys } from "./keys"
 import { showApiError } from "./shared"
 
+/** One session artifact (report.md, tracker.yaml, …) as it is on disk. */
+export function useAgentArtifact(sessionId: string | undefined, name: string) {
+  return useQuery({
+    queryKey: keys.agentArtifact(sessionId, name),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/agent/sessions/{session_id}/artifacts/{name}", {
+          params: { path: { session_id: sessionId!, name } },
+        }),
+      ),
+    enabled: !!sessionId && !!name,
+    staleTime: 5000,
+  })
+}
+
 /** The session list, optionally narrowed by a filter AST (the project facet). */
 export function useAgentSessions(filterQ?: string, enabled = true) {
   return useQuery({

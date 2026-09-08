@@ -130,3 +130,9 @@ export function humanize(id: string): string {
     .map((w) => (w ? w[0].toUpperCase() + w.slice(1) : w))
     .join(" ")
 }
+
+/** The last segment of a slash-separated path, the path itself without one. */
+export function basename(path: string): string {
+  const i = path.lastIndexOf("/")
+  return i < 0 ? path : path.slice(i + 1)
+}
