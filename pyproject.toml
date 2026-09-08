@@ -124,7 +124,7 @@ ignore = "W004,W009"
 
 [tool.mypy]
 python_version = "3.13"
-files = ["src/pypsa_app", "src/snakedispatch"]
+files = ["src/pypsa_app", "src/agent", "src/snakedispatch"]
 strict = true
 ignore_missing_imports = true
 plugins = ["pydantic.mypy"]
@@ -144,7 +144,7 @@ addopts = "-m 'not integration'"
 
 [tool.coverage.run]
 branch = true
-source = ["pypsa_app"]
+source = ["pypsa_app", "agent", "snakedispatch"]
 omit = ["tests/*", "src/pypsa_app/backend/alembic/*"]
 
 [tool.coverage.report]

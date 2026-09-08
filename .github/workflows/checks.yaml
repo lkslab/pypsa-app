@@ -185,7 +185,7 @@ jobs:
     - name: Run pytest
       run: >
         uv run --no-sync pytest -v
-        --cov=pypsa_app --junitxml=junit.xml -o junit_family=legacy
+        --cov --junitxml=junit.xml -o junit_family=legacy
         && uv run --no-sync coverage xml
 
     - name: Upload coverage to Codecov
