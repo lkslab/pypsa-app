@@ -280,7 +280,6 @@ async def _run_turn(  # noqa: PLR0913 keyword-only turn context threaded to the 
     registry: TurnRegistry,
 ) -> None:
     acc = _PartsAccumulator()
-    saw_done = False
     cancelled = False
     try:
         # A short-lived session just to resolve the LLM config in local mode.
@@ -301,11 +300,11 @@ async def _run_turn(  # noqa: PLR0913 keyword-only turn context threaded to the 
         async with asyncio.timeout(settings.agent_turn_timeout):
             async for event in stream_turn(payload):
                 acc.take(event)
-                if event.event == "done":
-                    saw_done = True
-                # The browser has no use for the recorded messages, and they
-                # can be large, so this event never joins the replay buffer.
-                if event.event != "history":
+                # The terminal done is ours to emit, after the row is persisted
+                # (see the finally below). The browser has no use for the
+                # recorded messages, and they can be large, so that event never
+                # joins the replay buffer either.
+                if event.event not in ("done", "history"):
                     await buffer.append(event)
     except asyncio.CancelledError:
         # Drop the task from the registry before the next await so a
@@ -339,14 +338,13 @@ async def _run_turn(  # noqa: PLR0913 keyword-only turn context threaded to the 
     finally:
         registry._tasks.pop(message_id, None)  # noqa: SLF001 same-module registry internals
         try:
-            # Upstream already emits its own terminal done on the happy path.
-            # Only synthesize one if the stream ended without it.
-            if not saw_done:
-                await buffer.append(TurnEvent("done", {}))
-            # Snapshot before close/persist, so both live replay and the stored
-            # blob carry the card.
+            # Snapshot, persist, and only then the terminal done. A client acts
+            # on done by refetching the message, so the row must already be
+            # final by then, or it sees the "streaming" row it opened with and
+            # falls back to the shimmer with the answer only in the database.
+            # The snapshot goes first so both live replay and the stored blob
+            # carry the card.
             await _emit_snapshot(session_id, message_id, acc, buffer)
-            await buffer.close()
             try:
                 _persist(message_id, acc)
             except Exception:
@@ -354,6 +352,8 @@ async def _run_turn(  # noqa: PLR0913 keyword-only turn context threaded to the 
                     "Failed to persist agent turn",
                     extra={"message_id": str(message_id)},
                 )
+            await buffer.append(TurnEvent("done", {}))
+            await buffer.close()
         finally:
             registry._buffers.pop(message_id, None)  # noqa: SLF001 same-module registry internals
     if cancelled:
