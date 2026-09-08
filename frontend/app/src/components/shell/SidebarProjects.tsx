@@ -149,7 +149,11 @@ function ProjectTree({ projectId }: { projectId: string }) {
       )}
       {workdir?.entries?.length ? (
         <Category title="Files" count={workdir.entries.length}>
-          <WorkdirTree projectId={projectId} openDiff={() => open({ kind: "changes" })} />
+          <WorkdirTree
+            projectId={projectId}
+            openDiff={() => open({ kind: "changes" })}
+            openFile={(path) => open({ kind: "file", path })}
+          />
         </Category>
       ) : null}
     </div>

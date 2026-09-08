@@ -16,11 +16,16 @@ import { create } from "zustand"
 import { persist } from "zustand/middleware"
 import { matchPath } from "react-router"
 
-/** The artifacts the workspace can hold as tabs. */
+/**
+ * The artifacts the workspace can hold as tabs. A file tab is a read-only view
+ * of one workdir file, or, with `sessionId`, of one assistant session artifact
+ * (`report.md`, `tracker.yaml`, …), which lives outside the listed workdir.
+ */
 export type TabDescriptor =
   | { kind: "network"; networkId: string }
   | { kind: "report"; reportId: string }
   | { kind: "changes" }
+  | { kind: "file"; path: string; sessionId?: string }
 
 /** Per-tab state keys that mirror the URL, as opposed to the store-only rest. */
 export type AddressableField = "component" | "row" | "mode" | "view" | "carrier"
@@ -52,7 +57,16 @@ export interface ProjectTabs {
 }
 
 export const tabKey = (d: TabDescriptor): string =>
-  d.kind === "network" ? `network:${d.networkId}` : d.kind === "report" ? `report:${d.reportId}` : "changes"
+  d.kind === "network"
+    ? `network:${d.networkId}`
+    : d.kind === "report"
+      ? `report:${d.reportId}`
+      : d.kind === "file"
+        ? `file:${d.sessionId ?? ""}:${d.path}`
+        : "changes"
+
+/** Encode each segment but keep the slashes, so the path stays a real path. */
+export const encodePath = (path: string): string => path.split("/").map(encodeURIComponent).join("/")
 
 /**
  * Addressable fields whose change is a history entry (like switching a page),
@@ -62,6 +76,7 @@ const PUSH_FIELDS: Record<TabDescriptor["kind"], AddressableField[]> = {
   network: ["view"],
   report: ["mode"],
   changes: [],
+  file: [],
 }
 
 /** Derived, so a new kind missed here cannot silently drop its persisted tabs. */
@@ -79,6 +94,10 @@ export function tabPath(projectId: string, entry: TabEntry): string {
   const { desc, state } = entry
   const base = `/projects/${projectId}`
   if (desc.kind === "changes") return `${base}/changes`
+  if (desc.kind === "file") {
+    const path = `${base}/files/${encodePath(desc.path)}`
+    return desc.sessionId ? `${path}?session=${encodeURIComponent(desc.sessionId)}` : path
+  }
   if (desc.kind === "report") {
     const mode = str(state.mode)
     const params = new URLSearchParams()
@@ -114,6 +133,19 @@ export function resolveTab(pathname: string, search = ""): ResolvedTab | null {
   const changes = matchPath("/projects/:projectId/changes", pathname)
   if (changes?.params.projectId) {
     return { projectId: changes.params.projectId, desc: { kind: "changes" }, addressable: {} }
+  }
+  const file = matchPath("/projects/:projectId/files/*", pathname)
+  if (file?.params.projectId && file.params["*"]) {
+    const session = q.get("session")
+    return {
+      projectId: file.params.projectId,
+      desc: {
+        kind: "file",
+        path: decodeURIComponent(file.params["*"]),
+        ...(session ? { sessionId: session } : {}),
+      },
+      addressable: {},
+    }
   }
   const report = matchPath("/projects/:projectId/reports/:id", pathname)
   if (report?.params.projectId && report.params.id) {
