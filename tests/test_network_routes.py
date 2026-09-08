@@ -352,6 +352,33 @@ def test_admin_owner_transfer_detaches_from_the_project(
     assert network.project_id is None
 
 
+def test_admin_deletes_another_users_network(app: FastAPI, db: Session) -> None:
+    network = add_network(db, add_user(db))
+    network_id = network.id
+
+    res = TestClient(app).delete(f"/admin/networks/{network_id}")
+
+    assert res.status_code == 200
+    assert "message" in res.json()
+    with new_session() as fresh:
+        assert fresh.get(Network, network_id) is None
+
+
+def test_admin_delete_of_unknown_network_is_404(app: FastAPI, db: Session) -> None:
+    res = TestClient(app).delete(f"/admin/networks/{uuid.uuid4()}")
+
+    assert res.status_code == 404
+
+
+def test_admin_delete_by_plain_user_is_403(app: FastAPI, db: Session) -> None:
+    network = add_network(db, add_user(db))
+    authenticate_as(app, add_user(db))
+
+    res = TestClient(app).delete(f"/admin/networks/{network.id}")
+
+    assert res.status_code == 403
+
+
 def test_patch_without_project_id_leaves_the_attachment(
     app: FastAPI, db: Session
 ) -> None:
