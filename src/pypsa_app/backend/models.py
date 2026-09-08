@@ -18,6 +18,7 @@ from sqlalchemy import (
     String,
     Table,
     Text,
+    UniqueConstraint,
     Uuid,
 )
 from sqlalchemy.orm import Mapped, column_property, mapped_column, relationship
@@ -627,3 +628,29 @@ class UserSetting(Base):
         server_default=func.now(),
         nullable=False,
     )
+
+
+class FederatedIdentity(Base):
+    """Maps one OIDC provider identity to a user.
+
+    Exact match on (issuer, subject).
+    """
+
+    __tablename__ = "federated_identities"
+    __table_args__ = (
+        UniqueConstraint(
+            "issuer", "subject", name="uq_federated_identity_issuer_subject"
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"),
+        index=True,
+    )
+    issuer: Mapped[str] = mapped_column(String(512))
+    subject: Mapped[str] = mapped_column(String(255))
+    created_at: Mapped[datetime | None] = mapped_column(
+        TIMESTAMP, server_default=func.now()
+    )
+    last_login: Mapped[datetime | None] = mapped_column(TIMESTAMP)

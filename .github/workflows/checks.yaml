@@ -239,8 +239,10 @@ jobs:
         cache: npm
         cache-dependency-path: frontend/app/package-lock.json
 
+    # server extra: the shared tests/conftest.py imports the server-mode OIDC
+    # module (authlib), so the integration suite needs it to collect.
     - name: Install dependencies
-      run: uv sync --extra dev
+      run: uv sync --extra dev --extra server
 
     # Persists pixi/rattler's package cache (PIXI_CACHE_DIR in compose.yaml)
     # across runs, so the fixture workflow's conda env installs from a warm
