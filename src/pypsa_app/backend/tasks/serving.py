@@ -39,12 +39,6 @@ logger = logging.getLogger(__name__)
 DEPLOYMENT_NAME = "pypsa-app"
 RUN_DEPLOYMENT_NAME = "pypsa-app-runs"
 
-CONCURRENCY_ENV_VAR = "PREFECT_WORKER_CONCURRENCY"
-DEFAULT_CONCURRENCY = 2
-
-RUN_CONCURRENCY_ENV_VAR = "PYPSA_RUN_CONCURRENCY"
-DEFAULT_RUN_CONCURRENCY = 1
-
 SERVED_FLOWS: tuple[Flow[Any, Any], ...] = (
     get_statistics_flow,
     get_statistics_batch_flow,
@@ -79,28 +73,6 @@ def all_deployments() -> list[RunnerDeployment]:
 def run_deployments() -> list[RunnerDeployment]:
     """The workflow-run flows, deployed under the runs deployment name."""
     return _deployments(RUN_SERVED_FLOWS, RUN_DEPLOYMENT_NAME)
-
-
-def _limit_from_env(env_var: str, default: int) -> int:
-    """A concurrency limit read from the environment, or ``default``."""
-    raw = os.environ.get(env_var)
-    if not raw:
-        return default
-    try:
-        return int(raw)
-    except ValueError:
-        logger.warning("Ignoring non-integer %s=%r, using %d", env_var, raw, default)
-        return default
-
-
-def concurrency_limit() -> int:
-    """How many flow runs one serve loop executes at once."""
-    return _limit_from_env(CONCURRENCY_ENV_VAR, DEFAULT_CONCURRENCY)
-
-
-def run_concurrency_limit() -> int:
-    """How many workflow runs execute at once. One by default: runs are heavy."""
-    return _limit_from_env(RUN_CONCURRENCY_ENV_VAR, DEFAULT_RUN_CONCURRENCY)
 
 
 def _configure_ephemeral_prefect() -> None:
@@ -173,8 +145,8 @@ class LocalPrefect:
             return
 
         _configure_ephemeral_prefect()
-        limit = concurrency_limit()
-        run_limit = run_concurrency_limit()
+        limit = settings.worker_concurrency
+        run_limit = settings.run_concurrency
 
         self._serve_thread = _start_serve_thread(
             all_deployments, limit, "prefect-serve"

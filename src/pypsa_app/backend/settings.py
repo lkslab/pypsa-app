@@ -222,8 +222,27 @@ class Settings(BaseSettings):
         ),
         json_schema_extra={"server_only": True, "category": "Tasks"},
     )
+    worker_concurrency: int = Field(
+        default=2,
+        ge=1,
+        description=(
+            "How many background task flows (imports, plots, statistics, "
+            "workspace setup) one serve loop executes at once."
+        ),
+        json_schema_extra={"category": "Tasks"},
+    )
 
     # Runs
+    run_concurrency: int = Field(
+        default=1,
+        ge=1,
+        description=(
+            "How many workflow runs execute at once. The HPC wrapper flow "
+            "only submits and polls, so a server worker can afford far more "
+            "than one."
+        ),
+        json_schema_extra={"category": "Runs"},
+    )
     run_sync_interval: float = Field(
         default=10.0,
         description=(

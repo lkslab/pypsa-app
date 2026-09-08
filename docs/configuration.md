@@ -47,11 +47,13 @@ Environment variables for PyPSA App.
 | Variable | Description | Default | Mode |
 |----------|-------------|---------|------|
 | `PREFECT_API_URL` | Prefect API URL the app submits background flows to (e.g. http://prefect-server:4200/api). Server mode only: local mode runs an ephemeral Prefect under data_dir and requires this unset. | - | server |
+| `WORKER_CONCURRENCY` | How many background task flows (imports, plots, statistics, workspace setup) one serve loop executes at once. | `2` | both |
 
 ## Runs
 
 | Variable | Description | Default | Mode |
 |----------|-------------|---------|------|
+| `RUN_CONCURRENCY` | How many workflow runs execute at once. The HPC wrapper flow only submits and polls, so a server worker can afford far more than one. | `1` | both |
 | `RUN_SYNC_INTERVAL` | Interval in seconds between background run-reconciliation cycles (the crash net that catches a run whose flow never got to report its own terminal status) | `10.0` | server |
 | `PIXI_PATH` | Pixi executable a local-mode run uses to execute snakemake. A bare name is resolved via PATH; a full path bypasses PATH lookup. | `pixi` | both |
 | `RUN_MAX_QUEUE_AGE` | Maximum seconds a run may stay QUEUED before the reconcile loop fails the run with a 'no worker' reason | `1800` | server |

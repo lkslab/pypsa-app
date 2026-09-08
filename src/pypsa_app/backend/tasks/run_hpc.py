@@ -2,8 +2,8 @@
 
 Same one-flow-run-is-one-run shape as ``run_local.py``'s flow, but execution
 itself happens remotely: this flow only submits to Snakedispatch and polls
-it, so it is cheap enough that many can run at once (PYPSA_RUN_CONCURRENCY
-bounds the worker's slots for them).
+it, so it is cheap enough that many can run at once (the run_concurrency
+setting bounds the worker's slots for them).
 """
 
 from __future__ import annotations

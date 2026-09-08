@@ -58,24 +58,6 @@ def test_run_deployments_are_disjoint_from_the_task_deployments() -> None:
     assert not task_flows & {d.flow_name for d in serving.run_deployments()}
 
 
-def test_run_concurrency_defaults_to_one(monkeypatch) -> None:
-    monkeypatch.delenv("PYPSA_RUN_CONCURRENCY", raising=False)
-
-    assert serving.run_concurrency_limit() == 1
-
-
-def test_run_concurrency_reads_its_env_var(monkeypatch) -> None:
-    monkeypatch.setenv("PYPSA_RUN_CONCURRENCY", "4")
-
-    assert serving.run_concurrency_limit() == 4
-
-
-def test_run_concurrency_ignores_a_non_integer(monkeypatch) -> None:
-    monkeypatch.setenv("PYPSA_RUN_CONCURRENCY", "many")
-
-    assert serving.run_concurrency_limit() == 1
-
-
 async def test_deployments_are_built_even_on_the_event_loop_thread() -> None:
     """`to_deployment` is async-dispatched: in async context it hands back a
     coroutine, and prefect's `serve()` chokes on those. The local lifespan runs
@@ -103,10 +85,10 @@ def test_local_prefect_start_is_idempotent(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setattr(serving.LocalPrefect, "start", _REAL_LOCAL_PREFECT_START)
     monkeypatch.setattr(serving, "_configure_ephemeral_prefect", lambda: None)
 
-    calls: list[str] = []
+    calls: list[tuple[str, int]] = []
 
     def fake_start_serve_thread(build, limit, name):
-        calls.append(name)
+        calls.append((name, limit))
         return _StubThread()
 
     monkeypatch.setattr(serving, "_start_serve_thread", fake_start_serve_thread)
@@ -117,5 +99,8 @@ def test_local_prefect_start_is_idempotent(monkeypatch: pytest.MonkeyPatch) -> N
     local_prefect.start()
     local_prefect.start()
 
-    assert calls == ["prefect-serve", "prefect-serve-runs"]
+    assert calls == [
+        ("prefect-serve", serving.settings.worker_concurrency),
+        ("prefect-serve-runs", serving.settings.run_concurrency),
+    ]
     assert local_prefect.is_serving is True
