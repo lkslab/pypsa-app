@@ -1,46 +1,36 @@
 import {
-  getCoreRowModel,
-  getExpandedRowModel,
-  getFacetedMinMaxValues,
-  getFacetedRowModel,
-  getFacetedUniqueValues,
-  getFilteredRowModel,
-  getGroupedRowModel,
-  getPaginationRowModel,
-  getSortedRowModel,
-  useReactTable,
+  useTable,
   type ColumnFiltersState,
   type ColumnOrderState,
+  type ColumnPinningState,
   type ColumnSizingState,
+  type ColumnVisibilityState,
   type ExpandedState,
-  type FilterFn,
-  type FilterFnOption,
   type GroupingState,
   type PaginationState,
   type RowSelectionState,
   type SortingState,
-  type Table,
   type TableOptions,
   type Updater,
-  type VisibilityState,
 } from "@tanstack/react-table"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
 import React from "react"
 import { detectFeaturesFromChildren } from "../config/feature-detection"
+import { nikoTableFeatures, type NikoTableFeatures } from "../lib/features"
 import {
   DEFAULT_MIN_COLUMN_SIZE,
   FILTER_VARIANTS,
   SYSTEM_COLUMN_IDS,
   SYSTEM_COLUMN_ID_LIST,
 } from "../lib/constants"
-import {
-  dateRangeFilter,
-  extendedFilter,
-  globalFilter as globalFilterFn,
-  numberRangeFilter,
-} from "../lib/filter-functions"
-import type { DataTableColumnDef, GlobalFilter } from "../types"
+import type {
+  DataTableColumnDef,
+  DataTableFilterFnName,
+  DataTableInstance,
+  GlobalFilter,
+  RowData,
+} from "../types"
 import { DataTableProvider } from "./data-table-context"
 
 /**
@@ -102,9 +92,12 @@ export interface DataTableConfig {
   autoResetExpanded?: boolean
 }
 
-interface TableRootProps<TData, TValue> extends Partial<TableOptions<TData>> {
+interface TableRootProps<TData extends RowData, TValue = unknown>
+  extends Partial<
+    Omit<TableOptions<NikoTableFeatures, TData>, "features" | "columns" | "data">
+  > {
   // Option 1: Pass a pre-configured table instance
-  table?: Table<TData>
+  table?: DataTableInstance<TData>
 
   // Option 2: Let DataTableRoot create its own table
   columns?: DataTableColumnDef<TData, TValue>[]
@@ -124,7 +117,7 @@ interface TableRootProps<TData, TValue> extends Partial<TableOptions<TData>> {
   onGlobalFilterChange?: (value: GlobalFilter) => void
   onPaginationChange?: (updater: Updater<PaginationState>) => void
   onSortingChange?: (updater: Updater<SortingState>) => void
-  onColumnVisibilityChange?: (updater: Updater<VisibilityState>) => void
+  onColumnVisibilityChange?: (updater: Updater<ColumnVisibilityState>) => void
   onColumnFiltersChange?: (updater: Updater<ColumnFiltersState>) => void
   onRowSelectionChange?: (updater: Updater<RowSelectionState>) => void
   onExpandedChange?: (updater: Updater<ExpandedState>) => void
@@ -134,7 +127,7 @@ interface TableRootProps<TData, TValue> extends Partial<TableOptions<TData>> {
 }
 
 // Internal component that handles hooks for direct props mode
-function DataTableRootInternal<TData, TValue>({
+function DataTableRootInternal<TData extends RowData, TValue = unknown>({
   columns,
   data,
   children,
@@ -302,7 +295,9 @@ function DataTableRootInternal<TData, TValue>({
     restInitialState?.rowSelection ?? {},
   )
   const [columnVisibility, setColumnVisibility] =
-    React.useState<VisibilityState>(restInitialState?.columnVisibility ?? {})
+    React.useState<ColumnVisibilityState>(
+      restInitialState?.columnVisibility ?? {},
+    )
   const [columnFilters, setColumnFilters] = React.useState<ColumnFiltersState>(
     restInitialState?.columnFilters ?? [],
   )
@@ -315,13 +310,12 @@ function DataTableRootInternal<TData, TValue>({
   const [grouping, setGrouping] = React.useState<GroupingState>(
     restInitialState?.grouping ?? [],
   )
-  const [columnPinning, setColumnPinning] = React.useState<{
-    left: string[]
-    right: string[]
-  }>({
-    left: restInitialState?.columnPinning?.left ?? [],
-    right: restInitialState?.columnPinning?.right ?? [],
-  })
+  const [columnPinning, setColumnPinning] = React.useState<ColumnPinningState>(
+    {
+      start: restInitialState?.columnPinning?.start ?? [],
+      end: restInitialState?.columnPinning?.end ?? [],
+    },
+  )
   const [columnOrder, setColumnOrder] = React.useState<ColumnOrderState>(
     restInitialState?.columnOrder ?? [],
   )
@@ -415,22 +409,15 @@ function DataTableRootInternal<TData, TValue>({
   )
 
   const handleColumnVisibilityChange = React.useCallback(
-    (u: Updater<VisibilityState>) => {
+    (u: Updater<ColumnVisibilityState>) => {
       if (isMountedRef.current) setColumnVisibility(u)
     },
     [],
   )
 
   const handleColumnPinningChange = React.useCallback(
-    (updater: Updater<{ left?: string[]; right?: string[] }>) => {
-      if (!isMountedRef.current) return
-      setColumnPinning(prev => {
-        const next = typeof updater === "function" ? updater(prev) : updater
-        return {
-          left: next.left ?? [],
-          right: next.right ?? [],
-        }
-      })
+    (updater: Updater<ColumnPinningState>) => {
+      if (isMountedRef.current) setColumnPinning(updater)
     },
     [],
   )
@@ -499,19 +486,19 @@ function DataTableRootInternal<TData, TValue>({
       const variant = meta.variant
 
       // Auto-apply filterFn based on variant
-      let autoFilterFn: FilterFnOption<TData> | undefined
+      let autoFilterFn: DataTableFilterFnName | undefined
       if (
         variant === FILTER_VARIANTS.RANGE ||
         variant === FILTER_VARIANTS.NUMBER
       ) {
         // For number/range variants, use numberRangeFilter if no explicit filterFn
-        autoFilterFn = "numberRange" as FilterFnOption<TData>
+        autoFilterFn = "numberRange"
       } else if (
         variant === FILTER_VARIANTS.DATE ||
         variant === FILTER_VARIANTS.DATE_RANGE
       ) {
         // For date variants, use dateRangeFilter if no explicit filterFn
-        autoFilterFn = "dateRange" as FilterFnOption<TData>
+        autoFilterFn = "dateRange"
       }
 
       // Only override if we have an auto filterFn and no explicit one
@@ -533,7 +520,7 @@ function DataTableRootInternal<TData, TValue>({
       // sortable chrome when sorting is off.
       enableSorting: detectFeatures.enableSorting ?? false,
       enableHiding: true,
-      filterFn: "extended" as FilterFnOption<TData>,
+      filterFn: "extended" satisfies DataTableFilterFnName,
       // Override TanStack's internal default (150) so unset `size` stays undefined
       // — virtualized flex layout uses this to distinguish fixed vs flexible cols.
       // `column.getSize()` still falls back to 150 internally.
@@ -593,17 +580,17 @@ function DataTableRootInternal<TData, TValue>({
     if (!firstDataColId) return controlledColumnPinning
 
     // 2. Check pinning state of the first data column
-    const isPinnedLeft = controlledColumnPinning.left?.includes(firstDataColId)
-    const isPinnedRight =
-      controlledColumnPinning.right?.includes(firstDataColId)
+    const isPinnedStart =
+      controlledColumnPinning.start?.includes(firstDataColId)
+    const isPinnedEnd = controlledColumnPinning.end?.includes(firstDataColId)
 
     // If not fixed to either side, return default (system cols float naturally)
-    if (!isPinnedLeft && !isPinnedRight) {
+    if (!isPinnedStart && !isPinnedEnd) {
       return controlledColumnPinning
     }
 
-    const left = [...(controlledColumnPinning.left ?? [])]
-    const right = [...(controlledColumnPinning.right ?? [])]
+    const start = [...(controlledColumnPinning.start ?? [])]
+    const end = [...(controlledColumnPinning.end ?? [])]
 
     // 3. Prepare system columns list
     const systemColsPresent: string[] = []
@@ -611,38 +598,42 @@ function DataTableRootInternal<TData, TValue>({
     if (hasExpandColumn) systemColsPresent.push(SYSTEM_COLUMN_IDS.EXPAND)
 
     // 4. Clean existing lists (remove system cols to avoid duplication)
-    const cleanLeft = left.filter(id => !SYSTEM_COLUMN_ID_LIST.includes(id))
-    const cleanRight = right.filter(id => !SYSTEM_COLUMN_ID_LIST.includes(id))
+    const cleanStart = start.filter(id => !SYSTEM_COLUMN_ID_LIST.includes(id))
+    const cleanEnd = end.filter(id => !SYSTEM_COLUMN_ID_LIST.includes(id))
 
     // 5. Construct new pinning state
-    if (isPinnedLeft) {
-      // Pin Left: [System, ...Others]
+    if (isPinnedStart) {
+      // Pin start: [System, ...Others]
       return {
-        left: [...systemColsPresent, ...cleanLeft],
-        right: cleanRight,
+        start: [...systemColsPresent, ...cleanStart],
+        end: cleanEnd,
       }
     }
 
-    if (isPinnedRight) {
-      // Pin Right: [System, ...Others]
-      // We place system cols *before* others in the Right group so they appear
-      // to the immediate left of the right-pinned data columns.
+    if (isPinnedEnd) {
+      // Pin end: [System, ...Others]
+      // We place system cols *before* others in the end group so they appear
+      // to the immediate left of the end-pinned data columns.
       return {
-        left: cleanLeft,
-        right: [...systemColsPresent, ...cleanRight],
+        start: cleanStart,
+        end: [...systemColsPresent, ...cleanEnd],
       }
     }
 
     return controlledColumnPinning
   }, [controlledColumnPinning, columns, hasSelectColumn, hasExpandColumn])
 
-  // Critical: stable options reference. New object → useReactTable recreates
-  // the instance → state resets and sorting/filter/expand break.
-  const tableOptions = React.useMemo<TableOptions<TData>>(
+  // Critical: stable options reference. New object → useTable recreates the
+  // instance → state resets and sorting/filter/expand break.
+  const tableOptions = React.useMemo<TableOptions<NikoTableFeatures, TData>>(
     () => ({
       ...passthroughTableOptions,
+      features: nikoTableFeatures,
       data,
-      columns: processedColumns,
+      // Columns can mix value types, so the array widens to the same
+      // collection-level `unknown` TanStack expects (matches the cast on
+      // `DataTableProvider`'s `columns` prop below).
+      columns: processedColumns as DataTableColumnDef<TData>[],
       defaultColumn,
       state: {
         ...restState,
@@ -677,7 +668,10 @@ function DataTableRootInternal<TData, TValue>({
         detectFeatures.enableExpanding || detectFeatures.enableGrouping,
       groupedColumnMode: finalConfig.groupedColumnMode ?? "reorder",
       manualSorting: detectFeatures.manualSorting,
-      manualPagination: detectFeatures.manualPagination,
+      // v9 always registers the paginated row model; gate it on manualPagination
+      // so pagination off still means "all rows" (matches v8's optional slot).
+      manualPagination:
+        detectFeatures.manualPagination || !detectFeatures.enablePagination,
       manualFiltering: detectFeatures.manualFiltering,
       // Enable auto-reset behaviors by default (standard TanStack Table behavior)
       // Can be overridden via config
@@ -697,41 +691,9 @@ function DataTableRootInternal<TData, TValue>({
       onExpandedChange: onExpandedChange ?? handleExpandedChange,
       onGroupingChange: onGroupingChange ?? handleGroupingChange,
       onPaginationChange: onPaginationChange ?? handlePaginationChange,
-      getCoreRowModel: getCoreRowModel(),
-      getFacetedRowModel: detectFeatures.enableFilters
-        ? getFacetedRowModel()
-        : undefined,
-      getFacetedUniqueValues: detectFeatures.enableFilters
-        ? getFacetedUniqueValues()
-        : undefined,
-      getFacetedMinMaxValues: detectFeatures.enableFilters
-        ? getFacetedMinMaxValues()
-        : undefined,
-      getFilteredRowModel: detectFeatures.enableFilters
-        ? getFilteredRowModel()
-        : undefined,
-      getSortedRowModel: detectFeatures.enableSorting
-        ? getSortedRowModel()
-        : undefined,
-      getGroupedRowModel: detectFeatures.enableGrouping
-        ? getGroupedRowModel()
-        : undefined,
-      getPaginationRowModel: detectFeatures.enablePagination
-        ? getPaginationRowModel()
-        : undefined,
-      getExpandedRowModel:
-        detectFeatures.enableExpanding || detectFeatures.enableGrouping
-          ? getExpandedRowModel()
-          : undefined,
-      filterFns: {
-        extended: extendedFilter,
-        numberRange: numberRangeFilter,
-        dateRange: dateRangeFilter,
-      },
-      // Allow globalFilterFn to be overridden via rest props, otherwise use default
-      globalFilterFn:
-        (restGlobalFilterFn as FilterFn<TData>) ??
-        (globalFilterFn as unknown as FilterFn<TData>),
+      // Allow globalFilterFn to be overridden via rest props, otherwise use the
+      // registry's "global" filter.
+      globalFilterFn: restGlobalFilterFn ?? "global",
       // Use provided getRowId or fallback to checking for 'id' property, then index
       getRowId:
         getRowId ??
@@ -806,7 +768,7 @@ function DataTableRootInternal<TData, TValue>({
   // Instance ref is stable across state changes; React Compiler warns about
   // incompatible-library here — TanStack manages its own memoization (expected).
 
-  const table = useReactTable<TData>(tableOptions)
+  const table = useTable(tableOptions)
 
   return (
     <DataTableProvider
@@ -824,7 +786,7 @@ function DataTableRootInternal<TData, TValue>({
 }
 
 // Main wrapper component
-export function DataTableRoot<TData, TValue>({
+export function DataTableRoot<TData extends RowData, TValue = unknown>({
   table: externalTable,
   columns,
   data,
