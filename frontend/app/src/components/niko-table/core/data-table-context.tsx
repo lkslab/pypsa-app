@@ -19,7 +19,12 @@ import React, {
 } from "react"
 import { useGeneratedOptions } from "../hooks/use-generated-options"
 import { useHeaderMinWidths } from "../lib/use-header-min-widths"
-import type { DataTableColumnDef, DataTableInstance, Option } from "../types"
+import type {
+  DataTableColumnDef,
+  DataTableInstance,
+  Option,
+  RowData,
+} from "../types"
 
 export type DataTableContextState = {
   isLoading: boolean
@@ -88,7 +93,7 @@ export function flashCellKey(rowId: string, columnId: string): string {
   return `${rowId}:${columnId}`
 }
 
-type DataTableContextProps<TData> = DataTableContextState & {
+type DataTableContextProps<TData extends RowData> = DataTableContextState & {
   table: DataTableInstance<TData>
   columns: DataTableColumnDef<TData>[]
   generatedOptionsMap: Record<string, Option[]>
@@ -223,7 +228,9 @@ const DataTableContext = createContext<DataTableContextProps<any> | undefined>(
   undefined,
 )
 
-export function useDataTable<TData>(): DataTableContextProps<TData> {
+export function useDataTable<
+  TData extends RowData,
+>(): DataTableContextProps<TData> {
   const context = useContext(DataTableContext)
   if (context === undefined) {
     throw new Error("useDataTable must be used within DataTableRoot")
@@ -260,7 +267,7 @@ function deriveInitialState(isLoading?: boolean): DataTableContextState {
   }
 }
 
-interface DataTableProviderProps<TData> {
+interface DataTableProviderProps<TData extends RowData> {
   children: React.ReactNode
   table: DataTableInstance<TData>
   columns?: DataTableColumnDef<TData>[]
@@ -314,7 +321,7 @@ function useFlashSet(): [
   return [set, flash]
 }
 
-export function DataTableProvider<TData>({
+export function DataTableProvider<TData extends RowData>({
   children,
   table,
   columns,
@@ -395,7 +402,7 @@ export function DataTableProvider<TData>({
         const a = model.rows.findIndex(r => r.id === anchorId)
         const b = model.rows.findIndex(r => r.id === rowId)
         if (a === -1 || b === -1) return
-        const next = { ...table.getState().rowSelection }
+        const next = { ...table.atoms.rowSelection.get() }
         for (let i = Math.min(a, b); i <= Math.max(a, b); i++) {
           const r = model.rows[i]
           if (r?.getCanSelect()) next[r.id] = true
@@ -472,7 +479,7 @@ export function DataTableProvider<TData>({
 
   // Table instance ref is stable across state changes — extract individual
   // state slices so context consumers re-render on filter/sort/select.
-  const tableState = table.getState()
+  const tableState = table.state
 
   const globalFilter = tableState.globalFilter
   const sorting = tableState.sorting
@@ -557,15 +564,15 @@ export function DataTableProvider<TData>({
 
   // Publish the in-flight resize offset for the preview guide line (see
   // ColumnResizeInfoContext). Normal columns resize through TanStack, so the
-  // offset comes from `columnSizingInfo` (mutates every pointer move; this
+  // offset comes from `state.columnResizing` (mutates every pointer move; this
   // provider re-renders with it). Flex columns resize through a custom drag
   // (TanStack can't size a width-less column) that publishes its offset via
   // `setColumnResizePreview` — that manual value wins while a flex drag is live.
   const [manualResizePreview, setManualResizePreview] =
     React.useState<ColumnResizeInfo | null>(null)
-  const columnSizingInfo = table.getState().columnSizingInfo
-  const resizingColumnId = columnSizingInfo.isResizingColumn || null
-  const resizeDeltaOffset = columnSizingInfo.deltaOffset ?? 0
+  const resizingState = table.state.columnResizing
+  const resizingColumnId = resizingState.isResizingColumn || null
+  const resizeDeltaOffset = resizingState.deltaOffset ?? 0
   const columnResizeInfo = React.useMemo<ColumnResizeInfo>(
     () =>
       manualResizePreview ?? {
@@ -621,7 +628,11 @@ export function DataTableProvider<TData>({
   )
 
   return (
-    <DataTableContext.Provider value={value}>
+    // TData is invariant in the table's option-carrying methods (e.g.
+    // setOptions), so DataTableContextProps<TData> isn't assignable to the
+    // context's any-typed slot without a cast.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    <DataTableContext.Provider value={value as DataTableContextProps<any>}>
       <ActiveCellSetterContext.Provider value={setActiveCell}>
         <ActiveCellValueContext.Provider value={activeCell}>
           <ColumnResizeInfoContext.Provider value={columnResizeInfo}>

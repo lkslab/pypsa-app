@@ -1,27 +1,32 @@
 import React from "react"
-import type { Column } from "@tanstack/react-table"
 
 import { cn } from "@/lib/utils"
+import type { DataTableColumn, RowData } from "../types"
 
 // ============================================================================
 // CONTEXT
 // ============================================================================
 
-interface TableColumnHeaderContextValue<TData, TValue> {
-  column: Column<TData, TValue>
+interface TableColumnHeaderContextValue<TData extends RowData, TValue> {
+  column: DataTableColumn<TData, TValue>
 }
 
+// Erasure type for the untyped context slot, a concrete `RowData` member
+// satisfies the constraint without `any`. Real callers narrow back via the
+// generic accessor below.
 const TableColumnHeaderContext = React.createContext<
-  TableColumnHeaderContextValue<unknown, unknown> | undefined
+  TableColumnHeaderContextValue<Record<string, unknown>, unknown> | undefined
 >(undefined)
 
-export function useColumnHeaderContext<TData, TValue>(
+export function useColumnHeaderContext<TData extends RowData, TValue>(
   required: true,
 ): TableColumnHeaderContextValue<TData, TValue>
-export function useColumnHeaderContext<TData, TValue>(
+export function useColumnHeaderContext<TData extends RowData, TValue>(
   required: false,
 ): TableColumnHeaderContextValue<TData, TValue> | undefined
-export function useColumnHeaderContext<TData, TValue>(required = true) {
+export function useColumnHeaderContext<TData extends RowData, TValue>(
+  required = true,
+) {
   const context = React.useContext(TableColumnHeaderContext) as
     TableColumnHeaderContextValue<TData, TValue> | undefined
 
@@ -41,16 +46,20 @@ export function useColumnHeaderContext<TData, TValue>(required = true) {
  * Provider for column header context.
  * Used internally by DataTableHeader to provide context to composable header components.
  */
-export function DataTableColumnHeaderRoot<TData, TValue>({
+export function DataTableColumnHeaderRoot<TData extends RowData, TValue>({
   column,
   children,
 }: {
-  column: Column<TData, TValue>
+  column: DataTableColumn<TData, TValue>
   children: React.ReactNode
 }) {
   // Memoize so context subscribers only re-render when `column` identity changes.
   const contextValue = React.useMemo(
-    () => ({ column }) as TableColumnHeaderContextValue<unknown, unknown>,
+    () =>
+      ({ column }) as TableColumnHeaderContextValue<
+        Record<string, unknown>,
+        unknown
+      >,
     [column],
   )
   return (

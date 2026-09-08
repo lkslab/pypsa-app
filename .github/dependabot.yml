@@ -37,10 +37,6 @@ updates:
     interval: "weekly"
   cooldown:
     default-days: 7
-  # react-table v9 is a full API rewrite; migrate it in its own PR, not the group.
-  ignore:
-  - dependency-name: "@tanstack/react-table"
-    update-types: ["version-update:semver-major"]
   groups:
     frontend:
       patterns: ["*"]
