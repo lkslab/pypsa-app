@@ -15,7 +15,7 @@ API_V1_PREFIX = "/api/v1"
 SESSION_COOKIE_NAME = "pypsa_session"
 
 # Sentinel value: when database_url equals this, it is derived from data_dir.
-_DEFAULT_DATABASE_URL_SENTINEL = "__derive_from_data_dir__"
+DERIVED_DATABASE_URL = "__derived_from_data_dir__"
 
 
 def runs_deps_installed() -> bool:
@@ -157,7 +157,7 @@ class Settings(BaseSettings):
 
     # Database
     database_url: str = Field(
-        default=_DEFAULT_DATABASE_URL_SENTINEL,
+        default=DERIVED_DATABASE_URL,
         description=(
             "Database URL (SQLite and PostgreSQL are supported). "
             "Defaults to a SQLite file inside data_dir."
@@ -298,8 +298,27 @@ class Settings(BaseSettings):
         ),
         json_schema_extra={"server_only": True, "category": "Tasks"},
     )
+    worker_concurrency: int = Field(
+        default=2,
+        ge=1,
+        description=(
+            "How many background task flows (imports, plots, statistics, "
+            "workspace setup) one serve loop executes at once."
+        ),
+        json_schema_extra={"category": "Tasks"},
+    )
 
     # Runs
+    run_concurrency: int = Field(
+        default=1,
+        ge=1,
+        description=(
+            "How many workflow runs execute at once. The HPC wrapper flow "
+            "only submits and polls, so a server worker can afford far more "
+            "than one."
+        ),
+        json_schema_extra={"category": "Runs"},
+    )
     run_sync_interval: float = Field(
         default=10.0,
         description=(
@@ -717,7 +736,7 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def resolve_database_url(self) -> Self:
-        if self.database_url == _DEFAULT_DATABASE_URL_SENTINEL:
+        if self.database_url == DERIVED_DATABASE_URL:
             self.database_url = f"sqlite:///{self.data_dir_path}/pypsa-app.db"
         return self
 

@@ -1,6 +1,7 @@
 """Per-turn dependencies threaded through the agent's tools."""
 
 from dataclasses import dataclass, field
+from typing import Any
 
 import httpx
 from pydantic_ai.models import Model
@@ -38,3 +39,15 @@ def back_channel_error(response: httpx.Response) -> str:
     if isinstance(body, dict):
         return str(body.get("detail", body))
     return str(body)
+
+
+def json_dict(response: httpx.Response) -> dict[str, Any]:
+    """A back-channel response's JSON body, typed as an object."""
+    body: dict[str, Any] = response.json()
+    return body
+
+
+def json_list(response: httpx.Response) -> list[dict[str, Any]]:
+    """A back-channel response's JSON body, typed as a list of objects."""
+    body: list[dict[str, Any]] = response.json()
+    return body

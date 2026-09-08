@@ -16,12 +16,7 @@ from prefect import aserve
 from pypsa_app.backend.observability.logging import configure_logging
 from pypsa_app.backend.observability.tracking import init_error_tracking
 from pypsa_app.backend.settings import settings
-from pypsa_app.backend.tasks.serving import (
-    all_deployments,
-    concurrency_limit,
-    run_concurrency_limit,
-    run_deployments,
-)
+from pypsa_app.backend.tasks.serving import all_deployments, run_deployments
 
 logger = logging.getLogger(__name__)
 
@@ -81,8 +76,8 @@ def main() -> None:
     configure_logging(settings.resolved_log_format)
     init_error_tracking(settings)
     wait_for_api()
-    limit = concurrency_limit()
-    run_limit = run_concurrency_limit()
+    limit = settings.worker_concurrency
+    run_limit = settings.run_concurrency
     logger.info(
         "Serving background flows, concurrency %d (tasks) / %d (runs)",
         limit,

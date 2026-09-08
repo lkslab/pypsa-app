@@ -46,6 +46,8 @@ complete the fixtures (shared bases: `VERSION`, `ME`, `RUN`, `LIST_META`), never
 cast past the check; an explicit status or function body opts out.
 
 ### Pre-commit (ruff, codespell, gitleaks, actionlint, etc.)
+
+The single lint gate, in both `make check` and CI's Pre-commit + Mypy job — no separate ruff step.
 ```bash
 pre-commit run --all-files
 ```
@@ -61,6 +63,8 @@ make test-stack-up     # boot the stack the integration/e2e suites run against
 make test-integration  # black-box HTTP suite against that stack
 make test-e2e          # Playwright browser journeys against that stack
 make test-stack-down   # tear it down (-v, so the next boot starts empty)
+
+make check-compose  # render every compose stack shape (dev/test/isolated/preview), Docker-only, not part of `make check`
 ```
 
 `make dev` is live: the `api` container bind-mounts `src/` and runs with `--reload`, and a
@@ -110,9 +114,9 @@ bind-mounted to a `data/fixture-repo/` inode that `build_fixture_repo.sh` has si
 Both suites must stay re-runnable against a stack that is never reset: unique names everywhere, no
 assertions on list length or emptiness.
 
-Ruff runs repo-wide (`make check`, CI, and `pre-commit run --all-files` all call plain
-`ruff check .` / `ruff format --check .`; pyproject excludes still govern what it skips). `tests/`
-is ruff-clean, with `SLF001` (private-member access) exempted under the shared
+Pre-commit is the lint gate repo-wide (`make check` and CI's Pre-commit + Mypy job both run
+`pre-commit run --all-files`; pyproject excludes still govern what ruff, one of its hooks, skips).
+`tests/` is ruff-clean, with `SLF001` (private-member access) exempted under the shared
 `{test,tests,examples,doc,docs}/**` per-file-ignore block, since tests legitimately reach into
 private members.
 
@@ -120,7 +124,7 @@ private members.
 
 ### Two deployment modes (`MODE` setting)
 
-- **local**: Single-user, single process, SQLite, ephemeral Prefect under data_dir, auth off. Installed as a Python package. Its whole env surface is `MODE` + `DATA_DIR` + `PIXI_PATH`; every other setting is server-only and is rejected with "is a server-mode setting".
+- **local**: Single-user, single process, SQLite, ephemeral Prefect under data_dir, auth off. Installed as a Python package. Its env surface is `MODE` + `DATA_DIR` + `PIXI_PATH` plus the both-mode concurrency knobs (`WORKER_CONCURRENCY`, `RUN_CONCURRENCY`); every other setting is server-only and is rejected with "is a server-mode setting".
 - **server**: Multi-user Docker stack with PostgreSQL, Redis, a Prefect server + worker, and auth. Auth and the assistant only exist in server mode; the local settings router only in local mode (why the OpenAPI dump merges both).
 
 ### Backend (`src/pypsa_app/`)
@@ -224,61 +228,19 @@ curl -X POST http://localhost:8000/api/v1/runs/ \
   -d '{"project_id": "<project-uuid>", "configfile": "config/test/config.validator.yaml", "backend_id": "<backend-uuid>"}'
 ```
 
-## Remote Dev Instance (app-dev.pypsa.org)
+## Previews (dev.pypsa.org)
 
-A staging instance runs on `pypsa-app` (SSH alias). The image is built and pushed by manually dispatching the `Release` workflow (`.github/workflows/release-docker.yaml`); the stack on the VPS pulls `ghcr.io/pypsa/pypsa-app:main`.
-
-### Server layout
-
-Compose files live in the **separate** `pypsa-stack` repo at `/home/lkstrp/lt_data/Code/ensys/pypsa-stack/pypsa-app/` and are synced to the VPS via `./sync.sh pypsa-app` (rsync to `~/` on host). Deployed path on VPS: `/opt/pypsa-app-infra/` (legacy — `sync.sh` targets `~/`, see pypsa-stack CLAUDE.md for current layout).
-
-```
-pypsa-stack/pypsa-app/
-├── traefik/
-│   ├── compose.yaml              # Traefik + error-pages nginx + Cloudflare tunnel
-│   └── config/                   # Traefik static/dynamic config
-└── app-dev/
-    ├── compose.yaml              # All app services (postgres, redis, app, celery, snakedispatch, error-pages-init)
-    ├── config.slurm_ssh.yaml     # Snakedispatch → HPC cluster config
-    ├── ssh_key                   # SSH key for HPC access
-    └── data/                     # Persistent data (snakedispatch + pypsa-app)
-```
-
-Error pages HTML source: `src/pypsa_app/backend/static/error-pages/` (baked into Docker image, copied to shared volume by `error-pages-init` container).
-
-### Services (all on `pypsa-app` host)
-
-| Container | Image | Purpose |
-|-----------|-------|---------|
-| `pypsa-app-dev` | `ghcr.io/pypsa/pypsa-app:main` | App at app-dev.pypsa.org |
-| `pypsa-celery-worker-dev` | `ghcr.io/pypsa/pypsa-app:main` | Celery worker (stale: the app dropped Celery for Prefect, pypsa-stack must swap in prefect-server + `python -m pypsa_app.worker`) |
-| `snakedispatch-cluster-1-dev` | `ghcr.io/pypsa/snakedispatch:main` | Snakedispatch → HPC |
-| `pypsa-postgres` | `postgres:18-alpine` | PostgreSQL |
-| `pypsa-redis` | `redis:8-alpine` | Redis |
-| `error-pages` | `nginx:alpine` | Serves 503 page when app is down |
-| `error-pages-init-dev` | `ghcr.io/pypsa/pypsa-app:main` | Copies error pages to shared volume |
-| `pypsa-app-alloy` | `grafana/alloy:latest` | Pushes host + container metrics + Docker logs to pypsa-ops monitoring stack (CF Access service token auth) |
-
-### Common operations
-
-```bash
-# SSH to server
-ssh pypsa-app
-
-# Restart app stack
-cd /opt/pypsa-app-infra/app-dev && docker compose up -d
-
-# Restart snakedispatch after config change
-cd /opt/pypsa-app-infra/app-dev && docker compose restart snakedispatch-cluster-1
-
-# View logs
-docker logs pypsa-app-dev --tail 50
-docker logs snakedispatch-cluster-1-dev --tail 50
-
-# Change HPC target cluster
-# Edit /opt/pypsa-app-infra/app-dev/config.slurm_ssh.yaml (host field)
-# Then restart snakedispatch-cluster-1
-```
+`.github/workflows/release-docker.yaml` builds and pushes a per-SHA image to
+`ghcr.io/lkslab/pypsa-app` on every PR that can change it and on `main`. A
+reconciler in the separate infra repo watches those tags and deploys each open
+PR to `pr-<n>.dev.pypsa.org`, stacking `compose/compose.yaml` +
+`compose/compose.test.yaml` + `compose/compose.preview.yaml` (image-run
+topology: pulls the tag instead of building, no host ports, routed through the
+VM's traefik). The persistent `dev.pypsa.org` adds `compose/compose.dev.yaml`
+on top and tracks `:main`. The reconciler seeds a fresh deploy with
+`scripts/preview_seed.sh` and posts the sticky preview-URL PR comment with
+`scripts/preview_comment.sh`. `make check-compose` (`scripts/check_compose.sh`)
+validates every stack shape renders, without starting anything.
 
 ## Code Style
 
@@ -290,3 +252,4 @@ docker logs snakedispatch-cluster-1-dev --tail 50
 - **Broad excepts.** `except Exception` is allowed at four kinds of site: cleanup-then-reraise (`unlink`/`rmtree`/`rollback` then bare `raise`, no log needed); a best-effort side effect whose failure must not fail the caller (cancel, callback, cache access, startup backend probe); fault isolation so the rest of a batch, loop, flow wrapper, or referee check proceeds; a liveness probe whose `False` return is the whole report. Every swallow logs at WARNING or above with `exc_info=True` and the subject id (run, task, key), or records the failure in the result the caller reads (a referee `Verdict`, a flow's error field, the plots CLI's one stderr line). Probes log at DEBUG. `# noqa: BLE001` is legal only where the body neither re-raises nor logs with `exc_info`, and every such noqa carries a trailing reason.
 - **Subprocesses.** Every subprocess goes through `backend/process/command.py` (`run_command`, `run_git`) or `process/supervise.py`; no direct `subprocess` import elsewhere in `pypsa_app/backend`.
 - **Logging.** Log context goes through `extra={...}` with the subject id; request/run/task ids come from `observability/correlation.py` contextvars and are never passed by hand.
+- **Quality gates.** mypy strict and coverage span `src/pypsa_app`, `src/agent`, `src/snakedispatch`; pre-commit is the lint gate; `scripts/check_compose.sh` validates every compose stack shape.

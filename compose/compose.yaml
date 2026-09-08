@@ -94,7 +94,7 @@ services:
       # How many workflow runs (local + HPC wrapper flows) this worker
       # executes at once. Runs are heavy, but the HPC wrapper flow only
       # submits and polls, so it can afford far more than the default of 1.
-      PYPSA_RUN_CONCURRENCY: "10"
+      RUN_CONCURRENCY: "10"
     # watchfiles (already in the image via uvicorn[standard]) restarts the worker
     # on src changes, matching the API's --reload.
     command: ["watchfiles", "--filter", "python", "python -m pypsa_app.worker", "/app/src"]
