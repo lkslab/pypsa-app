@@ -256,7 +256,7 @@ describe("ProjectAssistantPanel", () => {
     expect(
       await screen.findByText(/The assistant needs a model and API key\./),
     ).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Open Settings" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Open settings" })).toBeInTheDocument()
     expect(screen.queryByText(/ask your admin/)).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Start chat" })).not.toBeInTheDocument()
     expect(http.requests.some((r) => r.path === SESSIONS_PATH)).toBe(false)
@@ -269,7 +269,7 @@ describe("ProjectAssistantPanel", () => {
     expect(
       await screen.findByText(/Or ask your admin to configure it for the instance\./),
     ).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Open Settings" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Open settings" })).toBeInTheDocument()
   })
 
   it("points at the admin when the instance has no assistant at all", async () => {
@@ -281,7 +281,7 @@ describe("ProjectAssistantPanel", () => {
         "The assistant is not configured on this instance. Contact your admin.",
       ),
     ).toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Open Settings" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Open settings" })).not.toBeInTheDocument()
     expect(http.requests.some((r) => r.path === SESSIONS_PATH)).toBe(false)
   })
 

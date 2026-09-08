@@ -66,7 +66,7 @@ export default function ProjectAssistantPanel({
                   " Or ask your admin to configure it for the instance."}
               </p>
               <Button size="sm" onClick={() => navigate("/settings")}>
-                Open Settings
+                Open settings
               </Button>
             </>
           ) : (
