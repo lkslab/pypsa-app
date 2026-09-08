@@ -442,7 +442,10 @@ class Settings(BaseSettings):
         default="claude-sonnet-4-5",
         description=(
             "Comma-separated model names users may pick for the assistant. "
-            "The first entry is the default. Planned to become an admin setting."
+            "The first entry is the default. Left unset (or blank) with a "
+            "non-default AGENT_LLM_BASE_URL, the list is discovered from the "
+            "provider's /models endpoint instead. Planned to become an admin "
+            "setting."
         ),
         json_schema_extra={
             "server_only": True,
@@ -463,7 +466,9 @@ class Settings(BaseSettings):
         default="https://api.anthropic.com/v1/",
         description=(
             "OpenAI-compatible API base URL. Anthropic by default. "
-            "OpenAI: https://api.openai.com/v1/. Ollama: http://localhost:11434/v1."
+            "OpenAI: https://api.openai.com/v1/. Ollama: http://localhost:11434/v1. "
+            "A non-default value with no configured model list makes the "
+            "assistant discover its models from this endpoint's /models."
         ),
         json_schema_extra={
             "server_only": True,

@@ -313,6 +313,9 @@ async def post_message(
     behind the refusals and the new message pair happens in `open_turn`,
     off the loop."""
     session = _owned_session(db, user, session_id)
+    # open_turn resolves the assistant's capability, which may fetch the
+    # provider's model list; run_in_threadpool keeps that blocking call off the
+    # event loop this async route runs on.
     opened = await run_in_threadpool(open_turn, db, session, user, body.content)
     turns.start(
         session_id=session.id,
