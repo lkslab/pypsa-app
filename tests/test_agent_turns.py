@@ -548,6 +548,43 @@ async def test_upstream_done_not_duplicated(
     assert len(done_events) == 1
 
 
+async def test_done_is_emitted_only_after_the_row_is_persisted(
+    db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
+) -> None:
+    """A client refetches the message on `done`, so the row must already be
+    complete by then: the upstream done is dropped, the runner persists, and
+    only then appends its own terminal done."""
+    test_user, session, msg = seed_streaming_message(db)
+
+    async def fake_stream(payload):
+        yield TurnEvent("text-delta", {"delta": "hi"})
+        yield TurnEvent("done", {})
+
+    monkeypatch.setattr(turns, "stream_turn", fake_stream)
+    monkeypatch.setattr(
+        "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
+    )
+
+    registry.start(
+        session_id=session.id,
+        message_id=msg.id,
+        user_id=test_user.id,
+        history=[],
+        prompt="hi",
+    )
+    task = registry._tasks[msg.id]
+    buffer = registry.get_buffer(msg.id)
+
+    status_at_done: str | None = None
+    async for event in buffer.subscribe():
+        if event.event == "done":
+            db.expire_all()
+            status_at_done = db.get(AgentMessage, msg.id).status
+    await asyncio.wait_for(task, 5)
+
+    assert status_at_done == "complete"
+
+
 async def test_persist_failure_still_cleans_up_registries(
     db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
 ) -> None:
