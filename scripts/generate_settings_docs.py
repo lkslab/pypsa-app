@@ -13,10 +13,8 @@ from pypsa_app.backend.settings import DERIVED_DATABASE_URL, Settings
 ROOT = Path(__file__).parent.parent
 logger = logging.getLogger(__name__)
 
-# Values that make the generated env example describe a server deployment
-# that actually boots, overriding whatever the field's code default is. Each
-# key is always rendered uncommented with this value; every other field keeps
-# the commenting and default-value rules below.
+# Fields rendered uncommented with this fixed value instead of the code
+# default, so the generated env example actually boots server mode.
 SERVER_TEMPLATE: dict[str, str] = {
     "mode": "server",
     "data_dir": "/var/lib/pypsa-app",
@@ -46,8 +44,8 @@ def get_extra(field: FieldInfo, key: str, default: Any = None) -> Any:
 
 def format_val(v: Any) -> str | None:
     # Required fields carry PydanticUndefined, not a real default; render blank.
-    # The database_url sentinel is an implementation detail, not a value a
-    # deployment should ever set; render it blank too.
+    # DERIVED_DATABASE_URL is an internal sentinel, not a value to set,
+    # render it blank too.
     if v is None or v is PydanticUndefined or v == DERIVED_DATABASE_URL:
         return None
     return str(v).lower() if isinstance(v, bool) else str(v)

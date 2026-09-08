@@ -42,8 +42,7 @@ dev:
 
 # Every check the repo has, run before committing, ordered fastest-to-fail first.
 # One `uv sync` up front, then `--no-sync`, so all three Python steps share one
-# environment. pre-commit is the lint gate (ruff, codespell, gitleaks,
-# actionlint, generated-files checks, ...), matching CI's Pre-commit + Mypy job.
+# environment. pre-commit is the lint gate, matching CI's Pre-commit + Mypy job.
 # pytest keeps the stack-dependent suites out via the marker in pyproject.toml.
 # design-lint.sh runs before the frontend lint step since it is the fastest
 # frontend check (grep, no toolchain).
@@ -56,8 +55,7 @@ check:
 	cd frontend/app && npm run lint
 	cd frontend/app && npm run build
 
-# Renders every compose stack shape (dev, test, isolated, preview) to prove they
-# still resolve. Docker-only, so kept out of `check`, which stays Docker-free.
+# Docker-only, so kept out of `check`, which stays Docker-free.
 check-compose:
 	bash scripts/check_compose.sh
 

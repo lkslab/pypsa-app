@@ -123,8 +123,7 @@ jobs:
         path: ~/.cache/pre-commit
         key: pre-commit-${{ hashFiles('.pre-commit-config.yaml') }}
 
-    # All extras are installed above, so the local hooks (generate-settings-docs,
-    # dump-openapi) run here too, alongside ruff, codespell, gitleaks, actionlint.
+    # All extras are installed above, so pre-commit's local hooks (which need the app installed) run here too.
     - name: Pre-commit
       run: uv run --no-sync pre-commit run --all-files --show-diff-on-failure
 

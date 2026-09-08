@@ -1,8 +1,8 @@
 """The generated .env.example boots the server mode it declares.
 
 Functions are imported straight from scripts.generate_settings_docs, the same
-way tests/test_regenerate_migration.py imports scripts.regenerate_migration -
-no subprocess, so a red assertion points at the generator, not a script exit
+way tests/test_regenerate_migration.py imports scripts.regenerate_migration.
+No subprocess, so a red assertion points at the generator, not a script exit
 code.
 """
 
@@ -23,9 +23,9 @@ _ENV_VAR_RE = re.compile(r"^(?:# )?([A-Z_][A-Z0-9_]*)=", re.MULTILINE)
 def test_generated_env_boots_the_server_mode_it_declares(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # A developer's shell may already export any of these, case-insensitively
-    # (Settings has case_sensitive=False) and real env outranks _env_file;
-    # scrub them so the constructed Settings reflects only the generated file.
+    # A developer's shell may already export any of these case-insensitively
+    # (Settings has case_sensitive=False), and real env outranks _env_file, so
+    # scrub them here to make the constructed Settings reflect only the generated file.
     for key in list(os.environ):
         if key.lower() in Settings.model_fields:
             monkeypatch.delenv(key)

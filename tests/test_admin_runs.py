@@ -1,4 +1,4 @@
-"""HTTP-seam tests for the admin run endpoints: PATCH (owner/visibility) and
+"""HTTP-seam tests for the admin run endpoints, PATCH (owner/visibility) and
 DELETE (delete_run_and_remote).
 
 Runs are seeded terminal throughout, so delete_run_and_remote's Prefect-cancel

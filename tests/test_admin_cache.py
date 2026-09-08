@@ -1,8 +1,8 @@
-"""HTTP-seam tests for the admin cache endpoints: Redis and the in-process
+"""HTTP-seam tests for the admin cache endpoints, Redis and the in-process
 network cache.
 
 Same admin-authorization ladder as the other admin routers (401/403), pinned
-here rather than re-derived: this module only needs 200 vs. 403/401 on each
+here rather than re-derived. This module only needs 200 vs. 403/401 on each
 route, not the full ladder every route already gets elsewhere.
 """
 
@@ -30,7 +30,7 @@ def app(app_factory) -> FastAPI:
 
 @pytest.fixture
 def fresh_network_cache():
-    """The network cache is a process-wide lru_cache singleton; reset around
+    """The network cache is a process-wide lru_cache singleton, reset around
     the test so entries and counters from other tests never leak in."""
     get_network_cache.cache_clear()
     yield

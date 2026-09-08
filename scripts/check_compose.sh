@@ -1,19 +1,6 @@
 #!/usr/bin/env bash
-# Validates every compose stack shape the repo ships, without starting any of
-# them: `docker compose ... config --quiet` only renders, so this is safe to
-# run against a host that already has a stack up. Four shapes:
-#   dev       compose.yaml + .env.local
-#   test      + compose.test.yaml
-#   isolated  + compose.headless.yaml
-#   preview   + compose.preview.yaml + compose.dev.yaml + the rendered
-#             compose.preview-labels.yaml.tmpl (substituting its two known
-#             variables with sed proves the template is valid YAML after
-#             substitution; `config` proves the `!override`/`!reset` merges
-#             resolve, which pre-commit's check-yaml hook cannot). Plain sed,
-#             not envsubst: envsubst ships in gettext, which is not guaranteed
-#             on a dev machine (e.g. stock macOS), and this job stays
-#             dependency-free like the rest of the script.
-# Run via `make check-compose`. Not part of `make check`, which stays Docker-free.
+# `config --quiet` only renders each stack, never starts it, so this is safe
+# to run against a host that already has a stack up.
 set -euo pipefail
 
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
@@ -46,6 +33,7 @@ check isolated \
 # Distinct project name so this never collides with a running dev/test stack.
 labels_file=$(mktemp)
 trap 'rm -f "$labels_file"' EXIT
+# Substitute with sed, not envsubst, since envsubst needs gettext, not guaranteed on a dev machine (e.g. stock macOS).
 sed -e "s/\${PREVIEW_NAME}/$preview_name/g" -e "s/\${PREVIEW_HOST}/$preview_host/g" \
   "$compose_dir/compose.preview-labels.yaml.tmpl" >"$labels_file"
 
