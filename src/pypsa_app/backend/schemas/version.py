@@ -4,7 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-# The assistant surface, missing from the instance, present but lacking an LLM config, or usable.
+# The assistant surface: missing from the instance, lacking an LLM config, or usable.
 AgentState = Literal["unavailable", "unconfigured", "ready"]
 
 

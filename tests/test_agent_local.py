@@ -42,25 +42,25 @@ def _configure(
         runtime_settings.set_value(db, runtime_settings.KEY_MODELS, models)
 
 
-def test_local_configured_capability_is_enabled_with_store_models(db: Session) -> None:
+def test_local_configured_capability_is_ready_with_store_models(db: Session) -> None:
     _configure(db, models="m1,m2")
     cap = agent_capability(db)
-    assert cap.enabled is True
+    assert cap.state == "ready"
     assert cap.models == ["m1", "m2"]
 
 
-def test_local_unconfigured_capability_is_disabled(db: Session) -> None:
+def test_local_unconfigured_capability_is_unconfigured(db: Session) -> None:
     cap = agent_capability(db)
-    assert cap.enabled is False
+    assert cap.state == "unconfigured"
     assert cap.models == []
 
 
-def test_local_configured_but_empty_models_is_disabled(db: Session) -> None:
+def test_local_configured_but_empty_models_is_unconfigured(db: Session) -> None:
     """An api_key with a models value that parses to empty must not enable chat,
     or a turn would hit an empty allowlist and hang the stream."""
     _configure(db, models=", ,")
     cap = agent_capability(db)
-    assert cap.enabled is False
+    assert cap.state == "unconfigured"
     assert cap.models == []
 
 
@@ -98,29 +98,29 @@ def test_server_capability_matches_env(
     monkeypatch.setattr(settings_module.settings, "agent_service_url", None)
     monkeypatch.setattr(settings_module.settings, "agent_service_secret", None)
     off = agent_capability(db)
-    assert off.enabled is False
+    assert off.state == "unavailable"
     assert off.models == ["env-a", "env-b"]
 
     monkeypatch.setattr(settings_module.settings, "agent_service_url", "http://agent")
     off_missing_secret = agent_capability(db)
-    assert off_missing_secret.enabled is False
+    assert off_missing_secret.state == "unavailable"
 
     monkeypatch.setattr(settings_module.settings, "agent_service_url", None)
     monkeypatch.setattr(settings_module.settings, "agent_service_secret", "s")
     off_missing_url = agent_capability(db)
-    assert off_missing_url.enabled is False
+    assert off_missing_url.state == "unavailable"
 
     monkeypatch.setattr(settings_module.settings, "agent_service_url", "http://agent")
     monkeypatch.setattr(settings_module.settings, "agent_service_secret", "s")
     on = agent_capability(db)
-    assert on.enabled is True
+    assert on.state == "ready"
     assert on.models == ["env-a", "env-b"]
 
 
-def test_server_capability_disabled_with_empty_env_models(
+def test_server_capability_unconfigured_with_empty_env_models(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """An api key with no usable model must not enable chat."""
+    """An api key with no usable model must not read as ready."""
     monkeypatch.setattr(settings_module.settings, "mode", "server")
     monkeypatch.setattr(settings_module.settings, "agent_service_url", "http://agent")
     monkeypatch.setattr(settings_module.settings, "agent_service_secret", "s")
@@ -128,14 +128,14 @@ def test_server_capability_disabled_with_empty_env_models(
     monkeypatch.setattr(settings_module.settings, "agent_llm_api_key", "sk-env")
 
     cap = agent_capability(db)
-    assert cap.enabled is False
+    assert cap.state == "unconfigured"
     assert cap.models == []
 
 
-def test_server_capability_disabled_without_any_provider(
+def test_server_capability_unconfigured_without_any_provider(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """No env key and no stored override disables chat, but models still
+    """No env key and no stored override reads unconfigured, but models still
     reports the env list."""
     monkeypatch.setattr(settings_module.settings, "mode", "server")
     monkeypatch.setattr(settings_module.settings, "agent_service_url", "http://agent")
@@ -144,14 +144,14 @@ def test_server_capability_disabled_without_any_provider(
     monkeypatch.setattr(settings_module.settings, "agent_llm_api_key", None)
 
     cap = agent_capability(db)
-    assert cap.enabled is False
+    assert cap.state == "unconfigured"
     assert cap.models == ["env-a", "env-b"]
 
 
-def test_server_capability_enabled_with_per_user_api_key(
+def test_server_capability_ready_with_per_user_api_key(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A per-user stored api key enables the assistant with the env models."""
+    """A per-user stored api key readies the assistant with the env models."""
     monkeypatch.setattr(settings_module.settings, "mode", "server")
     monkeypatch.setattr(settings_module.settings, "agent_service_url", "http://agent")
     monkeypatch.setattr(settings_module.settings, "agent_service_secret", "s")
@@ -162,7 +162,7 @@ def test_server_capability_enabled_with_per_user_api_key(
     runtime_settings.set_value(db, runtime_settings.KEY_API_KEY, "sk-user", user_id)
 
     cap = agent_capability(db, user_id)
-    assert cap.enabled is True
+    assert cap.state == "ready"
     assert cap.models == ["env-a", "env-b"]
 
 
