@@ -775,10 +775,10 @@ export interface paths {
          * Create Agent Run
          * @description Dispatch a run in the session's project workdir.
          *
-         *     A provisioned project runs a keyed clone of its pinned workflow. A
-         *     registered project runs the user's checkout in place, like the runs route.
-         *     One creation path for every backend: ``dispatch_run`` picks the flow that
-         *     executes it.
+         *     A provisioned project runs its pinned workflow's workspace clone in
+         *     place. A registered project runs the user's checkout in place, like the
+         *     runs route. One creation path for every backend: ``dispatch_run`` picks
+         *     the flow that executes it.
          */
         post: operations["create_agent_run_api_v1_agent_runs_post"];
         delete?: never;
@@ -4060,8 +4060,11 @@ export interface components {
         };
         /** VersionResponse */
         VersionResponse: {
-            /** Agent Enabled */
-            agent_enabled: boolean;
+            /**
+             * Agent
+             * @enum {string}
+             */
+            agent: "unavailable" | "unconfigured" | "ready";
             /** Agent Models */
             agent_models: string[];
             auth: components["schemas"]["AuthCapabilities"];

@@ -907,8 +907,8 @@ def test_events_cannot_tail_another_users_live_buffer(
     assert a_message.status == "streaming", "must not touch another user's live turn"
 
 
-def test_version_reports_agent_enabled(agent_client) -> None:
-    assert agent_client.get(f"{API_V1_PREFIX}/version/").json()["agent_enabled"] is True
+def test_version_reports_agent_ready(agent_client) -> None:
+    assert agent_client.get(f"{API_V1_PREFIX}/version/").json()["agent"] == "ready"
 
 
 # --- back-channel run endpoints -------------------------------------------

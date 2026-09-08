@@ -43,7 +43,7 @@ def get_version(
         mode=settings.mode,
         auth_enabled=settings.auth_enabled,
         runs_enabled=settings.runs_enabled,
-        agent_enabled=agent.enabled,
+        agent=agent.state,
         agent_models=agent.models,
         auth=_auth_capabilities(db),
         map_style_url=settings.map_style_url,
