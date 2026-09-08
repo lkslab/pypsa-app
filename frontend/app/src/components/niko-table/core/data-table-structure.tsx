@@ -1,4 +1,4 @@
-import { flexRender, type Row } from "@tanstack/react-table"
+import { flexRender } from "@tanstack/react-table"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
   TableBody,
@@ -22,6 +22,7 @@ import { renderCellContent } from "../lib/render-cell-content"
 import { resolveColumnWidth, resolveFlexColumnIds } from "../lib/flex-columns"
 import { resolveRowFromClick } from "../lib/row-click"
 import { getCommonPinningStyles } from "../lib/styles"
+import type { DataTableRow, RowData } from "../types"
 import { flashCellKey, useDataTable } from "./data-table-context"
 
 export type { ScrollEvent }
@@ -55,7 +56,7 @@ export const DataTableHeader = React.memo(function DataTableHeader({
   // Flex fill is on by default: resolve which column soaks up the leftover
   // width (explicit `meta.flex`, else the first non-pinned data column).
   const flexColumnIds = resolveFlexColumnIds(table)
-  const columnSizing = table.getState().columnSizing
+  const columnSizing = table.state.columnSizing
 
   return (
     <TableHeader
@@ -141,8 +142,8 @@ DataTableHeader.displayName = "DataTableHeader"
  * by contract (`row` is a TanStack row instance, kept stable across
  * renders unless the source data array reference changes).
  */
-interface BodyRowProps {
-  row: Row<unknown>
+interface BodyRowProps<TData extends RowData> {
+  row: DataTableRow<TData>
   /** Position in the current display model (post sort/filter) — for scroll/flash. */
   displayIndex: number
   expandColumnId: string | undefined
@@ -173,13 +174,13 @@ interface BodyRowProps {
    * `useCallback`) so `React.memo` keeps holding. Return `null` to opt a
    * specific row out of having a menu.
    */
-  renderRowContextMenu?: (row: unknown) => React.ReactNode
+  renderRowContextMenu?: (row: TData) => React.ReactNode
 }
 
 /** Fade-pulse animation applied to a flashing cell (keyframe in the provider). */
 const FLASH_ANIMATION = "niko-row-flash 1.2s ease-out"
 
-const BodyRow = React.memo(function BodyRow({
+const BodyRowInner = function BodyRow<TData extends RowData>({
   row,
   displayIndex,
   expandColumnId,
@@ -190,7 +191,7 @@ const BodyRow = React.memo(function BodyRow({
   isRowFlashing,
   flashingCellKeys,
   renderRowContextMenu,
-}: BodyRowProps) {
+}: BodyRowProps<TData>) {
   const expandCell =
     isExpanded && expandColumnId
       ? row.getAllCells().find(c => c.column.id === expandColumnId)
@@ -271,15 +272,16 @@ const BodyRow = React.memo(function BodyRow({
       )}
     </>
   )
-})
+}
 
-BodyRow.displayName = "BodyRow"
+// React.memo strips generics; cast back so call sites stay typed.
+const BodyRow = React.memo(BodyRowInner) as typeof BodyRowInner
 
 // ============================================================================
 // DataTableBody
 // ============================================================================
 
-export interface DataTableBodyProps<TData> {
+export interface DataTableBodyProps<TData extends RowData> {
   children?: React.ReactNode
   className?: string
   onScroll?: (event: ScrollEvent) => void
@@ -310,7 +312,7 @@ export interface DataTableBodyProps<TData> {
   renderRowContextMenu?: (row: TData) => React.ReactNode
 }
 
-export function DataTableBody<TData>({
+export function DataTableBody<TData extends RowData>({
   children,
   className,
   onScroll,
@@ -397,7 +399,7 @@ export function DataTableBody<TData>({
   )
 
   const { columnVisibility, columnOrder, columnPinning, columnSizing } =
-    table.getState()
+    table.state
   const resizing = table.options.enableColumnResizing ?? false
 
   // Flex fill is on by default: which column soaks up the leftover row width.
@@ -549,7 +551,7 @@ export function DataTableBody<TData>({
         ? rows.map((row, displayIndex) => (
             <BodyRow
               key={row.id}
-              row={row as Row<unknown>}
+              row={row}
               displayIndex={displayIndex}
               expandColumnId={expandColumnId}
               isClickable={isClickable}
@@ -557,15 +559,10 @@ export function DataTableBody<TData>({
               isSelected={row.getIsSelected()}
               columnWidths={columnWidths}
               columnLayoutSignature={columnLayoutSignature}
-              rowMemoKey={
-                getRowMemoKey ? getRowMemoKey(row.original as TData) : ""
-              }
+              rowMemoKey={getRowMemoKey ? getRowMemoKey(row.original) : ""}
               isRowFlashing={flashingRowIds.has(row.id)}
               flashingCellKeys={flashingCellKeys}
-              renderRowContextMenu={
-                resolvedRenderRowContextMenu as
-                  ((row: unknown) => React.ReactNode) | undefined
-              }
+              renderRowContextMenu={resolvedRenderRowContextMenu}
             />
           ))
         : null}
@@ -619,7 +616,7 @@ export function DataTableEmptyBody({
 
   // Hooks first (rules-of-hooks), then early-return below skips work when
   // the empty state isn't visible.
-  const tableState = table.getState()
+  const tableState = table.state
   const isFiltered = React.useMemo(
     () =>
       (tableState.globalFilter && tableState.globalFilter.length > 0) ||

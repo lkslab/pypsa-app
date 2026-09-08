@@ -1,4 +1,4 @@
-import { flexRender, type Row } from "@tanstack/react-table"
+import { flexRender } from "@tanstack/react-table"
 import { useVirtualizer } from "@tanstack/react-virtual"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
@@ -24,6 +24,7 @@ import { renderCellContent } from "../lib/render-cell-content"
 import { resolveColumnWidth, resolveFlexColumnIds } from "../lib/flex-columns"
 import { isInteractiveClickTarget } from "../lib/row-click"
 import { getCommonPinningStyles } from "../lib/styles"
+import type { DataTableRow, RowData } from "../types"
 import {
   flashCellKey,
   useDataTable,
@@ -95,7 +96,7 @@ export const DataTableVirtualizedHeader = React.memo(
 
     // Flex fill is on by default: which column soaks up the leftover width.
     const flexColumnIds = resolveFlexColumnIds(table)
-    const columnSizing = table.getState().columnSizing
+    const columnSizing = table.state.columnSizing
 
     return (
       <TableHeader
@@ -309,8 +310,8 @@ DataTableVirtualizedFlexHeader.displayName = "DataTableVirtualizedFlexHeader"
  * Composite key (`${row.id}-${isExpanded}`) stays on the parent so the
  * row remounts on expansion toggle and `ResizeObserver` re-attaches.
  */
-interface VirtualizedBodyRowProps<TData> {
-  row: Row<TData>
+interface VirtualizedBodyRowProps<TData extends RowData> {
+  row: DataTableRow<TData>
   virtualIndex: number
   expandColumnId: string | undefined
   isExpanded: boolean
@@ -350,7 +351,9 @@ interface VirtualizedBodyRowProps<TData> {
 /** Fade-pulse animation applied to a flashing cell (keyframe in the provider). */
 const FLASH_ANIMATION = "niko-row-flash 1.2s ease-out"
 
-const VirtualizedBodyRowInner = function VirtualizedBodyRow<TData>({
+const VirtualizedBodyRowInner = function VirtualizedBodyRow<
+  TData extends RowData,
+>({
   row,
   virtualIndex,
   expandColumnId,
@@ -406,7 +409,7 @@ const VirtualizedBodyRowInner = function VirtualizedBodyRow<TData>({
       className={cn(
         "group data-[context-menu-open]:bg-muted/50",
         isClickable && "cursor-pointer",
-        getRowClassName?.(row.original as TData),
+        getRowClassName?.(row.original),
       )}
     >
       {visibleCells.map(cell => {
@@ -431,7 +434,7 @@ const VirtualizedBodyRowInner = function VirtualizedBodyRow<TData>({
               !cell.getIsGrouped() && "truncate",
               cell.column.getIsPinned() &&
                 "bg-background group-hover:bg-muted/50 group-data-[context-menu-open]:bg-muted/50 group-data-[state=selected]:bg-muted",
-              getCellClassName?.(row.original as TData, cell.column.id),
+              getCellClassName?.(row.original, cell.column.id),
             )}
             style={cellStyle}
           >
@@ -445,15 +448,12 @@ const VirtualizedBodyRowInner = function VirtualizedBodyRow<TData>({
   // Stand up the context-menu shell only when the consumer returns items
   // for this row. Base UI merges its anchor ref with the virtualizer's
   // `measureRef` via the `render` prop, so row measurement is unaffected.
-  const menuItems = renderRowContextMenu?.(row.original as TData)
+  const menuItems = renderRowContextMenu?.(row.original)
 
   return (
     <>
       {menuItems ? (
-        <DataTableRowContextMenu
-          row={row.original as TData}
-          trigger={rowElement}
-        >
+        <DataTableRowContextMenu row={row.original} trigger={rowElement}>
           {menuItems}
         </DataTableRowContextMenu>
       ) : (
@@ -480,7 +480,7 @@ const VirtualizedBodyRow = React.memo(
 // DataTableVirtualizedBody
 // ============================================================================
 
-export interface DataTableVirtualizedBodyProps<TData> {
+export interface DataTableVirtualizedBodyProps<TData extends RowData> {
   children?: React.ReactNode
   estimateSize?: number
   overscan?: number
@@ -557,7 +557,7 @@ export interface DataTableVirtualizedBodyProps<TData> {
   renderRowContextMenu?: (row: TData) => React.ReactNode
 }
 
-export function DataTableVirtualizedBody<TData>({
+export function DataTableVirtualizedBody<TData extends RowData>({
   children,
   estimateSize = 34,
   overscan = 20,
@@ -582,7 +582,7 @@ export function DataTableVirtualizedBody<TData>({
     flashingRowIds,
     flashingCellKeys,
     headerMinWidths,
-  } = useDataTable()
+  } = useDataTable<TData>()
   // Dedicated context — see the header note; memoized rows keep the actual
   // re-render cost to just the rows whose active state changed.
   const activeCell = useDataTableActiveCell()
@@ -600,7 +600,7 @@ export function DataTableVirtualizedBody<TData>({
   )
 
   const { columnVisibility, columnOrder, columnPinning, columnSizing } =
-    table.getState()
+    table.state
 
   // Flex fill is on by default: which column soaks up the leftover row width.
   // `columnSizing` is a dep — resizing a flex column pins it and shifts the
@@ -932,7 +932,7 @@ export function DataTableVirtualizedBody<TData>({
       if (rowId == null) return
       const row = table.getRow(rowId)
       if (!row) return
-      onRowClick(row.original as TData, event)
+      onRowClick(row.original, event)
     },
     [onRowClick, table],
   )
@@ -990,7 +990,7 @@ export function DataTableVirtualizedBody<TData>({
         return (
           <VirtualizedBodyRow
             key={`${row.id}-${isExpanded}`}
-            row={row as Row<TData>}
+            row={row}
             virtualIndex={virtualRow.index}
             expandColumnId={expandColumnId}
             isExpanded={isExpanded}
@@ -1013,9 +1013,7 @@ export function DataTableVirtualizedBody<TData>({
             getRowClassName={getRowClassName}
             getCellClassName={getCellClassName}
             columnLayoutSignature={columnLayoutSignature}
-            rowMemoKey={
-              getRowMemoKey ? getRowMemoKey(row.original as TData) : ""
-            }
+            rowMemoKey={getRowMemoKey ? getRowMemoKey(row.original) : ""}
             isRowFlashing={flashingRowIds.has(row.id)}
             flashingCellKeys={flashingCellKeys}
             renderRowContextMenu={resolvedRenderRowContextMenu}
@@ -1093,7 +1091,7 @@ export function DataTableVirtualizedEmptyBody({
 
   // Hooks first (rules-of-hooks), then early-return below skips work when
   // the table has rows.
-  const tableState = table.getState()
+  const tableState = table.state
   const isFiltered = React.useMemo(
     () =>
       (tableState.globalFilter && tableState.globalFilter.length > 0) ||

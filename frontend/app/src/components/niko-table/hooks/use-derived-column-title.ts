@@ -27,8 +27,8 @@ import { formatLabel } from "../lib/format"
  * const derivedTitle = useDerivedColumnTitle(column, "first_name")
  * Returns "First Name" (formatted from accessorKey)
  */
-export function useDerivedColumnTitle<TData extends RowData>(
-  column: DataTableColumn<TData> | undefined,
+export function useDerivedColumnTitle<TData extends RowData, TValue = unknown>(
+  column: DataTableColumn<TData, TValue> | undefined,
   accessorKey: string,
   title?: string,
 ): string {
