@@ -3,6 +3,7 @@
 import json
 import logging
 from collections.abc import AsyncIterator
+from typing import Any
 
 import httpx
 from pydantic_ai import Agent
@@ -43,7 +44,7 @@ _REF_EVENTS: dict[str, tuple[str, str, str | None]] = {
 }
 
 
-def _sse(event: str, data: dict) -> str:
+def _sse(event: str, data: dict[str, Any]) -> str:
     return f"event: {event}\ndata: {json.dumps(data)}\n\n"
 
 
@@ -132,7 +133,11 @@ async def turn_events(request: TurnRequest) -> AsyncIterator[str]:
                                             "summary": _summarize(result.content),
                                         },
                                     )
-                                    ref = _REF_EVENTS.get(result.tool_name)
+                                    ref = (
+                                        _REF_EVENTS.get(result.tool_name)
+                                        if result.tool_name is not None
+                                        else None
+                                    )
                                     if (
                                         ref is not None
                                         and isinstance(result.content, dict)
