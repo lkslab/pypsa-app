@@ -1,21 +1,22 @@
-import type { Column } from "@tanstack/react-table"
+import type { RowData } from "@tanstack/react-table"
 import type React from "react"
+import type { DataTableColumn } from "../types"
 
-export const getCommonPinningStyles = <TData>(
-  column: Column<TData>,
+export const getCommonPinningStyles = <TData extends RowData>(
+  column: DataTableColumn<TData>,
   isHeader: boolean = false,
 ): React.CSSProperties => {
   const isPinned = column.getIsPinned()
   if (!isPinned) return {}
 
-  const isLeft = isPinned === "left"
+  const isStart = isPinned === "start"
   const columnSize = column.getSize()
 
   return {
     position: "sticky",
     top: isHeader ? 0 : undefined,
-    left: isLeft ? `${column.getStart("left")}px` : undefined,
-    right: !isLeft ? `${column.getAfter("right")}px` : undefined,
+    left: isStart ? `${column.getStart("start")}px` : undefined,
+    right: !isStart ? `${column.getAfter("end")}px` : undefined,
     opacity: 1,
     width: columnSize,
     minWidth: columnSize, // Prevent column from shrinking
@@ -35,7 +36,9 @@ export const getCommonPinningStyles = <TData>(
     // once you scroll horizontally. An inset shadow stays put. A soft OUTER
     // shadow adds depth. `--border` alone is intentionally very faint (10% white
     // in dark mode), so the line is a stronger foreground mix to read clearly.
-    ...(isLeft
+    // `start`/`end` here are v9's pinning-region names — the app is LTR-only, so
+    // start always paints as physical left and end as physical right.
+    ...(isStart
       ? {
           boxShadow:
             "inset -2px 0 0 0 color-mix(in oklab, var(--foreground) 40%, transparent), 4px 0 8px -2px color-mix(in oklab, var(--foreground) 14%, transparent)",
