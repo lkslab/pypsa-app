@@ -8,11 +8,6 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import or_, select
 
-from pypsa_app.backend.api.pagination import (
-    FilteredListParams,
-    apply_pagination,
-    list_meta,
-)
 from pypsa_app.backend.filters import (
     FieldMap,
     FieldSpec,
@@ -30,6 +25,11 @@ from pypsa_app.backend.models import (
     User,
     Visibility,
 )
+from pypsa_app.backend.pagination import (
+    FilteredListParams,
+    apply_pagination,
+    list_meta,
+)
 from pypsa_app.backend.permissions import has_permission
 from pypsa_app.backend.schemas.project import (
     ProjectListMeta,
@@ -43,6 +43,8 @@ from pypsa_app.backend.services.run_queries import delete_run_and_remote
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
+
+    from pypsa_app.backend.services.backend_registry import BackendRegistry
 
 logger = logging.getLogger(__name__)
 
@@ -79,7 +81,9 @@ def project_contents(db: Session, project: Project) -> ProjectContents:
     )
 
 
-def delete_project_cascade(project: Project, db: Session) -> None:
+def delete_project_cascade(
+    project: Project, db: Session, registry: BackendRegistry
+) -> None:
     """Delete a project and everything attached to it.
 
     Runs go last because deleting one talks to the backend, and a network's
@@ -95,7 +99,7 @@ def delete_project_cascade(project: Project, db: Session) -> None:
     for session in contents.sessions:
         delete_agent_session(session, db)
     for run in contents.runs:
-        delete_run_and_remote(run, db)
+        delete_run_and_remote(run, db, registry)
 
     # Before the row goes, since resolving the workdir reads the project.
     delete_project_dir(project)

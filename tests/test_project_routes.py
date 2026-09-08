@@ -15,6 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.deps import get_current_user_optional
+from pypsa_app.backend.api.routes.projects import local_router as projects_local_router
 from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
@@ -33,7 +34,11 @@ from pypsa_app.backend.settings import settings
 
 @pytest.fixture
 def app(app_factory) -> FastAPI:
-    return app_factory((projects_router, "/projects"))
+    # Local router first, matching main._include_routers, so /browse isn't
+    # swallowed by GET /{project_id}.
+    return app_factory(
+        (projects_local_router, "/projects"), (projects_router, "/projects")
+    )
 
 
 def add_user(db: Session, role: UserRole = UserRole.USER) -> User:
@@ -492,3 +497,17 @@ def test_create_workspace_without_workflow_is_409(app: FastAPI, db: Session) -> 
 
     assert res.status_code == 409, res.text
     assert res.json()["detail"] == "project has no workflow; pass one to clone"
+
+
+def test_browse_of_a_non_absolute_path_is_a_422(app: FastAPI) -> None:
+    res = TestClient(app).get("/projects/browse", params={"path": "relative/path"})
+
+    assert res.status_code == 422, res.text
+
+
+def test_browse_of_a_missing_directory_is_a_404(app: FastAPI, tmp_path: Path) -> None:
+    res = TestClient(app).get(
+        "/projects/browse", params={"path": str(tmp_path / "does-not-exist")}
+    )
+
+    assert res.status_code == 404, res.text

@@ -16,10 +16,10 @@ deferral zygon itself carries.
 
 import csv
 import json
-import subprocess
 import sys
 from pathlib import Path
 
+from pypsa_app.backend.process.command import CommandTimeoutError, run_command
 from pypsa_app.backend.referee.bundle import Bundle, Extraction, Iteration
 from pypsa_app.backend.referee.verdict import Verdict
 
@@ -153,7 +153,7 @@ def run_extraction(
             continue
 
         try:
-            proc = subprocess.run(  # noqa: S603
+            proc = run_command(
                 [
                     sys.executable,
                     str(script),
@@ -162,13 +162,11 @@ def run_extraction(
                     "--outdir",
                     str(outdir),
                 ],
-                capture_output=True,
-                text=True,
-                timeout=EXTRACTION_TIMEOUT_S,
                 cwd=workdir,
+                timeout=EXTRACTION_TIMEOUT_S,
                 check=False,
             )
-        except subprocess.TimeoutExpired:
+        except CommandTimeoutError:
             verdict.fail("script-timeout", f"{label}: exceeded {EXTRACTION_TIMEOUT_S}s")
             continue
 

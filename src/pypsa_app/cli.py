@@ -152,7 +152,7 @@ def _register(target: Path) -> None:
         verify_schema,
     )
     from pypsa_app.backend.services import (  # noqa: PLC0415
-        network_import,
+        network_registration,
         project_registry,
     )
     from pypsa_app.backend.services.record import (  # noqa: PLC0415
@@ -181,7 +181,7 @@ def _register(target: Path) -> None:
                 project = project_registry.register_project_dir(db, target, user)
                 click.echo(f"   Project: {project.name} ({target})")
             else:
-                imported = network_import.register_network_path(db, target, user)
+                imported = network_registration.register_network_path(db, target, user)
                 click.echo(f"   Network: {imported.name} ({target})")
         except (RegistrationError, InvalidPathError) as exc:
             raise click.ClickException(str(exc)) from exc

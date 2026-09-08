@@ -12,13 +12,9 @@ is what the log routes read.
 
 from __future__ import annotations
 
-import contextlib
 import logging
 import os
-import signal
 import sqlite3
-import subprocess
-import threading
 import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -29,12 +25,23 @@ from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Project, Run, RunStatus, utcnow
 from pypsa_app.backend.observability.correlation import bound
 from pypsa_app.backend.observability.logging import configure_logging
+from pypsa_app.backend.process.command import (
+    GIT_TIMEOUT,
+    GitError,
+    run_command,
+    run_git,
+)
+from pypsa_app.backend.process.supervise import heartbeat, supervise
 from pypsa_app.backend.services.callback import (
     PendingCallback,
     pending_callback,
     send_pending,
 )
-from pypsa_app.backend.services.project_workdir import project_dir, snkmt_db_path
+from pypsa_app.backend.services.project_workdir import (
+    exclude_app_dir,
+    project_dir,
+    snkmt_db_path,
+)
 from pypsa_app.backend.services.run_status import (
     REASON_NONZERO_EXIT,
     REASON_PREPARATION_FAILED,
@@ -62,12 +69,10 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# The app's own directory, excluded from the clone so nothing the app writes
-# can ever read as a user change to the workflow tree.
-_EXCLUDED = ".pypsa-app/"
-
-# How long a terminated process group gets before it is killed outright.
-TERMINATE_GRACE = 10.0
+# How often the local flow's heartbeat bumps the row while snakemake runs. The
+# main thread is blocked streaming the subprocess's stdout for the run's whole
+# duration, so nothing else in this flow can bump it.
+_HEARTBEAT_INTERVAL = 15.0
 
 
 class PreparationError(RuntimeError):
@@ -105,22 +110,6 @@ class RunSpec:
     extra_files: dict[str, str]
 
 
-def _git(cwd: Path, *args: str) -> str:
-    """Run a git command in ``cwd``, raising PreparationError on failure."""
-    result = subprocess.run(  # noqa: S603
-        ["git", *args],  # noqa: S607
-        cwd=cwd,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if result.returncode != 0:
-        detail = result.stderr.strip() or f"git {args[0] if args else ''} failed"
-        msg = f"git {' '.join(args)} failed: {detail}"
-        raise PreparationError(msg)
-    return result.stdout
-
-
 def _user_dirty(status: str) -> bool:
     """True when porcelain output shows any change.
 
@@ -128,16 +117,6 @@ def _user_dirty(status: str) -> bool:
     whatever git reports is the user's.
     """
     return bool(status.strip())
-
-
-def _exclude_app_files(clone_dir: Path) -> None:
-    """Keep the app's own directory out of the clone's git status."""
-    exclude = clone_dir / ".git" / "info" / "exclude"
-    exclude.parent.mkdir(parents=True, exist_ok=True)
-    lines = exclude.read_text().splitlines() if exclude.exists() else []
-    if _EXCLUDED not in lines:
-        lines.append(_EXCLUDED)
-        exclude.write_text("\n".join(lines) + "\n")
 
 
 def _prepare_workdir(spec: RunSpec) -> Workdir:
@@ -161,9 +140,9 @@ def _prepare_workdir(spec: RunSpec) -> Workdir:
         )
         raise PreparationError(msg)
 
-    _exclude_app_files(clone_dir)
-    sha = _git(clone_dir, "rev-parse", "HEAD").strip()
-    dirty = _user_dirty(_git(clone_dir, "status", "--porcelain"))
+    exclude_app_dir(clone_dir)
+    sha = run_git(["rev-parse", "HEAD"], cwd=clone_dir).stdout.strip()
+    dirty = _user_dirty(run_git(["status", "--porcelain"], cwd=clone_dir).stdout)
     return Workdir(path=clone_dir, sha=sha, dirty=dirty)
 
 
@@ -229,26 +208,6 @@ def _mark_running(spec: RunSpec, workdir: Workdir) -> bool:
         run.git_dirty = workdir.dirty
         db.commit()
         return True
-
-
-# How often the local flow's heartbeat thread bumps the row while snakemake
-# runs. The main thread is blocked streaming the subprocess's stdout for the
-# run's whole duration, so nothing else in this flow can bump it.
-_LOCAL_HEARTBEAT_INTERVAL = 15.0
-
-
-def _heartbeat_loop(run_id: uuid.UUID, stop: threading.Event) -> None:
-    """Bump the run's heartbeat until told to stop.
-
-    Bumps once unconditionally before ever checking ``stop``, so a run whose
-    execution finishes (and whose caller calls ``stop.set()``) before the OS
-    ever schedules this thread still gets at least one heartbeat, rather than
-    the thread finding ``stop`` already set and exiting having done nothing.
-    """
-    while True:
-        bump_heartbeat(run_id)
-        if stop.wait(_LOCAL_HEARTBEAT_INTERVAL):
-            return
 
 
 def _reset_snkmt_db(db_path: Path) -> None:
@@ -332,7 +291,7 @@ def _finalize(
 
 def _snkmt_logger_args(workdir: Path, env: dict[str, str], db_path: Path) -> list[str]:
     """Snakemake's snkmt logger flags, when the workflow env provides it."""
-    probe = subprocess.run(  # noqa: S603
+    probe = run_command(
         [
             settings.pixi_path,
             "run",
@@ -342,47 +301,13 @@ def _snkmt_logger_args(workdir: Path, env: dict[str, str], db_path: Path) -> lis
         ],
         cwd=workdir,
         env=env,
-        capture_output=True,
+        timeout=GIT_TIMEOUT,
         check=False,
     )
     if probe.returncode != 0:
         logger.info("Workflow env has no snkmt logger; running without job counts")
         return []
     return ["--logger", "snkmt", "--logger-snkmt-db", str(db_path)]
-
-
-def _signal_group(proc: subprocess.Popen[str], sig: int) -> None:
-    """Signal the whole process group snakemake was started in."""
-    # start_new_session makes the child its own group leader, so its pid is
-    # the group id and every process it spawned is a member.
-    with contextlib.suppress(ProcessLookupError, PermissionError):
-        os.killpg(proc.pid, sig)
-
-
-def _terminate_group(proc: subprocess.Popen[str]) -> None:
-    """Leave no process behind: SIGTERM, a grace period, then SIGKILL.
-
-    Called from a ``finally``, so it also covers the cancellation signal
-    Prefect raises inside the flow.
-    """
-    if proc.poll() is not None:
-        return
-    _signal_group(proc, signal.SIGTERM)
-    with contextlib.suppress(subprocess.TimeoutExpired):
-        proc.wait(timeout=TERMINATE_GRACE)
-    _signal_group(proc, signal.SIGKILL)
-    with contextlib.suppress(subprocess.TimeoutExpired):
-        proc.wait(timeout=TERMINATE_GRACE)
-
-
-def _stream_output(proc: subprocess.Popen[str]) -> None:
-    """Forward the workflow's output into the Prefect run logger, line by line."""
-    run_logger = get_run_logger()
-    if proc.stdout is None:
-        return
-    with proc.stdout:
-        for line in proc.stdout:
-            run_logger.info(line.rstrip("\n"))
 
 
 def _execute(spec: RunSpec, workdir: Path, db_path: Path) -> int:
@@ -400,22 +325,8 @@ def _execute(spec: RunSpec, workdir: Path, db_path: Path) -> int:
         args += ["--configfile", spec.configfile]
     args += spec.snakemake_args
 
-    proc = subprocess.Popen(  # noqa: S603
-        args,
-        cwd=workdir,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        errors="replace",
-        start_new_session=True,
-        env=env,
-    )
-    try:
-        _stream_output(proc)
-        return proc.wait()
-    finally:
-        _terminate_group(proc)
+    run_logger = get_run_logger()
+    return supervise(args, cwd=workdir, on_line=run_logger.info, env=env)
 
 
 @flow(name="run-workflow-local")
@@ -435,10 +346,6 @@ def run_workflow_local_flow() -> None:
             "Run flow started",
             extra={"workflow": spec.workflow_url, "configfile": spec.configfile},
         )
-        # A row that sat QUEUED past the worker's own pickup must not read as
-        # heartbeat-less to the reconcile poller before this flow ever reaches
-        # _mark_running.
-        bump_heartbeat(spec.run_id)
         db_path = spec.snkmt_db
 
         exit_code: int | None = None
@@ -453,57 +360,50 @@ def run_workflow_local_flow() -> None:
         # db_path hold this run's own data rather than its predecessor's.
         counts_valid = False
 
-        # Started here, before _prepare_workdir, so preparation is covered too
-        # — not just execution. The row already got its first bump above;
-        # this thread keeps it fresh for everything from here on.
-        heartbeat_stop = threading.Event()
-        heartbeat_thread = threading.Thread(
-            target=_heartbeat_loop,
-            args=(spec.run_id, heartbeat_stop),
-            daemon=True,
-        )
-        heartbeat_thread.start()
-        try:
-            workdir = _prepare_workdir(spec)
-            _write_extra_files(workdir.path, spec.extra_files)
-            if not _mark_running(spec, workdir):
-                # The row already settled — a route cancel or the reconcile
-                # poller's dead-worker check — before this flow got here.
-                # Leave it exactly as it is: no snakemake launch, no callback.
-                return
-            _reset_snkmt_db(db_path)
-            counts_valid = True
-            exit_code = _execute(spec, workdir.path, db_path)
-            if exit_code == 0:
-                status = RunStatus.COMPLETED
-                logger.info(
-                    "Run flow completed",
-                    extra={
-                        "workflow": spec.workflow_url,
-                        "configfile": spec.configfile,
-                    },
-                )
-            else:
+        # Entering this context bumps the heartbeat immediately, so a row that
+        # sat QUEUED past pickup never reads as heartbeat-less to the
+        # reconcile poller before _mark_running runs. Started before
+        # _prepare_workdir so preparation is covered too.
+        with heartbeat(lambda: bump_heartbeat(spec.run_id), _HEARTBEAT_INTERVAL):
+            try:
+                workdir = _prepare_workdir(spec)
+                _write_extra_files(workdir.path, spec.extra_files)
+                if not _mark_running(spec, workdir):
+                    # The row already settled (a route cancel, or the reconcile
+                    # poller's dead-worker check) before this flow got here, so
+                    # leave it exactly as it is: no snakemake launch, no callback.
+                    return
+                _reset_snkmt_db(db_path)
+                counts_valid = True
+                exit_code = _execute(spec, workdir.path, db_path)
+                if exit_code == 0:
+                    status = RunStatus.COMPLETED
+                    logger.info(
+                        "Run flow completed",
+                        extra={
+                            "workflow": spec.workflow_url,
+                            "configfile": spec.configfile,
+                        },
+                    )
+                else:
+                    status = RunStatus.FAILED
+                    reason = REASON_NONZERO_EXIT.format(code=exit_code)
+            except (PreparationError, GitError):
                 status = RunStatus.FAILED
-                reason = REASON_NONZERO_EXIT.format(code=exit_code)
-        except PreparationError:
-            status = RunStatus.FAILED
-            reason = REASON_PREPARATION_FAILED
-            raise
-        except Exception:
-            status = RunStatus.FAILED
-            raise
-        finally:
-            heartbeat_stop.set()
-            heartbeat_thread.join(timeout=5.0)
-            _finalize(
-                spec,
-                status,
-                exit_code,
-                db_path,
-                counts_valid=counts_valid,
-                reason=reason,
-            )
+                reason = REASON_PREPARATION_FAILED
+                raise
+            except Exception:
+                status = RunStatus.FAILED
+                raise
+            finally:
+                _finalize(
+                    spec,
+                    status,
+                    exit_code,
+                    db_path,
+                    counts_valid=counts_valid,
+                    reason=reason,
+                )
 
         if exit_code != 0:
             msg = f"snakemake exited with code {exit_code}"

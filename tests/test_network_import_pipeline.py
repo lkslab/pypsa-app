@@ -20,14 +20,13 @@ from pypsa_app.backend.services.network_import import (
     check_source_suffix,
     commit_imported_network,
     import_network_file,
-    make_temp_path,
-    stream_to_file_with_limit,
 )
 from pypsa_app.backend.services.network_info import extract_network_info
 from pypsa_app.backend.services.network_load import (
     NetworkCollectionService,
     NetworkService,
 )
+from pypsa_app.backend.services.uploads import make_temp_path, stream_to_file_with_limit
 from pypsa_app.backend.settings import settings
 
 # --- stream_to_file_with_limit -------------------------------------------

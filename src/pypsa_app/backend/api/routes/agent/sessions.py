@@ -1,6 +1,5 @@
 """Assistant chat sessions. Owner-only, refusals are 404 like other resources."""
 
-import asyncio
 import json
 import uuid
 from collections.abc import AsyncIterator
@@ -10,23 +9,23 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from pypsa_app.backend.api.deps import (
     UNSET,
     get_active_user,
     get_db,
+    get_turn_registry,
     resolve_project_assignment,
 )
 from pypsa_app.backend.filters import FieldSpec, apply_filter_to_query, project_coercer
 from pypsa_app.backend.models import (
-    DEFAULT_SESSION_NAME,
     AgentMessage,
     AgentSession,
     Permission,
     Run,
     User,
     Visibility,
-    utcnow,
 )
 from pypsa_app.backend.permissions import has_permission
 from pypsa_app.backend.referee.verdict import Stage
@@ -49,10 +48,12 @@ from pypsa_app.backend.services.agent.artifacts import (
 )
 from pypsa_app.backend.services.agent.capability import agent_capability
 from pypsa_app.backend.services.agent.figures import FIGURE_MEDIA, figure_path
-from pypsa_app.backend.services.agent.history import build_history
-from pypsa_app.backend.services.agent.session import delete_agent_session
-from pypsa_app.backend.services.agent.turns import cancel_turn, get_buffer, start_turn
-from pypsa_app.backend.services.project_workdir import WorkspaceNotReadyError
+from pypsa_app.backend.services.agent.session import delete_agent_session, open_turn
+from pypsa_app.backend.services.agent.turns import TurnRegistry
+from pypsa_app.backend.services.project_workdir import (
+    WorkspaceNotReadyError,
+    project_dir,
+)
 from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
 
 router = APIRouter()
@@ -299,67 +300,36 @@ def get_session_artifact(
     return ArtifactContent(name=name, content=content)
 
 
-TITLE_MAX_LENGTH = 80
-
-
-def _derive_title(content: str) -> str:
-    """A one-line session title from the first message."""
-    title = " ".join(content.split())
-    if len(title) > TITLE_MAX_LENGTH:
-        title = title[: TITLE_MAX_LENGTH - 1] + "…"
-    return title
-
-
 @router.post("/sessions/{session_id}/messages")
 async def post_message(
     session_id: uuid.UUID,
     body: AgentMessageCreate,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
+    turns: Annotated[TurnRegistry, Depends(get_turn_registry)],
 ) -> TurnStartedResponse:
-    """Async on purpose. start_turn needs the running event loop, and a sync
-    route would execute in a threadpool thread without one."""
+    """Async on purpose. turns.start needs the running event loop, and a sync
+    route would execute in a threadpool thread without one. Every DB touch
+    behind the refusals and the new message pair happens in `open_turn`,
+    off the loop."""
     session = _owned_session(db, user, session_id)
-    # agent_capability may fetch the provider's model list, a blocking call kept
-    # off the event loop this async route runs on.
-    capability = await asyncio.to_thread(agent_capability, db, user.id)
-    if not capability.enabled:
-        raise HTTPException(
-            409, "The assistant is not configured. Set an LLM provider in Settings."
-        )
-    streaming = any(m.status == "streaming" for m in session.messages)
-    if streaming:
-        raise HTTPException(409, "A turn is already running in this session")
-
-    if not session.messages and session.name == DEFAULT_SESSION_NAME:
-        session.name = _derive_title(body.content) or DEFAULT_SESSION_NAME
-
-    user_message = AgentMessage(
+    # open_turn resolves the assistant's capability, which may fetch the
+    # provider's model list; run_in_threadpool keeps that blocking call off the
+    # event loop this async route runs on.
+    opened = await run_in_threadpool(open_turn, db, session, user, body.content)
+    turns.start(
         session_id=session.id,
-        role="user",
-        parts={"version": 1, "parts": [{"type": "text", "text": body.content}]},
-    )
-    assistant_message = AgentMessage(
-        session_id=session.id, role="assistant", parts={}, status="streaming"
-    )
-    db.add_all([user_message, assistant_message])
-    session.updated_at = utcnow()
-    db.commit()
-    db.refresh(session)
-
-    history = build_history(session)
-    start_turn(
-        session_id=session.id,
-        message_id=assistant_message.id,
+        message_id=opened.message_id,
         user_id=user.id,
-        history=history,
+        history=opened.history,
         prompt=body.content,
         project_id=session.project_id,
         workflow_url=session.project.workflow_url if session.project else None,
+        workdir=project_dir(session.project) if session.project else None,
         model=session.model,
         instructions=session.instructions,
     )
-    return TurnStartedResponse(message_id=assistant_message.id)
+    return TurnStartedResponse(message_id=opened.message_id)
 
 
 @router.get("/sessions/{session_id}/events")
@@ -368,6 +338,7 @@ def stream_events(
     message: Annotated[uuid.UUID, Query()],
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
+    turns: Annotated[TurnRegistry, Depends(get_turn_registry)],
 ) -> StreamingResponse:
     """SSE for one turn. Replays the buffer, or a bare done for finished turns.
 
@@ -383,7 +354,7 @@ def stream_events(
     if row is None or row.session_id != session_id or row.role != "assistant":
         raise HTTPException(404, "Message not found")
 
-    buffer = get_buffer(message)
+    buffer = turns.get_buffer(message)
     if buffer is None and row.status == "streaming" and session.user_id == user.id:
         row.status = "interrupted"
         db.commit()
@@ -403,10 +374,11 @@ async def cancel(
     session_id: uuid.UUID,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
+    turns: Annotated[TurnRegistry, Depends(get_turn_registry)],
 ) -> dict[str, bool]:
     """Async so task.cancel() runs on the event loop that owns the task."""
     session = _owned_session(db, user, session_id)
     cancelled = any(
-        cancel_turn(m.id) for m in session.messages if m.status == "streaming"
+        turns.cancel(m.id) for m in session.messages if m.status == "streaming"
     )
     return {"cancelled": cancelled}

@@ -1,18 +1,27 @@
-"""The report a network gets before anyone has edited one.
+"""Reports: their default content, and the network associations behind them.
 
 Server-side rather than in the frontend, so every client — and every future one —
 opens the same document, and so a report created by the API is complete.
 """
 
+from __future__ import annotations
+
+import uuid
+from typing import TYPE_CHECKING
 from uuid import uuid4
 
+from pypsa_app.backend.models import Report, report_networks
 from pypsa_app.backend.schemas.report import (
     ChartBlock,
     KpiBlock,
     ReportContent,
     Section,
 )
-from pypsa_app.backend.utils.allowlists import StatisticName
+
+if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
+
+    from pypsa_app.backend.utils.allowlists import StatisticName
 
 
 def _bar(statistic: StatisticName, title: str) -> ChartBlock:
@@ -98,3 +107,22 @@ def default_report_content() -> ReportContent:
             ),
         ],
     )
+
+
+def set_report_networks(
+    db: Session, report: Report, network_ids: list[uuid.UUID]
+) -> None:
+    """Replace a report's association rows, keeping the caller's order as position.
+
+    A plain secondary relationship cannot fill ``position``, so the rows are
+    written by hand.
+    """
+    db.execute(report_networks.delete().where(report_networks.c.report_id == report.id))
+    if network_ids:
+        db.execute(
+            report_networks.insert(),
+            [
+                {"report_id": report.id, "network_id": nid, "position": i}
+                for i, nid in enumerate(network_ids)
+            ],
+        )

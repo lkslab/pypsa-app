@@ -8,11 +8,6 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.api.pagination import (
-    FilteredListParams,
-    apply_pagination,
-    list_meta,
-)
 from pypsa_app.backend.auth import session as session_module
 from pypsa_app.backend.auth.password import hash_password
 from pypsa_app.backend.errors import DomainError
@@ -23,6 +18,11 @@ from pypsa_app.backend.filters import (
     enum_coercer,
 )
 from pypsa_app.backend.models import Network, Run, SnakedispatchBackend, User, UserRole
+from pypsa_app.backend.pagination import (
+    FilteredListParams,
+    apply_pagination,
+    list_meta,
+)
 from pypsa_app.backend.schemas.auth import (
     UserCreate,
     UserListResponse,

@@ -427,63 +427,57 @@ class TestGcLoop:
         with pytest.raises(RuntimeError, match="stopped after"):
             await task
 
-    async def test_keyed_job_gc_keeps_workdir(self, tmp_path):
+    async def test_in_place_job_gc_keeps_workdir(self, tmp_path):
         store = JobStore(data_dir=tmp_path / "data")
-        work_dir = tmp_path / "workdirs" / "proj-1" / "workflow"
+        work_dir = tmp_path / "user-project"
         control = work_dir / CONTROL_DIR
         control.mkdir(parents=True)
         (work_dir / "results.csv").write_text("a,b\n")
         (control / ".exitcode").write_text("0")
 
-        record = store.create_job("gc-keyed", workflow="wf", workdir_key="proj-1")
-        store.mark_finished("gc-keyed", 0)
+        record = store.create_job(
+            "gc-in-place", workflow="wf", workdir_path=str(work_dir)
+        )
+        store.mark_finished("gc-in-place", 0)
         record.work_dir = str(work_dir)
         record.completed_at = datetime.now(UTC) - timedelta(hours=25)
 
-        backend = LocalBackend(
-            LocalConfig(
-                scratch_dir=str(tmp_path / "scratch"),
-                workdir_root=str(tmp_path / "workdirs"),
-            )
-        )
+        backend = LocalBackend(LocalConfig(scratch_dir=str(tmp_path / "scratch")))
         await _run_one_iteration(gc_loop, store, backend, max_age_hours=24)
 
-        assert store.get_job("gc-keyed") is None
+        assert store.get_job("gc-in-place") is None
         assert (work_dir / "results.csv").read_text() == "a,b\n"
         assert not (control / ".exitcode").exists()
 
-    async def test_keyed_gc_skips_busy_key_and_leaves_successor_alive(self, tmp_path):
+    async def test_in_place_gc_skips_busy_path_and_leaves_successor_alive(
+        self, tmp_path
+    ):
         store = JobStore(data_dir=tmp_path / "data")
-        work_dir = tmp_path / "workdirs" / "proj-1" / "workflow"
+        work_dir = tmp_path / "user-project"
         control = work_dir / CONTROL_DIR
         control.mkdir(parents=True)
 
-        # A successor currently runs on the key, so its control files are live.
+        # A successor currently runs on the path, so its control files are live.
         proc = subprocess.Popen(["sleep", "300"])  # noqa: ASYNC220 nonblocking spawn in test
         try:
             (control / ".pid").write_text(str(proc.pid))
             (control / ".run.sh").write_text("echo run")
             record = store.create_job(
-                "gc-keyed-old", workflow="wf", workdir_key="proj-1"
+                "gc-in-place-old", workflow="wf", workdir_path=str(work_dir)
             )
-            store.mark_finished("gc-keyed-old", 0)
+            store.mark_finished("gc-in-place-old", 0)
             record.work_dir = str(work_dir)
             record.completed_at = datetime.now(UTC) - timedelta(hours=25)
 
-            locks = {"proj-1": asyncio.Lock()}
-            await locks["proj-1"].acquire()
+            locks = {str(work_dir): asyncio.Lock()}
+            await locks[str(work_dir)].acquire()
 
-            backend = LocalBackend(
-                LocalConfig(
-                    scratch_dir=str(tmp_path / "scratch"),
-                    workdir_root=str(tmp_path / "workdirs"),
-                )
-            )
+            backend = LocalBackend(LocalConfig(scratch_dir=str(tmp_path / "scratch")))
             await _run_one_iteration(
                 gc_loop, store, backend, max_age_hours=24, workdir_locks=locks
             )
 
-            assert store.get_job("gc-keyed-old") is None
+            assert store.get_job("gc-in-place-old") is None
             assert proc.poll() is None
             assert (control / ".pid").read_text() == str(proc.pid)
             assert (control / ".run.sh").exists()
@@ -491,34 +485,29 @@ class TestGcLoop:
             proc.kill()
             proc.wait()
 
-    async def test_keyed_gc_never_signals_pid(self, tmp_path):
+    async def test_in_place_gc_never_signals_pid(self, tmp_path):
         store = JobStore(data_dir=tmp_path / "data")
-        work_dir = tmp_path / "workdirs" / "proj-1" / "workflow"
+        work_dir = tmp_path / "user-project"
         control = work_dir / CONTROL_DIR
         control.mkdir(parents=True)
 
-        # Idle key, but the stale .pid points at a live foreign process.
+        # Idle path, but the stale .pid points at a live foreign process.
         proc = subprocess.Popen(["sleep", "300"])  # noqa: ASYNC220 nonblocking spawn in test
         try:
             (control / ".pid").write_text(str(proc.pid))
             record = store.create_job(
-                "gc-keyed-stale", workflow="wf", workdir_key="proj-1"
+                "gc-in-place-stale", workflow="wf", workdir_path=str(work_dir)
             )
-            store.mark_finished("gc-keyed-stale", 0)
+            store.mark_finished("gc-in-place-stale", 0)
             record.work_dir = str(work_dir)
             record.completed_at = datetime.now(UTC) - timedelta(hours=25)
 
-            backend = LocalBackend(
-                LocalConfig(
-                    scratch_dir=str(tmp_path / "scratch"),
-                    workdir_root=str(tmp_path / "workdirs"),
-                )
-            )
+            backend = LocalBackend(LocalConfig(scratch_dir=str(tmp_path / "scratch")))
             await _run_one_iteration(
                 gc_loop, store, backend, max_age_hours=24, workdir_locks={}
             )
 
-            assert store.get_job("gc-keyed-stale") is None
+            assert store.get_job("gc-in-place-stale") is None
             assert not (control / ".pid").exists()
             assert proc.poll() is None
         finally:

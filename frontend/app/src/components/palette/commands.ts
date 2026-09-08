@@ -32,6 +32,7 @@ import {
   focusedGroup,
   focusedGroupIdOf,
   groupsOf,
+  isEditorEmpty,
   openTab,
   setFocusedTabState,
   useTabStore,
@@ -282,7 +283,7 @@ export const commands: Command[] = [
     group: "View",
     icon: PanelRight,
     shortcut: KEYS.chat,
-    enabled: inWorkspace,
+    enabled: (c) => inWorkspace(c) && !isEditorEmpty(useTabStore.getState()),
     run: () => useWorkspaceLayout.getState().toggle("chat"),
   },
 
