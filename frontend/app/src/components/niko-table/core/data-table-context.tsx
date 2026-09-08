@@ -564,15 +564,15 @@ export function DataTableProvider<TData extends RowData>({
 
   // Publish the in-flight resize offset for the preview guide line (see
   // ColumnResizeInfoContext). Normal columns resize through TanStack, so the
-  // offset comes from `columnSizingInfo` (mutates every pointer move; this
+  // offset comes from `state.columnResizing` (mutates every pointer move; this
   // provider re-renders with it). Flex columns resize through a custom drag
   // (TanStack can't size a width-less column) that publishes its offset via
   // `setColumnResizePreview` — that manual value wins while a flex drag is live.
   const [manualResizePreview, setManualResizePreview] =
     React.useState<ColumnResizeInfo | null>(null)
-  const columnSizingInfo = table.state.columnResizing
-  const resizingColumnId = columnSizingInfo.isResizingColumn || null
-  const resizeDeltaOffset = columnSizingInfo.deltaOffset ?? 0
+  const resizingState = table.state.columnResizing
+  const resizingColumnId = resizingState.isResizingColumn || null
+  const resizeDeltaOffset = resizingState.deltaOffset ?? 0
   const columnResizeInfo = React.useMemo<ColumnResizeInfo>(
     () =>
       manualResizePreview ?? {

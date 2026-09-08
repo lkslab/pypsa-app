@@ -10,9 +10,8 @@ import { DataTableRoot } from "./data-table-root"
 import { useDataTable } from "./data-table-context"
 import type { DataTableColumnDef } from "../types"
 
-// Task 3 owns the v9 migration of these two hooks; stub them here so this
-// seam test exercises DataTableRoot/DataTableContext in isolation instead of
-// tripping over their still-v8-typed `table.getState()` calls.
+// Stub these two hooks so this seam test exercises DataTableRoot/DataTableContext
+// in isolation instead of pulling in their own internals.
 vi.mock("../hooks/use-generated-options", () => ({
   useGeneratedOptions: () => ({}),
 }))
