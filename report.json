@@ -1,0 +1,192 @@
+[
+ {
+  "route": "/admin/users",
+  "viewport": 1280,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8100/admin/users",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "admin_users-1280-light.png"
+ },
+ {
+  "route": "/admin/users",
+  "viewport": 1280,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8100/admin/users",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "admin_users-1280-dark.png"
+ },
+ {
+  "route": "/admin/users",
+  "viewport": 375,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8100/admin/users",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "admin_users-375-light.png"
+ },
+ {
+  "route": "/admin/users",
+  "viewport": 375,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8100/admin/users",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "admin_users-375-dark.png"
+ },
+ {
+  "route": "/admin/backends",
+  "viewport": 1280,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8100/admin/backends",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "admin_backends-1280-light.png"
+ },
+ {
+  "route": "/admin/backends",
+  "viewport": 1280,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8100/admin/backends",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "admin_backends-1280-dark.png"
+ },
+ {
+  "route": "/admin/backends",
+  "viewport": 375,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8100/admin/backends",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [
+    "table.w-full.caption-bottom",
+    "thead.[&_tr]:border-b.sticky",
+    "tr.border-b.transition-colors",
+    "th.h-10.px-2",
+    "tbody.[&_tr:last-child]:border-0"
+   ],
+   "count": 9
+  },
+  "file": "admin_backends-375-light.png"
+ },
+ {
+  "route": "/admin/backends",
+  "viewport": 375,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8100/admin/backends",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [
+    "table.w-full.caption-bottom",
+    "thead.[&_tr]:border-b.sticky",
+    "tr.border-b.transition-colors",
+    "th.h-10.px-2",
+    "tbody.[&_tr:last-child]:border-0"
+   ],
+   "count": 9
+  },
+  "file": "admin_backends-375-dark.png"
+ },
+ {
+  "route": "/runs/13499030-3411-42da-b6e4-27a4f27326c3",
+  "viewport": 1280,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8100/runs/13499030-3411-42da-b6e4-27a4f27326c3",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "runs_13499030_3411_42da_b6e4_27a4f27326c3-1280-light.png"
+ },
+ {
+  "route": "/runs/13499030-3411-42da-b6e4-27a4f27326c3",
+  "viewport": 1280,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8100/runs/13499030-3411-42da-b6e4-27a4f27326c3",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "runs_13499030_3411_42da_b6e4_27a4f27326c3-1280-dark.png"
+ },
+ {
+  "route": "/runs/13499030-3411-42da-b6e4-27a4f27326c3",
+  "viewport": 375,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8100/runs/13499030-3411-42da-b6e4-27a4f27326c3",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": true,
+   "elements": [
+    "nav",
+    "ol.flex.items-center",
+    "li.inline-flex.items-center",
+    "span.font-normal.text-foreground"
+   ],
+   "count": 4
+  },
+  "file": "runs_13499030_3411_42da_b6e4_27a4f27326c3-375-light.png"
+ },
+ {
+  "route": "/runs/13499030-3411-42da-b6e4-27a4f27326c3",
+  "viewport": 375,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8100/runs/13499030-3411-42da-b6e4-27a4f27326c3",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": true,
+   "elements": [
+    "nav",
+    "ol.flex.items-center",
+    "li.inline-flex.items-center",
+    "span.font-normal.text-foreground"
+   ],
+   "count": 4
+  },
+  "file": "runs_13499030_3411_42da_b6e4_27a4f27326c3-375-dark.png"
+ }
+]
