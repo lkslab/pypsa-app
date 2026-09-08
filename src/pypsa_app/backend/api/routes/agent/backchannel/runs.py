@@ -37,10 +37,10 @@ async def create_agent_run(
 ) -> AgentRunCreatedResponse:
     """Dispatch a run in the session's project workdir.
 
-    A provisioned project runs a keyed clone of its pinned workflow. A
-    registered project runs the user's checkout in place, like the runs route.
-    One creation path for every backend: ``dispatch_run`` picks the flow that
-    executes it.
+    A provisioned project runs its pinned workflow's workspace clone in
+    place. A registered project runs the user's checkout in place, like the
+    runs route. One creation path for every backend: ``dispatch_run`` picks
+    the flow that executes it.
     """
     user = context.user
     session = context.turn.session

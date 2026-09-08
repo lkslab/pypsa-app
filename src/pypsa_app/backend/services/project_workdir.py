@@ -12,6 +12,7 @@ workdir paths.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import shutil
@@ -22,9 +23,8 @@ from pypsa_app.backend.errors import DomainError, UnsupportedSourceError
 from pypsa_app.backend.services.network_import import (
     check_source_suffix,
     import_network_file,
-    make_temp_path,
-    stream_to_file_with_limit,
 )
+from pypsa_app.backend.services.uploads import make_temp_path, stream_to_file_with_limit
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.validation import InvalidPathError, validate_path
 from pypsa_app.constants import APP_DIR_NAME
@@ -36,6 +36,8 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.models import Network, Project, Run, User
+
+logger = logging.getLogger(__name__)
 
 
 class WorkdirEntry(NamedTuple):
@@ -64,9 +66,47 @@ def project_dir(project: Project) -> Path:
     return settings.projects_path / str(project.id)
 
 
+def under_projects_root(path: Path) -> bool:
+    """True when the resolved path sits inside the provisioned-projects root."""
+    return path.resolve().is_relative_to(settings.projects_path.resolve())
+
+
 def has_workflow_clone(project: Project) -> bool:
     """True when the workdir has been materialized as a workflow checkout."""
     return (project_dir(project) / ".git").exists()
+
+
+# The exclude line, directory-anchored so it never matches a file.
+_EXCLUDE_LINE = f"{APP_DIR_NAME}/"
+
+
+def exclude_app_dir(path: Path, *, best_effort: bool = False) -> None:
+    """Keep `.pypsa-app/` out of the checkout's git status at `path`. Idempotent.
+
+    `.git/info/exclude` rather than `.gitignore`, because the ignore file is the
+    checkout's own tracked content and this is the app's business alone. The one
+    shared write path for a fresh clone (`workspace.clone_workspace`), a
+    registered directory (`project_registry.register_project_dir`), and a run's
+    prepared workdir (`run_local._prepare_workdir`).
+
+    best_effort swallows a write failure (logged instead) rather than raising:
+    for a registered directory a read-only `.git` costs the user a dirty status
+    line, not a failed registration or run.
+    """
+    info = path / ".git" / "info"
+    exclude = info / "exclude"
+    try:
+        current = exclude.read_text() if exclude.exists() else ""
+        if _EXCLUDE_LINE in [line.strip() for line in current.splitlines()]:
+            return
+        info.mkdir(parents=True, exist_ok=True)
+        separator = "" if current == "" or current.endswith("\n") else "\n"
+        with exclude.open("a") as handle:
+            handle.write(f"{separator}{_EXCLUDE_LINE}\n")
+    except OSError:
+        if not best_effort:
+            raise
+        logger.warning("Could not write %s", exclude, exc_info=True)
 
 
 def app_dir(project: Project) -> Path:
@@ -83,8 +123,8 @@ def ensure_app_dir(project: Project) -> Path:
     """Create the app-owned dir with its identity file and return it.
 
     For a provisioned project this only ever runs once a checkout exists, since
-    creating it earlier would leave a non-empty non-git directory that the keyed
-    clone refuses to clone into.
+    creating it earlier would leave a non-empty non-git directory that
+    `workspace.clone_workspace` refuses to clone into.
     """
     path = app_dir(project)
     path.mkdir(parents=True, exist_ok=True)
@@ -103,9 +143,9 @@ def ensure_session_dir(project: Project, session_id: uuid.UUID) -> Path:
     """Create a session's dir and return it.
 
     A provisioned project needs its workflow checkout first, same as
-    `ensure_app_dir`: creating the tree earlier would leave the keyed clone a
-    non-empty target it refuses to clone into. A registered directory has no
-    such clone step, so it is never gated on one.
+    `ensure_app_dir`: creating the tree earlier would leave
+    `workspace.clone_workspace` a non-empty target it refuses to clone into.
+    A registered directory has no such clone step, so it is never gated on one.
     """
     if project.path is None and not has_workflow_clone(project):
         msg = "workspace not ready"
@@ -265,7 +305,8 @@ def write_workdir_file(
     """Stream chunks to a key inside the workdir, creating parent dirs.
 
     Needs the checkout to exist, since a write into an empty project dir would
-    leave the keyed clone with a non-empty target it refuses to clone into.
+    leave `workspace.clone_workspace` with a non-empty target it refuses to
+    clone into.
     """
     root = project_dir(project)
     # Key first, so an escape is refused as one whether or not a clone exists.

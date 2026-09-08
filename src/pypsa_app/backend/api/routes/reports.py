@@ -39,27 +39,13 @@ from pypsa_app.backend.schemas.report import (
     ReportResponse,
     ReportUpdate,
 )
-from pypsa_app.backend.services.report import default_report_content
+from pypsa_app.backend.services.report import (
+    default_report_content,
+    set_report_networks,
+)
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
-
-
-def _write_networks(db: Session, report: Report, network_ids: list[UUID]) -> None:
-    """Replace a report's association rows, keeping the caller's order as position.
-
-    A plain secondary relationship cannot fill ``position``, so the rows are
-    written by hand.
-    """
-    db.execute(report_networks.delete().where(report_networks.c.report_id == report.id))
-    if network_ids:
-        db.execute(
-            report_networks.insert(),
-            [
-                {"report_id": report.id, "network_id": nid, "position": i}
-                for i, nid in enumerate(network_ids)
-            ],
-        )
 
 
 @router.get("/", response_model=list[ReportResponse])
@@ -119,7 +105,7 @@ def create_report(
     db.add(report)
     db.flush()
 
-    _write_networks(db, report, body.network_ids)
+    set_report_networks(db, report, body.network_ids)
     db.commit()
     db.refresh(report)
 
@@ -171,7 +157,7 @@ def save_report(
         report.content = body.content.model_dump(mode="json")
     if body.network_ids is not None:
         load_networks(db, [str(nid) for nid in body.network_ids], auth.user)
-        _write_networks(db, report, body.network_ids)
+        set_report_networks(db, report, body.network_ids)
 
     project = resolve_project_assignment(db, auth.user, report.user_id, body)
     if project is not UNSET:

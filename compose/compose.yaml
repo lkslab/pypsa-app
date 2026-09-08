@@ -192,8 +192,9 @@ services:
     - ../src:/app/src
     - ./snakedispatch.config.yaml:/app/config.yaml:ro
     - ../data/snakedispatch:/data
-    # The shared project tree (workdir_root in snakedispatch.config.yaml). Keyed jobs
-    # clone and run here so the app reads their outputs in place.
+    # The shared project tree. The app clones a project's workflow here and
+    # hands snakedispatch the resolved absolute workdir_path, so a job runs
+    # in place and the app reads its outputs from the same path.
     - ../data/projects:/data/projects
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]

@@ -9,6 +9,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
  */
 export function IconButton({
   label,
+  hint,
   shortcut,
   side,
   variant = "ghost",
@@ -17,6 +18,8 @@ export function IconButton({
   ...button
 }: {
   label: string
+  /** A second tooltip line under the label, e.g. explaining a disabled state. */
+  hint?: string
   shortcut?: string
   side?: "top" | "bottom" | "left" | "right"
 } & React.ComponentProps<typeof Button>) {
@@ -28,6 +31,7 @@ export function IconButton({
       <TooltipContent side={side}>
         {label}
         {shortcut && <Kbd className="ml-1.5">{shortcut}</Kbd>}
+        {hint && <div className="text-muted-foreground">{hint}</div>}
       </TooltipContent>
     </Tooltip>
   )

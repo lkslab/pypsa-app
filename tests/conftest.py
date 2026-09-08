@@ -29,6 +29,8 @@ from pypsa_app.backend.auth import session as session_module
 from pypsa_app.backend.database import _session_factory, get_engine, new_session
 from pypsa_app.backend.migrations import run_migrations
 from pypsa_app.backend.models import User, UserRole
+from pypsa_app.backend.services.agent.turns import TurnRegistry
+from pypsa_app.backend.services.backend_registry import BackendRegistry
 from pypsa_app.backend.services.record import write_network_record
 from pypsa_app.backend.settings import settings
 
@@ -337,19 +339,20 @@ def _eager_flow_runs(request: pytest.FixtureRequest, fresh_engine, monkeypatch):
     theirs, so a still-running flow finishes against its own test's engine and
     settings instead of leaking into the next.
     """
-    import pypsa_app.backend.main as main_module
     from pypsa_app.backend.services import run_dispatch
     from pypsa_app.backend.tasks import dispatch
-
-    # A lifespan run in an unrelated test must not start the real serve loop.
-    # The daemon thread and its environment edits are process-wide and would
-    # outlive the test that spawned them.
-    monkeypatch.setattr(main_module, "start_local_prefect", lambda: None)
+    from pypsa_app.backend.tasks.serving import LocalPrefect
 
     if request.node.get_closest_marker("prefect_serve"):
         request.getfixturevalue("_prefect_harness")
         yield
         return
+
+    # A lifespan run in an unrelated test must not start the real serve loop,
+    # since the daemon thread and its env edits are process-wide and would
+    # outlive the test. A `prefect_serve` test skips this patch and drives its
+    # own `LocalPrefect` instance for real.
+    monkeypatch.setattr(LocalPrefect, "start", lambda self: None)
 
     if not request.node.get_closest_marker("prefect"):
 
@@ -424,6 +427,10 @@ def app_factory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
         app = FastAPI()
         install_exception_handlers(app)
+        # Empty by default: a test that needs a backend registers it on this
+        # same instance (app.state.backend_registry), mirroring create_app.
+        app.state.backend_registry = BackendRegistry()
+        app.state.turns = TurnRegistry()
         for router, prefix in routers:
             app.include_router(router, prefix=prefix)
 

@@ -12,12 +12,12 @@ from pypsa_app.backend.api.routes.agent.backchannel.auth import (
     get_turn_context,
     session_project,
 )
+from pypsa_app.backend.process.command import GitError
 from pypsa_app.backend.schemas.agent import (
     AgentWorkspaceCreate,
     AgentWorkspaceCreatedResponse,
 )
 from pypsa_app.backend.schemas.project import WorkspaceStatusResponse
-from pypsa_app.backend.services.workdir_git import GitReadError
 from pypsa_app.backend.services.workspace import (
     ensure_ground_truth,
     resolve_workspace_workflow,
@@ -57,7 +57,7 @@ def get_agent_workspace(
 ) -> WorkspaceStatusResponse:
     """Report the session project's workspace status, repairing the pin lazily."""
     project = session_project(db, context)
-    with contextlib.suppress(GitReadError):
+    with contextlib.suppress(GitError):
         ensure_ground_truth(db, project)
     return WorkspaceStatusResponse(
         status=workspace_status(project),

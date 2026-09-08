@@ -167,7 +167,7 @@ class TestRestoreFromDisk:
         assert restored.configfile == "config/prod.yaml"
 
     def test_restores_old_job_json_without_new_fields(self, tmp_path):
-        """job.json predating workdir_key reloads with dataclass defaults."""
+        """job.json predating workdir_path reloads with dataclass defaults."""
         jobs_dir = tmp_path / "jobs" / "j-old"
         jobs_dir.mkdir(parents=True)
         (jobs_dir / "job.json").write_text(
@@ -187,7 +187,7 @@ class TestRestoreFromDisk:
         restored = store.get_job("j-old")
         assert restored is not None
         assert restored.workflow == "https://example.com/repo.git"
-        assert restored.workdir_key is None
+        assert restored.workdir_path is None
 
     def test_skips_corrupt_files(self, tmp_path):
         jobs_dir = tmp_path / "jobs" / "bad"

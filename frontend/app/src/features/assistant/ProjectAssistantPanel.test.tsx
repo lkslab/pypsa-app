@@ -4,13 +4,14 @@
  * session it starts is filed under that project, and each project remembers the
  * session it was last on.
  */
-import { render, screen, waitFor, within } from "@testing-library/react"
+import { act, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { Route, Routes } from "react-router"
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest"
 import { AppShell } from "@/components/shell/AppShell"
 import { WorkspaceFrame } from "@/features/workspace/WorkspaceFrame"
 import { AuthProvider } from "@/stores/auth-provider"
+import { useTabStore } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { LIST_META, VERSION, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import ProjectAssistantPanel from "./ProjectAssistantPanel"
@@ -50,6 +51,7 @@ let http: FetchStub
 beforeEach(() => {
   vi.clearAllMocks()
   useWorkspaceLayout.setState({ activeSessions: {}, chat: true, sidebar: true, sizes: {} })
+  useTabStore.setState({ projects: {}, activeProjectId: null })
   http = stubFetch()
   vi.stubGlobal(
     "EventSource",
@@ -256,6 +258,37 @@ describe("ProjectAssistantPanel", () => {
     expect(screen.queryByRole("button", { name: "Start chat" })).not.toBeInTheDocument()
     expect(http.requests.some((r) => r.path === SESSIONS_PATH)).toBe(false)
   })
+
+  it("shows the header and the wide heading for an empty session when filling", async () => {
+    routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
+    renderUi(<ProjectAssistantPanel projectId={ALPHA} fill />)
+
+    await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
+    expect(
+      await screen.findByRole("heading", { name: "Where would you like to start?" }),
+    ).toBeInTheDocument()
+  })
+
+  it("shows the Start chat CTA and no heading when filling with no sessions", async () => {
+    routes({ sessions: [] })
+    renderUi(<ProjectAssistantPanel projectId={ALPHA} fill />)
+
+    expect(await screen.findAllByRole("button", { name: "Start chat" })).toHaveLength(2)
+    expect(
+      screen.queryByRole("heading", { name: "Where would you like to start?" }),
+    ).not.toBeInTheDocument()
+  })
+
+  it("keeps the greeting inside the log for an empty session when not filling", async () => {
+    routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
+    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
+
+    await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
+    expect(
+      screen.queryByRole("heading", { name: "Where would you like to start?" }),
+    ).not.toBeInTheDocument()
+    expect(await screen.findByText("Where would you like to start?")).toBeInTheDocument()
+  })
 })
 
 /**
@@ -264,6 +297,13 @@ describe("ProjectAssistantPanel", () => {
  * workspace route, and only where the agent is enabled.
  */
 describe("shell header chat toggle", () => {
+  beforeEach(() => {
+    // A tab open so the split state applies and the four cases below keep
+    // their clickable toggle rather than the chat filling the empty frame.
+    useTabStore.getState().setActiveProject(ALPHA)
+    useTabStore.getState().open({ kind: "network", networkId: "n1" })
+  })
+
   const renderShell = (path: string) => {
     const Wrapper = wrapper(testQueryClient(), [path])
     return render(
@@ -274,7 +314,7 @@ describe("shell header chat toggle", () => {
               <Route
                 path="projects/:projectId/*"
                 element={
-                  <WorkspaceFrame chat={<ProjectAssistantPanel projectId={ALPHA} />}>
+                  <WorkspaceFrame chat={() => <ProjectAssistantPanel projectId={ALPHA} />}>
                     <div>editor area</div>
                   </WorkspaceFrame>
                 }
@@ -333,5 +373,17 @@ describe("shell header chat toggle", () => {
     await screen.findByText("editor area")
     await waitFor(() => expect(http.requests.some((r) => r.path === "/api/v1/version/")).toBe(true))
     expect(toggles()).toHaveLength(0)
+  })
+
+  it("disables the toggle once the preset tab closes, keeping the chat visible", async () => {
+    routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
+    renderShell(`/projects/${ALPHA}`)
+
+    await screen.findByRole("button", { name: "Start chat" })
+    act(() => useTabStore.getState().close("g1", "network:n1"))
+
+    const toggle = await screen.findByRole("button", { name: /hide chat/i })
+    expect(toggle).toHaveAttribute("aria-disabled", "true")
+    expect(screen.getByRole("button", { name: "Start chat" })).toBeInTheDocument()
   })
 })

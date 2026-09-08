@@ -17,7 +17,7 @@ import pytest
 from click.testing import CliRunner
 
 from pypsa_app.backend.errors import RegistrationError
-from pypsa_app.backend.services.network_import import (
+from pypsa_app.backend.services.network_registration import (
     register_network_path as real_register_network_path,
 )
 from pypsa_app.backend.settings import SERVER_ONLY_FIELDS, Settings, settings
@@ -56,7 +56,7 @@ def cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
             "pypsa_app.backend.services.project_registry.register_project_dir"
         ) as register_dir,
         patch(
-            "pypsa_app.backend.services.network_import.register_network_path"
+            "pypsa_app.backend.services.network_registration.register_network_path"
         ) as register_nc,
     ):
         register_dir.return_value = SimpleNamespace(name="proj")
@@ -219,7 +219,7 @@ def test_nonexistent_nc_target_reports_the_services_refusal(cli, tmp_path: Path)
     touches the session, so the stubbed session stays untouched.
     """
     with patch(
-        "pypsa_app.backend.services.network_import.register_network_path",
+        "pypsa_app.backend.services.network_registration.register_network_path",
         real_register_network_path,
     ):
         calls = cli(tmp_path / "gone.nc", exit_code=1)

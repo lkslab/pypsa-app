@@ -4,13 +4,13 @@ import logging
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.deps import get_db, load_network, require_permission
-from pypsa_app.backend.api.pagination import FilteredListParams
 from pypsa_app.backend.api.utils.admin import apply_owner_and_visibility
 from pypsa_app.backend.models import Network, Permission, User
+from pypsa_app.backend.pagination import FilteredListParams
 from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.schemas.network import (
     NetworkAdminUpdate,
@@ -28,7 +28,7 @@ logger = logging.getLogger(__name__)
 
 @router.get("/networks")
 def list_all_networks(
-    filters: Annotated[FilteredListParams, Depends()],
+    filters: Annotated[FilteredListParams, Query()],
     db: Annotated[Session, Depends(get_db)],
     admin: Annotated[User, Depends(require_permission(Permission.NETWORKS_MANAGE_ALL))],
 ) -> NetworkListResponse:

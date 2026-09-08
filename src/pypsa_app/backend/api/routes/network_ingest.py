@@ -1,6 +1,5 @@
 """Network import routes (upload, from-url)."""
 
-from collections.abc import Iterator
 from pathlib import PurePosixPath
 from typing import Annotated
 
@@ -8,13 +7,11 @@ from fastapi import APIRouter, Body, Depends, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.deps import get_db, require_permission
+from pypsa_app.backend.api.utils.streaming import iter_upload_file
 from pypsa_app.backend.models import Permission, User
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
-from pypsa_app.backend.services.network_import import (
-    check_source_suffix,
-    make_temp_path,
-    stream_to_file_with_limit,
-)
+from pypsa_app.backend.services.network_import import check_source_suffix
+from pypsa_app.backend.services.uploads import make_temp_path, stream_to_file_with_limit
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.tasks import (
     import_network_from_file_flow,
@@ -24,11 +21,6 @@ from pypsa_app.backend.tasks import (
 from pypsa_app.backend.utils.validation import ExternalHttpUrl
 
 router = APIRouter()
-
-
-def _iter_upload_file(file: UploadFile, chunk_size: int = 8192) -> Iterator[bytes]:
-    while chunk := file.file.read(chunk_size):
-        yield chunk
 
 
 @router.post("/", status_code=202)
@@ -45,7 +37,7 @@ async def upload_network(
     max_bytes = settings.max_upload_size_mb * 1024 * 1024
     tmp = make_temp_path(user.id, suffix)
     try:
-        stream_to_file_with_limit(_iter_upload_file(file), tmp, max_bytes)
+        stream_to_file_with_limit(iter_upload_file(file), tmp, max_bytes)
     except Exception:
         tmp.unlink(missing_ok=True)
         raise

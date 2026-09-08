@@ -19,7 +19,6 @@ import os
 import shutil
 import signal as signal_module
 import subprocess
-import threading
 import time
 import uuid
 from typing import TYPE_CHECKING
@@ -52,7 +51,6 @@ from tests.helpers.git import git
 from tests.helpers.waiting import wait_for
 
 if TYPE_CHECKING:
-    from datetime import datetime
     from pathlib import Path
 
     from fastapi import FastAPI
@@ -525,9 +523,9 @@ def test_cancellation_kills_the_process_group_and_cancels_the_row(
 # --- heartbeat ----------------------------------------------------------
 #
 # The main thread is blocked streaming the subprocess's stdout for the run's
-# whole duration, so a small helper thread is what bumps the row's heartbeat
-# instead — the reconcile poller's only way to tell a live local worker from
-# one that got SIGKILLed.
+# whole duration, so `process.supervise.heartbeat` (contracted in
+# test_process.py) bumps the row's heartbeat instead. That's the reconcile
+# poller's only way to tell a live local worker from one that got SIGKILLed.
 
 
 def test_completed_run_gets_at_least_one_heartbeat_bump(
@@ -541,48 +539,6 @@ def test_completed_run_gets_at_least_one_heartbeat_bump(
 
     db.expire_all()
     assert db.get(Run, run.id).heartbeat_at is not None
-
-
-def test_heartbeat_loop_bumps_the_row_until_stopped(
-    db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(run_local, "_LOCAL_HEARTBEAT_INTERVAL", 0.05)
-    project = _project(db)
-    user = db.scalar(select(User).where(User.username == "system"))
-    run = Run(
-        id=uuid.uuid4(),
-        user_id=user.id,
-        project_id=project.id,
-        workflow="irrelevant",
-        status=RunStatus.RUNNING,
-    )
-    db.add(run)
-    db.commit()
-
-    stop = threading.Event()
-    thread = threading.Thread(target=run_local._heartbeat_loop, args=(run.id, stop))
-    thread.start()
-
-    def _first_heartbeat() -> datetime | None:
-        db.expire_all()
-        return db.get(Run, run.id).heartbeat_at
-
-    try:
-        wait_for(_first_heartbeat, timeout=2.0, message="heartbeat loop never bumped")
-    finally:
-        # always stop and join the non-daemon thread, even if wait_for raised,
-        # or a failed assertion above leaks a running thread that hangs pytest
-        stop.set()
-        thread.join(timeout=2.0)
-    assert not thread.is_alive()
-
-    db.expire_all()
-    settled = db.get(Run, run.id).heartbeat_at
-    assert settled is not None
-
-    time.sleep(0.2)
-    db.expire_all()
-    assert db.get(Run, run.id).heartbeat_at == settled
 
 
 # --- the path a user takes: through the API ---------------------------------
@@ -687,10 +643,7 @@ def test_local_run_cancel_kills_the_workflow_subprocess_through_the_real_serve_l
     """
     from prefect.settings import PREFECT_SERVER_DATABASE_CONNECTION_URL
 
-    from pypsa_app.backend.tasks.serving import (
-        RUN_DEPLOYMENT_NAME,
-        start_local_prefect,
-    )
+    from pypsa_app.backend.tasks.serving import RUN_DEPLOYMENT_NAME, LocalPrefect
 
     # The flow subprocess builds its own app Settings() straight from the
     # environment, not from this process's monkeypatched settings object.
@@ -709,7 +662,7 @@ def test_local_run_cancel_kills_the_workflow_subprocess_through_the_real_serve_l
     _materialize_clone(project, origin_repo)
     add_local_backend(db)
 
-    start_local_prefect()
+    LocalPrefect().start()
     _wait_for_deployment(f"run-workflow-local/{RUN_DEPLOYMENT_NAME}")
 
     client = TestClient(app)

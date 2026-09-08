@@ -27,7 +27,6 @@ _PERSIST_FIELDS = (
     "exit_code",
     "work_dir",
     "workflow",
-    "workdir_key",
     "workdir_path",
     "configfile",
     "git_ref",
@@ -54,7 +53,6 @@ class JobRecord:
     exit_code: int | None = None
     work_dir: str | None = None
     workflow: str | None = None
-    workdir_key: str | None = None
     workdir_path: str | None = None
     configfile: str | None = None
     git_ref: str | None = None
@@ -75,7 +73,7 @@ class JobRecord:
 
         Non-None means the work dir outlives the job and must never be deleted.
         """
-        return self.workdir_key or self.workdir_path
+        return self.workdir_path
 
 
 class JobStore:
@@ -217,7 +215,6 @@ class JobStore:
         job_id: str,
         workflow: str | None = None,
         configfile: str | None = None,
-        workdir_key: str | None = None,
         workdir_path: str | None = None,
     ) -> JobRecord:
         """Create a new PENDING job and return its record."""
@@ -227,7 +224,6 @@ class JobStore:
             created_at=datetime.now(UTC),
             workflow=workflow,
             configfile=configfile,
-            workdir_key=workdir_key,
             workdir_path=workdir_path,
         )
         self._jobs[job_id] = record

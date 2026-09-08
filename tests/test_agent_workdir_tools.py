@@ -24,9 +24,8 @@ PROJECT_ID = "11111111-1111-1111-1111-111111111111"
 
 
 @pytest.fixture
-def exec_config(tmp_path: Path) -> ExecConfig:
+def exec_config() -> ExecConfig:
     return ExecConfig(
-        projects_root=str(tmp_path / "projects"),
         python="python3",
         timeout=30,
         output_cap=4096,
@@ -35,14 +34,17 @@ def exec_config(tmp_path: Path) -> ExecConfig:
 
 
 @pytest.fixture
-def project() -> ProjectDirInfo:
-    return ProjectDirInfo(project_id=PROJECT_ID, workflow_url="http://repo")
+def project(tmp_path: Path) -> ProjectDirInfo:
+    # The agent works in place, so the project directory already exists on disk.
+    workdir = tmp_path / "projects" / PROJECT_ID
+    workdir.mkdir(parents=True)
+    return ProjectDirInfo(
+        project_id=PROJECT_ID, workflow_url="http://repo", workdir=str(workdir)
+    )
 
 
 @pytest.fixture
 async def deps(exec_config: ExecConfig, project: ProjectDirInfo):
-    # The agent works in place, so the project directory already exists on disk.
-    (Path(exec_config.projects_root) / project.project_id).mkdir(parents=True)
     async with httpx.AsyncClient() as http:
         yield TurnDeps(
             app_base_url="http://app:8000",
@@ -55,7 +57,7 @@ async def deps(exec_config: ExecConfig, project: ProjectDirInfo):
 
 
 def _project_path(deps: TurnDeps) -> Path:
-    return Path(deps.exec_config.projects_root) / deps.project.project_id
+    return Path(deps.project.workdir)
 
 
 async def test_run_python_executes_in_the_project(deps: TurnDeps) -> None:

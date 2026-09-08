@@ -18,6 +18,7 @@ from prefect.exceptions import ObjectNotFound
 from prefect.flows import Flow
 from sqlalchemy import delete
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from pypsa_app.backend.errors import TaskBackendUnavailableError
 from pypsa_app.backend.models import TaskOwner, User
@@ -62,7 +63,7 @@ async def queue_task(
         msg = "Task backend is starting up, retry shortly"
         raise TaskBackendUnavailableError(msg) from e
     task_id = str(flow_run.id)
-    _record_owner(db, task_id, owner.id)
+    await run_in_threadpool(_record_owner, db, task_id, owner.id)
     logger.debug("Queued flow run", extra={"flow_name": flow.name, "task_id": task_id})
 
     return TaskQueuedResponse(

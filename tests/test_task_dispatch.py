@@ -2,7 +2,7 @@
 
 The state mapping is pinned per Prefect state type against stub flow runs, so
 a Prefect rename cannot silently change what the client polls back. One test
-drives the real local path end-to-end: `start_local_prefect()` serving the
+drives the real local path end-to-end: `LocalPrefect().start()` serving the
 deployments, a POST through the API, and the status poll to SUCCESS.
 """
 
@@ -33,7 +33,7 @@ from pypsa_app.backend.models import Network, TaskOwner, User
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.tasks import dispatch
 from pypsa_app.backend.tasks.flows import get_statistics_flow
-from pypsa_app.backend.tasks.serving import DEPLOYMENT_NAME, start_local_prefect
+from pypsa_app.backend.tasks.serving import DEPLOYMENT_NAME, LocalPrefect
 
 pytestmark = pytest.mark.prefect
 
@@ -240,14 +240,14 @@ def test_statistics_task_end_to_end_through_the_serve_loop(
     monkeypatch.setenv("DATA_DIR", settings.data_dir)
 
     _stored_network(make_record(settings.networks_path / "sample"))
-    start_local_prefect()
+    LocalPrefect().start()
     _wait_for_deployment(f"get-statistics-flow/{DEPLOYMENT_NAME}")
 
     client = TestClient(app)
     with new_session() as db:
         network_id = str(db.scalar(select(Network)).id)
 
-    # The flow subprocess persists its result where start_local_prefect pointed
+    # The flow subprocess persists its result where LocalPrefect.start pointed
     # the environment. The status poll reads in this thread, where the session
     # harness's settings context would win, so align it explicitly.
     storage = os.environ["PREFECT_LOCAL_STORAGE_PATH"]

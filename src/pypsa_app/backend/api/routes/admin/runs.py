@@ -4,19 +4,25 @@ import logging
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.api.deps import get_db, load_run, require_permission
-from pypsa_app.backend.api.pagination import FilteredListParams
+from pypsa_app.backend.api.deps import (
+    get_backend_registry,
+    get_db,
+    load_run,
+    require_permission,
+)
 from pypsa_app.backend.api.utils.admin import apply_owner_and_visibility
 from pypsa_app.backend.models import Permission, User
+from pypsa_app.backend.pagination import FilteredListParams
 from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.schemas.run import (
     RunAdminUpdate,
     RunListResponse,
     RunResponse,
 )
+from pypsa_app.backend.services.backend_registry import BackendRegistry
 from pypsa_app.backend.services.run_queries import delete_run_and_remote, list_runs_page
 
 router = APIRouter()
@@ -25,7 +31,7 @@ logger = logging.getLogger(__name__)
 
 @router.get("/runs")
 def list_all_runs(
-    filters: Annotated[FilteredListParams, Depends()],
+    filters: Annotated[FilteredListParams, Query()],
     db: Annotated[Session, Depends(get_db)],
     admin: Annotated[User, Depends(require_permission(Permission.RUNS_MANAGE_ALL))],
 ) -> RunListResponse:
@@ -69,12 +75,13 @@ def delete_run_admin(
     run_id: UUID,
     db: Annotated[Session, Depends(get_db)],
     admin: Annotated[User, Depends(require_permission(Permission.RUNS_MANAGE_ALL))],
+    registry: Annotated[BackendRegistry, Depends(get_backend_registry)],
 ) -> MessageResponse:
     """Delete any run (admin only)"""
     run = load_run(db, run_id)
     if not run:
         raise HTTPException(404, "Run not found")
 
-    message = delete_run_and_remote(run, db)
+    message = delete_run_and_remote(run, db, registry)
     logger.info("Run deleted by admin: %s by %s", run_id, admin.username)
     return MessageResponse(message=message)

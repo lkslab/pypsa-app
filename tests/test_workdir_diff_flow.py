@@ -16,7 +16,6 @@ import re
 import subprocess
 import time
 import uuid
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
@@ -32,7 +31,11 @@ from pypsa_app.backend.main import create_app
 from pypsa_app.backend.models import Project, SnakedispatchBackend
 from pypsa_app.backend.services import project_workdir, workdir_git
 from pypsa_app.backend.services.project_workdir import project_dir
-from pypsa_app.backend.services.workspace import clone_workspace, ensure_ground_truth
+from pypsa_app.backend.services.workspace import (
+    WorkspaceRequestError,
+    clone_workspace,
+    ensure_ground_truth,
+)
 from tests.helpers.flows import (
     create_project,
     create_project_full,
@@ -42,6 +45,8 @@ from tests.helpers.flows import (
 )
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from fastapi import FastAPI
 
 pytestmark = pytest.mark.prefect
@@ -253,56 +258,102 @@ def test_clone_workspace_is_idempotent_once(app: FastAPI, db, tmp_path) -> None:
         assert pinned.workflow_sha == first
 
 
+def test_clone_workspace_treats_an_existing_clone_as_already_in_progress(
+    app: FastAPI, db, tmp_path
+) -> None:
+    """A concurrent writer's `.git` dir must never be reclone'd into.
+
+    Simulates the race the review flagged: another clone_workspace call already
+    cloned into the workdir (complete, in this test) before this one runs. A
+    second `git clone` into that non-empty directory would fail with git's own
+    stderr naming the absolute destination path, breaching the
+    detail-never-a-path rule. Reading the existing clone's state instead avoids
+    that entirely.
+    """
+    repo = _make_local_repo(tmp_path)
+    project = Project(user_id=_only_user(db), name="p")
+    db.add(project)
+    db.commit()
+    project_id = project.id
+
+    dest = provisioned_dir(project_id)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["git", "clone", repo, str(dest)], check=True, capture_output=True)
+    head_sha = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=dest,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+
+    sha = clone_workspace(project_id, repo, "master")
+
+    assert sha == head_sha
+    with new_session() as fresh:
+        pinned = fresh.get(Project, project_id)
+        assert pinned.workflow_sha == sha
+
+
+def test_clone_workspace_non_git_non_empty_target_error_has_no_path(
+    app: FastAPI, db, tmp_path
+) -> None:
+    """The refusal names the rule, never the server's internal workdir path."""
+    repo = _make_local_repo(tmp_path)
+    project = Project(user_id=_only_user(db), name="p")
+    db.add(project)
+    db.commit()
+    project_id = project.id
+
+    dest = provisioned_dir(project_id)
+    dest.mkdir(parents=True)
+    (dest / "leftover.txt").write_text("not a clone")
+
+    with pytest.raises(WorkspaceRequestError) as exc_info:
+        clone_workspace(project_id, repo, "master")
+
+    assert str(dest) not in str(exc_info.value)
+    assert str(dest.parent) not in str(exc_info.value)
+
+
 # --- workspace routes, against a stubbed clone ---------------------------
 
 
 @pytest.fixture
 def clone_stub(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Patch LocalBackend so prepare_keyed materializes a real git repo in place."""
-    from snakedispatch.backends.base import KeyedPrepareResult
+    """Patch workdir_git.clone_repo to materialize a real git repo in place.
 
-    class _Stub:
-        def __init__(self, config: object) -> None:
-            self._root = config.workdir_root
+    Real network clones are out of scope for a unit-level test: the pinned
+    ``workflow_url`` is whatever the caller passes, unrelated to what actually
+    lands on disk here.
+    """
 
-        async def prepare_keyed(
-            self,
-            *,
-            job_id: str,
-            workdir_key: str,
-            workflow_url: str,
-            git_ref: str | None,
-        ) -> object:
-            clone = Path(self._root) / workdir_key
-            clone.mkdir(parents=True, exist_ok=True)
+    def _fake_clone(_url: str, dest: Path, _ref: str | None = None) -> None:
+        dest.mkdir(parents=True, exist_ok=True)
 
-            def g(*args: str) -> str:
-                return subprocess.run(
-                    ["git", *args],
-                    cwd=clone,
-                    check=True,
-                    capture_output=True,
-                    text=True,
-                ).stdout.strip()
+        def g(*args: str) -> str:
+            return subprocess.run(
+                ["git", *args],
+                cwd=dest,
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout.strip()
 
-            g("init", "-b", "main")
-            g(
-                "-c",
-                "user.email=t@t",
-                "-c",
-                "user.name=t",
-                "commit",
-                "--allow-empty",
-                "-m",
-                "i",
-            )
-            (clone / ".git" / "info" / "exclude").write_text(".pypsa-app/\n")
-            sha = g("rev-parse", "HEAD")
-            return KeyedPrepareResult(
-                work_dir=str(clone), git_ref=git_ref, git_sha=sha, git_dirty=False
-            )
+        g("init", "-b", "main")
+        g(
+            "-c",
+            "user.email=t@t",
+            "-c",
+            "user.name=t",
+            "commit",
+            "--allow-empty",
+            "-m",
+            "i",
+        )
+        (dest / ".git" / "info" / "exclude").write_text(".pypsa-app/\n")
 
-    monkeypatch.setattr("snakedispatch.backends.local.LocalBackend", _Stub)
+    monkeypatch.setattr(workdir_git, "clone_repo", _fake_clone)
 
 
 def _wait_ready(client: TestClient, project_id: str) -> dict:

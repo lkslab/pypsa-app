@@ -5858,6 +5858,7 @@
       }
      },
      {
+      "description": "JSON-encoded FilterAst (see backend.filters).",
       "in": "query",
       "name": "filter_q",
       "required": false,
@@ -5870,6 +5871,7 @@
          "type": "null"
         }
        ],
+       "description": "JSON-encoded FilterAst (see backend.filters).",
        "title": "Filter Q"
       }
      }
@@ -6085,6 +6087,7 @@
       }
      },
      {
+      "description": "JSON-encoded FilterAst (see backend.filters).",
       "in": "query",
       "name": "filter_q",
       "required": false,
@@ -6097,6 +6100,7 @@
          "type": "null"
         }
        ],
+       "description": "JSON-encoded FilterAst (see backend.filters).",
        "title": "Filter Q"
       }
      }
@@ -6290,6 +6294,7 @@
       }
      },
      {
+      "description": "JSON-encoded FilterAst (see backend.filters).",
       "in": "query",
       "name": "filter_q",
       "required": false,
@@ -6302,6 +6307,7 @@
          "type": "null"
         }
        ],
+       "description": "JSON-encoded FilterAst (see backend.filters).",
        "title": "Filter Q"
       }
      }
@@ -7619,7 +7625,7 @@
   },
   "/api/v1/agent/runs": {
    "post": {
-    "description": "Dispatch a run in the session's project workdir.\n\nA provisioned project runs a keyed clone of its pinned workflow. A\nregistered project runs the user's checkout in place, like the runs route.\nOne creation path for every backend: ``dispatch_run`` picks the flow that\nexecutes it.",
+    "description": "Dispatch a run in the session's project workdir.\n\nA provisioned project runs its pinned workflow's workspace clone in\nplace. A registered project runs the user's checkout in place, like the\nruns route. One creation path for every backend: ``dispatch_run`` picks\nthe flow that executes it.",
     "operationId": "create_agent_run_api_v1_agent_runs_post",
     "parameters": [
      {
@@ -8214,7 +8220,7 @@
     ]
    },
    "post": {
-    "description": "Async on purpose. start_turn needs the running event loop, and a sync\nroute would execute in a threadpool thread without one.",
+    "description": "Async on purpose. turns.start needs the running event loop, and a sync\nroute would execute in a threadpool thread without one. Every DB touch\nbehind the refusals and the new message pair happens in `open_turn`,\noff the loop.",
     "operationId": "post_message_api_v1_agent_sessions__session_id__messages_post",
     "parameters": [
      {
@@ -8623,6 +8629,7 @@
       }
      },
      {
+      "description": "JSON-encoded FilterAst (see backend.filters).",
       "in": "query",
       "name": "filter_q",
       "required": false,
@@ -8635,6 +8642,7 @@
          "type": "null"
         }
        ],
+       "description": "JSON-encoded FilterAst (see backend.filters).",
        "title": "Filter Q"
       }
      }
@@ -9294,6 +9302,7 @@
       }
      },
      {
+      "description": "JSON-encoded FilterAst (see backend.filters).",
       "in": "query",
       "name": "filter_q",
       "required": false,
@@ -9306,6 +9315,7 @@
          "type": "null"
         }
        ],
+       "description": "JSON-encoded FilterAst (see backend.filters).",
        "title": "Filter Q"
       }
      }
@@ -9380,7 +9390,7 @@
   },
   "/api/v1/projects/browse": {
    "get": {
-    "description": "List the immediate children of a directory, for picking one in the UI.\n\nDirectories and registerable network files (`.nc`, `.h5`, `.xlsx`).\nDot-prefixed names stay hidden, the same rule the workdir listing applies.",
+    "description": "List the immediate children of a directory, for picking one in the UI.",
     "operationId": "browse_directories_api_v1_projects_browse_get",
     "parameters": [
      {
@@ -10548,6 +10558,7 @@
       }
      },
      {
+      "description": "JSON-encoded FilterAst (see backend.filters).",
       "in": "query",
       "name": "filter_q",
       "required": false,
@@ -10560,6 +10571,7 @@
          "type": "null"
         }
        ],
+       "description": "JSON-encoded FilterAst (see backend.filters).",
        "title": "Filter Q"
       }
      }

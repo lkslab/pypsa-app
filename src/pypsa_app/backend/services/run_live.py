@@ -57,6 +57,10 @@ _DRAIN_MIN_WAIT = 2.0
 # Absolute ceiling on the drain phase, regardless of activity, so a backend
 # that never goes quiet can't hang a caller forever.
 _DRAIN_TIMEOUT = 10.0
+# How often to poll a run's row while awaiting its Snakedispatch job id. Short
+# is fine, this window is just the wrapper flow's own submit round trip, not
+# the remote job's runtime.
+HPC_SUBMIT_POLL_INTERVAL = 1.0
 
 
 _NO_WORKFLOW_DATA_MSG = "Workflow data not available for this run"
@@ -248,13 +252,33 @@ async def prefect_log_text(flow_run_id: uuid.UUID) -> str:
     return "\n".join(lines) + ("\n" if lines else "")
 
 
+async def await_hpc_job_id(run_id: uuid.UUID) -> uuid.UUID | None:
+    """Poll until the row gets a Snakedispatch job id, or settles terminal.
+
+    None means the row went terminal without ever getting one — a submit
+    failure — so the caller falls back to the wrapper flow's own Prefect
+    logs, which carry that failure's context. Each tick opens its own short
+    session rather than holding one across the sleep.
+    """
+    while True:
+        with new_session() as db:
+            row = db.get(Run, run_id)
+            if row is None:
+                return None
+            if row.snakedispatch_job_id is not None:
+                return row.snakedispatch_job_id
+            if row.status in TERMINAL_STATUSES:
+                return None
+        await asyncio.sleep(HPC_SUBMIT_POLL_INTERVAL)
+
+
 async def cancel_prefect_run(flow_run_id: uuid.UUID) -> None:
     """Ask Prefect to cancel a flow run. Best-effort: a vanished run is fine.
 
     Setting Cancelling rather than Cancelled hands the transition to Prefect's
     own orchestration and to the flow itself, which is what actually tears
-    down the snakemake process group (``tasks/run_flows.py``'s
-    ``_terminate_group``, run from the flow's ``finally``).
+    down the snakemake process group (``process/supervise.py``'s
+    ``supervise``, run from the flow's ``finally``).
     """
     async with get_client() as client:
         with contextlib.suppress(ObjectNotFound):
@@ -327,7 +351,9 @@ def local_run_workflow(project: Project) -> dict[str, Any]:
 
 
 __all__ = [
+    "HPC_SUBMIT_POLL_INTERVAL",
     "NoWorkflowDataError",
+    "await_hpc_job_id",
     "cancel_prefect_run",
     "local_run_workflow",
     "prefect_log_sse",

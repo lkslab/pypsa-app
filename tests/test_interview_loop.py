@@ -273,9 +273,9 @@ async def test_interview_loop_walks_policy_to_post_oracle(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(knowledge_tools, "_ready", {str(KNOWLEDGE_ROOT)})
-    # _prepare_resume never calls start_turn itself, but a resume that did
+    # _prepare_resume never calls turns.start itself, but a resume that did
     # would otherwise try to reach a real model. Stubbed defensively.
-    monkeypatch.setattr(resume_module, "start_turn", lambda **_kw: None)
+    monkeypatch.setattr(app.state.turns, "start", lambda **_kw: None)
 
     user = db.scalar(select(User).where(User.username == "system"))
     repo = _local_git_repo(tmp_path)
@@ -291,7 +291,9 @@ async def test_interview_loop_walks_policy_to_post_oracle(
             app_base_url="http://app:8000",
             turn_token=token,
             http=http,
-            project=ProjectDirInfo(project_id=str(project.id), workflow_url=None),
+            project=ProjectDirInfo(
+                project_id=str(project.id), workflow_url=None, workdir=str(repo)
+            ),
             knowledge=KnowledgeConfig(root=str(KNOWLEDGE_ROOT)),
         )
 
@@ -367,7 +369,9 @@ async def test_interview_loop_walks_policy_to_post_oracle(
         assert settled.status is RunStatus.COMPLETED
 
         # 6. _prepare_resume settles the bundle and reports the verdict.
-        resume_payload = resume_module._prepare_resume(run_id)
+        resume_payload = resume_module._prepare_resume(
+            run_id, app.state.backend_registry
+        )
         assert resume_payload is not None
         assert "Bundle verdict: pass" in resume_payload["prompt"]
 

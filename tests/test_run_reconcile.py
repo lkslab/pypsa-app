@@ -21,13 +21,25 @@ from prefect import flow
 from prefect.client.orchestration import get_client
 from prefect.client.schemas.objects import StateType
 from prefect.states import State
+from sqlalchemy import select
 
 import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.main import create_app
-from pypsa_app.backend.models import AgentSession, Run, RunStatus, User, UserRole
+from pypsa_app.backend.models import (
+    AgentSession,
+    Run,
+    RunStatus,
+    SnakedispatchBackend,
+    User,
+    UserRole,
+)
 from pypsa_app.backend.services import run_reconcile
-from pypsa_app.backend.services.agent import resume as resume_module
+from pypsa_app.backend.services.agent.turns import TurnRegistry
+from pypsa_app.backend.services.backend_registry import (
+    LOCAL_BACKEND_NAME,
+    BackendRegistry,
+)
 from pypsa_app.backend.services.callback import PendingCallback
 from pypsa_app.backend.services.run_status import (
     REASON_NO_WORKER,
@@ -35,6 +47,7 @@ from pypsa_app.backend.services.run_status import (
     REASON_TIMED_OUT,
     REASON_WORKER_LOST,
 )
+from pypsa_app.backend.tasks.serving import LocalPrefect
 from tests.helpers.flows import new_flow_run
 
 if TYPE_CHECKING:
@@ -664,9 +677,8 @@ async def test_run_reconcile_loop_resumes_a_settled_agent_run(
     db.commit()
 
     turn_calls: list[dict[str, object]] = []
-    monkeypatch.setattr(
-        resume_module, "start_turn", lambda **kwargs: turn_calls.append(kwargs)
-    )
+    turns = TurnRegistry()
+    monkeypatch.setattr(turns, "start", lambda **kwargs: turn_calls.append(kwargs))
 
     real_sleep = asyncio.sleep
     sleep_calls = 0
@@ -681,13 +693,15 @@ async def test_run_reconcile_loop_resumes_a_settled_agent_run(
     monkeypatch.setattr(run_reconcile.asyncio, "sleep", fake_sleep)
 
     with pytest.raises(asyncio.CancelledError):
+        # The loop's own `finally` awaits whatever resume task it scheduled
+        # just before this cancellation, so it has already finished by the
+        # time this call returns; no separate gather is needed here.
         await run_reconcile.run_reconcile_loop(
-            interval=0, health=run_reconcile.ReconcileHealth()
+            interval=0,
+            health=run_reconcile.ReconcileHealth(),
+            registry=BackendRegistry(),
+            turns=turns,
         )
-
-    # The resume runs as a fire-and-forget task created just before the
-    # loop's cancelling sleep; give it a chance to actually finish.
-    await asyncio.gather(*run_reconcile._background_tasks, return_exceptions=True)
 
     assert len(turn_calls) == 1
     assert turn_calls[0]["session_id"] == session.id
@@ -737,7 +751,9 @@ async def test_run_reconcile_loop_logs_warning_below_escalation_threshold(
         caplog.at_level(logging.WARNING, logger=run_reconcile.__name__),
         pytest.raises(asyncio.CancelledError),
     ):
-        await run_reconcile.run_reconcile_loop(interval=0, health=health)
+        await run_reconcile.run_reconcile_loop(
+            interval=0, health=health, registry=BackendRegistry(), turns=TurnRegistry()
+        )
 
     assert health.consecutive_failures == below_threshold
     assert health.total_failures == below_threshold
@@ -760,7 +776,9 @@ async def test_run_reconcile_loop_escalates_at_threshold(
         caplog.at_level(logging.WARNING, logger=run_reconcile.__name__),
         pytest.raises(asyncio.CancelledError),
     ):
-        await run_reconcile.run_reconcile_loop(interval=0, health=health)
+        await run_reconcile.run_reconcile_loop(
+            interval=0, health=health, registry=BackendRegistry(), turns=TurnRegistry()
+        )
 
     assert health.consecutive_failures == threshold
     assert health.escalated is True
@@ -796,7 +814,9 @@ async def test_run_reconcile_loop_recovers_after_failures_resets_counter(
         caplog.at_level(logging.INFO, logger=run_reconcile.__name__),
         pytest.raises(asyncio.CancelledError),
     ):
-        await run_reconcile.run_reconcile_loop(interval=0, health=health)
+        await run_reconcile.run_reconcile_loop(
+            interval=0, health=health, registry=BackendRegistry(), turns=TurnRegistry()
+        )
 
     assert health.consecutive_failures == 0
     assert health.total_failures == failures_before_recovery
@@ -812,7 +832,12 @@ async def test_run_reconcile_loop_recovers_after_failures_resets_counter(
 
 def test_lifespan_exposes_reconcile_health_on_app_state(app_factory) -> None:
     """create_app's lifespan constructs the ReconcileHealth and stores it on
-    app.state, regardless of whether the reconcile loop actually starts."""
+    app.state, regardless of whether the reconcile loop actually starts. It
+    also syncs the configured backends into the DB and loads them into
+    app.state.backend_registry (local mode's sentinel here, since the unit
+    suite always runs with the runs deps installed), and exposes the turn
+    registry and the local-serving object every route/health check reaches
+    through app.state too."""
     app_factory()  # isolated sqlite db, migrated, settings patched onto tmp_path
 
     real_app = create_app(settings_module.settings)
@@ -820,3 +845,16 @@ def test_lifespan_exposes_reconcile_health_on_app_state(app_factory) -> None:
         pass
 
     assert isinstance(real_app.state.reconcile_health, run_reconcile.ReconcileHealth)
+    assert isinstance(real_app.state.turns, TurnRegistry)
+    assert isinstance(real_app.state.local_prefect, LocalPrefect)
+
+    registry = real_app.state.backend_registry
+    assert isinstance(registry, BackendRegistry)
+    with new_session() as fresh:
+        local_row = fresh.scalar(
+            select(SnakedispatchBackend).where(
+                SnakedispatchBackend.name == LOCAL_BACKEND_NAME
+            )
+        )
+    assert local_row is not None
+    assert registry.get_name(local_row.id) == LOCAL_BACKEND_NAME
