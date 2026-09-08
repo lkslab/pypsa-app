@@ -46,6 +46,8 @@ complete the fixtures (shared bases: `VERSION`, `ME`, `RUN`, `LIST_META`), never
 cast past the check; an explicit status or function body opts out.
 
 ### Pre-commit (ruff, codespell, gitleaks, actionlint, etc.)
+
+The single lint gate, in both `make check` and CI's Pre-commit + Mypy job — no separate ruff step.
 ```bash
 pre-commit run --all-files
 ```
@@ -112,9 +114,9 @@ bind-mounted to a `data/fixture-repo/` inode that `build_fixture_repo.sh` has si
 Both suites must stay re-runnable against a stack that is never reset: unique names everywhere, no
 assertions on list length or emptiness.
 
-Ruff runs repo-wide (`make check`, CI, and `pre-commit run --all-files` all call plain
-`ruff check .` / `ruff format --check .`; pyproject excludes still govern what it skips). `tests/`
-is ruff-clean, with `SLF001` (private-member access) exempted under the shared
+Pre-commit is the lint gate repo-wide (`make check` and CI's Pre-commit + Mypy job both run
+`pre-commit run --all-files`; pyproject excludes still govern what ruff, one of its hooks, skips).
+`tests/` is ruff-clean, with `SLF001` (private-member access) exempted under the shared
 `{test,tests,examples,doc,docs}/**` per-file-ignore block, since tests legitimately reach into
 private members.
 
@@ -250,3 +252,4 @@ validates every stack shape renders, without starting anything.
 - **Broad excepts.** `except Exception` is allowed at four kinds of site: cleanup-then-reraise (`unlink`/`rmtree`/`rollback` then bare `raise`, no log needed); a best-effort side effect whose failure must not fail the caller (cancel, callback, cache access, startup backend probe); fault isolation so the rest of a batch, loop, flow wrapper, or referee check proceeds; a liveness probe whose `False` return is the whole report. Every swallow logs at WARNING or above with `exc_info=True` and the subject id (run, task, key), or records the failure in the result the caller reads (a referee `Verdict`, a flow's error field, the plots CLI's one stderr line). Probes log at DEBUG. `# noqa: BLE001` is legal only where the body neither re-raises nor logs with `exc_info`, and every such noqa carries a trailing reason.
 - **Subprocesses.** Every subprocess goes through `backend/process/command.py` (`run_command`, `run_git`) or `process/supervise.py`; no direct `subprocess` import elsewhere in `pypsa_app/backend`.
 - **Logging.** Log context goes through `extra={...}` with the subject id; request/run/task ids come from `observability/correlation.py` contextvars and are never passed by hand.
+- **Quality gates.** mypy strict and coverage span `src/pypsa_app`, `src/agent`, `src/snakedispatch`; pre-commit is the lint gate; `scripts/check_compose.sh` validates every compose stack shape.
