@@ -186,7 +186,7 @@ jobs:
           -e POSTGRES_USER=test -e POSTGRES_PASSWORD=test -e POSTGRES_DB=test postgres:18-alpine
         PORT=$(docker port "$CID" 5432/tcp | head -1 | sed 's/.*://')
         echo "TEST_POSTGRES_URL=postgresql+psycopg2://test:test@localhost:$PORT/test" >> "$GITHUB_ENV"
-        for i in $(seq 1 30); do docker exec "$CID" pg_isready -U test -d test && exit 0; sleep 2; done
+        for _ in $(seq 1 30); do docker exec "$CID" pg_isready -U test -d test && exit 0; sleep 2; done
         docker logs "$CID"; exit 1
     - name: Run pytest
       run: >
