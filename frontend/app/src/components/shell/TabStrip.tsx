@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react"
-import { FileText, GitCompareArrows, X, type LucideIcon } from "lucide-react"
+import { FileCode2, FileText, GitCompareArrows, X, type LucideIcon } from "lucide-react"
 import { IconButton } from "@/components/icon-button"
 import { PypsaIcon } from "@/components/PypsaIcon"
 import {
@@ -15,6 +15,7 @@ import { autoScrollForElements } from "@atlaskit/pragmatic-drag-and-drop-auto-sc
 import { isTabDragData, type TabDragData, type TailDropData } from "./use-tab-drop"
 import { useEdgeDraggable } from "./use-edge-drag"
 import { useNetwork, useReport } from "@/lib/api/queries"
+import { basename } from "@/lib/format"
 import { ReportsMenu } from "@/features/reports"
 import { requestCloseOthers, requestCloseTab } from "@/stores/close-guard"
 import {
@@ -32,6 +33,7 @@ const ICONS: Record<TabDescriptor["kind"], LucideIcon> = {
   network: PypsaIcon,
   report: FileText,
   changes: GitCompareArrows,
+  file: FileCode2,
 }
 
 function NetworkName({ networkId }: { networkId: string }) {
@@ -50,6 +52,7 @@ function ReportName({ reportId }: { reportId: string }) {
 function Title({ desc }: { desc: TabDescriptor }) {
   if (desc.kind === "network") return <NetworkName networkId={desc.networkId} />
   if (desc.kind === "report") return <ReportName reportId={desc.reportId} />
+  if (desc.kind === "file") return <>{basename(desc.path)}</>
   return <>Changes</>
 }
 

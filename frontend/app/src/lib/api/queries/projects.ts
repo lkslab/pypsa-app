@@ -93,6 +93,55 @@ export function useWorkdirDir(projectId: string | undefined, path: string, live 
   })
 }
 
+/** A file's text is capped at this many bytes; past it the viewer says so. */
+export const WORKDIR_FILE_TEXT_MAX = 2 * 1024 * 1024
+
+export interface WorkdirFileText {
+  text: string
+  /** The response was cut at WORKDIR_FILE_TEXT_MAX bytes. */
+  truncated: boolean
+}
+
+/**
+ * One workdir file as plain text, for the file tab. The route streams the
+ * whole file, so the reader stops at the cap rather than holding a multi-GB
+ * results file in memory.
+ */
+export function useWorkdirFileText(projectId: string | undefined, path: string) {
+  return useQuery({
+    queryKey: keys.projectWorkdirFile(projectId, path),
+    queryFn: async (): Promise<WorkdirFileText> => {
+      const res = await api.GET("/api/v1/projects/{project_id}/workdir/{path}", {
+        params: { path: { project_id: projectId!, path }, query: { format: "text" } },
+        parseAs: "stream",
+      })
+      if (res.error !== undefined || !res.response.ok) {
+        const err = res.error as { detail?: unknown } | undefined
+        const detail = err?.detail ?? res.response.statusText
+        throw new ApiError(res.response.status, typeof detail === "string" ? detail : JSON.stringify(detail))
+      }
+      if (!res.response.body) throw new ApiError(res.response.status, "Empty response body")
+      const reader = res.response.body.getReader()
+      const decoder = new TextDecoder()
+      let text = ""
+      let read = 0
+      for (;;) {
+        const { done, value } = await reader.read()
+        if (done) break
+        read += value.byteLength
+        text += decoder.decode(value, { stream: true })
+        if (read >= WORKDIR_FILE_TEXT_MAX) {
+          await reader.cancel()
+          return { text, truncated: true }
+        }
+      }
+      return { text: text + decoder.decode(), truncated: false }
+    },
+    enabled: !!projectId && !!path,
+    staleTime: 5000,
+  })
+}
+
 /**
  * Promote a produced workdir file into a project-owned network. The new network
  * joins the lists and the project contents, both on screen already, so there is

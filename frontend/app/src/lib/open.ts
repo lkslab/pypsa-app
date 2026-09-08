@@ -2,7 +2,7 @@ import { useCallback } from "react"
 import { useNavigate } from "react-router"
 import { useProjectContents } from "@/lib/api/queries"
 import type { ProjectContentsResponse } from "@/lib/api/client"
-import { openTab, type TabDescriptor } from "@/stores/tabs"
+import { encodePath, openTab, type TabDescriptor } from "@/stores/tabs"
 
 /**
  * Artifact navigation and project-membership logic, built on queries, the
@@ -24,8 +24,9 @@ export type Membership = "member" | "stranger" | "unreachable" | "pending"
 export type MemberCheck = (desc: TabDescriptor) => Membership
 
 export function memberOf(contents: ProjectContentsResponse | undefined, desc: TabDescriptor): boolean | undefined {
-  // The changes view is the project's own, not an artifact it may or may not hold.
-  if (desc.kind === "changes") return true
+  // The changes view is the project's own, not an artifact it may or may not
+  // hold, and a file tab speaks for a path in the project's own workdir.
+  if (desc.kind === "changes" || desc.kind === "file") return true
   if (!contents) return undefined
   return desc.kind === "network"
     ? contents.networks.some((n) => n.id === desc.networkId)
@@ -89,6 +90,7 @@ export const projectPath = (projectId: string, desc: TabDescriptor): string => {
   const base = `/projects/${projectId}`
   if (desc.kind === "network") return `${base}/networks/${desc.networkId}`
   if (desc.kind === "report") return `${base}/reports/${desc.reportId}`
+  if (desc.kind === "file") return `${base}/files/${encodePath(desc.path)}`
   return `${base}/changes`
 }
 
