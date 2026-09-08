@@ -16,7 +16,7 @@ FOLLOW = nohup $(COMPOSE) logs -f > .compose.log 2>&1 & echo "logs -> .compose.l
 # after one `make dev` frontend edits are live (hard-refresh); backend uses --reload.
 WATCH = cd frontend/app && nohup npx vite build --watch > ../../.vite.log 2>&1 & echo "frontend watch -> .vite.log"
 
-.PHONY: dev check migration down logs test-stack-up test-stack-up-isolated test-stack-down test-stack-down-isolated test-integration test-e2e
+.PHONY: dev check check-compose migration down logs test-stack-up test-stack-up-isolated test-stack-down test-stack-down-isolated test-integration test-e2e
 
 # Regenerate the single squashed Alembic revision, bumping its id. Deletes the
 # current revision and autogenerates a fresh one from the models, then applies
@@ -55,6 +55,11 @@ check:
 	bash scripts/design-lint.sh
 	cd frontend/app && npm run lint
 	cd frontend/app && npm run build
+
+# Renders every compose stack shape (dev, test, isolated, preview) to prove they
+# still resolve. Docker-only, so kept out of `check`, which stays Docker-free.
+check-compose:
+	bash scripts/check_compose.sh
 
 # Stops the stack and the disowned frontend watcher.
 down:

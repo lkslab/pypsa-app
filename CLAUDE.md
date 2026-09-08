@@ -61,6 +61,8 @@ make test-stack-up     # boot the stack the integration/e2e suites run against
 make test-integration  # black-box HTTP suite against that stack
 make test-e2e          # Playwright browser journeys against that stack
 make test-stack-down   # tear it down (-v, so the next boot starts empty)
+
+make check-compose  # render every compose stack shape (dev/test/isolated/preview), Docker-only, not part of `make check`
 ```
 
 `make dev` is live: the `api` container bind-mounts `src/` and runs with `--reload`, and a
@@ -224,61 +226,19 @@ curl -X POST http://localhost:8000/api/v1/runs/ \
   -d '{"project_id": "<project-uuid>", "configfile": "config/test/config.validator.yaml", "backend_id": "<backend-uuid>"}'
 ```
 
-## Remote Dev Instance (app-dev.pypsa.org)
+## Previews (dev.pypsa.org)
 
-A staging instance runs on `pypsa-app` (SSH alias). The image is built and pushed by manually dispatching the `Release` workflow (`.github/workflows/release-docker.yaml`); the stack on the VPS pulls `ghcr.io/pypsa/pypsa-app:main`.
-
-### Server layout
-
-Compose files live in the **separate** `pypsa-stack` repo at `/home/lkstrp/lt_data/Code/ensys/pypsa-stack/pypsa-app/` and are synced to the VPS via `./sync.sh pypsa-app` (rsync to `~/` on host). Deployed path on VPS: `/opt/pypsa-app-infra/` (legacy — `sync.sh` targets `~/`, see pypsa-stack CLAUDE.md for current layout).
-
-```
-pypsa-stack/pypsa-app/
-├── traefik/
-│   ├── compose.yaml              # Traefik + error-pages nginx + Cloudflare tunnel
-│   └── config/                   # Traefik static/dynamic config
-└── app-dev/
-    ├── compose.yaml              # All app services (postgres, redis, app, celery, snakedispatch, error-pages-init)
-    ├── config.slurm_ssh.yaml     # Snakedispatch → HPC cluster config
-    ├── ssh_key                   # SSH key for HPC access
-    └── data/                     # Persistent data (snakedispatch + pypsa-app)
-```
-
-Error pages HTML source: `src/pypsa_app/backend/static/error-pages/` (baked into Docker image, copied to shared volume by `error-pages-init` container).
-
-### Services (all on `pypsa-app` host)
-
-| Container | Image | Purpose |
-|-----------|-------|---------|
-| `pypsa-app-dev` | `ghcr.io/pypsa/pypsa-app:main` | App at app-dev.pypsa.org |
-| `pypsa-celery-worker-dev` | `ghcr.io/pypsa/pypsa-app:main` | Celery worker (stale: the app dropped Celery for Prefect, pypsa-stack must swap in prefect-server + `python -m pypsa_app.worker`) |
-| `snakedispatch-cluster-1-dev` | `ghcr.io/pypsa/snakedispatch:main` | Snakedispatch → HPC |
-| `pypsa-postgres` | `postgres:18-alpine` | PostgreSQL |
-| `pypsa-redis` | `redis:8-alpine` | Redis |
-| `error-pages` | `nginx:alpine` | Serves 503 page when app is down |
-| `error-pages-init-dev` | `ghcr.io/pypsa/pypsa-app:main` | Copies error pages to shared volume |
-| `pypsa-app-alloy` | `grafana/alloy:latest` | Pushes host + container metrics + Docker logs to pypsa-ops monitoring stack (CF Access service token auth) |
-
-### Common operations
-
-```bash
-# SSH to server
-ssh pypsa-app
-
-# Restart app stack
-cd /opt/pypsa-app-infra/app-dev && docker compose up -d
-
-# Restart snakedispatch after config change
-cd /opt/pypsa-app-infra/app-dev && docker compose restart snakedispatch-cluster-1
-
-# View logs
-docker logs pypsa-app-dev --tail 50
-docker logs snakedispatch-cluster-1-dev --tail 50
-
-# Change HPC target cluster
-# Edit /opt/pypsa-app-infra/app-dev/config.slurm_ssh.yaml (host field)
-# Then restart snakedispatch-cluster-1
-```
+`.github/workflows/release-docker.yaml` builds and pushes a per-SHA image to
+`ghcr.io/lkslab/pypsa-app` on every PR that can change it and on `main`. A
+reconciler in the separate infra repo watches those tags and deploys each open
+PR to `pr-<n>.dev.pypsa.org`, stacking `compose/compose.yaml` +
+`compose/compose.test.yaml` + `compose/compose.preview.yaml` (image-run
+topology: pulls the tag instead of building, no host ports, routed through the
+VM's traefik). The persistent `dev.pypsa.org` adds `compose/compose.dev.yaml`
+on top and tracks `:main`. The reconciler seeds a fresh deploy with
+`scripts/preview_seed.sh` and posts the sticky preview-URL PR comment with
+`scripts/preview_comment.sh`. `make check-compose` (`scripts/check_compose.sh`)
+validates every stack shape renders, without starting anything.
 
 ## Code Style
 

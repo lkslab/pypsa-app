@@ -87,6 +87,17 @@ jobs:
         files: frontend/app/coverage/lcov.info
         flags: frontend
 
+  compose:
+    name: Compose config
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    timeout-minutes: 10
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+    - name: Validate compose stacks
+      run: bash scripts/check_compose.sh
+
   lint:
     name: Lint + Mypy
     runs-on: blacksmith-2vcpu-ubuntu-2404

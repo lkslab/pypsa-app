@@ -3,12 +3,12 @@ name: Release
 on:
   workflow_dispatch:
   # Publish a per-SHA image the VM preview reconciler pulls (see scripts/preview_deploy.sh).
-  # Frontend paths only, matching the preview trigger.
+  # Every PR that can change the image, so previews always run current code.
   push:
     branches: [main]
   pull_request:
     types: [opened, reopened, synchronize]
-    paths: ['frontend/**']
+    paths-ignore: ['**.md']
 
 permissions: {}
 
