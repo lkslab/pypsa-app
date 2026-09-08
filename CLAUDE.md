@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-dev-chain: github-issues
+dev-chain: forgejo lkstrp/pypsa-app
 
 GitHub issues/PRs currently live on `lkslab/pypsa-app`, not `PyPSA/pypsa-app`. Use `--repo lkslab/pypsa-app` for all `gh` operations.
 
