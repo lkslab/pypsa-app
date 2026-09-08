@@ -1,8 +1,8 @@
 /**
- * Seam test for `DataTableRoot` on v9's `useTable`: renders the root with a
+ * Seam test for `DataTableRoot` on v9's `useTable`. Renders the root with a
  * probe child that reads `useDataTable()` and writes what it sees into the
- * DOM, so behavior tsc cannot see (pagination, pinning, selection, sorting,
- * meta passthrough) gets exercised end to end.
+ * DOM, exercising behavior tsc can't see (pagination, pinning, selection,
+ * sorting, meta passthrough).
  */
 import { fireEvent, render, screen } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"

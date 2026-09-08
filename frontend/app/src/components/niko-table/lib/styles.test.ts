@@ -6,7 +6,7 @@ interface FixtureRow {
   id: string
 }
 
-// Hand-built stub: getCommonPinningStyles only calls getIsPinned, getStart,
+// Hand-built stub. getCommonPinningStyles only calls getIsPinned, getStart,
 // getAfter and getSize, so the stub implements just those four.
 function makeColumn(overrides: {
   isPinned: false | "start" | "end"

@@ -32,10 +32,10 @@ import {
   dateRangeFilter,
 } from "./filter-functions"
 
-// The one module that knows which v9 features niko-table uses. Features are
-// listed before the slots that need them (resizing needs sizing, global
-// filtering and every filter slot need column filtering, faceted slots need
-// faceting, each row model needs its feature).
+// The one module that knows which v9 features niko-table uses. Each feature
+// must precede the slots that need it - sizing before resizing, column
+// filtering before global filtering and every filter slot, faceting before
+// faceted slots, each feature before its row model.
 export const nikoTableFeatures = tableFeatures({
   columnVisibilityFeature,
   columnOrderingFeature,

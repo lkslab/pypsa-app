@@ -2,7 +2,7 @@ import type { FilterFn, RowData, TableFeatures } from "@tanstack/react-table"
 import type { ExtendedColumnFilter, FilterOperator } from "../types"
 import { JOIN_OPERATORS, FILTER_OPERATORS, FILTER_VARIANTS } from "./constants"
 
-// The one sanctioned wide type: registry entries must work for any feature
+// The one sanctioned wide type. Registry entries must work for any feature
 // set and any row shape, since `nikoTableFeatures` fixes both at the
 // `tableFeatures()` call site, not here.
 export type NikoFilterFn = FilterFn<TableFeatures, RowData>

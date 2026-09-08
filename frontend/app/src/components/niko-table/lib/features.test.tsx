@@ -1,7 +1,7 @@
 /**
- * Seam test for the v9 feature registry: drives a real `useTable` instance
- * with `nikoTableFeatures` so behavior tsc cannot see (filter/sort/pagination
- * wiring) gets exercised end to end.
+ * Seam test for the v9 feature registry. Drives a real `useTable` instance
+ * with `nikoTableFeatures`, exercising behavior tsc can't see (filter/sort/
+ * pagination wiring) end to end.
  */
 import { act, renderHook } from "@testing-library/react"
 import { useTable } from "@tanstack/react-table"
@@ -224,7 +224,7 @@ describe("getFilteredRowsExcludingColumn", () => {
       undefined,
     )
 
-    // The "n" filter (excluded) is ignored; only the "id" filter applies.
+    // The `n` filter (excluded) is ignored, only the `id` filter applies.
     expect(filtered.map(row => row.original.id)).toEqual(["row-0"])
   })
 })

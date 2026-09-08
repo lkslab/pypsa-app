@@ -628,10 +628,9 @@ export function DataTableProvider<TData extends RowData>({
   )
 
   return (
-    // Erase to the context's own `any` slot (see the eslint-disabled
-    // declaration above). The table's option-carrying methods (e.g.
-    // setOptions) hold `TData` invariantly, so `DataTableContextProps<TData>`
-    // and `<any>` are not otherwise structurally comparable.
+    // TData is invariant in the table's option-carrying methods (e.g.
+    // setOptions), so DataTableContextProps<TData> isn't assignable to the
+    // context's any-typed slot without a cast.
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     <DataTableContext.Provider value={value as DataTableContextProps<any>}>
       <ActiveCellSetterContext.Provider value={setActiveCell}>

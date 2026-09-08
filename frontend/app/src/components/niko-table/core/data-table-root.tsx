@@ -603,7 +603,6 @@ function DataTableRootInternal<TData extends RowData, TValue = unknown>({
 
     // 5. Construct new pinning state
     if (isPinnedStart) {
-      // Pin start: [System, ...Others]
       return {
         start: [...systemColsPresent, ...cleanStart],
         end: cleanEnd,
@@ -611,9 +610,8 @@ function DataTableRootInternal<TData extends RowData, TValue = unknown>({
     }
 
     if (isPinnedEnd) {
-      // Pin end: [System, ...Others]
-      // We place system cols *before* others in the end group so they appear
-      // to the immediate left of the end-pinned data columns.
+      // System cols go before others in the end group so they land immediately
+      // left of the end-pinned data columns.
       return {
         start: cleanStart,
         end: [...systemColsPresent, ...cleanEnd],
@@ -623,18 +621,18 @@ function DataTableRootInternal<TData extends RowData, TValue = unknown>({
     return controlledColumnPinning
   }, [controlledColumnPinning, columns, hasSelectColumn, hasExpandColumn])
 
-  // v9's useTable builds the instance once via useState and merges later
-  // option objects in with setOptions, so a new object here would not
-  // recreate the instance or reset state. Memoized anyway to avoid
-  // re-merging and identity churn on every render.
+  // v9's useTable builds the instance once and merges later option objects
+  // via setOptions, so this reference no longer needs to stay stable for
+  // correctness. Memoized anyway to avoid re-merging and identity churn on
+  // every render.
   const tableOptions = React.useMemo<TableOptions<NikoTableFeatures, TData>>(
     () => ({
       ...passthroughTableOptions,
       features: nikoTableFeatures,
       data,
-      // Columns can mix value types, so the array widens to the same
-      // collection-level `unknown` TanStack expects (matches the cast on
-      // `DataTableProvider`'s `columns` prop below).
+      // Columns can mix value types, so the array widens to the collection-level
+      // `unknown` TanStack expects, matching the cast on `DataTableProvider`'s
+      // `columns` prop below.
       columns: processedColumns as DataTableColumnDef<TData>[],
       defaultColumn,
       state: {
@@ -670,8 +668,8 @@ function DataTableRootInternal<TData extends RowData, TValue = unknown>({
         detectFeatures.enableExpanding || detectFeatures.enableGrouping,
       groupedColumnMode: finalConfig.groupedColumnMode ?? "reorder",
       manualSorting: detectFeatures.manualSorting,
-      // v9 always registers the paginated row model; gate it on manualPagination
-      // so pagination off still means "all rows" (matches v8's optional slot).
+      // v9 always registers the paginated row model. Gate it on manualPagination
+      // so pagination off still means all rows, matching v8's optional slot.
       manualPagination:
         detectFeatures.manualPagination || !detectFeatures.enablePagination,
       manualFiltering: detectFeatures.manualFiltering,
@@ -693,8 +691,8 @@ function DataTableRootInternal<TData extends RowData, TValue = unknown>({
       onExpandedChange: onExpandedChange ?? handleExpandedChange,
       onGroupingChange: onGroupingChange ?? handleGroupingChange,
       onPaginationChange: onPaginationChange ?? handlePaginationChange,
-      // Allow globalFilterFn to be overridden via rest props, otherwise use the
-      // registry's "global" filter.
+      // Allow globalFilterFn to be overridden via rest props, otherwise fall
+      // back to the registry's `global` filter.
       globalFilterFn: restGlobalFilterFn ?? "global",
       // Use provided getRowId or fallback to checking for 'id' property, then index
       getRowId:

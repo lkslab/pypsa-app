@@ -36,7 +36,7 @@ export const getCommonPinningStyles = <TData extends RowData>(
     // once you scroll horizontally. An inset shadow stays put. A soft OUTER
     // shadow adds depth. `--border` alone is intentionally very faint (10% white
     // in dark mode), so the line is a stronger foreground mix to read clearly.
-    // `start`/`end` here are v9's pinning-region names — the app is LTR-only, so
+    // `start`/`end` here are v9's pinning-region names. The app is LTR-only, so
     // start always paints as physical left and end as physical right.
     ...(isStart
       ? {

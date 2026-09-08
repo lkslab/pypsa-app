@@ -274,7 +274,7 @@ const BodyRowInner = function BodyRow<TData extends RowData>({
   )
 }
 
-// React.memo strips generics; cast back so call sites stay typed.
+// React.memo strips generics. Cast back so call sites stay typed.
 const BodyRow = React.memo(BodyRowInner) as typeof BodyRowInner
 
 // ============================================================================

@@ -1,5 +1,5 @@
 /**
- * Seam test for `resolveFlexColumnIds`: it reads `table.options`, `table.state`
+ * Seam test for `resolveFlexColumnIds`. It reads `table.options`, `table.state`
  * and column methods, so a real `useTable` instance stands in for a stub.
  */
 import { act, renderHook } from "@testing-library/react"

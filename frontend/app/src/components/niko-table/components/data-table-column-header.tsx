@@ -11,8 +11,8 @@ interface TableColumnHeaderContextValue<TData extends RowData, TValue> {
   column: DataTableColumn<TData, TValue>
 }
 
-// Erasure type for the untyped context slot - a concrete `RowData` member
-// satisfies the constraint without `any`; real callers narrow back via the
+// Erasure type for the untyped context slot, a concrete `RowData` member
+// satisfies the constraint without `any`. Real callers narrow back via the
 // generic accessor below.
 const TableColumnHeaderContext = React.createContext<
   TableColumnHeaderContextValue<Record<string, unknown>, unknown> | undefined

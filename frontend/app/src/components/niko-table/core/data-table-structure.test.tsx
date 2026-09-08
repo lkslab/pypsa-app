@@ -1,8 +1,8 @@
 /**
- * Seam test for the body/header structures on v9's `useTable`: composes
+ * Seam test for the body/header structures on v9's `useTable`. Composes
  * `DataTableRoot` + `DataTable` + `DataTableHeader` + `DataTableBody` /
  * `DataTableVirtualizedBody` the same way `AppTable` does, and renders with
- * `@testing-library/react` - assertions on rendered text and inline styles.
+ * `@testing-library/react`, asserting on rendered text and inline styles.
  */
 import { fireEvent, render, screen, within } from "@testing-library/react"
 import { describe, expect, it } from "vitest"

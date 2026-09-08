@@ -1,7 +1,7 @@
 import type { ColumnFiltersState, RowData } from "@tanstack/react-table"
 import type { DataTableInstance, DataTableRow } from "../types"
 
-// v9 filter functions take an optional addMeta callback; calling outside the
+// v9 filter functions take an optional addMeta callback. Calling outside the
 // table pipeline (as this helper does) has nowhere to route filter meta.
 function noopAddMeta(): void {}
 
