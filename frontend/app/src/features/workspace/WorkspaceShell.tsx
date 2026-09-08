@@ -11,7 +11,6 @@ import { useProjectMembership } from "@/lib/open"
 import { WorkspaceFrame } from "./WorkspaceFrame"
 import { WorkspaceTitle } from "./WorkspaceTitle"
 import { useProject } from "@/lib/api/queries"
-import { useAuth } from "@/stores/auth"
 import { useBreadcrumb } from "@/stores/breadcrumb"
 
 const ProjectAssistantPanel = lazy(() => import("@/features/assistant/ProjectAssistantPanel"))
@@ -29,7 +28,6 @@ export function ProjectUrlSync() {
 
 export default function WorkspaceShell() {
   const { projectId } = useParams()
-  const { agentEnabled } = useAuth()
   const { data: project } = useProject(projectId)
 
   // The project's name in the header crumb, nothing while it loads.
@@ -41,11 +39,7 @@ export default function WorkspaceShell() {
       <WorkspaceTitle />
       {projectId && (
         <WorkspaceFrame
-          chat={
-            agentEnabled
-              ? ({ fill }) => <ProjectAssistantPanel projectId={projectId} fill={fill} />
-              : undefined
-          }
+          chat={({ fill }) => <ProjectAssistantPanel projectId={projectId} fill={fill} />}
         >
           <EditorArea />
         </WorkspaceFrame>

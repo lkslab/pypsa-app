@@ -3,9 +3,8 @@
  * anything open and whether the chat is showing. An empty editor hands the whole
  * frame to the chat, full width - there is nothing else to look at yet. Once a
  * tab is open the frame splits the editor and the chat side by side (draggable,
- * remembered per session), or shows the editor alone when the chat is closed,
- * off-screen, or the agent is disabled. The project tree lives in the app
- * sidebar, not here.
+ * remembered per session), or shows the editor alone when the chat is closed
+ * or off-screen. The project tree lives in the app sidebar, not here.
  */
 import { Suspense, useEffect, useState, type ReactNode } from "react"
 import { PanelRight } from "lucide-react"
@@ -20,7 +19,6 @@ import { IconButton } from "@/components/icon-button"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { isMac, KEYS } from "@/lib/keys"
 import { cn } from "@/lib/utils"
-import { useAuth } from "@/stores/auth"
 import { isEditorEmpty, useTabStore } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 
@@ -28,18 +26,16 @@ import { useWorkspaceLayout } from "@/stores/workspace-layout"
 const SURFACE = "workspace-split"
 
 /**
- * The one chat toggle, at home in the shell header. Renders nothing where the
- * agent is disabled or below `md`. Disabled (but still hoverable, for the
- * tooltip) while the editor is empty, since the chat already fills the frame
- * there and cannot be hidden.
+ * The one chat toggle, at home in the shell header. Renders nothing below
+ * `md`. Disabled (but still hoverable, for the tooltip) while the editor is
+ * empty, since the chat already fills the frame there and cannot be hidden.
  */
 export function ChatToggle() {
   const open = useWorkspaceLayout((s) => s.chat)
   const toggle = useWorkspaceLayout((s) => s.toggle)
-  const { agentEnabled } = useAuth()
   const isMobile = useIsMobile()
   const editorEmpty = useTabStore(isEditorEmpty)
-  if (!agentEnabled || isMobile) return null
+  if (isMobile) return null
 
   if (editorEmpty) {
     return (
@@ -107,7 +103,7 @@ export function WorkspaceFrame({
   chat,
   children,
 }: {
-  /** Omitted where the agent is disabled. Called with fill=true when the chat is the only column. */
+  /** Called with fill=true when the chat is the only column. */
   chat?: (opts: { fill: boolean }) => ReactNode
   children: ReactNode
 }) {

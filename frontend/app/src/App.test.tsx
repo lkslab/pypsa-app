@@ -110,9 +110,11 @@ describe("AppRoutes", () => {
     ).toBeInTheDocument()
   })
 
-  it("mounts the workspace under a project", async () => {
+  it("mounts the workspace under a project, chat filling the empty editor", async () => {
     setup("/projects/p1")
-    expect(await screen.findByText(/no editor open/i, undefined, { timeout: 5000 })).toBeInTheDocument()
+    expect(
+      await screen.findByText(/assistant is not configured/i, undefined, { timeout: 5000 }),
+    ).toBeInTheDocument()
     expect(location()).toBe("/projects/p1")
   })
 
