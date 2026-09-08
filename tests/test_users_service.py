@@ -13,10 +13,10 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.api.pagination import FilteredListParams
 from pypsa_app.backend.auth.password import hash_password, verify_password
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Network, Run, SnakedispatchBackend, User, UserRole
+from pypsa_app.backend.pagination import FilteredListParams
 from pypsa_app.backend.schemas.auth import UserCreate
 from pypsa_app.backend.services import users as users_service
 

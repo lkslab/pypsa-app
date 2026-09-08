@@ -412,6 +412,13 @@ def test_invalid_filter_q_is_422(app: FastAPI) -> None:
     assert res.status_code == 422
 
 
+def test_disallowed_sort_by_is_422(app: FastAPI) -> None:
+    res = TestClient(app).get("/runs/", params={"sort_by": "bogus"})
+
+    assert res.status_code == 422
+    assert "Cannot sort by" in res.json()["detail"]
+
+
 # --- local-backend creation: dispatches the run flow ----------------------
 
 
@@ -821,9 +828,9 @@ def test_hpc_pre_submit_logs_wait_for_the_job_id_then_proxy_snakedispatch(
     whole life (the frontend opens this stream once on mount). It waits for
     the wrapper flow's submit call to land, then proxies the real
     Snakedispatch job logs."""
-    from pypsa_app.backend.api.routes import runs as runs_module
+    from pypsa_app.backend.services import run_live
 
-    monkeypatch.setattr(runs_module, "_HPC_SUBMIT_POLL_INTERVAL", 0.02)
+    monkeypatch.setattr(run_live, "HPC_SUBMIT_POLL_INTERVAL", 0.02)
 
     owner = admin_user(db)
     hpc_backend = _add_hpc_backend(db)
@@ -845,7 +852,7 @@ def test_hpc_pre_submit_logs_wait_for_the_job_id_then_proxy_snakedispatch(
             yield "hpc log line\n"
 
     monkeypatch.setattr(
-        runs_module.backend_registry, "require_client", lambda _bid: _StubClient()
+        app.state.backend_registry, "require_client", lambda _bid: _StubClient()
     )
 
     def _set_job_id_soon() -> None:
@@ -869,9 +876,9 @@ def test_hpc_submit_failure_falls_back_to_the_wrapper_flows_own_logs(
     """A submit-time failure settles the row terminal without ever getting a
     job id. The route must serve the wrapper flow's own Prefect logs (which
     carry the failure) rather than waiting on a job id that will never come."""
-    from pypsa_app.backend.api.routes import runs as runs_module
+    from pypsa_app.backend.services import run_live
 
-    monkeypatch.setattr(runs_module, "_HPC_SUBMIT_POLL_INTERVAL", 0.02)
+    monkeypatch.setattr(run_live, "HPC_SUBMIT_POLL_INTERVAL", 0.02)
     owner = admin_user(db)
     hpc_backend = _add_hpc_backend(db)
     flow_run_id = _run_log_emitting_flow(["submit failed: backend unreachable"])

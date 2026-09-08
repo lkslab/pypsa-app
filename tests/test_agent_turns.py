@@ -20,13 +20,62 @@ from pypsa_app.backend.models import (
     Visibility,
 )
 from pypsa_app.backend.services.agent.client import TurnEvent
-from pypsa_app.backend.services.agent.turns import TurnBuffer
+from pypsa_app.backend.services.agent.turns import TurnBuffer, TurnRegistry
 from pypsa_app.backend.services.project_workdir import project_dir
 
 
 @pytest.fixture
 def app(app_factory) -> FastAPI:
     return app_factory()
+
+
+@pytest.fixture
+def registry() -> TurnRegistry:
+    """A fresh registry per test, isolated from any other test's turns."""
+    return TurnRegistry()
+
+
+async def test_two_registries_do_not_share_turns(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The reason for the move: no module-global dict to leak between instances."""
+    test_user, session, msg = seed_streaming_message(db)
+
+    async def fake_stream(payload):
+        yield TurnEvent("text-delta", {"delta": "hi"})
+        await asyncio.Event().wait()  # blocks until the task is cancelled
+
+    monkeypatch.setattr(turns, "stream_turn", fake_stream)
+    monkeypatch.setattr(
+        "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
+    )
+
+    registry_a = TurnRegistry()
+    registry_b = TurnRegistry()
+    registry_a.start(
+        session_id=session.id,
+        message_id=msg.id,
+        user_id=test_user.id,
+        history=[],
+        prompt="hi",
+    )
+
+    assert msg.id in registry_a.active
+    assert msg.id not in registry_b.active
+    assert registry_a.get_buffer(msg.id) is not None
+    assert registry_b.get_buffer(msg.id) is None
+    assert registry_b.cancel(msg.id) is False
+
+    # Let the task actually start streaming (reach the blocking await inside
+    # fake_stream) before cancelling it, so the cancellation lands inside
+    # _run_turn's try/except and its cleanup actually runs.
+    await asyncio.sleep(0.01)
+    assert registry_a.cancel(msg.id) is True
+    task = registry_a.task(msg.id)
+    with contextlib.suppress(asyncio.CancelledError):
+        await asyncio.wait_for(task, 5)
+
+    assert msg.id not in registry_a.active
 
 
 def add_user(db: Session, role: UserRole = UserRole.USER) -> User:
@@ -85,7 +134,6 @@ def test_build_payload_exec_present_when_enabled(
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
     # Local mode defaults exec on.
     monkeypatch.setattr(turns.settings, "mode", "local")
-    monkeypatch.setattr(turns.settings, "projects_root", "/data/projects")
     monkeypatch.setattr(turns.settings, "agent_exec_python", "/usr/bin/python3")
     monkeypatch.setattr(turns.settings, "agent_exec_timeout", 120)
     monkeypatch.setattr(turns.settings, "agent_exec_output_cap", 32768)
@@ -96,7 +144,6 @@ def test_build_payload_exec_present_when_enabled(
     )
     payload = turns._build_payload(uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), [])
     assert payload["exec"] == {
-        "projects_root": "/data/projects",
         "python": "/usr/bin/python3",
         "timeout": 120,
         "output_cap": 32768,
@@ -122,10 +169,12 @@ def test_build_payload_project_maps_fields(monkeypatch: pytest.MonkeyPatch) -> N
         [],
         project_id=project_id,
         workflow_url="https://github.com/PyPSA/pypsa-eur",
+        workdir=Path("/data/projects/x"),
     )
     assert payload["project"] == {
         "project_id": str(project_id),
         "workflow_url": "https://github.com/PyPSA/pypsa-eur",
+        "workdir": "/data/projects/x",
     }
 
 
@@ -224,7 +273,7 @@ async def test_buffer_replays_then_tails() -> None:
 
 
 async def test_start_turn_passes_session_project_into_payload(
-    db: Session, monkeypatch: pytest.MonkeyPatch
+    db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
 ) -> None:
     test_user, session, msg = seed_streaming_message(db)
     project = Project(
@@ -250,7 +299,7 @@ async def test_start_turn_passes_session_project_into_payload(
         "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
     )
 
-    turns.start_turn(
+    registry.start(
         session_id=session.id,
         message_id=msg.id,
         user_id=test_user.id,
@@ -258,17 +307,19 @@ async def test_start_turn_passes_session_project_into_payload(
         prompt="hi",
         project_id=session.project_id,
         workflow_url=project.workflow_url,
+        workdir=project_dir(project),
     )
-    await asyncio.wait_for(turns._tasks[msg.id], 5)
+    await asyncio.wait_for(registry._tasks[msg.id], 5)
 
     assert captured["project"] == {
         "project_id": str(project.id),
         "workflow_url": "https://github.com/PyPSA/pypsa-eur",
+        "workdir": str(project_dir(project)),
     }
 
 
 async def test_start_turn_passes_session_instructions_into_payload(
-    db: Session, monkeypatch: pytest.MonkeyPatch
+    db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
 ) -> None:
     test_user, session, msg = seed_streaming_message(db)
     session.instructions = "Answer in French."
@@ -286,7 +337,7 @@ async def test_start_turn_passes_session_instructions_into_payload(
         "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
     )
 
-    turns.start_turn(
+    registry.start(
         session_id=session.id,
         message_id=msg.id,
         user_id=test_user.id,
@@ -294,13 +345,13 @@ async def test_start_turn_passes_session_instructions_into_payload(
         prompt="hi",
         instructions=session.instructions,
     )
-    await asyncio.wait_for(turns._tasks[msg.id], 5)
+    await asyncio.wait_for(registry._tasks[msg.id], 5)
 
     assert captured["instructions"] == "Answer in French."
 
 
 async def test_run_turn_persists_message(
-    db: Session, monkeypatch: pytest.MonkeyPatch
+    db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
 ) -> None:
     test_user = add_user(db)
     session = AgentSession(user_id=test_user.id, name="x")
@@ -328,14 +379,14 @@ async def test_run_turn_persists_message(
         "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
     )
 
-    turns.start_turn(
+    registry.start(
         session_id=session.id,
         message_id=msg.id,
         user_id=test_user.id,
         history=[],
         prompt="hi",
     )
-    await asyncio.wait_for(turns._tasks[msg.id], 5)
+    await asyncio.wait_for(registry._tasks[msg.id], 5)
 
     db.expire_all()
     saved = db.get(AgentMessage, msg.id)
@@ -348,7 +399,7 @@ async def test_run_turn_persists_message(
 
 
 async def test_run_turn_persists_figure_part(
-    db: Session, monkeypatch: pytest.MonkeyPatch
+    db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
 ) -> None:
     test_user, session, msg = seed_streaming_message(db)
 
@@ -370,14 +421,14 @@ async def test_run_turn_persists_figure_part(
         "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
     )
 
-    turns.start_turn(
+    registry.start(
         session_id=session.id,
         message_id=msg.id,
         user_id=test_user.id,
         history=[],
         prompt="hi",
     )
-    await asyncio.wait_for(turns._tasks[msg.id], 5)
+    await asyncio.wait_for(registry._tasks[msg.id], 5)
 
     db.expire_all()
     saved = db.get(AgentMessage, msg.id)
@@ -395,7 +446,7 @@ async def test_run_turn_persists_figure_part(
 
 
 async def test_run_turn_persists_model_messages_and_cache_counts(
-    db: Session, monkeypatch: pytest.MonkeyPatch
+    db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
 ) -> None:
     test_user, session, msg = seed_streaming_message(db)
     recorded = [{"kind": "request", "parts": []}]
@@ -419,14 +470,14 @@ async def test_run_turn_persists_model_messages_and_cache_counts(
         "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
     )
 
-    turns.start_turn(
+    registry.start(
         session_id=session.id,
         message_id=msg.id,
         user_id=test_user.id,
         history=[],
         prompt="hi",
     )
-    await asyncio.wait_for(turns._tasks[msg.id], 5)
+    await asyncio.wait_for(registry._tasks[msg.id], 5)
 
     db.expire_all()
     saved = db.get(AgentMessage, msg.id)
@@ -436,7 +487,7 @@ async def test_run_turn_persists_model_messages_and_cache_counts(
 
 
 async def test_subscriber_never_sees_the_history_event(
-    db: Session, monkeypatch: pytest.MonkeyPatch
+    db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
 ) -> None:
     test_user, session, msg = seed_streaming_message(db)
 
@@ -451,15 +502,15 @@ async def test_subscriber_never_sees_the_history_event(
         "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
     )
 
-    turns.start_turn(
+    registry.start(
         session_id=session.id,
         message_id=msg.id,
         user_id=test_user.id,
         history=[],
         prompt="hi",
     )
-    task = turns._tasks[msg.id]
-    buffer = turns.get_buffer(msg.id)
+    task = registry._tasks[msg.id]
+    buffer = registry.get_buffer(msg.id)
     events = [event async for event in buffer.subscribe()]
     await asyncio.wait_for(task, 5)
 
@@ -467,7 +518,7 @@ async def test_subscriber_never_sees_the_history_event(
 
 
 async def test_upstream_done_not_duplicated(
-    db: Session, monkeypatch: pytest.MonkeyPatch
+    db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
 ) -> None:
     """An upstream `done` must reach subscribers exactly once, not twice."""
     test_user, session, msg = seed_streaming_message(db)
@@ -481,15 +532,15 @@ async def test_upstream_done_not_duplicated(
         "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
     )
 
-    turns.start_turn(
+    registry.start(
         session_id=session.id,
         message_id=msg.id,
         user_id=test_user.id,
         history=[],
         prompt="hi",
     )
-    task = turns._tasks[msg.id]
-    buffer = turns.get_buffer(msg.id)
+    task = registry._tasks[msg.id]
+    buffer = registry.get_buffer(msg.id)
     events = [event async for event in buffer.subscribe()]
     await asyncio.wait_for(task, 5)
 
@@ -498,7 +549,7 @@ async def test_upstream_done_not_duplicated(
 
 
 async def test_persist_failure_still_cleans_up_registries(
-    db: Session, monkeypatch: pytest.MonkeyPatch
+    db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
 ) -> None:
     """A crash in persistence must not leak the task/buffer registries."""
     test_user, session, msg = seed_streaming_message(db)
@@ -517,18 +568,18 @@ async def test_persist_failure_still_cleans_up_registries(
         "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
     )
 
-    turns.start_turn(
+    registry.start(
         session_id=session.id,
         message_id=msg.id,
         user_id=test_user.id,
         history=[],
         prompt="hi",
     )
-    task = turns._tasks[msg.id]
+    task = registry._tasks[msg.id]
     await asyncio.wait_for(task, 5)
 
-    assert msg.id not in turns._tasks
-    assert msg.id not in turns._buffers
+    assert msg.id not in registry._tasks
+    assert msg.id not in registry._buffers
 
 
 def _make_local_repo(tmp_path: Path) -> str:
@@ -560,7 +611,7 @@ def _cloned_project(db: Session, user: User, tmp_path: Path) -> Project:
     wd = project_dir(project)
     wd.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(["git", "clone", origin, str(wd)], check=True, capture_output=True)
-    # What prepare_keyed leaves behind, so the app dir never dirties the tree.
+    # What clone_workspace leaves behind, so the app dir never dirties the tree.
     (wd / ".git" / "info" / "exclude").write_text(".pypsa-app/\n")
     head = subprocess.run(
         ["git", "rev-parse", "HEAD"],
@@ -578,7 +629,7 @@ def _cloned_project(db: Session, user: User, tmp_path: Path) -> Project:
 
 
 async def test_empty_model_list_ends_turn_with_service_error(
-    db: Session, monkeypatch: pytest.MonkeyPatch
+    db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
 ) -> None:
     """No configured model must refuse the turn instead of crashing on allowed[0]."""
     test_user, session, msg = seed_streaming_message(db)
@@ -588,15 +639,15 @@ async def test_empty_model_list_ends_turn_with_service_error(
         "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
     )
 
-    turns.start_turn(
+    registry.start(
         session_id=session.id,
         message_id=msg.id,
         user_id=test_user.id,
         history=[],
         prompt="hi",
     )
-    buffer = turns.get_buffer(msg.id)
-    task = turns._tasks[msg.id]
+    buffer = registry.get_buffer(msg.id)
+    task = registry._tasks[msg.id]
     await asyncio.wait_for(task, 5)
     events = [event async for event in buffer.subscribe()]
 
@@ -608,12 +659,12 @@ async def test_empty_model_list_ends_turn_with_service_error(
     db.expire_all()
     saved = db.get(AgentMessage, msg.id)
     assert saved.status == "error"
-    assert msg.id not in turns._tasks
-    assert msg.id not in turns._buffers
+    assert msg.id not in registry._tasks
+    assert msg.id not in registry._buffers
 
 
 async def test_build_payload_failure_ends_turn_with_internal_error(
-    db: Session, monkeypatch: pytest.MonkeyPatch
+    db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
 ) -> None:
     """A crash while assembling the payload must go through the error/done path."""
     test_user, session, msg = seed_streaming_message(db)
@@ -627,15 +678,15 @@ async def test_build_payload_failure_ends_turn_with_internal_error(
         "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
     )
 
-    turns.start_turn(
+    registry.start(
         session_id=session.id,
         message_id=msg.id,
         user_id=test_user.id,
         history=[],
         prompt="hi",
     )
-    buffer = turns.get_buffer(msg.id)
-    task = turns._tasks[msg.id]
+    buffer = registry.get_buffer(msg.id)
+    task = registry._tasks[msg.id]
     await asyncio.wait_for(task, 5)
     events = [event async for event in buffer.subscribe()]
 
@@ -650,7 +701,7 @@ async def test_build_payload_failure_ends_turn_with_internal_error(
 
 
 async def test_generic_failure_message_is_truncated_and_typed(
-    db: Session, monkeypatch: pytest.MonkeyPatch
+    db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
 ) -> None:
     """A generic exception's message is capped at 500 chars and typed by class name."""
     test_user, session, msg = seed_streaming_message(db)
@@ -666,15 +717,15 @@ async def test_generic_failure_message_is_truncated_and_typed(
         "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
     )
 
-    turns.start_turn(
+    registry.start(
         session_id=session.id,
         message_id=msg.id,
         user_id=test_user.id,
         history=[],
         prompt="hi",
     )
-    buffer = turns.get_buffer(msg.id)
-    task = turns._tasks[msg.id]
+    buffer = registry.get_buffer(msg.id)
+    task = registry._tasks[msg.id]
     await asyncio.wait_for(task, 5)
     events = [event async for event in buffer.subscribe()]
 
@@ -686,6 +737,7 @@ async def test_generic_failure_message_is_truncated_and_typed(
 
 async def _run_stream(
     monkeypatch: pytest.MonkeyPatch,
+    registry: TurnRegistry,
     session: AgentSession,
     msg: AgentMessage,
     user: User,
@@ -696,23 +748,24 @@ async def _run_stream(
     monkeypatch.setattr(
         "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
     )
-    turns.start_turn(
+    registry.start(
         session_id=session.id,
         message_id=msg.id,
         user_id=user.id,
         history=[],
         prompt="hi",
         project_id=session.project_id,
+        workdir=project_dir(session.project) if session.project else None,
     )
-    task = turns._tasks[msg.id]
-    buffer = turns.get_buffer(msg.id)
+    task = registry._tasks[msg.id]
+    buffer = registry.get_buffer(msg.id)
     events = [event async for event in buffer.subscribe()]
     await asyncio.wait_for(task, 5)
     return events
 
 
 async def test_editing_turn_snapshots_tree_and_emits_change_card(
-    db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
 ) -> None:
     user = add_user(db)
     project = _cloned_project(db, user, tmp_path)
@@ -732,7 +785,7 @@ async def test_editing_turn_snapshots_tree_and_emits_change_card(
         yield TurnEvent("text-delta", {"delta": "edited"})
         yield TurnEvent("done", {})
 
-    events = await _run_stream(monkeypatch, session, msg, user, fake_stream)
+    events = await _run_stream(monkeypatch, registry, session, msg, user, fake_stream)
 
     assert any(e.event == "change-card" for e in events)
 
@@ -749,7 +802,7 @@ async def test_editing_turn_snapshots_tree_and_emits_change_card(
 
 
 async def test_no_change_turn_stores_tree_but_no_card(
-    db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
 ) -> None:
     user = add_user(db)
     project = _cloned_project(db, user, tmp_path)
@@ -766,7 +819,7 @@ async def test_no_change_turn_stores_tree_but_no_card(
         yield TurnEvent("text-delta", {"delta": "no edits"})
         yield TurnEvent("done", {})
 
-    events = await _run_stream(monkeypatch, session, msg, user, fake_stream)
+    events = await _run_stream(monkeypatch, registry, session, msg, user, fake_stream)
 
     assert not any(e.event == "change-card" for e in events)
     db.expire_all()
@@ -776,7 +829,7 @@ async def test_no_change_turn_stores_tree_but_no_card(
 
 
 async def test_consecutive_edits_chain_from_previous_tree(
-    db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
 ) -> None:
     user = add_user(db)
     project = _cloned_project(db, user, tmp_path)
@@ -799,7 +852,7 @@ async def test_consecutive_edits_chain_from_previous_tree(
         snakefile.write_text("rule all:\n    input: [1]\n")
         yield TurnEvent("done", {})
 
-    await _run_stream(monkeypatch, session, msg1, user, stream1)
+    await _run_stream(monkeypatch, registry, session, msg1, user, stream1)
     db.expire_all()
     tree1 = db.get(AgentMessage, msg1.id).tree_sha
 
@@ -809,7 +862,7 @@ async def test_consecutive_edits_chain_from_previous_tree(
         snakefile.write_text("rule all:\n    input: [1, 2]\n")
         yield TurnEvent("done", {})
 
-    await _run_stream(monkeypatch, session, msg2, user, stream2)
+    await _run_stream(monkeypatch, registry, session, msg2, user, stream2)
     db.expire_all()
     saved2 = db.get(AgentMessage, msg2.id)
     cards = [p for p in saved2.parts["parts"] if p["type"] == "change-card"]
@@ -819,7 +872,7 @@ async def test_consecutive_edits_chain_from_previous_tree(
 
 
 async def test_session_without_project_skips_snapshot(
-    db: Session, monkeypatch: pytest.MonkeyPatch
+    db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
 ) -> None:
     test_user, session, msg = seed_streaming_message(db)
 
@@ -827,7 +880,9 @@ async def test_session_without_project_skips_snapshot(
         yield TurnEvent("text-delta", {"delta": "hi"})
         yield TurnEvent("done", {})
 
-    events = await _run_stream(monkeypatch, session, msg, test_user, fake_stream)
+    events = await _run_stream(
+        monkeypatch, registry, session, msg, test_user, fake_stream
+    )
 
     assert not any(e.event == "change-card" for e in events)
     db.expire_all()
@@ -837,7 +892,7 @@ async def test_session_without_project_skips_snapshot(
 
 
 async def test_snapshot_failure_never_fails_the_turn(
-    db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
 ) -> None:
     user = add_user(db)
     project = _cloned_project(db, user, tmp_path)
@@ -862,21 +917,21 @@ async def test_snapshot_failure_never_fails_the_turn(
         yield TurnEvent("text-delta", {"delta": "hi"})
         yield TurnEvent("done", {})
 
-    events = await _run_stream(monkeypatch, session, msg, user, fake_stream)
+    events = await _run_stream(monkeypatch, registry, session, msg, user, fake_stream)
 
     assert not any(e.event == "change-card" for e in events)
     db.expire_all()
     saved = db.get(AgentMessage, msg.id)
     assert saved.status == "complete"
     assert saved.tree_sha is None
-    assert msg.id not in turns._tasks
-    assert msg.id not in turns._buffers
+    assert msg.id not in registry._tasks
+    assert msg.id not in registry._buffers
 
 
 async def test_double_cancel_does_not_abort_cleanup(
-    db: Session, monkeypatch: pytest.MonkeyPatch
+    db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
 ) -> None:
-    """A second cancel_turn() during cleanup must no-op instead of re-cancelling."""
+    """A second cancel() during cleanup must no-op instead of re-cancelling."""
     test_user, session, msg = seed_streaming_message(db)
 
     async def fake_stream(payload):
@@ -890,7 +945,7 @@ async def test_double_cancel_does_not_abort_cleanup(
         if event.event == "error" and event.data.get("kind") == "cancelled":
             # Simulate a second, concurrent cancel request arriving while
             # the first cancellation is still being handled.
-            recancel_results.append(turns.cancel_turn(msg.id))
+            recancel_results.append(registry.cancel(msg.id))
         await original_append(self, event)
 
     monkeypatch.setattr(turns, "stream_turn", fake_stream)
@@ -899,23 +954,23 @@ async def test_double_cancel_does_not_abort_cleanup(
         "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
     )
 
-    turns.start_turn(
+    registry.start(
         session_id=session.id,
         message_id=msg.id,
         user_id=test_user.id,
         history=[],
         prompt="hi",
     )
-    task = turns._tasks[msg.id]
+    task = registry._tasks[msg.id]
     await asyncio.sleep(0.01)
-    assert turns.cancel_turn(msg.id) is True
+    assert registry.cancel(msg.id) is True
 
     with contextlib.suppress(asyncio.CancelledError):
         await asyncio.wait_for(task, 5)
 
     assert recancel_results == [False]
-    assert msg.id not in turns._tasks
-    assert msg.id not in turns._buffers
+    assert msg.id not in registry._tasks
+    assert msg.id not in registry._buffers
 
     db.expire_all()
     saved = db.get(AgentMessage, msg.id)

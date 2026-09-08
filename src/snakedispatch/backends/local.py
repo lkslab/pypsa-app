@@ -16,8 +16,7 @@ from snakedispatch.backends.base import (
     CONTROL_DIR,
     SNKMT_DB_FILENAME,
     ComputeBackend,
-    DirtyWorkdirError,
-    KeyedPrepareResult,
+    InPlacePrepareResult,
     control_path,
 )
 from snakedispatch.config import (
@@ -43,7 +42,7 @@ _CONTROL_FILES = (".run.sh", ".pid", ".exitcode", ".stdout.log", SNKMT_DB_FILENA
 class LocalBackend(ComputeBackend):
     """Compute backend that runs workflows on the local machine."""
 
-    accepts_workdir_key = True
+    accepts_workdir_path = True
 
     def __init__(self, config: LocalConfig) -> None:
         self._config = config
@@ -85,102 +84,23 @@ class LocalBackend(ComputeBackend):
         Path(self._config.scratch_dir).mkdir(parents=True, exist_ok=True)  # noqa: ASYNC240 quick local mkdir, heavy I/O already threaded
         return await super().prepare(job_id, workflow, git_ref)
 
-    async def prepare_keyed(
-        self,
-        job_id: str,
-        workdir_key: str | None,
-        workflow_url: str,
-        git_ref: str | None,
-        *,
-        workdir_path: str | None = None,
-    ) -> KeyedPrepareResult:
-        """Prepare the persistent keyed workdir, cloning or reusing it in place."""
-        if workdir_path is not None:
-            return await self._prepare_in_place(job_id, workdir_path, git_ref)
-        if workdir_key is None:
-            msg = "prepare_keyed needs either workdir_key or workdir_path"
-            raise RuntimeError(msg)
-        if self._config.workdir_root is None:
-            msg = "workdir_root is not configured for this backend"
-            raise RuntimeError(msg)
-        clone_dir = Path(self._config.workdir_root) / workdir_key
-        await asyncio.to_thread(clone_dir.parent.mkdir, parents=True, exist_ok=True)
-
-        if not await asyncio.to_thread((clone_dir / ".git").exists):
-            if await asyncio.to_thread(self._has_entries, clone_dir):
-                msg = f"workdir '{workdir_key}' exists but is not a git repository"
-                raise RuntimeError(msg)
-            logger.info("Job %s: cloning %s into %s", job_id, workflow_url, clone_dir)
-            await self._run_git_cmd("git", "clone", workflow_url, str(clone_dir))
-        else:
-            await asyncio.to_thread(self._remove_control_files, clone_dir)
-            origin = (
-                await self._run_git_cmd(
-                    "git", "-C", str(clone_dir), "remote", "get-url", "origin"
-                )
-            ).strip()
-            if origin != workflow_url:
-                msg = (
-                    f"workdir '{workdir_key}' is bound to origin {origin}, "
-                    f"cannot run {workflow_url}"
-                )
-                raise RuntimeError(msg)
-
-        await asyncio.to_thread(self._exclude_control_dir, clone_dir)
-
-        if git_ref is not None:
-            status = await self._run_git_cmd(
-                "git", "-C", str(clone_dir), "status", "--porcelain"
-            )
-            if self._user_dirty(status):
-                msg = f"workdir has local changes; cannot check out '{git_ref}'"
-                raise DirtyWorkdirError(msg)
-            await self._run_git_cmd(
-                "git", "-C", str(clone_dir), "fetch", "origin", git_ref
-            )
-            await self._run_git_cmd(
-                "git", "-C", str(clone_dir), "checkout", "--detach", "FETCH_HEAD"
-            )
-
-        sha = (
-            await self._run_git_cmd("git", "-C", str(clone_dir), "rev-parse", "HEAD")
-        ).strip()
-        status = await self._run_git_cmd(
-            "git", "-C", str(clone_dir), "status", "--porcelain"
-        )
-        dirty = self._user_dirty(status)
-
-        await asyncio.to_thread(self._link_shared_dirs, clone_dir)
-
-        return KeyedPrepareResult(
-            work_dir=str(clone_dir), git_ref=git_ref, git_sha=sha, git_dirty=dirty
-        )
-
-    async def _prepare_in_place(
-        self,
-        job_id: str,
-        workdir_path: str,
-        git_ref: str | None,
-    ) -> KeyedPrepareResult:
+    async def prepare_in_place(
+        self, job_id: str, workdir_path: str
+    ) -> InPlacePrepareResult:
         """Run in a user-owned checkout, recording its HEAD without touching it.
 
-        The only writes are removing stale control files and the
-        git-exclude entry for the control dir.
+        The only writes are removing stale control files, the git-exclude entry
+        for the control dir, and symlinking configured shared dirs in.
         """
         work_dir = Path(workdir_path)
         if not await asyncio.to_thread((work_dir / ".git").is_dir):
             msg = f"workdir_path is not a git repository: {workdir_path}"
             raise RuntimeError(msg)
-        if git_ref is not None:
-            msg = (
-                f"git_ref '{git_ref}' cannot be checked out in workdir_path "
-                f"{workdir_path}; the working tree runs as-is"
-            )
-            raise RuntimeError(msg)
 
         logger.info("Job %s: running in place in %s", job_id, work_dir)
         await asyncio.to_thread(self._remove_control_files, work_dir)
         await asyncio.to_thread(self._exclude_control_dir, work_dir)
+        await asyncio.to_thread(self._link_shared_dirs, work_dir)
 
         sha = (
             await self._run_git_cmd("git", "-C", str(work_dir), "rev-parse", "HEAD")
@@ -189,16 +109,11 @@ class LocalBackend(ComputeBackend):
             "git", "-C", str(work_dir), "status", "--porcelain"
         )
 
-        return KeyedPrepareResult(
+        return InPlacePrepareResult(
             work_dir=str(work_dir),
-            git_ref=None,
             git_sha=sha,
-            git_dirty=bool(status.strip()),
+            git_dirty=self._user_dirty(status),
         )
-
-    def _has_entries(self, path: Path) -> bool:
-        """True when path is a directory holding at least one entry."""
-        return path.is_dir() and any(path.iterdir())
 
     def _exclude_control_dir(self, clone_dir: Path) -> None:
         """Git-exclude the control dir so it never shows up as a local change."""
@@ -463,15 +378,15 @@ class LocalBackend(ComputeBackend):
         logger.info("Cleaned up job %s at %s", job_id, work_dir)
 
     async def kill_in_place(self, job_id: str, work_dir: str) -> None:
-        """Terminate the wrapper process of a keyed job, keeping all files."""
+        """Terminate the wrapper process for `job_id`, keeping all files."""
         await self._kill_wrapper(job_id, Path(work_dir))
 
     async def remove_control_files(self, job_id: str, work_dir: str) -> None:  # noqa: ARG002 job_id part of the ComputeBackend interface
-        """Drop control files from a keyed work directory."""
+        """Drop control files from the work directory, in place."""
         await asyncio.to_thread(self._remove_control_files, Path(work_dir))
 
     async def cleanup_in_place(self, job_id: str, work_dir: str) -> None:
-        """Stop a keyed job and drop control files, keeping user content."""
+        """Stop the job and drop control files, keeping user content."""
         await self.kill_in_place(job_id, work_dir)
         await self.remove_control_files(job_id, work_dir)
-        logger.info("Cleaned up keyed job %s at %s (dir kept)", job_id, work_dir)
+        logger.info("Cleaned up job %s at %s (dir kept)", job_id, work_dir)

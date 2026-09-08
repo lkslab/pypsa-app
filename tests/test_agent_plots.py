@@ -20,7 +20,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-import pypsa_app.backend.services.agent.plots as agent_plots
+import pypsa_app.backend.process.command as process_command
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.models import (
     AgentMessage,
@@ -369,7 +369,7 @@ def test_corrupt_meta_json_is_422_and_does_not_consume_the_index(
         (outdir / "meta.json").write_text("not json")
         return subprocess.CompletedProcess(cmd, 0, stdout="emitted: ...\n", stderr="")
 
-    monkeypatch.setattr(agent_plots.subprocess, "run", fake_run)
+    monkeypatch.setattr(process_command.subprocess, "run", fake_run)
 
     r = _render(client, token)
 
@@ -378,7 +378,7 @@ def test_corrupt_meta_json_is_422_and_does_not_consume_the_index(
     outdir = session_dir(project, session.id) / "figures" / "1-capacity_mix"
     assert not outdir.exists()
 
-    monkeypatch.setattr(agent_plots.subprocess, "run", real_run)
+    monkeypatch.setattr(process_command.subprocess, "run", real_run)
     second = _render(client, token)
     assert second.status_code == 201, second.text
     assert second.json()["figure_id"] == "1-capacity_mix/figure.png"

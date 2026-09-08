@@ -29,15 +29,10 @@ def control_path(work_dir: str | Path, name: str) -> Path:
     return Path(work_dir) / CONTROL_DIR / name
 
 
-class DirtyWorkdirError(Exception):
-    """A keyed workdir has local changes that block a ref checkout."""
-
-
-class KeyedPrepareResult(NamedTuple):
-    """Outcome of preparing a persistent keyed workdir."""
+class InPlacePrepareResult(NamedTuple):
+    """Outcome of preparing a user-owned checkout run in place."""
 
     work_dir: str
-    git_ref: str | None
     git_sha: str | None
     git_dirty: bool
 
@@ -52,46 +47,39 @@ class ComputeBackend(ABC):
     - follow optional dependency pattern import pattern (see SlurmSSHBackend)
     """
 
-    # Whether this backend can run jobs inside persistent keyed workdirs.
-    accepts_workdir_key: bool = False
+    # Whether this backend can run jobs in place, inside a user-owned checkout.
+    accepts_workdir_path: bool = False
 
-    async def prepare_keyed(
-        self,
-        job_id: str,
-        workdir_key: str | None,
-        workflow_url: str,
-        git_ref: str | None,
-        *,
-        workdir_path: str | None = None,
-    ) -> KeyedPrepareResult:
-        """Prepare a persistent workdir and return its git state.
+    async def prepare_in_place(
+        self, job_id: str, workdir_path: str
+    ) -> InPlacePrepareResult:
+        """Prepare a user-owned checkout to run in place and return its git state.
 
-        Exactly one of workdir_key (backend-owned, cloned into workdir_root
-        and reused) or workdir_path (user-owned checkout run as-is, never
-        cloned, checked out, or mutated) must be given.
+        The working tree runs as-is: never cloned, checked out, or mutated
+        beyond dropping stale control files and excluding the control dir.
 
-        Only backends with accepts_workdir_key implement this.
+        Only backends with accepts_workdir_path implement this.
         """
         raise NotImplementedError
 
     async def cleanup_in_place(self, job_id: str, work_dir: str) -> None:
-        """Stop a keyed job without removing its persistent work directory.
+        """Stop an in-place job without removing its persistent work directory.
 
-        Only backends with accepts_workdir_key implement this.
+        Only backends with accepts_workdir_path implement this.
         """
         raise NotImplementedError
 
     async def kill_in_place(self, job_id: str, work_dir: str) -> None:
-        """Terminate a keyed job's process without touching its files.
+        """Terminate an in-place job's process without touching its files.
 
-        Only backends with accepts_workdir_key implement this.
+        Only backends with accepts_workdir_path implement this.
         """
         raise NotImplementedError
 
     async def remove_control_files(self, job_id: str, work_dir: str) -> None:
-        """Remove job control files from a keyed work directory.
+        """Remove job control files from an in-place work directory.
 
-        Only backends with accepts_workdir_key implement this.
+        Only backends with accepts_workdir_path implement this.
         """
         raise NotImplementedError
 

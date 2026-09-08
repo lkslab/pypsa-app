@@ -1,6 +1,5 @@
 """Agent figure storage and rendering."""
 
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -13,6 +12,7 @@ from pypsa_app.backend.api.routes.agent.backchannel.auth import (
     get_turn_context,
     session_project,
 )
+from pypsa_app.backend.api.utils.streaming import iter_upload_file
 from pypsa_app.backend.models import Project
 from pypsa_app.backend.schemas.agent import (
     AgentFigureCreatedResponse,
@@ -24,12 +24,6 @@ from pypsa_app.backend.services.agent.plots import CARD_IDS, cards_index, render
 from pypsa_app.backend.settings import settings
 
 router = APIRouter()
-
-
-def _iter_upload_file(file: UploadFile, chunk_size: int = 8192) -> Iterator[bytes]:
-    """Yield an incoming upload in chunks."""
-    while chunk := file.file.read(chunk_size):
-        yield chunk
 
 
 @router.post("/figures", status_code=201)
@@ -52,7 +46,7 @@ def create_agent_figure(
         project,
         session.id,
         file.filename or "",
-        _iter_upload_file(file),
+        iter_upload_file(file),
         max_bytes,
     )
     media_type = FIGURE_MEDIA[Path(figure_id).suffix]

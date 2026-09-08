@@ -65,7 +65,6 @@ class LocalConfig(BaseModel):
     """Backend config for local execution."""
 
     scratch_dir: str = "./.snakedispatch"
-    workdir_root: str | None = None
     shared_dirs: list[str] = []
     pixi_path: str = "pixi"
     poll_interval: float = 5.0

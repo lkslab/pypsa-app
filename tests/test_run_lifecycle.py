@@ -27,7 +27,6 @@ from pypsa_app.backend.models import (
     UserRole,
     Visibility,
 )
-from pypsa_app.backend.services import backend_registry as registry_module
 from pypsa_app.backend.services.project_workdir import project_dir
 from pypsa_app.backend.services.snakedispatch import SnakedispatchError
 from pypsa_app.backend.tasks import run_hpc
@@ -198,7 +197,7 @@ def test_cancel_marks_cancelled_when_backend_reports_conflict(
     client = Mock()
     client.cancel_job.side_effect = SnakedispatchError(409, "already gone")
     monkeypatch.setattr(
-        registry_module.backend_registry, "require_client", lambda _bid: client
+        app.state.backend_registry, "require_client", lambda _bid: client
     )
 
     res = TestClient(app).post(f"/runs/{run.id}/cancel")
@@ -228,9 +227,7 @@ def test_get_run_refreshes_progress_but_never_status_for_an_hpc_run(
         "total_job_count": 9,
         "jobs_finished": 4,
     }
-    monkeypatch.setattr(
-        registry_module.backend_registry, "get_client", lambda _bid: client
-    )
+    monkeypatch.setattr(app.state.backend_registry, "get_client", lambda _bid: client)
 
     res = TestClient(app).get(f"/runs/{run.id}")
 

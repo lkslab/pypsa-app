@@ -30,6 +30,8 @@ from pypsa_app.backend.permissions import (
     can_modify,
     has_permission,
 )
+from pypsa_app.backend.services.agent.turns import TurnRegistry
+from pypsa_app.backend.services.backend_registry import BackendRegistry
 
 logger = logging.getLogger(__name__)
 
@@ -41,6 +43,18 @@ def get_db() -> Generator[Session]:
         yield db
     finally:
         db.close()
+
+
+def get_backend_registry(request: Request) -> BackendRegistry:
+    """The process-wide backend registry, set on ``app.state`` by ``create_app``."""
+    registry: BackendRegistry = request.app.state.backend_registry
+    return registry
+
+
+def get_turn_registry(request: Request) -> TurnRegistry:
+    """The process-wide agent turn registry, set on ``app.state`` by ``create_app``."""
+    turns: TurnRegistry = request.app.state.turns
+    return turns
 
 
 def get_current_user_optional(
@@ -441,8 +455,10 @@ __all__ = [
     "Authorized",
     "get_active_user",
     "get_backend",
+    "get_backend_registry",
     "get_current_user_optional",
     "get_db",
+    "get_turn_registry",
     "get_user",
     "load_networks",
     "require_network",

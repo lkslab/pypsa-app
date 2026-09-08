@@ -33,7 +33,11 @@ PROJECT_ID = "11111111-1111-1111-1111-111111111111"
 
 @pytest.fixture
 def project() -> ProjectDirInfo:
-    return ProjectDirInfo(project_id=PROJECT_ID, workflow_url="http://repo")
+    return ProjectDirInfo(
+        project_id=PROJECT_ID,
+        workflow_url="http://repo",
+        workdir=f"/nonexistent/projects/{PROJECT_ID}",
+    )
 
 
 @pytest.fixture

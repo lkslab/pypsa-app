@@ -74,7 +74,7 @@ def project_instructions(ctx: RunContext[TurnDeps]) -> str:
     deps = ctx.deps
     if deps.exec_config is None or deps.project is None:
         return ""
-    root = _project_dir_path(deps.exec_config, deps.project)
+    root = _project_dir_path(deps.project)
     workflow = deps.project.workflow_url or "the project workflow"
     return (
         f"This session works in {root}, a checkout of {workflow}; tool paths "
@@ -99,9 +99,9 @@ def session_instructions(ctx: RunContext[TurnDeps]) -> str:
     return ctx.deps.instructions or ""
 
 
-def _project_dir_path(exec_config: ExecConfig, project: ProjectDirInfo) -> Path:
+def _project_dir_path(project: ProjectDirInfo) -> Path:
     """The project directory the session's exec tools operate in."""
-    return Path(exec_config.projects_root) / project.project_id
+    return Path(project.workdir)
 
 
 def _require_project_dir(deps: TurnDeps) -> tuple[ExecConfig, Path]:
@@ -112,7 +112,7 @@ def _require_project_dir(deps: TurnDeps) -> tuple[ExecConfig, Path]:
     if deps.project is None:  # pragma: no cover, tools hidden without a project
         msg = "This session has no project."
         raise ModelRetry(msg)
-    return deps.exec_config, _project_dir_path(deps.exec_config, deps.project)
+    return deps.exec_config, _project_dir_path(deps.project)
 
 
 def _safe_path(root: Path, user_path: str) -> Path:

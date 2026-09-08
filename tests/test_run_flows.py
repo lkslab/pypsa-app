@@ -29,6 +29,7 @@ from pypsa_app.backend.models import (
     utcnow,
 )
 from pypsa_app.backend.services import run_status
+from pypsa_app.backend.services.project_workdir import project_dir
 from pypsa_app.backend.services.run_status import (
     REASON_BACKEND_UNREACHABLE,
     REASON_JOB_UNKNOWN,
@@ -234,7 +235,7 @@ def test_walks_pending_running_completed_and_the_row_follows(
 
     assert client.submitted == {
         "workflow": WORKFLOW_URL,
-        "workdir_key": str(project.id),
+        "workdir_path": str(project_dir(project)),
         "configfile": "config/test.yaml",
         "snakemake_args": ["-n"],
     }

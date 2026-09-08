@@ -8,9 +8,6 @@ one. Server mode never mounts it.
 import contextlib
 import logging
 import posixpath
-import re
-import urllib.parse
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -18,22 +15,28 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Query, UploadFile
 from fastapi import Path as PathParam
 from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from pypsa_app.backend.api.deps import (
     Authorized,
+    get_backend_registry,
     get_db,
     load_run,
     require_permission,
     require_project,
 )
-from pypsa_app.backend.api.pagination import FilteredListParams
+from pypsa_app.backend.api.utils.streaming import (
+    file_download_response,
+    iter_upload_file,
+)
 from pypsa_app.backend.models import Network, Permission, Project, User
+from pypsa_app.backend.pagination import FilteredListParams
+from pypsa_app.backend.process.command import GitError
 from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.schemas.network import NetworkResponse
 from pypsa_app.backend.schemas.project import (
     DiffFileEntry,
     DiffSummaryResponse,
-    DirectoryEntry,
     DirectoryListingResponse,
     ProjectContentsResponse,
     ProjectCreate,
@@ -49,6 +52,7 @@ from pypsa_app.backend.schemas.project import (
 )
 from pypsa_app.backend.schemas.run import ConfigDeviationsResponse
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
+from pypsa_app.backend.services.backend_registry import BackendRegistry
 from pypsa_app.backend.services.config_deviations import compute_deviations
 from pypsa_app.backend.services.network_import import commit_imported_network
 from pypsa_app.backend.services.project import (
@@ -56,7 +60,10 @@ from pypsa_app.backend.services.project import (
     list_projects_page,
     project_contents,
 )
-from pypsa_app.backend.services.project_registry import register_project_dir
+from pypsa_app.backend.services.project_registry import (
+    browse_directory,
+    register_project_dir,
+)
 from pypsa_app.backend.services.project_workdir import (
     has_workflow_clone,
     list_workdir,
@@ -64,9 +71,7 @@ from pypsa_app.backend.services.project_workdir import (
     resolve_workdir_file,
     write_workdir_file,
 )
-from pypsa_app.backend.services.record import SUPPORTED_SOURCE_SUFFIXES
 from pypsa_app.backend.services.workdir_git import (
-    GitReadError,
     commit_tree_of,
     diff_summary,
     file_patch,
@@ -92,48 +97,9 @@ local_router = APIRouter()
 logger = logging.getLogger(__name__)
 
 
-def _iter_file(path: Path, chunk_size: int = 65536) -> Iterator[bytes]:
-    """Yield a local file in chunks for a streaming download."""
-    with path.open("rb") as fh:
-        while chunk := fh.read(chunk_size):
-            yield chunk
-
-
-def _iter_upload_file(file: UploadFile, chunk_size: int = 8192) -> Iterator[bytes]:
-    """Yield an incoming upload in chunks."""
-    while chunk := file.file.read(chunk_size):
-        yield chunk
-
-
-def file_download_response(
-    file_path: Path, rel_path: str, output_format: Literal["text"] | None
-) -> StreamingResponse:
-    """Stream a workdir file as an attachment, or inline with ?format=text.
-
-    Shared by the project workdir and run output download routes so both
-    sanitize the filename and set the disposition the same way.
-    """
-    if not file_path.is_file():
-        raise HTTPException(404, "File not found")
-    if output_format == "text":
-        return StreamingResponse(
-            _iter_file(file_path),
-            media_type="text/plain",
-            headers={"Content-Disposition": "inline"},
-        )
-    filename = urllib.parse.quote(
-        re.sub(r'[\x00-\x1f\x7f"\\;]', "_", rel_path.rsplit("/", 1)[-1])
-    )
-    return StreamingResponse(
-        _iter_file(file_path),
-        media_type="application/octet-stream",
-        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{filename}"},
-    )
-
-
 @router.get("/")
 def list_projects(
-    filters: Annotated[FilteredListParams, Depends()],
+    filters: Annotated[FilteredListParams, Query()],
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_permission(Permission.PROJECTS_VIEW))],
 ) -> ProjectListResponse:
@@ -206,6 +172,7 @@ def update_project(
 def delete_project(
     auth: Annotated[Authorized[Project], Depends(require_project("modify"))],
     db: Annotated[Session, Depends(get_db)],
+    registry: Annotated[BackendRegistry, Depends(get_backend_registry)],
 ) -> MessageResponse:
     """Delete a project and everything in it.
 
@@ -216,7 +183,7 @@ def delete_project(
     project_id = project.id
     registered = project.path is not None
     try:
-        delete_project_cascade(project, db)
+        delete_project_cascade(project, db, registry)
     except Exception as exc:
         # Deletes commit per object, so a failure leaves the project partly
         # emptied. Undo only what is still pending and report the failure.
@@ -256,15 +223,7 @@ async def register_project(
             user_id=str(user.id),
         )
         return JSONResponse(status_code=202, content=queued.model_dump())
-    return register_project_dir(db, Path(body.path), user)
-
-
-def _is_git_repo(path: Path) -> bool:
-    """Whether a directory is a checkout, tolerating one we cannot look into."""
-    try:
-        return (path / ".git").is_dir()
-    except OSError:
-        return False
+    return await run_in_threadpool(register_project_dir, db, Path(body.path), user)
 
 
 @local_router.get(
@@ -277,42 +236,8 @@ def browse_directories(
         Query(description="Absolute directory path, default the working directory"),
     ] = None,
 ) -> DirectoryListingResponse:
-    """List the immediate children of a directory, for picking one in the UI.
-
-    Directories and registerable network files (`.nc`, `.h5`, `.xlsx`).
-    Dot-prefixed names stay hidden, the same rule the workdir listing applies.
-    """
-    root = Path(path).expanduser() if path else Path.cwd()
-    if not root.is_absolute():
-        raise HTTPException(422, "path must be absolute")
-    if not root.is_dir():
-        raise HTTPException(404, f"Directory not found: {root}")
-    try:
-        children = sorted(root.iterdir(), key=lambda child: child.name.lower())
-    except OSError as exc:
-        raise HTTPException(403, f"Directory not readable: {root}") from exc
-
-    entries = []
-    for child in children:
-        if child.name.startswith("."):
-            continue
-        if child.is_dir():
-            entries.append(
-                DirectoryEntry(
-                    name=child.name,
-                    path=str(child),
-                    kind="dir",
-                    is_git_repo=_is_git_repo(child),
-                )
-            )
-        elif child.is_file() and child.suffix.lower() in SUPPORTED_SOURCE_SUFFIXES:
-            entries.append(
-                DirectoryEntry(name=child.name, path=str(child), kind="file")
-            )
-    # Directories first, so the way down the tree is not buried in files.
-    entries.sort(key=lambda entry: entry.kind != "dir")
-    parent = str(root.parent) if root.parent != root else None
-    return DirectoryListingResponse(path=str(root), parent=parent, entries=entries)
+    """List the immediate children of a directory, for picking one in the UI."""
+    return browse_directory(path)
 
 
 @router.post("/{project_id}/workspace", status_code=202)
@@ -347,7 +272,7 @@ def get_project_workspace(
     project = auth.model
     # A clone still materializing has no resolvable HEAD yet. The pin fills
     # in once it lands. Report the status we can rather than 500 a poll.
-    with contextlib.suppress(GitReadError):
+    with contextlib.suppress(GitError):
         ensure_ground_truth(db, project)
     return WorkspaceStatusResponse(
         status=workspace_status(project),
@@ -491,7 +416,7 @@ def upload_project_workdir_file(
 ) -> WorkdirEntryResponse:
     """Upload a file to a workdir-relative path. Needs a materialized workspace."""
     max_bytes = settings.max_upload_size_mb * 1024 * 1024
-    entry = write_workdir_file(auth.model, path, _iter_upload_file(file), max_bytes)
+    entry = write_workdir_file(auth.model, path, iter_upload_file(file), max_bytes)
     return WorkdirEntryResponse(
         name=entry.name, path=entry.path, kind=entry.kind, size=entry.size
     )

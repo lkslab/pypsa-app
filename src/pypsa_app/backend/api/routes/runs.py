@@ -2,7 +2,6 @@
 
 import asyncio
 import logging
-import uuid
 from collections.abc import Sequence
 from typing import Annotated, Any, Literal
 
@@ -14,15 +13,14 @@ from sqlalchemy.orm import Session
 from pypsa_app.backend.api.deps import (
     UNSET,
     Authorized,
+    get_backend_registry,
     get_db,
     load_project,
     require_permission,
     require_run,
     resolve_project_assignment,
 )
-from pypsa_app.backend.api.pagination import FilteredListParams
-from pypsa_app.backend.api.routes.projects import file_download_response
-from pypsa_app.backend.database import new_session
+from pypsa_app.backend.api.utils.streaming import file_download_response
 from pypsa_app.backend.models import (
     Permission,
     Run,
@@ -31,6 +29,7 @@ from pypsa_app.backend.models import (
     User,
     utcnow,
 )
+from pypsa_app.backend.pagination import FilteredListParams
 from pypsa_app.backend.permissions import can_modify
 from pypsa_app.backend.schemas.backend import BackendPublicResponse
 from pypsa_app.backend.schemas.common import MessageResponse
@@ -42,8 +41,8 @@ from pypsa_app.backend.schemas.run import (
     RunUpdate,
 )
 from pypsa_app.backend.services.backend_registry import (
-    LOCAL_BACKEND_URL,
-    backend_registry,
+    BackendRegistry,
+    is_local_backend,
 )
 from pypsa_app.backend.services.callback import send_after_response
 from pypsa_app.backend.services.config_deviations import compute_deviations
@@ -59,6 +58,7 @@ from pypsa_app.backend.services.run_dispatch import (
 )
 from pypsa_app.backend.services.run_live import (
     NoWorkflowDataError,
+    await_hpc_job_id,
     cancel_prefect_run,
     local_run_workflow,
     prefect_log_sse,
@@ -138,7 +138,7 @@ async def create_run(
 
 @router.get("/")
 def list_runs(
-    filters: Annotated[FilteredListParams, Depends()],
+    filters: Annotated[FilteredListParams, Query()],
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_permission(Permission.RUNS_VIEW))],
 ) -> RunListResponse:
@@ -150,6 +150,7 @@ def list_runs(
 def get_run(
     auth: Annotated[Authorized[Run], Depends(require_run("read"))],
     db: Annotated[Session, Depends(get_db)],
+    registry: Annotated[BackendRegistry, Depends(get_backend_registry)],
 ) -> RunResponse:
     """Get run detail."""
     run = auth.model
@@ -159,7 +160,7 @@ def get_run(
             # start and completion. A live read only refreshes job counts.
             refresh_local_run(run, db)
         else:
-            client = backend_registry.get_client(run.backend_id)
+            client = registry.get_client(run.backend_id)
             if client:
                 try:
                     job = client.get_job(str(run.snakedispatch_job_id))
@@ -234,50 +235,10 @@ def update_run(
     return RunResponse.model_validate(run)
 
 
-def _is_local_backend(run: Run) -> bool:
-    """True when ``run`` executes on the local Prefect sentinel backend.
-
-    Distinct from ``run.snakedispatch_job_id is None``: an HPC run has no job
-    id yet either, for the brief window between dispatch and its wrapper
-    flow's submit call actually landing (``tasks/run_flows.py``'s
-    ``_mark_submitted``). A row whose backend was since deleted (SET NULL) has
-    no way left to tell, so it falls through to whichever the job-id check
-    already tells the caller — never local.
-    """
-    return run.backend is not None and run.backend.url == LOCAL_BACKEND_URL
-
-
-# How often to poll the row while an HPC run has not yet reported a
-# Snakedispatch job id. That window is normally a single network round trip
-# (the wrapper flow's own submit call), not the remote job's runtime, so a
-# short interval and no absolute timeout: a terminal row (a submit failure)
-# always ends the wait regardless.
-_HPC_SUBMIT_POLL_INTERVAL = 1.0
-
-
-async def _await_hpc_job_id(run_id: uuid.UUID) -> uuid.UUID | None:
-    """Poll until the row gets a Snakedispatch job id, or settles terminal.
-
-    None means the row went terminal without ever getting one — a submit
-    failure — so the caller falls back to the wrapper flow's own Prefect
-    logs, which carry that failure's context. Each tick opens its own short
-    session rather than holding one across the sleep.
-    """
-    while True:
-        with new_session() as db:
-            row = db.get(Run, run_id)
-            if row is None:
-                return None
-            if row.snakedispatch_job_id is not None:
-                return row.snakedispatch_job_id
-            if row.status in TERMINAL_STATUSES:
-                return None
-        await asyncio.sleep(_HPC_SUBMIT_POLL_INTERVAL)
-
-
 @router.get("/{run_id}/logs")
 async def stream_run_logs(
     auth: Annotated[Authorized[Run], Depends(require_run("read"))],
+    registry: Annotated[BackendRegistry, Depends(get_backend_registry)],
     output_format: Annotated[
         Literal["text"] | None,
         Query(alias="format", description="'text' for plain text logs"),
@@ -294,8 +255,8 @@ async def stream_run_logs(
     """
     run = auth.model
     job_id = run.snakedispatch_job_id
-    if not _is_local_backend(run) and job_id is None:
-        job_id = await _await_hpc_job_id(run.id)
+    if not is_local_backend(run.backend) and job_id is None:
+        job_id = await await_hpc_job_id(run.id)
 
     if job_id is None:
         if output_format == "text":
@@ -306,7 +267,7 @@ async def stream_run_logs(
             prefect_log_sse(run.id), media_type="text/event-stream"
         )
 
-    sd_client = backend_registry.require_client(run.backend_id)
+    sd_client = registry.require_client(run.backend_id)
     if output_format == "text":
         return StreamingResponse(
             sd_client.get_job_logs_text(str(job_id)),
@@ -321,6 +282,7 @@ async def stream_run_logs(
 @router.get("/{run_id}/workflow")
 def get_run_workflow(
     auth: Annotated[Authorized[Run], Depends(require_run("read"))],
+    registry: Annotated[BackendRegistry, Depends(get_backend_registry)],
 ) -> dict[str, Any]:
     """Get workflow metadata (DAG, rules, jobs, errors) for a run.
 
@@ -331,7 +293,7 @@ def get_run_workflow(
     404s until the wrapper flow's submit call lands rather than waiting here.
     """
     run = auth.model
-    if _is_local_backend(run):
+    if is_local_backend(run.backend):
         if run.project is None:
             msg = "Workflow data not available for this run"
             raise NoWorkflowDataError(msg)
@@ -340,7 +302,7 @@ def get_run_workflow(
     if run.snakedispatch_job_id is None:
         msg = "Workflow data not available for this run"
         raise NoWorkflowDataError(msg)
-    client = backend_registry.require_client(run.backend_id)
+    client = registry.require_client(run.backend_id)
     return client.get_job_workflow(str(run.snakedispatch_job_id))
 
 
@@ -366,6 +328,7 @@ def cancel_run(
     background_tasks: BackgroundTasks,
     auth: Annotated[Authorized[Run], Depends(require_run("modify"))],
     db: Annotated[Session, Depends(get_db)],
+    registry: Annotated[BackendRegistry, Depends(get_backend_registry)],
 ) -> MessageResponse:
     """Cancel a running run. Keeps the record visible.
 
@@ -379,7 +342,7 @@ def cancel_run(
     run = auth.model
 
     if run.snakedispatch_job_id is not None:
-        sd_client = backend_registry.require_client(run.backend_id)
+        sd_client = registry.require_client(run.backend_id)
         try:
             sd_client.cancel_job(str(run.snakedispatch_job_id))
         except SnakedispatchError:
@@ -419,11 +382,12 @@ def cancel_run(
 def delete_run(
     auth: Annotated[Authorized[Run], Depends(require_run("modify"))],
     db: Annotated[Session, Depends(get_db)],
+    registry: Annotated[BackendRegistry, Depends(get_backend_registry)],
 ) -> MessageResponse:
     """Delete a run, cancel if still active, and delete the DB row."""
     run = auth.model
     run_id = str(run.id)
-    message = delete_run_and_remote(run, db)
+    message = delete_run_and_remote(run, db, registry)
 
     logger.info(
         "Run removed",

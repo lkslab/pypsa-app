@@ -13,14 +13,12 @@ exception, writing only to a fresh checkout of its own.
 
 from __future__ import annotations
 
-import os
 import shutil
-import subprocess
 import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
-from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.process.command import CLONE_TIMEOUT, run_git
 from pypsa_app.backend.services.project_workdir import (
     has_workflow_clone,
     project_dir,
@@ -28,20 +26,12 @@ from pypsa_app.backend.services.project_workdir import (
 
 if TYPE_CHECKING:
     from pypsa_app.backend.models import Project
+    from pypsa_app.backend.process.command import CommandResult
 
 
 _Status = Literal["added", "modified", "deleted", "renamed"]
 
-# Identity for the few git commands that insist on one, harmless for the rest.
-_IDENTITY = ("-c", "user.email=pypsa-app@localhost", "-c", "user.name=pypsa-app")
-
 _STATUS_MAP: dict[str, _Status] = {"A": "added", "M": "modified", "D": "deleted"}
-
-
-class GitReadError(DomainError):
-    """A git invocation failed. The message carries git's stderr."""
-
-    status_code = 422
 
 
 class ChangedFile(NamedTuple):
@@ -82,7 +72,7 @@ def snapshot_tree(project: Project) -> str:
     wd = project_dir(project)
     index_dir = tempfile.mkdtemp(prefix="pypsa-app-git-")
     try:
-        env = {**os.environ, "GIT_INDEX_FILE": str(Path(index_dir) / "index")}
+        env = {"GIT_INDEX_FILE": str(Path(index_dir) / "index")}
         _git(project, "add", "-A", env=env)
         drop = [entry.name for entry in wd.iterdir() if entry.is_symlink()]
         if drop:
@@ -147,7 +137,7 @@ def head_sha_at(path: Path) -> str | None:
     Path-based because registration inspects a directory before any Project row
     exists to resolve it from.
     """
-    result = _git_at(path, "rev-parse", "HEAD", check=False)
+    result = run_git(["rev-parse", "HEAD"], cwd=path, check=False)
     if result.returncode != 0:
         return None
     return result.stdout.strip() or None
@@ -155,7 +145,7 @@ def head_sha_at(path: Path) -> str | None:
 
 def origin_url(path: Path) -> str | None:
     """Fetch URL of `origin` in a repo at a path, or None when there is none."""
-    result = _git_at(path, "remote", "get-url", "origin", check=False)
+    result = run_git(["remote", "get-url", "origin"], cwd=path, check=False)
     if result.returncode != 0:
         return None
     return result.stdout.strip() or None
@@ -164,19 +154,17 @@ def origin_url(path: Path) -> str | None:
 def clone_repo(url: str, dest: Path, ref: str | None = None) -> None:
     """Clone url into dest, at ref when given, creating the parent directory.
 
-    Terminal prompts are disabled, so a private url fails instead of hanging a
+    ref may be a branch, tag, or commit sha: cloned at the default branch first,
+    then fetched and checked out detached, since a plain `--branch` clone only
+    accepts a branch or tag, never a sha. Terminal prompts are disabled
+    (`run_git`'s standing behavior), so a private url fails instead of hanging a
     background flow on a credential prompt.
     """
     dest.parent.mkdir(parents=True, exist_ok=True)
-    branch = ("--branch", ref) if ref else ()
-    _git_at(
-        dest.parent,
-        "clone",
-        *branch,
-        url,
-        str(dest),
-        env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
-    )
+    run_git(["clone", url, str(dest)], cwd=dest.parent, timeout=CLONE_TIMEOUT)
+    if ref is not None:
+        run_git(["fetch", "origin", ref], cwd=dest, timeout=CLONE_TIMEOUT)
+        run_git(["checkout", "--detach", "FETCH_HEAD"], cwd=dest, timeout=CLONE_TIMEOUT)
 
 
 def _git(
@@ -184,41 +172,9 @@ def _git(
     *args: str,
     env: dict[str, str] | None = None,
     check: bool = True,
-) -> subprocess.CompletedProcess[str]:
-    """Run a git command in the project's clone, raising GitReadError on failure."""
-    return _git_at(project_dir(project), *args, env=env, check=check)
-
-
-def _git_at(
-    cwd: Path,
-    *args: str,
-    env: dict[str, str] | None = None,
-    check: bool = True,
-) -> subprocess.CompletedProcess[str]:
-    """Run a git command in a directory, raising GitReadError on failure.
-
-    A cwd that does not exist (or is unreadable) is a failed invocation like any
-    other rather than an OSError, so `check=False` callers get a return code.
-    """
-    try:
-        result = subprocess.run(  # noqa: S603
-            ["git", *_IDENTITY, *args],  # noqa: S607
-            cwd=cwd,
-            env=env,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-    except OSError as exc:
-        if check:
-            raise GitReadError(str(exc)) from exc
-        return subprocess.CompletedProcess(
-            args=["git", *args], returncode=128, stdout="", stderr=str(exc)
-        )
-    if check and result.returncode != 0:
-        message = result.stderr.strip() or f"git {args[0] if args else ''} failed"
-        raise GitReadError(message)
-    return result
+) -> CommandResult:
+    """Run a git command in the project's clone, raising GitError on failure."""
+    return run_git(args, cwd=project_dir(project), env=env, check=check)
 
 
 def _parse_name_status(
