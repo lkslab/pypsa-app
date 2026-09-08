@@ -156,7 +156,11 @@ def test_server_health_stale_worker_is_degraded(
     assert body["status"] == "degraded"
     worker = body["checks"]["worker"]
     assert worker["status"] == "unhealthy"
-    assert "600" in worker["detail"]
+    # The deployment was marked 600s stale; the reported age is at least that
+    # (a hair more on a slow runner, so match the number rather than substring).
+    match = re.fullmatch(r"last polled (\d+)s ago", worker["detail"])
+    assert match is not None, worker["detail"]
+    assert int(match.group(1)) >= 600
 
 
 def test_server_health_worker_probe_times_out_quickly(
