@@ -35,6 +35,13 @@ Environment variables for PyPSA App.
 |----------|-------------|---------|------|
 | `SESSION_TTL` | Session time-to-live in seconds (default: 7 days) | `604800` | server |
 | `AUTH_REGISTRATION_ENABLED` | Allow self-service account registration in server mode. | `false` | server |
+| `OIDC_ISSUER_URL` | OIDC provider issuer URL (e.g. https://accounts.example.com). Enables SSO login when set together with the client id and secret. | - | server |
+| `OIDC_CLIENT_ID` | OIDC client id registered with the provider. | - | server |
+| `OIDC_CLIENT_SECRET` | OIDC client secret registered with the provider. | - | server |
+| `OIDC_PROVIDER_NAME` | Label shown on the SSO login button. | `SSO` | server |
+| `OIDC_JIT_ENABLED` | Provision a new user on first OIDC login. Off requires a user with a matching federated identity to already exist. | `true` | server |
+| `OIDC_ONLY` | Disable password login, keeping the runtime-settings escape hatch to turn it back on. | `false` | server |
+| `OIDC_INITIAL_ADMIN` | Email of the OIDC user to promote to admin on first login. | - | server |
 
 ## Networks
 

@@ -42,7 +42,7 @@ const setup = ({ mode = "server" as "server" | "local" } = {}) => {
     ...VERSION,
     mode,
     auth_enabled: mode === "server",
-    auth: { enabled: mode === "server", registration_enabled: false, setup_required: false },
+    auth: { ...VERSION.auth, enabled: mode === "server" },
   })
   http.route("/api/v1/auth/me", ME)
   http.route("/api/v1/networks/", {

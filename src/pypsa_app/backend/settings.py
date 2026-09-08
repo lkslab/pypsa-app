@@ -178,6 +178,75 @@ class Settings(BaseSettings):
         json_schema_extra={"server_only": True, "category": "Authentication"},
     )
 
+    oidc_issuer_url: str | None = Field(
+        default=None,
+        description=(
+            "OIDC provider issuer URL (e.g. https://accounts.example.com). "
+            "Enables SSO login when set together with the client id and secret."
+        ),
+        json_schema_extra={"server_only": True, "category": "Authentication"},
+    )
+    oidc_client_id: str | None = Field(
+        default=None,
+        description="OIDC client id registered with the provider.",
+        json_schema_extra={
+            "server_only": True,
+            "category": "Authentication",
+            "depends_on": "oidc_issuer_url",
+        },
+    )
+    oidc_client_secret: str | None = Field(
+        default=None,
+        description="OIDC client secret registered with the provider.",
+        json_schema_extra={
+            "server_only": True,
+            "category": "Authentication",
+            "depends_on": "oidc_issuer_url",
+        },
+    )
+    oidc_provider_name: str = Field(
+        default="SSO",
+        description="Label shown on the SSO login button.",
+        json_schema_extra={
+            "server_only": True,
+            "category": "Authentication",
+            "depends_on": "oidc_issuer_url",
+        },
+    )
+    oidc_jit_enabled: bool = Field(
+        default=True,
+        description=(
+            "Provision a new user on first OIDC login. Off requires a user with "
+            "a matching federated identity to already exist."
+        ),
+        json_schema_extra={
+            "server_only": True,
+            "category": "Authentication",
+            "depends_on": "oidc_issuer_url",
+        },
+    )
+    oidc_only: bool = Field(
+        default=False,
+        description=(
+            "Disable password login, keeping the runtime-settings escape hatch "
+            "to turn it back on."
+        ),
+        json_schema_extra={
+            "server_only": True,
+            "category": "Authentication",
+            "depends_on": "oidc_issuer_url",
+        },
+    )
+    oidc_initial_admin: str | None = Field(
+        default=None,
+        description="Email of the OIDC user to promote to admin on first login.",
+        json_schema_extra={
+            "server_only": True,
+            "category": "Authentication",
+            "depends_on": "oidc_issuer_url",
+        },
+    )
+
     @property
     def is_local(self) -> bool:
         return self.mode == "local"
@@ -186,6 +255,13 @@ class Settings(BaseSettings):
     def auth_enabled(self) -> bool:
         """Auth is on in server mode, off in local mode."""
         return self.mode == "server"
+
+    @property
+    def oidc_enabled(self) -> bool:
+        """OIDC needs an issuer, client id and secret, mirroring agent_enabled."""
+        return bool(
+            self.oidc_issuer_url and self.oidc_client_id and self.oidc_client_secret
+        )
 
     @property
     def runs_enabled(self) -> bool:
@@ -615,6 +691,27 @@ class Settings(BaseSettings):
             raise ValueError(msg)
         if not self.redis_url:
             msg = "REDIS_URL is required for MODE=server"
+            raise ValueError(msg)
+        return self
+
+    @model_validator(mode="after")
+    def validate_oidc_matrix(self) -> Self:
+        oidc_parts = (
+            self.oidc_issuer_url,
+            self.oidc_client_id,
+            self.oidc_client_secret,
+        )
+        if any(oidc_parts) and not all(oidc_parts):
+            msg = (
+                "OIDC_ISSUER_URL, OIDC_CLIENT_ID and OIDC_CLIENT_SECRET must all "
+                "be set together"
+            )
+            raise ValueError(msg)
+        if self.oidc_only and not self.oidc_enabled:
+            msg = (
+                "OIDC_ONLY requires OIDC_ISSUER_URL, OIDC_CLIENT_ID and "
+                "OIDC_CLIENT_SECRET to be set"
+            )
             raise ValueError(msg)
         return self
 
