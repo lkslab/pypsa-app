@@ -140,6 +140,18 @@ def test_version_reports_local_mode_without_auth(
     assert body["auth_enabled"] is False
 
 
+def test_version_reports_runs_enabled_in_local_mode(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A plain local install always carries runs; no extra gates it."""
+    monkeypatch.setattr(settings_module.settings, "mode", "local")
+    _migrate(monkeypatch, tmp_path)
+
+    body = TestClient(build()).get(VERSION_PATH).json()
+
+    assert body["runs_enabled"] is True
+
+
 def test_version_reports_server_mode_with_auth(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

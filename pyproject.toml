@@ -49,27 +49,18 @@ dependencies = [
     "prometheus-client>=0.21,<1",
     # referee parses tracker/bundle YAML in backend core.
     "pyyaml>=6,<7",
+    "pydantic-ai-slim[anthropic,openai]>=2,<3",
+    "sse-starlette>=3.4.5,<4",
 ]
 
 [project.optional-dependencies]
 # Server mode backend: PostgreSQL and Redis (sessions + cache).
+# asyncssh powers the vendored snakedispatch service's (src/snakedispatch)
+# optional SlurmSSH backend.
 server = [
     "psycopg2-binary>=2.9,<3",
     "redis>=6.4,<9",
     "sentry-sdk[fastapi]>=2.30,<3",
-]
-
-agent = [
-    "pydantic-ai-slim[anthropic,openai]>=2,<3",
-    # The knowledge base's cookbook cards are YAML.
-    "pyyaml>=6,<7",
-]
-
-# Vendored snakedispatch service (src/snakedispatch). asyncssh powers the
-# optional SlurmSSH backend.
-runs = [
-    "sse-starlette>=3.4.5,<4",
-    "pyyaml>=6,<7",
     "asyncssh>=2.23.1,<3",
 ]
 

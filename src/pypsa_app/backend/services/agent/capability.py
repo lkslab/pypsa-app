@@ -12,7 +12,7 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.services.runtime_settings import agent_llm_config
-from pypsa_app.backend.settings import agent_deps_installed, settings
+from pypsa_app.backend.settings import settings
 
 
 @dataclass
@@ -28,7 +28,7 @@ def agent_capability(db: Session, user_id: UUID | None = None) -> AgentCapabilit
         models = config.models if config is not None else []
         # A configured store with no usable model reads as disabled, so no turn
         # can reach an empty model list and hang the stream.
-        enabled = agent_deps_installed() and config is not None and bool(models)
+        enabled = config is not None and bool(models)
         return AgentCapability(enabled=enabled, models=models)
     # The env model list is still reported even when disabled, so the settings
     # UI can show what the instance offers.

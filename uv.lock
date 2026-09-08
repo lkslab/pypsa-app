@@ -2921,20 +2921,18 @@ dependencies = [
     { name = "prometheus-client" },
     { name = "pyarrow" },
     { name = "pydantic", extra = ["email"] },
+    { name = "pydantic-ai-slim", extra = ["anthropic", "openai"] },
     { name = "pydantic-settings" },
     { name = "pypsa", extra = ["excel", "hdf5"] },
     { name = "python-multipart" },
     { name = "pyyaml" },
     { name = "sqlalchemy" },
+    { name = "sse-starlette" },
     { name = "starlette" },
     { name = "uvicorn", extra = ["standard"] },
 ]
 
 [package.optional-dependencies]
-agent = [
-    { name = "pydantic-ai-slim", extra = ["anthropic", "openai"] },
-    { name = "pyyaml" },
-]
 dev = [
     { name = "coverage" },
     { name = "mypy" },
@@ -2947,12 +2945,8 @@ dev = [
     { name = "ruff" },
     { name = "types-pyyaml" },
 ]
-runs = [
-    { name = "asyncssh" },
-    { name = "pyyaml" },
-    { name = "sse-starlette" },
-]
 server = [
+    { name = "asyncssh" },
     { name = "psycopg2-binary" },
     { name = "redis" },
     { name = "sentry-sdk", extra = ["fastapi"] },
@@ -2962,7 +2956,7 @@ server = [
 requires-dist = [
     { name = "alembic", specifier = ">=1.18,<2" },
     { name = "argon2-cffi", specifier = ">=25.1,<26" },
-    { name = "asyncssh", marker = "extra == 'runs'", specifier = ">=2.23.1,<3" },
+    { name = "asyncssh", marker = "extra == 'server'", specifier = ">=2.23.1,<3" },
     { name = "click", specifier = ">=8.4.1,<9" },
     { name = "coverage", marker = "extra == 'dev'", specifier = ">=7.14.1,<8" },
     { name = "datarecord", extras = ["pypsa"], git = "https://github.com/energy-models/datarecord?rev=fb2640a11305522df801f3f4c8222329b45e38b6" },
@@ -2981,7 +2975,7 @@ requires-dist = [
     { name = "psycopg2-binary", marker = "extra == 'server'", specifier = ">=2.9,<3" },
     { name = "pyarrow", specifier = ">=21,<26" },
     { name = "pydantic", extras = ["email"], specifier = ">=2.13.4,<3" },
-    { name = "pydantic-ai-slim", extras = ["anthropic", "openai"], marker = "extra == 'agent'", specifier = ">=2,<3" },
+    { name = "pydantic-ai-slim", extras = ["anthropic", "openai"], specifier = ">=2,<3" },
     { name = "pydantic-settings", specifier = ">=2.14.2,<3" },
     { name = "pypsa", extras = ["excel", "hdf5"], specifier = ">=1.2.3,<2" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=9.1.1,<10" },
@@ -2990,19 +2984,17 @@ requires-dist = [
     { name = "pytest-cov", marker = "extra == 'dev'", specifier = ">=7.0,<8" },
     { name = "python-multipart", specifier = ">=0.0.32,<0.1" },
     { name = "pyyaml", specifier = ">=6,<7" },
-    { name = "pyyaml", marker = "extra == 'agent'", specifier = ">=6,<7" },
-    { name = "pyyaml", marker = "extra == 'runs'", specifier = ">=6,<7" },
     { name = "redis", marker = "extra == 'server'", specifier = ">=6.4,<9" },
     { name = "respx", marker = "extra == 'dev'", specifier = ">=0.22,<0.24" },
     { name = "ruff", marker = "extra == 'dev'", specifier = "==0.16.5" },
     { name = "sentry-sdk", extras = ["fastapi"], marker = "extra == 'server'", specifier = ">=2.30,<3" },
     { name = "sqlalchemy", specifier = ">=2.0.51,<3" },
-    { name = "sse-starlette", marker = "extra == 'runs'", specifier = ">=3.4.5,<4" },
+    { name = "sse-starlette", specifier = ">=3.4.5,<4" },
     { name = "starlette", specifier = ">=1.3.1,<2" },
     { name = "types-pyyaml", marker = "extra == 'dev'", specifier = ">=6" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.49.0,<0.53" },
 ]
-provides-extras = ["server", "agent", "runs", "dev"]
+provides-extras = ["server", "dev"]
 
 [[package]]
 name = "pytest"

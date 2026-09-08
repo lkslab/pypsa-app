@@ -16,7 +16,6 @@ from pypsa_app.backend.api.deps import get_current_user_optional
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.api.routes.version import router as version_router
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.main import create_app
 from pypsa_app.backend.models import (
     AgentMessage,
     AgentSession,
@@ -33,7 +32,7 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.services import backend_registry as registry_module
 from pypsa_app.backend.services.agent.artifacts import peek_artifact, write_artifact
 from pypsa_app.backend.services.project_workdir import project_dir, session_dir
-from pypsa_app.backend.settings import API_V1_PREFIX, Settings
+from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.tasks import run_hpc
 from pypsa_app.backend.utils.agent_token import mint_turn_token
 from tests.helpers.flows import local_git_origin
@@ -910,14 +909,6 @@ def test_events_cannot_tail_another_users_live_buffer(
 
 def test_version_reports_agent_enabled(agent_client) -> None:
     assert agent_client.get(f"{API_V1_PREFIX}/version/").json()["agent_enabled"] is True
-
-
-def test_agent_router_absent_without_agent_deps(monkeypatch) -> None:
-    """Local mode mounts the agent router only when the agent deps are present."""
-    monkeypatch.setattr("pypsa_app.backend.main.agent_deps_installed", lambda: False)
-    client = TestClient(create_app(Settings()))
-    r = client.get(f"{AGENT_PREFIX}/sessions/", headers={"Accept": "application/json"})
-    assert r.status_code == 404
 
 
 # --- back-channel run endpoints -------------------------------------------

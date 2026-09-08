@@ -47,7 +47,7 @@ dev:
 # design-lint.sh runs before the frontend lint step since it is the fastest
 # frontend check (grep, no toolchain).
 check:
-	uv sync --extra dev --extra server --extra runs --extra agent
+	uv sync --extra dev --extra server
 	uv run --no-sync ruff check .
 	uv run --no-sync ruff format --check .
 	uv run --no-sync mypy

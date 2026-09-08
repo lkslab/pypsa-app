@@ -470,19 +470,6 @@ def test_create_workspace_non_url_is_422(app: FastAPI) -> None:
     assert res.status_code == 422, res.text
 
 
-def test_create_workspace_501_without_runs_deps(
-    app: FastAPI, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(
-        "pypsa_app.backend.api.routes.projects.runs_deps_installed", lambda: False
-    )
-    client = TestClient(app)
-    project_id = create_project(client)
-
-    res = client.post(f"/projects/{project_id}/workspace", json={"workflow": WORKFLOW})
-    assert res.status_code == 501, res.text
-
-
 def test_get_workspace_absent_when_never_materialized(app: FastAPI) -> None:
     client = TestClient(app)
     project_id = create_project(client)

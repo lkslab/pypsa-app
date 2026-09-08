@@ -41,13 +41,13 @@ COPY pyproject.toml uv.lock README.md ./
 ARG SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP
 RUN : "${SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP:?required build arg, compute it on the host}" \
     && export SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP \
-    && uv sync --frozen --extra server --extra agent --extra runs --no-dev --no-install-project
+    && uv sync --frozen --extra server --no-dev --no-install-project
 
 COPY src/ src/
 COPY MANIFEST.in ./
 
 RUN export SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP \
-    && uv sync --frozen --extra server --extra agent --extra runs --no-dev
+    && uv sync --frozen --extra server --no-dev
 
 # Stage 3: Runtime stage (pypsa-app backend)
 FROM python:3.14-slim@sha256:cad9a2c871761c413caa6fdd6441c783451e740a48aaeba60ae62a8b53525ef6 AS backend

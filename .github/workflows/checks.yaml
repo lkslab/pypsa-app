@@ -104,7 +104,7 @@ jobs:
         python-version: "3.13"
 
     - name: Install dependencies
-      run: uv sync --extra dev --extra server --extra runs --extra agent
+      run: uv sync --extra dev --extra server
 
     # Repo-wide, matching the Makefile. Pyproject excludes govern what it skips.
     - name: Lint (ruff)
@@ -155,7 +155,7 @@ jobs:
 
     - name: Install dependencies and built wheel
       run: |
-        uv sync --extra dev --extra server --extra runs --extra agent --no-install-project
+        uv sync --extra dev --extra server --no-install-project
         uv pip install dist/*.whl
 
     # Generated-from-source files, committed for reviewable diffs. A stale one

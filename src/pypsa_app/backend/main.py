@@ -58,11 +58,7 @@ from pypsa_app.backend.services.backend_registry import (
     sync_local_backend,
 )
 from pypsa_app.backend.services.run_reconcile import ReconcileHealth, run_reconcile_loop
-from pypsa_app.backend.settings import (
-    API_V1_PREFIX,
-    Settings,
-    agent_deps_installed,
-)
+from pypsa_app.backend.settings import API_V1_PREFIX, Settings
 from pypsa_app.backend.settings import settings as default_settings
 from pypsa_app.backend.tasks.serving import LocalPrefect
 
@@ -126,16 +122,13 @@ async def _sync_backend_registry(app: FastAPI, settings: Settings) -> None:
 
     Local mode's sentinel and server mode's configured backends are mutually
     exclusive, so this is the one branch point between them. A server
-    deployment with no backends configured, or a local one missing the runs
-    deps, has nothing to sync and leaves the registry empty.
+    deployment with no backends configured has nothing to sync and leaves
+    the registry empty.
     """
     if settings.is_local:
         # Server mode never serves flows from the API process. The worker
         # container does (python -m pypsa_app.worker).
         app.state.local_prefect.start()
-        if not settings.runs_enabled:
-            logger.info("Local mode without runs dependencies; runs disabled")
-            return
         db = new_session()
         try:
             app.state.backend_registry.load([sync_local_backend(db)])
@@ -189,7 +182,7 @@ def _make_lifespan(
         if healed:
             logger.info("Healed %d orphaned streaming turn(s) to interrupted", healed)
 
-        if settings.is_local and agent_deps_installed():
+        if settings.is_local:
             # The in-process agent signs its own turn tokens, so mint a secret
             # for this process rather than sharing one across containers.
             settings.agent_service_secret = secrets.token_urlsafe(32)
@@ -299,11 +292,9 @@ def _include_routers(app: FastAPI, settings: Settings) -> None:
     )
     if settings.runs_enabled:
         api.include_router(runs.router, prefix=f"{API_V1_PREFIX}/runs", tags=["runs"])
-    # Local mounts whenever the deps are present and gates each turn on the
-    # per-request capability. Server gates the whole router on its env config.
-    agent_mounted = (
-        agent_deps_installed() if settings.is_local else settings.agent_enabled
-    )
+    # Local always mounts and gates each turn on the per-request capability.
+    # Server gates the whole router on its env config.
+    agent_mounted = settings.is_local or settings.agent_enabled
     if agent_mounted:
         api.include_router(
             agent.router, prefix=f"{API_V1_PREFIX}/agent", tags=["agent"]
