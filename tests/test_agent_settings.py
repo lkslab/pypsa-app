@@ -31,7 +31,7 @@ def test_agent_enabled_requires_url_and_secret() -> None:
     assert server(agent_service_secret="x").agent_enabled is False
     s = server(agent_service_url="http://agent:8000", agent_service_secret="x")
     assert s.agent_enabled is True
-    assert s.agent_llm_base_url == "https://api.anthropic.com/v1/"
+    assert s.agent_llm_base_url == "https://openrouter.ai/api/v1"
     assert s.agent_turn_timeout == 600
 
 
@@ -42,7 +42,7 @@ def test_agent_models_parse_with_first_as_default() -> None:
         "claude-haiku-4-5",
         "gpt-5.2",
     ]
-    assert Settings().resolved_agent_models == ["claude-sonnet-4-5"]
+    assert Settings().resolved_agent_models == ["z-ai/glm-5.3-flash"]
 
 
 def test_agent_app_url_falls_back_to_base_url() -> None:
@@ -76,7 +76,7 @@ def test_empty_agent_llm_models_env_falls_back_to_default(
 ) -> None:
     monkeypatch.setenv("AGENT_LLM_MODELS", "")
     s = server(_env_file=None)
-    assert s.resolved_agent_models == ["claude-sonnet-4-5"]
+    assert s.resolved_agent_models == ["z-ai/glm-5.3-flash"]
 
 
 def test_empty_agent_llm_api_key_env_falls_back_to_none(
