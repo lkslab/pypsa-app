@@ -261,3 +261,22 @@ async def test_concurrent_first_calls_fetch_once(
 
     assert calls == [FIXTURE_ROOT]
     assert ready == {str(FIXTURE_ROOT)}
+
+
+@pytest.mark.parametrize("name", sorted(KNOWLEDGE_TOOLS))
+def test_model_defaults_to_pypsa_eur_and_is_described(name: str) -> None:
+    """A bare `list_topics` call must not cost a retry: Europe is the default."""
+    schema = knowledge_tools.knowledge_toolset.tools[name].function_schema.json_schema
+    assert "model" not in schema.get("required", [])
+    model = schema["properties"]["model"]
+    assert model["default"] == "pypsa-eur"
+    assert "pypsa-earth" in model["description"]
+
+
+async def test_list_topics_without_a_model_lists_pypsa_eur(deps: TurnDeps) -> None:
+    default = await knowledge_tools.list_topics_impl(
+        deps, knowledge_tools.DEFAULT_MODEL
+    )
+    explicit = await knowledge_tools.list_topics_impl(deps, "pypsa-eur")
+    assert default == explicit
+    assert default
