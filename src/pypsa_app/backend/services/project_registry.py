@@ -44,12 +44,12 @@ def register_project_dir(
 
     Reattaches when the directory already carries a live project identity,
     otherwise creates the row and stamps the directory. A checkout without an
-    identity at a path the app already knows was deleted and cloned again, and
-    nothing survives that: the stale project goes with everything attached to
-    it before the new one is created. ``registry`` cleans up that project's
-    remote runs; a caller without one (the clone flow, the CLI) gets one loaded
-    from the backend rows. The workflow url is read off `origin` for display
-    only, so any scheme (or no remote at all) is fine.
+    identity at a path the app already knows was deleted and cloned again, so
+    the stale project and everything attached to it are deleted before the new
+    one is created. ``registry`` cleans up that project's remote runs. A caller
+    without one (the clone flow, the CLI) gets one loaded from the backend
+    rows. The workflow url is read off `origin` for display only, so any
+    scheme (or no remote at all) is fine.
     """
     _validate_checkout(path)
 

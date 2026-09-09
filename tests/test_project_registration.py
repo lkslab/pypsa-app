@@ -136,7 +136,7 @@ def test_reregistering_a_moved_directory_reattaches_the_same_project(
 def test_recloning_into_a_known_path_starts_a_fresh_project(
     app: FastAPI, tmp_path: Path, db: Session
 ) -> None:
-    """Nothing survives a re-clone: the stale project and its contents go."""
+    """Nothing survives a re-clone, the stale project and its contents go."""
     repo = make_repo(tmp_path / "study")
     client = TestClient(app)
     first = client.post("/projects/register", json={"path": str(repo)}).json()
