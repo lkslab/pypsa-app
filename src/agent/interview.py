@@ -12,6 +12,8 @@ compute-envelope gate, and every bundle change kind besides config, since
 that is all this deployment executes.
 """
 
+from pathlib import Path
+
 from pydantic_ai import RunContext
 
 from agent.deps import TurnDeps
@@ -161,3 +163,24 @@ close only when the user says they have what they need.
 def study_instructions(ctx: RunContext[TurnDeps]) -> str:
     """The interview method, for a session with a project."""
     return STUDY if ctx.deps.project is not None else ""
+
+
+def project_instructions_text(root: Path, workflow: str | None) -> str:
+    """The sentence that tells the model about a session's project checkout.
+
+    Shared by the turn's instruction hook and the observer view of what a
+    session was told, so both read the same words.
+    """
+    return (
+        f"This session works in {root}, a checkout of "
+        f"{workflow or 'the project workflow'}; tool paths "
+        "are relative to it. .pypsa-app/ inside it is app state, not workflow "
+        "content; report.md, tracker.yaml and bundle.yaml there are managed "
+        "through the artifact tools, direct writes under .pypsa-app/ remain "
+        "off limits. If the directory "
+        "is empty, call create_workspace, tell the user the clone is "
+        "materializing in the background, and end the turn. Otherwise edit the "
+        "config, dispatch with the snakemake tool, read outputs in place, and "
+        "promote a solved network with promote_network. Check `git status` and "
+        "`git diff` first; the tree may carry edits from earlier turns."
+    )

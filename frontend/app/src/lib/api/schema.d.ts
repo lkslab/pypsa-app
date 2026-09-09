@@ -964,6 +964,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agent/sessions/{session_id}/knowledge/{path}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Session Knowledge Document
+         * @description What the session read beyond its files, for an owner or reader.
+         *
+         *     `instructions` is the prompt text, `policy/…` a registry answer, the rest
+         *     a knowledge base card, each addressed as its Context tab row is. Never
+         *     fetches the knowledge base, so a reader leaves no trace.
+         */
+        get: operations["get_session_knowledge_document_api_v1_agent_sessions__session_id__knowledge__path__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agent/sessions/{session_id}/messages": {
         parameters: {
             query?: never;
@@ -2825,6 +2849,29 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /**
+         * KnowledgeDocument
+         * @description One document of a session's context, as text.
+         *
+         *     `source` is the file the content came from, relative to its repository:
+         *     this app's for the instructions, the knowledge base's for a card or a
+         *     registry table.
+         */
+        KnowledgeDocument: {
+            /** Content */
+            content: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "instructions" | "knowledge" | "policy";
+            /** Path */
+            path: string;
+            /** Source */
+            source: string;
+            /** Title */
+            title: string;
         };
         /**
          * KpiBlock
@@ -5863,6 +5910,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_session_knowledge_document_api_v1_agent_sessions__session_id__knowledge__path__get: {
+        parameters: {
+            query?: {
+                year?: number | null;
+                technology?: string | null;
+                scenario?: string | null;
+            };
+            header?: never;
+            path: {
+                session_id: string;
+                path: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeDocument"];
                 };
             };
             /** @description Validation Error */

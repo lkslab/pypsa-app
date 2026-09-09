@@ -57,6 +57,30 @@ describe("tabPath / resolveTab round trip", () => {
     expect(tabPath("p1", entry({ kind: "changes" }))).toBe("/projects/p1/changes")
   })
 
+  it("file keeps its nested path through the URL", () => {
+    const e = entry({ kind: "file", path: "config/test/config.validator.yaml" })
+    expect(tabPath("p1", e)).toBe("/projects/p1/files/config/test/config.validator.yaml")
+    const r = roundTrip(e)
+    expect(r.projectId).toBe("p1")
+    expect(r.desc).toEqual({ kind: "file", path: "config/test/config.validator.yaml" })
+    expect(r.addressable).toEqual({})
+    expect(tabKey(e.desc)).toBe("file::config/test/config.validator.yaml")
+  })
+
+  it("file encodes special characters per segment", () => {
+    const e = entry({ kind: "file", path: "results/a b/#1.csv" })
+    expect(tabPath("p1", e)).toBe("/projects/p1/files/results/a%20b/%231.csv")
+    expect(roundTrip(e).desc).toEqual({ kind: "file", path: "results/a b/#1.csv" })
+  })
+
+  it("session artifact file carries the session in the query and its key", () => {
+    const e = entry({ kind: "file", path: "report.md", sessionId: "s1" })
+    expect(tabPath("p1", e)).toBe("/projects/p1/files/report.md?session=s1")
+    expect(roundTrip(e).desc).toEqual({ kind: "file", path: "report.md", sessionId: "s1" })
+    expect(tabKey(e.desc)).toBe("file:s1:report.md")
+    expect(tabKey(e.desc)).not.toBe(tabKey({ kind: "file", path: "report.md" }))
+  })
+
   it("network keeps component and row", () => {
     const e = entry({ kind: "network", networkId: "n1" }, { component: "Generator", row: "coal 1" })
     expect(tabPath("p1", e)).toBe("/projects/p1/networks/n1?component=Generator&row=coal+1")
@@ -173,6 +197,24 @@ describe("mergePersistedGroups", () => {
       focusedGroupId: "g1",
     })
     expect(groups[0].entries.map((e) => e.key)).toEqual(["network:n1"])
+  })
+
+  it("knowledge is one tab per session document, its policy query in the URL", () => {
+    const card = entry({ kind: "knowledge", sessionId: "s1", path: "pypsa-eur/topics/capacity-expansion" })
+    expect(roundTrip(card).desc).toEqual({ kind: "knowledge", sessionId: "s1", path: "pypsa-eur/topics/capacity-expansion" })
+    expect(tabPath("p1", card)).toBe("/projects/p1/knowledge/s1/pypsa-eur/topics/capacity-expansion")
+    const table = entry({ kind: "knowledge", sessionId: "s1", path: "policy/DE/targets", query: "year=2030&technology=wind" })
+    expect(tabPath("p1", table)).toBe("/projects/p1/knowledge/s1/policy/DE/targets?year=2030&technology=wind")
+    expect(roundTrip(table).desc).toEqual(table.desc)
+    expect(tabKey(table.desc)).toBe("knowledge:s1:policy/DE/targets?year=2030&technology=wind")
+    expect(tabKey(card.desc)).toBe("knowledge:s1:pypsa-eur/topics/capacity-expansion")
+  })
+
+  it("context is one tab per session on /context/:sessionId", () => {
+    const r = roundTrip(entry({ kind: "context", sessionId: "s1" }))
+    expect(r.desc).toEqual({ kind: "context", sessionId: "s1" })
+    expect(tabKey({ kind: "context", sessionId: "s1" })).toBe("context:s1")
+    expect(tabPath("p1", entry({ kind: "context", sessionId: "s1" }))).toBe("/projects/p1/context/s1")
   })
 
   it("keeps a persisted changes tab", () => {

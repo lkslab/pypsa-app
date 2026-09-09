@@ -7,7 +7,16 @@
  * page it passes the run id along, so the network records where it came from.
  */
 import { useMemo } from "react"
-import { ChevronRight, Download, FileText, Folder, GitCompareArrows, MoreHorizontal, Sparkles } from "lucide-react"
+import {
+  ChevronRight,
+  Download,
+  FileCode2,
+  FileText,
+  Folder,
+  GitCompareArrows,
+  MoreHorizontal,
+  Sparkles,
+} from "lucide-react"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import {
   DropdownMenu,
@@ -35,6 +44,8 @@ interface TreeActions {
   promote: ReturnType<typeof usePromoteNetwork>
   /** Open the workflow diff at a file. The workdir is the checkout itself. */
   openDiff?: (path: string) => void
+  /** Open a file read-only in the editor. */
+  openFile?: (path: string) => void
 }
 
 /** Encode each segment but keep the slashes, so the path stays a real path. */
@@ -53,7 +64,7 @@ function FileRow({
   actions: TreeActions
 }) {
   const isNetwork = /\.(nc|h5|xlsx)$/i.test(file.path)
-  const { promote, openDiff } = actions
+  const { promote, openDiff, openFile } = actions
   return (
     <Row
       icon={<FileText className="size-3.5 shrink-0 text-muted-foreground" />}
@@ -69,6 +80,12 @@ function FileRow({
               <MoreHorizontal className="size-3.5" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
+              {openFile && (
+                <DropdownMenuItem onClick={() => openFile(file.path)}>
+                  <FileCode2 className="size-4" />
+                  Open
+                </DropdownMenuItem>
+              )}
               {isNetwork && (
                 <DropdownMenuItem
                   disabled={promote.isPending}
@@ -164,15 +181,18 @@ export function WorkdirTree({
   live = false,
   runId,
   openDiff,
+  openFile,
 }: {
   projectId: string | undefined
   live?: boolean
   runId?: string
   /** When set, workflow files offer to open the diff. Wired from the workspace. */
   openDiff?: (path: string) => void
+  /** When set, files offer to open in a read-only editor tab. Wired from the workspace. */
+  openFile?: (path: string) => void
 }) {
   const promote = usePromoteNetwork(projectId ?? "")
-  const actions = useMemo<TreeActions>(() => ({ promote, openDiff }), [promote, openDiff])
+  const actions = useMemo<TreeActions>(() => ({ promote, openDiff, openFile }), [promote, openDiff, openFile])
 
   if (!projectId) return <PanelEmpty>No files yet.</PanelEmpty>
 

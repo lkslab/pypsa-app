@@ -4,6 +4,8 @@
  */
 import { useParams } from "react-router"
 import { useDocumentTitle } from "@/lib/document-title"
+import { basename } from "@/lib/format"
+import { knowledgeTitle } from "@/features/assistant"
 import { useNetwork, useProject, useReport } from "@/lib/api/queries"
 import { activeEntry, focusedGroup, useTabStore } from "@/stores/tabs"
 
@@ -23,7 +25,13 @@ export function WorkspaceTitle(): null {
         ? report?.name
         : desc?.kind === "changes"
           ? "Changes"
-          : undefined
+          : desc?.kind === "file"
+            ? basename(desc.path)
+            : desc?.kind === "context"
+              ? "Context"
+              : desc?.kind === "knowledge"
+                ? knowledgeTitle(desc.path)
+                : undefined
 
   useDocumentTitle(tabName ? [tabName, project?.name].filter(Boolean).join(" · ") : project?.name)
   return null

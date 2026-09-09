@@ -41,6 +41,8 @@ export const keys = {
   projectWorkdir: (projectId: string | undefined, path: string) => ["project", projectId, "workdir", path],
   /** The whole workdir tree of one project, every directory at once. */
   projectWorkdirRoot: (projectId: string) => ["project", projectId, "workdir"],
+  /** One workdir file's text. Under the workdir root, so a tree refresh refreshes open files too. */
+  projectWorkdirFile: (projectId: string | undefined, path: string) => ["project", projectId, "workdir", path, "text"],
   projectDiff: (projectId: string | undefined) => ["project", projectId, "diff"],
   projectDiffFile: (
     projectId: string | undefined,
@@ -81,6 +83,13 @@ export const keys = {
   agentSessions: () => ["agent-sessions"],
   agentSessionsList: (filterQ: string | undefined) => ["agent-sessions", filterQ ?? null],
   agentMessages: (sessionId: string | undefined) => ["agent-messages", sessionId],
+  agentArtifact: (sessionId: string | undefined, name: string) => ["agent-artifact", sessionId, name],
+  agentKnowledge: (sessionId: string | undefined, path: string, query: string) => [
+    "agent-knowledge",
+    sessionId,
+    path,
+    query,
+  ],
 
   agentLLMSettings: () => ["settings", "agent-llm"],
 }
