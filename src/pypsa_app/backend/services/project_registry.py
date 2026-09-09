@@ -183,9 +183,9 @@ def _validate_clone_target(target: Path) -> None:
 def _reattach(db: Session, path: Path) -> Project | None:
     """The project this directory already belongs to, repointed at ``path``.
 
-    Returns None when the directory carries no identity, an unreadable one,
-    or one naming a project that no longer exists, all of which fall back to
-    registering fresh rather than failing.
+    Returns None when the directory carries no identity or one naming a
+    project that no longer exists, both of which fall back to registering
+    fresh rather than failing.
     """
     project_id = _stored_project_id(path)
     if project_id is None:
@@ -222,13 +222,20 @@ def _forget_replaced_checkout(
 
 
 def _stored_project_id(path: Path) -> uuid.UUID | None:
-    """The project id the directory claims, if it claims a well-formed one."""
+    """The project id the directory claims, None when it claims none.
+
+    A present but broken identity file is refused, so it never reads as a
+    re-clone and routes the project into the delete cascade.
+    """
     identity = path / APP_DIR_NAME / "project.json"
     try:
         stored = json.loads(identity.read_text())["project_id"]
         return uuid.UUID(str(stored))
-    except (OSError, ValueError, KeyError, TypeError):
+    except FileNotFoundError:
         return None
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        msg = f"broken identity file {APP_DIR_NAME}/project.json, fix or remove it"
+        raise RegistrationError(422, msg) from exc
 
 
 def _write_identity(project: Project) -> None:

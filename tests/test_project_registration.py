@@ -178,6 +178,22 @@ def test_stale_identity_file_starts_a_fresh_project(
     assert identity_of(repo) == {"project_id": res.json()["id"]}
 
 
+def test_a_broken_identity_file_is_refused_not_forgotten(
+    app: FastAPI, tmp_path: Path, db: Session
+) -> None:
+    """A corrupt stamp must not look like a re-clone and delete the project."""
+    repo = make_repo(tmp_path / "study")
+    client = TestClient(app)
+    first = client.post("/projects/register", json={"path": str(repo)}).json()
+    (repo / ".pypsa-app" / "project.json").write_text("not json")
+
+    res = client.post("/projects/register", json={"path": str(repo)})
+
+    assert res.status_code == 422, res.text
+    assert "project.json" in res.json()["detail"]
+    assert db.get(Project, uuid.UUID(first["id"])) is not None
+
+
 def test_registering_a_non_git_directory_is_refused(
     app: FastAPI, tmp_path: Path
 ) -> None:
