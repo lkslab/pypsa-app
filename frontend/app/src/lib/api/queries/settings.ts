@@ -2,6 +2,7 @@
  * The assistant's LLM configuration.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { toast } from "sonner"
 import { api, unwrap, type AgentLLMSettingsUpdate } from "../client"
 import { keys } from "./keys"
 import { showApiError } from "./shared"
@@ -26,6 +27,7 @@ export function useUpdateAgentLLMSettings() {
     mutationFn: async (body: AgentLLMSettingsUpdate) =>
       unwrap(await api.PUT("/api/v1/settings/agent-llm", { body })),
     onSuccess: () => {
+      toast.success("Assistant settings saved")
       // The settings form itself reflects the saved values once it refetches.
       qc.invalidateQueries({ queryKey: keys.agentLLMSettings() })
       qc.invalidateQueries({ queryKey: keys.version() })
