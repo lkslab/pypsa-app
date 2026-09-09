@@ -23,12 +23,10 @@ KEY_API_KEY = "agent_llm_api_key"
 KEY_BASE_URL = "agent_llm_base_url"
 KEY_PASSWORD_LOGIN_OVERRIDE = "password_login_override"  # noqa: S105 a key name, not a credential
 
-# The base URL the built-in claude-sonnet-4-5 default belongs to, so a resolved
-# URL that differs is treated as another provider whose models are discovered.
+# The base URL the built-in default model list belongs to, so a resolved URL
+# that differs is treated as another provider whose models are discovered.
 # Stored without a trailing slash so the comparison ignores that difference.
-_ANTHROPIC_DEFAULT_BASE_URL: str = Settings.model_fields[
-    "agent_llm_base_url"
-].default.rstrip("/")
+_DEFAULT_BASE_URL: str = Settings.model_fields["agent_llm_base_url"].default.rstrip("/")
 
 _DISCOVERY_TTL_SECONDS = 300.0
 # Per (base_url, api_key), the monotonic fetch time and the discovered ids.
@@ -148,8 +146,8 @@ def resolve_agent_llm(db: Session, user_id: UUID | None = None) -> AgentLLMConfi
 
     Models resolve as a stored override first, then an explicit AGENT_LLM_MODELS
     env list, then the provider's own ``/models`` listing when the base URL
-    points away from the Anthropic default and no list is configured. With the
-    Anthropic base URL and no configured list, the built-in default stands.
+    points away from the default provider and no list is configured. With the
+    default base URL and no configured list, the built-in default stands.
     """
     api_key = get_value(db, KEY_API_KEY, user_id)
     if api_key is None:
@@ -159,11 +157,11 @@ def resolve_agent_llm(db: Session, user_id: UUID | None = None) -> AgentLLMConfi
     if base_url is None:
         base_url = settings.agent_llm_base_url
 
-    is_anthropic_default = base_url.rstrip("/") == _ANTHROPIC_DEFAULT_BASE_URL
+    is_default_base_url = base_url.rstrip("/") == _DEFAULT_BASE_URL
     models_raw = get_value(db, KEY_MODELS, user_id)
     if models_raw is not None:
         models = _parse_models(models_raw)
-    elif _env_models_configured() or is_anthropic_default:
+    elif _env_models_configured() or is_default_base_url:
         models = settings.resolved_agent_models
     else:
         models = _discover_models(base_url, api_key)
@@ -174,7 +172,7 @@ def resolve_agent_llm(db: Session, user_id: UUID | None = None) -> AgentLLMConfi
 def agent_llm_config(db: Session, user_id: UUID | None = None) -> AgentLLMConfig | None:
     """The resolved agent LLM config, or None when unconfigured.
 
-    Unconfigured means no usable provider. The shipped Anthropic default
+    Unconfigured means no usable provider. The shipped OpenRouter default
     without a key is not usable, so a config is returned only when an api_key
     resolves or a base_url override is stored (a local endpoint needs no key).
     """

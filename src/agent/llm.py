@@ -1,7 +1,7 @@
 """Build a PydanticAI model from the per-turn config.
 
-Everything speaks the OpenAI chat completions protocol. Anthropic is reached
-through its OpenAI compatibility endpoint, Ollama and vLLM natively.
+Everything speaks the OpenAI chat completions protocol. OpenRouter (the default)
+reaches every provider through one endpoint, Ollama and vLLM natively.
 """
 
 from pydantic_ai.models import Model
