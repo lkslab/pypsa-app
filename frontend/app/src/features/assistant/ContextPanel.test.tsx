@@ -106,4 +106,29 @@ describe("ContextPanel", () => {
     expect(await screen.findByText(/no files read or written yet/i)).toBeTruthy()
     expect(screen.getByText(/1 shell, python or snakemake call ran/i)).toBeTruthy()
   })
+
+  it("always offers the instructions, and opens them as a knowledge tab", async () => {
+    setup([assistant("m1", [call("run_shell", { command: "ls" })])])
+    const user = userEvent.setup()
+    await user.click(await screen.findByTitle("Open the instructions"))
+    expect(openTabs()).toEqual([{ kind: "knowledge", sessionId: "s1", path: "instructions" }])
+  })
+
+  it("lists knowledge documents first and opens one with its query", async () => {
+    setup([
+      assistant("m1", [
+        call("get_topic_card", { topic_id: "capacity-expansion" }),
+        call("query_policy", { country: "DE", table: "targets", year: 2030 }),
+        call("read_artifact", { name: "report.md" }),
+      ]),
+    ])
+    expect(await screen.findByText(/knowledge \(2\)/i)).toBeTruthy()
+    const user = userEvent.setup()
+    await user.click(screen.getByTitle("Open pypsa-eur/topics/capacity-expansion"))
+    await user.click(screen.getByTitle("Open policy/DE/targets?year=2030"))
+    expect(openTabs()).toEqual([
+      { kind: "knowledge", sessionId: "s1", path: "pypsa-eur/topics/capacity-expansion" },
+      { kind: "knowledge", sessionId: "s1", path: "policy/DE/targets", query: "year=2030" },
+    ])
+  })
 })

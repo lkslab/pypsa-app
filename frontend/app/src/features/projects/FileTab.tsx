@@ -8,6 +8,7 @@ import { Download } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { ErrorState } from "@/components/list-rows"
 import { DetailSkeleton } from "@/components/skeletons"
+import { TextLines } from "@/components/text-lines"
 import { useAgentArtifact, useWorkdirFileText, WORKDIR_FILE_TEXT_MAX } from "@/lib/api/queries"
 import { formatBytes } from "@/lib/format"
 import { encodePath, useTabStore } from "@/stores/tabs"
@@ -15,26 +16,6 @@ import { useTabEntry } from "@/stores/tab-context"
 
 const BINARY =
   /\.(nc|h5|hdf5|xlsx|xls|parquet|feather|pkl|pickle|npy|npz|png|jpe?g|gif|pdf|zip|gz|tar|bz2|xz|7z|so|pyc)$/i
-
-/** Past this many lines the gutter goes, a numbered grid that long is slower than reading. */
-const NUMBERED_MAX = 20_000
-
-function Text({ text }: { text: string }) {
-  const lines = text.split("\n")
-  if (lines.length > NUMBERED_MAX) {
-    return <pre className="px-4 py-3 font-mono text-xs leading-5 whitespace-pre">{text}</pre>
-  }
-  return (
-    <div className="grid grid-cols-[auto_1fr] px-2 py-3 font-mono text-xs leading-5">
-      {lines.map((line, i) => (
-        <div key={i} className="contents">
-          <span className="pr-4 text-right text-muted-foreground/60 select-none tabular-nums">{i + 1}</span>
-          <span className="whitespace-pre">{line}</span>
-        </div>
-      ))}
-    </div>
-  )
-}
 
 function WorkdirFile({ projectId, path }: { projectId: string; path: string }) {
   const { data, isLoading, error, refetch } = useWorkdirFileText(projectId, path)
@@ -48,7 +29,7 @@ function WorkdirFile({ projectId, path }: { projectId: string; path: string }) {
           Showing the first {formatBytes(WORKDIR_FILE_TEXT_MAX)}. Download the file for the rest.
         </div>
       )}
-      <Text text={data.text} />
+      <TextLines text={data.text} />
     </>
   )
 }
@@ -58,7 +39,7 @@ function ArtifactFile({ sessionId, name }: { sessionId: string; name: string }) 
   if (isLoading) return <DetailSkeleton />
   if (error) return <ErrorState error={error} onRetry={() => void refetch()} className="p-4" />
   if (!data) return null
-  return <Text text={data.content} />
+  return <TextLines text={data.content} />
 }
 
 export default function FileTab() {

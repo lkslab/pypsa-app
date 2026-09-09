@@ -1,17 +1,25 @@
 /**
  * What a session's agent has touched, derived from the tool calls stored in its
- * messages. Only tools that name a path are attributable: `read_file` and
- * friends on the workdir, the artifact tools on the session's own files. Reads
- * done through a shell or Python command are counted, not listed.
+ * messages. Only tools that name a path or a document are attributable:
+ * `read_file` and friends on the workdir, the artifact tools on the session's
+ * own files, the retrieval tools on the knowledge base and the policy registry.
+ * Reads done through a shell or Python command are counted, not listed.
  */
 import type { AgentMessageResponse } from "@/lib/api/client"
+import { basename } from "@/lib/format"
 
 export interface ContextFile {
   path: string
-  /** A workdir path, or one of the session's artifacts (report.md, …). */
-  kind: "workdir" | "artifact"
+  /**
+   * A workdir path, one of the session's artifacts (report.md, …), or a
+   * knowledge document: a card, a policy registry answer, addressed the way
+   * the knowledge route reads it.
+   */
+  kind: "workdir" | "artifact" | "knowledge"
   reads: number
   writes: number
+  /** Knowledge documents only: the URL query a policy table was narrowed with. */
+  query?: string
 }
 
 export interface SessionContext {
@@ -20,8 +28,21 @@ export interface SessionContext {
   opaqueCalls: number
 }
 
+/** The document path of the instruction text every turn is prompted with. */
+export const INSTRUCTIONS_PATH = "instructions"
+
+/** The knowledge tools' default model, matching `DEFAULT_MODEL` on the agent side. */
+const DEFAULT_MODEL = "pypsa-eur"
+
+/** How a knowledge tab is named: the document's last segment, or Instructions. */
+export function knowledgeTitle(path: string): string {
+  if (path === INSTRUCTIONS_PATH) return "Instructions"
+  if (path.startsWith("policy/")) return path.slice("policy/".length)
+  return basename(path)
+}
+
 type Access = {
-  kind: ContextFile["kind"]
+  kind: "workdir" | "artifact"
   arg: "path" | "name"
   access: "read" | "write"
 }
@@ -39,10 +60,60 @@ const TOOL_ACCESS: Record<string, Access> = {
 
 const OPAQUE_TOOLS = new Set(["run_shell", "run_python", "snakemake"])
 
-/** Files in first-touched order, each with how often it was read and written. */
+type Args = Record<string, unknown>
+
+const str = (args: Args, key: string, fallback = ""): string => {
+  const raw = args[key]
+  const value = typeof raw === "string" ? raw.trim() : ""
+  return value || fallback
+}
+
+const model = (args: Args) => str(args, "model", DEFAULT_MODEL)
+const country = (args: Args) => str(args, "country").toUpperCase()
+
+/** The document a retrieval tool call read, as a path (plus query), or null. */
+function knowledgeDocument(name: string, args: Args): { path: string; query?: string } | null {
+  switch (name) {
+    case "list_topics":
+      return { path: `${model(args)}/topics` }
+    case "get_topic_card":
+      return str(args, "topic_id") ? { path: `${model(args)}/topics/${str(args, "topic_id")}` } : null
+    case "get_recipe":
+      return str(args, "book") && str(args, "recipe_id")
+        ? { path: `${model(args)}/recipes/${str(args, "book")}/${str(args, "recipe_id")}` }
+        : null
+    case "get_method":
+      return str(args, "method_id") ? { path: `${model(args)}/methods/${str(args, "method_id")}` } : null
+    case "get_data_quality":
+      return country(args) ? { path: `${model(args)}/data-quality/${country(args)}` } : null
+    case "get_policy_coverage":
+      return country(args) ? { path: `policy/${country(args)}/coverage` } : null
+    case "query_policy": {
+      if (!country(args) || !str(args, "table")) return null
+      const filters = new URLSearchParams()
+      for (const key of ["year", "technology", "scenario"]) {
+        const raw = args[key]
+        if (typeof raw === "number" || (typeof raw === "string" && raw.trim())) filters.set(key, String(raw).trim())
+      }
+      const query = filters.toString()
+      return { path: `policy/${country(args)}/${str(args, "table")}`, ...(query ? { query } : {}) }
+    }
+    default:
+      return null
+  }
+}
+
+/** Files and documents in first-touched order, each with how often it was read and written. */
 export function sessionContext(messages: AgentMessageResponse[]): SessionContext {
   const files = new Map<string, ContextFile>()
   let opaqueCalls = 0
+  const touch = (file: Omit<ContextFile, "reads" | "writes">, access: "read" | "write") => {
+    const key = `${file.kind}:${file.path}${file.query ? `?${file.query}` : ""}`
+    const entry = files.get(key) ?? { ...file, reads: 0, writes: 0 }
+    if (access === "read") entry.reads += 1
+    else entry.writes += 1
+    files.set(key, entry)
+  }
   for (const message of messages) {
     for (const part of message.parts.parts ?? []) {
       if (part.type !== "tool-call") continue
@@ -50,22 +121,17 @@ export function sessionContext(messages: AgentMessageResponse[]): SessionContext
         opaqueCalls += 1
         continue
       }
+      const args = part.args as Args
+      const doc = knowledgeDocument(part.name, args)
+      if (doc) {
+        touch({ kind: "knowledge", ...doc }, "read")
+        continue
+      }
       const spec = TOOL_ACCESS[part.name]
       if (!spec) continue
-      const args = part.args as Record<string, unknown>
-      const raw = args[spec.arg]
-      const path = typeof raw === "string" ? raw.trim() : ""
+      const path = str(args, spec.arg)
       if (!path) continue
-      const key = `${spec.kind}:${path}`
-      const entry = files.get(key) ?? {
-        path,
-        kind: spec.kind,
-        reads: 0,
-        writes: 0,
-      }
-      if (spec.access === "read") entry.reads += 1
-      else entry.writes += 1
-      files.set(key, entry)
+      touch({ kind: spec.kind, path }, spec.access)
     }
   }
   return { files: [...files.values()], opaqueCalls }

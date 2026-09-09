@@ -48,6 +48,11 @@ from pypsa_app.backend.services.agent.artifacts import (
 )
 from pypsa_app.backend.services.agent.capability import agent_capability
 from pypsa_app.backend.services.agent.figures import FIGURE_MEDIA, figure_path
+from pypsa_app.backend.services.agent.knowledge_docs import (
+    KnowledgeDocument,
+    PolicyFilters,
+    session_document,
+)
 from pypsa_app.backend.services.agent.session import delete_agent_session, open_turn
 from pypsa_app.backend.services.agent.turns import TurnRegistry
 from pypsa_app.backend.services.project_workdir import (
@@ -298,6 +303,24 @@ def get_session_artifact(
     if content is None:
         raise HTTPException(404, f"{name} does not exist yet")
     return ArtifactContent(name=name, content=content)
+
+
+@router.get("/sessions/{session_id}/knowledge/{path:path}")
+def get_session_knowledge_document(
+    session_id: uuid.UUID,
+    path: str,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_active_user)],
+    filters: Annotated[PolicyFilters, Query()],
+) -> KnowledgeDocument:
+    """What the session read beyond its files, for an owner or reader.
+
+    `instructions` is the prompt text, `policy/…` a registry answer, the rest
+    a knowledge base card, each addressed as its Context tab row is. Never
+    fetches the knowledge base, so a reader leaves no trace.
+    """
+    session = _readable_session(db, user, session_id)
+    return session_document(session, path, filters)
 
 
 @router.post("/sessions/{session_id}/messages")
