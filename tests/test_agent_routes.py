@@ -1799,6 +1799,7 @@ def test_instructions_of_a_project_session_carry_the_interview_method(
     r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/knowledge/instructions")
 
     assert r.status_code == 200
+    assert r.json()["source"] == "src/agent/interview.py"
     content = r.json()["content"]
     assert f"This session works in {project_dir(project)}" in content
     assert "A project session runs as a structured interview." in content
