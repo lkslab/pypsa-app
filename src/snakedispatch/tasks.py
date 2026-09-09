@@ -292,25 +292,29 @@ async def sync_job_data_loop(
             if not record.work_dir:
                 continue
 
-            try:
-                exit_code = await backend.check_job_status(job_id, record.work_dir)
-                if exit_code is not None:
+            # Only recover a job whose monitor task has died. A live monitor
+            # notices the exitcode within one poll and finalizes itself,
+            # draining the final logs first. Cancelling it here would race that
+            # drain and drop the log tail (empty logs on a terminal run).
+            task = record.task
+            if task is None or task.done():
+                try:
+                    exit_code = await backend.check_job_status(job_id, record.work_dir)
+                    if exit_code is not None:
+                        logger.warning(
+                            "Recovering stuck job %s (exit code %d)",
+                            job_id,
+                            exit_code,
+                        )
+                        store.mark_finished(job_id, exit_code)
+                        store.persist(record)
+                        continue
+                except Exception:
                     logger.warning(
-                        "Recovering stuck job %s (exit code %d)",
+                        "Failed to check job %s",
                         job_id,
-                        exit_code,
+                        exc_info=True,
                     )
-                    store.mark_finished(job_id, exit_code)
-                    store.persist(record)
-                    if record.task and not record.task.done():
-                        record.task.cancel()
-                    continue
-            except Exception:
-                logger.warning(
-                    "Failed to check job %s",
-                    job_id,
-                    exc_info=True,
-                )
 
             await _flush_and_sync(store, backend, job_id, record)
 
