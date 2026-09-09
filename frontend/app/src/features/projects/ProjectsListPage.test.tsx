@@ -130,25 +130,13 @@ describe("ProjectsListPage", () => {
     )
   })
 
-  it("creates a project and reloads the list", async () => {
+  it("renders the New project launcher and no name/visibility dialog is reachable", async () => {
     setup()
     await screen.findByText("Nordics 2040")
-    await userEvent.click(screen.getByRole("button", { name: /create project/i }))
-
-    const dialog = await screen.findByRole("dialog")
-    await userEvent.type(within(dialog).getByLabelText(/name/i), "Baltics")
-    await userEvent.click(within(dialog).getByRole("button", { name: /create/i }))
-
-    await waitFor(() => {
-      const post = http.requests.find((r) => r.method === "POST" && r.path === "/api/v1/projects/")
-      expect(post?.body).toMatchObject({ name: "Baltics" })
-    })
-    // The list is stale after a create, so it must go back for it.
-    await waitFor(() =>
-      expect(
-        http.requests.filter((r) => r.method === "GET" && r.path === "/api/v1/projects/").length,
-      ).toBeGreaterThan(1),
-    )
+    expect(screen.getByRole("button", { name: /^new project$/i })).toBeInTheDocument()
+    // Server mode has no filesystem to clone into, so no caret sits beside it.
+    expect(screen.queryByRole("button", { name: /more ways to create a project/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /create project/i })).not.toBeInTheDocument()
   })
 })
 
@@ -185,46 +173,96 @@ describe("ProjectsListPage in local mode", () => {
     expect(screen.queryByRole("columnheader", { name: /visibility/i })).not.toBeInTheDocument()
     expect(screen.queryByText(/share them as one/i)).not.toBeInTheDocument()
   })
+
+  it("offers a New project split button whose caret opens the clone dialog", async () => {
+    setup({ mode: "local", projects: [registered] })
+    await screen.findByText("wf")
+
+    expect(screen.getByRole("button", { name: /^new project$/i })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole("button", { name: /more ways to create a project/i }))
+    await userEvent.click(await screen.findByRole("menuitem", { name: /new project in custom folder/i }))
+
+    // The clone dialog, not a name/visibility form.
+    expect(await screen.findByLabelText(/workflow repository/i)).toBeInTheDocument()
+    expect(screen.queryByLabelText(/^name$/i)).not.toBeInTheDocument()
+  })
 })
 
 /**
- * The one-click way into a chat. It has to leave behind a project, a session
- * inside it, and a record of that session, or the workspace it opens comes up on
- * an empty chat pane.
+ * The one-click way into a project. It has to leave behind a project, its
+ * workspace clone, a session inside it, and a record of that session, or the
+ * workspace it opens comes up bare.
  */
-describe("ProjectsListPage new chat", () => {
+describe("ProjectsListPage new project launcher", () => {
   const NEW_ID = "44444444-4444-4444-4444-444444444444"
 
-  it("makes a project, a session in it, and opens the workspace on that session", async () => {
+  it("names the project with the lowest free \"Untitled project N\"", async () => {
+    setup({
+      projects: [
+        { ...project, id: "p1", name: "Untitled project 1" },
+        { ...project, id: "p3", name: "Untitled project 3" },
+      ],
+    })
+    await screen.findByText("Untitled project 1")
+
+    http.route(`/api/v1/projects/${NEW_ID}/workspace`, { task_id: "t1", status_url: "/x" }, 202)
+    http.route("/api/v1/agent/sessions/", { id: "s9", name: "New session", project_id: NEW_ID }, 200)
+    http.reply({ ...project, id: NEW_ID, name: "Untitled project 2" })
+
+    await userEvent.click(screen.getByRole("button", { name: /^new project$/i }))
+
+    await waitFor(() => expect(location()).toBe(`/projects/${NEW_ID}`))
+    const post = http.requests.find((r) => r.method === "POST" && r.path === "/api/v1/projects/")
+    expect(post?.body).toEqual({ name: "Untitled project 2", visibility: "private" })
+  })
+
+  it("names the first project \"Untitled project 1\" from an empty list", async () => {
+    setup({ projects: [] })
+    // The header action and the empty state's own call to action share a name.
+    const [launcher] = await screen.findAllByRole("button", { name: /^new project$/i })
+
+    http.route(`/api/v1/projects/${NEW_ID}/workspace`, { task_id: "t1", status_url: "/x" }, 202)
+    http.route("/api/v1/agent/sessions/", { id: "s9", name: "New session", project_id: NEW_ID }, 200)
+    http.reply({ ...project, id: NEW_ID, name: "Untitled project 1" })
+
+    await userEvent.click(launcher)
+
+    await waitFor(() => expect(location()).toBe(`/projects/${NEW_ID}`))
+    const post = http.requests.find((r) => r.method === "POST" && r.path === "/api/v1/projects/")
+    expect(post?.body).toEqual({ name: "Untitled project 1", visibility: "private" })
+  })
+
+  it("fires the empty-body workspace clone right after the project is created", async () => {
     setup({ agent: "ready" })
     await screen.findByText("Nordics 2040")
 
-    // The standing body answers the POST that creates the session, off the GET schema.
+    http.route(`/api/v1/projects/${NEW_ID}/workspace`, { task_id: "t1", status_url: "/x" }, 202)
     http.route("/api/v1/agent/sessions/", { id: "s9", name: "New session", project_id: NEW_ID }, 200)
-    http.reply({ ...project, id: NEW_ID, name: "Untitled project" })
-    await userEvent.click(screen.getByRole("button", { name: /start chat/i }))
+    http.reply({ ...project, id: NEW_ID, name: "Untitled project 1" })
 
-    await waitFor(() => expect(location()).toBe(`/projects/${NEW_ID}`))
-    const posts = http.requests.filter((r) => r.method === "POST")
-    expect(posts.find((r) => r.path === "/api/v1/projects/")?.body).toEqual({
-      name: "Untitled project",
-      visibility: "private",
-    })
-    expect(posts.find((r) => r.path === "/api/v1/agent/sessions/")?.body).toEqual({
-      project_id: NEW_ID,
-    })
+    await userEvent.click(screen.getByRole("button", { name: /^new project$/i }))
+
+    await waitFor(() =>
+      expect(
+        http.requests.find(
+          (r) => r.method === "POST" && r.path === `/api/v1/projects/${NEW_ID}/workspace`,
+        )?.body,
+      ).toEqual({}),
+    )
     expect(useWorkspaceLayout.getState().activeSessions[NEW_ID]).toBe("s9")
   })
 
-  it("stays out of the way while the assistant is unconfigured", async () => {
-    setup({ agent: "unconfigured" })
+  it("still navigates to the project when the session create fails", async () => {
+    setup()
     await screen.findByText("Nordics 2040")
-    expect(screen.queryByRole("button", { name: /start chat/i })).not.toBeInTheDocument()
-  })
 
-  it("stays out of the way where the instance has no assistant", async () => {
-    setup({ agent: "unavailable" })
-    await screen.findByText("Nordics 2040")
-    expect(screen.queryByRole("button", { name: /start chat/i })).not.toBeInTheDocument()
+    http.route(`/api/v1/projects/${NEW_ID}/workspace`, { task_id: "t1", status_url: "/x" }, 202)
+    http.route("/api/v1/agent/sessions/", { detail: "no assistant" }, 500)
+    http.reply({ ...project, id: NEW_ID, name: "Untitled project 1" })
+
+    await userEvent.click(screen.getByRole("button", { name: /^new project$/i }))
+
+    await waitFor(() => expect(location()).toBe(`/projects/${NEW_ID}`))
+    expect(useWorkspaceLayout.getState().activeSessions[NEW_ID]).toBeUndefined()
   })
 })

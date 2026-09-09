@@ -1,5 +1,6 @@
 import { useState } from "react"
 import {
+  ChevronDown,
   Eye,
   FolderOpen,
   FolderPlus,
@@ -8,7 +9,6 @@ import {
   Lock,
   MoreHorizontal,
   Pencil,
-  Sparkles,
   Trash2,
   User,
 } from "lucide-react"
@@ -31,7 +31,13 @@ import { ColumnsMenu, FacetFilter, ListTable, type ListColumn } from "@/componen
 import { ListBody, ListShell, PAGE_SIZE } from "@/components/list-page"
 import { IconButton } from "@/components/icon-button"
 import type { ProjectResponse } from "@/lib/api/client"
-import { createAgentSession, showApiError, useCreateProject, useProjects } from "@/lib/api/queries"
+import {
+  createAgentSession,
+  createProjectWorkspace,
+  showApiError,
+  useCreateProject,
+  useProjects,
+} from "@/lib/api/queries"
 import { DateTime } from "@/components/date-time"
 import { useNavigate } from "react-router"
 import { useAuth } from "@/stores/auth"
@@ -73,13 +79,26 @@ const COLUMNS: ListColumn<ProjectResponse>[] = [
   },
 ]
 
+/** The lowest N with no "Untitled project N" already in the loaded list; N starts at 1. */
+function untitledName(projects: ProjectResponse[]): string {
+  const taken = new Set(
+    projects
+      .map((p) => /^Untitled project (\d+)$/.exec(p.name)?.[1])
+      .filter((n): n is string => n !== undefined)
+      .map(Number),
+  )
+  let n = 1
+  while (taken.has(n)) n++
+  return `Untitled project ${n}`
+}
+
 /**
- * The shortest way into a chat. A session can only be filed under a project that
- * already exists, so this makes both and records the session, which is what the
- * workspace chat pane opens on. The provisional name is changed in the project
- * settings dialog later.
+ * The one-click way into a project: names it, provisions its workspace and a
+ * chat in the background, and goes there right away. Naming and provisioning
+ * both stand on their own, so a failure in either never blocks the trip —
+ * only the create itself, reported by its own mutation, holds up the click.
  */
-function NewChatLauncher() {
+function NewProjectLauncher({ projects, className }: { projects: ProjectResponse[]; className?: string }) {
   const navigate = useNavigate()
   const createProject = useCreateProject()
   const setActiveSession = useWorkspaceLayout((s) => s.setActiveSession)
@@ -89,14 +108,16 @@ function NewChatLauncher() {
     setStarting(true)
     let project
     try {
-      project = await createProject.mutateAsync({ name: "Untitled project", visibility: "private" })
+      project = await createProject.mutateAsync({ name: untitledName(projects), visibility: "private" })
     } catch {
       // The mutation has already reported it.
       setStarting(false)
       return
     }
-    // The project stands whether or not the session lands, so the reader goes to
-    // it either way and the chat pane offers to start one.
+    // Fire-and-forget: the project stands either way, and a clone failure here
+    // would only repeat what the workspace status already tells the reader.
+    createProjectWorkspace(project.id).catch(showApiError)
+    // Best-effort too, same reasoning as the workspace clone above.
     try {
       const session = await createAgentSession(project.id)
       setActiveSession(project.id, session.id)
@@ -107,16 +128,16 @@ function NewChatLauncher() {
   }
 
   return (
-    <Button disabled={starting} onClick={() => void start()}>
-      {starting ? <Loader2 className="size-4 animate-spin" /> : <Sparkles className="size-4" />}
-      Start chat
+    <Button disabled={starting} onClick={() => void start()} className={className}>
+      {starting ? <Loader2 className="size-4 animate-spin" /> : <FolderPlus className="size-4" />}
+      New project
     </Button>
   )
 }
 
 /** The projects manager. A project is the container everything else lives in. */
 export default function ProjectsListPage() {
-  const { isAdmin, user, agent, deploymentMode } = useAuth()
+  const { isAdmin, user, deploymentMode } = useAuth()
   // Local mode shares with no one, so nothing on this page speaks of visibility.
   const isLocal = deploymentMode === "local"
   const navigate = useNavigate()
@@ -146,17 +167,38 @@ export default function ProjectsListPage() {
       actions={
         <>
           {/* Only local mode has a filesystem of the user's to adopt from. */}
-          {deploymentMode === "local" && (
+          {isLocal && (
             <Button variant="outline" onClick={() => showDialog({ kind: "open-local" })}>
               <FolderOpen className="size-4" />
               Open from disk
             </Button>
           )}
-          <Button variant="outline" onClick={() => showDialog({ kind: "new-project" })}>
-            <FolderPlus className="size-4" />
-            Create project
-          </Button>
-          {agent === "ready" && <NewChatLauncher />}
+          {isLocal ? (
+            <div className="flex">
+              <NewProjectLauncher projects={data?.data ?? []} className="rounded-r-none" />
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <Button
+                      variant="default"
+                      aria-label="More ways to create a project"
+                      className="rounded-l-none border-l border-l-primary-foreground/20 px-2"
+                    />
+                  }
+                >
+                  <ChevronDown className="size-4" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem onClick={() => showDialog({ kind: "new-project" })}>
+                    <FolderPlus className="size-4" />
+                    New project in custom folder…
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          ) : (
+            <NewProjectLauncher projects={data?.data ?? []} />
+          )}
         </>
       }
     >
@@ -279,10 +321,7 @@ export default function ProjectsListPage() {
                 </EmptyDescription>
               </EmptyHeader>
               <EmptyContent>
-                <Button variant="outline" onClick={() => showDialog({ kind: "new-project" })}>
-                  <FolderPlus className="size-4" />
-                  Create project
-                </Button>
+                <NewProjectLauncher projects={data?.data ?? []} />
               </EmptyContent>
             </Empty>
           }

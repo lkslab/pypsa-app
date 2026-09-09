@@ -25,7 +25,6 @@ import { Textarea } from "@/components/ui/textarea"
 import type { ProjectResponse } from "@/lib/api/client"
 import {
   projectFilterQ,
-  useCreateProject,
   useDeleteProject,
   useNetworks,
   useProject,
@@ -42,73 +41,14 @@ interface DialogProps {
   onOpenChange: (open: boolean) => void
 }
 
-/** Server mode only needs a name, local mode clones into a user-chosen path, so this forks into two dialogs. */
+/**
+ * Local-only entry point: clones a workflow into a user-chosen folder and
+ * registers it as a project. The one-click launcher on the projects page
+ * covers the zero-config path in both modes; this is only reachable from
+ * local mode's "New project in custom folder…" caret item.
+ */
 export function NewProjectDialog({ open, onOpenChange }: DialogProps) {
-  const { deploymentMode } = useAuth()
-  return deploymentMode === "local" ? (
-    <CloneProjectDialog open={open} onOpenChange={onOpenChange} />
-  ) : (
-    <ServerNewProjectDialog open={open} onOpenChange={onOpenChange} />
-  )
-}
-
-function ServerNewProjectDialog({ open, onOpenChange }: DialogProps) {
-  const [name, setName] = useState("")
-  const [description, setDescription] = useState("")
-  const create = useCreateProject()
-
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
-    if (!name.trim()) return
-    create.mutate(
-      { name: name.trim(), description: description.trim() || null, visibility: "private" },
-      { onSuccess: () => onOpenChange(false) },
-    )
-  }
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Create project</DialogTitle>
-          <DialogDescription>
-            A project groups networks, runs, reports and chats, and shares one visibility.
-          </DialogDescription>
-        </DialogHeader>
-        <form onSubmit={submit} className="flex flex-col gap-4">
-          <Field>
-            <FieldLabel htmlFor="project-name">Name</FieldLabel>
-            <Input
-              id="project-name"
-              autoFocus
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Nordics 2040"
-            />
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="project-description">Description</FieldLabel>
-            <Textarea
-              id="project-description"
-              rows={2}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="Grid study for the Nordics"
-            />
-          </Field>
-          <DialogFooter>
-            <DialogClose render={<Button variant="outline" className="min-w-24" />}>
-              Cancel
-            </DialogClose>
-            <Button type="submit" className="min-w-24" disabled={!name.trim() || create.isPending}>
-              {create.isPending && <Loader2 className="size-4 animate-spin" />}
-              Create project
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  )
+  return <CloneProjectDialog open={open} onOpenChange={onOpenChange} />
 }
 
 /** The repo's own name from the URL, used as the clone's target directory. */

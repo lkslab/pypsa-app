@@ -272,22 +272,20 @@ describe("NewProjectDialog", () => {
     await waitFor(() => expect(registerPost(http)?.body).toMatchObject({ path: "/tmp/eur-2040" }))
   })
 
-  it("asks for a name and nothing else on a server", async () => {
+  // ServerNewProjectDialog (name + visibility) is gone: the clone dialog is the
+  // one and only `new-project` dialog, reachable only from local mode's entry
+  // points, so it renders the same way regardless of what the API reports as
+  // the deployment mode.
+  it("is the clone dialog even under a server-mode auth context, not a name/visibility form", async () => {
     const http = stubFetch()
     http.route("/api/v1/version/", VERSION)
     http.route("/api/v1/auth/me", { ...ME, username: "ada" })
+    http.route("/api/v1/projects/browse", { path: "/home", parent: null, entries: [] })
     renderDialog(<NewProjectDialog open onOpenChange={vi.fn()} />)
 
-    await userEvent.type(await screen.findByLabelText("Name"), "Baltics")
-    expect(screen.queryByLabelText(/target folder/i)).not.toBeInTheDocument()
-    await userEvent.click(screen.getByRole("button", { name: /create project/i }))
-
-    await waitFor(() =>
-      expect(
-        http.requests.find((r) => r.method === "POST" && r.path === "/api/v1/projects/")?.body,
-      ).toMatchObject({ name: "Baltics" }),
-    )
-    expect(registerPost(http)).toBeUndefined()
+    expect(await screen.findByLabelText(/workflow repository/i)).toBeInTheDocument()
+    expect(screen.queryByLabelText(/^name$/i)).not.toBeInTheDocument()
+    expect(screen.queryByRole("switch")).not.toBeInTheDocument()
   })
 
   // The dialog's height cap reaches the scrollable list only through an unbroken
