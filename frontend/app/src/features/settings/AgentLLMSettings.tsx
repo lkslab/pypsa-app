@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react"
+import { Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -81,6 +82,7 @@ export function AgentLLMSettings() {
         </div>
         <div>
           <Button onClick={save} disabled={!changed || update.isPending}>
+            {update.isPending && <Loader2 className="size-4 animate-spin" />}
             Save
           </Button>
         </div>

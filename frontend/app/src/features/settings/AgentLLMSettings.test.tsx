@@ -6,6 +6,7 @@
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { toast } from "sonner"
 import { AuthProvider } from "@/stores/auth-provider"
 import {
   recordInvalidations,
@@ -108,6 +109,32 @@ describe("AgentLLMSettings", () => {
     // The version query carries the agent capability, so it must refresh too.
     await waitFor(() => expect(keys(invalidated)).toContain(`["version"]`))
     expect(keys(invalidated)).toContain(`["settings","agent-llm"]`)
+  })
+
+  it("announces a successful save with a toast", async () => {
+    renderCard()
+    await screen.findByDisplayValue("gpt-4o, gpt-4o-mini")
+    const models = screen.getByLabelText("Models")
+    await userEvent.clear(models)
+    await userEvent.type(models, "llama3")
+    await userEvent.click(screen.getByRole("button", { name: "Save" }))
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Assistant settings saved"))
+  })
+
+  it("shows a spinner in the Save button while the save is in flight", async () => {
+    renderCard()
+    await screen.findByDisplayValue("gpt-4o, gpt-4o-mini")
+    const models = screen.getByLabelText("Models")
+    await userEvent.clear(models)
+    await userEvent.type(models, "llama3")
+
+    // Hold the PUT open so the mutation stays pending and the button renders busy.
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => {})))
+    const save = screen.getByRole("button", { name: "Save" })
+    await userEvent.click(save)
+
+    await waitFor(() => expect(save.querySelector(".animate-spin")).toBeInTheDocument())
   })
 
   it("sends null for a cleared field", async () => {
