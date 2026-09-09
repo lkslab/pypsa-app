@@ -18,6 +18,7 @@ const CAPTIONS = {
   instructions: "sent on every turn",
   knowledge: "knowledge base",
   policy: "policy registry",
+  tools: "tool definition",
 } as const
 
 export default function KnowledgeTab() {

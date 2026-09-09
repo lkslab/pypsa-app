@@ -15,6 +15,11 @@ type Part = NonNullable<AgentMessage["parts"]["parts"]>[number]
 
 const PROJECT_ID = "11111111-1111-1111-1111-111111111111"
 const MESSAGES_PATH = "/api/v1/agent/sessions/s1/messages"
+const TOOLS_PATH = "/api/v1/agent/sessions/s1/tools"
+const TOOLS = [
+  { name: "read_file", description: "Read a file. Paths are relative.", parameters: {} },
+  { name: "plot", description: "Render a plot card.", parameters: {} },
+]
 
 let http: FetchStub
 
@@ -54,6 +59,7 @@ const assistant = (id: string, parts: Part[]): AgentMessage => ({
 
 const setup = (messages: AgentMessage[]) => {
   http.route(MESSAGES_PATH, messages)
+  http.route(TOOLS_PATH, TOOLS)
   http.route(`/api/v1/projects/${PROJECT_ID}/contents`, EMPTY_CONTENTS)
   const Wrapper = wrapper(testQueryClient())
   render(
@@ -80,11 +86,11 @@ describe("ContextPanel", () => {
         }),
       ]),
     ])
-    expect(await screen.findByText("config/config.yaml")).toBeTruthy()
+    expect((await screen.findAllByTitle("Open config/config.yaml")).length).toBeGreaterThan(0)
     expect(screen.getByText("read ×1, written ×1")).toBeTruthy()
     expect(screen.getByText(/project files \(1\)/i)).toBeTruthy()
     expect(screen.getByText(/session artifacts \(1\)/i)).toBeTruthy()
-    expect(screen.getByText("report.md")).toBeTruthy()
+    expect(screen.getAllByText("report.md").length).toBeGreaterThan(0)
   })
 
   it("opens a workdir file as a file tab, and an artifact with its session", async () => {
@@ -92,19 +98,42 @@ describe("ContextPanel", () => {
       assistant("m1", [call("read_file", { path: "Snakefile" }), call("write_artifact", { name: "tracker.yaml" })]),
     ])
     const user = userEvent.setup()
-    await user.click(await screen.findByTitle("Open Snakefile"))
+    await user.click((await screen.findAllByTitle("Open Snakefile"))[0])
     expect(openTabs()).toEqual([{ kind: "file", path: "Snakefile" }])
-    await user.click(screen.getByTitle("Open tracker.yaml"))
+    await user.click(screen.getAllByTitle("Open tracker.yaml")[0])
     expect(openTabs()).toEqual([
       { kind: "file", path: "Snakefile" },
       { kind: "file", path: "tracker.yaml", sessionId: "s1" },
     ])
   })
 
-  it("says when nothing is attributable and counts opaque calls", async () => {
-    setup([assistant("m1", [call("run_shell", { command: "cat Snakefile" })])])
-    expect(await screen.findByText(/no files read or written yet/i)).toBeTruthy()
-    expect(screen.getByText(/1 shell, python or snakemake call ran/i)).toBeTruthy()
+  it("lists every call in order, a command by its first line, pointing at what it touched", async () => {
+    setup([
+      assistant("m1", [
+        call("run_shell", { command: "git status --short\ngit log" }),
+        call("read_file", { path: "Snakefile" }),
+      ]),
+    ])
+    expect(await screen.findByText(/calls \(2\)/i)).toBeTruthy()
+    expect(screen.getByText("git status --short")).toBeTruthy()
+    expect(screen.getByTitle("call #1: run_shell")).toBeTruthy()
+    const user = userEvent.setup()
+    await user.click(screen.getByTitle("run_shell: git status --short"))
+    expect(openTabs()).toEqual([])
+    await user.click(screen.getAllByTitle("Open Snakefile")[0])
+    expect(openTabs()).toEqual([{ kind: "file", path: "Snakefile" }])
+    // The file row carries the chip of the call that read it.
+    expect(screen.getAllByTitle("call #2: read_file")).toHaveLength(2)
+  })
+
+  it("says when nothing ran yet, and still lists the tools the model sees", async () => {
+    setup([])
+    expect(await screen.findByText(/no tool calls yet/i)).toBeTruthy()
+    expect(await screen.findByText(/tools the model sees \(2\)/i)).toBeTruthy()
+    expect(screen.getByText("Read a file.")).toBeTruthy()
+    const user = userEvent.setup()
+    await user.click(screen.getByTitle("Open the plot definition"))
+    expect(openTabs()).toEqual([{ kind: "knowledge", sessionId: "s1", path: "tools/plot" }])
   })
 
   it("always offers the instructions, and opens them as a knowledge tab", async () => {
@@ -124,8 +153,8 @@ describe("ContextPanel", () => {
     ])
     expect(await screen.findByText(/knowledge \(2\)/i)).toBeTruthy()
     const user = userEvent.setup()
-    await user.click(screen.getByTitle("Open pypsa-eur/topics/capacity-expansion"))
-    await user.click(screen.getByTitle("Open policy/DE/targets?year=2030"))
+    await user.click(screen.getAllByTitle("Open pypsa-eur/topics/capacity-expansion")[0])
+    await user.click(screen.getAllByTitle("Open policy/DE/targets?year=2030")[0])
     expect(openTabs()).toEqual([
       { kind: "knowledge", sessionId: "s1", path: "pypsa-eur/topics/capacity-expansion" },
       { kind: "knowledge", sessionId: "s1", path: "policy/DE/targets", query: "year=2030" },

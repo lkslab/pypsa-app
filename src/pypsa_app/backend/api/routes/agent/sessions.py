@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
+from agent.inventory import ToolSpec
 from pypsa_app.backend.api.deps import (
     UNSET,
     get_active_user,
@@ -52,6 +53,7 @@ from pypsa_app.backend.services.agent.knowledge_docs import (
     KnowledgeDocument,
     PolicyFilters,
     session_document,
+    session_tools,
 )
 from pypsa_app.backend.services.agent.session import delete_agent_session, open_turn
 from pypsa_app.backend.services.agent.turns import TurnRegistry
@@ -306,7 +308,7 @@ def get_session_artifact(
 
 
 @router.get("/sessions/{session_id}/knowledge/{path:path}")
-def get_session_knowledge_document(
+async def get_session_knowledge_document(
     session_id: uuid.UUID,
     path: str,
     db: Annotated[Session, Depends(get_db)],
@@ -315,12 +317,24 @@ def get_session_knowledge_document(
 ) -> KnowledgeDocument:
     """What the session read beyond its files, for an owner or reader.
 
-    `instructions` is the prompt text, `policy/…` a registry answer, the rest
-    a knowledge base card, each addressed as its Context tab row is. Never
-    fetches the knowledge base, so a reader leaves no trace.
+    `instructions` is the prompt text, `tools/…` a tool definition,
+    `policy/…` a registry answer, the rest a knowledge base card, each
+    addressed as its Context tab row is. Never fetches the knowledge base, so
+    a reader leaves no trace.
     """
     session = _readable_session(db, user, session_id)
-    return session_document(session, path, filters)
+    return await session_document(session, path, filters)
+
+
+@router.get("/sessions/{session_id}/tools")
+async def list_session_tools(
+    session_id: uuid.UUID,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_active_user)],
+) -> list[ToolSpec]:
+    """The tool definitions a turn of this session hands the model."""
+    session = _readable_session(db, user, session_id)
+    return await session_tools(session)
 
 
 @router.post("/sessions/{session_id}/messages")

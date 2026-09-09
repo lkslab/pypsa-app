@@ -1,19 +1,70 @@
 /**
- * The context view of an assistant session: everything its agent has read or
- * written, derived from the tool calls in its messages, each opening read-only
+ * The context view of an assistant session: what its agent was given and what
+ * it did, derived from the tool calls in its messages, each opening read-only
  * in the editor. The instructions every turn is prompted with come first and
- * are always there; then the knowledge documents (cards, policy answers), the
- * workdir files and the session's own artifacts, apart since they open through
- * different routes. The list grows as turns complete; a turn in flight is not
- * yet in it. The Context tab is its home.
+ * are always there; then every call in order, commands included; then the
+ * knowledge documents (cards, policy answers), the workdir files and the
+ * session's own artifacts, apart since they open through different routes,
+ * each pointing back at the calls that touched it; and last the tool
+ * definitions the model is handed. Calls and files share one colour per tool
+ * family, next to the tool's name. The list grows as turns complete; a turn
+ * in flight is not yet in it. The Context tab is its home.
  */
 import { useMemo } from "react"
-import { BookOpen, FileCode2, FilePen, FileText, ScrollText } from "lucide-react"
+import { BookOpen, FileCode2, FilePen, FileText, ScrollText, Terminal, Wrench } from "lucide-react"
 import { Empty as PanelEmpty, ErrorState, Row } from "@/components/list-rows"
 import { Spinner } from "@/components/ui/spinner"
-import { useAgentMessages } from "@/lib/api/queries"
+import { useAgentMessages, useAgentTools } from "@/lib/api/queries"
 import { useOpenInProject } from "@/lib/open"
-import { INSTRUCTIONS_PATH, knowledgeTitle, sessionContext, type ContextFile } from "./context"
+import { cn } from "@/lib/utils"
+import type { TabDescriptor } from "@/stores/tabs"
+import {
+  INSTRUCTIONS_PATH,
+  TOOLS_PATH,
+  knowledgeTitle,
+  sessionContext,
+  toolTone,
+  type ContextCall,
+  type ContextFile,
+  type Tone,
+} from "./context"
+
+/** Static class strings per tone, so Tailwind can see them. */
+const TONE_CHIP: Record<Tone, string> = {
+  "chart-1": "bg-chart-1/15 text-chart-1",
+  "chart-2": "bg-chart-2/15 text-chart-2",
+  "chart-3": "bg-chart-3/15 text-chart-3",
+  "chart-4": "bg-chart-4/15 text-chart-4",
+  "chart-5": "bg-chart-5/15 text-chart-5",
+}
+const TONE_DOT: Record<Tone, string> = {
+  "chart-1": "bg-chart-1",
+  "chart-2": "bg-chart-2",
+  "chart-3": "bg-chart-3",
+  "chart-4": "bg-chart-4",
+  "chart-5": "bg-chart-5",
+}
+
+/** `#3 get_topic_card`, in the tool's colour; the ordinal alone when the name is implied. */
+function CallChip({ ordinal, name, withName = true }: { ordinal: number; name: string; withName?: boolean }) {
+  return (
+    <span
+      className={cn("shrink-0 rounded-sm px-1 font-mono text-2xs tabular-nums", TONE_CHIP[toolTone(name)])}
+      title={`call #${ordinal}: ${name}`}
+    >
+      #{ordinal}
+      {withName && ` ${name}`}
+    </span>
+  )
+}
+
+function ToneDot({ name }: { name: string }) {
+  return <span aria-hidden className={cn("size-2 shrink-0 rounded-full", TONE_DOT[toolTone(name)])} />
+}
+
+function SectionTitle({ children }: { children: React.ReactNode }) {
+  return <div className="px-3 pt-3 pb-1 text-xs font-medium text-muted-foreground">{children}</div>
+}
 
 function accessLabel(file: ContextFile): string {
   const parts: string[] = []
@@ -33,21 +84,31 @@ function rowIcon(file: ContextFile) {
   return <FileText className="size-3.5 shrink-0 text-muted-foreground" />
 }
 
+/** The tab a file or document opens as. */
+function tabOf(file: ContextFile, sessionId: string): TabDescriptor {
+  if (file.kind === "knowledge") {
+    return { kind: "knowledge", sessionId, path: file.path, ...(file.query ? { query: file.query } : {}) }
+  }
+  return file.kind === "artifact" ? { kind: "file", path: file.path, sessionId } : { kind: "file", path: file.path }
+}
+
 function FileGroup({
   title,
   files,
+  calls,
   onOpen,
 }: {
   title: string
   files: ContextFile[]
+  calls: ContextCall[]
   onOpen: (file: ContextFile) => void
 }) {
   if (files.length === 0) return null
   return (
     <div className="flex flex-col">
-      <div className="px-3 pt-3 pb-1 text-xs font-medium text-muted-foreground">
+      <SectionTitle>
         {title} ({files.length})
-      </div>
+      </SectionTitle>
       {files.map((file) => (
         <Row
           key={`${file.kind}:${shownPath(file)}`}
@@ -56,6 +117,13 @@ function FileGroup({
           subtitle={accessLabel(file)}
           title={`Open ${shownPath(file)}`}
           onClick={() => onOpen(file)}
+          trailing={
+            <span className="flex flex-wrap justify-end gap-1">
+              {file.calls.map((ordinal) => (
+                <CallChip key={ordinal} ordinal={ordinal} name={calls[ordinal - 1]?.name ?? ""} withName={false} />
+              ))}
+            </span>
+          }
         />
       ))}
     </div>
@@ -64,20 +132,14 @@ function FileGroup({
 
 export function ContextPanel({ sessionId, projectId }: { sessionId: string; projectId: string }) {
   const { data: messages, isLoading, error, refetch } = useAgentMessages(sessionId)
+  const tools = useAgentTools(sessionId)
   const open = useOpenInProject(projectId)
   const context = useMemo(() => sessionContext(messages ?? []), [messages])
   const knowledge = context.files.filter((f) => f.kind === "knowledge")
   const workdir = context.files.filter((f) => f.kind === "workdir")
   const artifacts = context.files.filter((f) => f.kind === "artifact")
 
-  const openFile = (file: ContextFile) =>
-    open(
-      file.kind === "knowledge"
-        ? { kind: "knowledge", sessionId, path: file.path, ...(file.query ? { query: file.query } : {}) }
-        : file.kind === "artifact"
-          ? { kind: "file", path: file.path, sessionId }
-          : { kind: "file", path: file.path },
-    )
+  const openFile = (file: ContextFile) => open(tabOf(file, sessionId))
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -91,9 +153,7 @@ export function ContextPanel({ sessionId, projectId }: { sessionId: string; proj
         ) : (
           <>
             <div className="flex flex-col">
-              <div className="px-3 pt-3 pb-1 text-xs font-medium text-muted-foreground">
-                Instructions
-              </div>
+              <SectionTitle>Instructions</SectionTitle>
               <Row
                 icon={<ScrollText className="size-3.5 shrink-0 text-muted-foreground" />}
                 label={<span className="text-xs">{knowledgeTitle(INSTRUCTIONS_PATH)}</span>}
@@ -102,25 +162,56 @@ export function ContextPanel({ sessionId, projectId }: { sessionId: string; proj
                 onClick={() => open({ kind: "knowledge", sessionId, path: INSTRUCTIONS_PATH })}
               />
             </div>
-            {context.files.length === 0 ? (
+            {context.calls.length === 0 ? (
               <PanelEmpty>
                 <FileCode2 className="mb-2 size-5" />
-                No files read or written yet.
+                No tool calls yet.
               </PanelEmpty>
             ) : (
               <>
-                <FileGroup title="Knowledge" files={knowledge} onOpen={openFile} />
-                <FileGroup title="Project files" files={workdir} onOpen={openFile} />
-                <FileGroup title="Session artifacts" files={artifacts} onOpen={openFile} />
+                <div className="flex flex-col">
+                  <SectionTitle>Calls ({context.calls.length})</SectionTitle>
+                  {context.calls.map((call) => (
+                    <Row
+                      key={call.ordinal}
+                      icon={<Terminal className="size-3.5 shrink-0 text-muted-foreground" />}
+                      label={
+                        <span className="flex min-w-0 items-center gap-1.5">
+                          <CallChip ordinal={call.ordinal} name={call.name} />
+                          <span className="truncate font-mono text-xs">{call.summary}</span>
+                        </span>
+                      }
+                      subtitle={call.result || undefined}
+                      title={call.target ? `Open ${shownPath(call.target)}` : `${call.name}: ${call.summary}`}
+                      onClick={call.target ? () => openFile(call.target!) : undefined}
+                    />
+                  ))}
+                </div>
+                <FileGroup title="Knowledge" files={knowledge} calls={context.calls} onOpen={openFile} />
+                <FileGroup title="Project files" files={workdir} calls={context.calls} onOpen={openFile} />
+                <FileGroup title="Session artifacts" files={artifacts} calls={context.calls} onOpen={openFile} />
               </>
             )}
+            <div className="flex flex-col">
+              <SectionTitle>Tools the model sees{tools.data ? ` (${tools.data.length})` : ""}</SectionTitle>
+              {tools.data?.map((tool) => (
+                <Row
+                  key={tool.name}
+                  icon={<ToneDot name={tool.name} />}
+                  label={<span className="font-mono text-xs">{tool.name}</span>}
+                  subtitle={tool.description.split(/(?<=\.)\s/)[0]}
+                  title={`Open the ${tool.name} definition`}
+                  onClick={() => open({ kind: "knowledge", sessionId, path: `${TOOLS_PATH}/${tool.name}` })}
+                />
+              ))}
+              {tools.error && (
+                <p className="px-3 py-2 text-2xs text-muted-foreground">
+                  <Wrench className="mr-1 inline size-3" />
+                  The tool definitions could not be loaded.
+                </p>
+              )}
+            </div>
           </>
-        )}
-        {context.opaqueCalls > 0 && (
-          <p className="px-3 py-3 text-2xs text-muted-foreground">
-            {context.opaqueCalls} shell, Python or snakemake {context.opaqueCalls === 1 ? "call" : "calls"} ran as well.
-            Files those read are not listed.
-          </p>
         )}
       </div>
     </div>
