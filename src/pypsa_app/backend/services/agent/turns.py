@@ -81,6 +81,7 @@ class TurnRegistry:
     def __init__(self) -> None:
         self._buffers: dict[uuid.UUID, TurnBuffer] = {}
         self._tasks: dict[uuid.UUID, asyncio.Task[None]] = {}
+        self._last_app_url: str | None = None
 
     def get_buffer(self, message_id: uuid.UUID) -> TurnBuffer | None:
         return self._buffers.get(message_id)
@@ -108,6 +109,12 @@ class TurnRegistry:
         app_url: str | None = None,
     ) -> None:
         """Spawn the background task streaming one turn from the agent service."""
+        # Resume turns start from the reconcile loop with no request in scope,
+        # so they reuse the address the last interactive turn was reached on.
+        if app_url is not None:
+            self._last_app_url = app_url
+        else:
+            app_url = self._last_app_url
         buffer = TurnBuffer()
         self._buffers[message_id] = buffer
         task = asyncio.get_running_loop().create_task(

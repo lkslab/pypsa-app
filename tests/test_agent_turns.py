@@ -163,6 +163,49 @@ async def test_local_turn_payload_carries_the_request_url(
     assert captured["app"]["base_url"] == "http://testserver"
 
 
+async def test_resume_turn_reuses_the_last_interactive_app_url(
+    db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
+) -> None:
+    """A resume start carries no request, so it dials the address the last
+    interactive turn was reached on."""
+    monkeypatch.setattr(turns.settings, "mode", "local")
+    monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
+    test_user, session, msg = seed_streaming_message(db)
+    resume_msg = AgentMessage(
+        session_id=session.id, role="assistant", parts={}, status="streaming"
+    )
+    db.add(resume_msg)
+    db.commit()
+
+    captured: list[dict] = []
+
+    async def fake_stream(payload):
+        captured.append(payload)
+        yield TurnEvent("done", {})
+
+    monkeypatch.setattr(turns, "stream_turn", fake_stream)
+
+    registry.start(
+        session_id=session.id,
+        message_id=msg.id,
+        user_id=test_user.id,
+        history=[],
+        prompt="hi",
+        app_url="http://127.0.0.1:8000",
+    )
+    await asyncio.wait_for(registry._tasks[msg.id], 5)
+    registry.start(
+        session_id=session.id,
+        message_id=resume_msg.id,
+        user_id=test_user.id,
+        history=[],
+        prompt="run finished",
+    )
+    await asyncio.wait_for(registry._tasks[resume_msg.id], 5)
+
+    assert [p["app"]["base_url"] for p in captured] == ["http://127.0.0.1:8000"] * 2
+
+
 def test_build_payload_exec_absent_when_disabled(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
