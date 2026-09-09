@@ -19,6 +19,18 @@ vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
 }))
 
+// Counts Row renders so the churn test can pin that typing in the dialog's
+// inputs does not repaint the directory listing.
+const rowRenders = vi.hoisted(() => ({ count: 0 }))
+vi.mock("@/components/list-rows", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/components/list-rows")>()
+  const CountingRow = (props: Parameters<typeof actual.Row>[0]) => {
+    rowRenders.count++
+    return <actual.Row {...props} />
+  }
+  return { ...actual, Row: CountingRow }
+})
+
 // Runs the queue call straight through, so the POST stays observable without a poll loop.
 vi.mock("@/lib/api/tasks", () => ({
   runTask: vi.fn(async (_label: string, queue: () => Promise<unknown>) => queue()),
@@ -32,6 +44,7 @@ const stallFetch = () => vi.stubGlobal("fetch", vi.fn(() => new Promise<Response
 beforeEach(() => {
   stallFetch()
   useFileChooserStore.setState({ lastDir: undefined })
+  rowRenders.count = 0
 })
 
 const renderDialog = (ui: React.ReactNode) => {
@@ -137,6 +150,13 @@ const localSetup = (): FetchStub => {
   })
   return http
 }
+
+/** ~n sibling folders, enough that an uncontained list dwarfs the dialog. */
+const manyDirs = (n: number) =>
+  Array.from({ length: n }, (_, i) => {
+    const name = `folder-${String(i).padStart(4, "0")}`
+    return { name, path: `${HOME}/${name}`, kind: "dir" as const, is_git_repo: false }
+  })
 
 const registerPost = (http: FetchStub) =>
   http.requests.find((r) => r.method === "POST" && r.path === "/api/v1/projects/register")
@@ -273,6 +293,47 @@ describe("NewProjectDialog", () => {
       ).toMatchObject({ name: "Baltics" }),
     )
     expect(registerPost(http)).toBeUndefined()
+  })
+
+  // The dialog caps its height; every flex-1 ancestor between the list and the
+  // dialog must sit in a flex parent, or the cap never reaches the scrollable
+  // list and the rows paint over the fields below (issue #155).
+  it("keeps the height constraint chain from the dialog down to the file list", async () => {
+    const http = localSetup()
+    http.route("/api/v1/projects/browse", () => ({
+      path: HOME,
+      parent: "/home",
+      entries: manyDirs(300),
+    }))
+    renderDialog(<NewProjectDialog open onOpenChange={vi.fn()} />)
+
+    const list = await screen.findByRole("listbox", { name: "Files" })
+    const dialog = screen.getByRole("dialog")
+    for (let el: HTMLElement | null = list; el && el !== dialog; el = el.parentElement) {
+      if (!el.classList.contains("flex-1")) continue
+      expect(
+        el.parentElement?.classList.contains("flex"),
+        `flex-1 element (class="${el.className}") sits in a non-flex parent, breaking the height chain`,
+      ).toBe(true)
+    }
+  })
+
+  it("does not re-render the directory rows on every keystroke in the inputs", async () => {
+    const http = localSetup()
+    http.route("/api/v1/projects/browse", () => ({
+      path: HOME,
+      parent: "/home",
+      entries: manyDirs(300),
+    }))
+    renderDialog(<NewProjectDialog open onOpenChange={vi.fn()} />)
+    await screen.findByRole("listbox", { name: "Files" })
+    await waitFor(() => expect(rowRenders.count).toBeGreaterThanOrEqual(300))
+
+    const before = rowRenders.count
+    await userEvent.type(screen.getByLabelText(/workflow repository/i), "abcde")
+
+    // Unshielded, 5 keystrokes repaint all 300 rows (1500 renders).
+    expect(rowRenders.count - before).toBeLessThan(300)
   })
 })
 
