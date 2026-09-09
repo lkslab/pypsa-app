@@ -20,10 +20,12 @@ from sqlalchemy import select
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import RegistrationError
-from pypsa_app.backend.models import Project, User, Visibility
+from pypsa_app.backend.models import Project, SnakedispatchBackend, User, Visibility
 from pypsa_app.backend.process.command import GitError
 from pypsa_app.backend.schemas.project import DirectoryEntry, DirectoryListingResponse
 from pypsa_app.backend.services import workdir_git
+from pypsa_app.backend.services.backend_registry import BackendRegistry
+from pypsa_app.backend.services.project import delete_project_cascade
 from pypsa_app.backend.services.project_workdir import ensure_app_dir, exclude_app_dir
 from pypsa_app.backend.services.record import SUPPORTED_SOURCE_SUFFIXES
 from pypsa_app.backend.utils.validation import is_http_git_url
@@ -35,18 +37,25 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-def register_project_dir(db: Session, path: Path, user: User) -> Project:
+def register_project_dir(
+    db: Session, path: Path, user: User, registry: BackendRegistry | None = None
+) -> Project:
     """Adopt an existing checkout at ``path`` as a project owned by ``user``.
 
-    Reattaches when the directory already carries a live project identity or
-    sits at a path the app already knows, otherwise creates the row. Either
-    way the directory ends up stamped. The workflow url is read off `origin`
-    for display only, so any scheme (or no remote at all) is fine.
+    Reattaches when the directory already carries a live project identity,
+    otherwise creates the row and stamps the directory. A checkout without an
+    identity at a path the app already knows was deleted and cloned again, and
+    nothing survives that: the stale project goes with everything attached to
+    it before the new one is created. ``registry`` cleans up that project's
+    remote runs; a caller without one (the clone flow, the CLI) gets one loaded
+    from the backend rows. The workflow url is read off `origin` for display
+    only, so any scheme (or no remote at all) is fine.
     """
     _validate_checkout(path)
 
     project = _reattach(db, path)
     if project is None:
+        _forget_replaced_checkout(db, path, registry)
         project = Project(
             user_id=user.id,
             name=path.name,
@@ -58,7 +67,6 @@ def register_project_dir(db: Session, path: Path, user: User) -> Project:
         db.add(project)
         db.commit()
         db.refresh(project)
-    if _stored_project_id(path) != project.id:
         _write_identity(project)
 
     exclude_app_dir(path, best_effort=True)
@@ -175,28 +183,42 @@ def _validate_clone_target(target: Path) -> None:
 def _reattach(db: Session, path: Path) -> Project | None:
     """The project this directory already belongs to, repointed at ``path``.
 
-    Two ways in. The directory carries a live identity (it was moved), or it
-    carries none but sits at a path a project row already owns (its checkout
-    was deleted and cloned again, taking the identity file with it). The
-    second repins the row to the new checkout, since the old pin may not even
-    exist in it. Returns None when the directory carries no identity, an
-    unreadable one, or one naming a project that no longer exists, and no row
-    owns its path, all of which fall back to registering fresh rather than
-    failing on the unique path.
+    Returns None when the directory carries no identity, an unreadable one,
+    or one naming a project that no longer exists, all of which fall back to
+    registering fresh rather than failing.
     """
     project_id = _stored_project_id(path)
-    project = db.get(Project, project_id) if project_id is not None else None
-    if project is not None:
-        project.path = str(path)
-    else:
-        project = db.scalar(select(Project).where(Project.path == str(path)))
-        if project is None:
-            return None
-        project.workflow_url = workdir_git.origin_url(path)
-        project.workflow_sha = workdir_git.head_sha_at(path)
+    if project_id is None:
+        return None
+    project = db.get(Project, project_id)
+    if project is None:
+        return None
+    project.path = str(path)
     db.commit()
     db.refresh(project)
     return project
+
+
+def _forget_replaced_checkout(
+    db: Session, path: Path, registry: BackendRegistry | None
+) -> None:
+    """Delete the project that owned ``path`` before its checkout was replaced.
+
+    The unique path column would refuse the new row otherwise, and the old
+    project's sessions, runs and reports all speak of a checkout that is gone.
+    The cascade never touches a registered directory, so the new clone stays.
+    """
+    stale = db.scalar(select(Project).where(Project.path == str(path)))
+    if stale is None:
+        return
+    if registry is None:
+        registry = BackendRegistry()
+        registry.load(db.scalars(select(SnakedispatchBackend)).all())
+    logger.info(
+        "Forgetting project whose checkout was replaced",
+        extra={"project_id": str(stale.id), "path": str(path)},
+    )
+    delete_project_cascade(stale, db, registry)
 
 
 def _stored_project_id(path: Path) -> uuid.UUID | None:
