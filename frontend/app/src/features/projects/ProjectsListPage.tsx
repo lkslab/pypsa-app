@@ -96,7 +96,14 @@ function untitledName(projects: ProjectResponse[]): string {
  * Names a project, provisions its workspace and a chat in the background,
  * then navigates there. Only the create step blocks the click.
  */
-function NewProjectLauncher({ projects, className }: { projects: ProjectResponse[]; className?: string }) {
+function NewProjectLauncher({
+  projects,
+  className,
+  variant = "default",
+}: {
+  projects: ProjectResponse[]
+  className?: string
+} & Pick<React.ComponentProps<typeof Button>, "variant">) {
   const navigate = useNavigate()
   const createProject = useCreateProject()
   const setActiveSession = useWorkspaceLayout((s) => s.setActiveSession)
@@ -125,7 +132,7 @@ function NewProjectLauncher({ projects, className }: { projects: ProjectResponse
   }
 
   return (
-    <Button disabled={starting} onClick={() => void start()} className={className}>
+    <Button disabled={starting} onClick={() => void start()} className={className} variant={variant}>
       {starting ? <Loader2 className="size-4 animate-spin" /> : <FolderPlus className="size-4" />}
       New project
     </Button>
@@ -318,7 +325,7 @@ export default function ProjectsListPage() {
                 </EmptyDescription>
               </EmptyHeader>
               <EmptyContent>
-                <NewProjectLauncher projects={data?.data ?? []} />
+                <NewProjectLauncher projects={data?.data ?? []} variant="outline" />
               </EmptyContent>
             </Empty>
           }
