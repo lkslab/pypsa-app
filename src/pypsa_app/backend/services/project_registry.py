@@ -16,6 +16,8 @@ import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from sqlalchemy import select
+
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import RegistrationError
 from pypsa_app.backend.models import Project, User, Visibility
@@ -36,9 +38,10 @@ logger = logging.getLogger(__name__)
 def register_project_dir(db: Session, path: Path, user: User) -> Project:
     """Adopt an existing checkout at ``path`` as a project owned by ``user``.
 
-    Reattaches when the directory already carries a live project identity,
-    otherwise creates the row and stamps the directory. The workflow url is read
-    off `origin` for display only, so any scheme (or no remote at all) is fine.
+    Reattaches when the directory already carries a live project identity or
+    sits at a path the app already knows, otherwise creates the row. Either
+    way the directory ends up stamped. The workflow url is read off `origin`
+    for display only, so any scheme (or no remote at all) is fine.
     """
     _validate_checkout(path)
 
@@ -55,6 +58,7 @@ def register_project_dir(db: Session, path: Path, user: User) -> Project:
         db.add(project)
         db.commit()
         db.refresh(project)
+    if _stored_project_id(path) != project.id:
         _write_identity(project)
 
     exclude_app_dir(path, best_effort=True)
@@ -171,17 +175,25 @@ def _validate_clone_target(target: Path) -> None:
 def _reattach(db: Session, path: Path) -> Project | None:
     """The project this directory already belongs to, repointed at ``path``.
 
-    Returns None when the directory carries no identity, an unreadable one,
-    or one naming a project that no longer exists, all of which fall back to
-    registering fresh rather than failing.
+    Two ways in. The directory carries a live identity (it was moved), or it
+    carries none but sits at a path a project row already owns (its checkout
+    was deleted and cloned again, taking the identity file with it). The
+    second repins the row to the new checkout, since the old pin may not even
+    exist in it. Returns None when the directory carries no identity, an
+    unreadable one, or one naming a project that no longer exists, and no row
+    owns its path, all of which fall back to registering fresh rather than
+    failing on the unique path.
     """
     project_id = _stored_project_id(path)
-    if project_id is None:
-        return None
-    project = db.get(Project, project_id)
-    if project is None:
-        return None
-    project.path = str(path)
+    project = db.get(Project, project_id) if project_id is not None else None
+    if project is not None:
+        project.path = str(path)
+    else:
+        project = db.scalar(select(Project).where(Project.path == str(path)))
+        if project is None:
+            return None
+        project.workflow_url = workdir_git.origin_url(path)
+        project.workflow_sha = workdir_git.head_sha_at(path)
     db.commit()
     db.refresh(project)
     return project
