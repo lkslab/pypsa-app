@@ -55,14 +55,12 @@ const assistant = (id: string, parts: Part[]): AgentMessage => ({
 const setup = (messages: AgentMessage[]) => {
   http.route(MESSAGES_PATH, messages)
   http.route(`/api/v1/projects/${PROJECT_ID}/contents`, EMPTY_CONTENTS)
-  const onBack = vi.fn()
   const Wrapper = wrapper(testQueryClient())
   render(
     <Wrapper>
-      <ContextPanel sessionId="s1" projectId={PROJECT_ID} onBack={onBack} />
+      <ContextPanel sessionId="s1" projectId={PROJECT_ID} />
     </Wrapper>,
   )
-  return { onBack }
 }
 
 const openTabs = () => useTabStore.getState().projects[PROJECT_ID].groups[0].entries.map((e) => e.desc)
@@ -107,11 +105,5 @@ describe("ContextPanel", () => {
     setup([assistant("m1", [call("run_shell", { command: "cat Snakefile" })])])
     expect(await screen.findByText(/no files read or written yet/i)).toBeTruthy()
     expect(screen.getByText(/1 shell, python or snakemake call ran/i)).toBeTruthy()
-  })
-
-  it("goes back to the chat", async () => {
-    const { onBack } = setup([])
-    await userEvent.setup().click(await screen.findByLabelText("Back to chat"))
-    expect(onBack).toHaveBeenCalled()
   })
 })

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react"
-import { FileCode2, FileText, GitCompareArrows, X, type LucideIcon } from "lucide-react"
+import { FileCode2, FileText, FolderOpen, GitCompareArrows, X, type LucideIcon } from "lucide-react"
 import { IconButton } from "@/components/icon-button"
 import { PypsaIcon } from "@/components/PypsaIcon"
 import {
@@ -34,6 +34,7 @@ const ICONS: Record<TabDescriptor["kind"], LucideIcon> = {
   report: FileText,
   changes: GitCompareArrows,
   file: FileCode2,
+  context: FolderOpen,
 }
 
 function NetworkName({ networkId }: { networkId: string }) {
@@ -53,6 +54,7 @@ function Title({ desc }: { desc: TabDescriptor }) {
   if (desc.kind === "network") return <NetworkName networkId={desc.networkId} />
   if (desc.kind === "report") return <ReportName reportId={desc.reportId} />
   if (desc.kind === "file") return <>{basename(desc.path)}</>
+  if (desc.kind === "context") return <>Context</>
   return <>Changes</>
 }
 

@@ -15,8 +15,8 @@ import { FolderOpen, History, Sparkles } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { IconButton } from "@/components/icon-button"
 import { ChatPane } from "./ChatPane"
-import { ContextPanel } from "./ContextPanel"
 import { SessionHistory } from "./SessionHistory"
+import { useOpenInProject } from "@/lib/open"
 import { RunStatusDot } from "@/components/run-status"
 import type { RunStatus } from "@/lib/api/client"
 import { projectFilterQ, useAgentSessions, useCreateAgentSession } from "@/lib/api/queries"
@@ -36,7 +36,7 @@ export default function ProjectAssistantPanel({
   const openedId = useWorkspaceLayout((s) => s.activeSessions[projectId])
   const setActiveSession = useWorkspaceLayout((s) => s.setActiveSession)
   const [showHistory, setShowHistory] = useState(false)
-  const [showContext, setShowContext] = useState(false)
+  const openInProject = useOpenInProject(projectId)
   const { data: sessions } = useAgentSessions(
     projectFilterQ(projectId),
     agent === "ready" && mode !== "loading",
@@ -105,17 +105,9 @@ export default function ProjectAssistantPanel({
     )
   }
 
-  const contextOpen = showContext && !!active
-
   return (
     <div className="flex h-full min-h-0 flex-col">
-      {contextOpen && (
-        <ContextPanel sessionId={active.id} projectId={projectId} onBack={() => setShowContext(false)} />
-      )}
-      <div
-        className="flex h-9 shrink-0 items-center gap-1 border-b border-chrome-border px-2"
-        hidden={contextOpen}
-      >
+      <div className="flex h-9 shrink-0 items-center gap-1 border-b border-chrome-border px-2">
         <div className="flex min-w-0 flex-1 items-center gap-1.5">
           <span data-testid="active-session-name" className="truncate text-panel font-medium">
             {active?.name ?? "No session"}
@@ -123,7 +115,7 @@ export default function ProjectAssistantPanel({
           {active?.pending_run && <RunStatusDot status={active.pending_run.status as RunStatus} />}
         </div>
         {active && (
-          <IconButton label="Context" onClick={() => setShowContext(true)}>
+          <IconButton label="Context" hint="The files this session read and wrote" onClick={() => openInProject({ kind: "context", sessionId: active.id })}>
             <FolderOpen className="size-4" />
           </IconButton>
         )}
@@ -140,7 +132,7 @@ export default function ProjectAssistantPanel({
         </Button>
       </div>
       {active ? (
-        <div className="flex min-h-0 flex-1 flex-col" hidden={contextOpen}>
+        <div className="flex min-h-0 flex-1 flex-col">
           <ChatPane key={active.id} sessionId={active.id} projectId={projectId} fill={fill} />
         </div>
       ) : (

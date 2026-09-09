@@ -26,7 +26,9 @@ export function WorkspaceTitle(): null {
           ? "Changes"
           : desc?.kind === "file"
             ? basename(desc.path)
-            : undefined
+            : desc?.kind === "context"
+              ? "Context"
+              : undefined
 
   useDocumentTitle(tabName ? [tabName, project?.name].filter(Boolean).join(" · ") : project?.name)
   return null

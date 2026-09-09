@@ -138,6 +138,23 @@ describe("ProjectAssistantPanel", () => {
     await waitFor(() => expect(lastSessionFilter()).toEqual(projectFacet(ALPHA)))
   })
 
+  it("opens the open session's Context tab from the header", async () => {
+    routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
+    useTabStore.setState({
+      activeProjectId: ALPHA,
+      projects: { [ALPHA]: { groups: [{ id: "g1", entries: [], activeKey: null }], focusedGroupId: "g1" } },
+    })
+    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
+
+    await userEvent.click(await screen.findByRole("button", { name: "Context" }))
+
+    await waitFor(() =>
+      expect(useTabStore.getState().projects[ALPHA].groups[0].entries.map((e) => e.desc)).toEqual([
+        { kind: "context", sessionId: "s1" },
+      ]),
+    )
+  })
+
   it("files a new session under the project it was started from", async () => {
     routes({ sessions: [] })
     renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
