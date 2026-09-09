@@ -205,6 +205,7 @@ async def register_project(
     body: ProjectRegisterRequest,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_permission(Permission.PROJECTS_MODIFY))],
+    registry: Annotated[BackendRegistry, Depends(get_backend_registry)],
 ) -> Project | JSONResponse:
     """Adopt a local directory as a project, cloning a workflow into it first.
 
@@ -223,7 +224,9 @@ async def register_project(
             user_id=str(user.id),
         )
         return JSONResponse(status_code=202, content=queued.model_dump())
-    return await run_in_threadpool(register_project_dir, db, Path(body.path), user)
+    return await run_in_threadpool(
+        register_project_dir, db, Path(body.path), user, registry
+    )
 
 
 @local_router.get(
