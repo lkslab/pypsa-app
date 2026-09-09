@@ -192,9 +192,9 @@ describe("NewProjectDialog", () => {
     http.route("/api/v1/projects/register", { task_id: "t1", status_url: "/x" }, 202)
     renderDialog(<NewProjectDialog open onOpenChange={onOpenChange} />)
 
-    await userEvent.type(
-      await screen.findByLabelText(/workflow repository/i),
-      "https://github.com/PyPSA/pypsa-eur.git",
+    // PyPSA-Eur is filled in already, so the target follows without any typing.
+    expect(await screen.findByLabelText(/workflow repository/i)).toHaveValue(
+      "https://github.com/PyPSA/pypsa-eur",
     )
     await userEvent.click(await screen.findByRole("option", { name: /wf/ }))
     await userEvent.click(screen.getByRole("button", { name: /use this folder/i }))
@@ -212,10 +212,9 @@ describe("NewProjectDialog", () => {
     http.route("/api/v1/projects/register", { task_id: "t1", status_url: "/x" }, 202)
     renderDialog(<NewProjectDialog open onOpenChange={onOpenChange} />)
 
-    await userEvent.type(
-      await screen.findByLabelText(/workflow repository/i),
-      "https://github.com/PyPSA/pypsa-eur.git",
-    )
+    const workflow = await screen.findByLabelText(/workflow repository/i)
+    await userEvent.clear(workflow)
+    await userEvent.type(workflow, "https://github.com/PyPSA/pypsa-eur.git")
     await userEvent.click(await screen.findByRole("option", { name: /wf/ }))
     await userEvent.click(screen.getByRole("button", { name: /use this folder/i }))
     await waitFor(() =>
@@ -239,10 +238,7 @@ describe("NewProjectDialog", () => {
     http.route("/api/v1/projects/register", { task_id: "t1", status_url: "/x" }, 202)
     renderDialog(<NewProjectDialog open onOpenChange={vi.fn()} />)
 
-    await userEvent.type(
-      await screen.findByLabelText(/workflow repository/i),
-      "https://github.com/PyPSA/pypsa-eur",
-    )
+    await screen.findByLabelText(/workflow repository/i)
     await userEvent.click(await screen.findByRole("option", { name: /wf/ }))
     await userEvent.click(screen.getByRole("button", { name: /use this folder/i }))
     const target = screen.getByLabelText(/target folder/i)
