@@ -112,7 +112,17 @@ def _require_project_dir(deps: TurnDeps) -> tuple[ExecConfig, Path]:
     if deps.project is None:  # pragma: no cover, tools hidden without a project
         msg = "This session has no project."
         raise ModelRetry(msg)
-    return deps.exec_config, _project_dir_path(deps.project)
+    root = _project_dir_path(deps.project)
+    # A launcher-fresh project has no workdir on disk until create_workspace
+    # materializes it; refusing here keeps the subprocess errno from the model
+    # and stops the write tools from planting files outside any checkout.
+    if not root.is_dir():
+        msg = (
+            "The project workspace does not exist yet. "
+            "Call create_workspace to materialize it first."
+        )
+        raise ModelRetry(msg)
+    return deps.exec_config, root
 
 
 def _safe_path(root: Path, user_path: str) -> Path:
