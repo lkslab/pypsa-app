@@ -63,8 +63,8 @@ def _project_path(deps: TurnDeps) -> Path:
 async def test_exec_tools_refuse_before_the_workspace_exists(
     exec_config: ExecConfig, tmp_path: Path
 ) -> None:
-    """A project fresh from the launcher has no workdir on disk yet; the exec
-    tools must say so instead of leaking the subprocess errno."""
+    """A launcher-fresh project has no workdir on disk yet, and the exec tools
+    must say so instead of leaking the subprocess errno."""
     missing = ProjectDirInfo(
         project_id=PROJECT_ID,
         workflow_url="http://repo",

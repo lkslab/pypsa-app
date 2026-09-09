@@ -173,9 +173,8 @@ def _build_payload(  # noqa: PLR0913, PLR0917 aggregates the full turn context i
     instructions: str | None = None,
     app_url: str | None = None,
 ) -> dict[str, Any]:
-    # Local mode has no configured URLs (both are server-only settings), so the
-    # back-channel dials the address the browser reached the app on. Server
-    # mode keeps its configured reachability.
+    # Both URL settings are server-only, so local mode dials the address the
+    # browser reached the app on.
     if settings.is_local and app_url:
         app_base_url = app_url
     else:

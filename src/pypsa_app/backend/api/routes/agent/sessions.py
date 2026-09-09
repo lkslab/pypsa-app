@@ -329,8 +329,8 @@ async def post_message(
         workdir=project_dir(session.project) if session.project else None,
         model=session.model,
         instructions=session.instructions,
-        # Local mode's back-channel dials the address the browser reached the
-        # app on; the configured server-mode URLs win inside _build_payload.
+        # In local mode the back-channel dials the address the browser reached
+        # the app on, since no app URL is configured there.
         app_url=str(request.base_url).rstrip("/"),
     )
     return TurnStartedResponse(message_id=opened.message_id)

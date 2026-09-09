@@ -113,9 +113,8 @@ def _require_project_dir(deps: TurnDeps) -> tuple[ExecConfig, Path]:
         msg = "This session has no project."
         raise ModelRetry(msg)
     root = _project_dir_path(deps.project)
-    # A launcher-fresh project has no workdir on disk until create_workspace
-    # materializes it; refusing here keeps the subprocess errno from the model
-    # and stops the write tools from planting files outside any checkout.
+    # Also keeps the write tools from planting a directory tree outside any
+    # git checkout before create_workspace has materialized the workdir.
     if not root.is_dir():
         msg = (
             "The project workspace does not exist yet. "
