@@ -132,6 +132,7 @@ describe("AgentLLMSettings", () => {
     // Hold the PUT open so the mutation stays pending and the button renders busy.
     vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => {})))
     const save = screen.getByRole("button", { name: "Save" })
+    expect(save.querySelector(".animate-spin")).not.toBeInTheDocument()
     await userEvent.click(save)
 
     await waitFor(() => expect(save.querySelector(".animate-spin")).toBeInTheDocument())
