@@ -7,7 +7,7 @@ Environment variables for PyPSA App.
 | Variable | Description | Default | Mode |
 |----------|-------------|---------|------|
 | `MODE` | Deployment mode. local is single-user on SQLite, server is multi-user on PostgreSQL. | `local` | both |
-| `BASE_URL` | Publicly accessible URL of the application | `http://localhost:5173` | server |
+| `BASE_URL` | URL the application is reachable at: the public URL in server mode (default: the Vite dev server), the address the CLI serves on in local mode (the CLI sets it from --host/--port). The agent's tools reach the app API through it unless AGENT_APP_URL overrides it. | `http://localhost:5173` | both |
 | `DATA_DIR` | File storage directory to store application data and network files | - | both |
 | `PROJECTS_ROOT` | Root directory for project workdirs. Defaults to a directory inside data_dir. | - | server |
 | `KNOWLEDGE_DIR` | Root directory for the assistant's knowledge base checkout. Defaults to a directory inside data_dir. | - | both |

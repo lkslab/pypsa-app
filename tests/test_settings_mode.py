@@ -20,7 +20,6 @@ EXPECTED_SERVER_ONLY = {
     "oidc_initial_admin",
     "session_ttl",
     "database_url",
-    "base_url",
     "cors_origins",
     "projects_root",
     "max_upload_size_mb",
@@ -67,7 +66,6 @@ EXPECTED_SERVER_ONLY = {
 # database_url, which is covered separately since it also has a server-mode
 # format check.
 NEWLY_SERVER_ONLY = [
-    "base_url",
     "cors_origins",
     "projects_root",
     "max_upload_size_mb",
@@ -84,7 +82,6 @@ NEWLY_SERVER_ONLY = [
 ]
 
 NEWLY_SERVER_ONLY_VALUES: dict[str, object] = {
-    "base_url": "http://example.com",
     "cors_origins": "http://example.com",
     "projects_root": "/tmp/projects",
     "max_upload_size_mb": 100,

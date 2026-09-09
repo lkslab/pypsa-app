@@ -13,6 +13,9 @@ logger = logging.getLogger(__name__)
 API_V1_PREFIX = "/api/v1"
 SESSION_COOKIE_NAME = "pypsa_session"
 
+# Where `pypsa-app` serves by default in local mode (cli.py binds 127.0.0.1:8000).
+LOCAL_BASE_URL = "http://127.0.0.1:8000"
+
 # Sentinel value: when database_url equals this, it is derived from data_dir.
 DERIVED_DATABASE_URL = "__derived_from_data_dir__"
 
@@ -51,8 +54,13 @@ class Settings(BaseSettings):
     )
     base_url: str = Field(
         default="http://localhost:5173",
-        description="Publicly accessible URL of the application",
-        json_schema_extra={"server_only": True, "category": "Application"},
+        description=(
+            "URL the application is reachable at: the public URL in server mode "
+            "(default: the Vite dev server), the address the CLI serves on in "
+            "local mode (the CLI sets it from --host/--port). The agent's tools "
+            "reach the app API through it unless AGENT_APP_URL overrides it."
+        ),
+        json_schema_extra={"category": "Application"},
     )
     data_dir: str = Field(
         default_factory=lambda: user_data_dir("pypsa-app", "PyPSA"),
@@ -692,6 +700,11 @@ class Settings(BaseSettings):
                 if field in self.model_fields_set:
                     msg = f"{field.upper()} is a server-mode setting and MODE=local"
                     raise ValueError(msg)
+            # The field default is the Vite dev server, a server-mode developer
+            # convenience. Local mode serves the app itself, on the CLI's default
+            # bind address unless the CLI reported another one.
+            if "base_url" not in self.model_fields_set:
+                self.base_url = LOCAL_BASE_URL
             return self
 
         # Server mode requires the full stack. Auth is always on and the first-run

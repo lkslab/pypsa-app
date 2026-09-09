@@ -28,7 +28,12 @@ from pypsa_app.cli import main
 def _isolate_env():
     """Fully restore os.environ, since the command writes to it directly."""
     saved = dict(os.environ)
-    for key in ("MODE", "DATA_DIR", *(f.upper() for f in SERVER_ONLY_FIELDS)):
+    for key in (
+        "MODE",
+        "DATA_DIR",
+        "BASE_URL",
+        *(f.upper() for f in SERVER_ONLY_FIELDS),
+    ):
         os.environ.pop(key, None)
     yield
     os.environ.clear()
@@ -134,6 +139,30 @@ def test_port_and_reload_reach_uvicorn(cli):
 def test_data_dir_flag_sets_data_dir_env(cli, tmp_path: Path):
     cli("--data-dir", tmp_path, "--no-browser")
     assert os.environ["DATA_DIR"] == str(tmp_path)
+
+
+def test_local_mode_exports_the_bind_address_as_base_url(cli):
+    """The agent's tools reach the app API at BASE_URL, so it must be where we serve."""
+    cli("--port", 9100, "--no-browser")
+    assert os.environ["BASE_URL"] == "http://127.0.0.1:9100"
+    assert Settings().base_url == "http://127.0.0.1:9100"
+
+
+def test_wildcard_bind_exports_a_loopback_base_url(cli):
+    cli("--host", "0.0.0.0", "--no-browser")
+    assert os.environ["BASE_URL"] == "http://127.0.0.1:8000"
+
+
+def test_explicit_base_url_wins_in_local(cli):
+    os.environ["BASE_URL"] = "http://study.example:8443"
+    cli("--no-browser")
+    assert os.environ["BASE_URL"] == "http://study.example:8443"
+
+
+def test_server_mode_leaves_base_url_to_the_deployment(cli):
+    os.environ["MODE"] = "server"
+    cli()
+    assert "BASE_URL" not in os.environ
 
 
 def test_sets_no_server_only_env_vars_in_local(cli, tmp_path: Path):
