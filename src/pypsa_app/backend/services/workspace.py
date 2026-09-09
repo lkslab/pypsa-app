@@ -3,8 +3,10 @@
 The pin is the immutable commit the diff story measures against. It fills from
 the first run's git_sha; this module supplies the lazy repair for projects that
 predate that plumbing, reading the clone HEAD once and persisting it. It also
-materializes a workspace up front by cloning and pinning the workflow before any
-run, so an agent can edit files from the first turn.
+materializes a workspace up front, pinning the workflow url at request time
+(before the clone even starts, so an agent sees a pinned project from the first
+turn) and its resolved commit sha once the clone lands, so an agent can edit
+files from the first turn.
 """
 
 from __future__ import annotations
@@ -33,12 +35,18 @@ class WorkspaceRequestError(DomainError):
 
 
 def clone_workspace(project_id: uuid.UUID, workflow_url: str, ref: str | None) -> str:
-    """Clone and pin a project's workflow, returning the resolved commit SHA.
+    """Clone a project's workflow and pin its resolved commit SHA, returned.
 
-    Runs in a worker with its own DB session. Idempotent-once: an existing pin
+    Runs in a worker with its own DB session. Idempotent-once: an existing sha
     is never overwritten, so a lost race leaves the first writer's pin intact and
     a second attempt is a no-op that returns the pin already in place. Raises
     GitError (git's own stderr) on a clone failure.
+
+    `workflow_url`/`ref` are normally already pinned on the row by the route
+    (`pin_workspace_workflow`, at request time) by the time this runs; this
+    only fills whichever of the two is still unset and never overwrites a url
+    that conflicts, so a sha is never published under a url nobody asked for.
+    This function keeps sole ownership of `workflow_sha`.
 
     A concurrent call racing this one past the route's own pin check is not
     re-cloned into: an existing `.git` dir is treated as a clone already under
@@ -79,8 +87,18 @@ def clone_workspace(project_id: uuid.UUID, workflow_url: str, ref: str | None) -
         project_workdir.ensure_app_dir(project)
         if project.workflow_sha is not None:
             return project.workflow_sha
+        if project.workflow_url is not None and project.workflow_url != workflow_url:
+            # The pin on the row disagrees with what this clone was queued
+            # for (it changed underneath us). Never publish a sha for a url
+            # nobody asked for; the caller's own pin check should have kept
+            # this from happening.
+            msg = (
+                "project is pinned to a different workflow than this clone "
+                "was queued for"
+            )
+            raise WorkspaceRequestError(409, msg)
         project.workflow_url = workflow_url
-        project.workflow_ref = ref
+        project.workflow_ref = project.workflow_ref or ref
         project.workflow_sha = sha
         db.commit()
         return sha
@@ -95,9 +113,11 @@ def ensure_ground_truth(db: Session, project: Project) -> str | None:
     """Return the project's pinned SHA, repairing it from the clone HEAD once.
 
     Returns the existing pin untouched when set. Repairs sha from the clone HEAD
-    only when workflow_url is already set, since a clone always implies a pinned
-    URL. Returns None with no write otherwise, so the clone task stays the sole
-    atomic establisher of a fresh pin and never publishes a sha with a None url.
+    only when workflow_url is already set: the route pins that url up front
+    (`pin_workspace_workflow`) before the clone even starts, and a clone made
+    outside that path (e.g. `clone_workspace` called directly) fills it in
+    itself once the checkout lands. Returns None with no write when the url is
+    still missing, so this never publishes a sha with a None url.
     """
     if not project_workdir.has_workflow_clone(project):
         return project.workflow_sha
@@ -136,3 +156,25 @@ def resolve_workspace_workflow(project: Project, workflow: str | None) -> str:
     if not is_http_git_url(workflow):
         raise WorkspaceRequestError(422, "workflow must be an http(s) git URL")
     return workflow
+
+
+def pin_workspace_workflow(
+    db: Session, project: Project, workflow: str | None, ref: str | None
+) -> str:
+    """Resolve and pin the workflow to clone, before the clone even starts.
+
+    Shared by the project route and the agent back-channel so both record the
+    same pin at request time rather than leaving it to `clone_workspace` once
+    the clone lands: the agent's project narration branches on `workflow_url`
+    to tell a materializing clone apart from a genuinely unpinned project, so
+    that field has to be true for the whole clone window, not just at the end
+    of it. A no-op on an already-pinned project (`resolve_workspace_workflow`
+    already validated or rejected the request); `clone_workspace` still owns
+    `workflow_sha`.
+    """
+    workflow_url = resolve_workspace_workflow(project, workflow)
+    if project.workflow_url is None:
+        project.workflow_url = workflow_url
+        project.workflow_ref = ref
+        db.commit()
+    return workflow_url

@@ -513,6 +513,39 @@ def test_create_workspace_with_empty_body_falls_back_to_the_default_workflow(
             "ref": None,
         }
     ]
+    # The pin lands at request time, not once the (never-run, here) clone
+    # finishes: the agent's narration keys on this field for the whole
+    # materializing window.
+    db.refresh(project)
+    assert project.workflow_url == settings.default_workflow_repo
+
+
+def test_create_workspace_second_post_with_a_different_url_is_a_pin_conflict(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner = add_user(db)
+    project = add_project(db, owner)
+    authenticate_as(app, owner)
+
+    async def fake_queue_task(flow, *, owner, db, **kwargs):
+        return TaskQueuedResponse(task_id="fake-task-id", status_url="/fake")
+
+    monkeypatch.setattr(projects_module, "queue_task", fake_queue_task)
+    client = TestClient(app)
+
+    first = client.post(f"/projects/{project.id}/workspace", json={})
+    assert first.status_code == 202, first.text
+
+    # The clone is still pending (the stub above never runs it), so the
+    # project isn't "ready" yet, but the first POST already pinned a url;
+    # a second POST for a different one must not silently re-queue it.
+    second = client.post(
+        f"/projects/{project.id}/workspace",
+        json={"workflow": "https://github.com/other/repo"},
+    )
+
+    assert second.status_code == 409, second.text
+    assert "already pinned to a different workflow" in second.json()["detail"]
 
 
 def test_browse_of_a_non_absolute_path_is_a_422(app: FastAPI) -> None:

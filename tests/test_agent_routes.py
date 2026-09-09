@@ -1639,6 +1639,42 @@ def test_agent_workspace_without_workflow_falls_back_to_the_default_workflow(
             "ref": None,
         }
     ]
+    # Recorded at request time, not once the (never-run, here) clone
+    # finishes: the agent's own narration keys on this field for the whole
+    # materializing window.
+    db.refresh(project)
+    assert project.workflow_url == settings.default_workflow_repo
+
+
+def test_agent_workspace_second_post_with_a_different_url_is_a_pin_conflict(
+    agent_client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, _, _ = _mint_turn_with_project(db, user, workflow_url=None)
+
+    async def fake_queue_task(flow, *, owner, db, **kwargs):
+        return TaskQueuedResponse(task_id="fake-task-id", status_url="/fake")
+
+    monkeypatch.setattr(agent_workspace_module, "queue_task", fake_queue_task)
+
+    first = agent_client.post(
+        f"{AGENT_PREFIX}/workspace",
+        json={},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert first.status_code == 200, first.text
+
+    # The clone is still pending (the stub above never runs it), so the
+    # workspace isn't "ready" yet, but the first POST already pinned a url;
+    # a second POST for a different one must not silently re-queue it.
+    second = agent_client.post(
+        f"{AGENT_PREFIX}/workspace",
+        json={"workflow": "https://github.com/other/repo"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert second.status_code == 409, second.text
+    assert "already pinned to a different workflow" in second.json()["detail"]
 
 
 def test_agent_promote_run_from_another_project_is_422(

@@ -41,15 +41,6 @@ interface DialogProps {
   onOpenChange: (open: boolean) => void
 }
 
-/**
- * Clones a workflow into a user-chosen folder and registers it as a
- * project, local mode only. The projects page launcher covers the
- * zero-config path in both modes.
- */
-export function NewProjectDialog({ open, onOpenChange }: DialogProps) {
-  return <CloneProjectDialog open={open} onOpenChange={onOpenChange} />
-}
-
 /** The repo's own name from the URL, used as the clone's target directory. */
 const repoName = (url: string) =>
   url.trim().replace(/\/+$/, "").split("/").pop()?.replace(/\.git$/, "") ?? ""
@@ -60,8 +51,13 @@ const joinPath = (dir: string, name: string) =>
 /** What a new project clones unless told otherwise: nearly every study starts from PyPSA-Eur. */
 const DEFAULT_WORKFLOW = "https://github.com/PyPSA/pypsa-eur"
 
-/** Clones a workflow into a directory and registers it. The suggested target (folder + repo name) stays editable. */
-function CloneProjectDialog({ open, onOpenChange }: DialogProps) {
+/**
+ * Clones a workflow into a user-chosen folder and registers it as a
+ * project, local mode only. The projects page launcher covers the
+ * zero-config path in both modes. The suggested target (folder + repo
+ * name) stays editable.
+ */
+export function NewProjectDialog({ open, onOpenChange }: DialogProps) {
   const [dir, setDir] = useState<string>()
   // Null until edited directly, so the suggestion keeps tracking the picked folder and URL.
   const [edited, setEdited] = useState<string | null>(null)
