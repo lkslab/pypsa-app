@@ -218,59 +218,90 @@ async def get_data_quality_impl(
         return knowledge.load_country(root, model, code)
 
 
+# pypsa-eur is the default model in the interview text too; pypsa-earth is
+# for geographies outside Europe. Without a default the model has been
+# calling `list_topics` bare and burning a retry on the validation error.
+DEFAULT_MODEL: Model = "pypsa-eur"
+
+
 @knowledge_toolset.tool(prepare=_knowledge_enabled)
-async def list_topics(ctx: RunContext[TurnDeps], model: Model) -> list[dict[str, Any]]:
+async def list_topics(
+    ctx: RunContext[TurnDeps], model: Model = DEFAULT_MODEL
+) -> list[dict[str, Any]]:
     """List the knowledge-base topics for a model, best-covered first.
 
     Each row carries the topic's coverage, so you can see before opening a card
     whether the topic is actually wired up. Start here when scoping a study.
+
+    Args:
+        model: pypsa-eur for Europe (the default), pypsa-earth elsewhere.
     """
     return await list_topics_impl(ctx.deps, model)
 
 
 @knowledge_toolset.tool(prepare=_knowledge_enabled)
 async def get_topic_card(
-    ctx: RunContext[TurnDeps], model: Model, topic_id: str
+    ctx: RunContext[TurnDeps], topic_id: str, model: Model = DEFAULT_MODEL
 ) -> dict[str, Any]:
     """Open one topic card, its coverage and gaps, then its recipes and methods.
 
     Read `coverage` and `gap_assessment` before anything else and tell the user
     what is not covered. A card with `usable: false` cannot scope a study.
+
+    Args:
+        model: pypsa-eur for Europe (the default), pypsa-earth elsewhere.
+        topic_id: The topic's id from `list_topics`.
     """
     return await get_topic_card_impl(ctx.deps, model, topic_id)
 
 
 @knowledge_toolset.tool(prepare=_knowledge_enabled)
 async def get_recipe(
-    ctx: RunContext[TurnDeps], model: Model, book: RecipeBook, recipe_id: str
+    ctx: RunContext[TurnDeps],
+    book: RecipeBook,
+    recipe_id: str,
+    model: Model = DEFAULT_MODEL,
 ) -> dict[str, Any]:
     """Fetch one recipe from a book, as it applies to this model.
 
     `section` holds the components, carriers and config keys for the requested
     model only. Never apply a recipe to a model it has no section for.
+
+    Args:
+        model: pypsa-eur for Europe (the default), pypsa-earth elsewhere.
+        book: The recipe book the topic card names.
+        recipe_id: The recipe's id from the topic card.
     """
     return await get_recipe_impl(ctx.deps, model, book, recipe_id)
 
 
 @knowledge_toolset.tool(prepare=_knowledge_enabled)
 async def get_method(
-    ctx: RunContext[TurnDeps], model: Model, method_id: str
+    ctx: RunContext[TurnDeps], method_id: str, model: Model = DEFAULT_MODEL
 ) -> dict[str, Any]:
     """Fetch one analysis method's spec, as it applies to this model.
 
     `section` holds the statistic and grouping to compute. A method whose
     status is not `verified` carries a note, repeat that caveat to the user.
+
+    Args:
+        model: pypsa-eur for Europe (the default), pypsa-earth elsewhere.
+        method_id: The method's id from the topic card.
     """
     return await get_method_impl(ctx.deps, model, method_id)
 
 
 @knowledge_toolset.tool(prepare=_knowledge_enabled)
 async def get_data_quality(
-    ctx: RunContext[TurnDeps], model: Model, country: str
+    ctx: RunContext[TurnDeps], country: str, model: Model = DEFAULT_MODEL
 ) -> dict[str, Any]:
     """Fetch a country's data-quality scorecard by two-letter ISO code (e.g. DE).
 
     Use it before making claims about a country's results, and pass on the
     weak spots it lists.
+
+    Args:
+        model: pypsa-eur for Europe (the default), pypsa-earth elsewhere.
+        country: Two-letter ISO code.
     """
     return await get_data_quality_impl(ctx.deps, model, country)
