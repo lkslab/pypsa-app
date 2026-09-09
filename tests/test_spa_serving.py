@@ -51,10 +51,8 @@ def test_missing_build_explains_itself(spa_client) -> None:
 
     # Service and API routes are unaffected by the missing build.
     assert client.get("/docs").status_code == 200
-    assert client.get("/health").headers["content-type"].startswith(
-        "application/json"
-    )
-    version = client.get("/api/v1/version")
+    assert client.get("/health").headers["content-type"].startswith("application/json")
+    version = client.get("/api/v1/version/")
     assert version.status_code == 200
     assert "version" in version.json()
 

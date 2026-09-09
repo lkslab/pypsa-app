@@ -16,7 +16,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from starlette.responses import Response
@@ -70,6 +70,29 @@ logger = logging.getLogger(__name__)
 # The built frontend, when one has been built into the package.
 _SPA_DIR = Path(__file__).parent / "static" / "app"
 _SPA_INDEX = _SPA_DIR / "index.html"
+
+_BUILD_COMMAND = "cd frontend/app && npm install && npm run build"
+
+
+def _missing_build_response() -> HTMLResponse:
+    """What a source checkout that never built the frontend gets instead of the app.
+
+    Installs from a wheel ship the build as package data, so this only ever
+    fires for developers.
+    """
+    return HTMLResponse(
+        "<!doctype html>\n"
+        "<html><head><title>PyPSA App - frontend not built</title></head>\n"
+        "<body>\n"
+        f"<h1>PyPSA Web App API {__version__}</h1>\n"
+        "<p>The frontend has not been built in this checkout. Build it once:</p>\n"
+        f"<pre><code>{_BUILD_COMMAND}</code></pre>\n"
+        "<p>then refresh this page. The API is up: "
+        '<a href="/docs">/docs</a>.</p>\n'
+        "</body></html>\n",
+        status_code=503,
+    )
+
 
 _SPA_EXCLUDED_PREFIXES = (
     "api/",
@@ -164,6 +187,13 @@ def _make_lifespan(
             __version__,
             settings.database_url,
         )
+
+        if not _SPA_INDEX.exists():
+            logger.warning(
+                "No built frontend found, / will answer 503 until one exists. "
+                "Build it with: %s",
+                _BUILD_COMMAND,
+            )
 
         _prepare_database(settings)
         _start_auth(settings)
@@ -329,27 +359,22 @@ def _add_service_routes(app: FastAPI, settings: Settings) -> None:
     def root() -> Response:
         if _SPA_INDEX.exists():
             return FileResponse(_SPA_INDEX)
-        return JSONResponse(
-            {
-                "message": "PyPSA Web App API",
-                "version": __version__,
-                "docs": "/docs",
-            }
-        )
+        return _missing_build_response()
 
 
 def _add_spa_routes(app: FastAPI) -> None:
-    """Serve the built frontend, if one was built into the package.
+    """Serve the built frontend.
 
-    Checked once here rather than per request: the mount has to exist before the
-    first request, and a container that starts with no build needs a restart
-    after one appears. Rebuilding over an existing build is picked up live,
-    since StaticFiles reads from disk each time.
+    Existence is checked per request rather than at startup, so a server
+    started from a build-less checkout serves a build the moment one appears,
+    no restart needed. StaticFiles reads from disk each time anyway, which is
+    also what makes rebuilding over an existing build live.
     """
-    if not _SPA_INDEX.exists():
-        return
-
-    app.mount("/assets", StaticFiles(directory=_SPA_DIR / "assets"), name="spa-assets")
+    app.mount(
+        "/assets",
+        StaticFiles(directory=_SPA_DIR / "assets", check_dir=False),
+        name="spa-assets",
+    )
 
     @app.get("/{full_path:path}", include_in_schema=False)
     def spa_catch_all(full_path: str) -> Response:
@@ -359,6 +384,8 @@ def _add_spa_routes(app: FastAPI) -> None:
         candidate = (_SPA_DIR / full_path).resolve()
         if candidate.is_file() and candidate.is_relative_to(_SPA_DIR.resolve()):
             return FileResponse(candidate)
+        if not _SPA_INDEX.exists():
+            return _missing_build_response()
         return FileResponse(_SPA_INDEX)
 
 
