@@ -68,11 +68,18 @@ def snapshot_tree(project: Project) -> str:
     tree. Top-level symlinks (the shared-dir links) are dropped. Untracked
     non-ignored files become tree entries and later show up as added-file
     patches.
+
+    The index starts from HEAD rather than empty: `add -A` into an empty index
+    skips every path an ignore rule matches, and pypsa-eur tracks dozens of
+    files under ignored directories (data/*.csv, benchmarks/.gitkeep), which
+    would then diff as deleted on every turn. Seeded from HEAD, the ignore
+    rules apply only to untracked files, as they do in a real checkout.
     """
     wd = project_dir(project)
     index_dir = tempfile.mkdtemp(prefix="pypsa-app-git-")
     try:
         env = {"GIT_INDEX_FILE": str(Path(index_dir) / "index")}
+        _git(project, "read-tree", "HEAD", env=env)
         _git(project, "add", "-A", env=env)
         drop = [entry.name for entry in wd.iterdir() if entry.is_symlink()]
         if drop:
