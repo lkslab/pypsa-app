@@ -110,8 +110,7 @@ export const commands: Command[] = [
     label: "New project in custom folder…",
     group: "Create",
     icon: FolderPlus,
-    // The clone dialog browses this machine's filesystem, local mode only;
-    // the zero-config launcher on the projects page covers the rest.
+    // Browses the local filesystem, so local mode only.
     enabled: (c) => !!c.isLocal,
     run: () => showDialog({ kind: "new-project" }),
   },

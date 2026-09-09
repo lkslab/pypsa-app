@@ -196,9 +196,9 @@ export function useCreateProject() {
 }
 
 /**
- * Provision a project's workspace with the server's default workflow. Mirrors
- * `createAgentSession`'s shape: an imperative call rather than a hook, since
- * the launcher fires it without waiting on it and reports a failure itself.
+ * Provisions a project's workspace with the server's default workflow. An
+ * imperative call like `createAgentSession`, not a hook, since the launcher
+ * fires it without waiting and reports its own failure.
  */
 export async function createProjectWorkspace(projectId: string): Promise<void> {
   unwrap(

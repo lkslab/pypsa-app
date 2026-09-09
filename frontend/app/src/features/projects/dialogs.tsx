@@ -42,10 +42,9 @@ interface DialogProps {
 }
 
 /**
- * Local-only entry point: clones a workflow into a user-chosen folder and
- * registers it as a project. The one-click launcher on the projects page
- * covers the zero-config path in both modes; this is only reachable from
- * local mode's "New project in custom folder…" caret item.
+ * Clones a workflow into a user-chosen folder and registers it as a
+ * project, local mode only. The projects page launcher covers the
+ * zero-config path in both modes.
  */
 export function NewProjectDialog({ open, onOpenChange }: DialogProps) {
   return <CloneProjectDialog open={open} onOpenChange={onOpenChange} />

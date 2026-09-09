@@ -272,10 +272,6 @@ describe("NewProjectDialog", () => {
     await waitFor(() => expect(registerPost(http)?.body).toMatchObject({ path: "/tmp/eur-2040" }))
   })
 
-  // ServerNewProjectDialog (name + visibility) is gone: the clone dialog is the
-  // one and only `new-project` dialog, reachable only from local mode's entry
-  // points, so it renders the same way regardless of what the API reports as
-  // the deployment mode.
   it("is the clone dialog even under a server-mode auth context, not a name/visibility form", async () => {
     const http = stubFetch()
     http.route("/api/v1/version/", VERSION)

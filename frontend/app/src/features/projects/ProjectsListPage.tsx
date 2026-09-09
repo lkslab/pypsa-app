@@ -79,7 +79,7 @@ const COLUMNS: ListColumn<ProjectResponse>[] = [
   },
 ]
 
-/** The lowest N with no "Untitled project N" already in the loaded list; N starts at 1. */
+/** Lowest N such that `Untitled project N` is not already in the list, starting at 1. */
 function untitledName(projects: ProjectResponse[]): string {
   const taken = new Set(
     projects
@@ -93,10 +93,8 @@ function untitledName(projects: ProjectResponse[]): string {
 }
 
 /**
- * The one-click way into a project: names it, provisions its workspace and a
- * chat in the background, and goes there right away. Naming and provisioning
- * both stand on their own, so a failure in either never blocks the trip —
- * only the create itself, reported by its own mutation, holds up the click.
+ * Names a project, provisions its workspace and a chat in the background,
+ * then navigates there. Only the create step blocks the click.
  */
 function NewProjectLauncher({ projects, className }: { projects: ProjectResponse[]; className?: string }) {
   const navigate = useNavigate()
@@ -114,10 +112,9 @@ function NewProjectLauncher({ projects, className }: { projects: ProjectResponse
       setStarting(false)
       return
     }
-    // Fire-and-forget: the project stands either way, and a clone failure here
+    // Fire and forget, the project stands either way, and a clone failure here
     // would only repeat what the workspace status already tells the reader.
     createProjectWorkspace(project.id).catch(showApiError)
-    // Best-effort too, same reasoning as the workspace clone above.
     try {
       const session = await createAgentSession(project.id)
       setActiveSession(project.id, session.id)

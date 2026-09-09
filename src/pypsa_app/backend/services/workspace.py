@@ -120,10 +120,10 @@ def resolve_workspace_workflow(project: Project, workflow: str | None) -> str:
     """The workflow url to clone, validated. 409 on a pin conflict, 422 on a bad url.
 
     Shared with the agent back-channel so both surfaces validate identically. A
-    pinned project ignores a matching url and rejects a different one; an unpinned
-    one falls back to the app's default workflow when no url is passed, and needs
-    an http(s) url otherwise. The default itself is trusted config and skips the
-    url check.
+    pinned project accepts a matching url and rejects a different one. An
+    unpinned project falls back to the app's default workflow, trusted and
+    skipping the url check, when none is passed, otherwise requires an http(s)
+    url.
     """
     if project.workflow_url is not None:
         if workflow and workflow != project.workflow_url:
