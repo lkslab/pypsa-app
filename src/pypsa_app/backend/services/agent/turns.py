@@ -105,6 +105,7 @@ class TurnRegistry:
         workdir: Path | None = None,
         model: str | None = None,
         instructions: str | None = None,
+        app_url: str | None = None,
     ) -> None:
         """Spawn the background task streaming one turn from the agent service."""
         buffer = TurnBuffer()
@@ -121,6 +122,7 @@ class TurnRegistry:
                 workdir=workdir,
                 model=model,
                 instructions=instructions,
+                app_url=app_url,
                 buffer=buffer,
                 registry=self,
             )
@@ -169,7 +171,15 @@ def _build_payload(  # noqa: PLR0913, PLR0917 aggregates the full turn context i
     *,
     prompt: str = "",
     instructions: str | None = None,
+    app_url: str | None = None,
 ) -> dict[str, Any]:
+    # Local mode has no configured URLs (both are server-only settings), so the
+    # back-channel dials the address the browser reached the app on. Server
+    # mode keeps its configured reachability.
+    if settings.is_local and app_url:
+        app_base_url = app_url
+    else:
+        app_base_url = settings.agent_app_url or settings.base_url
     exec_config = None
     if settings.agent_exec_active:
         exec_config = {
@@ -192,7 +202,7 @@ def _build_payload(  # noqa: PLR0913, PLR0917 aggregates the full turn context i
         "instructions": instructions,
         "model": _model_block(model, db, user_id),
         "app": {
-            "base_url": settings.agent_app_url or settings.base_url,
+            "base_url": app_base_url,
             "turn_token": mint_turn_token(user_id, message_id),
         },
         "exec": exec_config,
@@ -276,6 +286,7 @@ async def _run_turn(  # noqa: PLR0913 keyword-only turn context threaded to the 
     workdir: Path | None,
     model: str | None,
     instructions: str | None,
+    app_url: str | None,
     buffer: TurnBuffer,
     registry: TurnRegistry,
 ) -> None:
@@ -298,6 +309,7 @@ async def _run_turn(  # noqa: PLR0913 keyword-only turn context threaded to the 
                     db,
                     prompt=prompt,
                     instructions=instructions,
+                    app_url=app_url,
                 )
 
         payload = await asyncio.to_thread(_resolve_payload)
