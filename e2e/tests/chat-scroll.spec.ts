@@ -13,11 +13,12 @@ import { expect, test } from "@playwright/test"
 const SESSION_ID = randomUUID()
 
 /** Long enough that twenty of them overflow any sane viewport several times. */
-const PARAGRAPH =
+const PARAGRAPH = (
   "The optimal dispatch keeps the northern wind fleet at full output through " +
   "the night hours while the pumped hydro in the south absorbs the surplus. " +
   "Transmission across the central corridor is the binding constraint, so any " +
-  "additional capacity there displaces the gas peakers first. ".repeat(3)
+  "additional capacity there displaces the gas peakers first. "
+).repeat(3)
 
 interface StubMessage {
   id: string
