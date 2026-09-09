@@ -2,7 +2,7 @@
  * Project dialogs for create, edit, and delete. Deleting a registered project
  * (local mode) only unregisters it, since the directory belongs to the user.
  */
-import { useState, type FormEvent, type ReactNode } from "react"
+import { useCallback, useState, type FormEvent, type ReactNode } from "react"
 import { Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ConfirmDialog"
@@ -129,11 +129,12 @@ function CloneProjectDialog({ open, onOpenChange }: DialogProps) {
 
   const target = edited ?? (dir ? joinPath(dir, repoName(workflow)) : "")
 
-  const pick = (folder: ChooserPick) => {
+  // Stable so the memoized FileChooser is shielded from keystrokes in the other fields.
+  const pick = useCallback((folder: ChooserPick) => {
     setDir(folder.path)
     // Browsing elsewhere is a re-pick, so it takes the suggestion back over.
     setEdited(null)
-  }
+  }, [])
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
