@@ -10,4 +10,5 @@ export const TAB_CONTENT: Record<TabDescriptor["kind"], LazyExoticComponent<Comp
   report: lazy(() => import("@/features/reports/ReportTab")),
   changes: lazy(() => import("@/features/changes/ChangesTab")),
   file: lazy(() => import("@/features/projects/FileTab")),
+  context: lazy(() => import("@/features/assistant/ContextTab")),
 }

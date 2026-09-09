@@ -24,9 +24,9 @@ export type Membership = "member" | "stranger" | "unreachable" | "pending"
 export type MemberCheck = (desc: TabDescriptor) => Membership
 
 export function memberOf(contents: ProjectContentsResponse | undefined, desc: TabDescriptor): boolean | undefined {
-  // The changes view is the project's own, not an artifact it may or may not
-  // hold, and a file tab speaks for a path in the project's own workdir.
-  if (desc.kind === "changes" || desc.kind === "file") return true
+  // The changes and context views are the project's own, not artifacts it may
+  // or may not hold, and a file tab speaks for a path in the project's own workdir.
+  if (desc.kind === "changes" || desc.kind === "file" || desc.kind === "context") return true
   if (!contents) return undefined
   return desc.kind === "network"
     ? contents.networks.some((n) => n.id === desc.networkId)

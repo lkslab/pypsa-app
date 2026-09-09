@@ -26,6 +26,8 @@ export type TabDescriptor =
   | { kind: "report"; reportId: string }
   | { kind: "changes" }
   | { kind: "file"; path: string; sessionId?: string }
+  /** The files one assistant session read and wrote. One tab per session. */
+  | { kind: "context"; sessionId: string }
 
 /** Per-tab state keys that mirror the URL, as opposed to the store-only rest. */
 export type AddressableField = "component" | "row" | "mode" | "view" | "carrier"
@@ -63,7 +65,9 @@ export const tabKey = (d: TabDescriptor): string =>
       ? `report:${d.reportId}`
       : d.kind === "file"
         ? `file:${d.sessionId ?? ""}:${d.path}`
-        : "changes"
+        : d.kind === "context"
+          ? `context:${d.sessionId}`
+          : "changes"
 
 /** Encode each segment but keep the slashes, so the path stays a real path. */
 export const encodePath = (path: string): string => path.split("/").map(encodeURIComponent).join("/")
@@ -77,6 +81,7 @@ const PUSH_FIELDS: Record<TabDescriptor["kind"], AddressableField[]> = {
   report: ["mode"],
   changes: [],
   file: [],
+  context: [],
 }
 
 /** Derived, so a new kind missed here cannot silently drop its persisted tabs. */
@@ -94,6 +99,7 @@ export function tabPath(projectId: string, entry: TabEntry): string {
   const { desc, state } = entry
   const base = `/projects/${projectId}`
   if (desc.kind === "changes") return `${base}/changes`
+  if (desc.kind === "context") return `${base}/context/${encodeURIComponent(desc.sessionId)}`
   if (desc.kind === "file") {
     const path = `${base}/files/${encodePath(desc.path)}`
     return desc.sessionId ? `${path}?session=${encodeURIComponent(desc.sessionId)}` : path
@@ -133,6 +139,14 @@ export function resolveTab(pathname: string, search = ""): ResolvedTab | null {
   const changes = matchPath("/projects/:projectId/changes", pathname)
   if (changes?.params.projectId) {
     return { projectId: changes.params.projectId, desc: { kind: "changes" }, addressable: {} }
+  }
+  const context = matchPath("/projects/:projectId/context/:sessionId", pathname)
+  if (context?.params.projectId && context.params.sessionId) {
+    return {
+      projectId: context.params.projectId,
+      desc: { kind: "context", sessionId: decodeURIComponent(context.params.sessionId) },
+      addressable: {},
+    }
   }
   const file = matchPath("/projects/:projectId/files/*", pathname)
   if (file?.params.projectId && file.params["*"]) {

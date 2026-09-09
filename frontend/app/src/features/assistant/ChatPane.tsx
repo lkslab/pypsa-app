@@ -32,6 +32,7 @@ import {
 import { KEYS } from "@/lib/keys"
 import { cn } from "@/lib/utils"
 import { useAuth } from "@/stores/auth"
+import { openTab } from "@/stores/tabs"
 
 // The server commits the resume turn a beat after the run flips terminal, and
 // neither the messages nor the sessions query polls on its own, so after a settle
@@ -182,8 +183,16 @@ export function ChatPane({
     })
   }
 
-  // Only a send that lands clears the composer, so a rejected one keeps the text.
-  const submit = (content: string) => startTurn(content, () => setInput(""))
+  // Only a send that lands clears the composer, so a rejected one keeps the
+  // text. The first message of a project session also opens its Context tab:
+  // the chat has had the frame to itself so far, and from here on the tabs
+  // beside it are where the work shows up.
+  const openContext = fresh && !!projectId
+  const submit = (content: string) =>
+    startTurn(content, () => {
+      setInput("")
+      if (openContext) openTab({ kind: "context", sessionId })
+    })
 
   /** Retry re-sends the message that produced the failed turn. It goes straight
    * to the mutation, leaving whatever is in the composer alone. */
