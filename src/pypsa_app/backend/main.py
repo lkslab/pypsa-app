@@ -365,10 +365,9 @@ def _add_service_routes(app: FastAPI, settings: Settings) -> None:
 def _add_spa_routes(app: FastAPI) -> None:
     """Serve the built frontend.
 
-    Existence is checked per request rather than at startup, so a server
-    started from a build-less checkout serves a build the moment one appears,
-    no restart needed. StaticFiles reads from disk each time anyway, which is
-    also what makes rebuilding over an existing build live.
+    Existence is checked per request rather than at startup, and StaticFiles
+    reads from disk each time, so a build appearing mid-run and a rebuild over
+    an existing one are both served without a restart.
     """
     app.mount(
         "/assets",

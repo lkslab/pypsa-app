@@ -1,9 +1,8 @@
 """Serving the built frontend, and explaining its absence.
 
 A source checkout that never ran `npm run build` has no `index.html` under
-`static/app`; the app must say so (503 HTML page + startup WARNING) instead of
-serving an unexplained JSON banner, and must pick up a build that appears
-mid-run without a restart.
+`static/app`. The app must say so instead of serving an unexplained JSON
+banner, and must pick up a build that appears mid-run without a restart.
 """
 
 import logging
