@@ -1988,6 +1988,40 @@
     "title": "HTTPValidationError",
     "type": "object"
    },
+   "KnowledgeDocument": {
+    "description": "One document of a session's context, as text.",
+    "properties": {
+     "content": {
+      "title": "Content",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "instructions",
+       "knowledge",
+       "policy"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "path": {
+      "title": "Path",
+      "type": "string"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     }
+    },
+    "required": [
+     "path",
+     "kind",
+     "title",
+     "content"
+    ],
+    "title": "KnowledgeDocument",
+    "type": "object"
+   },
    "KpiBlock": {
     "description": "One number, aggregated client-side from a statistic.",
     "properties": {
@@ -8173,6 +8207,107 @@
      }
     },
     "summary": "Get Agent Figure",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
+  "/api/v1/agent/sessions/{session_id}/knowledge/{path}": {
+   "get": {
+    "description": "What the session read beyond its files, for an owner or reader.\n\n`instructions` is the prompt text, `policy/\u2026` a registry answer, the rest\na knowledge base card, each addressed as its Context tab row is. Never\nfetches the knowledge base, so a reader leaves no trace.",
+    "operationId": "get_session_knowledge_document_api_v1_agent_sessions__session_id__knowledge__path__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "path",
+      "required": true,
+      "schema": {
+       "title": "Path",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "year",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Year"
+      }
+     },
+     {
+      "in": "query",
+      "name": "technology",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Technology"
+      }
+     },
+     {
+      "in": "query",
+      "name": "scenario",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Scenario"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/KnowledgeDocument"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Session Knowledge Document",
     "tags": [
      "agent"
     ]

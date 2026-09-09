@@ -23,6 +23,28 @@ export function useAgentArtifact(sessionId: string | undefined, name: string) {
   })
 }
 
+/**
+ * One document a session read beyond its files: a knowledge base card, a
+ * policy registry answer, or the instruction text, addressed by the path its
+ * Context tab row carries. `query` is the URL query of a narrowed policy table.
+ */
+export function useAgentKnowledgeDocument(sessionId: string | undefined, path: string, query = "") {
+  return useQuery({
+    queryKey: keys.agentKnowledge(sessionId, path, query),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/agent/sessions/{session_id}/knowledge/{path}", {
+          params: {
+            path: { session_id: sessionId!, path },
+            query: Object.fromEntries(new URLSearchParams(query)),
+          },
+        }),
+      ),
+    enabled: !!sessionId && !!path,
+    staleTime: 60_000,
+  })
+}
+
 /** The session list, optionally narrowed by a filter AST (the project facet). */
 export function useAgentSessions(filterQ?: string, enabled = true) {
   return useQuery({

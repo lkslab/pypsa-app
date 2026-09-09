@@ -28,6 +28,13 @@ export type TabDescriptor =
   | { kind: "file"; path: string; sessionId?: string }
   /** The files one assistant session read and wrote. One tab per session. */
   | { kind: "context"; sessionId: string }
+  /**
+   * One document an assistant session read beyond its files (a knowledge base
+   * card, a policy registry answer, its instructions), by the document path
+   * the session's Context tab lists; `query` is the URL query of a narrowed
+   * policy table, canonical (URLSearchParams) so equal queries share a tab.
+   */
+  | { kind: "knowledge"; sessionId: string; path: string; query?: string }
 
 /** Per-tab state keys that mirror the URL, as opposed to the store-only rest. */
 export type AddressableField = "component" | "row" | "mode" | "view" | "carrier"
@@ -67,7 +74,9 @@ export const tabKey = (d: TabDescriptor): string =>
         ? `file:${d.sessionId ?? ""}:${d.path}`
         : d.kind === "context"
           ? `context:${d.sessionId}`
-          : "changes"
+          : d.kind === "knowledge"
+            ? `knowledge:${d.sessionId}:${d.path}${d.query ? `?${d.query}` : ""}`
+            : "changes"
 
 /** Encode each segment but keep the slashes, so the path stays a real path. */
 export const encodePath = (path: string): string => path.split("/").map(encodeURIComponent).join("/")
@@ -82,6 +91,7 @@ const PUSH_FIELDS: Record<TabDescriptor["kind"], AddressableField[]> = {
   changes: [],
   file: [],
   context: [],
+  knowledge: [],
 }
 
 /** Derived, so a new kind missed here cannot silently drop its persisted tabs. */
@@ -100,6 +110,10 @@ export function tabPath(projectId: string, entry: TabEntry): string {
   const base = `/projects/${projectId}`
   if (desc.kind === "changes") return `${base}/changes`
   if (desc.kind === "context") return `${base}/context/${encodeURIComponent(desc.sessionId)}`
+  if (desc.kind === "knowledge") {
+    const path = `${base}/knowledge/${encodeURIComponent(desc.sessionId)}/${encodePath(desc.path)}`
+    return desc.query ? `${path}?${desc.query}` : path
+  }
   if (desc.kind === "file") {
     const path = `${base}/files/${encodePath(desc.path)}`
     return desc.sessionId ? `${path}?session=${encodeURIComponent(desc.sessionId)}` : path
@@ -145,6 +159,20 @@ export function resolveTab(pathname: string, search = ""): ResolvedTab | null {
     return {
       projectId: context.params.projectId,
       desc: { kind: "context", sessionId: decodeURIComponent(context.params.sessionId) },
+      addressable: {},
+    }
+  }
+  const knowledge = matchPath("/projects/:projectId/knowledge/:sessionId/*", pathname)
+  if (knowledge?.params.projectId && knowledge.params.sessionId && knowledge.params["*"]) {
+    const query = q.toString()
+    return {
+      projectId: knowledge.params.projectId,
+      desc: {
+        kind: "knowledge",
+        sessionId: decodeURIComponent(knowledge.params.sessionId),
+        path: decodeURIComponent(knowledge.params["*"]),
+        ...(query ? { query } : {}),
+      },
       addressable: {},
     }
   }

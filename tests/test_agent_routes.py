@@ -32,7 +32,7 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.services import backend_registry as registry_module
 from pypsa_app.backend.services.agent.artifacts import peek_artifact, write_artifact
 from pypsa_app.backend.services.project_workdir import project_dir, session_dir
-from pypsa_app.backend.settings import API_V1_PREFIX
+from pypsa_app.backend.settings import API_V1_PREFIX, settings
 from pypsa_app.backend.tasks import run_hpc
 from pypsa_app.backend.utils.agent_token import mint_turn_token
 from tests.helpers.flows import local_git_origin
@@ -1649,3 +1649,74 @@ def test_agent_promote_run_from_another_project_is_422(
     )
 
     assert r.status_code == 422
+
+
+# --- owner-facing knowledge documents ---------------------------------------
+
+
+KNOWLEDGE_FIXTURES = Path(__file__).parent / "fixtures" / "knowledge"
+
+
+def test_owner_reads_a_knowledge_card_the_session_consulted(
+    agent_client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "knowledge_dir", str(KNOWLEDGE_FIXTURES))
+    session_id, _project = _session_with_project(db, _caller(db))
+
+    r = agent_client.get(
+        f"{AGENT_PREFIX}/sessions/{session_id}/knowledge/pypsa-eur/topics/alpha"
+    )
+
+    assert r.status_code == 200
+    body = r.json()
+    assert body["kind"] == "knowledge"
+    assert body["title"] == "Onshore wind expansion"
+    assert "coverage: ready" in body["content"]
+
+
+def test_policy_filters_travel_as_query_parameters(
+    agent_client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "knowledge_dir", str(KNOWLEDGE_FIXTURES))
+    session_id, _project = _session_with_project(db, _caller(db))
+
+    r = agent_client.get(
+        f"{AGENT_PREFIX}/sessions/{session_id}/knowledge/policy/DE/targets",
+        params={"year": 2030, "technology": "wind_offshore"},
+    )
+
+    assert r.status_code == 200
+    assert "year: 2030" in r.json()["content"]
+
+
+def test_instructions_of_a_project_session_carry_the_interview_method(
+    agent_client: TestClient, db: Session
+) -> None:
+    session_id, project = _session_with_project(db, _caller(db))
+
+    r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/knowledge/instructions")
+
+    assert r.status_code == 200
+    content = r.json()["content"]
+    assert f"This session works in {project_dir(project)}" in content
+    assert "A project session runs as a structured interview." in content
+
+
+def test_unknown_knowledge_document_is_404(agent_client: TestClient) -> None:
+    session_id = _create_session(agent_client)
+
+    r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/knowledge/nothing/here")
+
+    assert r.status_code == 404
+
+
+def test_a_strangers_knowledge_document_is_404(
+    agent_client: TestClient, other_user_client: TestClient, db: Session
+) -> None:
+    session_id, _project = _session_with_project(db, _caller(db))
+
+    r = other_user_client.get(
+        f"{AGENT_PREFIX}/sessions/{session_id}/knowledge/instructions"
+    )
+
+    assert r.status_code == 404

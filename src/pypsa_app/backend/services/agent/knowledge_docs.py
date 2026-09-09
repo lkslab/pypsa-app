@@ -1,0 +1,195 @@
+"""What a session's agent read beyond its files, served to an observer.
+
+The Context tab lists the knowledge base cards, policy registry queries and
+instruction text a session consumed. None of those is a file in the project:
+the cards are loaded by the retrieval tools from the knowledge checkout, the
+registry answers come out of CSV tables, and the instructions are string
+constants sent as the system prompt. Each is addressed here by a document
+path that mirrors the tool call which produced it, and rendered as YAML text
+so the reader sees the card the tool loaded rather than a paraphrase.
+
+Read-only and observer-safe: nothing here fetches the knowledge base, so an
+observer never triggers a clone; a checkout that is not there yet reads as
+"not found". The third sanctioned backend→agent import, next to the referee's
+citation loaders and the local-mode transport (see CLAUDE.md).
+"""
+
+import logging
+from pathlib import Path
+from typing import Any, Literal, cast, get_args
+
+import yaml
+from pydantic import BaseModel
+
+from agent import knowledge
+from agent.interview import CONSULTANT, STUDY, project_instructions_text
+from agent.knowledge import Model, RecipeBook
+from agent.registry import TABLES, RegistryError, Table, coverage, query
+from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.models import AgentSession
+from pypsa_app.backend.services.project_workdir import (
+    WorkspaceNotReadyError,
+    project_dir,
+)
+from pypsa_app.backend.settings import settings
+
+logger = logging.getLogger(__name__)
+
+INSTRUCTIONS_PATH = "instructions"
+POLICY_PREFIX = "policy"
+
+Kind = Literal["instructions", "knowledge", "policy"]
+
+_MODELS: frozenset[str] = frozenset(get_args(Model))
+_BOOKS: frozenset[str] = frozenset(get_args(RecipeBook))
+_TABLES: frozenset[str] = frozenset(TABLES)
+
+
+class KnowledgeDocument(BaseModel):
+    """One document of a session's context, as text."""
+
+    path: str
+    kind: Kind
+    title: str
+    content: str
+
+
+class KnowledgeDocumentError(DomainError):
+    """The document path names nothing the session could have read."""
+
+    status_code = 404
+
+    def __init__(self, detail: str = "Unknown document") -> None:
+        super().__init__(detail)
+
+
+class PolicyFilters(BaseModel):
+    """The filters a `query_policy` call narrowed its table with."""
+
+    year: int | None = None
+    technology: str | None = None
+    scenario: str | None = None
+
+
+def session_document(
+    session: AgentSession, path: str, filters: PolicyFilters
+) -> KnowledgeDocument:
+    """Resolve a document path for a session.
+
+    `instructions` is the text the session's turns are prompted with;
+    `policy/<CC>/coverage` and `policy/<CC>/<table>` replay a registry call;
+    every other path is `<model>/<shelf>/…` into the knowledge base.
+    """
+    parts = [p for p in path.strip("/").split("/") if p]
+    if parts == [INSTRUCTIONS_PATH]:
+        return KnowledgeDocument(
+            path=INSTRUCTIONS_PATH,
+            kind="instructions",
+            title="Instructions",
+            content=instructions_text(session),
+        )
+    root = settings.knowledge_path
+    if parts and parts[0] == POLICY_PREFIX:
+        return _policy_document(root, parts[1:], filters)
+    return _knowledge_document(root, parts)
+
+
+def instructions_text(session: AgentSession) -> str:
+    """The instruction text a turn of this session is prompted with.
+
+    Assembled the way the agent's instruction hooks do: the consultant
+    identity always, then the project sentence and the interview method for
+    a session with a project, then the session's own instructions.
+    """
+    blocks = [CONSULTANT]
+    project = session.project
+    if project is not None:
+        try:
+            root: Path | None = project_dir(project)
+        except WorkspaceNotReadyError:
+            # No checkout yet, so a turn would not carry the sentence either.
+            root = None
+        if root is not None:
+            blocks.append(project_instructions_text(root, project.workflow_url))
+        blocks.append(STUDY)
+    if session.instructions:
+        blocks.append(session.instructions)
+    return "\n\n".join(block.strip("\n") for block in blocks) + "\n"
+
+
+def _knowledge_document(root: Path, parts: list[str]) -> KnowledgeDocument:
+    if len(parts) < 2 or parts[0] not in _MODELS:  # noqa: PLR2004 model plus shelf
+        raise KnowledgeDocumentError
+    model = cast("Model", parts[0])
+    shelf, rest = parts[1], parts[2:]
+    try:
+        doc, title = _load_card(root, model, shelf, rest)
+    except knowledge.KnowledgeError as exc:
+        raise KnowledgeDocumentError(str(exc)) from exc
+    return KnowledgeDocument(
+        path="/".join(parts), kind="knowledge", title=title, content=_dump(doc)
+    )
+
+
+def _load_card(
+    root: Path, model: Model, shelf: str, rest: list[str]
+) -> tuple[Any, str]:
+    """The parsed card and a title for it, per shelf; a miss raises."""
+    if shelf == "topics" and not rest:
+        return knowledge.list_topics(root, model), f"Topics for {model}"
+    if shelf == "topics" and len(rest) == 1:
+        doc = knowledge.load_topic(root, model, rest[0])
+        return doc, str(doc.get("title") or rest[0])
+    if shelf == "recipes" and len(rest) == 2 and rest[0] in _BOOKS:  # noqa: PLR2004 book plus slug
+        book = cast("RecipeBook", rest[0])
+        doc = knowledge.load_recipe(root, model, book, rest[1])
+        return doc, str(doc.get("title") or rest[1])
+    if shelf == "methods" and len(rest) == 1:
+        doc = knowledge.load_method(root, model, rest[0])
+        return doc, str(doc.get("title") or rest[0])
+    if shelf == "data-quality" and len(rest) == 1:
+        doc = knowledge.load_country(root, model, rest[0])
+        return doc, f"Data quality for {rest[0].upper()}"
+    raise KnowledgeDocumentError
+
+
+def _policy_document(
+    root: Path, parts: list[str], filters: PolicyFilters
+) -> KnowledgeDocument:
+    if len(parts) != 2:  # noqa: PLR2004 country plus table or coverage
+        raise KnowledgeDocumentError
+    country, table = parts[0].upper(), parts[1]
+    path = f"{POLICY_PREFIX}/{country}/{table}"
+    try:
+        if table == "coverage":
+            doc: Any = dict(coverage(root, country))
+            return KnowledgeDocument(
+                path=path,
+                kind="policy",
+                title=f"Policy coverage for {country}",
+                content=_dump(doc),
+            )
+        if table not in _TABLES:
+            raise KnowledgeDocumentError
+        rows = query(
+            root,
+            country,
+            cast("Table", table),
+            year=filters.year,
+            technology=filters.technology,
+            scenario=filters.scenario,
+        )
+    except RegistryError as exc:
+        raise KnowledgeDocumentError(str(exc)) from exc
+    applied = {k: v for k, v in filters.model_dump().items() if v is not None}
+    doc = {"country": country, "table": table, "filters": applied, "rows": rows}
+    return KnowledgeDocument(
+        path=path,
+        kind="policy",
+        title=f"{table.capitalize()} for {country}",
+        content=_dump(doc),
+    )
+
+
+def _dump(doc: Any) -> str:
+    return yaml.safe_dump(doc, sort_keys=False, allow_unicode=True, width=88)
