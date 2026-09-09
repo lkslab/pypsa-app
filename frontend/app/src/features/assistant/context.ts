@@ -1,35 +1,58 @@
 /**
  * What a session's agent has touched, derived from the tool calls stored in its
- * messages. Only tools that name a path or a document are attributable:
- * `read_file` and friends on the workdir, the artifact tools on the session's
- * own files, the retrieval tools on the knowledge base and the policy registry.
- * Reads done through a shell or Python command are counted, not listed.
+ * messages: every call in order, and the files and documents those calls read
+ * or wrote, each pointing back at the calls that touched it. Only tools that
+ * name a path or a document are attributable: `read_file` and friends on the
+ * workdir, the artifact tools on the session's own files, the retrieval tools
+ * on the knowledge base and the policy registry. A shell or Python call is
+ * listed with its command, since what it read is not knowable from here.
  */
 import type { AgentMessageResponse } from "@/lib/api/client"
 import { basename } from "@/lib/format"
+
+/** A document read beyond the workdir: a card, a registry answer, a tool definition. */
+export interface KnowledgeRef {
+  path: string
+  /** The URL query a policy table was narrowed with, canonical. */
+  query?: string
+}
 
 export interface ContextFile {
   path: string
   /**
    * A workdir path, one of the session's artifacts (report.md, …), or a
-   * knowledge document: a card, a policy registry answer, addressed the way
-   * the knowledge route reads it.
+   * knowledge document addressed the way the knowledge route reads it.
    */
   kind: "workdir" | "artifact" | "knowledge"
   reads: number
   writes: number
   /** Knowledge documents only: the URL query a policy table was narrowed with. */
   query?: string
+  /** The ordinals of the calls that touched this file, in order. */
+  calls: number[]
+}
+
+export interface ContextCall {
+  /** 1-based position among the session's tool calls. */
+  ordinal: number
+  name: string
+  /** The argument that says what the call was about, one line. */
+  summary: string
+  /** The stored result summary, when the turn recorded one. */
+  result: string
+  /** The file or document the call touched, when attributable. */
+  target?: ContextFile
 }
 
 export interface SessionContext {
   files: ContextFile[]
-  /** Shell, Python and snakemake calls, whose reads are not attributable. */
-  opaqueCalls: number
+  calls: ContextCall[]
 }
 
 /** The document path of the instruction text every turn is prompted with. */
 export const INSTRUCTIONS_PATH = "instructions"
+/** The document path prefix of the tool definitions the model is handed. */
+export const TOOLS_PATH = "tools"
 
 /** The knowledge tools' default model, matching `DEFAULT_MODEL` on the agent side. */
 const DEFAULT_MODEL = "pypsa-eur"
@@ -37,9 +60,43 @@ const DEFAULT_MODEL = "pypsa-eur"
 /** How a knowledge tab is named: the document's last segment, or Instructions. */
 export function knowledgeTitle(path: string): string {
   if (path === INSTRUCTIONS_PATH) return "Instructions"
+  if (path === TOOLS_PATH) return "Tools"
   if (path.startsWith("policy/")) return path.slice("policy/".length)
   return basename(path)
 }
+
+/**
+ * The chart tone a tool is coloured with, by family, so a call and the file it
+ * touched share a colour: knowledge retrieval, files and artifacts, commands,
+ * the policy registry, and everything else (plots, bundles, checks, reports).
+ * Never colour alone: every chip also carries the tool's name.
+ */
+export type Tone = "chart-1" | "chart-2" | "chart-3" | "chart-4" | "chart-5"
+
+const TONES: Record<string, Tone> = {
+  list_topics: "chart-1",
+  get_topic_card: "chart-1",
+  get_recipe: "chart-1",
+  get_method: "chart-1",
+  get_data_quality: "chart-1",
+  read_file: "chart-2",
+  write_file: "chart-2",
+  edit_file: "chart-2",
+  read_artifact: "chart-2",
+  write_artifact: "chart-2",
+  edit_artifact: "chart-2",
+  attach_figure: "chart-2",
+  promote_network: "chart-2",
+  run_shell: "chart-3",
+  run_python: "chart-3",
+  snakemake: "chart-3",
+  create_workspace: "chart-3",
+  get_run_status: "chart-3",
+  get_policy_coverage: "chart-5",
+  query_policy: "chart-5",
+}
+
+export const toolTone = (name: string): Tone => TONES[name] ?? "chart-4"
 
 type Access = {
   kind: "workdir" | "artifact"
@@ -58,7 +115,22 @@ const TOOL_ACCESS: Record<string, Access> = {
   edit_artifact: { kind: "artifact", arg: "name", access: "write" },
 }
 
-const OPAQUE_TOOLS = new Set(["run_shell", "run_python", "snakemake"])
+/** The arguments that say what a call was about, most telling first. */
+const SUMMARY_ARGS = [
+  "command",
+  "script",
+  "path",
+  "name",
+  "topic_id",
+  "recipe_id",
+  "method_id",
+  "country",
+  "targets",
+  "run_id",
+  "variant",
+  "card",
+  "title",
+]
 
 type Args = Record<string, unknown>
 
@@ -71,8 +143,8 @@ const str = (args: Args, key: string, fallback = ""): string => {
 const model = (args: Args) => str(args, "model", DEFAULT_MODEL)
 const country = (args: Args) => str(args, "country").toUpperCase()
 
-/** The document a retrieval tool call read, as a path (plus query), or null. */
-function knowledgeDocument(name: string, args: Args): { path: string; query?: string } | null {
+/** The document a retrieval tool call read, or null. */
+function knowledgeDocument(name: string, args: Args): KnowledgeRef | null {
   switch (name) {
     case "list_topics":
       return { path: `${model(args)}/topics` }
@@ -103,36 +175,56 @@ function knowledgeDocument(name: string, args: Args): { path: string; query?: st
   }
 }
 
-/** Files and documents in first-touched order, each with how often it was read and written. */
+const SUMMARY_MAX = 120
+
+/** One line saying what a call was about: its command, its path, its topic. */
+export function callSummary(name: string, args: Args): string {
+  const doc = knowledgeDocument(name, args)
+  if (doc) return doc.query ? `${doc.path}?${decodeURIComponent(doc.query)}` : doc.path
+  const key = SUMMARY_ARGS.find((k) => str(args, k))
+  const raw = key ? str(args, key) : Object.values(args).find((v): v is string => typeof v === "string" && !!v.trim())
+  const line = (raw ?? "").split("\n")[0].trim()
+  return line.length > SUMMARY_MAX ? `${line.slice(0, SUMMARY_MAX - 1)}…` : line
+}
+
+/** Files in first-touched order with the calls that touched them, and every call in order. */
 export function sessionContext(messages: AgentMessageResponse[]): SessionContext {
   const files = new Map<string, ContextFile>()
-  let opaqueCalls = 0
-  const touch = (file: Omit<ContextFile, "reads" | "writes">, access: "read" | "write") => {
+  const calls: ContextCall[] = []
+  const touch = (
+    file: Omit<ContextFile, "reads" | "writes" | "calls">,
+    access: "read" | "write",
+    ordinal: number,
+  ): ContextFile => {
     const key = `${file.kind}:${file.path}${file.query ? `?${file.query}` : ""}`
-    const entry = files.get(key) ?? { ...file, reads: 0, writes: 0 }
+    const entry = files.get(key) ?? { ...file, reads: 0, writes: 0, calls: [] }
     if (access === "read") entry.reads += 1
     else entry.writes += 1
+    entry.calls.push(ordinal)
     files.set(key, entry)
+    return entry
   }
   for (const message of messages) {
     for (const part of message.parts.parts ?? []) {
       if (part.type !== "tool-call") continue
-      if (OPAQUE_TOOLS.has(part.name)) {
-        opaqueCalls += 1
-        continue
+      const args = (part.args ?? {}) as Args
+      const ordinal = calls.length + 1
+      const call: ContextCall = {
+        ordinal,
+        name: part.name,
+        summary: callSummary(part.name, args),
+        result: part.summary ?? "",
       }
-      const args = part.args as Args
       const doc = knowledgeDocument(part.name, args)
       if (doc) {
-        touch({ kind: "knowledge", ...doc }, "read")
-        continue
+        call.target = touch({ kind: "knowledge", ...doc }, "read", ordinal)
+      } else {
+        const spec = TOOL_ACCESS[part.name]
+        const path = spec ? str(args, spec.arg) : ""
+        if (spec && path) call.target = touch({ kind: spec.kind, path }, spec.access, ordinal)
       }
-      const spec = TOOL_ACCESS[part.name]
-      if (!spec) continue
-      const path = str(args, spec.arg)
-      if (!path) continue
-      touch({ kind: spec.kind, path }, spec.access)
+      calls.push(call)
     }
   }
-  return { files: [...files.values()], opaqueCalls }
+  return { files: [...files.values()], calls }
 }

@@ -1823,3 +1823,29 @@ def test_a_strangers_knowledge_document_is_404(
     )
 
     assert r.status_code == 404
+
+
+def test_a_project_session_hands_the_model_the_full_toolset(
+    agent_client: TestClient, db: Session
+) -> None:
+    session_id, _project = _session_with_project(db, _caller(db))
+
+    r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/tools")
+
+    assert r.status_code == 200
+    names = [t["name"] for t in r.json()]
+    assert {"plot", "query_policy", "get_topic_card", "read_artifact"} <= set(names)
+    assert all(isinstance(t["parameters"], dict) for t in r.json())
+
+
+def test_a_session_without_a_project_lacks_the_exec_tools(
+    agent_client: TestClient,
+) -> None:
+    session_id = _create_session(agent_client)
+
+    r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/tools")
+
+    assert r.status_code == 200
+    names = {t["name"] for t in r.json()}
+    assert "run_shell" not in names
+    assert "plot" not in names
