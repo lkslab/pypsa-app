@@ -50,9 +50,9 @@ def list_topics(root: Path, model: Model) -> list[dict[str, Any]]:
     Merges the v2 cards with the v1 shelf so the assistant sees one list and can
     tell from `schema_version` and `coverage` how much is actually there.
     """
-    topics_dir = _cookbooks(root) / model / "topics"
+    topics = topics_dir(root, model)
     rows = []
-    for path in [*topics_dir.glob("*.yaml"), *(topics_dir / "v1").glob("*.yaml")]:
+    for path in [*topics.glob("*.yaml"), *(topics / "v1").glob("*.yaml")]:
         if path.name == _TOPIC_INDEX:
             continue
         doc = _read(path)
@@ -72,21 +72,30 @@ def list_topics(root: Path, model: Model) -> list[dict[str, Any]]:
     return sorted(rows, key=lambda row: (row["rank"], row["id"]))
 
 
+def topics_dir(root: Path, model: Model) -> Path:
+    """The directory a model's topic cards live in."""
+    return _cookbooks(root) / model / "topics"
+
+
 def load_topic(root: Path, model: Model, slug: str) -> dict[str, Any]:
     """One topic card, v2 preferred over the v1 shelf.
 
     `schema_version` is always set on the result, defaulting to 1 for the older
     cards that predate the field.
     """
-    topics_dir = _cookbooks(root) / model / "topics"
-    doc = _first(
-        topics_dir, topics_dir / f"{slug}.yaml", topics_dir / "v1" / f"{slug}.yaml"
-    )
-    if doc is None:
+    return locate_topic(root, model, slug)[0]
+
+
+def locate_topic(root: Path, model: Model, slug: str) -> tuple[dict[str, Any], Path]:
+    """`load_topic` plus the file the card came from, for a reader who asks."""
+    topics = topics_dir(root, model)
+    hit = _first(topics, topics / f"{slug}.yaml", topics / "v1" / f"{slug}.yaml")
+    if hit is None:
         msg = f"No topic '{slug}' for {model}; call list_topics"
         raise KnowledgeError(msg)
+    doc, path = hit
     doc.setdefault("schema_version", 1)
-    return doc
+    return doc, path
 
 
 def load_recipe(
@@ -97,19 +106,26 @@ def load_recipe(
     Books hold a shared card at the root and, where a model needs its own take,
     an overriding copy under the model directory.
     """
+    return locate_recipe(root, model, book, slug)[0]
+
+
+def locate_recipe(
+    root: Path, model: Model, book: RecipeBook, slug: str
+) -> tuple[dict[str, Any], Path]:
+    """`load_recipe` plus the file the card came from."""
     cookbooks = _cookbooks(root)
-    doc = _first(
+    hit = _first(
         cookbooks,
         cookbooks / model / book / f"{slug}.yaml",
         cookbooks / book / f"{slug}.yaml",
     )
-    if doc is None:
+    if hit is None:
         msg = f"No recipe '{slug}' in {book} for {model}; call list_topics"
         raise KnowledgeError(msg)
-    return doc
+    return hit
 
 
-def load_method(root: Path, model: Model, slug: str) -> dict[str, Any]:  # noqa: ARG001
+def load_method(root: Path, model: Model, slug: str) -> dict[str, Any]:
     """One method spec, as a flat file or a directory's spec.yaml.
 
     Methods live outside the per-model tree, so `model` does not pick the file.
@@ -118,23 +134,37 @@ def load_method(root: Path, model: Model, slug: str) -> dict[str, Any]:  # noqa:
     shelf is never resolved. A method without a v2 spec is not executable, and
     saying so is more useful than handing back prose.
     """
+    return locate_method(root, model, slug)[0]
+
+
+def locate_method(
+    root: Path,
+    model: Model,  # noqa: ARG001 kept to match the other loaders, see load_method
+    slug: str,
+) -> tuple[dict[str, Any], Path]:
+    """`load_method` plus the file the spec came from."""
     methods = _cookbooks(root) / "methods"
-    doc = _first(methods, methods / f"{slug}.yaml", methods / slug / "spec.yaml")
-    if doc is None:
+    hit = _first(methods, methods / f"{slug}.yaml", methods / slug / "spec.yaml")
+    if hit is None:
         msg = f"Method '{slug}' has no executable (v2) spec"
         raise KnowledgeError(msg)
-    return doc
+    return hit
 
 
 def load_country(root: Path, model: Model, iso2: str) -> dict[str, Any]:
     """A country's data-quality scorecard. The ISO2 code is case-insensitive."""
+    return locate_country(root, model, iso2)[0]
+
+
+def locate_country(root: Path, model: Model, iso2: str) -> tuple[dict[str, Any], Path]:
+    """`load_country` plus the file the scorecard came from."""
     code = iso2.upper()
     countries = _cookbooks(root) / model / "data_quality" / "countries"
-    doc = _first(countries, countries / f"{code}.yaml")
-    if doc is None:
+    hit = _first(countries, countries / f"{code}.yaml")
+    if hit is None:
         msg = f"No data quality card for {code} in {model}"
         raise KnowledgeError(msg)
-    return doc
+    return hit
 
 
 def model_section(doc: dict[str, Any], model: Model) -> dict[str, Any]:
@@ -158,8 +188,9 @@ def _cookbooks(root: Path) -> Path:
     return cookbooks
 
 
-def _first(base: Path, *paths: Path) -> dict[str, Any] | None:
-    """The first path under `base` that parses as a YAML mapping, else None.
+def _first(base: Path, *paths: Path) -> tuple[dict[str, Any], Path] | None:
+    """The first path under `base` that parses as a YAML mapping, with the
+    path itself, else None.
 
     Candidates are built by interpolating a slug, and slugs arrive as
     model-chosen tool arguments. Anything that lands outside `base` is a miss
@@ -170,7 +201,7 @@ def _first(base: Path, *paths: Path) -> dict[str, Any] | None:
             continue
         doc = _read(path)
         if doc is not None:
-            return doc
+            return doc, path
     return None
 
 

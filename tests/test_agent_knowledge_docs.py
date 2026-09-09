@@ -37,6 +37,7 @@ def test_topic_card_renders_as_yaml_with_its_title() -> None:
     assert doc.kind == "knowledge"
     assert doc.path == "pypsa-eur/topics/alpha"
     assert doc.title == "Onshore wind expansion"
+    assert doc.source == "cookbooks/pypsa-eur/topics/alpha.yaml"
     assert yaml.safe_load(doc.content)["question"].startswith("How much onshore")
 
 
@@ -46,18 +47,33 @@ def test_topic_index_lists_the_models_cards() -> None:
     rows = yaml.safe_load(doc.content)
     assert [row["id"] for row in rows][:1] == ["alpha"]
     assert doc.title == "Topics for pypsa-eur"
+    assert doc.source == "cookbooks/pypsa-eur/topics"
 
 
 @pytest.mark.parametrize(
-    ("path", "key"),
+    ("path", "key", "source"),
     [
-        ("pypsa-eur/recipes/generation_conversion/wind", "id"),
-        ("pypsa-eur/methods/flat", "family"),
-        ("pypsa-eur/data-quality/de", "scorecard"),
+        (
+            "pypsa-eur/recipes/generation_conversion/wind",
+            "id",
+            "cookbooks/pypsa-eur/generation_conversion/wind.yaml",
+        ),
+        ("pypsa-eur/methods/flat", "family", "cookbooks/methods/flat.yaml"),
+        ("pypsa-eur/methods/dir", "id", "cookbooks/methods/dir/spec.yaml"),
+        (
+            "pypsa-eur/data-quality/de",
+            "scorecard",
+            "cookbooks/pypsa-eur/data_quality/countries/DE.yaml",
+        ),
     ],
 )
-def test_the_other_shelves_resolve(path: str, key: str) -> None:
-    assert key in yaml.safe_load(_doc(path).content)
+def test_the_other_shelves_resolve_and_name_their_file(
+    path: str, key: str, source: str
+) -> None:
+    doc = _doc(path)
+
+    assert key in yaml.safe_load(doc.content)
+    assert doc.source == source
 
 
 @pytest.mark.parametrize(
@@ -84,6 +100,7 @@ def test_policy_coverage_replays_the_registry_verdicts() -> None:
 
     assert doc.kind == "policy"
     assert doc.path == "policy/DE/coverage"
+    assert doc.source == "data/energy_brockhaus/coverage.csv"
     assert yaml.safe_load(doc.content)["targets"] == "complete"
 
 
@@ -91,6 +108,7 @@ def test_policy_table_carries_the_filters_it_was_narrowed_with() -> None:
     doc = _doc("policy/DE/targets", year=2030, technology="wind_offshore")
 
     body = yaml.safe_load(doc.content)
+    assert doc.source == "data/energy_brockhaus/targets.csv"
     assert body["filters"] == {"year": 2030, "technology": "wind_offshore"}
     assert body["rows"]
     assert all(row["technology"] == "wind_offshore" for row in body["rows"])
@@ -100,6 +118,7 @@ def test_instructions_without_a_project_are_the_consultant_text_alone() -> None:
     doc = _doc("instructions")
 
     assert doc.kind == "instructions"
+    assert doc.source == "src/agent/interview.py"
     assert doc.content.startswith(CONSULTANT.strip("\n"))
     assert STUDY.strip("\n") not in doc.content
 

@@ -1989,7 +1989,7 @@
     "type": "object"
    },
    "KnowledgeDocument": {
-    "description": "One document of a session's context, as text.",
+    "description": "One document of a session's context, as text.\n\n`source` is the file the content came from, relative to its repository:\nthis app's for the instructions, the knowledge base's for a card or a\nregistry table.",
     "properties": {
      "content": {
       "title": "Content",
@@ -2008,6 +2008,10 @@
       "title": "Path",
       "type": "string"
      },
+     "source": {
+      "title": "Source",
+      "type": "string"
+     },
      "title": {
       "title": "Title",
       "type": "string"
@@ -2017,7 +2021,8 @@
      "path",
      "kind",
      "title",
-     "content"
+     "content",
+     "source"
     ],
     "title": "KnowledgeDocument",
     "type": "object"
