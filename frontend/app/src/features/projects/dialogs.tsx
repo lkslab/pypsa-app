@@ -145,7 +145,7 @@ function CloneProjectDialog({ open, onOpenChange }: DialogProps) {
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="md:max-w-2xl h-[70vh] flex flex-col">
+      <DialogContent className="md:max-w-2xl h-[85vh] flex flex-col">
         <DialogHeader>
           <DialogTitle>Create project</DialogTitle>
           <DialogDescription>
@@ -165,7 +165,8 @@ function CloneProjectDialog({ open, onOpenChange }: DialogProps) {
           </Field>
           <Field className="min-h-0 flex-1">
             <FieldLabel>Where to put it</FieldLabel>
-            <div className="min-h-0 flex-1 rounded-md border">
+            {/* Flex column so the chooser's list gets a bounded height and scrolls instead of spilling over the fields below. */}
+            <div className="flex min-h-40 flex-1 flex-col overflow-hidden rounded-md border">
               <FileChooser select="dir" confirmLabel="Use this folder" onConfirm={pick} />
             </div>
           </Field>
@@ -227,7 +228,7 @@ export function OpenLocalDialog({ open, onOpenChange }: DialogProps) {
             copied or changed.
           </DialogDescription>
         </DialogHeader>
-        <div className="min-h-0 flex-1 rounded-md border">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border">
           <FileChooser
             select="any"
             confirmLabel="Open"
