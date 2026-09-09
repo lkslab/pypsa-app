@@ -165,7 +165,7 @@ function CloneProjectDialog({ open, onOpenChange }: DialogProps) {
           </Field>
           <Field className="min-h-0 flex-1">
             <FieldLabel>Where to put it</FieldLabel>
-            <div className="min-h-0 flex-1 rounded-md border">
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border">
               <FileChooser select="dir" confirmLabel="Use this folder" onConfirm={pick} />
             </div>
           </Field>
@@ -227,7 +227,7 @@ export function OpenLocalDialog({ open, onOpenChange }: DialogProps) {
             copied or changed.
           </DialogDescription>
         </DialogHeader>
-        <div className="min-h-0 flex-1 rounded-md border">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border">
           <FileChooser
             select="any"
             confirmLabel="Open"
