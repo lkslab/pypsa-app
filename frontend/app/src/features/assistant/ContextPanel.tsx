@@ -45,7 +45,7 @@ function FileGroup({
   if (files.length === 0) return null
   return (
     <div className="flex flex-col">
-      <div className="px-3 pt-3 pb-1 text-2xs font-medium tracking-wide text-muted-foreground uppercase">
+      <div className="px-3 pt-3 pb-1 text-xs font-medium text-muted-foreground">
         {title} ({files.length})
       </div>
       {files.map((file) => (
@@ -91,7 +91,7 @@ export function ContextPanel({ sessionId, projectId }: { sessionId: string; proj
         ) : (
           <>
             <div className="flex flex-col">
-              <div className="px-3 pt-3 pb-1 text-2xs font-medium tracking-wide text-muted-foreground uppercase">
+              <div className="px-3 pt-3 pb-1 text-xs font-medium text-muted-foreground">
                 Instructions
               </div>
               <Row
