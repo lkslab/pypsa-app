@@ -2,7 +2,7 @@
  * Project dialogs for create, edit, and delete. Deleting a registered project
  * (local mode) only unregisters it, since the directory belongs to the user.
  */
-import { useState, type FormEvent, type ReactNode } from "react"
+import { useCallback, useState, type FormEvent, type ReactNode } from "react"
 import { Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ConfirmDialog"
@@ -132,11 +132,12 @@ function CloneProjectDialog({ open, onOpenChange }: DialogProps) {
 
   const target = edited ?? (dir ? joinPath(dir, repoName(workflow)) : "")
 
-  const pick = (folder: ChooserPick) => {
+  // Stable so the memoized FileChooser is shielded from keystrokes in the other fields.
+  const pick = useCallback((folder: ChooserPick) => {
     setDir(folder.path)
     // Browsing elsewhere is a re-pick, so it takes the suggestion back over.
     setEdited(null)
-  }
+  }, [])
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
@@ -148,7 +149,7 @@ function CloneProjectDialog({ open, onOpenChange }: DialogProps) {
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="md:max-w-2xl h-[70vh] flex flex-col">
+      <DialogContent className="md:max-w-2xl h-[85vh] md:h-[80vh] flex flex-col">
         <DialogHeader>
           <DialogTitle>Create project</DialogTitle>
           <DialogDescription>
@@ -168,7 +169,7 @@ function CloneProjectDialog({ open, onOpenChange }: DialogProps) {
           </Field>
           <Field className="min-h-0 flex-1">
             <FieldLabel>Where to put it</FieldLabel>
-            <div className="min-h-0 flex-1 rounded-md border">
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border">
               <FileChooser select="dir" confirmLabel="Use this folder" onConfirm={pick} />
             </div>
           </Field>
@@ -222,7 +223,7 @@ export function OpenLocalDialog({ open, onOpenChange }: DialogProps) {
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="md:max-w-2xl h-[70vh] flex flex-col">
+      <DialogContent className="md:max-w-2xl h-[85vh] md:h-[80vh] flex flex-col">
         <DialogHeader>
           <DialogTitle>Open</DialogTitle>
           <DialogDescription>
@@ -230,7 +231,7 @@ export function OpenLocalDialog({ open, onOpenChange }: DialogProps) {
             copied or changed.
           </DialogDescription>
         </DialogHeader>
-        <div className="min-h-0 flex-1 rounded-md border">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border">
           <FileChooser
             select="any"
             confirmLabel="Open"

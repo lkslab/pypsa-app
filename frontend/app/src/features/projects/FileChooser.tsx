@@ -1,5 +1,5 @@
 /** JupyterLab-style filesystem browser to pick a directory (project) or `.nc` file (network) to register. Local mode only. */
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { memo, useEffect, useRef, useState, type ReactNode } from "react"
 import { FileText, Folder, GitBranch, Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { ErrorState, Row } from "@/components/list-rows"
@@ -12,7 +12,9 @@ export type ChooserPick = { path: string; kind: "dir" | "file" }
 /** How long a run of typed characters counts as one jump-to-name query. */
 const TYPEAHEAD_MS = 700
 
-export function FileChooser({
+// Memoized so typing in a host dialog's other inputs does not re-render every
+// directory row (holds only for callers passing a stable onConfirm).
+export const FileChooser = memo(function FileChooser({
   select,
   confirmLabel,
   onConfirm,
@@ -178,4 +180,4 @@ export function FileChooser({
       </div>
     </div>
   )
-}
+})
