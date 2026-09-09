@@ -26,3 +26,6 @@ services:
   # From compose.test.yaml, which test-stack-up stacks in.
   gitserver:
     container_name: !reset null
+  dex:
+    container_name: !reset null
+    ports: !reset []
