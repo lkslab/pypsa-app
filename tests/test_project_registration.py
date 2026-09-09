@@ -20,7 +20,7 @@ from pypsa_app.backend.api.routes.projects import local_router
 from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import RegistrationError
-from pypsa_app.backend.models import Project, User
+from pypsa_app.backend.models import AgentSession, Project, User
 from pypsa_app.backend.services import workdir_git
 from pypsa_app.backend.services.project_registry import (
     clone_and_register,
@@ -133,25 +133,32 @@ def test_reregistering_a_moved_directory_reattaches_the_same_project(
     assert len(db.scalars(select(Project)).all()) == 1
 
 
-def test_recloning_into_a_known_path_reattaches_the_same_project(
+def test_recloning_into_a_known_path_starts_a_fresh_project(
     app: FastAPI, tmp_path: Path, db: Session
 ) -> None:
-    """Deleted and cloned again: the row survives, its stamp does not."""
+    """Nothing survives a re-clone: the stale project and its contents go."""
     repo = make_repo(tmp_path / "study")
     client = TestClient(app)
     first = client.post("/projects/register", json={"path": str(repo)}).json()
+    session = AgentSession(
+        user_id=system_user(db).id, project_id=uuid.UUID(first["id"])
+    )
+    db.add(session)
+    db.commit()
+    session_id = session.id
+    db.expunge(session)
     shutil.rmtree(repo)
     make_repo(tmp_path / "study", origin="https://example.com/again.git")
 
     res = client.post("/projects/register", json={"path": str(repo)})
 
     assert res.status_code == 201, res.text
-    assert res.json()["id"] == first["id"]
-    assert identity_of(repo) == {"project_id": first["id"]}
-    assert len(db.scalars(select(Project)).all()) == 1
-    project = db.get(Project, uuid.UUID(first["id"]))
-    assert project.workflow_sha == head_of(repo)
-    assert project.workflow_url == "https://example.com/again.git"
+    assert res.json()["id"] != first["id"]
+    assert identity_of(repo) == {"project_id": res.json()["id"]}
+    assert [str(p.id) for p in db.scalars(select(Project)).all()] == [res.json()["id"]]
+    assert db.get(AgentSession, session_id) is None
+    assert repo.is_dir()
+    assert head_of(repo) == res.json()["workflow_sha"]
 
 
 def test_stale_identity_file_starts_a_fresh_project(
