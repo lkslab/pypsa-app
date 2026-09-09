@@ -43,6 +43,9 @@ runs feature is enabled by default (`SNAKEDISPATCH_BACKENDS` in `compose/compose
 ### Local mode
 
 Single-user, no Docker: one process on SQLite with auth off. Starting it is the whole CLI.
+From a source checkout, build the frontend once first with
+`cd frontend/app && npm install && npm run build` (installs from a wheel ship it prebuilt);
+see the [Frontend](#frontend) section below.
 
 ```bash
 uv run pypsa-app                 # serve at http://127.0.0.1:8000 and open a browser

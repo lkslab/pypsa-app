@@ -301,7 +301,7 @@ class TestSyncJobData:
         # Loop should have continued, snkmt sync still attempted
         mock_backend.sync_snkmt_db.assert_called()
 
-    async def test_recovers_stuck_job(self, mock_backend, tmp_path):
+    async def test_recovers_job_whose_monitor_died(self, mock_backend, tmp_path):
         store = JobStore(data_dir=tmp_path)
         store.create_job("stuck-job")
         store.mark_setup("stuck-job", "/some/work/dir", None, None)
@@ -309,7 +309,7 @@ class TestSyncJobData:
 
         record = store.get_job("stuck-job")
         mock_task = MagicMock()
-        mock_task.done.return_value = False
+        mock_task.done.return_value = True  # monitor already dead
         record.task = mock_task
 
         # Backend reports job finished with exit code 1
@@ -319,7 +319,27 @@ class TestSyncJobData:
 
         assert record.status == JobStatus.FAILED
         assert record.exit_code == 1
-        mock_task.cancel.assert_called_once()
+
+    async def test_does_not_cancel_a_live_monitor(self, mock_backend, tmp_path):
+        # A live monitor finalizes itself and drains logs first, so the sync
+        # loop must never cancel it or check status behind its back.
+        store = JobStore(data_dir=tmp_path)
+        store.create_job("live-job")
+        store.mark_setup("live-job", "/some/work/dir", None, None)
+        store.mark_running("live-job")
+
+        record = store.get_job("live-job")
+        mock_task = MagicMock()
+        mock_task.done.return_value = False  # monitor still running
+        record.task = mock_task
+
+        mock_backend.check_job_status = AsyncMock(return_value=1)
+
+        await _run_one_iteration(sync_job_data_loop, store, mock_backend, 0)
+
+        assert record.status == JobStatus.RUNNING
+        mock_task.cancel.assert_not_called()
+        mock_backend.check_job_status.assert_not_called()
 
     async def test_check_job_status_failure_is_swallowed(self, mock_backend, tmp_path):
         store = JobStore(data_dir=tmp_path)
