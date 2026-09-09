@@ -1677,6 +1677,51 @@ def test_agent_workspace_second_post_with_a_different_url_is_a_pin_conflict(
     assert "already pinned to a different workflow" in second.json()["detail"]
 
 
+def test_agent_workspace_requeue_uses_the_pinned_ref_not_the_request_ref(
+    agent_client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, _, project = _mint_turn_with_project(db, user, workflow_url=None)
+
+    calls: list[dict] = []
+
+    async def fake_queue_task(flow, *, owner, db, **kwargs):
+        calls.append(kwargs)
+        return TaskQueuedResponse(task_id="fake-task-id", status_url="/fake")
+
+    monkeypatch.setattr(agent_workspace_module, "queue_task", fake_queue_task)
+
+    first = agent_client.post(
+        f"{AGENT_PREFIX}/workspace",
+        json={"workflow": "https://example.com/study.git", "ref": "release-v1"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert first.status_code == 200, first.text
+
+    # The clone never actually ran (queue_task is stubbed), so the row is
+    # still pinned but not ready. A retry with an empty body must queue the
+    # ref recorded on the pin, not the (missing) ref from this request.
+    second = agent_client.post(
+        f"{AGENT_PREFIX}/workspace",
+        json={},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert second.status_code == 200, second.text
+    assert calls == [
+        {
+            "project_id": str(project.id),
+            "workflow_url": "https://example.com/study.git",
+            "ref": "release-v1",
+        },
+        {
+            "project_id": str(project.id),
+            "workflow_url": "https://example.com/study.git",
+            "ref": "release-v1",
+        },
+    ]
+
+
 def test_agent_promote_run_from_another_project_is_422(
     agent_client: TestClient, db: Session, nc_file: Path
 ) -> None:

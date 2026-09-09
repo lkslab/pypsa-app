@@ -160,7 +160,7 @@ def resolve_workspace_workflow(project: Project, workflow: str | None) -> str:
 
 def pin_workspace_workflow(
     db: Session, project: Project, workflow: str | None, ref: str | None
-) -> str:
+) -> tuple[str, str | None]:
     """Resolve and pin the workflow to clone, before the clone even starts.
 
     Shared by the project route and the agent back-channel so both record the
@@ -171,10 +171,37 @@ def pin_workspace_workflow(
     of it. A no-op on an already-pinned project (`resolve_workspace_workflow`
     already validated or rejected the request); `clone_workspace` still owns
     `workflow_sha`.
+
+    Returns the effective (url, ref) pin — the one just written, or the one
+    already on the row — so a caller queues the clone for exactly that pin
+    rather than the request's own (possibly stale or absent) ref.
     """
     workflow_url = resolve_workspace_workflow(project, workflow)
     if project.workflow_url is None:
         project.workflow_url = workflow_url
         project.workflow_ref = ref
         db.commit()
-    return workflow_url
+    return workflow_url, project.workflow_ref
+
+
+def unpin_workspace_workflow(db: Session, project: Project) -> None:
+    """Clear a request-time pin that no clone ever fulfilled.
+
+    Called from a clone's failure path (the flow, and a route whose
+    `queue_task` call itself fails after the pin already committed), so a
+    failed or never-queued clone returns the project to the unpinned,
+    retryable state instead of wedging it behind a pin that will never
+    resolve. Guards against undoing a clone that actually landed (e.g. racing
+    this call): a pin is only cleared when nothing was ever published
+    (`workflow_sha` still unset) and no checkout exists on disk. A no-op on an
+    already-unpinned project.
+    """
+    if project.workflow_sha is not None:
+        return
+    if project_workdir.has_workflow_clone(project):
+        return
+    if project.workflow_url is None:
+        return
+    project.workflow_url = None
+    project.workflow_ref = None
+    db.commit()

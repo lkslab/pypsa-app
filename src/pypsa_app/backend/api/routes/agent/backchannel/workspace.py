@@ -21,6 +21,7 @@ from pypsa_app.backend.schemas.project import WorkspaceStatusResponse
 from pypsa_app.backend.services.workspace import (
     ensure_ground_truth,
     pin_workspace_workflow,
+    unpin_workspace_workflow,
     workspace_status,
 )
 from pypsa_app.backend.tasks import create_workspace_flow, queue_task
@@ -38,15 +39,21 @@ async def create_agent_workspace(
     project = session_project(db, context)
     if workspace_status(project) == "ready" or project.workflow_sha is not None:
         raise HTTPException(409, "project already has a workspace")
-    workflow_url = pin_workspace_workflow(db, project, body.workflow, body.ref)
-    queued = await queue_task(
-        create_workspace_flow,
-        owner=context.user,
-        db=db,
-        project_id=str(project.id),
-        workflow_url=workflow_url,
-        ref=body.ref,
-    )
+    workflow_url, ref = pin_workspace_workflow(db, project, body.workflow, body.ref)
+    try:
+        queued = await queue_task(
+            create_workspace_flow,
+            owner=context.user,
+            db=db,
+            project_id=str(project.id),
+            workflow_url=workflow_url,
+            ref=ref,
+        )
+    except Exception:
+        # The pin already committed above; if it never even made it onto a
+        # queue, nothing else will ever clear it.
+        unpin_workspace_workflow(db, project)
+        raise
     return AgentWorkspaceCreatedResponse(task_id=queued.task_id)
 
 
