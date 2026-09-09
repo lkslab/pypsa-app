@@ -178,7 +178,9 @@ own directory in place. The app is a guest in registered directories: runs execu
 as-is on the local backend with HEAD recorded per run, git state is never mutated, the only writes
 are `.pypsa-app/` content plus an idempotent `.pypsa-app/` line in `.git/info/exclude`, and delete
 only unregisters. Identity lives in `.pypsa-app/project.json`, so a moved directory reattaches to
-the same project row on re-registration. App-owned
+the same project row on re-registration; a checkout without one at a path the app already knows
+was deleted and cloned again, and nothing survives that (the stale project and its contents are
+deleted before the new one is created). App-owned
 state lives in a git-excluded `.pypsa-app/` inside it (`project.json`, promoted networks, the run
 control files snakedispatch writes). Listings and file resolution hide every dot-prefixed segment, so
 `.pypsa-app/`, `.git/` and `.snakemake/` never surface through the API.
