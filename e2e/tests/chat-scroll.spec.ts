@@ -1,15 +1,11 @@
 /**
- * Regression guard for issue #179: on a project page whose conversation is
- * taller than the viewport, the wheel scrolls the chat, never the document.
- * The workbench is a fixed-height shell whose panes scroll internally; when the
- * chat pane's root loses its height bound it grows to fit its messages, the
- * document becomes the scrollable thing, and wheeling the chat drags the
- * sidebar and header along.
+ * Regression guard for issue #179. The workbench is a fixed-height shell whose
+ * panes scroll internally, so a conversation taller than the viewport must
+ * scroll inside the chat pane, never the document.
  *
- * The stack has no LLM key, so a real conversation cannot exist. Only the
- * assistant data is stubbed at the network layer — the version capability
- * flipped to ready, one session with a viewport-busting message history —
- * everything else (auth, the project, the shell) is real.
+ * The stack has no LLM key, so the assistant data (version capability, one
+ * session, its messages) is stubbed at the network layer. Everything else,
+ * auth, the project, the shell, is real.
  */
 import { randomUUID } from "node:crypto"
 import { expect, test } from "@playwright/test"
@@ -60,7 +56,7 @@ function stubMessages(): StubMessage[] {
 }
 
 test("wheel over the chat scrolls the conversation, not the page", async ({ page, request }) => {
-  // Unique name: the stack is shared and never reset between runs.
+  // The stack is shared and never reset between runs, so the name is unique.
   const projectName = `e2e-chat-scroll-${randomUUID().slice(0, 8)}`
   const created = await request.post("/api/v1/projects/", { data: { name: projectName } })
   expect(created.status(), await created.text()).toBe(201)
@@ -78,8 +74,8 @@ test("wheel over the chat scrolls the conversation, not the page", async ({ page
     updated_at: now,
   }
 
-  // The capability gate: the panel only asks for sessions when the version
-  // endpoint says the agent is ready. Real body, one field overridden.
+  // The panel only asks for sessions once the version endpoint says the agent
+  // is ready.
   await page.route(/\/api\/v1\/version\/$/, async (route) => {
     const response = await route.fetch()
     const body = (await response.json()) as Record<string, unknown>
@@ -95,8 +91,8 @@ test("wheel over the chat scrolls the conversation, not the page", async ({ page
   await page.goto(`/projects/${projectId}`)
   await expect(page.getByText(LAST_MESSAGE_MARKER)).toBeVisible()
 
-  // The shell is fixed-height: with every pane scrolling internally the
-  // document has nothing to scroll (the +1 absorbs subpixel rounding).
+  // A healthy shell leaves the document nothing to scroll. The +1 absorbs
+  // subpixel rounding.
   const heights = await page.evaluate(() => ({
     document: document.documentElement.scrollHeight,
     viewport: window.innerHeight,
@@ -104,7 +100,7 @@ test("wheel over the chat scrolls the conversation, not the page", async ({ page
   expect(heights.document).toBeLessThanOrEqual(heights.viewport + 1)
 
   // use-stick-to-bottom's inner scroll element, the one overflow surface the
-  // conversation owns. It must be the thing holding the overflow.
+  // conversation owns.
   const scroller = page.locator('[data-slot="ai-conversation"] > div').first()
   const overflow = await scroller.evaluate((el) => el.scrollHeight - el.clientHeight)
   expect(overflow).toBeGreaterThan(0)
@@ -119,11 +115,10 @@ test("wheel over the chat scrolls the conversation, not the page", async ({ page
   if (!box) throw new Error("chat scroller has no layout box")
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
 
-  // Wheel up over the chat moves the conversation…
   await page.mouse.wheel(0, -300)
   await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBeLessThan(bottomTop)
 
-  // …and wheel down (past the conversation's own end) never reaches the page.
+  // Wheeling past the conversation's own end must not reach the page.
   await page.mouse.wheel(0, 600)
   await page.waitForTimeout(200)
   expect(await page.evaluate(() => window.scrollY)).toBe(0)
