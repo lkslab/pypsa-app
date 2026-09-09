@@ -128,6 +128,7 @@ interface SetupOptions {
   runs?: components["schemas"]["RunResponse"][]
   agentModels?: string[]
   fill?: boolean
+  projectId?: string
 }
 
 const session = (over: Partial<AgentSession> = {}): AgentSession => ({
@@ -139,7 +140,7 @@ const session = (over: Partial<AgentSession> = {}): AgentSession => ({
   ...over,
 })
 
-const setup = ({ messages = [], sessions, runs, agentModels = [], fill }: SetupOptions = {}) => {
+const setup = ({ messages = [], sessions, runs, agentModels = [], fill, projectId }: SetupOptions = {}) => {
   http.route("/api/v1/version/", { ...VERSION, agent: "ready" as const, agent_models: agentModels })
   http.route("/api/v1/auth/me", ME)
   http.route("/api/v1/agent/sessions/", sessions ?? [session()])
@@ -151,7 +152,7 @@ const setup = ({ messages = [], sessions, runs, agentModels = [], fill }: SetupO
   render(
     <Wrapper>
       <AuthProvider>
-        <ChatPane sessionId="s1" fill={fill} />
+        <ChatPane sessionId="s1" fill={fill} projectId={projectId} />
       </AuthProvider>
     </Wrapper>,
   )
@@ -190,6 +191,49 @@ const eventMessage = (overrides: Partial<TestMessage> = {}): TestMessage => ({
   status: "complete",
   created_at: "2026-08-17T09:29:30Z",
   ...overrides,
+})
+
+describe("ChatPane first message", () => {
+  const PROJECT_ID = "11111111-1111-1111-1111-111111111111"
+  const tabsOf = () => useTabStore.getState().projects[PROJECT_ID]?.groups[0].entries.map((e) => e.desc) ?? []
+
+  const project = () =>
+    useTabStore.setState({
+      activeProjectId: PROJECT_ID,
+      projects: { [PROJECT_ID]: { groups: [{ id: "g1", entries: [], activeKey: null }], focusedGroupId: "g1" } },
+    })
+
+  it("opens the session's Context tab once the first message has landed", async () => {
+    project()
+    http.route(MESSAGES_PATH, { message_id: "m9" }, 202)
+    setup({ projectId: PROJECT_ID })
+
+    await userEvent.type(await screen.findByPlaceholderText(/ask/i), "Model Europe{Enter}")
+
+    await waitFor(() => expect(http.requests.find(isSend)?.body).toEqual({ content: "Model Europe" }))
+    await waitFor(() => expect(tabsOf()).toEqual([{ kind: "context", sessionId: "s1" }]))
+  })
+
+  it("leaves the tabs alone on a later message", async () => {
+    project()
+    http.route(MESSAGES_PATH, { message_id: "m9" }, 202)
+    setup({ projectId: PROJECT_ID, messages: [userMessage("Earlier"), assistantMessage()] })
+
+    await userEvent.type(await screen.findByPlaceholderText(/ask/i), "And now{Enter}")
+
+    await waitFor(() => expect(http.requests.find(isSend)?.body).toEqual({ content: "And now" }))
+    expect(tabsOf()).toEqual([])
+  })
+
+  it("opens nothing for a session outside a project", async () => {
+    http.route(MESSAGES_PATH, { message_id: "m9" }, 202)
+    setup()
+
+    await userEvent.type(await screen.findByPlaceholderText(/ask/i), "Hello{Enter}")
+
+    await waitFor(() => expect(http.requests.find(isSend)).toBeTruthy())
+    expect(useTabStore.getState().projects).toEqual({})
+  })
 })
 
 describe("ChatPane markdown", () => {

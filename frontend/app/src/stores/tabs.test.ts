@@ -199,6 +199,13 @@ describe("mergePersistedGroups", () => {
     expect(groups[0].entries.map((e) => e.key)).toEqual(["network:n1"])
   })
 
+  it("context is one tab per session on /context/:sessionId", () => {
+    const r = roundTrip(entry({ kind: "context", sessionId: "s1" }))
+    expect(r.desc).toEqual({ kind: "context", sessionId: "s1" })
+    expect(tabKey({ kind: "context", sessionId: "s1" })).toBe("context:s1")
+    expect(tabPath("p1", entry({ kind: "context", sessionId: "s1" }))).toBe("/projects/p1/context/s1")
+  })
+
   it("keeps a persisted changes tab", () => {
     const { groups } = mergePersistedGroups({
       groups: [{ id: "g1", entries: [{ key: "changes", desc: { kind: "changes" }, state: {} }], activeKey: "changes" }],
