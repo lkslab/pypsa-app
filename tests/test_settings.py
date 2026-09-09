@@ -26,6 +26,18 @@ def test_defaults_keep_auth_and_registration_disabled() -> None:
     assert s.auth_registration_enabled is False
 
 
+def test_local_mode_serves_itself_at_the_cli_bind_address() -> None:
+    """Not the Vite dev server: the agent's tools call the app API at base_url."""
+    assert Settings().base_url == "http://127.0.0.1:8000"
+    assert (
+        Settings(base_url="http://127.0.0.1:9100").base_url == "http://127.0.0.1:9100"
+    )
+
+
+def test_server_mode_keeps_the_dev_server_default() -> None:
+    assert Settings(**_auth_kwargs()).base_url == "http://localhost:5173"
+
+
 def test_auth_enabled_with_full_stack_is_accepted() -> None:
     s = Settings(**_auth_kwargs())
     assert s.auth_enabled is True

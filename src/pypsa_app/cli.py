@@ -107,6 +107,12 @@ def main(
         host = "0.0.0.0" if server_mode else "127.0.0.1"  # noqa: S104
 
     url = f"http://{host}:{port}/"
+    if not server_mode:
+        # The agent's tools call back into the app API at BASE_URL, and only the
+        # command knows where it binds. A wildcard bind is reached via loopback.
+        # Set, not overwritten, so an explicit BASE_URL still wins.
+        loopback = "127.0.0.1" if host in ("0.0.0.0", "::") else host  # noqa: S104
+        os.environ.setdefault("BASE_URL", f"http://{loopback}:{port}")
     click.echo(f"   App: {url}")
     click.echo(f"   API docs: {url}docs")
     click.echo(f"\n   Database: {os.getenv('DATABASE_URL', 'Not configured')}")
