@@ -103,9 +103,9 @@ def test_get_shows_defaults_and_unconfigured(local_app: TestClient) -> None:
 
     assert res.status_code == 200, res.text
     body = res.json()
-    assert body["models"] == ["claude-sonnet-4-5"]
+    assert body["models"] == ["z-ai/glm-5.3-flash"]
     assert body["api_key"] is None
-    assert body["base_url"] == "https://api.anthropic.com/v1/"
+    assert body["base_url"] == "https://openrouter.ai/api/v1"
     assert body["configured"] is False
 
 
@@ -168,7 +168,7 @@ def test_put_blank_base_url_is_cleared_like_null(local_app: TestClient) -> None:
 
     assert res.status_code == 200, res.text
     body = res.json()
-    assert body["base_url"] == "https://api.anthropic.com/v1/"
+    assert body["base_url"] == "https://openrouter.ai/api/v1"
     assert body["configured"] is False
     with new_session() as db:
         assert runtime_settings.get_value(db, "agent_llm_base_url") is None
@@ -224,7 +224,7 @@ def test_discovery_used_when_unconfigured_and_base_url_overridden(
     assert calls["n"] == 1
 
 
-def test_anthropic_default_keeps_builtin_without_discovery(
+def test_default_keeps_builtin_without_discovery(
     local_app: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _mark_env_models(monkeypatch, configured=False)
@@ -233,11 +233,11 @@ def test_anthropic_default_keeps_builtin_without_discovery(
     with new_session() as db:
         config = runtime_settings.resolve_agent_llm(db)
 
-    assert config.models == ["claude-sonnet-4-5"]
+    assert config.models == ["z-ai/glm-5.3-flash"]
     assert calls["n"] == 0
 
 
-def test_anthropic_default_without_trailing_slash_skips_discovery(
+def test_default_with_trailing_slash_skips_discovery(
     local_app: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _mark_env_models(monkeypatch, configured=False)
@@ -245,11 +245,11 @@ def test_anthropic_default_without_trailing_slash_skips_discovery(
 
     with new_session() as db:
         runtime_settings.set_value(
-            db, runtime_settings.KEY_BASE_URL, "https://api.anthropic.com/v1"
+            db, runtime_settings.KEY_BASE_URL, "https://openrouter.ai/api/v1/"
         )
         config = runtime_settings.resolve_agent_llm(db)
 
-    assert config.models == ["claude-sonnet-4-5"]
+    assert config.models == ["z-ai/glm-5.3-flash"]
     assert calls["n"] == 0
 
 

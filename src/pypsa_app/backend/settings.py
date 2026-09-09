@@ -425,7 +425,7 @@ class Settings(BaseSettings):
         },
     )
     agent_llm_models: str = Field(
-        default="claude-sonnet-4-5",
+        default="z-ai/glm-5.3-flash",
         description=(
             "Comma-separated model names users may pick for the assistant. "
             "The first entry is the default. Left unset (or blank) with a "
@@ -449,9 +449,10 @@ class Settings(BaseSettings):
         },
     )
     agent_llm_base_url: str = Field(
-        default="https://api.anthropic.com/v1/",
+        default="https://openrouter.ai/api/v1",
         description=(
-            "OpenAI-compatible API base URL. Anthropic by default. "
+            "OpenAI-compatible API base URL. OpenRouter by default, which "
+            "reaches every provider through one key. "
             "OpenAI: https://api.openai.com/v1/. Ollama: http://localhost:11434/v1. "
             "A non-default value with no configured model list makes the "
             "assistant discover its models from this endpoint's /models."
