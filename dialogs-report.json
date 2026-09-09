@@ -1,0 +1,170 @@
+[
+ {
+  "which": "clone",
+  "viewport": 1280,
+  "scheme": "light",
+  "errors": [
+   "404 http://localhost:8000/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "checks": {
+   "listScrolls": true,
+   "listInsideDialog": true,
+   "listHeightPx": 112,
+   "dialogBottomPx": 720,
+   "targetFolder": {
+    "visibleInViewport": true,
+    "clickable": true
+   },
+   "branch": {
+    "visibleInViewport": true,
+    "clickable": true
+   }
+  },
+  "file": "clone-1280-light.png"
+ },
+ {
+  "which": "open-local",
+  "viewport": 1280,
+  "scheme": "light",
+  "errors": [
+   "404 http://localhost:8000/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "checks": {
+   "listScrolls": true,
+   "listInsideDialog": true,
+   "listHeightPx": 455,
+   "dialogBottomPx": 720,
+   "targetFolder": null,
+   "branch": null
+  },
+  "file": "open_local-1280-light.png"
+ },
+ {
+  "which": "clone",
+  "viewport": 1280,
+  "scheme": "dark",
+  "errors": [
+   "404 http://localhost:8000/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "checks": {
+   "listScrolls": true,
+   "listInsideDialog": true,
+   "listHeightPx": 112,
+   "dialogBottomPx": 720,
+   "targetFolder": {
+    "visibleInViewport": true,
+    "clickable": true
+   },
+   "branch": {
+    "visibleInViewport": true,
+    "clickable": true
+   }
+  },
+  "file": "clone-1280-dark.png"
+ },
+ {
+  "which": "open-local",
+  "viewport": 1280,
+  "scheme": "dark",
+  "errors": [
+   "404 http://localhost:8000/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "checks": {
+   "listScrolls": true,
+   "listInsideDialog": true,
+   "listHeightPx": 455,
+   "dialogBottomPx": 720,
+   "targetFolder": null,
+   "branch": null
+  },
+  "file": "open_local-1280-dark.png"
+ },
+ {
+  "which": "clone",
+  "viewport": 375,
+  "scheme": "light",
+  "errors": [
+   "404 http://localhost:8000/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "checks": {
+   "listScrolls": true,
+   "listInsideDialog": true,
+   "listHeightPx": 98,
+   "dialogBottomPx": 751,
+   "targetFolder": {
+    "visibleInViewport": true,
+    "clickable": true
+   },
+   "branch": {
+    "visibleInViewport": true,
+    "clickable": true
+   }
+  },
+  "file": "clone-375-light.png"
+ },
+ {
+  "which": "open-local",
+  "viewport": 375,
+  "scheme": "light",
+  "errors": [
+   "404 http://localhost:8000/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "checks": {
+   "listScrolls": true,
+   "listInsideDialog": true,
+   "listHeightPx": 485,
+   "dialogBottomPx": 751,
+   "targetFolder": null,
+   "branch": null
+  },
+  "file": "open_local-375-light.png"
+ },
+ {
+  "which": "clone",
+  "viewport": 375,
+  "scheme": "dark",
+  "errors": [
+   "404 http://localhost:8000/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "checks": {
+   "listScrolls": true,
+   "listInsideDialog": true,
+   "listHeightPx": 98,
+   "dialogBottomPx": 751,
+   "targetFolder": {
+    "visibleInViewport": true,
+    "clickable": true
+   },
+   "branch": {
+    "visibleInViewport": true,
+    "clickable": true
+   }
+  },
+  "file": "clone-375-dark.png"
+ },
+ {
+  "which": "open-local",
+  "viewport": 375,
+  "scheme": "dark",
+  "errors": [
+   "404 http://localhost:8000/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "checks": {
+   "listScrolls": true,
+   "listInsideDialog": true,
+   "listHeightPx": 485,
+   "dialogBottomPx": 751,
+   "targetFolder": null,
+   "branch": null
+  },
+  "file": "open_local-375-dark.png"
+ }
+]
