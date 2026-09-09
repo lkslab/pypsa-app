@@ -19,7 +19,7 @@ from pypsa_app.backend.__version__ import __version__
 from pypsa_app.backend.cache import get_cache_service
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.settings import Settings
-from pypsa_app.backend.tasks.serving import RUN_DEPLOYMENT_NAME, is_serving
+from pypsa_app.backend.tasks.serving import RUN_DEPLOYMENT_NAME, LocalPrefect
 
 logger = logging.getLogger(__name__)
 
@@ -123,13 +123,18 @@ async def _check_worker_deployments(settings: Settings) -> Check:
     return _healthy(detail) if freshest <= WORKER_STALE_AFTER else _unhealthy(detail)
 
 
-async def _check_worker(settings: Settings) -> Check:
+async def _check_worker(
+    settings: Settings, local_prefect: LocalPrefect | None
+) -> Check:
     if settings.is_local:
-        return _healthy() if is_serving() else _unhealthy("serve threads not running")
+        serving = local_prefect is not None and local_prefect.is_serving
+        return _healthy() if serving else _unhealthy("serve threads not running")
     return await _check_worker_deployments(settings)
 
 
-async def check_health(settings: Settings) -> HealthReport:
+async def check_health(
+    settings: Settings, *, local_prefect: LocalPrefect | None
+) -> HealthReport:
     """The report `/health` publishes, one status per dependency plus an overall status.
 
     `unhealthy` when the database is down, `degraded` when only some other
@@ -140,7 +145,7 @@ async def check_health(settings: Settings) -> HealthReport:
         "database": await _check_database(),
         "cache": _check_cache(settings),
         "prefect": await _check_prefect(settings),
-        "worker": await _check_worker(settings),
+        "worker": await _check_worker(settings, local_prefect),
     }
 
     if checks["database"]["status"] == "unhealthy":

@@ -1,6 +1,5 @@
 """Application configuration using environment variables"""
 
-import importlib.util
 import logging
 from pathlib import Path
 from typing import Literal, NamedTuple, Self
@@ -15,20 +14,7 @@ API_V1_PREFIX = "/api/v1"
 SESSION_COOKIE_NAME = "pypsa_session"
 
 # Sentinel value: when database_url equals this, it is derived from data_dir.
-_DEFAULT_DATABASE_URL_SENTINEL = "__derive_from_data_dir__"
-
-
-def runs_deps_installed() -> bool:
-    """Runs-extra deps present. The snakedispatch package itself is vendored."""
-    return (
-        importlib.util.find_spec("sse_starlette") is not None
-        and importlib.util.find_spec("yaml") is not None
-    )
-
-
-def agent_deps_installed() -> bool:
-    """Agent-extra deps present."""
-    return importlib.util.find_spec("pydantic_ai") is not None
+DERIVED_DATABASE_URL = "__derived_from_data_dir__"
 
 
 # Database pool settings (PostgreSQL only)
@@ -51,6 +37,7 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         case_sensitive=False,
         extra="ignore",
+        env_ignore_empty=True,
     )
 
     # Application
@@ -156,7 +143,7 @@ class Settings(BaseSettings):
 
     # Database
     database_url: str = Field(
-        default=_DEFAULT_DATABASE_URL_SENTINEL,
+        default=DERIVED_DATABASE_URL,
         description=(
             "Database URL (SQLite and PostgreSQL are supported). "
             "Defaults to a SQLite file inside data_dir."
@@ -177,6 +164,75 @@ class Settings(BaseSettings):
         json_schema_extra={"server_only": True, "category": "Authentication"},
     )
 
+    oidc_issuer_url: str | None = Field(
+        default=None,
+        description=(
+            "OIDC provider issuer URL (e.g. https://accounts.example.com). "
+            "Enables SSO login when set together with the client id and secret."
+        ),
+        json_schema_extra={"server_only": True, "category": "Authentication"},
+    )
+    oidc_client_id: str | None = Field(
+        default=None,
+        description="OIDC client id registered with the provider.",
+        json_schema_extra={
+            "server_only": True,
+            "category": "Authentication",
+            "depends_on": "oidc_issuer_url",
+        },
+    )
+    oidc_client_secret: str | None = Field(
+        default=None,
+        description="OIDC client secret registered with the provider.",
+        json_schema_extra={
+            "server_only": True,
+            "category": "Authentication",
+            "depends_on": "oidc_issuer_url",
+        },
+    )
+    oidc_provider_name: str = Field(
+        default="SSO",
+        description="Label shown on the SSO login button.",
+        json_schema_extra={
+            "server_only": True,
+            "category": "Authentication",
+            "depends_on": "oidc_issuer_url",
+        },
+    )
+    oidc_jit_enabled: bool = Field(
+        default=True,
+        description=(
+            "Provision a new user on first OIDC login. Off requires a user with "
+            "a matching federated identity to already exist."
+        ),
+        json_schema_extra={
+            "server_only": True,
+            "category": "Authentication",
+            "depends_on": "oidc_issuer_url",
+        },
+    )
+    oidc_only: bool = Field(
+        default=False,
+        description=(
+            "Disable password login, keeping the runtime-settings escape hatch "
+            "to turn it back on."
+        ),
+        json_schema_extra={
+            "server_only": True,
+            "category": "Authentication",
+            "depends_on": "oidc_issuer_url",
+        },
+    )
+    oidc_initial_admin: str | None = Field(
+        default=None,
+        description="Email of the OIDC user to promote to admin on first login.",
+        json_schema_extra={
+            "server_only": True,
+            "category": "Authentication",
+            "depends_on": "oidc_issuer_url",
+        },
+    )
+
     @property
     def is_local(self) -> bool:
         return self.mode == "local"
@@ -187,10 +243,17 @@ class Settings(BaseSettings):
         return self.mode == "server"
 
     @property
+    def oidc_enabled(self) -> bool:
+        """OIDC needs an issuer, client id and secret, mirroring agent_enabled."""
+        return bool(
+            self.oidc_issuer_url and self.oidc_client_id and self.oidc_client_secret
+        )
+
+    @property
     def runs_enabled(self) -> bool:
-        """Local mode runs need only the vendored deps, server needs a backend."""
+        """Local mode always runs on the vendored deps, server needs a backend."""
         if self.is_local:
-            return runs_deps_installed()
+            return True
         return bool(self.resolved_backends)
 
     @property
@@ -221,8 +284,27 @@ class Settings(BaseSettings):
         ),
         json_schema_extra={"server_only": True, "category": "Tasks"},
     )
+    worker_concurrency: int = Field(
+        default=2,
+        ge=1,
+        description=(
+            "How many background task flows (imports, plots, statistics, "
+            "workspace setup) one serve loop executes at once."
+        ),
+        json_schema_extra={"category": "Tasks"},
+    )
 
     # Runs
+    run_concurrency: int = Field(
+        default=1,
+        ge=1,
+        description=(
+            "How many workflow runs execute at once. The HPC wrapper flow "
+            "only submits and polls, so a server worker can afford far more "
+            "than one."
+        ),
+        json_schema_extra={"category": "Runs"},
+    )
     run_sync_interval: float = Field(
         default=10.0,
         description=(
@@ -346,7 +428,10 @@ class Settings(BaseSettings):
         default="claude-sonnet-4-5",
         description=(
             "Comma-separated model names users may pick for the assistant. "
-            "The first entry is the default. Planned to become an admin setting."
+            "The first entry is the default. Left unset (or blank) with a "
+            "non-default AGENT_LLM_BASE_URL, the list is discovered from the "
+            "provider's /models endpoint instead. Planned to become an admin "
+            "setting."
         ),
         json_schema_extra={
             "server_only": True,
@@ -367,7 +452,9 @@ class Settings(BaseSettings):
         default="https://api.anthropic.com/v1/",
         description=(
             "OpenAI-compatible API base URL. Anthropic by default. "
-            "OpenAI: https://api.openai.com/v1/. Ollama: http://localhost:11434/v1."
+            "OpenAI: https://api.openai.com/v1/. Ollama: http://localhost:11434/v1. "
+            "A non-default value with no configured model list makes the "
+            "assistant discover its models from this endpoint's /models."
         ),
         json_schema_extra={
             "server_only": True,
@@ -618,8 +705,29 @@ class Settings(BaseSettings):
         return self
 
     @model_validator(mode="after")
+    def validate_oidc_matrix(self) -> Self:
+        oidc_parts = (
+            self.oidc_issuer_url,
+            self.oidc_client_id,
+            self.oidc_client_secret,
+        )
+        if any(oidc_parts) and not all(oidc_parts):
+            msg = (
+                "OIDC_ISSUER_URL, OIDC_CLIENT_ID and OIDC_CLIENT_SECRET must all "
+                "be set together"
+            )
+            raise ValueError(msg)
+        if self.oidc_only and not self.oidc_enabled:
+            msg = (
+                "OIDC_ONLY requires OIDC_ISSUER_URL, OIDC_CLIENT_ID and "
+                "OIDC_CLIENT_SECRET to be set"
+            )
+            raise ValueError(msg)
+        return self
+
+    @model_validator(mode="after")
     def resolve_database_url(self) -> Self:
-        if self.database_url == _DEFAULT_DATABASE_URL_SENTINEL:
+        if self.database_url == DERIVED_DATABASE_URL:
             self.database_url = f"sqlite:///{self.data_dir_path}/pypsa-app.db"
         return self
 

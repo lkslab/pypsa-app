@@ -13,6 +13,7 @@ src/pypsa_app/backend/_version_info.py
 # Environment variables
 .env
 .env.*.local
+compose/.env.dev*
 
 # Python
 __pycache__/

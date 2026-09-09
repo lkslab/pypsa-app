@@ -9,7 +9,7 @@ from pydantic_ai.messages import ModelResponse, ToolCallPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from pydantic_ai.models.test import TestModel
 
-from agent.loop import turn_events
+from agent.loop import turn_events, turn_sse
 from agent.plotter import plotter_agent
 from agent.schemas import (
     AppConfig,
@@ -53,7 +53,6 @@ def _exec_request(project: ProjectDirInfo | None = None) -> TurnRequest:
         ),
         app=AppConfig(base_url="http://app:8000", turn_token="tok"),
         exec=ExecConfig(
-            projects_root="/nonexistent/projects",
             python="python3",
             timeout=30,
             output_cap=4096,
@@ -63,11 +62,13 @@ def _exec_request(project: ProjectDirInfo | None = None) -> TurnRequest:
         or ProjectDirInfo(
             project_id="dead0000-0000-0000-0000-000000000000",
             workflow_url="http://repo",
+            workdir="/nonexistent/projects/dead0000-0000-0000-0000-000000000000",
         ),
     )
 
 
 def _parse(events: list[str]) -> list[tuple[str, dict]]:
+    """Decode the SSE frames `turn_sse` emits for the HTTP service."""
     parsed = []
     for chunk in events:
         lines = chunk.strip().splitlines()
@@ -77,12 +78,20 @@ def _parse(events: list[str]) -> list[tuple[str, dict]]:
     return parsed
 
 
+async def test_turn_sse_frames_the_same_events() -> None:
+    with agent.override(model=TestModel(custom_output_text="hello")):
+        framed = [e async for e in turn_sse(_request())]
+        plain = [e async for e in turn_events(_request())]
+    assert all(chunk.endswith("\n\n") for chunk in framed)
+    assert _parse(framed) == plain
+
+
 @respx.mock
 async def test_plain_text_turn() -> None:
     with agent.override(
         model=TestModel(call_tools=[], custom_output_text="Hello there")
     ):
-        events = _parse([e async for e in turn_events(_request())])
+        events = [e async for e in turn_events(_request())]
     names = [n for n, _ in events]
     assert names[-1] == "done"
     text_deltas = [d for n, d in events if n == "text-delta"]
@@ -105,7 +114,7 @@ async def test_tool_call_turn_emits_tool_events() -> None:
             yield "You have one network."
 
     with agent.override(model=FunctionModel(stream_function=stream_model)):
-        events = _parse([e async for e in turn_events(_request())])
+        events = [e async for e in turn_events(_request())]
 
     names = [n for n, _ in events]
     assert "tool-call" in names
@@ -127,7 +136,7 @@ async def test_tool_calling_turn_emits_one_history_event_with_call_and_return() 
     )
 
     with agent.override(model=FunctionModel(stream_function=stream_model)):
-        events = _parse([e async for e in turn_events(_request())])
+        events = [e async for e in turn_events(_request())]
 
     history_events = [d for n, d in events if n == "history"]
     assert len(history_events) == 1
@@ -157,7 +166,7 @@ async def test_replaying_recorded_history_hands_tool_return_to_the_model() -> No
     )
 
     with agent.override(model=FunctionModel(stream_function=stream_model)):
-        first_events = _parse([e async for e in turn_events(_request())])
+        first_events = [e async for e in turn_events(_request())]
 
     recorded_messages = next(d for n, d in first_events if n == "history")["messages"]
 
@@ -211,7 +220,7 @@ async def test_text_entry_history_becomes_user_and_assistant_messages() -> None:
 async def test_invalid_recorded_history_yields_error_and_single_done() -> None:
     request = _request(history=[RecordedEntry(messages=[{"not": "a valid message"}])])
 
-    events = _parse([e async for e in turn_events(request)])
+    events = [e async for e in turn_events(request)]
 
     names = [n for n, _ in events]
     assert names.count("done") == 1
@@ -322,7 +331,7 @@ async def test_usage_carries_cache_token_counts() -> None:
     with agent.override(
         model=TestModel(call_tools=[], custom_output_text="Hello there")
     ):
-        events = _parse([e async for e in turn_events(_request())])
+        events = [e async for e in turn_events(_request())]
 
     usage = next(d for n, d in events if n == "usage")
     assert usage["cache_read_tokens"] == 0
@@ -346,7 +355,7 @@ async def test_save_report_emits_report_created() -> None:
             yield "Saved."
 
     with agent.override(model=FunctionModel(stream_function=stream_model)):
-        events = _parse([e async for e in turn_events(_request())])
+        events = [e async for e in turn_events(_request())]
 
     created = next(d for n, d in events if n == "report-created")
     assert created["name"] == "R"
@@ -369,7 +378,7 @@ async def test_snakemake_execute_emits_run_created() -> None:
             yield "Dispatched."
 
     with agent.override(model=FunctionModel(stream_function=stream_model)):
-        events = _parse([e async for e in turn_events(_exec_request())])
+        events = [e async for e in turn_events(_exec_request())]
 
     created = next(d for n, d in events if n == "run-created")
     assert created["run_id"] == run_id
@@ -402,7 +411,7 @@ async def test_ensure_baseline_emits_run_created() -> None:
             yield "Baseline is running."
 
     with agent.override(model=FunctionModel(stream_function=stream_model)):
-        events = _parse([e async for e in turn_events(_exec_request())])
+        events = [e async for e in turn_events(_exec_request())]
 
     created = next(d for n, d in events if n == "run-created")
     assert created["run_id"] == run_id
@@ -436,7 +445,7 @@ async def test_ensure_baseline_reuse_emits_no_run_created() -> None:
             yield "The baseline is ready."
 
     with agent.override(model=FunctionModel(stream_function=stream_model)):
-        events = _parse([e async for e in turn_events(_exec_request())])
+        events = [e async for e in turn_events(_exec_request())]
 
     names = [n for n, _ in events]
     assert "tool-result" in names
@@ -469,7 +478,7 @@ async def test_submit_bundle_emits_run_created() -> None:
             yield "Bundle dispatched."
 
     with agent.override(model=FunctionModel(stream_function=stream_model)):
-        events = _parse([e async for e in turn_events(_exec_request())])
+        events = [e async for e in turn_events(_exec_request())]
 
     created = next(d for n, d in events if n == "run-created")
     assert created["run_id"] == run_id
@@ -481,6 +490,7 @@ async def test_snakemake_dry_run_emits_no_run_created() -> None:
     project = ProjectDirInfo(
         project_id="dead0000-0000-0000-0000-000000000000",
         workflow_url="http://repo",
+        workdir="/nonexistent/projects/dead0000-0000-0000-0000-000000000000",
     )
 
     async def stream_model(messages, info: AgentInfo):
@@ -491,7 +501,7 @@ async def test_snakemake_dry_run_emits_no_run_created() -> None:
             yield "Dry run done."
 
     with agent.override(model=FunctionModel(stream_function=stream_model)):
-        events = _parse([e async for e in turn_events(_exec_request(project))])
+        events = [e async for e in turn_events(_exec_request(project))]
 
     names = [n for n, _ in events]
     assert "tool-result" in names
@@ -534,17 +544,18 @@ async def test_attach_figure_emits_figure_event(tmp_path: Path) -> None:
         ),
         app=AppConfig(base_url="http://app:8000", turn_token="tok"),
         exec=ExecConfig(
-            projects_root=str(tmp_path / "projects"),
             python="python3",
             timeout=30,
             output_cap=4096,
             default_repo_url="http://repo",
         ),
-        project=ProjectDirInfo(project_id=project_id, workflow_url="http://repo"),
+        project=ProjectDirInfo(
+            project_id=project_id, workflow_url="http://repo", workdir=str(project_dir)
+        ),
     )
 
     with agent.override(model=FunctionModel(stream_function=stream_model)):
-        events = _parse([e async for e in turn_events(request)])
+        events = [e async for e in turn_events(request)]
 
     created = next(d for n, d in events if n == "figure")
     assert created["figure_id"] == "aaaa1111.png"
@@ -595,6 +606,7 @@ async def test_plot_result_with_figure_id_emits_figure_event() -> None:
         project=ProjectDirInfo(
             project_id="dead0000-0000-0000-0000-000000000000",
             workflow_url="http://repo",
+            workdir="/nonexistent/projects/dead0000-0000-0000-0000-000000000000",
         ),
     )
 
@@ -602,7 +614,7 @@ async def test_plot_result_with_figure_id_emits_figure_event() -> None:
         plotter_agent.override(model=FunctionModel(plotter_model_fn)),
         agent.override(model=FunctionModel(stream_function=stream_model)),
     ):
-        events = _parse([e async for e in turn_events(request)])
+        events = [e async for e in turn_events(request)]
 
     created = next(d for n, d in events if n == "figure")
     assert created["figure_id"] == "1-assumptions/figure.png"
@@ -621,7 +633,7 @@ async def test_provider_error_becomes_error_event() -> None:
         yield ""  # pragma: no cover - unreachable, keeps this an async generator
 
     with agent.override(model=FunctionModel(stream_function=stream_boom)):
-        events = _parse([e async for e in turn_events(_request())])
+        events = [e async for e in turn_events(_request())]
     assert events[-1][0] == "done"
     assert any(n == "error" for n, _ in events)
 
@@ -634,6 +646,6 @@ async def test_unreachable_endpoint_becomes_error_event() -> None:
         model=ModelConfig(model="llama3", base_url="http://127.0.0.1:9/v1"),
         app=AppConfig(base_url="http://app:8000", turn_token="tok"),
     )
-    events = _parse([e async for e in turn_events(request)])
+    events = [e async for e in turn_events(request)]
     assert events[-1][0] == "done"
     assert any(n == "error" for n, _ in events)

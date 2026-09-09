@@ -15,6 +15,15 @@ services:
       # Off by default, so without this `POST /auth/register` is a flat 403 and
       # the pending-account path cannot be exercised.
       AUTH_REGISTRATION_ENABLED: "true"
+      # Points the app at the dex fixture below. oidc_only stays off (unset),
+      # so the password-based suites keep passing alongside it.
+      OIDC_ISSUER_URL: http://dex:5556/dex
+      OIDC_CLIENT_ID: pypsa-app
+      OIDC_CLIENT_SECRET: integration-test-oidc-secret
+      OIDC_PROVIDER_NAME: Dex
+    depends_on:
+      dex:
+        condition: service_healthy
 
   # Serves the fixture workflow as http://gitserver/workflow.git over dumb HTTP.
   # Static read-only files are all a git client needs. scripts/build_fixture_repo.sh
@@ -27,6 +36,24 @@ services:
     - ../data/fixture-repo:/usr/share/nginx/html:ro
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost/workflow.git/info/refs"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  # A real IdP for the OIDC integration suite (tests/integration/test_oidc.py),
+  # exercising actual discovery/authorization/token endpoints instead of a
+  # stub. Published on the host port since the suite drives the flow like a
+  # browser, from outside the compose network.
+  dex:
+    image: dexidp/dex:v2.41.1@sha256:bc7cfce7c17f52864e2bb2a4dc1d2f86a41e3019f6d42e81d92a301fad0c8a1d
+    container_name: pypsa-app-dex
+    restart: unless-stopped
+    volumes:
+    - ../tests/integration/fixtures/dex/config.yaml:/etc/dex/config.docker.yaml:ro
+    ports:
+    - "5556:5556"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:5556/dex/.well-known/openid-configuration"]
       interval: 5s
       timeout: 3s
       retries: 5

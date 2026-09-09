@@ -9,14 +9,13 @@ run, so an agent can edit files from the first turn.
 
 from __future__ import annotations
 
-import asyncio
 from typing import TYPE_CHECKING, Literal
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import Project
+from pypsa_app.backend.process.command import GitError
 from pypsa_app.backend.services import project_workdir, workdir_git
-from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.validation import is_http_git_url
 
 if TYPE_CHECKING:
@@ -37,13 +36,14 @@ def clone_workspace(project_id: uuid.UUID, workflow_url: str, ref: str | None) -
 
     Runs in a worker with its own DB session. Idempotent-once: an existing pin
     is never overwritten, so a lost race leaves the first writer's pin intact and
-    a second attempt is a no-op that returns the pin already in place.
-    """
-    # Lazy so the module imports without the runs-extra deps present, and so the
-    # backend is resolved through the patched attribute in tests.
-    from snakedispatch.backends.local import LocalBackend  # noqa: PLC0415
-    from snakedispatch.config import LocalConfig  # noqa: PLC0415
+    a second attempt is a no-op that returns the pin already in place. Raises
+    GitError (git's own stderr) on a clone failure.
 
+    A concurrent call racing this one past the route's own pin check is not
+    re-cloned into: an existing `.git` dir is treated as a clone already under
+    way (or done) by that other writer, so this call only ever reads its state
+    from here on.
+    """
     # Short session, just the pre-clone existence check and early return.
     with new_session() as db:
         project = db.get(Project, project_id)
@@ -52,23 +52,20 @@ def clone_workspace(project_id: uuid.UUID, workflow_url: str, ref: str | None) -
             raise ValueError(msg)
         if project.workflow_sha is not None:
             return project.workflow_sha
+        dest = project_workdir.project_dir(project)
 
     # No session held while the clone runs, so a pooled connection is not pinned
     # for the length of this network operation.
-    config = LocalConfig(workdir_root=str(settings.projects_path))
-    backend = LocalBackend(config)
-    result = asyncio.run(
-        backend.prepare_keyed(
-            job_id=f"workspace-{project_id}",
-            workdir_key=str(project_id),
-            workflow_url=workflow_url,
-            git_ref=ref,
-        )
-    )
+    if not (dest / ".git").is_dir():
+        if dest.is_dir() and any(dest.iterdir()):
+            raise WorkspaceRequestError(409, "project workspace already contains files")
+        workdir_git.clone_repo(workflow_url, dest, ref)
 
-    if result.git_sha is None:
+    project_workdir.exclude_app_dir(dest)
+    sha = workdir_git.head_sha_at(dest)
+    if sha is None:
         msg = f"clone of {workflow_url} produced no commit sha"
-        raise RuntimeError(msg)
+        raise GitError(msg)
 
     # Short session again. Recheck in case another writer pinned while the clone ran, so
     # the first writer wins and this attempt leaves the pin untouched.
@@ -83,13 +80,13 @@ def clone_workspace(project_id: uuid.UUID, workflow_url: str, ref: str | None) -
             return project.workflow_sha
         project.workflow_url = workflow_url
         project.workflow_ref = ref
-        project.workflow_sha = result.git_sha
+        project.workflow_sha = sha
         db.commit()
-        return result.git_sha
+        return sha
 
 
 def workspace_status(project: Project) -> Literal["absent", "ready"]:
-    """ "ready" once the workflow clone exists on disk, else "absent"."""
+    """Report "ready" once the workflow clone exists on disk, else "absent"."""
     return "ready" if project_workdir.has_workflow_clone(project) else "absent"
 
 

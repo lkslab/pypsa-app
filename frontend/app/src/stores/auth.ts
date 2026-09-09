@@ -15,6 +15,9 @@ import { api, unwrap, type UserResponse, type VersionResponse } from "@/lib/api/
  */
 export type AuthMode = "loading" | "authenticated" | "anonymous" | "single-user" | "error"
 
+/** The assistant surface, missing from the instance, present but lacking an LLM config, or usable. */
+export type AgentState = "unavailable" | "unconfigured" | "ready"
+
 export interface AuthState {
   mode: AuthMode
   /** Where the app is deployed, a local single-user install or a shared server. */
@@ -22,13 +25,19 @@ export interface AuthState {
   user: UserResponse | null
   version: VersionResponse | null
   runsEnabled: boolean
-  agentEnabled: boolean
+  agent: AgentState
   /** Models users may pick for the assistant. The first entry is the default. */
   agentModels: string[]
   /** No admin account exists yet, so every route funnels to the setup screen. */
   setupRequired: boolean
   /** Self-service registration is open, so the login page offers a way to it. */
   registrationEnabled: boolean
+  /** Password sign-in is offered. False on an SSO-only deployment. */
+  passwordLoginEnabled: boolean
+  /** SSO sign-in is offered. */
+  oidcEnabled: boolean
+  /** Login button label for SSO, e.g. "Sign in with Okta". Null when OIDC is off. */
+  oidcProviderName: string | null
   /** May act on other people's networks and runs. True in single-user mode, which owns everything. */
   isAdmin: boolean
   /** The administration surface is meaningful — there are other accounts to manage. */
@@ -41,10 +50,13 @@ export const AuthContext = createContext<AuthState>({
   user: null,
   version: null,
   runsEnabled: false,
-  agentEnabled: false,
+  agent: "unavailable",
   agentModels: [],
   setupRequired: false,
   registrationEnabled: false,
+  passwordLoginEnabled: true,
+  oidcEnabled: false,
+  oidcProviderName: null,
   isAdmin: false,
   canAdminister: false,
 })

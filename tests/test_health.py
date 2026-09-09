@@ -7,6 +7,7 @@ report type. Prefect is never live, the worker check gets a fake
 """
 
 import asyncio
+import re
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -73,9 +74,10 @@ def _hanging_get_client() -> Any:
     return get_client
 
 
-def test_local_health_checks(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(health_module, "is_serving", lambda: False)
-    response = TestClient(build()).get("/health")
+def test_local_health_checks() -> None:
+    app = build()
+    app.state.local_prefect = SimpleNamespace(is_serving=False)
+    response = TestClient(app).get("/health")
 
     assert response.status_code == 200
     body = response.json()
@@ -87,8 +89,8 @@ def test_local_health_checks(monkeypatch: pytest.MonkeyPatch) -> None:
     assert checks["worker"]["status"] == "unhealthy"
     assert body["status"] == "degraded"
 
-    monkeypatch.setattr(health_module, "is_serving", lambda: True)
-    body = TestClient(build()).get("/health").json()
+    app.state.local_prefect = SimpleNamespace(is_serving=True)
+    body = TestClient(app).get("/health").json()
     assert body["checks"]["worker"] == {"status": "healthy", "detail": ""}
     assert body["status"] == "healthy"
 
@@ -112,7 +114,12 @@ def test_server_health_fresh_worker_is_healthy(monkeypatch: pytest.MonkeyPatch) 
     assert body["status"] == "healthy"
     assert body["checks"]["prefect"] == {"status": "healthy", "detail": ""}
     assert body["checks"]["worker"]["status"] == "healthy"
-    assert "5" in body["checks"]["worker"]["detail"]
+    # The detail reports how long ago the worker last polled; the deployment was
+    # marked 5s stale, so the age is at least 5s (a hair more on a slow runner).
+    detail = body["checks"]["worker"]["detail"]
+    match = re.fullmatch(r"last polled (\d+)s ago", detail)
+    assert match is not None, detail
+    assert int(match.group(1)) >= 5
 
 
 def test_server_health_prefect_unreachable_is_degraded(
@@ -149,7 +156,11 @@ def test_server_health_stale_worker_is_degraded(
     assert body["status"] == "degraded"
     worker = body["checks"]["worker"]
     assert worker["status"] == "unhealthy"
-    assert "600" in worker["detail"]
+    # The deployment was marked 600s stale; the reported age is at least that
+    # (a hair more on a slow runner, so match the number rather than substring).
+    match = re.fullmatch(r"last polled (\d+)s ago", worker["detail"])
+    assert match is not None, worker["detail"]
+    assert int(match.group(1)) >= 600
 
 
 def test_server_health_worker_probe_times_out_quickly(

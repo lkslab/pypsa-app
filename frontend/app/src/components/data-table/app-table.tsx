@@ -10,7 +10,7 @@ import {
   DataTableVirtualizedBody,
   DataTableVirtualizedEmptyBody,
 } from "@/components/niko-table/core/data-table-virtualized-structure"
-import type { DataTableColumnDef } from "@/components/niko-table/types"
+import type { DataTableColumnDef, RowData } from "@/components/niko-table/types"
 
 /**
  * Row count past which the virtualized body earns its fixed-height scroll
@@ -22,7 +22,7 @@ export const VIRTUALIZE_THRESHOLD = 500
 /** Scroll-container height used for virtualization when the caller gives none. */
 const DEFAULT_VIRTUAL_HEIGHT = 600
 
-export interface AppTableProps<TData> {
+export interface AppTableProps<TData extends RowData> {
   columns: DataTableColumnDef<TData>[]
   data: TData[]
   /** niko feature toggles (sorting, filters, selection, pagination, …). */
@@ -49,7 +49,7 @@ export interface AppTableProps<TData> {
  * swaps in the virtualized body once the data crosses VIRTUALIZE_THRESHOLD, so
  * callers never reach for niko internals or decide on virtualization themselves.
  */
-export function AppTable<TData>({
+export function AppTable<TData extends RowData>({
   columns,
   data,
   config,

@@ -39,12 +39,6 @@ logger = logging.getLogger(__name__)
 DEPLOYMENT_NAME = "pypsa-app"
 RUN_DEPLOYMENT_NAME = "pypsa-app-runs"
 
-CONCURRENCY_ENV_VAR = "PREFECT_WORKER_CONCURRENCY"
-DEFAULT_CONCURRENCY = 2
-
-RUN_CONCURRENCY_ENV_VAR = "PYPSA_RUN_CONCURRENCY"
-DEFAULT_RUN_CONCURRENCY = 1
-
 SERVED_FLOWS: tuple[Flow[Any, Any], ...] = (
     get_statistics_flow,
     get_statistics_batch_flow,
@@ -59,9 +53,6 @@ RUN_SERVED_FLOWS: tuple[Flow[Any, Any], ...] = (
     run_workflow_local_flow,
     run_workflow_snakedispatch_flow,
 )
-
-_serve_thread: threading.Thread | None = None
-_run_serve_thread: threading.Thread | None = None
 
 
 def _deployments(
@@ -82,28 +73,6 @@ def all_deployments() -> list[RunnerDeployment]:
 def run_deployments() -> list[RunnerDeployment]:
     """The workflow-run flows, deployed under the runs deployment name."""
     return _deployments(RUN_SERVED_FLOWS, RUN_DEPLOYMENT_NAME)
-
-
-def _limit_from_env(env_var: str, default: int) -> int:
-    """A concurrency limit read from the environment, or ``default``."""
-    raw = os.environ.get(env_var)
-    if not raw:
-        return default
-    try:
-        return int(raw)
-    except ValueError:
-        logger.warning("Ignoring non-integer %s=%r, using %d", env_var, raw, default)
-        return default
-
-
-def concurrency_limit() -> int:
-    """How many flow runs one serve loop executes at once."""
-    return _limit_from_env(CONCURRENCY_ENV_VAR, DEFAULT_CONCURRENCY)
-
-
-def run_concurrency_limit() -> int:
-    """How many workflow runs execute at once. One by default: runs are heavy."""
-    return _limit_from_env(RUN_CONCURRENCY_ENV_VAR, DEFAULT_RUN_CONCURRENCY)
 
 
 def _configure_ephemeral_prefect() -> None:
@@ -143,39 +112,50 @@ def _start_serve_thread(
     return thread
 
 
-def is_serving() -> bool:
-    """Whether both local serve loops are up, the local-mode worker health check."""
-    return bool(
-        _serve_thread
-        and _serve_thread.is_alive()
-        and _run_serve_thread
-        and _run_serve_thread.is_alive()
-    )
+class LocalPrefect:
+    """The two local-mode serve loops, owned by one instance per process.
 
-
-def start_local_prefect() -> None:
-    """Serve the background flows in this process, on daemon threads.
-
-    Two loops: one for the interactive tasks, one for workflow runs, so a run
-    holding its slot for hours never starves a plot request. Idempotent, a
-    second call while already serving is a no-op. There is no graceful stop.
-    The threads are daemons and die with the process, which is what local mode
-    wants from a desktop app being closed.
+    Lives on ``app.state.local_prefect``, started once from the lifespan.
+    There is no graceful stop: the threads are daemons and die with the
+    process, which is what local mode wants from a desktop app being closed.
     """
-    global _serve_thread, _run_serve_thread  # noqa: PLW0603
-    if _serve_thread is not None:
-        return
 
-    _configure_ephemeral_prefect()
-    limit = concurrency_limit()
-    run_limit = run_concurrency_limit()
+    def __init__(self) -> None:
+        self._serve_thread: threading.Thread | None = None
+        self._run_serve_thread: threading.Thread | None = None
 
-    _serve_thread = _start_serve_thread(all_deployments, limit, "prefect-serve")
-    _run_serve_thread = _start_serve_thread(
-        run_deployments, run_limit, "prefect-serve-runs"
-    )
-    logger.info(
-        "Local Prefect serve loops started, concurrency %d (tasks) / %d (runs)",
-        limit,
-        run_limit,
-    )
+    @property
+    def is_serving(self) -> bool:
+        """Whether both local serve loops are up, the local-mode worker health check."""
+        return bool(
+            self._serve_thread
+            and self._serve_thread.is_alive()
+            and self._run_serve_thread
+            and self._run_serve_thread.is_alive()
+        )
+
+    def start(self) -> None:
+        """Serve the background flows in this process, on daemon threads.
+
+        Two loops: one for the interactive tasks, one for workflow runs, so a
+        run holding its slot for hours never starves a plot request.
+        Idempotent, a second call while already serving is a no-op.
+        """
+        if self._serve_thread is not None:
+            return
+
+        _configure_ephemeral_prefect()
+        limit = settings.worker_concurrency
+        run_limit = settings.run_concurrency
+
+        self._serve_thread = _start_serve_thread(
+            all_deployments, limit, "prefect-serve"
+        )
+        self._run_serve_thread = _start_serve_thread(
+            run_deployments, run_limit, "prefect-serve-runs"
+        )
+        logger.info(
+            "Local Prefect serve loops started, concurrency %d (tasks) / %d (runs)",
+            limit,
+            run_limit,
+        )

@@ -4,6 +4,9 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+# The assistant surface: missing from the instance, lacking an LLM config, or usable.
+AgentState = Literal["unavailable", "unconfigured", "ready"]
+
 
 class AuthCapabilities(BaseModel):
     """What the auth system offers, so the client knows which screens to show."""
@@ -12,6 +15,10 @@ class AuthCapabilities(BaseModel):
     registration_enabled: bool
     # True only while auth is on and no user exists yet, i.e. first-run bootstrap.
     setup_required: bool
+    password_login_enabled: bool
+    oidc_enabled: bool
+    # Login button label. None when OIDC is off.
+    oidc_provider_name: str | None
 
 
 class VersionResponse(BaseModel):
@@ -20,7 +27,7 @@ class VersionResponse(BaseModel):
     mode: Literal["local", "server"]
     auth_enabled: bool
     runs_enabled: bool
-    agent_enabled: bool
+    agent: AgentState
     # Models users may pick for the assistant. The first entry is the default.
     agent_models: list[str]
     auth: AuthCapabilities

@@ -775,10 +775,10 @@ export interface paths {
          * Create Agent Run
          * @description Dispatch a run in the session's project workdir.
          *
-         *     A provisioned project runs a keyed clone of its pinned workflow. A
-         *     registered project runs the user's checkout in place, like the runs route.
-         *     One creation path for every backend: ``dispatch_run`` picks the flow that
-         *     executes it.
+         *     A provisioned project runs its pinned workflow's workspace clone in
+         *     place. A registered project runs the user's checkout in place, like the
+         *     runs route. One creation path for every backend: ``dispatch_run`` picks
+         *     the flow that executes it.
          */
         post: operations["create_agent_run_api_v1_agent_runs_post"];
         delete?: never;
@@ -858,9 +858,8 @@ export interface paths {
          * Check Session Artifacts
          * @description Run the report and tracker checks at stage, for an owner or reader.
          *
-         *     Mirrors the back-channel check route the model itself uses. Registered
-         *     ahead of ``/artifacts/{name}`` so "check" is never swallowed as an
-         *     artifact name.
+         *     Registered ahead of ``/artifacts/{name}`` so check is never swallowed as
+         *     an artifact name.
          */
         get: operations["check_session_artifacts_api_v1_agent_sessions__session_id__artifacts_check_get"];
         put?: never;
@@ -882,8 +881,8 @@ export interface paths {
          * Get Session Artifact
          * @description Peek a session artifact for an owner or reader, never scaffolding it.
          *
-         *     Unlike the model's own back-channel read, an observer leaves no trace in
-         *     the session dir: a fresh report.md/tracker.yaml stay unwritten.
+         *     Unlike the model's own back-channel read, an observer leaves no trace.
+         *     A fresh report.md/tracker.yaml stay unwritten.
          */
         get: operations["get_session_artifact_api_v1_agent_sessions__session_id__artifacts__name__get"];
         put?: never;
@@ -977,8 +976,10 @@ export interface paths {
         put?: never;
         /**
          * Post Message
-         * @description Async on purpose. start_turn needs the running event loop, and a sync
-         *     route would execute in a threadpool thread without one.
+         * @description Async on purpose. turns.start needs the running event loop, and a sync
+         *     route would execute in a threadpool thread without one. Every DB touch
+         *     behind the refusals and the new message pair happens in `open_turn`,
+         *     off the loop.
          */
         post: operations["post_message_api_v1_agent_sessions__session_id__messages_post"];
         delete?: never;
@@ -1351,9 +1352,6 @@ export interface paths {
         /**
          * Browse Directories
          * @description List the immediate children of a directory, for picking one in the UI.
-         *
-         *     Directories and registerable network files (`.nc`, `.h5`, `.xlsx`).
-         *     Dot-prefixed names stay hidden, the same rule the workdir listing applies.
          */
         get: operations["browse_directories_api_v1_projects_browse_get"];
         put?: never;
@@ -2417,6 +2415,12 @@ export interface components {
         AuthCapabilities: {
             /** Enabled */
             enabled: boolean;
+            /** Oidc Enabled */
+            oidc_enabled: boolean;
+            /** Oidc Provider Name */
+            oidc_provider_name: string | null;
+            /** Password Login Enabled */
+            password_login_enabled: boolean;
             /** Registration Enabled */
             registration_enabled: boolean;
             /** Setup Required */
@@ -4062,8 +4066,11 @@ export interface components {
         };
         /** VersionResponse */
         VersionResponse: {
-            /** Agent Enabled */
-            agent_enabled: boolean;
+            /**
+             * Agent
+             * @enum {string}
+             */
+            agent: "unavailable" | "unconfigured" | "ready";
             /** Agent Models */
             agent_models: string[];
             auth: components["schemas"]["AuthCapabilities"];
@@ -4415,6 +4422,7 @@ export interface operations {
                 limit?: number;
                 sort_by?: string | null;
                 sort_dir?: ("asc" | "desc") | null;
+                /** @description JSON-encoded FilterAst (see backend.filters). */
                 filter_q?: string | null;
             };
             header?: never;
@@ -4536,6 +4544,7 @@ export interface operations {
                 limit?: number;
                 sort_by?: string | null;
                 sort_dir?: ("asc" | "desc") | null;
+                /** @description JSON-encoded FilterAst (see backend.filters). */
                 filter_q?: string | null;
             };
             header?: never;
@@ -4637,6 +4646,7 @@ export interface operations {
                 limit?: number;
                 sort_by?: string | null;
                 sort_dir?: ("asc" | "desc") | null;
+                /** @description JSON-encoded FilterAst (see backend.filters). */
                 filter_q?: string | null;
             };
             header?: never;
@@ -6173,6 +6183,7 @@ export interface operations {
                 limit?: number;
                 sort_by?: string | null;
                 sort_dir?: ("asc" | "desc") | null;
+                /** @description JSON-encoded FilterAst (see backend.filters). */
                 filter_q?: string | null;
             };
             header?: never;
@@ -6546,6 +6557,7 @@ export interface operations {
                 limit?: number;
                 sort_by?: string | null;
                 sort_dir?: ("asc" | "desc") | null;
+                /** @description JSON-encoded FilterAst (see backend.filters). */
                 filter_q?: string | null;
             };
             header?: never;
@@ -7306,6 +7318,7 @@ export interface operations {
                 limit?: number;
                 sort_by?: string | null;
                 sort_dir?: ("asc" | "desc") | null;
+                /** @description JSON-encoded FilterAst (see backend.filters). */
                 filter_q?: string | null;
             };
             header?: never;

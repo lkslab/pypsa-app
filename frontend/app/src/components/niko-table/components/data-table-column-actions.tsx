@@ -14,6 +14,7 @@
 import React from "react"
 
 import { TableColumnActions } from "../filters/table-column-actions"
+import type { RowData } from "../types"
 import { useColumnHeaderContext } from "./data-table-column-header"
 
 /**
@@ -30,7 +31,7 @@ import { useColumnHeaderContext } from "./data-table-column-header"
  * </DataTableColumnActions>
  * ```
  */
-export function DataTableColumnActions<TData, TValue>(
+export function DataTableColumnActions<TData extends RowData, TValue>(
   props: Omit<React.ComponentProps<typeof TableColumnActions>, "isActive"> & {
     /** Override to manually set active state */
     isActive?: boolean

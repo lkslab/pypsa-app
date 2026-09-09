@@ -49,18 +49,12 @@ class JobCreate(BaseModel):
         description="Git URL (https://...repo.git) to clone, or local path "
         "for a directory mounted into the container.",
     )
-    workdir_key: str | None = Field(
-        None,
-        description="Persistent workdir identifier. The job runs inside "
-        "{workdir_root}/{workdir_key}, reused across jobs. "
-        "Requires a git-URL workflow.",
-    )
     workdir_path: str | None = Field(
         None,
         description="Absolute path of an existing git checkout to run in place. "
         "The working tree is executed as-is: never cloned, never checked out, "
-        "git state never modified. Mutually exclusive with workdir_key; when "
-        "set, workflow is informational only.",
+        "git state never modified. workflow is informational only when set, "
+        "and git_ref is rejected since there is nothing to check out.",
     )
     git_ref: str | None = Field(
         None,
@@ -88,14 +82,9 @@ class JobCreate(BaseModel):
     )
 
     @model_validator(mode="after")
-    def _validate_workdir_source(self) -> JobCreate:
-        if self.workdir_key is not None and self.workdir_path is not None:
-            msg = "workdir_key and workdir_path are mutually exclusive"
-            raise ValueError(msg)
-        if self.workdir_key is not None and not self.workflow.startswith(
-            ("http://", "https://")
-        ):
-            msg = "workdir_key requires a git-URL workflow"
+    def _validate_workdir_path_with_ref(self) -> JobCreate:
+        if self.workdir_path is not None and self.git_ref is not None:
+            msg = "workdir_path does not support git_ref; the working tree runs as-is"
             raise ValueError(msg)
         return self
 
@@ -104,14 +93,6 @@ class JobCreate(BaseModel):
     def _validate_workdir_path(cls, v: str | None) -> str | None:
         if v is not None and not PurePath(v).is_absolute():
             msg = "workdir_path must be an absolute path"
-            raise ValueError(msg)
-        return v
-
-    @field_validator("workdir_key")
-    @classmethod
-    def _validate_workdir_key(cls, v: str | None) -> str | None:
-        if v is not None and (not v or "/" in v or "\\" in v or ".." in v):
-            msg = "workdir_key must not contain '/', '\\', or '..'"
             raise ValueError(msg)
         return v
 
@@ -133,7 +114,6 @@ class JobResponse(BaseModel):
     job_id: str
     status: JobStatus
     workflow: str | None = None
-    workdir_key: str | None = None
     workdir_path: str | None = None
     configfile: str | None = None
     git_ref: str | None = None

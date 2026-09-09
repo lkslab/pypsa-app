@@ -80,34 +80,6 @@ class TestJobCreateValidation:
             )
 
 
-class TestWorkdirKeyValidation:
-    def test_valid_with_git_url(self):
-        job = JobCreate(
-            workflow="https://example.com/repo.git", workdir_key="project-1"
-        )
-        assert job.workdir_key == "project-1"
-
-    def test_slash_rejected(self):
-        with pytest.raises(ValidationError, match="workdir_key"):
-            JobCreate(workflow="https://example.com/repo.git", workdir_key="a/b")
-
-    def test_backslash_rejected(self):
-        with pytest.raises(ValidationError, match="workdir_key"):
-            JobCreate(workflow="https://example.com/repo.git", workdir_key="a\\b")
-
-    def test_dotdot_rejected(self):
-        with pytest.raises(ValidationError, match="workdir_key"):
-            JobCreate(workflow="https://example.com/repo.git", workdir_key="..")
-
-    def test_empty_string_rejected(self):
-        with pytest.raises(ValidationError, match="workdir_key"):
-            JobCreate(workflow="https://example.com/repo.git", workdir_key="")
-
-    def test_requires_git_url_workflow(self):
-        with pytest.raises(ValidationError, match="workdir_key"):
-            JobCreate(workflow="/local/dir", workdir_key="project-1")
-
-
 class TestEnsureUtc:
     def test_none_returns_none(self):
         assert _ensure_utc(None) is None

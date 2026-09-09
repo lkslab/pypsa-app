@@ -16,11 +16,16 @@ import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from sqlalchemy import select
+
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import RegistrationError
 from pypsa_app.backend.models import Project, User, Visibility
+from pypsa_app.backend.process.command import GitError
+from pypsa_app.backend.schemas.project import DirectoryEntry, DirectoryListingResponse
 from pypsa_app.backend.services import workdir_git
-from pypsa_app.backend.services.project_workdir import ensure_app_dir
+from pypsa_app.backend.services.project_workdir import ensure_app_dir, exclude_app_dir
+from pypsa_app.backend.services.record import SUPPORTED_SOURCE_SUFFIXES
 from pypsa_app.backend.utils.validation import is_http_git_url
 from pypsa_app.constants import APP_DIR_NAME
 
@@ -29,16 +34,14 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# The exclude line, directory-anchored so it never matches a file.
-_EXCLUDE_LINE = f"{APP_DIR_NAME}/"
-
 
 def register_project_dir(db: Session, path: Path, user: User) -> Project:
     """Adopt an existing checkout at ``path`` as a project owned by ``user``.
 
-    Reattaches when the directory already carries a live project identity,
-    otherwise creates the row and stamps the directory. The workflow url is read
-    off `origin` for display only, so any scheme (or no remote at all) is fine.
+    Reattaches when the directory already carries a live project identity or
+    sits at a path the app already knows, otherwise creates the row. Either
+    way the directory ends up stamped. The workflow url is read off `origin`
+    for display only, so any scheme (or no remote at all) is fine.
     """
     _validate_checkout(path)
 
@@ -55,9 +58,10 @@ def register_project_dir(db: Session, path: Path, user: User) -> Project:
         db.add(project)
         db.commit()
         db.refresh(project)
+    if _stored_project_id(path) != project.id:
         _write_identity(project)
 
-    _exclude_app_dir(path)
+    exclude_app_dir(path, best_effort=True)
     logger.info(
         "Registered project directory",
         extra={"project_id": str(project.id), "path": str(path)},
@@ -82,7 +86,7 @@ def clone_and_register(
 
     try:
         workdir_git.clone_repo(workflow_url, target, ref)
-    except workdir_git.GitReadError as exc:
+    except GitError as exc:
         raise RegistrationError(422, f"clone failed: {exc}") from exc
 
     with new_session() as db:
@@ -91,6 +95,53 @@ def clone_and_register(
             msg = f"user {user_id} not found"
             raise RegistrationError(404, msg)
         return str(register_project_dir(db, target, user).id)
+
+
+def browse_directory(path: str | None) -> DirectoryListingResponse:
+    """List the immediate children of a directory, for picking one in the UI.
+
+    Directories and registerable network files (`.nc`, `.h5`, `.xlsx`).
+    Dot-prefixed names stay hidden, the same rule the workdir listing applies.
+    """
+    root = Path(path).expanduser() if path else Path.cwd()
+    if not root.is_absolute():
+        raise RegistrationError(422, "path must be absolute")
+    if not root.is_dir():
+        raise RegistrationError(404, "Directory not found")
+    try:
+        children = sorted(root.iterdir(), key=lambda child: child.name.lower())
+    except OSError as exc:
+        raise RegistrationError(403, "Directory not readable") from exc
+
+    entries = []
+    for child in children:
+        if child.name.startswith("."):
+            continue
+        if child.is_dir():
+            entries.append(
+                DirectoryEntry(
+                    name=child.name,
+                    path=str(child),
+                    kind="dir",
+                    is_git_repo=_is_git_repo(child),
+                )
+            )
+        elif child.is_file() and child.suffix.lower() in SUPPORTED_SOURCE_SUFFIXES:
+            entries.append(
+                DirectoryEntry(name=child.name, path=str(child), kind="file")
+            )
+    # Directories first, so the way down the tree is not buried in files.
+    entries.sort(key=lambda entry: entry.kind != "dir")
+    parent = str(root.parent) if root.parent != root else None
+    return DirectoryListingResponse(path=str(root), parent=parent, entries=entries)
+
+
+def _is_git_repo(path: Path) -> bool:
+    """Whether a directory is a checkout, tolerating one we cannot look into."""
+    try:
+        return (path / ".git").is_dir()
+    except OSError:
+        return False
 
 
 def _validate_checkout(path: Path) -> None:
@@ -124,17 +175,25 @@ def _validate_clone_target(target: Path) -> None:
 def _reattach(db: Session, path: Path) -> Project | None:
     """The project this directory already belongs to, repointed at ``path``.
 
-    Returns None when the directory carries no identity, an unreadable one,
-    or one naming a project that no longer exists, all of which fall back to
-    registering fresh rather than failing.
+    Two ways in. The directory carries a live identity (it was moved), or it
+    carries none but sits at a path a project row already owns (its checkout
+    was deleted and cloned again, taking the identity file with it). The
+    second repins the row to the new checkout, since the old pin may not even
+    exist in it. Returns None when the directory carries no identity, an
+    unreadable one, or one naming a project that no longer exists, and no row
+    owns its path, all of which fall back to registering fresh rather than
+    failing on the unique path.
     """
     project_id = _stored_project_id(path)
-    if project_id is None:
-        return None
-    project = db.get(Project, project_id)
-    if project is None:
-        return None
-    project.path = str(path)
+    project = db.get(Project, project_id) if project_id is not None else None
+    if project is not None:
+        project.path = str(path)
+    else:
+        project = db.scalar(select(Project).where(Project.path == str(path)))
+        if project is None:
+            return None
+        project.workflow_url = workdir_git.origin_url(path)
+        project.workflow_sha = workdir_git.head_sha_at(path)
     db.commit()
     db.refresh(project)
     return project
@@ -154,25 +213,3 @@ def _write_identity(project: Project) -> None:
     """Stamp the directory with the project it belongs to, overwriting a stale id."""
     identity = ensure_app_dir(project) / "project.json"
     identity.write_text(json.dumps({"project_id": str(project.id)}))
-
-
-def _exclude_app_dir(path: Path) -> None:
-    """Keep `.pypsa-app/` out of the user's git status. Idempotent.
-
-    `.git/info/exclude` rather than `.gitignore`, because the ignore file is the
-    user's tracked content and this is the app's business alone.
-    """
-    info = path / ".git" / "info"
-    exclude = info / "exclude"
-    try:
-        current = exclude.read_text() if exclude.exists() else ""
-        if _EXCLUDE_LINE in [line.strip() for line in current.splitlines()]:
-            return
-        info.mkdir(parents=True, exist_ok=True)
-        separator = "" if current == "" or current.endswith("\n") else "\n"
-        with exclude.open("a") as handle:
-            handle.write(f"{separator}{_EXCLUDE_LINE}\n")
-    except OSError:
-        # A read-only .git costs the user a dirty status line, not a failed
-        # registration.
-        logger.warning("Could not write %s", exclude)

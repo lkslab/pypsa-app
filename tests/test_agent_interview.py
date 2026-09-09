@@ -43,7 +43,6 @@ def _full_request() -> TurnRequest:
         ),
         app=AppConfig(base_url="http://app:8000", turn_token="tok"),
         exec=ExecConfig(
-            projects_root="/nonexistent/projects",
             python="python3",
             timeout=30,
             output_cap=4096,
@@ -52,6 +51,7 @@ def _full_request() -> TurnRequest:
         project=ProjectDirInfo(
             project_id="dead0000-0000-0000-0000-000000000000",
             workflow_url="http://repo",
+            workdir="/nonexistent/projects/dead0000-0000-0000-0000-000000000000",
         ),
         knowledge=KnowledgeConfig(root="/nonexistent/knowledge", token=None),
     )

@@ -87,8 +87,19 @@ jobs:
         files: frontend/app/coverage/lcov.info
         flags: frontend
 
+  compose:
+    name: Compose config
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    timeout-minutes: 10
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+    - name: Validate compose stacks
+      run: bash scripts/check_compose.sh
+
   lint:
-    name: Lint + Mypy
+    name: Pre-commit + Mypy
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 20
     steps:
@@ -104,13 +115,17 @@ jobs:
         python-version: "3.13"
 
     - name: Install dependencies
-      run: uv sync --extra dev --extra server --extra runs --extra agent
+      run: uv sync --extra dev --extra server
 
-    # Repo-wide, matching the Makefile. Pyproject excludes govern what it skips.
-    - name: Lint (ruff)
-      run: |
-        uv run --no-sync ruff check .
-        uv run --no-sync ruff format --check .
+    - name: Cache pre-commit environments
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.3.0
+      with:
+        path: ~/.cache/pre-commit
+        key: pre-commit-${{ hashFiles('.pre-commit-config.yaml') }}
+
+    # All extras are installed above, so pre-commit's local hooks (which need the app installed) run here too.
+    - name: Pre-commit
+      run: uv run --no-sync pre-commit run --all-files --show-diff-on-failure
 
     - name: Type-check (mypy strict)
       run: uv run --no-sync mypy
@@ -155,17 +170,8 @@ jobs:
 
     - name: Install dependencies and built wheel
       run: |
-        uv sync --extra dev --extra server --extra runs --extra agent --no-install-project
+        uv sync --extra dev --extra server --no-install-project
         uv pip install dist/*.whl
-
-    # Generated-from-source files, committed for reviewable diffs. A stale one
-    # means someone changed a route or Setting and forgot to regenerate.
-    - name: Check generated files are current
-      if: matrix.backend == 'sqlite'
-      run: |
-        uv run --no-sync python scripts/generate_settings_docs.py
-        uv run --no-sync python scripts/dump_openapi.py
-        git diff --exit-code docs/configuration.md compose/.env.example openapi.json
 
     # The whole suite, not `-k <backend>`: only the migration tests carry a
     # backend in their node ids, so filtering by it dropped every other test
@@ -180,12 +186,12 @@ jobs:
           -e POSTGRES_USER=test -e POSTGRES_PASSWORD=test -e POSTGRES_DB=test postgres:18-alpine
         PORT=$(docker port "$CID" 5432/tcp | head -1 | sed 's/.*://')
         echo "TEST_POSTGRES_URL=postgresql+psycopg2://test:test@localhost:$PORT/test" >> "$GITHUB_ENV"
-        for i in $(seq 1 30); do docker exec "$CID" pg_isready -U test -d test && exit 0; sleep 2; done
+        for _ in $(seq 1 30); do docker exec "$CID" pg_isready -U test -d test && exit 0; sleep 2; done
         docker logs "$CID"; exit 1
     - name: Run pytest
       run: >
         uv run --no-sync pytest -v
-        --cov=pypsa_app --junitxml=junit.xml -o junit_family=legacy
+        --cov --junitxml=junit.xml -o junit_family=legacy
         && uv run --no-sync coverage xml
 
     - name: Upload coverage to Codecov
@@ -233,8 +239,10 @@ jobs:
         cache: npm
         cache-dependency-path: frontend/app/package-lock.json
 
+    # server extra: the shared tests/conftest.py imports the server-mode OIDC
+    # module (authlib), so the integration suite needs it to collect.
     - name: Install dependencies
-      run: uv sync --extra dev
+      run: uv sync --extra dev --extra server
 
     # Persists pixi/rattler's package cache (PIXI_CACHE_DIR in compose.yaml)
     # across runs, so the fixture workflow's conda env installs from a warm

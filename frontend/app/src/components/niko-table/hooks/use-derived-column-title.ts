@@ -1,5 +1,6 @@
-import type { Column } from "@tanstack/react-table"
+import type { RowData } from "@tanstack/react-table"
 import * as React from "react"
+import type { DataTableColumn } from "../types"
 import { formatLabel } from "../lib/format"
 
 /**
@@ -26,8 +27,8 @@ import { formatLabel } from "../lib/format"
  * const derivedTitle = useDerivedColumnTitle(column, "first_name")
  * Returns "First Name" (formatted from accessorKey)
  */
-export function useDerivedColumnTitle<TData>(
-  column: Column<TData, unknown> | undefined,
+export function useDerivedColumnTitle<TData extends RowData, TValue = unknown>(
+  column: DataTableColumn<TData, TValue> | undefined,
   accessorKey: string,
   title?: string,
 ): string {

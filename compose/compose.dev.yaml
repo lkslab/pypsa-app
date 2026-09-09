@@ -2,7 +2,7 @@
 # topology as the PR previews (compose.preview.yaml), plus watchtower labels so
 # it tracks the :main image, and re-enabled registration. Never `down -v`'d, so
 # preview_data persists. Brought up once:
-#   PYPSA_APP_IMAGE=ghcr.io/pypsa/pypsa-app:main PREVIEW_NAME=dev PREVIEW_HOST=dev.pypsa.org \
+#   PYPSA_APP_IMAGE=ghcr.io/lkslab/pypsa-app:main PREVIEW_NAME=dev PREVIEW_HOST=dev.pypsa.org \
 #   docker compose -p pypsa-dev -f compose/compose.yaml -f compose/compose.test.yaml \
 #     -f compose/compose.preview.yaml -f compose/compose.dev.yaml --env-file <preview.env> up -d
 name: pypsa-app

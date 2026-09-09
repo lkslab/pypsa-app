@@ -24,12 +24,44 @@ from sqlalchemy.orm import Session
 import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.api.deps import get_current_user_optional
 from pypsa_app.backend.api.error_handlers import install_exception_handlers
+from pypsa_app.backend.auth import oidc as oidc_module
 from pypsa_app.backend.auth import session as session_module
 from pypsa_app.backend.database import _session_factory, get_engine, new_session
 from pypsa_app.backend.migrations import run_migrations
 from pypsa_app.backend.models import User, UserRole
+from pypsa_app.backend.services.agent.turns import TurnRegistry
+from pypsa_app.backend.services.backend_registry import BackendRegistry
 from pypsa_app.backend.services.record import write_network_record
 from pypsa_app.backend.settings import settings
+
+
+class FakeFlowRedis:
+    """In-memory stand-in for the generic key ops oidc.py's flow store uses.
+
+    Covers setex, get, getdel and delete, the subset of the redis-py surface
+    the OIDC state store touches. TTL is accepted but not clock-driven,
+    tests that need an expired key call expire_now instead of sleeping.
+    """
+
+    def __init__(self) -> None:
+        self._kv: dict[str, str] = {}
+
+    def setex(self, key: str, ttl: int, value: str) -> None:
+        del ttl  # matches redis-py's signature, TTL is not clock-enforced here
+        self._kv[key] = value
+
+    def get(self, key: str) -> str | None:
+        return self._kv.get(key)
+
+    def getdel(self, key: str) -> str | None:
+        return self._kv.pop(key, None)
+
+    def delete(self, key: str) -> int:
+        return 1 if self._kv.pop(key, None) is not None else 0
+
+    def expire_now(self, key: str) -> None:
+        """Simulate the key's TTL having elapsed."""
+        self._kv.pop(key, None)
 
 
 class FakeSessionStore:
@@ -46,6 +78,9 @@ class FakeSessionStore:
         # session_id -> (user_id, remaining_ttl_seconds)
         self._sessions: dict[str, tuple[UUID, int]] = {}
         self.expire_calls = 0
+        # Backs oidc.py's flow-state store, which reaches through
+        # get_session_store().redis_client rather than a session-specific method.
+        self.redis_client = FakeFlowRedis()
 
     def create_session(self, user_id: UUID) -> str:
         session_id = secrets.token_urlsafe(32)
@@ -106,6 +141,7 @@ def fake_session_store(
     import pypsa_app.backend.auth.authenticate as authenticate_module
 
     monkeypatch.setattr(authenticate_module, "get_session_store", lambda: store)
+    monkeypatch.setattr(oidc_module, "get_session_store", lambda: store)
     return store
 
 
@@ -239,6 +275,20 @@ def fresh_engine():
     _session_factory.cache_clear()
 
 
+@pytest.fixture(autouse=True)
+def _fresh_oidc_client():
+    """Rebuild the cached OIDC client per test.
+
+    OIDCClient snapshots settings.oidc_* at construction, so a client cached
+    from one test's monkeypatched settings would otherwise leak into the
+    next test module (get_oidc_client is process-lifetime @lru_cache,
+    same shape as get_engine above).
+    """
+    oidc_module.get_oidc_client.cache_clear()
+    yield
+    oidc_module.get_oidc_client.cache_clear()
+
+
 @pytest.fixture(scope="session")
 def _prefect_harness() -> Iterator[None]:
     """One throwaway Prefect API server for the whole test session.
@@ -289,19 +339,20 @@ def _eager_flow_runs(request: pytest.FixtureRequest, fresh_engine, monkeypatch):
     theirs, so a still-running flow finishes against its own test's engine and
     settings instead of leaking into the next.
     """
-    import pypsa_app.backend.main as main_module
     from pypsa_app.backend.services import run_dispatch
     from pypsa_app.backend.tasks import dispatch
-
-    # A lifespan run in an unrelated test must not start the real serve loop.
-    # The daemon thread and its environment edits are process-wide and would
-    # outlive the test that spawned them.
-    monkeypatch.setattr(main_module, "start_local_prefect", lambda: None)
+    from pypsa_app.backend.tasks.serving import LocalPrefect
 
     if request.node.get_closest_marker("prefect_serve"):
         request.getfixturevalue("_prefect_harness")
         yield
         return
+
+    # A lifespan run in an unrelated test must not start the real serve loop,
+    # since the daemon thread and its env edits are process-wide and would
+    # outlive the test. A `prefect_serve` test skips this patch and drives its
+    # own `LocalPrefect` instance for real.
+    monkeypatch.setattr(LocalPrefect, "start", lambda self: None)
 
     if not request.node.get_closest_marker("prefect"):
 
@@ -376,6 +427,10 @@ def app_factory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
         app = FastAPI()
         install_exception_handlers(app)
+        # Empty by default: a test that needs a backend registers it on this
+        # same instance (app.state.backend_registry), mirroring create_app.
+        app.state.backend_registry = BackendRegistry()
+        app.state.turns = TurnRegistry()
         for router, prefix in routers:
             app.include_router(router, prefix=prefix)
 

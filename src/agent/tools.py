@@ -20,7 +20,7 @@ from agent.artifact_tools import artifact_toolset
 from agent.baseline_tools import baseline_toolset
 from agent.bundle_tools import bundle_toolset
 from agent.check_tools import check_toolset
-from agent.deps import TurnDeps, back_channel_error
+from agent.deps import TurnDeps, back_channel_error, json_dict, json_list
 from agent.deps import headers as _headers
 from agent.executor import ExecResult
 from agent.interview import CONSULTANT, study_instructions
@@ -56,7 +56,7 @@ async def list_networks(ctx: RunContext[TurnDeps]) -> list[dict[str, Any]]:
         f"{ctx.deps.app_base_url}/api/v1/agent/networks", headers=_headers(ctx.deps)
     )
     response.raise_for_status()
-    return response.json()
+    return json_list(response)
 
 
 async def _exec_enabled(
@@ -74,7 +74,7 @@ def project_instructions(ctx: RunContext[TurnDeps]) -> str:
     deps = ctx.deps
     if deps.exec_config is None or deps.project is None:
         return ""
-    root = _project_dir_path(deps.exec_config, deps.project)
+    root = _project_dir_path(deps.project)
     workflow = deps.project.workflow_url or "the project workflow"
     return (
         f"This session works in {root}, a checkout of {workflow}; tool paths "
@@ -99,9 +99,9 @@ def session_instructions(ctx: RunContext[TurnDeps]) -> str:
     return ctx.deps.instructions or ""
 
 
-def _project_dir_path(exec_config: ExecConfig, project: ProjectDirInfo) -> Path:
+def _project_dir_path(project: ProjectDirInfo) -> Path:
     """The project directory the session's exec tools operate in."""
-    return Path(exec_config.projects_root) / project.project_id
+    return Path(project.workdir)
 
 
 def _require_project_dir(deps: TurnDeps) -> tuple[ExecConfig, Path]:
@@ -112,7 +112,7 @@ def _require_project_dir(deps: TurnDeps) -> tuple[ExecConfig, Path]:
     if deps.project is None:  # pragma: no cover, tools hidden without a project
         msg = "This session has no project."
         raise ModelRetry(msg)
-    return deps.exec_config, _project_dir_path(deps.exec_config, deps.project)
+    return deps.exec_config, _project_dir_path(deps.project)
 
 
 def _safe_path(root: Path, user_path: str) -> Path:
@@ -149,7 +149,7 @@ async def create_workspace_impl(
     except httpx.HTTPError as e:
         return {"error": f"Could not create the workspace: {e}"}
     if response.is_success:
-        return response.json()
+        return json_dict(response)
     # Only the workspace-exists 409 means a prior call materialized it. Other 409s
     # (e.g. a pin conflict) must surface as errors, so match its exact phrase.
     detail = _back_channel_error(response)
@@ -197,7 +197,7 @@ async def snakemake_impl(
     except httpx.HTTPError as e:
         return {"error": f"Could not dispatch the run: {e}"}
     if response.is_success:
-        return response.json()
+        return json_dict(response)
     return {"error": _back_channel_error(response)}
 
 
@@ -211,7 +211,7 @@ async def get_run_status_impl(deps: TurnDeps, run_id: str) -> dict[str, Any]:
     except httpx.HTTPError as e:
         return {"error": f"Could not fetch run status: {e}"}
     if response.is_success:
-        return response.json()
+        return json_dict(response)
     return {"error": _back_channel_error(response)}
 
 
@@ -338,7 +338,7 @@ async def promote_network_impl(
     except httpx.HTTPError as e:
         return {"error": f"Could not promote the network: {e}"}
     if response.is_success:
-        return response.json()
+        return json_dict(response)
     return {"error": _back_channel_error(response)}
 
 
@@ -365,7 +365,7 @@ async def attach_figure_impl(
         raise ModelRetry(msg) from e
     if not response.is_success:
         raise ModelRetry(_back_channel_error(response))
-    return response.json()
+    return json_dict(response)
 
 
 @agent.tool
@@ -379,7 +379,7 @@ async def save_report(
         json={"name": name, "markdown": markdown},
     )
     response.raise_for_status()
-    return response.json()
+    return json_dict(response)
 
 
 @agent.tool(prepare=_exec_enabled)

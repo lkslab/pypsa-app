@@ -16,7 +16,7 @@ FOLLOW = nohup $(COMPOSE) logs -f > .compose.log 2>&1 & echo "logs -> .compose.l
 # after one `make dev` frontend edits are live (hard-refresh); backend uses --reload.
 WATCH = cd frontend/app && nohup npx vite build --watch > ../../.vite.log 2>&1 & echo "frontend watch -> .vite.log"
 
-.PHONY: dev check migration down logs test-stack-up test-stack-up-isolated test-stack-down test-stack-down-isolated test-integration test-e2e
+.PHONY: dev check check-compose migration down logs test-stack-up test-stack-up-isolated test-stack-down test-stack-down-isolated test-integration test-e2e
 
 # Regenerate the single squashed Alembic revision, bumping its id. Deletes the
 # current revision and autogenerates a fresh one from the models, then applies
@@ -42,19 +42,22 @@ dev:
 
 # Every check the repo has, run before committing, ordered fastest-to-fail first.
 # One `uv sync` up front, then `--no-sync`, so all three Python steps share one
-# environment. ruff runs repo-wide (pyproject excludes govern what it skips).
+# environment. pre-commit is the lint gate, matching CI's Pre-commit + Mypy job.
 # pytest keeps the stack-dependent suites out via the marker in pyproject.toml.
 # design-lint.sh runs before the frontend lint step since it is the fastest
 # frontend check (grep, no toolchain).
 check:
 	uv sync --extra dev --extra server --extra runs --extra agent
-	uv run --no-sync ruff check .
-	uv run --no-sync ruff format --check .
+	uv run --no-sync pre-commit run --all-files
 	uv run --no-sync mypy
 	uv run --no-sync pytest
 	bash scripts/design-lint.sh
 	cd frontend/app && npm run lint
 	cd frontend/app && npm run build
+
+# Docker-only, so kept out of `check`, which stays Docker-free.
+check-compose:
+	bash scripts/check_compose.sh
 
 # Stops the stack and the disowned frontend watcher.
 down:
@@ -93,7 +96,7 @@ test-stack-down-isolated:
 # on the command line overrides the ini's `-m 'not integration'`, which is what
 # keeps these out of a plain `uv run pytest`.
 test-integration:
-	uv run --extra dev pytest tests/integration -m integration -v
+	uv run --extra dev --extra server pytest tests/integration -m integration -v
 
 # The browser journeys against the stack `test-stack-up` boots. Run that first.
 # No `--with-deps`, since it shells out to `sudo apt-get` and would prompt for a

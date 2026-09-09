@@ -53,8 +53,12 @@ function LocationProbe() {
   return <div data-testid="location">{pathname}</div>
 }
 
-const setup = ({ projects = [project], agentEnabled = false, mode = "server" as "server" | "local" } = {}) => {
-  http.route("/api/v1/version/", { ...VERSION, mode, agent_enabled: agentEnabled })
+const setup = ({
+  projects = [project],
+  agent = "unavailable" as "unavailable" | "unconfigured" | "ready",
+  mode = "server" as "server" | "local",
+} = {}) => {
+  http.route("/api/v1/version/", { ...VERSION, mode, agent })
   http.route("/api/v1/auth/me", { ...ME, id: project.user_id })
   http.route("/api/v1/projects/", {
     data: projects,
@@ -192,7 +196,7 @@ describe("ProjectsListPage new chat", () => {
   const NEW_ID = "44444444-4444-4444-4444-444444444444"
 
   it("makes a project, a session in it, and opens the workspace on that session", async () => {
-    setup({ agentEnabled: true })
+    setup({ agent: "ready" })
     await screen.findByText("Nordics 2040")
 
     // The standing body answers the POST that creates the session, off the GET schema.
@@ -212,8 +216,14 @@ describe("ProjectsListPage new chat", () => {
     expect(useWorkspaceLayout.getState().activeSessions[NEW_ID]).toBe("s9")
   })
 
-  it("stays out of the way where the agent is not enabled", async () => {
-    setup({ agentEnabled: false })
+  it("stays out of the way while the assistant is unconfigured", async () => {
+    setup({ agent: "unconfigured" })
+    await screen.findByText("Nordics 2040")
+    expect(screen.queryByRole("button", { name: /start chat/i })).not.toBeInTheDocument()
+  })
+
+  it("stays out of the way where the instance has no assistant", async () => {
+    setup({ agent: "unavailable" })
     await screen.findByText("Nordics 2040")
     expect(screen.queryByRole("button", { name: /start chat/i })).not.toBeInTheDocument()
   })

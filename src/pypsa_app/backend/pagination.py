@@ -1,34 +1,46 @@
-"""Shared pagination and sorting utilities for list endpoints."""
+"""Shared pagination and sorting utilities for list endpoints.
+
+Below the API layer: services import this directly, and the API layer binds
+`PaginationParams`/`FilteredListParams` as a query-parameter group through
+`fastapi.Query()`, so this module itself carries no FastAPI import.
+"""
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Literal
 
-from fastapi import HTTPException, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import Select, func, select
+
+from pypsa_app.backend.errors import DomainError
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
+
+
+class PaginationError(DomainError):
+    """A pagination request named a `sort_by` outside the allowed set."""
+
+    status_code = 422
 
 
 class PaginationParams(BaseModel):
     # Bounded here rather than left to the database: SQLite clamps a negative
     # offset and postgres raises, so the same request 200s or 500s depending on
     # the deployment. An unbounded limit is a way to ask for the whole table.
-    offset: int = Query(0, ge=0)
-    limit: int = Query(100, ge=1, le=500)
+    offset: int = Field(0, ge=0)
+    limit: int = Field(100, ge=1, le=500)
     sort_by: str | None = None
     # None means "not asked for", so the endpoint's own default direction can
     # apply. Defaulting to "asc" here made an explicit sort_dir indistinguishable
     # from an absent one, and the absent case won.
-    sort_dir: Literal["asc", "desc"] | None = Query(None)
+    sort_dir: Literal["asc", "desc"] | None = None
 
 
 class FilteredListParams(PaginationParams):
     """Pagination + an optional FilterAst payload used by list endpoints."""
 
-    filter_q: str | None = Query(
+    filter_q: str | None = Field(
         None, description="JSON-encoded FilterAst (see backend.filters)."
     )
 
@@ -62,7 +74,8 @@ def apply_pagination(
 
     sort_col_name = params.sort_by or default_sort
     if sort_col_name not in allowed_sort_fields:
-        raise HTTPException(422, f"Cannot sort by {sort_col_name!r}")
+        msg = f"Cannot sort by {sort_col_name!r}"
+        raise PaginationError(msg)
     sort_col = getattr(model, sort_col_name)
     # An explicit sort_dir always wins. Without one, sorting by a named column
     # ascends, and the endpoint's default column uses its default direction —

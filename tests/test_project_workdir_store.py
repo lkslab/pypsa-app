@@ -19,6 +19,7 @@ from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import PayloadTooLargeError, UnsupportedSourceError
 from pypsa_app.backend.models import Project, Run, User, Visibility
+from pypsa_app.backend.services.backend_registry import BackendRegistry
 from pypsa_app.backend.services.network_queries import delete_network_and_record
 from pypsa_app.backend.services.project import delete_project_cascade
 from pypsa_app.backend.services.project_workdir import (
@@ -40,6 +41,7 @@ from pypsa_app.backend.services.project_workdir import (
     read_baseline_config,
     resolve_workdir_file,
     session_dir,
+    under_projects_root,
     write_baseline_config,
     write_workdir_file,
 )
@@ -124,6 +126,22 @@ def test_explicit_projects_root_wins(app_factory, tmp_path: Path) -> None:
     app_factory(projects_root=str(tmp_path / "proot"))
 
     assert settings.projects_path == tmp_path / "proot"
+
+
+def test_under_projects_root_is_true_for_a_provisioned_project(app_factory) -> None:
+    app_factory()
+    project = _detached()
+
+    assert under_projects_root(project_dir(project)) is True
+
+
+def test_under_projects_root_is_false_for_a_registered_path_outside_it(
+    app_factory, tmp_path: Path
+) -> None:
+    app_factory()
+    project = _detached(path=str(tmp_path / "elsewhere" / "wf"))
+
+    assert under_projects_root(project_dir(project)) is False
 
 
 def test_app_dir_is_dot_hidden_inside_the_workdir(store_env) -> None:
@@ -702,7 +720,7 @@ def test_cascade_delete_removes_the_workdir(promote_env) -> None:
     db.commit()
     workdir = project_dir(project)
 
-    delete_project_cascade(project, db)
+    delete_project_cascade(project, db, BackendRegistry())
 
     assert not workdir.exists()
 
@@ -731,7 +749,7 @@ def test_cascade_delete_keeps_a_registered_directory(
     db.commit()
     owned = Path(project.path)
 
-    delete_project_cascade(project, db)
+    delete_project_cascade(project, db, BackendRegistry())
 
     assert owned.is_dir()
     assert source.exists()

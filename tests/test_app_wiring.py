@@ -76,6 +76,23 @@ def test_oauth_login_route_is_gone() -> None:
     assert response.status_code == 404
 
 
+def test_oidc_router_is_absent_when_oidc_unconfigured() -> None:
+    """auth_enabled alone is not enough, oidc also needs issuer/client/secret."""
+    app = build_authenticated()
+
+    assert not any(p.startswith(f"{API_V1_PREFIX}/auth/oidc") for p in paths(app))
+
+
+def test_oidc_router_is_present_once_oidc_is_configured() -> None:
+    app = build_authenticated(
+        oidc_issuer_url="https://idp.example.com",
+        oidc_client_id="client",
+        oidc_client_secret="secret",
+    )
+
+    assert any(p.startswith(f"{API_V1_PREFIX}/auth/oidc") for p in paths(app))
+
+
 def test_runs_are_absent_without_a_configured_backend() -> None:
     # A backend is a server-mode concept; server with none mounts no runs.
     assert not any(
@@ -140,6 +157,18 @@ def test_version_reports_local_mode_without_auth(
     assert body["auth_enabled"] is False
 
 
+def test_version_reports_runs_enabled_in_local_mode(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A plain local install always carries runs, no extra gates it."""
+    monkeypatch.setattr(settings_module.settings, "mode", "local")
+    _migrate(monkeypatch, tmp_path)
+
+    body = TestClient(build()).get(VERSION_PATH).json()
+
+    assert body["runs_enabled"] is True
+
+
 def test_version_reports_server_mode_with_auth(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -161,7 +190,7 @@ def test_version_agent_flags_flip_after_a_settings_put(
     client = TestClient(build())
 
     before = client.get(VERSION_PATH).json()
-    assert before["agent_enabled"] is False
+    assert before["agent"] == "unconfigured"
     assert before["agent_models"] == []
 
     client.put(
@@ -170,8 +199,31 @@ def test_version_agent_flags_flip_after_a_settings_put(
     )
 
     after = client.get(VERSION_PATH).json()
-    assert after["agent_enabled"] is True
+    assert after["agent"] == "ready"
     assert after["agent_models"] == ["gpt-4o"]
+
+
+def test_version_reports_agent_tri_state_in_server_mode(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """No agent service is unavailable, a service without a key is unconfigured."""
+    monkeypatch.setattr(settings_module.settings, "mode", "server")
+    _migrate(monkeypatch, tmp_path)
+
+    # The version route reads the module-global settings, so the tri-state is
+    # driven by patching those rather than the app's own Settings.
+    client = TestClient(build_authenticated())
+
+    assert client.get(VERSION_PATH).json()["agent"] == "unavailable"
+
+    monkeypatch.setattr(
+        settings_module.settings, "agent_service_url", "http://agent:8000"
+    )
+    monkeypatch.setattr(settings_module.settings, "agent_service_secret", "s")
+    assert client.get(VERSION_PATH).json()["agent"] == "unconfigured"
+
+    monkeypatch.setattr(settings_module.settings, "agent_llm_api_key", "sk-test")
+    assert client.get(VERSION_PATH).json()["agent"] == "ready"
 
 
 REGISTER_PATH = f"{API_V1_PREFIX}/projects/register"

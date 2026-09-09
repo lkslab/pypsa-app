@@ -16,7 +16,7 @@ from pydantic_ai import ModelRetry, RunContext
 from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import FunctionToolset
 
-from agent.deps import TurnDeps, back_channel_error
+from agent.deps import TurnDeps, back_channel_error, json_dict
 from agent.deps import headers as _headers
 from agent.knowledge_tools import ensure_root
 
@@ -45,7 +45,7 @@ async def submit_bundle_impl(deps: TurnDeps) -> dict[str, Any]:
     if response.status_code == HTTPStatus.UNPROCESSABLE_ENTITY:
         raise ModelRetry(back_channel_error(response))
     if response.is_success:
-        return response.json()
+        return json_dict(response)
     return {"error": back_channel_error(response)}
 
 

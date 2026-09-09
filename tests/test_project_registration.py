@@ -133,6 +133,27 @@ def test_reregistering_a_moved_directory_reattaches_the_same_project(
     assert len(db.scalars(select(Project)).all()) == 1
 
 
+def test_recloning_into_a_known_path_reattaches_the_same_project(
+    app: FastAPI, tmp_path: Path, db: Session
+) -> None:
+    """Deleted and cloned again: the row survives, its stamp does not."""
+    repo = make_repo(tmp_path / "study")
+    client = TestClient(app)
+    first = client.post("/projects/register", json={"path": str(repo)}).json()
+    shutil.rmtree(repo)
+    make_repo(tmp_path / "study", origin="https://example.com/again.git")
+
+    res = client.post("/projects/register", json={"path": str(repo)})
+
+    assert res.status_code == 201, res.text
+    assert res.json()["id"] == first["id"]
+    assert identity_of(repo) == {"project_id": first["id"]}
+    assert len(db.scalars(select(Project)).all()) == 1
+    project = db.get(Project, uuid.UUID(first["id"]))
+    assert project.workflow_sha == head_of(repo)
+    assert project.workflow_url == "https://example.com/again.git"
+
+
 def test_stale_identity_file_starts_a_fresh_project(
     app: FastAPI, tmp_path: Path, db: Session
 ) -> None:

@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from pypsa_app.backend.models import Project
+from pypsa_app.backend.process.command import GitError
 from pypsa_app.backend.services.project_workdir import (
     app_dir,
     has_workflow_clone,
@@ -18,8 +19,8 @@ from pypsa_app.backend.services.project_workdir import (
 )
 from pypsa_app.backend.services.workdir_git import (
     ChangedFile,
-    GitReadError,
     anchor_ref,
+    clone_repo,
     commit_tree_of,
     diff_summary,
     file_patch,
@@ -50,7 +51,7 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Project, P
     wd = project_dir(proj)
     wd.parent.mkdir(parents=True)
     git("clone", str(origin), str(wd), cwd=tmp_path)
-    # What prepare_keyed leaves behind, so the app dir never dirties the tree.
+    # What clone_workspace leaves behind, so the app dir never dirties the tree.
     (wd / ".git" / "info" / "exclude").write_text(".pypsa-app/\n")
     return proj, wd
 
@@ -79,6 +80,29 @@ def test_snapshot_of_clean_clone_equals_head_tree(
 
     assert snap == head_tree
     assert diff_summary(proj, head_tree, snap) == []
+
+
+def test_snapshot_keeps_tracked_files_that_an_ignore_rule_matches(
+    project: tuple[Project, Path],
+) -> None:
+    """pypsa-eur tracks data/*.csv under an ignored data/, and so must the snapshot."""
+    proj, wd = project
+    (wd / "data").mkdir()
+    (wd / "data" / "costs.csv").write_text("tech,cost\nwind,1\n")
+    (wd / ".gitignore").write_text("results/\nresources/\n.snakemake/\n/data/*\n")
+    git("add", "-f", "data/costs.csv", ".gitignore", cwd=wd)
+    git("commit", "-m", "track a csv under an ignored dir", cwd=wd)
+    head_tree = commit_tree_of(proj, "HEAD")
+
+    assert snapshot_tree(proj) == head_tree
+
+    # Still a working tree: an edit to that file shows, an untracked one there does not.
+    (wd / "data" / "costs.csv").write_text("tech,cost\nwind,2\n")
+    (wd / "data" / "scratch.csv").write_text("ignored\n")
+    snap = snapshot_tree(proj)
+    assert [(f.path, f.status) for f in diff_summary(proj, head_tree, snap)] == [
+        ("data/costs.csv", "modified")
+    ]
 
 
 def test_modified_file_reports_counts_and_patch(
@@ -212,12 +236,12 @@ def test_anchor_ref_keeps_snapshot_tree_alive_across_gc(
     assert git("cat-file", "-t", snap, cwd=wd) == "tree"
 
 
-def test_git_failure_surfaces_as_git_read_error(
+def test_git_failure_surfaces_as_git_error(
     project: tuple[Project, Path],
 ) -> None:
     proj, _wd = project
 
-    with pytest.raises(GitReadError):
+    with pytest.raises(GitError):
         commit_tree_of(proj, "no-such-committish")
 
 
@@ -273,3 +297,42 @@ def test_origin_url_is_none_without_a_remote(tmp_path: Path) -> None:
     git("init", "-b", "main", cwd=solo)
 
     assert origin_url(solo) is None
+
+
+# --- clone_repo -------------------------------------------------------------
+
+
+def test_clone_repo_at_a_commit_sha_checks_out_detached(tmp_path: Path) -> None:
+    origin = tmp_path / "origin"
+    origin.mkdir()
+    git("init", "-b", "main", cwd=origin)
+    (origin / "a.txt").write_text("first\n")
+    git("add", ".", cwd=origin)
+    git("commit", "-m", "first", cwd=origin)
+    first_sha = git("rev-parse", "HEAD", cwd=origin)
+    (origin / "a.txt").write_text("second\n")
+    git("add", ".", cwd=origin)
+    git("commit", "-m", "second", cwd=origin)
+
+    dest = tmp_path / "clone"
+    clone_repo(str(origin), dest, first_sha)
+
+    assert git("rev-parse", "HEAD", cwd=dest) == first_sha
+    assert not (dest / ".git" / "HEAD").read_text().startswith("ref:")
+    assert (dest / "a.txt").read_text() == "first\n"
+
+
+def test_clone_repo_without_a_ref_stays_on_the_default_branch(
+    tmp_path: Path,
+) -> None:
+    origin = tmp_path / "origin"
+    origin.mkdir()
+    git("init", "-b", "main", cwd=origin)
+    (origin / "a.txt").write_text("hi\n")
+    git("add", ".", cwd=origin)
+    git("commit", "-m", "init", cwd=origin)
+
+    dest = tmp_path / "clone"
+    clone_repo(str(origin), dest)
+
+    assert git("rev-parse", "HEAD", cwd=dest) == git("rev-parse", "HEAD", cwd=origin)

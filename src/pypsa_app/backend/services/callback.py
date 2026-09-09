@@ -18,7 +18,7 @@ import logging
 from typing import Any, NamedTuple
 
 import httpx
-from fastapi import BackgroundTasks
+from starlette.background import BackgroundTasks
 
 from pypsa_app.backend.models import Run
 

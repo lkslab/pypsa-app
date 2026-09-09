@@ -1,9 +1,10 @@
-import { flexRender, type Cell } from "@tanstack/react-table"
+import { flexRender } from "@tanstack/react-table"
 import { ChevronDown, ChevronRight } from "lucide-react"
 import type { ReactNode } from "react"
 
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
+import type { DataTableCell, RowData } from "../types"
 
 /**
  * Renders a body cell with TanStack grouping / aggregation awareness.
@@ -16,8 +17,8 @@ import { cn } from "@/lib/utils"
  * Used by every body structure so grouping works the same for regular,
  * virtualized, and DnD tables.
  */
-export function renderCellContent<TData, TValue>(
-  cell: Cell<TData, TValue>,
+export function renderCellContent<TData extends RowData, TValue>(
+  cell: DataTableCell<TData, TValue>,
 ): ReactNode {
   const context = cell.getContext()
 
@@ -25,7 +26,7 @@ export function renderCellContent<TData, TValue>(
   // also true for any parent row produced by `getSubRows` (tree tables), and
   // TanStack ships a default `aggregatedCell` that stringifies the value — so
   // an unguarded aggregate branch replaces those rows' real cells.
-  if (context.table.getState().grouping.length === 0) {
+  if (context.table.atoms.grouping.get().length === 0) {
     return flexRender(cell.column.columnDef.cell, context)
   }
 

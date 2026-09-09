@@ -1,8 +1,15 @@
-"""Translate one PydanticAI run into the SSE event protocol."""
+"""Translate one PydanticAI run into the turn event protocol.
+
+`turn_events` yields `(event, data)` pairs so an in-process caller (local mode)
+can consume them as they are produced; `turn_sse` frames the same stream as SSE
+for the HTTP service. An ASGI-transport hop would buffer the whole body, so the
+in-process path must never go through the HTTP app.
+"""
 
 import json
 import logging
 from collections.abc import AsyncIterator
+from typing import Any
 
 import httpx
 from pydantic_ai import Agent
@@ -43,8 +50,17 @@ _REF_EVENTS: dict[str, tuple[str, str, str | None]] = {
 }
 
 
-def _sse(event: str, data: dict) -> str:
+type TurnEvent = tuple[str, dict[str, Any]]
+
+
+def _sse(event: str, data: dict[str, Any]) -> str:
     return f"event: {event}\ndata: {json.dumps(data)}\n\n"
+
+
+async def turn_sse(request: TurnRequest) -> AsyncIterator[str]:
+    """`turn_events`, framed as SSE for the HTTP service."""
+    async for event, data in turn_events(request):
+        yield _sse(event, data)
 
 
 def _to_history(entries: list[HistoryEntry]) -> list[ModelMessage]:
@@ -67,8 +83,8 @@ def _summarize(content: object) -> str:
     return text[:200]
 
 
-async def turn_events(request: TurnRequest) -> AsyncIterator[str]:
-    """Run one turn and yield SSE-framed events, ending with exactly one `done`.
+async def turn_events(request: TurnRequest) -> AsyncIterator[TurnEvent]:
+    """Run one turn and yield `(event, data)` pairs, ending with exactly one `done`.
 
     Building the model from the per-turn config runs inside the try along with the
     run itself, so a bad config (e.g. no API key) becomes an `error` event instead of
@@ -100,13 +116,11 @@ async def turn_events(request: TurnRequest) -> AsyncIterator[str]:
                                     and isinstance(event.part, TextPart)
                                     and event.part.content
                                 ):
-                                    yield _sse(
-                                        "text-delta", {"delta": event.part.content}
-                                    )
+                                    yield ("text-delta", {"delta": event.part.content})
                                 elif isinstance(event, PartDeltaEvent) and isinstance(
                                     event.delta, TextPartDelta
                                 ):
-                                    yield _sse(
+                                    yield (
                                         "text-delta",
                                         {"delta": event.delta.content_delta},
                                     )
@@ -114,7 +128,7 @@ async def turn_events(request: TurnRequest) -> AsyncIterator[str]:
                         async with node.stream(run.ctx) as stream:
                             async for event in stream:
                                 if isinstance(event, FunctionToolCallEvent):
-                                    yield _sse(
+                                    yield (
                                         "tool-call",
                                         {
                                             "id": event.part.tool_call_id,
@@ -124,7 +138,7 @@ async def turn_events(request: TurnRequest) -> AsyncIterator[str]:
                                     )
                                 elif isinstance(event, FunctionToolResultEvent):
                                     result = event.part
-                                    yield _sse(
+                                    yield (
                                         "tool-result",
                                         {
                                             "id": result.tool_call_id,
@@ -132,7 +146,11 @@ async def turn_events(request: TurnRequest) -> AsyncIterator[str]:
                                             "summary": _summarize(result.content),
                                         },
                                     )
-                                    ref = _REF_EVENTS.get(result.tool_name)
+                                    ref = (
+                                        _REF_EVENTS.get(result.tool_name)
+                                        if result.tool_name is not None
+                                        else None
+                                    )
                                     if (
                                         ref is not None
                                         and isinstance(result.content, dict)
@@ -141,10 +159,10 @@ async def turn_events(request: TurnRequest) -> AsyncIterator[str]:
                                             ref[2] is None or result.content.get(ref[2])
                                         )
                                     ):
-                                        yield _sse(ref[0], result.content)
+                                        yield (ref[0], result.content)
             usage = run.usage
-            yield _sse("history", {"messages": json.loads(run.new_messages_json())})
-            yield _sse(
+            yield ("history", {"messages": json.loads(run.new_messages_json())})
+            yield (
                 "usage",
                 {
                     "input_tokens": usage.input_tokens,
@@ -155,5 +173,5 @@ async def turn_events(request: TurnRequest) -> AsyncIterator[str]:
             )
         except Exception as e:
             logger.exception("Turn failed")
-            yield _sse("error", {"kind": "provider", "message": str(e)[:500]})
-        yield _sse("done", {})
+            yield ("error", {"kind": "provider", "message": str(e)[:500]})
+        yield ("done", {})

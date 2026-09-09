@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-dev-chain: github-issues
+dev-chain: forgejo lkstrp/pypsa-app
 
 GitHub issues/PRs currently live on `lkslab/pypsa-app`, not `PyPSA/pypsa-app`. Use `--repo lkslab/pypsa-app` for all `gh` operations.
 
@@ -14,7 +14,7 @@ Versioning: CalVer, `YYYY.MINOR.MICRO` (MINOR is the month, MICRO the same-month
 
 ### Python/Backend
 ```bash
-uv sync --extra dev --extra server --extra agent --extra runs  # Install all extras (the unit suite needs server+agent installed to pass)
+uv sync --extra dev --extra server  # Install all extras (the unit suite needs the server extra installed to pass)
 uv run pypsa-app --reload            # Run dev server in local mode (API at :8000, opens a browser)
 uv run pypsa-app ~/my-study          # Same, registering a directory (project) or network file (.nc/.h5/.xlsx) first
 uv run pypsa-app --no-browser        # Same without the browser; --info prints the installation info
@@ -46,6 +46,8 @@ complete the fixtures (shared bases: `VERSION`, `ME`, `RUN`, `LIST_META`), never
 cast past the check; an explicit status or function body opts out.
 
 ### Pre-commit (ruff, codespell, gitleaks, actionlint, etc.)
+
+The single lint gate, in both `make check` and CI's Pre-commit + Mypy job — no separate ruff step.
 ```bash
 pre-commit run --all-files
 ```
@@ -61,6 +63,8 @@ make test-stack-up     # boot the stack the integration/e2e suites run against
 make test-integration  # black-box HTTP suite against that stack
 make test-e2e          # Playwright browser journeys against that stack
 make test-stack-down   # tear it down (-v, so the next boot starts empty)
+
+make check-compose  # render every compose stack shape (dev/test/isolated/preview), Docker-only, not part of `make check`
 ```
 
 `make dev` is live: the `api` container bind-mounts `src/` and runs with `--reload`, and a
@@ -110,9 +114,9 @@ bind-mounted to a `data/fixture-repo/` inode that `build_fixture_repo.sh` has si
 Both suites must stay re-runnable against a stack that is never reset: unique names everywhere, no
 assertions on list length or emptiness.
 
-Ruff runs repo-wide (`make check`, CI, and `pre-commit run --all-files` all call plain
-`ruff check .` / `ruff format --check .`; pyproject excludes still govern what it skips). `tests/`
-is ruff-clean, with `SLF001` (private-member access) exempted under the shared
+Pre-commit is the lint gate repo-wide (`make check` and CI's Pre-commit + Mypy job both run
+`pre-commit run --all-files`; pyproject excludes still govern what ruff, one of its hooks, skips).
+`tests/` is ruff-clean, with `SLF001` (private-member access) exempted under the shared
 `{test,tests,examples,doc,docs}/**` per-file-ignore block, since tests legitimately reach into
 private members.
 
@@ -120,24 +124,25 @@ private members.
 
 ### Two deployment modes (`MODE` setting)
 
-- **local**: Single-user, single process, SQLite, ephemeral Prefect under data_dir, auth off. Installed as a Python package. Its whole env surface is `MODE` + `DATA_DIR` + `PIXI_PATH`; every other setting is server-only and is rejected with "is a server-mode setting".
+- **local**: Single-user, single process, SQLite, ephemeral Prefect under data_dir, auth off. Installed as a Python package. Its env surface is `MODE` + `DATA_DIR` + `PIXI_PATH` plus the both-mode concurrency knobs (`WORKER_CONCURRENCY`, `RUN_CONCURRENCY`); every other setting is server-only and is rejected with "is a server-mode setting".
 - **server**: Multi-user Docker stack with PostgreSQL, Redis, a Prefect server + worker, and auth. Auth and the assistant only exist in server mode; the local settings router only in local mode (why the OpenAPI dump merges both).
 
 ### Backend (`src/pypsa_app/`)
 
 - **`cli.py`** — Click entry point: one flat command, `pypsa-app [TARGET]`, which registers TARGET (local mode only) and then serves
-- **`backend/main.py`** — FastAPI app factory, mounts static frontend
+- **`backend/main.py`** — FastAPI app factory, mounts static frontend. Process-wide runtime objects live on `app.state` (`backend_registry`, `turns`, `local_prefect`, `reconcile_health`, `metrics_registry`, `rate_limiter`) and reach routes through `api/deps.py`; no module-level registries.
 - **`backend/settings.py`** — All config via env vars (pydantic-settings); server-only fields are rejected in local mode
 - **`backend/models.py`** — SQLAlchemy 2.0 ORM models
 - **`backend/alembic/`** — Migrations (config in root `alembic.ini`, tested by `tests/test_migrations.py`)
 - **`backend/api/routes/`** — Endpoints under `/api/v1`, incl. `agent/` (assistant chat) and `admin/`
-- **`backend/services/`** — Business logic (`auth.py` for account lifecycle, `users.py` for user administration and backend assignment, network_info/load/import/queries, project, runs/snakedispatch, `services/agent/`, statistics, sync). Every failure raises a `DomainError` subclass from `backend/errors.py` or its own module; `api/error_handlers.py` is the only place that translates one to HTTP (see Code Style). Networks are stored as datarecord parquet directories, `services/record.py` is the only module allowed to import datarecord, and its `RecordError` messages are client-facing (keep them path-free). The agent-facing services live under `services/agent/` (prefix dropped, e.g. `services/agent/client.py`, `services/agent/artifacts.py`); their back-channel routes live one module per resource under `routes/agent/backchannel/`, each taking the shared `get_turn_context` turn-token dependency from `backchannel/auth.py`. Rule for later Zygon phases: new agent-facing services go in `services/agent/`; new back-channel resources get their own module under `routes/agent/backchannel/` and take `get_turn_context`.
+- **`backend/process/`** — The backend's one subprocess boundary: `command.py` (`run_command`, `run_git`) owns timeouts, env overrides and one error family (`CommandError`/`CommandTimeoutError`/`GitError`); `supervise.py` owns generic process-group supervision (`supervise`, `heartbeat`) for the run flows. `agent/knowledge.py` and `src/snakedispatch` keep their own runners — a deliberate process boundary, not an oversight.
+- **`backend/services/`** — Business logic (`auth.py` for account lifecycle, `users.py` for user administration and backend assignment, network_info/load/import/registration/queries, `uploads.py` for the shared byte-streaming helpers, project, runs/snakedispatch, `services/agent/`, statistics, sync). Every failure raises a `DomainError` subclass from `backend/errors.py` or its own module; `api/error_handlers.py` is the only place that translates one to HTTP (see Code Style). Networks are stored as datarecord parquet directories, `services/record.py` is the only module allowed to import datarecord, and its `RecordError` messages are client-facing (keep them path-free). The agent-facing services live under `services/agent/` (prefix dropped, e.g. `services/agent/client.py`, `services/agent/artifacts.py`); their back-channel routes live one module per resource under `routes/agent/backchannel/`, each taking the shared `get_turn_context` turn-token dependency from `backchannel/auth.py`. Rule for later Zygon phases: new agent-facing services go in `services/agent/`; new back-channel resources get their own module under `routes/agent/backchannel/` and take `get_turn_context`.
 - **`backend/tasks/`** — Background flows (Prefect): definitions in `flows.py`, serving in `serving.py`, submission/status in `dispatch.py`. Local mode serves in-process (ephemeral Prefect under data_dir); server mode serves from `python -m pypsa_app.worker`
 - **`backend/schemas/`** — Pydantic request/response schemas
-- **`backend/auth/`** — Session and password auth (server mode)
+- **`backend/auth/`** — Session and password auth plus OIDC SSO (server mode). `oidc.py` wraps Authlib (discovery, PKCE code flow, ID-token validation; per-login flow state in Redis) and never touches DB or FastAPI; `federation.py` maps `(issuer, subject)` to users via the `federated_identities` table and JIT-provisions into PENDING — never link by email. Login stays session-based: the OIDC callback mints the same Redis session cookie, no per-request JWTs. Authlib is capped `<1.8` (1.8 transport-swaps to `httpx2` when importable, which respx can't intercept). `OIDC_ONLY=true` 403s the password routes; `python -m pypsa_app.manage enable-password-login` is the runtime escape hatch (no restart needed). The integration stack runs a real Dex IdP (`tests/integration/fixtures/dex/`); unit tests fake the IdP at the httpx transport with `tests/helpers/oidc.py`
 - **`backend/observability/`** — owns correlation contextvars, log formatting, the deep `/health` checks, `/metrics`, and Sentry init; `main.py` only wires them
 - **`plots/`** — The assistant's plot-card library, ported from zygon. Pure CLI modules (`python -m pypsa_app.plots.cards.<card>`) with a fixed contract: exit 0 + `emitted: figure.png figure.html meta.json`, exit 2 + legal values on a params error, exit 1 + one stderr line otherwise (`lib.run_card` enforces the one-line rule). `services/agent/plots.py` runs them as subprocesses of the app's own interpreter into the session's `figures/<k>-<slug>/` triple. QA: `tests/plots/` renders every card in `tests/plots/cards.py` against the committed fixture network (`tests/fixtures/plots/`, built by `scripts/build_plot_fixture.py`) and diffs `meta.json` numbers against pins in `tests/fixtures/plots/expected/`; `PLOT_BLESS=1 uv run pytest tests/plots` regenerates pins. Cards' `INDEX.md` ships as package data and feeds the nested plotter agent (`src/agent/plotter.py`)
-- **`backend/referee/`** — Pure contracts and checks for the assistant's session artifacts (`report.md`, `tracker.yaml`, `bundle.yaml`), ported from zygon (github.com/lkslab/zygon is the porting reference for later phases). Path/text in → `Verdict` out, no app machinery. The artifact service (`services/agent/artifacts.py`) and the agent's artifact tools run the matching check on every write and hand the model the verdict; findings are model- and client-facing (session-relative paths only). Exception to layering: two sanctioned backend→agent imports exist. `referee/citations.py` imports `agent.knowledge` loaders, so citations resolve through the same code as retrieval; `services/agent/client.py` imports `agent.main` as the local-mode in-process transport that drives the agent app directly
+- **`backend/referee/`** — Pure contracts and checks for the assistant's session artifacts (`report.md`, `tracker.yaml`, `bundle.yaml`), ported from zygon (github.com/lkslab/zygon is the porting reference for later phases). Path/text in → `Verdict` out, no app machinery. The artifact service (`services/agent/artifacts.py`) and the agent's artifact tools run the matching check on every write and hand the model the verdict; findings are model- and client-facing (session-relative paths only). Exception to layering: two sanctioned backend→agent imports exist. `referee/citations.py` imports `agent.knowledge` loaders, so citations resolve through the same code as retrieval; `services/agent/client.py` imports `agent.loop` as the local-mode in-process transport that iterates the turn generator directly (never the FastAPI app over an ASGI transport, which buffers the whole stream)
 
 The assistant's knowledge base (`src/agent/knowledge.py`) is a clone of the private
 `lkslab/zygon-knowledge` repo, pinned by `KNOWLEDGE_REV` in that module — bump the pin to ship new
@@ -177,7 +182,9 @@ the same project row on re-registration. App-owned
 state lives in a git-excluded `.pypsa-app/` inside it (`project.json`, promoted networks, the run
 control files snakedispatch writes). Listings and file resolution hide every dot-prefixed segment, so
 `.pypsa-app/`, `.git/` and `.snakemake/` never surface through the API.
-`backend/services/project_workdir.py` is the only module allowed to touch workdir paths.
+`backend/services/project_workdir.py` is the only module allowed to touch workdir paths. The app
+hands snakedispatch and the agent the resolved absolute path (`workdir_path`, `ProjectDirInfo.workdir`);
+neither derives a project directory from an id.
 
 ### Execution flow
 
@@ -221,68 +228,28 @@ curl -X POST http://localhost:8000/api/v1/runs/ \
   -d '{"project_id": "<project-uuid>", "configfile": "config/test/config.validator.yaml", "backend_id": "<backend-uuid>"}'
 ```
 
-## Remote Dev Instance (app-dev.pypsa.org)
+## Previews (dev.pypsa.org)
 
-A staging instance runs on `pypsa-app` (SSH alias). The image is built and pushed by manually dispatching the `Release` workflow (`.github/workflows/release-docker.yaml`); the stack on the VPS pulls `ghcr.io/pypsa/pypsa-app:main`.
-
-### Server layout
-
-Compose files live in the **separate** `pypsa-stack` repo at `/home/lkstrp/lt_data/Code/ensys/pypsa-stack/pypsa-app/` and are synced to the VPS via `./sync.sh pypsa-app` (rsync to `~/` on host). Deployed path on VPS: `/opt/pypsa-app-infra/` (legacy — `sync.sh` targets `~/`, see pypsa-stack CLAUDE.md for current layout).
-
-```
-pypsa-stack/pypsa-app/
-├── traefik/
-│   ├── compose.yaml              # Traefik + error-pages nginx + Cloudflare tunnel
-│   └── config/                   # Traefik static/dynamic config
-└── app-dev/
-    ├── compose.yaml              # All app services (postgres, redis, app, celery, snakedispatch, error-pages-init)
-    ├── config.slurm_ssh.yaml     # Snakedispatch → HPC cluster config
-    ├── ssh_key                   # SSH key for HPC access
-    └── data/                     # Persistent data (snakedispatch + pypsa-app)
-```
-
-Error pages HTML source: `src/pypsa_app/backend/static/error-pages/` (baked into Docker image, copied to shared volume by `error-pages-init` container).
-
-### Services (all on `pypsa-app` host)
-
-| Container | Image | Purpose |
-|-----------|-------|---------|
-| `pypsa-app-dev` | `ghcr.io/pypsa/pypsa-app:main` | App at app-dev.pypsa.org |
-| `pypsa-celery-worker-dev` | `ghcr.io/pypsa/pypsa-app:main` | Celery worker (stale: the app dropped Celery for Prefect, pypsa-stack must swap in prefect-server + `python -m pypsa_app.worker`) |
-| `snakedispatch-cluster-1-dev` | `ghcr.io/pypsa/snakedispatch:main` | Snakedispatch → HPC |
-| `pypsa-postgres` | `postgres:18-alpine` | PostgreSQL |
-| `pypsa-redis` | `redis:8-alpine` | Redis |
-| `error-pages` | `nginx:alpine` | Serves 503 page when app is down |
-| `error-pages-init-dev` | `ghcr.io/pypsa/pypsa-app:main` | Copies error pages to shared volume |
-| `pypsa-app-alloy` | `grafana/alloy:latest` | Pushes host + container metrics + Docker logs to pypsa-ops monitoring stack (CF Access service token auth) |
-
-### Common operations
-
-```bash
-# SSH to server
-ssh pypsa-app
-
-# Restart app stack
-cd /opt/pypsa-app-infra/app-dev && docker compose up -d
-
-# Restart snakedispatch after config change
-cd /opt/pypsa-app-infra/app-dev && docker compose restart snakedispatch-cluster-1
-
-# View logs
-docker logs pypsa-app-dev --tail 50
-docker logs snakedispatch-cluster-1-dev --tail 50
-
-# Change HPC target cluster
-# Edit /opt/pypsa-app-infra/app-dev/config.slurm_ssh.yaml (host field)
-# Then restart snakedispatch-cluster-1
-```
+`.github/workflows/release-docker.yaml` builds and pushes a per-SHA image to
+`ghcr.io/lkslab/pypsa-app` on every PR that can change it and on `main`. A
+reconciler in the separate infra repo watches those tags and deploys each open
+PR to `pr-<n>.dev.pypsa.org`, stacking `compose/compose.yaml` +
+`compose/compose.test.yaml` + `compose/compose.preview.yaml` (image-run
+topology: pulls the tag instead of building, no host ports, routed through the
+VM's traefik). The persistent `dev.pypsa.org` adds `compose/compose.dev.yaml`
+on top and tracks `:main`. The reconciler seeds a fresh deploy with
+`scripts/preview_seed.sh` and posts the sticky preview-URL PR comment with
+`scripts/preview_comment.sh`. `make check-compose` (`scripts/check_compose.sh`)
+validates every stack shape renders, without starting anything.
 
 ## Code Style
 
 - **Python ≥3.13** required. Relative imports are banned (`ban-relative-imports = "all"`).
 - **Ruff** enforces extensive lint rules including type annotations (ANN), bandit security (S), and no-print (T20). See `pyproject.toml [tool.ruff.lint]` for full list.
 - Commits follow conventional commits format (e.g., `fix:`, `feat:`, `refactor(backend):`).
-- **Routes.** Routes are thin adapters over services, holding only HTTP concerns: dependencies, cookies, background tasks, response models. Queries, commits and refusals belong to a service. A route body that needs more than one service call plus response assembly is a signal to grow the service instead. `services/auth.py` and `services/users.py` are the reference shape.
+- **Routes.** Routes are thin adapters over services, holding only HTTP concerns: dependencies, cookies, background tasks, response models. Queries, commits and refusals belong to a service. A route body that needs more than one service call plus response assembly is a signal to grow the service instead. `services/auth.py` and `services/users.py` are the reference shape. Routes never import from other route modules; shared HTTP helpers live in `api/utils/`, everything else in a service.
 - **Errors.** Services, tasks, filters and utils raise `DomainError` subclasses from `backend/errors.py` or their own module, never `fastapi.HTTPException` (ruff `TID251` enforces it outside `backend/api/`, `main.py`, `auth/`, `ratelimit.py`). `api/error_handlers.py` holds the only translation to HTTP; routes call services bare and never `try/except` a domain error to re-raise it as HTTP. Background flows and `sanitize_task_error` render `DomainError.detail` verbatim, so the detail is client-facing: name the artifact or the rule, never a filesystem path.
 - **Broad excepts.** `except Exception` is allowed at four kinds of site: cleanup-then-reraise (`unlink`/`rmtree`/`rollback` then bare `raise`, no log needed); a best-effort side effect whose failure must not fail the caller (cancel, callback, cache access, startup backend probe); fault isolation so the rest of a batch, loop, flow wrapper, or referee check proceeds; a liveness probe whose `False` return is the whole report. Every swallow logs at WARNING or above with `exc_info=True` and the subject id (run, task, key), or records the failure in the result the caller reads (a referee `Verdict`, a flow's error field, the plots CLI's one stderr line). Probes log at DEBUG. `# noqa: BLE001` is legal only where the body neither re-raises nor logs with `exc_info`, and every such noqa carries a trailing reason.
+- **Subprocesses.** Every subprocess goes through `backend/process/command.py` (`run_command`, `run_git`) or `process/supervise.py`; no direct `subprocess` import elsewhere in `pypsa_app/backend`.
 - **Logging.** Log context goes through `extra={...}` with the subject id; request/run/task ids come from `observability/correlation.py` contextvars and are never passed by hand.
+- **Quality gates.** mypy strict and coverage span `src/pypsa_app`, `src/agent`, `src/snakedispatch`; pre-commit is the lint gate; `scripts/check_compose.sh` validates every compose stack shape.

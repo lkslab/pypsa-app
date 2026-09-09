@@ -137,7 +137,7 @@ def test_pinned_project_with_a_clone_dispatches_the_pinned_workflow(
     wait_for_submit_calls(mock, 1)
     payload = mock.submit_job.call_args[0][0]
     assert payload["workflow"] == WORKFLOW
-    assert payload["workdir_key"] == project_id
+    assert payload["workdir_path"] == str(provisioned_dir(project_id))
     # No trace of the retired cache/import machinery.
     for gone in ("cache", "cache_key", "cache_dirs", "import_networks", "local_path"):
         assert gone not in payload

@@ -34,7 +34,11 @@ ARTIFACT_TOOLS = {"read_artifact", "write_artifact", "edit_artifact"}
 
 @pytest.fixture
 def project() -> ProjectDirInfo:
-    return ProjectDirInfo(project_id=PROJECT_ID, workflow_url="http://repo")
+    return ProjectDirInfo(
+        project_id=PROJECT_ID,
+        workflow_url="http://repo",
+        workdir=f"/nonexistent/projects/{PROJECT_ID}",
+    )
 
 
 @pytest.fixture
@@ -240,7 +244,6 @@ def _exec_request(project: ProjectDirInfo) -> TurnRequest:
         ),
         app=AppConfig(base_url="http://app:8000", turn_token="tok"),
         exec=ExecConfig(
-            projects_root="/nonexistent/projects",
             python="python3",
             timeout=30,
             output_cap=4096,

@@ -31,7 +31,6 @@ HistoryEntry = Annotated[TextEntry | RecordedEntry, Field(discriminator="kind")]
 
 
 class ExecConfig(BaseModel):
-    projects_root: str
     python: str
     timeout: int
     output_cap: int
@@ -41,6 +40,7 @@ class ExecConfig(BaseModel):
 class ProjectDirInfo(BaseModel):
     project_id: str
     workflow_url: str | None = None
+    workdir: str
 
 
 class KnowledgeConfig(BaseModel):

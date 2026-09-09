@@ -25,6 +25,7 @@ from pypsa_app.backend.main import create_app
 from pypsa_app.backend.migrations import run_migrations
 from pypsa_app.backend.models import User, UserRole
 from pypsa_app.backend.ratelimit import build_rate_limiter
+from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.settings import API_V1_PREFIX, SESSION_COOKIE_NAME, Settings
 
 GOOD_PASSWORD = "correct-horse"
@@ -597,6 +598,9 @@ def test_version_auth_disabled_is_all_false(
         "enabled": False,
         "registration_enabled": False,
         "setup_required": False,
+        "password_login_enabled": True,
+        "oidc_enabled": False,
+        "oidc_provider_name": None,
     }
 
 
@@ -624,6 +628,191 @@ def test_version_setup_not_required_once_a_user_exists(
     auth = res.json()["auth"]
     assert auth["enabled"] is True
     assert auth["setup_required"] is False
+
+
+def test_version_advertises_oidc_when_configured(
+    build_app: Callable[..., FastAPI],
+) -> None:
+    app = build_app(
+        oidc_issuer_url="https://issuer.example",
+        oidc_client_id="client",
+        oidc_client_secret="secret",
+        oidc_provider_name="Acme SSO",
+    )
+
+    res = TestClient(app).get("/version/")
+
+    auth = res.json()["auth"]
+    assert auth["oidc_enabled"] is True
+    assert auth["oidc_provider_name"] == "Acme SSO"
+
+
+def test_version_oidc_provider_name_is_none_when_oidc_off(
+    build_app: Callable[..., FastAPI],
+) -> None:
+    app = build_app()
+
+    res = TestClient(app).get("/version/")
+
+    auth = res.json()["auth"]
+    assert auth["oidc_enabled"] is False
+    assert auth["oidc_provider_name"] is None
+
+
+def test_password_login_disabled_under_oidc_only(
+    build_app: Callable[..., FastAPI],
+) -> None:
+    app = build_app(oidc_only=True)
+
+    res = TestClient(app).get("/version/")
+
+    assert res.json()["auth"]["password_login_enabled"] is False
+
+
+def test_password_login_override_reenables_it(
+    build_app: Callable[..., FastAPI],
+) -> None:
+    app = build_app(oidc_only=True)
+    with new_session() as db:
+        runtime_settings.set_value(
+            db, runtime_settings.KEY_PASSWORD_LOGIN_OVERRIDE, "true"
+        )
+
+    res = TestClient(app).get("/version/")
+
+    assert res.json()["auth"]["password_login_enabled"] is True
+
+
+def test_setup_not_required_under_oidc_only_with_no_users(
+    build_app: Callable[..., FastAPI],
+) -> None:
+    app = build_app(oidc_only=True)
+
+    res = TestClient(app).get("/version/")
+
+    auth = res.json()["auth"]
+    assert auth["password_login_enabled"] is False
+    assert auth["setup_required"] is False
+
+
+def test_setup_403s_under_oidc_only(build_app: Callable[..., FastAPI]) -> None:
+    app = build_app(oidc_only=True)
+
+    res = TestClient(app).post(
+        "/auth/setup",
+        json={
+            "username": "root",
+            "email": "root@example.com",
+            "password": GOOD_PASSWORD,
+        },
+    )
+
+    assert res.status_code == 403
+    assert res.json()["detail"] == "Password login is disabled"
+
+
+def test_register_403s_under_oidc_only(build_app: Callable[..., FastAPI]) -> None:
+    app = build_app(oidc_only=True, auth_registration_enabled=True)
+
+    res = TestClient(app).post(
+        "/auth/register",
+        json={
+            "username": "newbie",
+            "email": "n@example.com",
+            "password": GOOD_PASSWORD,
+        },
+    )
+
+    assert res.status_code == 403
+
+
+def test_login_403s_under_oidc_only(build_app: Callable[..., FastAPI]) -> None:
+    app = build_app(oidc_only=True)
+    _seed_user("alice", email="alice@example.com")
+
+    res = TestClient(app).post(
+        "/auth/login", json={"identifier": "alice", "password": GOOD_PASSWORD}
+    )
+
+    assert res.status_code == 403
+
+
+def test_password_change_403s_under_oidc_only(
+    build_app: Callable[..., FastAPI],
+) -> None:
+    """Password login enabled at login time, then turned off before the change."""
+    app = build_app(oidc_only=True)
+    with new_session() as db:
+        runtime_settings.set_value(
+            db, runtime_settings.KEY_PASSWORD_LOGIN_OVERRIDE, "true"
+        )
+    _seed_user("alice", email="alice@example.com")
+
+    with TestClient(app) as client:
+        client.post(
+            "/auth/login", json={"identifier": "alice", "password": GOOD_PASSWORD}
+        )
+        with new_session() as db:
+            runtime_settings.set_value(
+                db, runtime_settings.KEY_PASSWORD_LOGIN_OVERRIDE, None
+            )
+        res = client.put(
+            "/auth/password",
+            json={
+                "current_password": GOOD_PASSWORD,
+                "new_password": "brand-new-secret",
+            },
+        )
+
+    assert res.status_code == 403
+
+
+def test_override_reenables_the_password_routes(
+    build_app: Callable[..., FastAPI],
+) -> None:
+    app = build_app(oidc_only=True)
+    with new_session() as db:
+        runtime_settings.set_value(
+            db, runtime_settings.KEY_PASSWORD_LOGIN_OVERRIDE, "true"
+        )
+
+    res = TestClient(app).post(
+        "/auth/setup",
+        json={
+            "username": "root",
+            "email": "root@example.com",
+            "password": GOOD_PASSWORD,
+        },
+    )
+
+    assert res.status_code == 201
+
+
+def test_logout_and_me_untouched_under_oidc_only(
+    build_app: Callable[..., FastAPI],
+) -> None:
+    """Logout and /me stay reachable even though password login is off."""
+    app = build_app(oidc_only=True)
+    with new_session() as db:
+        runtime_settings.set_value(
+            db, runtime_settings.KEY_PASSWORD_LOGIN_OVERRIDE, "true"
+        )
+    _seed_user("alice", email="alice@example.com")
+
+    with TestClient(app) as client:
+        login = client.post(
+            "/auth/login", json={"identifier": "alice", "password": GOOD_PASSWORD}
+        )
+        assert login.status_code == 200
+
+        with new_session() as db:
+            runtime_settings.set_value(
+                db, runtime_settings.KEY_PASSWORD_LOGIN_OVERRIDE, None
+            )
+
+        assert client.get("/auth/me").status_code == 200
+        assert client.post("/auth/logout").status_code == 204
+        assert client.get("/auth/me").status_code == 401
 
 
 def test_admin_bot_management_route_is_gone(

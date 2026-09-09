@@ -20,10 +20,10 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import httpx
-from fastapi.concurrency import run_in_threadpool
 from prefect.deployments.flow_runs import arun_deployment
 from prefect.exceptions import ObjectNotFound
 from sqlalchemy import select
+from starlette.concurrency import run_in_threadpool
 
 from pypsa_app.backend.errors import DomainError, TaskBackendUnavailableError
 from pypsa_app.backend.models import (
@@ -35,10 +35,7 @@ from pypsa_app.backend.models import (
     Visibility,
 )
 from pypsa_app.backend.permissions import has_permission
-from pypsa_app.backend.services.backend_registry import (
-    LOCAL_BACKEND_NAME,
-    LOCAL_BACKEND_URL,
-)
+from pypsa_app.backend.services.backend_registry import is_local_backend
 from pypsa_app.backend.services.config_snapshot import run_config_snapshot
 from pypsa_app.backend.services.project_workdir import has_workflow_clone
 from pypsa_app.backend.tasks.serving import RUN_DEPLOYMENT_NAME
@@ -131,7 +128,7 @@ def resolve_run_target(
         )
 
     if project.path is not None:
-        if backend.name != LOCAL_BACKEND_NAME:
+        if not is_local_backend(backend):
             raise RunRequestError(
                 422, "registered projects can only run on the local backend"
             )
@@ -201,9 +198,7 @@ async def dispatch_run(
 ) -> Run:
     """Submit the run flow for ``backend`` and insert the row it will load by its id."""
     flow_name = (
-        _LOCAL_FLOW_NAME
-        if backend.url == LOCAL_BACKEND_URL
-        else _SNAKEDISPATCH_FLOW_NAME
+        _LOCAL_FLOW_NAME if is_local_backend(backend) else _SNAKEDISPATCH_FLOW_NAME
     )
 
     # Captured before submission: the flow's own _load_spec retries for the
