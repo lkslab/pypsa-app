@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { AgentMessageResponse } from "@/lib/api/client"
-import { sessionContext } from "./context"
+import { callSummary, sessionContext, toolTone } from "./context"
 
 type Part = NonNullable<AgentMessageResponse["parts"]["parts"]>[number]
 
@@ -37,11 +37,18 @@ describe("sessionContext", () => {
       ]),
     ])
     expect(ctx.files).toEqual([
-      { path: "config/config.yaml", kind: "workdir", reads: 2, writes: 1 },
-      { path: "Snakefile", kind: "workdir", reads: 1, writes: 0 },
-      { path: "notes.md", kind: "workdir", reads: 0, writes: 1 },
+      { path: "config/config.yaml", kind: "workdir", reads: 2, writes: 1, calls: [1, 3, 5] },
+      { path: "Snakefile", kind: "workdir", reads: 1, writes: 0, calls: [2] },
+      { path: "notes.md", kind: "workdir", reads: 0, writes: 1, calls: [4] },
     ])
-    expect(ctx.opaqueCalls).toBe(0)
+    expect(ctx.calls.map((c) => [c.ordinal, c.name, c.summary])).toEqual([
+      [1, "read_file", "config/config.yaml"],
+      [2, "read_file", "Snakefile"],
+      [3, "edit_file", "config/config.yaml"],
+      [4, "write_file", "notes.md"],
+      [5, "read_file", "config/config.yaml"],
+    ])
+    expect(ctx.calls[2].target?.path).toBe("config/config.yaml")
   })
 
   it("keeps session artifacts apart from workdir files", () => {
@@ -51,25 +58,31 @@ describe("sessionContext", () => {
         call("write_artifact", { name: "report.md", content: "#" }),
       ]),
     ])
-    expect(ctx.files).toEqual([{ path: "report.md", kind: "artifact", reads: 1, writes: 1 }])
+    expect(ctx.files).toEqual([{ path: "report.md", kind: "artifact", reads: 1, writes: 1, calls: [1, 2] }])
   })
 
-  it("counts shell, python and snakemake calls instead of guessing their reads", () => {
+  it("lists shell, python and snakemake calls by their command, with no file to point at", () => {
     const ctx = sessionContext([
-      message([call("run_shell", { command: "cat Snakefile" }), call("run_python", { script: "print(1)" })]),
-      message([call("snakemake", { targets: "all" })]),
+      message([
+        call("run_shell", { command: "git status --short && echo ---\ngit log" }),
+        call("run_python", { script: "print(1)" }),
+      ]),
+      message([call("snakemake", { targets: "all", execute: false })]),
     ])
     expect(ctx.files).toEqual([])
-    expect(ctx.opaqueCalls).toBe(3)
+    expect(ctx.calls.map((c) => [c.name, c.summary, c.target])).toEqual([
+      ["run_shell", "git status --short && echo ---", undefined],
+      ["run_python", "print(1)", undefined],
+      ["snakemake", "all", undefined],
+    ])
   })
 
-  it("ignores tools without a path, blank paths, and non-tool parts", () => {
-    const ctx = sessionContext([
-      message([{ type: "text", text: "hi" }], "user"),
-      message([call("list_networks", {}), call("read_file", { path: "  " }), call("save_report", { name: "r" })]),
-    ])
-    expect(ctx.files).toEqual([])
-    expect(ctx.opaqueCalls).toBe(0)
+  it("colours calls by tool family and cuts a long command to one line", () => {
+    expect(toolTone("get_topic_card")).toBe(toolTone("list_topics"))
+    expect(toolTone("run_shell")).not.toBe(toolTone("read_file"))
+    expect(toolTone("something_new")).toBe("chart-4")
+    expect(callSummary("run_shell", { command: `${"x".repeat(200)}\nmore` })).toHaveLength(120)
+    expect(callSummary("query_policy", { country: "de", table: "targets", year: 2030 })).toBe("policy/DE/targets?year=2030")
   })
 
   it("lists the knowledge documents the retrieval tools read, the model defaulted", () => {
@@ -84,11 +97,11 @@ describe("sessionContext", () => {
       message([call("get_topic_card", { topic_id: "capacity-expansion" })]),
     ])
     expect(ctx.files).toEqual([
-      { path: "pypsa-eur/topics", kind: "knowledge", reads: 1, writes: 0 },
-      { path: "pypsa-eur/topics/capacity-expansion", kind: "knowledge", reads: 2, writes: 0 },
-      { path: "pypsa-earth/recipes/demand/load", kind: "knowledge", reads: 1, writes: 0 },
-      { path: "pypsa-eur/methods/compare", kind: "knowledge", reads: 1, writes: 0 },
-      { path: "pypsa-eur/data-quality/DE", kind: "knowledge", reads: 1, writes: 0 },
+      { path: "pypsa-eur/topics", kind: "knowledge", reads: 1, writes: 0, calls: [1] },
+      { path: "pypsa-eur/topics/capacity-expansion", kind: "knowledge", reads: 2, writes: 0, calls: [2, 6] },
+      { path: "pypsa-earth/recipes/demand/load", kind: "knowledge", reads: 1, writes: 0, calls: [3] },
+      { path: "pypsa-eur/methods/compare", kind: "knowledge", reads: 1, writes: 0, calls: [4] },
+      { path: "pypsa-eur/data-quality/DE", kind: "knowledge", reads: 1, writes: 0, calls: [5] },
     ])
   })
 
@@ -103,9 +116,16 @@ describe("sessionContext", () => {
       ]),
     ])
     expect(ctx.files).toEqual([
-      { path: "policy/DE/coverage", kind: "knowledge", reads: 1, writes: 0 },
-      { path: "policy/DE/targets", kind: "knowledge", reads: 2, writes: 0, query: "year=2030&technology=wind+offshore" },
-      { path: "policy/DE/targets", kind: "knowledge", reads: 1, writes: 0 },
+      { path: "policy/DE/coverage", kind: "knowledge", reads: 1, writes: 0, calls: [1] },
+      {
+        path: "policy/DE/targets",
+        kind: "knowledge",
+        reads: 2,
+        writes: 0,
+        query: "year=2030&technology=wind+offshore",
+        calls: [2, 3],
+      },
+      { path: "policy/DE/targets", kind: "knowledge", reads: 1, writes: 0, calls: [4] },
     ])
   })
 })

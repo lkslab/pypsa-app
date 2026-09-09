@@ -5,6 +5,7 @@ knowledge tree, and come back as YAML text; the instructions document is the
 prompt text assembled the way the agent's instruction hooks assemble it.
 """
 
+import asyncio
 from pathlib import Path
 
 import pytest
@@ -16,6 +17,7 @@ from pypsa_app.backend.services.agent.knowledge_docs import (
     KnowledgeDocumentError,
     PolicyFilters,
     session_document,
+    session_tools,
 )
 from pypsa_app.backend.settings import settings
 
@@ -28,7 +30,7 @@ def _fixture_knowledge(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _doc(path: str, **filters: object):
-    return session_document(AgentSession(), path, PolicyFilters(**filters))
+    return asyncio.run(session_document(AgentSession(), path, PolicyFilters(**filters)))
 
 
 def test_topic_card_renders_as_yaml_with_its_title() -> None:
@@ -124,8 +126,39 @@ def test_instructions_without_a_project_are_the_consultant_text_alone() -> None:
 
 
 def test_instructions_end_with_the_sessions_own() -> None:
-    doc = session_document(
-        AgentSession(instructions="Answer in German."), "instructions", PolicyFilters()
+    doc = asyncio.run(
+        session_document(
+            AgentSession(instructions="Answer in German."),
+            "instructions",
+            PolicyFilters(),
+        )
     )
 
     assert doc.content.endswith("Answer in German.\n")
+
+
+def test_tools_of_a_session_without_a_project_skip_the_project_bound_ones() -> None:
+    names = [t.name for t in asyncio.run(session_tools(AgentSession()))]
+
+    assert {"list_networks", "save_report", "list_topics", "query_policy"} <= set(names)
+    assert {"run_shell", "read_artifact", "plot", "submit_bundle"}.isdisjoint(names)
+
+
+def test_tools_index_and_one_definition_render_as_documents() -> None:
+    index = _doc("tools")
+    one = _doc("tools/save_report")
+
+    assert index.kind == "tools"
+    assert index.source == "src/agent/tools.py"
+    rows = yaml.safe_load(index.content)
+    assert {"name", "description"} == set(rows[0])
+    assert "list_topics" in [row["name"] for row in rows]
+    body = yaml.safe_load(one.content)
+    assert body["name"] == "save_report"
+    assert "properties" in body["parameters"]
+
+
+@pytest.mark.parametrize("path", ["tools/plot", "tools/a/b"])
+def test_tools_the_session_does_not_have_are_not_found(path: str) -> None:
+    with pytest.raises(KnowledgeDocumentError):
+        _doc(path)

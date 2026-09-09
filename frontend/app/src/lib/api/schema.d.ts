@@ -975,9 +975,10 @@ export interface paths {
          * Get Session Knowledge Document
          * @description What the session read beyond its files, for an owner or reader.
          *
-         *     `instructions` is the prompt text, `policy/…` a registry answer, the rest
-         *     a knowledge base card, each addressed as its Context tab row is. Never
-         *     fetches the knowledge base, so a reader leaves no trace.
+         *     `instructions` is the prompt text, `tools/…` a tool definition,
+         *     `policy/…` a registry answer, the rest a knowledge base card, each
+         *     addressed as its Context tab row is. Never fetches the knowledge base, so
+         *     a reader leaves no trace.
          */
         get: operations["get_session_knowledge_document_api_v1_agent_sessions__session_id__knowledge__path__get"];
         put?: never;
@@ -1006,6 +1007,26 @@ export interface paths {
          *     off the loop.
          */
         post: operations["post_message_api_v1_agent_sessions__session_id__messages_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/sessions/{session_id}/tools": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Session Tools
+         * @description The tool definitions a turn of this session hands the model.
+         */
+        get: operations["list_session_tools_api_v1_agent_sessions__session_id__tools_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2865,7 +2886,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "instructions" | "knowledge" | "policy";
+            kind: "instructions" | "knowledge" | "policy" | "tools";
             /** Path */
             path: string;
             /** Source */
@@ -3962,6 +3983,20 @@ export interface components {
              * @enum {string}
              */
             type: "tool-call";
+        };
+        /**
+         * ToolSpec
+         * @description One tool as the model sees it.
+         */
+        ToolSpec: {
+            /** Description */
+            description: string;
+            /** Name */
+            name: string;
+            /** Parameters */
+            parameters: {
+                [key: string]: unknown;
+            };
         };
         /** TurnStartedResponse */
         TurnStartedResponse: {
@@ -6012,6 +6047,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TurnStartedResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_session_tools_api_v1_agent_sessions__session_id__tools_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ToolSpec"][];
                 };
             };
             /** @description Validation Error */

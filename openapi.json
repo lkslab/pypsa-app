@@ -1999,7 +1999,8 @@
       "enum": [
        "instructions",
        "knowledge",
-       "policy"
+       "policy",
+       "tools"
       ],
       "title": "Kind",
       "type": "string"
@@ -4931,6 +4932,31 @@
      "name"
     ],
     "title": "ToolCallPart",
+    "type": "object"
+   },
+   "ToolSpec": {
+    "description": "One tool as the model sees it.",
+    "properties": {
+     "description": {
+      "title": "Description",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "parameters": {
+      "additionalProperties": true,
+      "title": "Parameters",
+      "type": "object"
+     }
+    },
+    "required": [
+     "name",
+     "description",
+     "parameters"
+    ],
+    "title": "ToolSpec",
     "type": "object"
    },
    "TurnStartedResponse": {
@@ -8219,7 +8245,7 @@
   },
   "/api/v1/agent/sessions/{session_id}/knowledge/{path}": {
    "get": {
-    "description": "What the session read beyond its files, for an owner or reader.\n\n`instructions` is the prompt text, `policy/\u2026` a registry answer, the rest\na knowledge base card, each addressed as its Context tab row is. Never\nfetches the knowledge base, so a reader leaves no trace.",
+    "description": "What the session read beyond its files, for an owner or reader.\n\n`instructions` is the prompt text, `tools/\u2026` a tool definition,\n`policy/\u2026` a registry answer, the rest a knowledge base card, each\naddressed as its Context tab row is. Never fetches the knowledge base, so\na reader leaves no trace.",
     "operationId": "get_session_knowledge_document_api_v1_agent_sessions__session_id__knowledge__path__get",
     "parameters": [
      {
@@ -8412,6 +8438,54 @@
      }
     },
     "summary": "Post Message",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
+  "/api/v1/agent/sessions/{session_id}/tools": {
+   "get": {
+    "description": "The tool definitions a turn of this session hands the model.",
+    "operationId": "list_session_tools_api_v1_agent_sessions__session_id__tools_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Session Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/ToolSpec"
+         },
+         "title": "Response List Session Tools Api V1 Agent Sessions  Session Id  Tools Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "List Session Tools",
     "tags": [
      "agent"
     ]

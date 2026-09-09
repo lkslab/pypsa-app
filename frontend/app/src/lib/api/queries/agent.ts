@@ -45,6 +45,21 @@ export function useAgentKnowledgeDocument(sessionId: string | undefined, path: s
   })
 }
 
+/** The tool definitions a turn of the session hands the model, in the model's order. */
+export function useAgentTools(sessionId: string | undefined) {
+  return useQuery({
+    queryKey: keys.agentTools(sessionId),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/agent/sessions/{session_id}/tools", {
+          params: { path: { session_id: sessionId! } },
+        }),
+      ),
+    enabled: !!sessionId,
+    staleTime: 60_000,
+  })
+}
+
 /** The session list, optionally narrowed by a filter AST (the project facet). */
 export function useAgentSessions(filterQ?: string, enabled = true) {
   return useQuery({
