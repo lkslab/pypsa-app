@@ -82,6 +82,29 @@ def test_snapshot_of_clean_clone_equals_head_tree(
     assert diff_summary(proj, head_tree, snap) == []
 
 
+def test_snapshot_keeps_tracked_files_that_an_ignore_rule_matches(
+    project: tuple[Project, Path],
+) -> None:
+    """pypsa-eur tracks data/*.csv under an ignored data/, and so must the snapshot."""
+    proj, wd = project
+    (wd / "data").mkdir()
+    (wd / "data" / "costs.csv").write_text("tech,cost\nwind,1\n")
+    (wd / ".gitignore").write_text("results/\nresources/\n.snakemake/\n/data/*\n")
+    git("add", "-f", "data/costs.csv", ".gitignore", cwd=wd)
+    git("commit", "-m", "track a csv under an ignored dir", cwd=wd)
+    head_tree = commit_tree_of(proj, "HEAD")
+
+    assert snapshot_tree(proj) == head_tree
+
+    # Still a working tree: an edit to that file shows, an untracked one there does not.
+    (wd / "data" / "costs.csv").write_text("tech,cost\nwind,2\n")
+    (wd / "data" / "scratch.csv").write_text("ignored\n")
+    snap = snapshot_tree(proj)
+    assert [(f.path, f.status) for f in diff_summary(proj, head_tree, snap)] == [
+        ("data/costs.csv", "modified")
+    ]
+
+
 def test_modified_file_reports_counts_and_patch(
     project: tuple[Project, Path],
 ) -> None:
