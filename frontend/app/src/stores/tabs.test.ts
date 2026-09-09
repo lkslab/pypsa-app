@@ -199,6 +199,17 @@ describe("mergePersistedGroups", () => {
     expect(groups[0].entries.map((e) => e.key)).toEqual(["network:n1"])
   })
 
+  it("knowledge is one tab per session document, its policy query in the URL", () => {
+    const card = entry({ kind: "knowledge", sessionId: "s1", path: "pypsa-eur/topics/capacity-expansion" })
+    expect(roundTrip(card).desc).toEqual({ kind: "knowledge", sessionId: "s1", path: "pypsa-eur/topics/capacity-expansion" })
+    expect(tabPath("p1", card)).toBe("/projects/p1/knowledge/s1/pypsa-eur/topics/capacity-expansion")
+    const table = entry({ kind: "knowledge", sessionId: "s1", path: "policy/DE/targets", query: "year=2030&technology=wind" })
+    expect(tabPath("p1", table)).toBe("/projects/p1/knowledge/s1/policy/DE/targets?year=2030&technology=wind")
+    expect(roundTrip(table).desc).toEqual(table.desc)
+    expect(tabKey(table.desc)).toBe("knowledge:s1:policy/DE/targets?year=2030&technology=wind")
+    expect(tabKey(card.desc)).toBe("knowledge:s1:pypsa-eur/topics/capacity-expansion")
+  })
+
   it("context is one tab per session on /context/:sessionId", () => {
     const r = roundTrip(entry({ kind: "context", sessionId: "s1" }))
     expect(r.desc).toEqual({ kind: "context", sessionId: "s1" })

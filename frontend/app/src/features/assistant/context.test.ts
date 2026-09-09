@@ -71,4 +71,41 @@ describe("sessionContext", () => {
     expect(ctx.files).toEqual([])
     expect(ctx.opaqueCalls).toBe(0)
   })
+
+  it("lists the knowledge documents the retrieval tools read, the model defaulted", () => {
+    const ctx = sessionContext([
+      message([
+        call("list_topics", {}),
+        call("get_topic_card", { model: "pypsa-eur", topic_id: "capacity-expansion" }),
+        call("get_recipe", { model: "pypsa-earth", book: "demand", recipe_id: "load" }),
+        call("get_method", { method_id: "compare" }),
+        call("get_data_quality", { country: "de" }),
+      ]),
+      message([call("get_topic_card", { topic_id: "capacity-expansion" })]),
+    ])
+    expect(ctx.files).toEqual([
+      { path: "pypsa-eur/topics", kind: "knowledge", reads: 1, writes: 0 },
+      { path: "pypsa-eur/topics/capacity-expansion", kind: "knowledge", reads: 2, writes: 0 },
+      { path: "pypsa-earth/recipes/demand/load", kind: "knowledge", reads: 1, writes: 0 },
+      { path: "pypsa-eur/methods/compare", kind: "knowledge", reads: 1, writes: 0 },
+      { path: "pypsa-eur/data-quality/DE", kind: "knowledge", reads: 1, writes: 0 },
+    ])
+  })
+
+  it("keeps a policy table's filters as the document's query", () => {
+    const ctx = sessionContext([
+      message([
+        call("get_policy_coverage", { country: "de" }),
+        call("query_policy", { country: "DE", table: "targets", year: 2030, technology: "wind offshore" }),
+        call("query_policy", { country: "DE", table: "targets", year: 2030, technology: "wind offshore" }),
+        call("query_policy", { country: "DE", table: "targets" }),
+        call("query_policy", { country: "DE" }),
+      ]),
+    ])
+    expect(ctx.files).toEqual([
+      { path: "policy/DE/coverage", kind: "knowledge", reads: 1, writes: 0 },
+      { path: "policy/DE/targets", kind: "knowledge", reads: 2, writes: 0, query: "year=2030&technology=wind+offshore" },
+      { path: "policy/DE/targets", kind: "knowledge", reads: 1, writes: 0 },
+    ])
+  })
 })

@@ -23,7 +23,7 @@ from agent.check_tools import check_toolset
 from agent.deps import TurnDeps, back_channel_error, json_dict, json_list
 from agent.deps import headers as _headers
 from agent.executor import ExecResult
-from agent.interview import CONSULTANT, study_instructions
+from agent.interview import CONSULTANT, project_instructions_text, study_instructions
 from agent.knowledge_tools import knowledge_toolset
 from agent.plot_tools import plot_toolset
 from agent.policy_tools import policy_toolset
@@ -74,30 +74,8 @@ def project_instructions(ctx: RunContext[TurnDeps]) -> str:
     deps = ctx.deps
     if deps.exec_config is None or deps.project is None:
         return ""
-    root = _project_dir_path(deps.project)
-    workflow = deps.project.workflow_url
-    if workflow:
-        checkout_clause = f"a checkout of {workflow}"
-        empty_clause = (
-            "If the directory is empty, its clone is still materializing in "
-            "the background: tell the user so and end the turn. Do not call "
-            "create_workspace here, it would only re-queue the same clone."
-        )
-    else:
-        checkout_clause = "an unpinned project directory"
-        empty_clause = (
-            "If the directory is empty, call create_workspace to clone and "
-            "pin a workflow into it."
-        )
-    return (
-        f"This session works in {root}, {checkout_clause}; tool paths "
-        "are relative to it. .pypsa-app/ inside it is app state, not workflow "
-        "content; report.md, tracker.yaml and bundle.yaml there are managed "
-        "through the artifact tools, direct writes under .pypsa-app/ remain "
-        f"off limits. {empty_clause} Otherwise edit the "
-        "config, dispatch with the snakemake tool, read outputs in place, and "
-        "promote a solved network with promote_network. Check `git status` and "
-        "`git diff` first; the tree may carry edits from earlier turns."
+    return project_instructions_text(
+        _project_dir_path(deps.project), deps.project.workflow_url
     )
 
 
