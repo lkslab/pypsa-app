@@ -24,7 +24,14 @@ from pydantic import BaseModel
 from agent import knowledge
 from agent.interview import CONSULTANT, STUDY, project_instructions_text
 from agent.knowledge import Model, RecipeBook
-from agent.registry import TABLES, RegistryError, Table, coverage, query
+from agent.registry import (
+    TABLES,
+    RegistryError,
+    Table,
+    coverage,
+    query,
+    registry_dir,
+)
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import AgentSession
 from pypsa_app.backend.services.project_workdir import (
@@ -37,6 +44,9 @@ logger = logging.getLogger(__name__)
 
 INSTRUCTIONS_PATH = "instructions"
 POLICY_PREFIX = "policy"
+# Where the instruction text lives in this repo, for the reader who wants to
+# see or change the words themselves.
+INSTRUCTIONS_SOURCE = "src/agent/interview.py"
 
 Kind = Literal["instructions", "knowledge", "policy"]
 
@@ -46,12 +56,18 @@ _TABLES: frozenset[str] = frozenset(TABLES)
 
 
 class KnowledgeDocument(BaseModel):
-    """One document of a session's context, as text."""
+    """One document of a session's context, as text.
+
+    `source` is the file the content came from, relative to its repository:
+    this app's for the instructions, the knowledge base's for a card or a
+    registry table.
+    """
 
     path: str
     kind: Kind
     title: str
     content: str
+    source: str
 
 
 class KnowledgeDocumentError(DomainError):
@@ -87,6 +103,7 @@ def session_document(
             kind="instructions",
             title="Instructions",
             content=instructions_text(session),
+            source=INSTRUCTIONS_SOURCE,
         )
     root = settings.knowledge_path
     if parts and parts[0] == POLICY_PREFIX:
@@ -123,33 +140,38 @@ def _knowledge_document(root: Path, parts: list[str]) -> KnowledgeDocument:
     model = cast("Model", parts[0])
     shelf, rest = parts[1], parts[2:]
     try:
-        doc, title = _load_card(root, model, shelf, rest)
+        doc, title, source = _load_card(root, model, shelf, rest)
     except knowledge.KnowledgeError as exc:
         raise KnowledgeDocumentError(str(exc)) from exc
     return KnowledgeDocument(
-        path="/".join(parts), kind="knowledge", title=title, content=_dump(doc)
+        path="/".join(parts),
+        kind="knowledge",
+        title=title,
+        content=_dump(doc),
+        source=_relative(root, source),
     )
 
 
 def _load_card(
     root: Path, model: Model, shelf: str, rest: list[str]
-) -> tuple[Any, str]:
-    """The parsed card and a title for it, per shelf; a miss raises."""
+) -> tuple[Any, str, Path]:
+    """The parsed card, a title for it and the file it came from; a miss raises."""
     if shelf == "topics" and not rest:
-        return knowledge.list_topics(root, model), f"Topics for {model}"
+        rows = knowledge.list_topics(root, model)
+        return rows, f"Topics for {model}", knowledge.topics_dir(root, model)
     if shelf == "topics" and len(rest) == 1:
-        doc = knowledge.load_topic(root, model, rest[0])
-        return doc, str(doc.get("title") or rest[0])
+        doc, path = knowledge.locate_topic(root, model, rest[0])
+        return doc, str(doc.get("title") or rest[0]), path
     if shelf == "recipes" and len(rest) == 2 and rest[0] in _BOOKS:  # noqa: PLR2004 book plus slug
         book = cast("RecipeBook", rest[0])
-        doc = knowledge.load_recipe(root, model, book, rest[1])
-        return doc, str(doc.get("title") or rest[1])
+        doc, path = knowledge.locate_recipe(root, model, book, rest[1])
+        return doc, str(doc.get("title") or rest[1]), path
     if shelf == "methods" and len(rest) == 1:
-        doc = knowledge.load_method(root, model, rest[0])
-        return doc, str(doc.get("title") or rest[0])
+        doc, path = knowledge.locate_method(root, model, rest[0])
+        return doc, str(doc.get("title") or rest[0]), path
     if shelf == "data-quality" and len(rest) == 1:
-        doc = knowledge.load_country(root, model, rest[0])
-        return doc, f"Data quality for {rest[0].upper()}"
+        doc, path = knowledge.locate_country(root, model, rest[0])
+        return doc, f"Data quality for {rest[0].upper()}", path
     raise KnowledgeDocumentError
 
 
@@ -168,6 +190,7 @@ def _policy_document(
                 kind="policy",
                 title=f"Policy coverage for {country}",
                 content=_dump(doc),
+                source=_relative(root, registry_dir(root) / "coverage.csv"),
             )
         if table not in _TABLES:
             raise KnowledgeDocumentError
@@ -188,7 +211,16 @@ def _policy_document(
         kind="policy",
         title=f"{table.capitalize()} for {country}",
         content=_dump(doc),
+        source=_relative(root, registry_dir(root) / f"{table}.csv"),
     )
+
+
+def _relative(root: Path, path: Path) -> str:
+    """A knowledge file as the knowledge repository names it."""
+    try:
+        return path.resolve().relative_to(root.resolve()).as_posix()
+    except ValueError:
+        return path.name
 
 
 def _dump(doc: Any) -> str:

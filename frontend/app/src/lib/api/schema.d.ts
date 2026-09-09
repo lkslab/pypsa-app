@@ -2853,6 +2853,10 @@ export interface components {
         /**
          * KnowledgeDocument
          * @description One document of a session's context, as text.
+         *
+         *     `source` is the file the content came from, relative to its repository:
+         *     this app's for the instructions, the knowledge base's for a card or a
+         *     registry table.
          */
         KnowledgeDocument: {
             /** Content */
@@ -2864,6 +2868,8 @@ export interface components {
             kind: "instructions" | "knowledge" | "policy";
             /** Path */
             path: string;
+            /** Source */
+            source: string;
             /** Title */
             title: string;
         };
