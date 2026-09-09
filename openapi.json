@@ -5376,7 +5376,7 @@
     "type": "object"
    },
    "WorkspaceCreateRequest": {
-    "description": "Create a project workspace by cloning ``workflow`` at ``ref``.",
+    "description": "Create a project workspace by cloning ``workflow`` at ``ref``.\n\nA falsy ``workflow`` (absent or empty) falls back to the app's default\nworkflow on an unpinned project.",
     "properties": {
      "ref": {
       "anyOf": [
@@ -5390,13 +5390,17 @@
       "title": "Ref"
      },
      "workflow": {
-      "title": "Workflow",
-      "type": "string"
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Workflow"
      }
     },
-    "required": [
-     "workflow"
-    ],
     "title": "WorkspaceCreateRequest",
     "type": "object"
    },

@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+import pypsa_app.backend.api.routes.projects as projects_module
 from pypsa_app.backend.api.deps import get_current_user_optional
 from pypsa_app.backend.api.routes.projects import local_router as projects_local_router
 from pypsa_app.backend.api.routes.projects import router as projects_router
@@ -28,6 +29,7 @@ from pypsa_app.backend.models import (
     UserRole,
     Visibility,
 )
+from pypsa_app.backend.schemas.task import TaskQueuedResponse
 from pypsa_app.backend.services.project_workdir import project_dir
 from pypsa_app.backend.settings import settings
 
@@ -486,17 +488,31 @@ def test_promote_route_appends_the_path_to_an_unsupported_suffix(
     assert "got: results/notes.txt" in res.json()["detail"]
 
 
-def test_create_workspace_without_workflow_is_409(app: FastAPI, db: Session) -> None:
+def test_create_workspace_with_empty_body_falls_back_to_the_default_workflow(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
     owner = add_user(db)
     project = add_project(db, owner)
     authenticate_as(app, owner)
 
-    res = TestClient(app).post(
-        f"/projects/{project.id}/workspace", json={"workflow": ""}
-    )
+    calls: list[dict] = []
 
-    assert res.status_code == 409, res.text
-    assert res.json()["detail"] == "project has no workflow; pass one to clone"
+    async def fake_queue_task(flow, *, owner, db, **kwargs):
+        calls.append(kwargs)
+        return TaskQueuedResponse(task_id="fake-task-id", status_url="/fake")
+
+    monkeypatch.setattr(projects_module, "queue_task", fake_queue_task)
+
+    res = TestClient(app).post(f"/projects/{project.id}/workspace", json={})
+
+    assert res.status_code == 202, res.text
+    assert calls == [
+        {
+            "project_id": str(project.id),
+            "workflow_url": settings.default_workflow_repo,
+            "ref": None,
+        }
+    ]
 
 
 def test_browse_of_a_non_absolute_path_is_a_422(app: FastAPI) -> None:

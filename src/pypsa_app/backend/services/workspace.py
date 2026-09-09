@@ -16,6 +16,7 @@ from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import Project
 from pypsa_app.backend.process.command import GitError
 from pypsa_app.backend.services import project_workdir, workdir_git
+from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.validation import is_http_git_url
 
 if TYPE_CHECKING:
@@ -120,7 +121,9 @@ def resolve_workspace_workflow(project: Project, workflow: str | None) -> str:
 
     Shared with the agent back-channel so both surfaces validate identically. A
     pinned project ignores a matching url and rejects a different one; an unpinned
-    one needs an http(s) url to clone.
+    one falls back to the app's default workflow when no url is passed, and needs
+    an http(s) url otherwise. The default itself is trusted config and skips the
+    url check.
     """
     if project.workflow_url is not None:
         if workflow and workflow != project.workflow_url:
@@ -129,7 +132,7 @@ def resolve_workspace_workflow(project: Project, workflow: str | None) -> str:
             )
         return project.workflow_url
     if not workflow:
-        raise WorkspaceRequestError(409, "project has no workflow; pass one to clone")
+        return settings.default_workflow_repo
     if not is_http_git_url(workflow):
         raise WorkspaceRequestError(422, "workflow must be an http(s) git URL")
     return workflow
