@@ -19,8 +19,7 @@ vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
 }))
 
-// Counts Row renders so the churn test can pin that typing in the dialog's
-// inputs does not repaint the directory listing.
+// Counts Row renders for the churn test.
 const rowRenders = vi.hoisted(() => ({ count: 0 }))
 vi.mock("@/components/list-rows", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/components/list-rows")>()
@@ -295,9 +294,8 @@ describe("NewProjectDialog", () => {
     expect(registerPost(http)).toBeUndefined()
   })
 
-  // The dialog caps its height; every flex-1 ancestor between the list and the
-  // dialog must sit in a flex parent, or the cap never reaches the scrollable
-  // list and the rows paint over the fields below (issue #155).
+  // The dialog's height cap reaches the scrollable list only through an unbroken
+  // chain of flex parents, and a break lets the rows paint over the fields below (issue #155).
   it("keeps the height constraint chain from the dialog down to the file list", async () => {
     const http = localSetup()
     http.route("/api/v1/projects/browse", () => ({

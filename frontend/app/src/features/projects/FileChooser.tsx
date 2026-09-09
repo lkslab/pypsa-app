@@ -13,7 +13,7 @@ export type ChooserPick = { path: string; kind: "dir" | "file" }
 const TYPEAHEAD_MS = 700
 
 // Memoized so typing in a host dialog's other inputs does not re-render every
-// directory row; callers keep `onConfirm` stable (useCallback) for this to hold.
+// directory row (holds only for callers passing a stable onConfirm).
 export const FileChooser = memo(function FileChooser({
   select,
   confirmLabel,
