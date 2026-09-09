@@ -4,9 +4,11 @@ The Context tab lists the knowledge base cards, policy registry queries and
 instruction text a session consumed. None of those is a file in the project:
 the cards are loaded by the retrieval tools from the knowledge checkout, the
 registry answers come out of CSV tables, and the instructions are string
-constants sent as the system prompt. Each is addressed here by a document
-path that mirrors the tool call which produced it, and rendered as YAML text
-so the reader sees the card the tool loaded rather than a paraphrase.
+constants sent as the system prompt, and the tool definitions the model is
+handed at turn start are built by the toolsets' hooks. Each is addressed here
+by a document path that mirrors the tool call which produced it, and rendered
+as YAML text so the reader sees the card the tool loaded rather than a
+paraphrase.
 
 Read-only and observer-safe: nothing here fetches the knowledge base, so an
 observer never triggers a clone; a checkout that is not there yet reads as
@@ -18,11 +20,14 @@ import logging
 from pathlib import Path
 from typing import Any, Literal, cast, get_args
 
+import httpx
 import yaml
 from pydantic import BaseModel
 
 from agent import knowledge
+from agent.deps import TurnDeps
 from agent.interview import CONSULTANT, STUDY, project_instructions_text
+from agent.inventory import ToolSpec, visible_tools
 from agent.knowledge import Model, RecipeBook
 from agent.registry import (
     TABLES,
@@ -32,6 +37,7 @@ from agent.registry import (
     query,
     registry_dir,
 )
+from agent.schemas import ExecConfig, KnowledgeConfig, ProjectDirInfo
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import AgentSession
 from pypsa_app.backend.services.project_workdir import (
@@ -44,11 +50,15 @@ logger = logging.getLogger(__name__)
 
 INSTRUCTIONS_PATH = "instructions"
 POLICY_PREFIX = "policy"
+TOOLS_PREFIX = "tools"
+# Where the tool definitions are assembled from, for the reader who wants to
+# see the code behind a description.
+TOOLS_SOURCE = "src/agent/tools.py"
 # Where the instruction text lives in this repo, for the reader who wants to
 # see or change the words themselves.
 INSTRUCTIONS_SOURCE = "src/agent/interview.py"
 
-Kind = Literal["instructions", "knowledge", "policy"]
+Kind = Literal["instructions", "knowledge", "policy", "tools"]
 
 _MODELS: frozenset[str] = frozenset(get_args(Model))
 _BOOKS: frozenset[str] = frozenset(get_args(RecipeBook))
@@ -87,12 +97,13 @@ class PolicyFilters(BaseModel):
     scenario: str | None = None
 
 
-def session_document(
+async def session_document(
     session: AgentSession, path: str, filters: PolicyFilters
 ) -> KnowledgeDocument:
     """Resolve a document path for a session.
 
     `instructions` is the text the session's turns are prompted with;
+    `tools` and `tools/<name>` the definitions the model is handed;
     `policy/<CC>/coverage` and `policy/<CC>/<table>` replay a registry call;
     every other path is `<model>/<shelf>/…` into the knowledge base.
     """
@@ -105,6 +116,8 @@ def session_document(
             content=instructions_text(session),
             source=INSTRUCTIONS_SOURCE,
         )
+    if parts and parts[0] == TOOLS_PREFIX:
+        return _tools_document(await session_tools(session), parts[1:])
     root = settings.knowledge_path
     if parts and parts[0] == POLICY_PREFIX:
         return _policy_document(root, parts[1:], filters)
@@ -132,6 +145,68 @@ def instructions_text(session: AgentSession) -> str:
     if session.instructions:
         blocks.append(session.instructions)
     return "\n\n".join(block.strip("\n") for block in blocks) + "\n"
+
+
+async def session_tools(session: AgentSession) -> list[ToolSpec]:
+    """The tools a turn of this session hands the model, as of this code.
+
+    Built from deps the way a turn builds them: exec and project only with a
+    materialized project, knowledge whenever the app has a knowledge path.
+    The client is never used, the hooks only read the deps.
+    """
+    project = session.project
+    project_info: ProjectDirInfo | None = None
+    if project is not None:
+        try:
+            project_info = ProjectDirInfo(
+                project_id=str(project.id),
+                workflow_url=project.workflow_url,
+                workdir=str(project_dir(project)),
+            )
+        except WorkspaceNotReadyError:
+            project_info = None
+    exec_config: ExecConfig | None = None
+    if settings.agent_exec_active:
+        exec_config = ExecConfig(
+            python=settings.agent_exec_python,
+            timeout=settings.agent_exec_timeout,
+            output_cap=settings.agent_exec_output_cap,
+            default_repo_url=settings.agent_default_workflow_repo,
+        )
+    async with httpx.AsyncClient() as http:
+        deps = TurnDeps(
+            app_base_url="http://unused.invalid",
+            turn_token="",
+            http=http,
+            exec_config=exec_config,
+            project=project_info,
+            knowledge=KnowledgeConfig(root=str(settings.knowledge_path)),
+        )
+        return await visible_tools(deps)
+
+
+def _tools_document(tools: list[ToolSpec], rest: list[str]) -> KnowledgeDocument:
+    if not rest:
+        rows = [{"name": t.name, "description": t.description} for t in tools]
+        return KnowledgeDocument(
+            path=TOOLS_PREFIX,
+            kind="tools",
+            title=f"{len(tools)} tools",
+            content=_dump(rows),
+            source=TOOLS_SOURCE,
+        )
+    if len(rest) != 1:
+        raise KnowledgeDocumentError
+    spec = next((t for t in tools if t.name == rest[0]), None)
+    if spec is None:
+        raise KnowledgeDocumentError
+    return KnowledgeDocument(
+        path=f"{TOOLS_PREFIX}/{spec.name}",
+        kind="tools",
+        title=spec.name,
+        content=_dump(spec.model_dump()),
+        source=TOOLS_SOURCE,
+    )
 
 
 def _knowledge_document(root: Path, parts: list[str]) -> KnowledgeDocument:
