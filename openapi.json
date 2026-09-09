@@ -910,7 +910,7 @@
     "type": "object"
    },
    "AgentWorkspaceCreate": {
-    "description": "Create the session project's workspace, cloning ``workflow`` at ``ref``.\n\nA null ``workflow`` falls back to the project's pinned workflow.",
+    "description": "Create the session project's workspace, cloning ``workflow`` at ``ref``.\n\nA null ``workflow`` falls back to the project's pinned workflow, or the\napp's default workflow when the project has no pin yet.",
     "properties": {
      "ref": {
       "anyOf": [
