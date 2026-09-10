@@ -98,8 +98,6 @@ export function knowledgeTitle(path: string): string {
   if (path === SUBAGENTS_PATH) return "Subagents"
   if (path.startsWith("policy/")) return path.slice("policy/".length)
   if (path.startsWith(`${SUBAGENTS_PATH}/`)) {
-    // subagents/<name>/instructions -> "<Label> instructions",
-    // subagents/<name>/tools/<tool> -> "<Label> · <tool>"
     const [name, shelf, tool] = path.split("/").slice(1)
     const label = subagentLabel(name)
     if (shelf === INSTRUCTIONS_PATH) return `${label} instructions`
