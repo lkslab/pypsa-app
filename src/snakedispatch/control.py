@@ -41,7 +41,7 @@ def validate_job_id(job_id: str) -> str:
     starts with an alphanumeric, no `/`, at most 128 characters total — so
     `..` and absolute paths can never escape the run's control directory.
     """
-    if not _JOB_ID_RE.match(job_id):
+    if not _JOB_ID_RE.fullmatch(job_id):
         msg = f"invalid job id: {job_id!r}"
         raise ValueError(msg)
     return job_id

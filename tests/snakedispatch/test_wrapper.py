@@ -33,7 +33,23 @@ class TestBuildWrapperScript:
     def test_sets_logger_flags_matching_the_plugin_name(self):
         script = self._build()
         assert f"--logger {PLUGIN_NAME}" in script
-        assert f"--logger-{PLUGIN_NAME}-events $CTL/events.jsonl" in script
+        assert f'--logger-{PLUGIN_NAME}-events "$CTL/events.jsonl"' in script
+
+    def test_logger_args_is_a_bash_array(self):
+        script = self._build()
+        assert "LOGGER_ARGS=()" in script
+        assert "LOGGER_ARGS=(" in script
+        assert (
+            '--logger pypsa-app --logger-pypsa-app-events "$CTL/events.jsonl"' in script
+        )
+
+    def test_logger_args_expanded_as_a_quoted_array(self):
+        script = self._build()
+        assert '"${LOGGER_ARGS[@]}"' in script
+        # Never expanded as a bare/unquoted variable, which would word-split
+        # a control dir or events path containing a space.
+        assert "$LOGGER_ARGS " not in script
+        assert " $LOGGER_ARGS" not in script
 
     def test_configfile_omitted_when_not_set(self):
         script = self._build(configfile=None)
@@ -54,6 +70,14 @@ class TestBuildWrapperScript:
     def test_control_dir_is_quoted(self):
         script = self._build(control_dir="/work/with space/.pypsa-app/runs/job-1")
         assert "CTL='/work/with space/.pypsa-app/runs/job-1'" in script
+
+    def test_events_path_survives_a_control_dir_with_a_space(self):
+        script = self._build(control_dir="/work/with space/.pypsa-app/runs/job-1")
+        # $CTL is only ever referenced inside double quotes and only ever
+        # expanded through the quoted array, so a space in the control dir
+        # can never cause word-splitting of the events path.
+        assert '--logger-pypsa-app-events "$CTL/events.jsonl"' in script
+        assert '"${LOGGER_ARGS[@]}"' in script
 
     def test_stdout_redirected_to_console_log(self):
         script = self._build()

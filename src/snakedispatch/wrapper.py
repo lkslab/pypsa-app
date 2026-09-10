@@ -45,10 +45,13 @@ def build_wrapper_script(
 CTL={ctl}
 echo $$ > "$CTL/{PID_FILE}"
 export PYTHONPATH="$CTL/{PLUGIN_DIR}${{PYTHONPATH:+:$PYTHONPATH}}"
-LOGGER_ARGS=""
+LOGGER_ARGS=()
 if {pixi} run python -c "import {PLUGIN_MODULE}" >/dev/null 2>&1; then
-    LOGGER_ARGS="--logger {PLUGIN_NAME} --logger-{PLUGIN_NAME}-events $CTL/{EVENTS_LOG}"
+    LOGGER_ARGS=(
+        --logger {PLUGIN_NAME} --logger-{PLUGIN_NAME}-events "$CTL/{EVENTS_LOG}"
+    )
 fi
-{pixi} run snakemake $LOGGER_ARGS{configfile_arg}{args_part} > "$CTL/{CONSOLE_LOG}" 2>&1
+{pixi} run snakemake "${{LOGGER_ARGS[@]}}"{configfile_arg}{args_part} \\
+    > "$CTL/{CONSOLE_LOG}" 2>&1
 echo $? > "$CTL/{EXIT_FILE}"
 """

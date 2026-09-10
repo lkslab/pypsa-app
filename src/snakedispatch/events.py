@@ -44,8 +44,13 @@ def parse_events(text: str) -> list[RunEvent]:
         if not line.strip():
             continue
         try:
-            events.append(json.loads(line))
+            parsed = json.loads(line)
         except json.JSONDecodeError:
+            logger.warning("Skipping malformed event on line %d", lineno)
+            continue
+        if isinstance(parsed, dict):
+            events.append(parsed)
+        else:
             logger.warning("Skipping malformed event on line %d", lineno)
     return events
 

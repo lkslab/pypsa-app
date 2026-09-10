@@ -31,6 +31,7 @@ class TestValidateJobId:
             "a" * 129,
             "-abc",
             ".abc",
+            "abc\n",
         ],
     )
     def test_rejects_invalid_ids(self, job_id):

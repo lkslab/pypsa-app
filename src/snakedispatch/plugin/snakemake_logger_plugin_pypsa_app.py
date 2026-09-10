@@ -28,22 +28,6 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from logging import LogRecord
 
-# The eight event names this plugin emits. Everything else — a record with no
-# `event` attribute, or one of `shellcmd`/`run_info`/`debug_dag`/
-# `resources_info`/`group_*` — is dropped.
-EVENT_NAMES = frozenset(
-    {
-        "workflow_started",
-        "rulegraph",
-        "job_info",
-        "job_started",
-        "job_finished",
-        "job_error",
-        "progress",
-        "error",
-    }
-)
-
 
 def _to_jsonsafe(value: object) -> object:
     """Coerce one attribute value into something `json.dumps` can render."""
@@ -132,11 +116,11 @@ _EVENT_BUILDERS: dict[str, Callable[[LogRecord], dict[str, Any]]] = {
     "error": _error,
 }
 
-
-def _event_payload(record: LogRecord, event: str) -> dict[str, Any] | None:
-    """The event-specific keys for `event`, or `None` if it is not one of ours."""
-    builder = _EVENT_BUILDERS.get(event)
-    return builder(record) if builder is not None else None
+# The eight event names this plugin emits, derived from the builders above so
+# the two lists cannot drift apart. Everything else — a record with no
+# `event` attribute, or one of `shellcmd`/`run_info`/`debug_dag`/
+# `resources_info`/`group_*` — is dropped.
+EVENT_NAMES = frozenset(_EVENT_BUILDERS)
 
 
 @dataclass
@@ -171,9 +155,7 @@ class LogHandler(LogHandlerBase):
         event_name = str(event) if event is not None else None
         if event_name not in EVENT_NAMES:
             return
-        payload = _event_payload(record, event_name)
-        if payload is None:
-            return
+        payload = _EVENT_BUILDERS[event_name](record)
         line = {
             "ts": datetime.fromtimestamp(record.created, tz=UTC).isoformat(),
             "event": event_name,
