@@ -148,6 +148,10 @@ exclude_also = [
     "if TYPE_CHECKING:",
 ]
 
+[tool.ruff]
+# submodules: the fork, the knowledge base and pypsa-app-dev lint themselves
+extend-exclude = ["workflows", "knowledge", "dev"]
+
 [tool.ruff.lint]
 select = [
     'F',        # pyflakes

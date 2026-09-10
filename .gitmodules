@@ -1,0 +1,9 @@
+[submodule "workflows/pypsa-eur"]
+	path = workflows/pypsa-eur
+	url = https://github.com/lkslab/pypsa-eur.git
+[submodule "knowledge"]
+	path = knowledge
+	url = https://github.com/lkslab/zygon-knowledge.git
+[submodule "dev"]
+	path = dev
+	url = https://github.com/lkslab/pypsa-app-dev.git
