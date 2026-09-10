@@ -157,6 +157,14 @@ class ShellBackend:
             if pid_text is not None and pid_text.strip():
                 pid = int(pid_text.strip())
                 alive = await self._transport.kill_group(pid, 0)
+                if not alive:
+                    # The wrapper may have written the exit file and exited
+                    # between the read above and this liveness probe; give
+                    # it one more look before reporting a bare `exited` with
+                    # no exit code (which callers treat as a crash).
+                    exit_text = await self._read_text(exit_path)
+                    if exit_text is not None and exit_text.strip():
+                        exit_code = int(exit_text.strip())
                 state = "running" if alive else "exited"
             else:
                 state = "queued"

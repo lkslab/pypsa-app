@@ -84,6 +84,16 @@ class _SlowToDieTransport(FakeTransport):
         return not self._dead
 
 
+class _ExitsDuringLivenessProbeTransport(FakeTransport):
+    """Simulates the wrapper writing the exit file and dying in the window
+    between `status`'s first exit-file read and its liveness probe.
+    """
+
+    async def kill_group(self, pid: int, sig: int) -> bool:
+        self.files[_exit_path()] = b"0"
+        return await super().kill_group(pid, sig)
+
+
 class _DiesOnAnySignalTransport(FakeTransport):
     """Reports dead as soon as any non-zero signal has been sent."""
 
@@ -229,6 +239,24 @@ class TestStatus:
 
         with pytest.raises(JobNotFoundError):
             await backend.status(JOB_ID, WORKDIR)
+
+    async def test_exit_file_appearing_during_liveness_probe_is_not_missed(
+        self,
+    ) -> None:
+        """The wrapper can write the exit file and die between the initial
+        exit-file read and the liveness probe; `status` must re-read it
+        rather than report `exited` with no exit code (read as a crash)."""
+        transport = _ExitsDuringLivenessProbeTransport()
+        transport.files[_marker()] = b"#!/bin/bash\n"
+        transport.files[_pid_path()] = b"777"
+        # Not in alive_pids: the liveness probe reports the group gone,
+        # racing with the exit file that appears in that same call.
+        backend = ShellBackend(transport, _config())
+
+        status = await backend.status(JOB_ID, WORKDIR)
+
+        assert status.state == "exited"
+        assert status.exit_code == 0
 
 
 class TestTail:

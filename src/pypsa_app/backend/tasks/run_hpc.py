@@ -204,6 +204,37 @@ def _mark_crashed(spec: HpcRunSpec, reason: str, *, status_reason: str) -> RunSt
     return status
 
 
+def _tail_progress_once(
+    spec: HpcRunSpec, client: SnakedispatchClient, job_id: uuid.UUID
+) -> None:
+    """Tail the job's events stream once and fold any progress into the row.
+
+    Only for the terminal-at-submit path: when ``create_job`` itself reports
+    a terminal status, the poll loop never runs, so nothing else ever tails
+    the events stream, and ``total_job_count``/``jobs_finished`` would
+    otherwise stay unset even for a run that fully executed before the
+    submit request returned. Mirrors ``_poll_job``'s own tail-and-fold: a
+    tail failure is logged and skipped, never allowed to fail the submit.
+    """
+    try:
+        chunk = client.tail(str(job_id), str(spec.workdir), "events", 0)
+        progress = latest_progress(parse_events(chunk["data"]))
+    except SnakedispatchError:
+        logger.warning(
+            "Tail failed for run %s; skipping terminal-at-submit progress",
+            spec.run_id,
+            exc_info=True,
+        )
+        return
+    if progress is None:
+        return
+    with new_session() as db:
+        run = db.get(Run, spec.run_id)
+        if run is not None:
+            apply_progress(run, *progress)
+            db.commit()
+
+
 def _poll_job(
     spec: HpcRunSpec,
     client: SnakedispatchClient,
@@ -383,6 +414,8 @@ def run_workflow_snakedispatch_flow() -> None:
             job_id = spec.run_id
             status = _mark_submitted(spec, job_id, result)
             terminal = status in TERMINAL_STATUSES
+            if terminal:
+                _tail_progress_once(spec, client, job_id)
 
             while not terminal:
                 time.sleep(_HPC_POLL_INTERVAL)

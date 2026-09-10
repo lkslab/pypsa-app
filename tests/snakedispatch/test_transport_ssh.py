@@ -247,6 +247,7 @@ class TestConnectionFailureSurfacesAsTransportError:
 
     async def test_write_file_reconnects_once_then_succeeds(self, transport):
         written: dict[str, str] = {}
+        makedirs_calls: list[tuple[str, dict]] = []
 
         class _SftpFile:
             async def __aenter__(self):
@@ -268,8 +269,14 @@ class TestConnectionFailureSurfacesAsTransportError:
             def open(self, path: str, mode: str):
                 return _SftpFile()
 
-            async def makedirs(self, path: str) -> None:
-                pass
+            async def makedirs(self, path: str, **kwargs) -> None:
+                # A real SFTPv3 makedirs raises plain SFTPFailure when the
+                # parent already exists unless exist_ok=True is passed;
+                # asserting the kwarg here would have caught the guard
+                # that never fired on SFTPv3.
+                makedirs_calls.append((path, kwargs))
+                if not kwargs.get("exist_ok"):
+                    raise AssertionError("parent already exists")
 
         mock_conn = MagicMock()
         mock_conn.start_sftp_client = MagicMock(return_value=_SftpClient())
@@ -291,6 +298,7 @@ class TestConnectionFailureSurfacesAsTransportError:
 
         assert get_conn_calls == 2
         assert written["content"] == "hello"
+        assert makedirs_calls == [("/scratch/jobs/1", {"exist_ok": True})]
 
 
 class TestProxyJump:

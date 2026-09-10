@@ -208,11 +208,7 @@ class SSHTransport(Transport):
 
         async def _write(conn: asyncssh.SSHClientConnection) -> None:
             async with conn.start_sftp_client() as sftp:
-                try:
-                    await sftp.makedirs(parent)
-                except asyncssh.SFTPError as exc:
-                    if exc.code != asyncssh.FX_FILE_ALREADY_EXISTS:
-                        raise
+                await sftp.makedirs(parent, exist_ok=True)
                 async with sftp.open(path, "w") as f:
                     await f.write(content)
                 if executable:

@@ -357,6 +357,31 @@ def test_completed_at_submit_skips_the_poll_loop(
     assert row.status is RunStatus.COMPLETED
 
 
+def test_terminal_at_submit_still_tails_progress_once(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A job the launcher reports terminal on submission never gets polled
+    (test_completed_at_submit_skips_the_poll_loop above), so the poll loop's
+    own tail-and-fold never runs either. The submit path must tail the
+    events stream once itself so total_job_count/jobs_finished still land."""
+    project = _project(db)
+    backend = _backend(db)
+    run = _queued_run(db, project, backend)
+    event = '{"event": "progress", "done": 4, "total": 4}\n'
+    client = _StubClient([{"state": "exited", "exit_code": 0}], events=[event])
+    _stub(monkeypatch, client)
+
+    _execute(run)
+
+    assert client.get_job_calls == 0
+    assert client.tail_offsets == [0]
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.COMPLETED
+    assert row.jobs_finished == 4
+    assert row.total_job_count == 4
+
+
 def test_happy_path_carries_snapshot_fields_onto_the_row(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:

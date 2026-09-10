@@ -138,10 +138,12 @@ def _coarse_from_launcher_state(status: dict[str, Any]) -> RunStatus | None:
 def _apply_status_transition(run: Run, status: dict[str, Any]) -> bool:
     """Move ``run.status`` towards what the launcher reports, forward-only.
 
-    A terminal row never reopens to a non-terminal one, since a stale or
-    out-of-order report arriving after the row already settled must not
-    resurrect it. Terminal-to-terminal refinement (e.g. a 404 marking the
-    row CRASHED before a late FAILED report arrives) is still allowed.
+    A terminal row never moves again, whether the new report is non-terminal
+    or itself terminal: a stale or out-of-order report arriving after the row
+    already settled must not resurrect it, and must not overwrite a settled
+    outcome either (e.g. a cancelled run's remote job dying under the SIGTERM
+    before the launcher's next poll observes it, reporting ``exited`` with no
+    exit code, must not flip CANCELLED to FAILED).
 
     RUNNING also never regresses to QUEUED, since the reconcile poller can
     already have advanced the row to RUNNING off the wrapper flow's own
@@ -158,7 +160,7 @@ def _apply_status_transition(run: Run, status: dict[str, Any]) -> bool:
         )
         return False
     old_status = run.status
-    if old_status in TERMINAL_STATUSES and new_status not in TERMINAL_STATUSES:
+    if old_status in TERMINAL_STATUSES:
         return False
     if (
         old_status not in TERMINAL_STATUSES

@@ -173,6 +173,20 @@ def test_apply_launcher_status_a_terminal_row_never_regresses_to_non_terminal() 
     assert fresh_terminal is False
 
 
+def test_apply_launcher_status_cancelled_never_overwritten_by_exited() -> None:
+    """A cancelled remote job SIGTERM-killed before it echoes its exit code
+    reports ``exited`` with no exit code on the launcher's next poll. That
+    must not flip the row's settled CANCELLED outcome to FAILED."""
+    run = _run(RunStatus.CANCELLED)
+
+    fresh_terminal = apply_launcher_status(
+        run, {"job_id": "x", "state": "exited", "exit_code": None}
+    )
+
+    assert run.status is RunStatus.CANCELLED
+    assert fresh_terminal is False
+
+
 def test_apply_launcher_status_running_never_regresses_to_queued() -> None:
     """The reconcile poller can already have advanced the row to RUNNING off
     the wrapper flow's own Prefect state while the remote job itself is still

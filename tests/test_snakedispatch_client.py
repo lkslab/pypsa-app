@@ -142,6 +142,19 @@ def test_get_job_timeout_maps_to_504(client: SnakedispatchClient) -> None:
     assert exc_info.value.status_code == 504
 
 
+@respx.mock
+def test_get_job_read_error_maps_to_503(client: SnakedispatchClient) -> None:
+    """A mid-request connection reset (launcher redeploy) is a `TransportError`
+    that isn't a `ConnectError`, so it must still be treated as transient
+    rather than escaping to the flow's generic exception handler."""
+    respx.get(f"{BASE_URL}/jobs/job-1").mock(side_effect=httpx.ReadError("boom"))
+
+    with pytest.raises(SnakedispatchError) as exc_info:
+        client.get_job("job-1", "/work")
+
+    assert exc_info.value.status_code == 503
+
+
 # --- tail ------------------------------------------------------------------
 
 

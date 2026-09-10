@@ -51,10 +51,10 @@ class SnakedispatchClient:
             response = httpx.request(
                 method, url, json=json, params=params, timeout=timeout
             )
-        except httpx.ConnectError as e:
-            raise SnakedispatchError(503, "Snakedispatch backend is unreachable") from e
         except httpx.TimeoutException as e:
             raise SnakedispatchError(504, "Snakedispatch request timed out") from e
+        except httpx.TransportError as e:
+            raise SnakedispatchError(503, "Snakedispatch backend is unreachable") from e
 
         if response.status_code == HTTPStatus.NOT_FOUND:
             raise SnakedispatchError(

@@ -82,6 +82,11 @@ def test_successful_run_produces_logs_and_outputs(
     finished = api.get(f"/api/v1/runs/{run['id']}")
     assert finished.status_code == 200, finished.text
     body = finished.json()
+    missing = (
+        f"missing job counts on a completed run, plugin probe likely degraded: {body}"
+    )
+    assert body["total_job_count"] is not None, missing
+    assert body["jobs_finished"] is not None, missing
     assert body["total_job_count"] == body["jobs_finished"] >= 1, body
 
     # Plain text, because the default response is an SSE stream that a blocking
