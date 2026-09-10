@@ -61,10 +61,11 @@ async def test_list_topics_omits_topics_without_a_section_for_the_model(
 async def test_topic_card_leads_with_the_coverage_gates(deps: TurnDeps) -> None:
     card = await knowledge_tools.get_topic_card_impl(deps, "pypsa-eur", "alpha")
 
-    assert list(card)[:2] == ["coverage", "gap_assessment"]
+    assert list(card)[:3] == ["coverage", "approach", "pitfalls"]
     assert set(card) == {
         "coverage",
-        "gap_assessment",
+        "approach",
+        "pitfalls",
         "id",
         "title",
         "question",

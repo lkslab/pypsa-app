@@ -4,7 +4,7 @@ The resolver in `agent.knowledge` hands back whole cards. These tools decide
 what of a card the model is allowed to see, under two rules. One card per
 call, never a top-k dump, so the model reads what it retrieved instead of
 skimming ten near-matches. And the honest part of a card comes first, a topic
-leads with `coverage` and `gap_assessment`. A model that never sees the
+leads with `coverage`, `approach` and `pitfalls`. A model that never sees the
 caveats writes confident nonsense about them.
 
 Topics, recipes and methods are written for several models at once. A tool
@@ -131,11 +131,13 @@ async def get_topic_card_impl(
     with _model_facing():
         doc = knowledge.load_topic(root, topic_id)
     section = _section(doc, model)
-    # coverage and gap_assessment come first on purpose, since the model reads
-    # the mapping in order and what is missing has to land before the wiring.
+    # coverage, approach and pitfalls come first on purpose, since the model
+    # reads the mapping in order and the verdict, how the model treats the
+    # question, and the caveats all have to land before the wiring.
     return {
         "coverage": section.get("coverage", "unknown"),
-        "gap_assessment": section.get("gap_assessment", ""),
+        "approach": section.get("approach", ""),
+        "pitfalls": section.get("pitfalls") or [],
         "id": doc.get("id", topic_id),
         "title": doc.get("title", ""),
         "question": doc.get("question", ""),

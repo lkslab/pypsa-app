@@ -76,7 +76,8 @@ BRIEF = {
         "id": "alpha",
         "title": "Onshore wind expansion",
         "coverage": "ready",
-        "gap_assessment": "Covered end to end.",
+        "approach": "Covered end to end.",
+        "pitfalls": ["Land eligibility is a documented assumption, not data."],
         "version_anchor": "308c7397",
     },
     "recipes": [
