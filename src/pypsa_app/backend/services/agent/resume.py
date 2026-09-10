@@ -127,19 +127,18 @@ def _log_tail(run: Run, registry: BackendRegistry) -> str:
         return _truncate_tail(text) or _LOGS_UNAVAILABLE
 
     client = registry.get_client(run.backend_id)
-    if client is None:
+    if client is None or run.project is None:
         return _LOGS_UNAVAILABLE
     try:
-        window: deque[bytes] = deque()
+        window: deque[str] = deque()
         size = 0
-        for chunk in client.get_job_logs_text(str(run.snakedispatch_job_id)):
-            if not chunk:
-                continue
-            window.append(chunk)
-            size += len(chunk)
-            while window and size - len(window[0]) >= _LOG_READ_WINDOW:
-                size -= len(window.popleft())
-        text = b"".join(window).decode("utf-8", errors="replace")
+        workdir = str(project_dir(run.project))
+        for line in client.iter_console_lines(str(run.snakedispatch_job_id), workdir):
+            window.append(line)
+            size += len(line) + 1
+            while window and size - (len(window[0]) + 1) >= _LOG_READ_WINDOW:
+                size -= len(window.popleft()) + 1
+        text = "\n".join(window)
     except Exception:
         logger.warning("Log fetch failed for run %s", run.id, exc_info=True)
         return _LOGS_UNAVAILABLE

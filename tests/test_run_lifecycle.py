@@ -81,6 +81,7 @@ def add_run(
     *,
     status: RunStatus = RunStatus.COMPLETED,
     visibility: Visibility = Visibility.PRIVATE,
+    project_id: uuid.UUID | None = None,
 ) -> Run:
     run_id = uuid.uuid4()
     run = Run(
@@ -88,6 +89,7 @@ def add_run(
         snakedispatch_job_id=run_id,
         user_id=owner.id,
         backend_id=add_backend(db, f"b-{uuid.uuid4().hex[:6]}").id,
+        project_id=project_id,
         workflow="pypsa-eur",
         status=status,
         visibility=visibility,
@@ -155,9 +157,12 @@ def test_create_submits_through_the_mocked_client(
     project = add_pinned_project(
         db, admin_user(db), "https://github.com/PyPSA/pypsa-eur"
     )
-    job_id = uuid.uuid4()
     client = Mock()
-    client.submit_job.return_value = {"job_id": str(job_id), "status": "COMPLETED"}
+    client.create_job.return_value = {
+        "job_id": "ignored",
+        "state": "exited",
+        "exit_code": 0,
+    }
     monkeypatch.setattr(run_hpc, "client_for_backend", lambda _backend: client)
 
     res = TestClient(app).post(
@@ -182,8 +187,11 @@ def test_create_submits_through_the_mocked_client(
         time.sleep(0.05)
 
     assert row is not None
-    assert row.snakedispatch_job_id == job_id
-    client.submit_job.assert_called_once()
+    # The launcher is keyed by whatever job id the caller picks, so the
+    # wrapper flow submits under the run's own id rather than one the
+    # (mocked) launcher hands back.
+    assert row.snakedispatch_job_id == run_id
+    client.create_job.assert_called_once()
 
 
 # --- cancel ---------------------------------------------------------------
@@ -219,13 +227,17 @@ def test_cancel_unknown_run_is_404(app: FastAPI, db: Session) -> None:
 def test_get_run_refreshes_progress_but_never_status_for_an_hpc_run(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Status is the wrapper flow's/poller's job now; GET only refreshes progress."""
-    run = add_run(db, admin_user(db), status=RunStatus.RUNNING)
+    """Status is the wrapper flow's/poller's job now; GET only refreshes progress
+    off the run's events tail."""
+    project = add_project(db, admin_user(db))
+    run = add_run(db, admin_user(db), status=RunStatus.RUNNING, project_id=project.id)
     client = Mock()
-    client.get_job.return_value = {
-        "status": "COMPLETED",
-        "total_job_count": 9,
-        "jobs_finished": 4,
+    client.tail.return_value = {
+        "stream": "events",
+        "offset": 0,
+        "next_offset": 42,
+        "data": '{"event": "progress", "done": 4, "total": 9}\n',
+        "exited": False,
     }
     monkeypatch.setattr(app.state.backend_registry, "get_client", lambda _bid: client)
 

@@ -234,7 +234,7 @@ async def prefect_log_sse(flow_run_id: uuid.UUID) -> AsyncIterator[bytes]:
 async def prefect_log_text_stream(flow_run_id: uuid.UUID) -> AsyncIterator[bytes]:
     """Plain-text log stream for a local run's flow run, sent as it lands.
 
-    The HPC branch (``SnakedispatchClient.get_job_logs_text``) streams
+    The HPC branch (``SnakedispatchClient.iter_console_lines``) streams
     progressively rather than waiting for the job to finish; this mirrors
     that rather than buffering a live run's whole log before responding.
     """
@@ -286,10 +286,12 @@ async def cancel_prefect_run(flow_run_id: uuid.UUID) -> None:
 
 
 def local_run_workflow(project: Project) -> dict[str, Any]:
-    """The ``get_job_workflow`` payload shape, built from the run's snkmt db.
+    """The run's workflow tab payload (DAG, rules, jobs, errors), built from
+    the run's snkmt db.
 
-    Mirrors ``SnakedispatchClient.get_job_workflow``'s response so the
-    frontend's workflow tab needs no local-vs-HPC branching. Raises
+    A local-only surface: the stateless launcher carries no DAG/rules data of
+    its own, so an HPC run has no equivalent yet (``routes/runs.py``'s
+    ``get_run_workflow`` 404s that branch instead of calling this). Raises
     ``NoWorkflowDataError`` when there is no database yet, or snakemake has
     not written a workflow row into it yet.
     """

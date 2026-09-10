@@ -555,22 +555,21 @@ def test_hpc_run_creation_returns_queued_with_the_flow_run_id(
 ) -> None:
     """The row's id is the wrapper flow's own run id, same shape as the local
     path; only the flow itself later fills in the Snakedispatch job id, once it
-    submits. Blocks the stub client inside ``submit_job`` so the assertion
+    submits. Blocks the stub client inside ``create_job`` so the assertion
     on the freshly created row cannot race the flow's own background thread.
     """
     owner = admin_user(db)
     workflow = "https://example.invalid/wf.git"
     project = add_pinned_project(db, owner, workflow)
     backend = add_hpc_backend(db)
-    job_id = uuid.uuid4()
     submitted = threading.Event()
     release = threading.Event()
 
     class _BlockingClient:
-        def submit_job(self, payload: dict) -> dict:
+        def create_job(self, job_id: str, payload: dict) -> dict:
             submitted.set()
             release.wait(timeout=5)
-            return {"job_id": str(job_id), "status": "COMPLETED"}
+            return {"job_id": job_id, "state": "exited", "exit_code": 0}
 
     monkeypatch.setattr(run_hpc, "client_for_backend", lambda _b: _BlockingClient())
 
@@ -606,7 +605,9 @@ def test_hpc_run_creation_returns_queued_with_the_flow_run_id(
         time.sleep(0.05)
 
     assert row is not None
-    assert row.snakedispatch_job_id == job_id
+    # The launcher is keyed by whatever job id the caller picks, so the
+    # wrapper flow submits under the run's own id.
+    assert row.snakedispatch_job_id == run_id
 
 
 def test_hpc_run_creation_rejects_env_vars(app: FastAPI, db: Session) -> None:
@@ -834,10 +835,12 @@ def test_hpc_pre_submit_logs_wait_for_the_job_id_then_proxy_snakedispatch(
 
     owner = admin_user(db)
     hpc_backend = _add_hpc_backend(db)
+    project = add_pinned_project(db, owner, "https://example.invalid/wf.git")
     run = Run(
         id=uuid.uuid4(),
         user_id=owner.id,
         backend_id=hpc_backend.id,
+        project_id=project.id,
         workflow="pypsa-eur",
         status=RunStatus.QUEUED,
     )
@@ -847,9 +850,10 @@ def test_hpc_pre_submit_logs_wait_for_the_job_id_then_proxy_snakedispatch(
     job_id = uuid.uuid4()
 
     class _StubClient:
-        def get_job_logs_text(self, jid: str):
+        def iter_console_lines(self, jid: str, workdir: str):
             assert jid == str(job_id)
-            yield "hpc log line\n"
+            assert workdir == str(project_dir(project))
+            yield "hpc log line"
 
     monkeypatch.setattr(
         app.state.backend_registry, "require_client", lambda _bid: _StubClient()

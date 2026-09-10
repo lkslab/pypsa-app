@@ -5,7 +5,6 @@ from __future__ import annotations
 import subprocess
 import tempfile
 import time
-import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from unittest.mock import Mock
@@ -47,9 +46,10 @@ def mock_snakedispatch_client(monkeypatch: pytest.MonkeyPatch) -> Mock:
     poll loop.
     """
     client = Mock()
-    client.submit_job.side_effect = lambda _p: {
-        "job_id": str(uuid.uuid4()),
-        "status": "COMPLETED",
+    client.create_job.side_effect = lambda job_id, _p: {
+        "job_id": job_id,
+        "state": "exited",
+        "exit_code": 0,
     }
     monkeypatch.setattr(run_hpc, "client_for_backend", lambda _backend: client)
     return client
@@ -74,10 +74,10 @@ def create_project_full(client: TestClient) -> str:
 def wait_for_submit_calls(mock: Mock, count: int, timeout: float = 5.0) -> None:
     """Block until the flow's background submission has run ``count`` times."""
     deadline = time.monotonic() + timeout
-    while mock.submit_job.call_count < count:
+    while mock.create_job.call_count < count:
         if time.monotonic() > deadline:
             msg = (
-                f"submit_job was called {mock.submit_job.call_count} times, "
+                f"create_job was called {mock.create_job.call_count} times, "
                 f"expected {count}"
             )
             raise AssertionError(msg)

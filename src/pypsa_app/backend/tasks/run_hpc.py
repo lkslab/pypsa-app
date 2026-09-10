@@ -11,7 +11,6 @@ from __future__ import annotations
 import contextlib
 import logging
 import time
-import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -33,7 +32,7 @@ from pypsa_app.backend.services.run_status import (
     REASON_JOB_UNKNOWN,
     REASON_SUBMIT_FAILED,
     TERMINAL_STATUSES,
-    apply_job_snapshot,
+    apply_launcher_status,
     bump_heartbeat,
 )
 from pypsa_app.backend.services.snakedispatch import SnakedispatchError
@@ -47,6 +46,7 @@ from pypsa_app.backend.tasks.run_flows import (
 )
 
 if TYPE_CHECKING:
+    import uuid
     from pathlib import Path
 
     from pypsa_app.backend.services.snakedispatch import SnakedispatchClient
@@ -130,13 +130,15 @@ def _resolve_client(backend_id: uuid.UUID) -> SnakedispatchClient:
 
 
 def _submit_payload(spec: HpcRunSpec) -> dict[str, Any]:
-    """The Snakedispatch submit payload, built from the row.
+    """The launcher's ``JobCreate`` payload, built from the row.
 
-    No ``env_vars`` key: the route rejects it at creation for every backend
-    (``Run`` has no column to read it back from), so it never reaches here.
+    No ``workflow`` key: the launcher executes an existing git checkout in
+    place (``spec.workdir``) rather than cloning one, so the workflow URL
+    never leaves the app. No ``env_vars`` either: the route rejects it at
+    creation for every backend (``Run`` has no column to read it back from),
+    so it never reaches here.
     """
     payload: dict[str, Any] = {
-        "workflow": spec.workflow,
         "workdir_path": str(spec.workdir),
         "configfile": spec.configfile,
         "snakemake_args": spec.snakemake_args,
@@ -148,9 +150,9 @@ def _submit_payload(spec: HpcRunSpec) -> dict[str, Any]:
 def _mark_submitted(
     spec: HpcRunSpec, job_id: uuid.UUID, result: dict[str, Any]
 ) -> RunStatus:
-    """Record the freshly submitted job id and its first snapshot.
+    """Record the freshly submitted job id and its first status.
 
-    Snakedispatch can report a job already terminal on submission (see
+    The launcher can report a job already terminal on submission (see
     ``test_completed_at_submit_skips_the_poll_loop``), so this is a real fresh-
     terminal site, not just the poll loop.
     """
@@ -161,7 +163,7 @@ def _mark_submitted(
             msg = f"run {spec.run_id} vanished before it could record its job id"
             raise RunNotFoundError(msg)
         run.snakedispatch_job_id = job_id
-        fresh_terminal = apply_job_snapshot(run, result)
+        fresh_terminal = apply_launcher_status(run, result)
         db.commit()
         if fresh_terminal:
             pending = pending_callback(run)
@@ -222,7 +224,7 @@ def _poll_job(
     transiently and nothing else changed.
     """
     try:
-        job = client.get_job(str(job_id))
+        job = client.get_job(str(job_id), str(spec.workdir))
     except SnakedispatchError as exc:
         if exc.status_code == 404:  # noqa: PLR2004
             return _mark_crashed(
@@ -245,7 +247,7 @@ def _poll_job(
             msg = f"run {spec.run_id} vanished mid-poll"
             raise RunNotFoundError(msg)
         run.heartbeat_at = utcnow()
-        fresh_terminal = apply_job_snapshot(run, job)
+        fresh_terminal = apply_launcher_status(run, job)
         db.commit()
         if fresh_terminal:
             pending = pending_callback(run)
@@ -270,7 +272,7 @@ def _finalize_non_terminal_row(
     then), or Prefect's own cancellation (``status`` is whatever the last
     poll saw, which is why it is re-checked here rather than trusted as-is).
     ``client``/``job_id`` are still None when the exception struck before
-    ``submit_job`` ever ran, in which case there is no remote job to cancel.
+    ``create_job`` ever ran, in which case there is no remote job to cancel.
     A Snakedispatch error cancelling here must never mask whatever exception
     is already propagating out of the flow.
 
@@ -286,7 +288,7 @@ def _finalize_non_terminal_row(
     final_status = status if status in TERMINAL_STATUSES else RunStatus.CANCELLED
     if client is not None and job_id is not None:
         with contextlib.suppress(SnakedispatchError):
-            client.cancel_job(str(job_id))
+            client.cancel_job(str(job_id), str(spec.workdir))
     pending: PendingCallback | None = None
     with new_session() as db:
         run = db.get(Run, spec.run_id)
@@ -341,8 +343,15 @@ def run_workflow_snakedispatch_flow() -> None:
 
         try:
             client = _resolve_client(spec.backend_id)
-            result = client.submit_job(_submit_payload(spec))
-            job_id = uuid.UUID(result["job_id"])
+            # The launcher is stateless and keyed by whatever job id the
+            # caller picks (idempotent PUT), so the run's own id doubles as
+            # its job id rather than one minted by the launcher: a retried
+            # submit call for the same run always lands on the same job.
+            # Only assigned once ``create_job`` itself succeeds, so a
+            # submit-time exception leaves ``job_id`` None and the ``finally``
+            # below knows there is no remote job to cancel.
+            result = client.create_job(str(spec.run_id), _submit_payload(spec))
+            job_id = spec.run_id
             status = _mark_submitted(spec, job_id, result)
             terminal = status in TERMINAL_STATUSES
 

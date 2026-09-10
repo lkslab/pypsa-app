@@ -27,7 +27,7 @@ from pypsa_app.backend.services import workdir_git
 from pypsa_app.backend.services.project_workdir import ensure_app_dir, exclude_app_dir
 from pypsa_app.backend.services.record import SUPPORTED_SOURCE_SUFFIXES
 from pypsa_app.backend.utils.validation import is_http_git_url
-from pypsa_app.constants import APP_DIR_NAME
+from snakedispatch.control import APP_DIR
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -201,7 +201,7 @@ def _reattach(db: Session, path: Path) -> Project | None:
 
 def _stored_project_id(path: Path) -> uuid.UUID | None:
     """The project id the directory claims, if it claims a well-formed one."""
-    identity = path / APP_DIR_NAME / "project.json"
+    identity = path / APP_DIR / "project.json"
     try:
         stored = json.loads(identity.read_text())["project_id"]
         return uuid.UUID(str(stored))

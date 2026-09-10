@@ -11096,7 +11096,7 @@
   },
   "/api/v1/runs/{run_id}/workflow": {
    "get": {
-    "description": "Get workflow metadata (DAG, rules, jobs, errors) for a run.\n\nBranches on the run's backend, not job-id presence: an HPC run with no\njob id yet is mid-dispatch, not local, and must not read whatever the\nproject's local snkmt database happens to hold from an unrelated local\nrun. A single GET, polled by the frontend, so a pre-submit HPC run simply\n404s until the wrapper flow's submit call lands rather than waiting here.",
+    "description": "Get workflow metadata (DAG, rules, jobs, errors) for a run.\n\nBranches on the run's backend, not job-id presence: an HPC run with no\njob id yet is mid-dispatch, not local, and must not read whatever the\nproject's local snkmt database happens to hold from an unrelated local\nrun. A single GET, polled by the frontend, so a pre-submit HPC run simply\n404s until the wrapper flow's submit call lands rather than waiting here.\n\nThe stateless launcher carries no DAG/rules data of its own (it only\ntracks one job's console and events streams), so an HPC run has no\nsubstitute for this yet \u2014 404 same as a run with no data at all.",
     "operationId": "get_run_workflow_api_v1_runs__run_id__workflow_get",
     "parameters": [
      {

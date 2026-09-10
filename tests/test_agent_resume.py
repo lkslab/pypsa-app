@@ -16,6 +16,7 @@ from pypsa_app.backend.models import (
     AgentMessage,
     AgentSession,
     Network,
+    Project,
     Run,
     RunStatus,
     SnakedispatchBackend,
@@ -48,6 +49,13 @@ def add_backend(db: Session) -> SnakedispatchBackend:
     return backend
 
 
+def add_project(db: Session, owner: User) -> Project:
+    project = Project(user_id=owner.id, name="p")
+    db.add(project)
+    db.commit()
+    return project
+
+
 def add_session(db: Session, user: User) -> AgentSession:
     session = AgentSession(user_id=user.id)
     db.add(session)
@@ -62,6 +70,7 @@ def add_run(
     status: RunStatus = RunStatus.COMPLETED,
     session_id: uuid.UUID | None = None,
     backend_id: uuid.UUID | None = None,
+    project_id: uuid.UUID | None = None,
     exit_code: int | None = 0,
     kind: str = "study",
     configfile: str | None = None,
@@ -72,6 +81,7 @@ def add_run(
         snakedispatch_job_id=run_id if backend_id else None,
         user_id=user.id,
         backend_id=backend_id,
+        project_id=project_id,
         workflow="pypsa-eur",
         status=status,
         exit_code=exit_code,
@@ -320,6 +330,7 @@ def test_resume_failed_run_includes_log_tail(
     calls = _capture_start_turn(app, monkeypatch)
     user = add_user(db)
     backend = add_backend(db)
+    project = add_project(db, user)
     session = add_session(db, user)
     run = add_run(
         db,
@@ -327,13 +338,14 @@ def test_resume_failed_run_includes_log_tail(
         status=RunStatus.FAILED,
         session_id=session.id,
         backend_id=backend.id,
+        project_id=project.id,
         exit_code=1,
     )
 
     class _Client:
-        def get_job_logs_text(self, job_id: str):
-            yield b"line one\n"
-            yield b"boom: it failed\n"
+        def iter_console_lines(self, job_id: str, workdir: str):
+            yield "line one"
+            yield "boom: it failed"
 
     monkeypatch.setattr(
         app.state.backend_registry, "get_client", lambda _bid: _Client()

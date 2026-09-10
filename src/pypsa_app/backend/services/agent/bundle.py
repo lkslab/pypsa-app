@@ -59,7 +59,7 @@ from pypsa_app.backend.services.project_workdir import (
 )
 from pypsa_app.backend.services.run_dispatch import RunCreateParams, dispatch_run
 from pypsa_app.backend.settings import settings
-from pypsa_app.constants import APP_DIR_NAME
+from snakedispatch.control import APP_DIR
 
 if TYPE_CHECKING:
     import uuid
@@ -84,7 +84,7 @@ _NO_CHECKS_VERDICT: dict[RunStatus, BundleVerdict] = {
 }
 
 _BUNDLE_CONFIGFILE_RE = re.compile(
-    rf"{re.escape(APP_DIR_NAME)}/sessions/[^/]+/{re.escape(SESSION_RUNS_DIR)}"
+    rf"{re.escape(APP_DIR)}/sessions/[^/]+/{re.escape(SESSION_RUNS_DIR)}"
     r"/(\d+)/config\.yaml"
 )
 

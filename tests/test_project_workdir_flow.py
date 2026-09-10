@@ -135,8 +135,7 @@ def test_pinned_project_with_a_clone_dispatches_the_pinned_workflow(
     assert res.status_code == 201, res.text
     # Submission happens inside the flow, in the background.
     wait_for_submit_calls(mock, 1)
-    payload = mock.submit_job.call_args[0][0]
-    assert payload["workflow"] == WORKFLOW
+    payload = mock.create_job.call_args[0][1]
     assert payload["workdir_path"] == str(provisioned_dir(project_id))
     # No trace of the retired cache/import machinery.
     for gone in ("cache", "cache_key", "cache_dirs", "import_networks", "local_path"):
@@ -166,7 +165,9 @@ def test_a_body_still_carrying_workflow_or_git_ref_changes_nothing(
 
     assert res.status_code == 201, res.text
     wait_for_submit_calls(mock, 1)
-    assert mock.submit_job.call_args[0][0]["workflow"] == WORKFLOW
+    assert mock.create_job.call_args[0][1]["workdir_path"] == str(
+        provisioned_dir(project_id)
+    )
 
 
 # --- full lifecycle, against a real run-workflow-local flow ---------------

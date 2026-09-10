@@ -52,6 +52,7 @@ from pypsa_app.backend.schemas.run import (
     RunListResponse,
     RunSummary,
 )
+from pypsa_app.backend.services.project_workdir import project_dir
 from pypsa_app.backend.services.run_live import cancel_prefect_run
 from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
 
@@ -96,11 +97,13 @@ def delete_run_and_remote(run: Run, db: Session, registry: BackendRegistry) -> s
         except Exception:
             logger.warning("Prefect cancel failed for run %s", run.id, exc_info=True)
 
-    if run.snakedispatch_job_id is not None:
+    if run.snakedispatch_job_id is not None and run.project is not None:
         client = registry.get_client(run.backend_id)
         if client:
             try:
-                client.delete_job(str(run.snakedispatch_job_id))
+                client.delete_job(
+                    str(run.snakedispatch_job_id), str(project_dir(run.project))
+                )
             except Exception:
                 logger.warning(
                     "Remote cleanup failed for run %s", run.id, exc_info=True
