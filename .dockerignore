@@ -13,3 +13,5 @@ frontend/app/node_modules/
 **/__pycache__/
 src/pypsa_app.egg-info/
 src/pypsa_app/backend/static/app/
+# The submodule's gitdir pointer, meaningless outside the checkout.
+src/pypsa_app/knowledge/.git

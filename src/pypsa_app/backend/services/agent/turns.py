@@ -192,7 +192,7 @@ def _build_payload(  # noqa: PLR0913, PLR0917 aggregates the full turn context i
             "python": settings.agent_exec_python,
             "timeout": settings.agent_exec_timeout,
             "output_cap": settings.agent_exec_output_cap,
-            "default_repo_url": settings.agent_default_workflow_repo,
+            "default_repo_url": settings.default_workflow_repo,
         }
     project_info = None
     if project_id is not None and workdir is not None:
@@ -213,10 +213,7 @@ def _build_payload(  # noqa: PLR0913, PLR0917 aggregates the full turn context i
         },
         "exec": exec_config,
         "project": project_info,
-        "knowledge": {
-            "root": str(settings.knowledge_path),
-            "token": settings.knowledge_repo_token,
-        },
+        "knowledge": {"root": str(settings.knowledge_path)},
     }
 
 

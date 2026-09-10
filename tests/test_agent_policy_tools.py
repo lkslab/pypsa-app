@@ -1,9 +1,8 @@
 """Policy registry tools and the trimming they apply to raw registry rows.
 
 The tools are thin over `agent.registry`, so these tests run against the same
-mini energy_brockhaus fixture the registry tests use and never clone.
-`knowledge_tools._ready` is primed with the fixture root so `ensure_root`
-never reaches git. What is worth pinning here is the shape the model sees,
+mini energy_brockhaus fixture the registry tests use. What is worth pinning
+here is the shape the model sees,
 coverage first, one table per call, rows capped and trimmed to model-facing
 columns with empty strings dropped.
 """
@@ -16,7 +15,7 @@ import pytest
 from pydantic_ai import ModelRetry
 from pydantic_ai.models.test import TestModel
 
-from agent import knowledge_tools, policy_tools, tools
+from agent import policy_tools, tools
 from agent.deps import TurnDeps
 from agent.schemas import KnowledgeConfig
 
@@ -26,15 +25,7 @@ POLICY_TOOLS = {"get_policy_coverage", "query_policy"}
 
 
 @pytest.fixture
-def ready(monkeypatch: pytest.MonkeyPatch) -> set[str]:
-    """A per-test readiness set, primed so no test reaches git."""
-    primed = {str(FIXTURE_ROOT)}
-    monkeypatch.setattr(knowledge_tools, "_ready", primed)
-    return primed
-
-
-@pytest.fixture
-async def deps(ready: set[str]):
+async def deps():
     async with httpx.AsyncClient() as http:
         yield TurnDeps(
             app_base_url="http://app:8000",
@@ -137,7 +128,7 @@ async def test_query_without_technology_returns_none(deps: TurnDeps) -> None:
 
 
 async def test_query_over_the_cap_returns_forty_rows_and_narrowing_note(
-    deps: TurnDeps, ready: set[str], tmp_path: Path
+    deps: TurnDeps, tmp_path: Path
 ) -> None:
     root = tmp_path / "knowledge"
     shutil.copytree(FIXTURE_ROOT, root)
@@ -154,7 +145,6 @@ async def test_query_over_the_cap_returns_forty_rows_and_narrowing_note(
         for i in range(45)
     )
     (table_dir / "assets.csv").write_text(header + row_lines, encoding="utf-8")
-    ready.add(str(root))
     deps.knowledge = KnowledgeConfig(root=str(root))
 
     result = await policy_tools.query_policy_impl(
@@ -170,11 +160,10 @@ async def test_query_over_the_cap_returns_forty_rows_and_narrowing_note(
 
 
 async def test_query_missing_table_raises_model_retry_without_a_path(
-    deps: TurnDeps, ready: set[str], tmp_path: Path
+    deps: TurnDeps, tmp_path: Path
 ) -> None:
     root = tmp_path / "knowledge"
     (root / "data" / "energy_brockhaus").mkdir(parents=True)
-    ready.add(str(root))
     deps.knowledge = KnowledgeConfig(root=str(root))
 
     with pytest.raises(ModelRetry) as exc_info:
@@ -187,14 +176,13 @@ async def test_query_missing_table_raises_model_retry_without_a_path(
 
 
 async def test_query_missing_taxonomy_raises_model_retry_without_a_path(
-    deps: TurnDeps, ready: set[str], tmp_path: Path
+    deps: TurnDeps, tmp_path: Path
 ) -> None:
     """resolve_technology's RegistryError must surface as a ModelRetry too,
     same as query's, since it runs before `query` is ever reached."""
     root = tmp_path / "knowledge"
     shutil.copytree(FIXTURE_ROOT, root)
     (root / "data" / "energy_brockhaus" / "technology_taxonomy.csv").unlink()
-    ready.add(str(root))
     deps.knowledge = KnowledgeConfig(root=str(root))
 
     with pytest.raises(ModelRetry) as exc_info:

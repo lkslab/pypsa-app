@@ -75,15 +75,26 @@ def project_instructions(ctx: RunContext[TurnDeps]) -> str:
     if deps.exec_config is None or deps.project is None:
         return ""
     root = _project_dir_path(deps.project)
-    workflow = deps.project.workflow_url or "the project workflow"
+    workflow = deps.project.workflow_url
+    if workflow:
+        checkout_clause = f"a checkout of {workflow}"
+        empty_clause = (
+            "If the directory is empty, its clone is still materializing in "
+            "the background: tell the user so and end the turn. Do not call "
+            "create_workspace here, it would only re-queue the same clone."
+        )
+    else:
+        checkout_clause = "an unpinned project directory"
+        empty_clause = (
+            "If the directory is empty, call create_workspace to clone and "
+            "pin a workflow into it."
+        )
     return (
-        f"This session works in {root}, a checkout of {workflow}; tool paths "
+        f"This session works in {root}, {checkout_clause}; tool paths "
         "are relative to it. .pypsa-app/ inside it is app state, not workflow "
         "content; report.md, tracker.yaml and bundle.yaml there are managed "
         "through the artifact tools, direct writes under .pypsa-app/ remain "
-        "off limits. If the directory "
-        "is empty, call create_workspace, tell the user the clone is "
-        "materializing in the background, and end the turn. Otherwise edit the "
+        f"off limits. {empty_clause} Otherwise edit the "
         "config, dispatch with the snakemake tool, read outputs in place, and "
         "promote a solved network with promote_network. Check `git status` and "
         "`git diff` first; the tree may carry edits from earlier turns."
@@ -397,7 +408,8 @@ async def create_workspace(
 ) -> dict[str, Any]:
     """Clone the project's workflow into the project directory to work on.
 
-    Omit workflow to use the project's pinned one. Returns {"status": "pending"}
+    Omit workflow to use the project's pinned one, or the app's default
+    workflow when the project has no pin yet. Returns {"status": "pending"}
     while the clone runs in the background, or {"status": "ready"} when the
     workspace already exists. Call this before reading or editing files when the
     checkout is not there yet.

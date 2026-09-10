@@ -121,9 +121,13 @@ class PromoteRequest(BaseModel):
 
 
 class WorkspaceCreateRequest(BaseModel):
-    """Create a project workspace by cloning ``workflow`` at ``ref``."""
+    """Create a project workspace by cloning ``workflow`` at ``ref``.
 
-    workflow: str
+    A falsy ``workflow`` (absent or empty) falls back to the app's default
+    workflow on an unpinned project.
+    """
+
+    workflow: str | None = None
     ref: str | None = None
 
 

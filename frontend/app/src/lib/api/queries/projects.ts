@@ -196,6 +196,20 @@ export function useCreateProject() {
 }
 
 /**
+ * Provisions a project's workspace with the server's default workflow. An
+ * imperative call like `createAgentSession`, not a hook, since the launcher
+ * fires it without waiting and reports its own failure.
+ */
+export async function createProjectWorkspace(projectId: string): Promise<void> {
+  unwrap(
+    await api.POST("/api/v1/projects/{project_id}/workspace", {
+      params: { path: { project_id: projectId } },
+      body: {},
+    }),
+  )
+}
+
+/**
  * Lists one directory's children for the picker, local mode only. Not cached,
  * since the filesystem changes under us. Undefined path means the working directory.
  */

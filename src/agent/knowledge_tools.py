@@ -12,14 +12,11 @@ Recipes and methods are written for several models at once. A tool returns
 only the section for the model in front of the user, so an earth-only carrier
 list can never be read as advice about a eur network.
 
-The whole toolset is hidden when the turn carries no knowledge config, and each
-call first makes sure the checkout is on disk. That check shells out to git, so
-it runs in a thread and, once a root has been verified in this process, not
-again.
+The whole toolset is hidden when the turn carries no knowledge config. The
+config names the root the app ships the cards at, and a root without them is
+reported by the resolver on the first read.
 """
 
-import asyncio
-import weakref
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -38,19 +35,6 @@ V1_TOPIC_NOTE = (
 )
 DRAFT_METHOD_NOTE = "Draft on this model: it does not exist for promises to the user."
 
-# Roots this process has already fetched, so the git check is paid once.
-_ready: set[str] = set()
-
-# One fetch at a time. pydantic-ai runs a turn's tool calls concurrently and the
-# instructions steer the model to open with two of these, which on a cold
-# process would otherwise put two git checkouts on the same working tree. A
-# single lock is enough, since there is one root per process. It is created
-# per event loop because an asyncio.Lock binds to the loop that first contends
-# for it, and the test suite runs a loop per test.
-_locks: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = (
-    weakref.WeakKeyDictionary()
-)
-
 knowledge_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
 
 
@@ -66,8 +50,7 @@ def _model_facing() -> Iterator[None]:
     """Turn a resolver failure into a retry the model can act on.
 
     `KnowledgeError` messages are written for the model, naming the call to
-    make next and carrying no path or token, so they are passed through
-    verbatim.
+    make next and carrying no path, so they are passed through verbatim.
     """
     try:
         yield
@@ -75,17 +58,8 @@ def _model_facing() -> Iterator[None]:
         raise ModelRetry(str(e)) from e
 
 
-def _fetch_lock() -> asyncio.Lock:
-    """The fetch lock for the running loop, created on first use."""
-    loop = asyncio.get_running_loop()
-    lock = _locks.get(loop)
-    if lock is None:
-        lock = _locks[loop] = asyncio.Lock()
-    return lock
-
-
-async def ensure_root(deps: TurnDeps) -> Path:
-    """The knowledge checkout for this turn, fetched if this process has not yet.
+def knowledge_root(deps: TurnDeps) -> Path:
+    """The knowledge root for this turn.
 
     Callers check ``deps.knowledge`` before calling this, so the missing-config
     branch below is a defensive fallback, never the expected path.
@@ -94,19 +68,7 @@ async def ensure_root(deps: TurnDeps) -> Path:
     if config is None:  # pragma: no cover, callers check deps.knowledge first
         msg = "The knowledge base is not available in this session."
         raise ModelRetry(msg)
-    root = Path(config.root)
-    if config.root in _ready:
-        return root
-    async with _fetch_lock():
-        # Whoever waited here may have been waiting for this very root.
-        if config.root in _ready:
-            return root
-        with _model_facing():
-            root = await asyncio.to_thread(
-                knowledge.ensure_knowledge, root, config.token
-            )
-        _ready.add(config.root)
-    return root
+    return Path(config.root)
 
 
 def _section(doc: dict[str, Any], model: Model) -> dict[str, Any]:
@@ -126,7 +88,7 @@ def _section(doc: dict[str, Any], model: Model) -> dict[str, Any]:
 
 async def list_topics_impl(deps: TurnDeps, model: Model) -> list[dict[str, Any]]:
     """Topic summary rows for a model, ranked."""
-    root = await ensure_root(deps)
+    root = knowledge_root(deps)
     with _model_facing():
         return knowledge.list_topics(root, model)
 
@@ -135,7 +97,7 @@ async def get_topic_card_impl(
     deps: TurnDeps, model: Model, topic_id: str
 ) -> dict[str, Any]:
     """One topic card, coverage first, with v1 cards flagged unusable."""
-    root = await ensure_root(deps)
+    root = knowledge_root(deps)
     with _model_facing():
         doc = knowledge.load_topic(root, model, topic_id)
     # coverage and gap_assessment come first on purpose, since the model reads
@@ -165,7 +127,7 @@ async def get_recipe_impl(
     deps: TurnDeps, model: Model, book: RecipeBook, recipe_id: str
 ) -> dict[str, Any]:
     """One recipe card, reduced to the requested model's section."""
-    root = await ensure_root(deps)
+    root = knowledge_root(deps)
     with _model_facing():
         doc = knowledge.load_recipe(root, model, book, recipe_id)
     return {
@@ -181,7 +143,7 @@ async def get_method_impl(
     deps: TurnDeps, model: Model, method_id: str
 ) -> dict[str, Any]:
     """One method spec, reduced to the requested model's section."""
-    root = await ensure_root(deps)
+    root = knowledge_root(deps)
     with _model_facing():
         doc = knowledge.load_method(root, model, method_id)
     status = str(doc.get("status", "draft"))
@@ -213,7 +175,7 @@ async def get_data_quality_impl(
             "(Germany is DE, Nigeria is NG)."
         )
         raise ModelRetry(msg)
-    root = await ensure_root(deps)
+    root = knowledge_root(deps)
     with _model_facing():
         return knowledge.load_country(root, model, code)
 

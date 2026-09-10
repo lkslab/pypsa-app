@@ -15,9 +15,9 @@ import pytest
 import respx
 from pydantic_ai import ModelRetry
 
-from agent import bundle_tools, knowledge_tools, tools
+from agent import bundle_tools, tools
 from agent.deps import TurnDeps
-from agent.schemas import KnowledgeConfig, ProjectDirInfo
+from agent.schemas import ProjectDirInfo
 from tests.helpers.agent import tool_names
 
 BUNDLE_SUBMIT_BACKCHANNEL = "http://app:8000/api/v1/agent/bundle/submit"
@@ -124,59 +124,6 @@ async def test_submit_bundle_surfaces_transport_error(deps: TurnDeps) -> None:
     result = await bundle_tools.submit_bundle_impl(deps)
 
     assert "error" in result
-
-
-# --- knowledge root is fetched first ------------------------------------------
-
-
-@respx.mock
-async def test_submit_bundle_fetches_knowledge_root_first(
-    project: ProjectDirInfo, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The gate resolves cited recipes off the shared volume, so it must exist."""
-    monkeypatch.setattr(knowledge_tools, "_ready", {str(FIXTURE_ROOT)})
-    respx.post(BUNDLE_SUBMIT_BACKCHANNEL).mock(
-        return_value=httpx.Response(201, json=SUCCESS_BODY)
-    )
-    calls: list[str] = []
-    real_ensure_root = knowledge_tools.ensure_root
-
-    async def spy(deps: TurnDeps) -> Path:
-        calls.append("called")
-        return await real_ensure_root(deps)
-
-    monkeypatch.setattr(bundle_tools, "ensure_root", spy)
-
-    async with httpx.AsyncClient() as http:
-        deps = TurnDeps(
-            app_base_url="http://app:8000",
-            turn_token="tok",
-            http=http,
-            project=project,
-            knowledge=KnowledgeConfig(root=str(FIXTURE_ROOT)),
-        )
-        await bundle_tools.submit_bundle_impl(deps)
-
-    assert calls == ["called"]
-
-
-@respx.mock
-async def test_submit_bundle_skips_knowledge_root_without_a_config(
-    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """No knowledge config on the turn means no checkout to fetch."""
-    respx.post(BUNDLE_SUBMIT_BACKCHANNEL).mock(
-        return_value=httpx.Response(201, json=SUCCESS_BODY)
-    )
-
-    async def boom(_: TurnDeps) -> Path:
-        msg = "should not be called"
-        raise AssertionError(msg)
-
-    monkeypatch.setattr(bundle_tools, "ensure_root", boom)
-
-    assert deps.knowledge is None
-    await bundle_tools.submit_bundle_impl(deps)
 
 
 # --- instructions ------------------------------------------------------------

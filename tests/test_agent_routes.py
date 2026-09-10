@@ -14,6 +14,9 @@ from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.deps import get_current_user_optional
 from pypsa_app.backend.api.routes.agent import router as agent_router
+from pypsa_app.backend.api.routes.agent.backchannel import (
+    workspace as agent_workspace_module,
+)
 from pypsa_app.backend.api.routes.version import router as version_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
@@ -29,10 +32,11 @@ from pypsa_app.backend.models import (
     UserRole,
     Visibility,
 )
+from pypsa_app.backend.schemas.task import TaskQueuedResponse
 from pypsa_app.backend.services import backend_registry as registry_module
 from pypsa_app.backend.services.agent.artifacts import peek_artifact, write_artifact
 from pypsa_app.backend.services.project_workdir import project_dir, session_dir
-from pypsa_app.backend.settings import API_V1_PREFIX
+from pypsa_app.backend.settings import API_V1_PREFIX, settings
 from pypsa_app.backend.tasks import run_hpc
 from pypsa_app.backend.utils.agent_token import mint_turn_token
 from tests.helpers.flows import local_git_origin
@@ -1606,18 +1610,116 @@ def test_agent_workspace_without_project_is_409(
     assert r.status_code == 409, r.text
 
 
-def test_agent_workspace_without_workflow_to_clone_is_409(
-    agent_client: TestClient, db: Session
+def test_agent_workspace_without_workflow_falls_back_to_the_default_workflow(
+    agent_client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     user = add_user(db, UserRole.ADMIN)
-    token, _, _ = _mint_turn_with_project(db, user, workflow_url=None)
+    token, _, project = _mint_turn_with_project(db, user, workflow_url=None)
+
+    calls: list[dict] = []
+
+    async def fake_queue_task(flow, *, owner, db, **kwargs):
+        calls.append(kwargs)
+        return TaskQueuedResponse(task_id="fake-task-id", status_url="/fake")
+
+    monkeypatch.setattr(agent_workspace_module, "queue_task", fake_queue_task)
 
     r = agent_client.post(
         f"{AGENT_PREFIX}/workspace",
         json={},
         headers={"Authorization": f"Bearer {token}"},
     )
-    assert r.status_code == 409, r.text
+
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "pending"
+    assert calls == [
+        {
+            "project_id": str(project.id),
+            "workflow_url": settings.default_workflow_repo,
+            "ref": None,
+        }
+    ]
+    # Recorded at request time, not once the (never-run, here) clone
+    # finishes: the agent's own narration keys on this field for the whole
+    # materializing window.
+    db.refresh(project)
+    assert project.workflow_url == settings.default_workflow_repo
+
+
+def test_agent_workspace_second_post_with_a_different_url_is_a_pin_conflict(
+    agent_client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, _, _ = _mint_turn_with_project(db, user, workflow_url=None)
+
+    async def fake_queue_task(flow, *, owner, db, **kwargs):
+        return TaskQueuedResponse(task_id="fake-task-id", status_url="/fake")
+
+    monkeypatch.setattr(agent_workspace_module, "queue_task", fake_queue_task)
+
+    first = agent_client.post(
+        f"{AGENT_PREFIX}/workspace",
+        json={},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert first.status_code == 200, first.text
+
+    # The clone is still pending (the stub above never runs it), so the
+    # workspace isn't "ready" yet, but the first POST already pinned a url;
+    # a second POST for a different one must not silently re-queue it.
+    second = agent_client.post(
+        f"{AGENT_PREFIX}/workspace",
+        json={"workflow": "https://github.com/other/repo"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert second.status_code == 409, second.text
+    assert "already pinned to a different workflow" in second.json()["detail"]
+
+
+def test_agent_workspace_requeue_uses_the_pinned_ref_not_the_request_ref(
+    agent_client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, _, project = _mint_turn_with_project(db, user, workflow_url=None)
+
+    calls: list[dict] = []
+
+    async def fake_queue_task(flow, *, owner, db, **kwargs):
+        calls.append(kwargs)
+        return TaskQueuedResponse(task_id="fake-task-id", status_url="/fake")
+
+    monkeypatch.setattr(agent_workspace_module, "queue_task", fake_queue_task)
+
+    first = agent_client.post(
+        f"{AGENT_PREFIX}/workspace",
+        json={"workflow": "https://example.com/study.git", "ref": "release-v1"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert first.status_code == 200, first.text
+
+    # The clone never actually ran (queue_task is stubbed), so the row is
+    # still pinned but not ready. A retry with an empty body must queue the
+    # ref recorded on the pin, not the (missing) ref from this request.
+    second = agent_client.post(
+        f"{AGENT_PREFIX}/workspace",
+        json={},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert second.status_code == 200, second.text
+    assert calls == [
+        {
+            "project_id": str(project.id),
+            "workflow_url": "https://example.com/study.git",
+            "ref": "release-v1",
+        },
+        {
+            "project_id": str(project.id),
+            "workflow_url": "https://example.com/study.git",
+            "ref": "release-v1",
+        },
+    ]
 
 
 def test_agent_promote_run_from_another_project_is_422(

@@ -25,7 +25,6 @@ import { Textarea } from "@/components/ui/textarea"
 import type { ProjectResponse } from "@/lib/api/client"
 import {
   projectFilterQ,
-  useCreateProject,
   useDeleteProject,
   useNetworks,
   useProject,
@@ -42,75 +41,6 @@ interface DialogProps {
   onOpenChange: (open: boolean) => void
 }
 
-/** Server mode only needs a name, local mode clones into a user-chosen path, so this forks into two dialogs. */
-export function NewProjectDialog({ open, onOpenChange }: DialogProps) {
-  const { deploymentMode } = useAuth()
-  return deploymentMode === "local" ? (
-    <CloneProjectDialog open={open} onOpenChange={onOpenChange} />
-  ) : (
-    <ServerNewProjectDialog open={open} onOpenChange={onOpenChange} />
-  )
-}
-
-function ServerNewProjectDialog({ open, onOpenChange }: DialogProps) {
-  const [name, setName] = useState("")
-  const [description, setDescription] = useState("")
-  const create = useCreateProject()
-
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
-    if (!name.trim()) return
-    create.mutate(
-      { name: name.trim(), description: description.trim() || null, visibility: "private" },
-      { onSuccess: () => onOpenChange(false) },
-    )
-  }
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Create project</DialogTitle>
-          <DialogDescription>
-            A project groups networks, runs, reports and chats, and shares one visibility.
-          </DialogDescription>
-        </DialogHeader>
-        <form onSubmit={submit} className="flex flex-col gap-4">
-          <Field>
-            <FieldLabel htmlFor="project-name">Name</FieldLabel>
-            <Input
-              id="project-name"
-              autoFocus
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Nordics 2040"
-            />
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="project-description">Description</FieldLabel>
-            <Textarea
-              id="project-description"
-              rows={2}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="Grid study for the Nordics"
-            />
-          </Field>
-          <DialogFooter>
-            <DialogClose render={<Button variant="outline" className="min-w-24" />}>
-              Cancel
-            </DialogClose>
-            <Button type="submit" className="min-w-24" disabled={!name.trim() || create.isPending}>
-              {create.isPending && <Loader2 className="size-4 animate-spin" />}
-              Create project
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
 /** The repo's own name from the URL, used as the clone's target directory. */
 const repoName = (url: string) =>
   url.trim().replace(/\/+$/, "").split("/").pop()?.replace(/\.git$/, "") ?? ""
@@ -121,8 +51,13 @@ const joinPath = (dir: string, name: string) =>
 /** What a new project clones unless told otherwise: nearly every study starts from PyPSA-Eur. */
 const DEFAULT_WORKFLOW = "https://github.com/PyPSA/pypsa-eur"
 
-/** Clones a workflow into a directory and registers it. The suggested target (folder + repo name) stays editable. */
-function CloneProjectDialog({ open, onOpenChange }: DialogProps) {
+/**
+ * Clones a workflow into a user-chosen folder and registers it as a
+ * project, local mode only. The projects page launcher covers the
+ * zero-config path in both modes. The suggested target (folder + repo
+ * name) stays editable.
+ */
+export function NewProjectDialog({ open, onOpenChange }: DialogProps) {
   const [dir, setDir] = useState<string>()
   // Null until edited directly, so the suggestion keeps tracking the picked folder and URL.
   const [edited, setEdited] = useState<string | null>(null)

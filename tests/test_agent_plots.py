@@ -66,7 +66,7 @@ def app(app_factory) -> FastAPI:
         mode="server",
         agent_service_url="http://agent:8000",
         agent_service_secret="test-secret",
-        knowledge_dir=str(KNOWLEDGE_ROOT),
+        knowledge_root=KNOWLEDGE_ROOT,
     )
 
 

@@ -1,0 +1,29 @@
+name: Check out the knowledge submodule
+description: >
+  Initialise src/pypsa_app/knowledge, the private lkslab/zygon-knowledge
+  submodule the wheel and the image ship. .gitmodules names it over SSH for
+  developers, so the clone is rewritten to HTTPS here. GITHUB_TOKEN cannot read
+  it, so the caller passes a token with read access; it travels as an
+  env-scoped git header, never in argv or .git/config.
+
+inputs:
+  token:
+    description: Token with read access to lkslab/zygon-knowledge
+    required: true
+
+runs:
+  using: composite
+  steps:
+  - name: Initialise src/pypsa_app/knowledge
+    shell: bash
+    env:
+      KNOWLEDGE_REPO_TOKEN: ${{ inputs.token }}
+    run: |
+      auth=$(printf 'x-access-token:%s' "$KNOWLEDGE_REPO_TOKEN" | base64 -w0)
+      GIT_CONFIG_COUNT=2 \
+        GIT_CONFIG_KEY_0=url.https://github.com/.insteadOf \
+        GIT_CONFIG_VALUE_0=git@github.com: \
+        GIT_CONFIG_KEY_1=http.https://github.com/.extraheader \
+        GIT_CONFIG_VALUE_1="Authorization: Basic $auth" \
+        git submodule update --init src/pypsa_app/knowledge
+      test -d src/pypsa_app/knowledge/cookbooks

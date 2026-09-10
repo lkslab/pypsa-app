@@ -1,14 +1,14 @@
 """Resolver for the assistant's knowledge base.
 
-The knowledge base is a pinned checkout of the zygon-knowledge repo, a tree of
-YAML cookbook cards under `cookbooks/`. This module fetches that checkout to
-disk at `KNOWLEDGE_REV` and turns a (model, book, slug) triple into one parsed
-card.
+The knowledge base is the zygon-knowledge tree of YAML cookbook cards under
+`cookbooks/`, shipped inside the `pypsa_app` package as the `knowledge`
+submodule, so the gitlink is its version pin. This module turns a (model, book,
+slug) triple into one parsed card.
 
-Everything below the fetch is a pure function of a root directory, so the
-retrieval tools built on top can be tested against a handful of fixture files
-instead of a clone. Cards are parsed with `yaml.safe_load` on every call rather
-than cached, since each is a few kilobytes and a turn reads only a handful.
+Everything is a pure function of a root directory, so the retrieval tools
+built on top can be tested against a handful of fixture files. Cards are
+parsed with `yaml.safe_load` on every call rather than cached, since each is a
+few kilobytes and a turn reads only a handful.
 
 Resolution follows zygon's own fallback order. A v2 card sits at the natural
 path, and the older prose cards on a `v1/` shelf beside it are still returned
@@ -16,23 +16,13 @@ for topics, since they carry a coverage assessment, but never for methods,
 where v1 means no executable spec.
 
 `KnowledgeError` messages are model-facing, handed to the assistant verbatim,
-so they say what to call next and never carry a path or a token.
+so they say what to call next and never carry a path.
 """
 
-import base64
-import logging
-import os
-import re
-import subprocess
 from pathlib import Path
 from typing import Any, Literal
 
 import yaml
-
-logger = logging.getLogger(__name__)
-
-KNOWLEDGE_REPO_URL = "https://github.com/lkslab/zygon-knowledge.git"
-KNOWLEDGE_REV = "ffb1d8e2bb6fff5790ba1469688d237e8ce13b4b"
 
 Model = Literal["pypsa-eur", "pypsa-earth"]
 RecipeBook = Literal["generation_conversion", "demand"]
@@ -41,57 +31,17 @@ RecipeBook = Literal["generation_conversion", "demand"]
 # topic card.
 _TOPIC_INDEX = "FUNCTIONALITY.yaml"
 
-# Credentials embedded in a URL, as git echoes them back in its diagnostics.
-_USERINFO = re.compile(r"://[^@/\s]+@")
-
-_FETCH_FAILED = (
-    "The knowledge base could not be fetched. "
-    "Server: set KNOWLEDGE_REPO_TOKEN. "
-    "Local: make sure git can read lkslab/zygon-knowledge."
+_MISSING = (
+    "The knowledge base is missing from this installation. "
+    "Tell the user the assistant cannot consult its cookbooks here."
 )
 
 
 class KnowledgeError(Exception):
-    """A card could not be resolved or the knowledge base could not be fetched.
+    """A card could not be resolved or the knowledge base is not installed.
 
-    The message is model-facing and safe to show, no filesystem paths, no token.
+    The message is model-facing and safe to show, no filesystem paths.
     """
-
-
-def ensure_knowledge(root: Path, token: str | None) -> Path:
-    """Make `root` a checkout of the knowledge repo at KNOWLEDGE_REV.
-
-    A no-op when root is already at that commit. Otherwise the repo is fetched
-    into `root` itself (init, fetch, detached checkout, clean), never staged
-    elsewhere and renamed in, because in server mode root is a bind mount and
-    renaming onto a mountpoint fails with EBUSY. Every step is idempotent, so a
-    failed attempt leaves a directory the next call can pick up and finish.
-    Submodules are deliberately left uninitialised.
-
-    This shells out to git, so callers on the event loop run it in a thread.
-    """
-    if _head_sha(root) == KNOWLEDGE_REV:
-        return root
-
-    root.mkdir(parents=True, exist_ok=True)
-    _git(root, "init", "-q", token=token)
-    # Branch heads rather than the bare sha, since fetching a commit by name
-    # needs uploadpack.allowReachableSHA1InWant on the server side.
-    _git(
-        root,
-        "fetch",
-        "-q",
-        KNOWLEDGE_REPO_URL,
-        "+refs/heads/*:refs/remotes/origin/*",
-        token=token,
-        env=_auth_env(token),
-    )
-    _git(root, "checkout", "-q", "--force", "--detach", KNOWLEDGE_REV, token=token)
-    # Files that existed at the old rev but not this one are untracked now, and
-    # root is app-owned, so removing everything git does not know about is safe.
-    _git(root, "clean", "-qfdx", token=token)
-    logger.info("Fetched knowledge base at %s", KNOWLEDGE_REV)
-    return root
 
 
 def list_topics(root: Path, model: Model) -> list[dict[str, Any]]:
@@ -201,7 +151,11 @@ def model_section(doc: dict[str, Any], model: Model) -> dict[str, Any]:
 
 
 def _cookbooks(root: Path) -> Path:
-    return root / "cookbooks"
+    """The cookbook tree under root, or the missing-installation error."""
+    cookbooks = root / "cookbooks"
+    if not cookbooks.is_dir():
+        raise KnowledgeError(_MISSING)
+    return cookbooks
 
 
 def _first(base: Path, *paths: Path) -> dict[str, Any] | None:
@@ -249,70 +203,3 @@ def _read(path: Path) -> dict[str, Any] | None:
         msg = f"The knowledge card '{path.name}' is malformed and cannot be read"
         raise KnowledgeError(msg) from exc
     return doc if isinstance(doc, dict) else None
-
-
-def _auth_env(token: str | None) -> dict[str, str]:
-    """Git config that authenticates one invocation, as actions/checkout does.
-
-    The token travels as an environment-scoped `http.<host>.extraheader` so it
-    never enters a URL. It is not in git's argv, where `ps` would show it, and
-    not in `.git/config`, which on a shared volume is readable by the sandbox
-    the model writes code for. Only https github URLs get a header, a file://
-    URL such as in tests or a local mirror needs none.
-    """
-    if not token or not KNOWLEDGE_REPO_URL.startswith("https://"):
-        return {}
-    basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
-    return {
-        "GIT_CONFIG_COUNT": "1",
-        "GIT_CONFIG_KEY_0": "http.https://github.com/.extraheader",
-        "GIT_CONFIG_VALUE_0": f"Authorization: Basic {basic}",
-    }
-
-
-def _head_sha(root: Path) -> str | None:
-    """HEAD of the checkout at root, or None when there is no readable one."""
-    if not (root / ".git").exists():
-        return None
-    try:
-        result = _git(root, "rev-parse", "HEAD")
-    except KnowledgeError:
-        return None
-    return result.strip() or None
-
-
-def _git(
-    cwd: Path,
-    *args: str,
-    token: str | None = None,
-    env: dict[str, str] | None = None,
-) -> str:
-    """Run git, returning stdout and raising the fetch error on any failure.
-
-    git's own diagnostics are logged rather than raised, since the assistant
-    gets the fixed _FETCH_FAILED text, and are redacted on the way to the log
-    in case a remote it echoes back ever carries credentials.
-    """
-    try:
-        result = subprocess.run(  # noqa: S603
-            ["git", *args],  # noqa: S607
-            cwd=cwd,
-            env={**os.environ, "GIT_TERMINAL_PROMPT": "0", **(env or {})},
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-    except OSError as exc:
-        logger.warning("git %s failed: %s", args[0], _redact(str(exc), token))
-        raise KnowledgeError(_FETCH_FAILED) from exc
-    if result.returncode != 0:
-        logger.warning("git %s failed: %s", args[0], _redact(result.stderr, token))
-        raise KnowledgeError(_FETCH_FAILED)
-    return result.stdout
-
-
-def _redact(text: str, token: str | None) -> str:
-    """Strip the token and any URL userinfo from text bound for the log."""
-    if token:
-        text = text.replace(token, "***")
-    return _USERINFO.sub("://***@", text.strip())

@@ -56,19 +56,11 @@ def test_agent_app_url_overrides_base_url() -> None:
     assert (s.agent_app_url or s.base_url) == "http://api:8000"
 
 
-def test_knowledge_path_defaults_under_data_dir() -> None:
+def test_knowledge_path_is_the_bundled_tree() -> None:
+    import pypsa_app
+
     s = Settings(data_dir="/data")
-    assert s.knowledge_path == Path("/data/knowledge")
-
-
-def test_knowledge_path_honours_explicit_knowledge_dir() -> None:
-    s = Settings(data_dir="/data", knowledge_dir="/other/knowledge")
-    assert s.knowledge_path == Path("/other/knowledge")
-
-
-def test_knowledge_repo_token_is_rejected_in_local_mode() -> None:
-    with pytest.raises(ValueError, match=r"KNOWLEDGE_REPO_TOKEN.*MODE=local"):
-        Settings(knowledge_repo_token="tok")
+    assert s.knowledge_path == Path(pypsa_app.__file__).parent / "knowledge"
 
 
 def test_empty_agent_llm_models_env_falls_back_to_default(

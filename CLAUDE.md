@@ -7,13 +7,13 @@ dev-chain: forgejo lkstrp/pypsa-app
 GitHub issues/PRs currently live on `lkslab/pypsa-app`, not `PyPSA/pypsa-app`. Use `--repo lkslab/pypsa-app` for all `gh` operations.
 
 Submodules, initialised non-recursively (`git submodule update --init`): `workflows/pypsa-eur`
-is the `lkslab/pypsa-eur` soft fork (future forks land as `workflows/<model>`), `knowledge` is
-`lkslab/zygon-knowledge` pinned at the same commit as `KNOWLEDGE_REV` in `src/agent/knowledge.py`
-(bump both together), `dev` is `lkslab/pypsa-app-dev` (evals). Work inside one like any
+is the `lkslab/pypsa-eur` soft fork (future forks land as `workflows/<model>`),
+`src/pypsa_app/knowledge` is `lkslab/zygon-knowledge`, the assistant's knowledge base, shipped
+as package data so the gitlink is its only pin, `dev` is `lkslab/pypsa-app-dev` (evals). Work inside one like any
 directory: commit there, then commit the pointer bump here in the same step, and push the
 submodule to a branch named like the pypsa-app branch before the PR (the headless harness does
-that itself). The submodule repos' `main` is caught up by hand. Ruff excludes the three dirs;
-the image, CI and pytest never touch them.
+that itself). The submodule repos' `main` is caught up by hand. Ruff excludes the three dirs and
+pytest never touches them; the image and the wheel build carry only the knowledge one.
 
 Greenfield policy: while releases carry a prerelease suffix (see Versioning below) there is no backwards compatibility. No data migrations, no deprecation paths, no compat shims. Delete, don't preserve. Staging data is disposable. Alembic stays squashed to a single revision: regenerate it with `make migration` (which deletes the old revision, autogenerates a fresh one with the next sequential id, and renders boolean server defaults portably as `sa.false()`), never append. `downgrade()` raises. The app refuses to boot when the live schema diverges from the ORM metadata or carries a revision the code does not know, so after a regeneration recreate the database (the bumped id makes an old one refuse to boot). The `/api/v1` prefix stays, but its contents break freely. Ends at the first suffix-free (stable) release.
 
@@ -144,7 +144,7 @@ private members.
 - **`backend/models.py`** — SQLAlchemy 2.0 ORM models
 - **`backend/alembic/`** — Migrations (config in root `alembic.ini`, tested by `tests/test_migrations.py`)
 - **`backend/api/routes/`** — Endpoints under `/api/v1`, incl. `agent/` (assistant chat) and `admin/`
-- **`backend/process/`** — The backend's one subprocess boundary: `command.py` (`run_command`, `run_git`) owns timeouts, env overrides and one error family (`CommandError`/`CommandTimeoutError`/`GitError`); `supervise.py` owns generic process-group supervision (`supervise`, `heartbeat`) for the run flows. `agent/knowledge.py` and `src/snakedispatch` keep their own runners — a deliberate process boundary, not an oversight.
+- **`backend/process/`** — The backend's one subprocess boundary: `command.py` (`run_command`, `run_git`) owns timeouts, env overrides and one error family (`CommandError`/`CommandTimeoutError`/`GitError`); `supervise.py` owns generic process-group supervision (`supervise`, `heartbeat`) for the run flows. `src/snakedispatch` keeps its own runner — a deliberate process boundary, not an oversight.
 - **`backend/services/`** — Business logic (`auth.py` for account lifecycle, `users.py` for user administration and backend assignment, network_info/load/import/registration/queries, `uploads.py` for the shared byte-streaming helpers, project, runs/snakedispatch, `services/agent/`, statistics, sync). Every failure raises a `DomainError` subclass from `backend/errors.py` or its own module; `api/error_handlers.py` is the only place that translates one to HTTP (see Code Style). Networks are stored as datarecord parquet directories, `services/record.py` is the only module allowed to import datarecord, and its `RecordError` messages are client-facing (keep them path-free). The agent-facing services live under `services/agent/` (prefix dropped, e.g. `services/agent/client.py`, `services/agent/artifacts.py`); their back-channel routes live one module per resource under `routes/agent/backchannel/`, each taking the shared `get_turn_context` turn-token dependency from `backchannel/auth.py`. Rule for later Zygon phases: new agent-facing services go in `services/agent/`; new back-channel resources get their own module under `routes/agent/backchannel/` and take `get_turn_context`.
 - **`backend/tasks/`** — Background flows (Prefect): definitions in `flows.py`, serving in `serving.py`, submission/status in `dispatch.py`. Local mode serves in-process (ephemeral Prefect under data_dir); server mode serves from `python -m pypsa_app.worker`
 - **`backend/schemas/`** — Pydantic request/response schemas
@@ -153,11 +153,13 @@ private members.
 - **`plots/`** — The assistant's plot-card library, ported from zygon. Pure CLI modules (`python -m pypsa_app.plots.cards.<card>`) with a fixed contract: exit 0 + `emitted: figure.png figure.html meta.json`, exit 2 + legal values on a params error, exit 1 + one stderr line otherwise (`lib.run_card` enforces the one-line rule). `services/agent/plots.py` runs them as subprocesses of the app's own interpreter into the session's `figures/<k>-<slug>/` triple. QA: `tests/plots/` renders every card in `tests/plots/cards.py` against the committed fixture network (`tests/fixtures/plots/`, built by `scripts/build_plot_fixture.py`) and diffs `meta.json` numbers against pins in `tests/fixtures/plots/expected/`; `PLOT_BLESS=1 uv run pytest tests/plots` regenerates pins. Cards' `INDEX.md` ships as package data and feeds the nested plotter agent (`src/agent/plotter.py`)
 - **`backend/referee/`** — Pure contracts and checks for the assistant's session artifacts (`report.md`, `tracker.yaml`, `bundle.yaml`), ported from zygon (github.com/lkslab/zygon is the porting reference for later phases). Path/text in → `Verdict` out, no app machinery. The artifact service (`services/agent/artifacts.py`) and the agent's artifact tools run the matching check on every write and hand the model the verdict; findings are model- and client-facing (session-relative paths only). Exception to layering: two sanctioned backend→agent imports exist. `referee/citations.py` imports `agent.knowledge` loaders, so citations resolve through the same code as retrieval; `services/agent/client.py` imports `agent.loop` as the local-mode in-process transport that iterates the turn generator directly (never the FastAPI app over an ASGI transport, which buffers the whole stream)
 
-The assistant's knowledge base (`src/agent/knowledge.py`) is a clone of the private
-`lkslab/zygon-knowledge` repo, pinned by `KNOWLEDGE_REV` in that module — bump the pin to ship new
-cookbook content. It is fetched in place into `settings.knowledge_path` on first tool use
-(`KNOWLEDGE_REPO_TOKEN` in server mode); the retrieval toolset (`src/agent/knowledge_tools.py`) is
-hidden when the turn carries no knowledge config.
+The assistant's knowledge base is the `src/pypsa_app/knowledge` submodule (private
+`lkslab/zygon-knowledge`), shipped as `pypsa_app` package data and read in place at
+`settings.knowledge_path` — bump the gitlink to ship new cookbook content. `src/agent/knowledge.py`
+resolves cards under that root and the retrieval toolset (`src/agent/knowledge_tools.py`) is hidden
+when the turn carries no knowledge config. The Docker image and the wheel refuse to build without
+the tree (`make knowledge` initialises it; CI uses the `KNOWLEDGE_REPO_TOKEN` Actions secret), so
+unit tests never need it and point at `tests/fixtures/knowledge` instead.
 
 `src/agent/interview.py` holds the assistant's whole instruction text as plain string constants,
 `CONSULTANT` always on and `STUDY` the interview method for a project session, so the wording that

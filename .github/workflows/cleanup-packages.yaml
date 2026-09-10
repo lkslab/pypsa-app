@@ -1,0 +1,35 @@
+name: Cleanup packages
+
+# release-docker.yaml pushes a per-SHA image on every PR and every main commit,
+# and each one carries provenance + sbom attestations as untagged child
+# manifests. GHCR storage shares the org's Actions storage quota, so left alone
+# it fills up and blocks all artifact/package uploads. This prunes it nightly.
+
+on:
+  schedule:
+  - cron: '17 4 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  cleanup:
+    name: Prune old GHCR image versions
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+
+    steps:
+    - name: Prune old pypsa-app image versions
+      uses: dataaxiom/ghcr-cleanup-action@d52806a0dc70b430571a37da1fde39733ffd640f  # v1.2.2
+      with:
+        package: pypsa-app
+        # Keep the newest tagged images; open-PR SHAs the preview reconciler
+        # pulls are always recent, so they survive. main, latest and release
+        # tags are never touched. Untagged manifests left dangling by this go
+        # too, but the action is referrer-aware and keeps the attestation
+        # children of any image it keeps.
+        keep-n-tagged: 30
+        exclude-tags: 'main,latest,*.*.*'
+        delete-untagged: true
+        token: ${{ secrets.GITHUB_TOKEN }}

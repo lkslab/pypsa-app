@@ -13,6 +13,7 @@ from prefect.context import FlowRunContext, get_run_context
 
 from pypsa_app.backend.cache import cache
 from pypsa_app.backend.database import new_session
+from pypsa_app.backend.models import Project
 from pypsa_app.backend.observability.correlation import bound
 from pypsa_app.backend.observability.logging import configure_logging
 from pypsa_app.backend.schemas.task import TaskResult, TaskResultResponse
@@ -30,7 +31,10 @@ from pypsa_app.backend.services.statistics import (
     get_statistics_batch as get_statistics_batch_service,
 )
 from pypsa_app.backend.services.uploads import make_temp_path, stream_to_file_with_limit
-from pypsa_app.backend.services.workspace import clone_workspace
+from pypsa_app.backend.services.workspace import (
+    clone_workspace,
+    unpin_workspace_workflow,
+)
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.errors import sanitize_task_error
 from pypsa_app.backend.utils.validation import validate_external_url
@@ -196,6 +200,28 @@ def _import_from_url(*, url: str, user_id: str) -> dict[str, Any]:
     )
 
 
+def _clone_workspace_unwinding_pin(
+    *, project_id: _uuid.UUID, workflow_url: str, ref: str | None
+) -> str:
+    """Clone the workflow, clearing the request-time pin if the clone fails.
+
+    `pin_workspace_workflow` commits `workflow_url`/`workflow_ref` before this
+    flow is even queued, so nothing else ever clears it once `clone_workspace`
+    raises. Cleanup-then-reraise: the caller (`_execute`) formats the error
+    response, this only unwinds the pin first.
+    """
+    try:
+        return clone_workspace(
+            project_id=project_id, workflow_url=workflow_url, ref=ref
+        )
+    except Exception:
+        with new_session() as db:
+            project = db.get(Project, project_id)
+            if project is not None:
+                unpin_workspace_workflow(db, project)
+        raise
+
+
 @flow(persist_result=True)
 def create_workspace_flow(
     *, project_id: str, workflow_url: str, ref: str | None
@@ -203,7 +229,7 @@ def create_workspace_flow(
     """Clone and pin a project's workflow in the background."""
     return _execute(
         "Workspace creation",
-        clone_workspace,
+        _clone_workspace_unwinding_pin,
         project_id=_uuid.UUID(project_id),
         workflow_url=workflow_url,
         ref=ref,

@@ -104,6 +104,7 @@ package-dir = {"" = "src"}
 where = ["src"]
 
 [tool.setuptools.package-data]
+"pypsa_app" = ["knowledge/**/*"]
 "pypsa_app.backend" = ["static/**/*"]
 "pypsa_app.plots" = ["INDEX.md"]
 
@@ -114,13 +115,15 @@ version_scheme = "no-guess-dev"
 exclude-newer = "7 days"
 
 [tool.check-wheel-contents]
+# W002: the knowledge tree ships the same card payload per model on purpose.
 # W004: alembic migrations are loaded by file path, not imported.
 # W009: agent and snakedispatch are vendored top-level packages.
-ignore = "W004,W009"
+ignore = "W002,W004,W009"
 
 [tool.mypy]
 python_version = "3.13"
 files = ["src/pypsa_app", "src/agent", "src/snakedispatch"]
+exclude = ["src/pypsa_app/knowledge/"]
 strict = true
 ignore_missing_imports = true
 plugins = ["pydantic.mypy"]
@@ -150,7 +153,7 @@ exclude_also = [
 
 [tool.ruff]
 # submodules: the fork, the knowledge base and pypsa-app-dev lint themselves
-extend-exclude = ["workflows", "knowledge", "dev"]
+extend-exclude = ["workflows", "src/pypsa_app/knowledge", "dev"]
 
 [tool.ruff.lint]
 select = [

@@ -107,9 +107,11 @@ export const commands: Command[] = [
 
   {
     id: "create.project",
-    label: "Create project",
+    label: "New project in custom folder…",
     group: "Create",
     icon: FolderPlus,
+    // Browses the local filesystem, so local mode only.
+    enabled: (c) => !!c.isLocal,
     run: () => showDialog({ kind: "new-project" }),
   },
 
