@@ -1,0 +1,264 @@
+"""`ShellBackend` over `FakeTransport`: exercises the SSH-shaped paths.
+
+Every scenario that needs to control exactly what a "process" does under
+signals (stays alive through a liveness poll, dies at once) gets its own
+tiny `FakeTransport` subclass local to this file, rather than teaching the
+shared `FakeTransport` more tricks than the rest of the suite needs.
+"""
+
+from __future__ import annotations
+
+import signal
+
+import pytest
+
+from snakedispatch import control
+from snakedispatch.backend import JobNotFoundError, ShellBackend
+from snakedispatch.config import LauncherConfig
+from snakedispatch.models import JobCreate
+from snakedispatch.plugin import PLUGIN_FILENAME
+from snakedispatch.transport import CommandResult
+from tests.snakedispatch.fakes import FakeTransport
+
+WORKDIR = "/work/project"
+JOB_ID = "job-1"
+
+
+def _config(**overrides: object) -> LauncherConfig:
+    return LauncherConfig(**overrides)  # type: ignore[arg-type]
+
+
+def _marker() -> str:
+    return str(control.control_file(WORKDIR, JOB_ID, control.RUN_SCRIPT))
+
+
+def _pid_path() -> str:
+    return str(control.control_file(WORKDIR, JOB_ID, control.PID_FILE))
+
+
+def _exit_path() -> str:
+    return str(control.control_file(WORKDIR, JOB_ID, control.EXIT_FILE))
+
+
+class _RecordingTransport(FakeTransport):
+    """Records each `run` call's `cwd`, and simulates the wrapper writing its
+    own pid the instant it is spawned, so `create` never has to poll.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.run_cwds: list[str | None] = []
+
+    async def run(
+        self,
+        cmd: str,
+        *,
+        cwd: str | None = None,
+        timeout: float | None = None,  # noqa: ASYNC109 matches Transport.run's signature
+    ) -> CommandResult:
+        self.run_cwds.append(cwd)
+        return await super().run(cmd, cwd=cwd, timeout=timeout)
+
+    async def spawn_detached(self, script: str, *, cwd: str) -> None:
+        await super().spawn_detached(script, cwd=cwd)
+        pid_path = script.rsplit("/", 1)[0] + f"/{control.PID_FILE}"
+        self.files[pid_path] = b"4242"
+
+
+class _SlowToDieTransport(FakeTransport):
+    """Never dies from SIGTERM during a liveness poll; SIGKILL kills it at once."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._dead = False
+
+    async def kill_group(self, pid: int, sig: int) -> bool:
+        self.killed.append((pid, sig))
+        if sig == signal.SIGKILL:
+            self._dead = True
+            return False
+        return not self._dead
+
+
+class _DiesOnAnySignalTransport(FakeTransport):
+    """Reports dead as soon as any non-zero signal has been sent."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._dead = False
+
+    async def kill_group(self, pid: int, sig: int) -> bool:
+        self.killed.append((pid, sig))
+        if sig != 0:
+            self._dead = True
+            return True
+        return not self._dead
+
+
+class TestCreate:
+    async def test_issues_git_commands_with_workdir_as_cwd(self) -> None:
+        transport = _RecordingTransport()
+        transport.responses["rev-parse HEAD"] = CommandResult(0, "deadbeef\n", "")
+        transport.responses["status --porcelain"] = CommandResult(0, "", "")
+        backend = ShellBackend(transport, _config())
+
+        await backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR))
+
+        assert transport.run_cwds == [WORKDIR, WORKDIR, WORKDIR]
+
+    async def test_writes_the_five_files(self) -> None:
+        transport = _RecordingTransport()
+        transport.responses["rev-parse HEAD"] = CommandResult(0, "deadbeef\n", "")
+        transport.responses["status --porcelain"] = CommandResult(0, "", "")
+        backend = ShellBackend(transport, _config())
+        spec = JobCreate(
+            workdir_path=WORKDIR,
+            extra_files={"license.txt": "MIT", "config/local.yaml": "a: 1\n"},
+        )
+
+        await backend.create(JOB_ID, spec)
+
+        cdir = str(control.control_dir(WORKDIR, JOB_ID))
+        expected = {
+            f"{cdir}/{control.GIT_FILE}",
+            f"{cdir}/{control.PLUGIN_DIR}/{PLUGIN_FILENAME}",
+            f"{cdir}/{control.RUN_SCRIPT}",
+            f"{WORKDIR}/license.txt",
+            f"{WORKDIR}/config/local.yaml",
+        }
+        # `_RecordingTransport.spawn_detached` also drops a pid file, standing
+        # in for the wrapper process actually starting; `create` itself only
+        # ever writes the five files above.
+        assert set(transport.files) == {*expected, f"{cdir}/{control.PID_FILE}"}
+
+    async def test_git_json_records_sha_and_dirty(self) -> None:
+        transport = _RecordingTransport()
+        transport.responses["rev-parse HEAD"] = CommandResult(0, "deadbeef\n", "")
+        transport.responses["status --porcelain"] = CommandResult(
+            0, " M changed.py\n", ""
+        )
+        backend = ShellBackend(transport, _config())
+
+        status, created = await backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR))
+
+        assert created is True
+        assert status.git_sha == "deadbeef"
+        assert status.git_dirty is True
+
+    async def test_second_create_is_idempotent(self) -> None:
+        transport = _RecordingTransport()
+        transport.responses["rev-parse HEAD"] = CommandResult(0, "deadbeef\n", "")
+        transport.responses["status --porcelain"] = CommandResult(0, "", "")
+        backend = ShellBackend(transport, _config())
+        spec = JobCreate(workdir_path=WORKDIR)
+        await backend.create(JOB_ID, spec)
+        transport.commands.clear()
+
+        status, created = await backend.create(JOB_ID, spec)
+
+        assert created is False
+        assert transport.commands == []
+        assert status.git_sha == "deadbeef"
+
+
+class TestStatus:
+    async def test_maps_exitcode(self) -> None:
+        transport = FakeTransport()
+        transport.files[_marker()] = b"#!/bin/bash\n"
+        transport.files[_exit_path()] = b"3"
+        backend = ShellBackend(transport, _config())
+
+        status = await backend.status(JOB_ID, WORKDIR)
+
+        assert status.state == "exited"
+        assert status.exit_code == 3
+
+    async def test_maps_live_pid_to_running(self) -> None:
+        transport = FakeTransport()
+        transport.files[_marker()] = b"#!/bin/bash\n"
+        transport.files[_pid_path()] = b"555"
+        transport.alive_pids.add(555)
+        backend = ShellBackend(transport, _config())
+
+        status = await backend.status(JOB_ID, WORKDIR)
+
+        assert status.state == "running"
+        assert status.exit_code is None
+
+    async def test_maps_dead_pid_to_exited_without_exit_code(self) -> None:
+        transport = FakeTransport()
+        transport.files[_marker()] = b"#!/bin/bash\n"
+        transport.files[_pid_path()] = b"556"
+        backend = ShellBackend(transport, _config())
+
+        status = await backend.status(JOB_ID, WORKDIR)
+
+        assert status.state == "exited"
+        assert status.exit_code is None
+
+    async def test_no_pid_or_exitcode_is_queued(self) -> None:
+        transport = FakeTransport()
+        transport.files[_marker()] = b"#!/bin/bash\n"
+        backend = ShellBackend(transport, _config())
+
+        status = await backend.status(JOB_ID, WORKDIR)
+
+        assert status.state == "queued"
+
+    async def test_missing_job_raises_not_found(self) -> None:
+        backend = ShellBackend(FakeTransport(), _config())
+
+        with pytest.raises(JobNotFoundError):
+            await backend.status(JOB_ID, WORKDIR)
+
+
+class TestCancel:
+    async def test_sends_term_then_kill_after_the_liveness_poll(self) -> None:
+        transport = _SlowToDieTransport()
+        transport.files[_marker()] = b"#!/bin/bash\n"
+        transport.files[_pid_path()] = b"999"
+        backend = ShellBackend(transport, _config())
+
+        result = await backend.cancel(JOB_ID, WORKDIR)
+
+        assert (999, signal.SIGTERM) in transport.killed
+        assert (999, signal.SIGKILL) in transport.killed
+        assert any(cmd.startswith("scancel:") for cmd in transport.commands)
+        assert result.state == "exited"
+
+    async def test_is_a_no_op_once_already_exited(self) -> None:
+        transport = FakeTransport()
+        transport.files[_marker()] = b"#!/bin/bash\n"
+        transport.files[_exit_path()] = b"0"
+        backend = ShellBackend(transport, _config())
+
+        result = await backend.cancel(JOB_ID, WORKDIR)
+
+        assert result.state == "exited"
+        assert transport.killed == []
+
+
+class TestDelete:
+    async def test_cancels_a_running_job_first(self) -> None:
+        transport = _DiesOnAnySignalTransport()
+        transport.files[_marker()] = b"#!/bin/bash\n"
+        transport.files[_pid_path()] = b"123"
+        backend = ShellBackend(transport, _config())
+
+        await backend.delete(JOB_ID, WORKDIR)
+
+        assert (123, signal.SIGTERM) in transport.killed
+        assert _marker() not in transport.files
+        assert _pid_path() not in transport.files
+
+    async def test_removes_only_the_control_dir(self) -> None:
+        transport = FakeTransport()
+        transport.files[_marker()] = b"#!/bin/bash\n"
+        transport.files[_exit_path()] = b"0"
+        transport.files[f"{WORKDIR}/results/output.txt"] = b"kept"
+        backend = ShellBackend(transport, _config())
+
+        await backend.delete(JOB_ID, WORKDIR)
+
+        assert _marker() not in transport.files
+        assert f"{WORKDIR}/results/output.txt" in transport.files

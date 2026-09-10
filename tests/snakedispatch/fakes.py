@@ -2,7 +2,14 @@
 
 from __future__ import annotations
 
+import shlex
+from typing import TYPE_CHECKING
+
 from snakedispatch.transport import CommandResult, Transport
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+    from pathlib import Path
 
 
 class FakeTransport(Transport):
@@ -76,3 +83,63 @@ class FakeTransport(Transport):
 
     async def probe(self) -> bool:
         return True
+
+
+def write_fake_pixi(
+    directory: Path,
+    *,
+    exit_code: int = 0,
+    lines: Sequence[str] = (),
+    events_lines: Sequence[str] = (),
+    sleep: float = 0.0,
+    has_plugin: bool = True,
+) -> Path:
+    """Write a fake `pixi` executable standing in for the real one in `run.sh`.
+
+    `pixi run python -c "import <module>"` (the wrapper's plugin probe)
+    exits 0 when `has_plugin`, non-zero otherwise. `pixi run snakemake ...`
+    echoes `lines` to stdout (captured by the wrapper into `stdout.log`),
+    appends `events_lines` to whatever path follows a `--logger-*-events`
+    argument (only present when the plugin probe succeeded), sleeps `sleep`
+    seconds, then exits `exit_code`.
+    """
+    echo_lines = "\n".join(f"echo {shlex.quote(line)}" for line in lines) or ":"
+    echo_events = (
+        "\n".join(
+            f'echo {shlex.quote(line)} >> "$events_path"' for line in events_lines
+        )
+        or ":"
+    )
+    script = f"""\
+#!/bin/bash
+cmd="$2"
+if [ "$cmd" = "python" ]; then
+    exit {0 if has_plugin else 1}
+fi
+if [ "$cmd" = "snakemake" ]; then
+    shift 2
+    events_path=""
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --logger-*-events)
+                events_path="$2"
+                shift 2
+                ;;
+            *)
+                shift
+                ;;
+        esac
+    done
+{echo_lines}
+    if [ -n "$events_path" ]; then
+{echo_events}
+    fi
+    sleep {sleep}
+    exit {exit_code}
+fi
+exit 1
+"""
+    path = directory / "pixi"
+    path.write_text(script)
+    path.chmod(0o755)
+    return path

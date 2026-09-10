@@ -1,18 +1,9 @@
 from __future__ import annotations
 
-import asyncio
 import json
 import sqlite3
-from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from httpx import ASGITransport, AsyncClient
-from sse_starlette.sse import AppStatus
-
-from snakedispatch.config import LocalConfig, Settings
-from snakedispatch.deps import AppState
-from snakedispatch.main import app
-from snakedispatch.store import JobStore
 
 SAMPLE_WORKFLOW_ID = "wf-00000000-0000-0000-0000-000000000001"
 
@@ -196,63 +187,3 @@ def snkmt_db(tmp_path):
     db_path.parent.mkdir(parents=True, exist_ok=True)
     create_snkmt_db(db_path)
     return db_path
-
-
-@pytest.fixture
-def settings(tmp_path) -> Settings:
-    return Settings(
-        DATA_DIR=str(tmp_path / "data"),
-    )
-
-
-@pytest.fixture
-def store(tmp_path) -> JobStore:
-    return JobStore(data_dir=tmp_path)
-
-
-@pytest.fixture
-def mock_backend():
-    backend = AsyncMock()
-    backend.prepare = AsyncMock(
-        return_value=("/scratch/test/jobs/test-job-id", "main", "abc123")
-    )
-    backend.setup = AsyncMock()
-    backend.launch = AsyncMock()
-    backend.monitor = AsyncMock(return_value=0)
-    backend.list_workflow_files = AsyncMock(
-        return_value=[{"path": "results/output.csv", "size": 1234}]
-    )
-
-    async def fake_stream():
-        yield b"file content chunk 1"
-        yield b"file content chunk 2"
-
-    backend.stream_file = MagicMock(side_effect=lambda *a, **kw: fake_stream())
-    backend.cleanup = AsyncMock()
-    backend.check_connectivity = AsyncMock(return_value=True)
-    backend.sync_snkmt_db = AsyncMock()
-    backend.resolve_job_logs = MagicMock()
-    return backend
-
-
-@pytest.fixture(autouse=True)
-def reset_sse_app_status():
-    """Reset sse_starlette AppStatus event to avoid cross-loop errors."""
-    AppStatus.should_exit_event = asyncio.Event()
-
-
-@pytest.fixture
-async def async_client(store, mock_backend, settings):
-    backend_config = LocalConfig()
-    app.state.app = AppState(
-        store=store,
-        backend=mock_backend,
-        settings=settings,
-        health_cache={"backend_ok": None, "checked_at": 0.0},
-        default_snakemake_args=backend_config.default_snakemake_args,
-        allowed_env_vars=backend_config.allowed_env_vars,
-    )
-
-    transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as client:
-        yield client
