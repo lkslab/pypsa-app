@@ -15,6 +15,8 @@ from pydantic_ai import Agent
 
 from agent.deps import TurnDeps
 from agent.plotter import PLOTTER_INSTRUCTIONS, PlotterDeps, plotter_agent
+from agent.policy_researcher import POLICY_INSTRUCTIONS, PolicyDeps, policy_agent
+from agent.scoper import SCOPER_INSTRUCTIONS, ScoperDeps, scoper_agent
 
 
 @dataclass(frozen=True)
@@ -31,6 +33,22 @@ class SubagentSpec:
 
 
 SUBAGENTS: dict[str, SubagentSpec] = {
+    "scoper": SubagentSpec(
+        name="scoper",
+        agent=scoper_agent,
+        instructions=SCOPER_INSTRUCTIONS,
+        source="src/agent/scoper.py",
+        stub_deps=lambda deps: ScoperDeps(
+            turn=deps, question="", country="", model="pypsa-eur"
+        ),
+    ),
+    "policy_researcher": SubagentSpec(
+        name="policy_researcher",
+        agent=policy_agent,
+        instructions=POLICY_INSTRUCTIONS,
+        source="src/agent/policy_researcher.py",
+        stub_deps=lambda deps: PolicyDeps(turn=deps, question="", country=""),
+    ),
     "plotter": SubagentSpec(
         name="plotter",
         agent=plotter_agent,

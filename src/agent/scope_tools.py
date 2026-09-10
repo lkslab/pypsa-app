@@ -1,0 +1,101 @@
+"""The consultant's two research dispatches: scope a question, research policy.
+
+Each runs a nested agent (`scoper`, `policy_researcher`) and hands the
+outer model the typed brief as a dict. Both show whenever the turn carries
+a knowledge config, with or without a project: a question-answering
+session scopes the same way a study does, it just settles nothing.
+"""
+
+from typing import Any
+
+from pydantic_ai import RunContext
+from pydantic_ai.tools import ToolDefinition
+from pydantic_ai.toolsets import FunctionToolset
+
+from agent.deps import TurnDeps
+from agent.knowledge import Model
+from agent.knowledge_tools import DEFAULT_MODEL
+from agent.policy_researcher import run_policy_researcher
+from agent.scoper import run_scoper
+
+scope_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
+
+_NO_MODEL = "No model is configured for this turn."
+
+
+async def _scope_enabled(
+    ctx: RunContext[TurnDeps], tool_def: ToolDefinition
+) -> ToolDefinition | None:
+    """Hide the dispatches unless the turn carries a knowledge config."""
+    return tool_def if ctx.deps.knowledge is not None else None
+
+
+@scope_toolset.tool(prepare=_scope_enabled)
+async def scope_question(
+    ctx: RunContext[TurnDeps],
+    question: str,
+    country: str,
+    model: Model = DEFAULT_MODEL,
+) -> dict[str, Any]:
+    """Scope an energy question against the knowledge base.
+
+    A nested scoper reads the country's data quality, picks the one topic
+    card that fits, and opens the recipes and methods it names. Returns a
+    brief: data_quality with its flags, the topic's coverage verdict and
+    gap assessment, the recipes with their rungs and whether they execute
+    here, policy_relevant, can_scope, and a plain_summary to relay. Or
+    {"error": ..., "nearest_topic": ...} when no card fits.
+
+    Args:
+        question: The user's question, in their words.
+        country: Two-letter ISO code of the study country (Germany is DE).
+        model: pypsa-eur for Europe (the default), pypsa-earth elsewhere.
+    """
+    if ctx.deps.model is None:
+        return {"error": _NO_MODEL}
+    outcome = await run_scoper(
+        ctx.deps,
+        question=question,
+        country=country,
+        model=model,
+        usage=ctx.usage,
+        parent_id=ctx.tool_call_id,
+    )
+    return outcome.model_dump()
+
+
+@scope_toolset.tool(prepare=_scope_enabled)
+async def research_policy(
+    ctx: RunContext[TurnDeps],
+    question: str,
+    country: str,
+    technologies: list[str] | None = None,
+    topic_id: str | None = None,
+) -> dict[str, Any]:
+    """Research the policy registry for a question's targets, mandates,
+    subsidies and phase-outs.
+
+    A nested researcher checks coverage and queries only the tables worth
+    querying. Returns a brief: the per-table coverage, items (each with the
+    name and source_url a Policy Context bullet shows and the table and
+    record_id its refs comment tracks), gaps, and a plain_summary. Or
+    {"error": ...} when the registry holds nothing usable.
+
+    Args:
+        question: The user's question, in their words.
+        country: Two-letter ISO code of the study country.
+        technologies: The technologies at stake, taxonomy tokens or aliases.
+        topic_id: The topic card the study runs on, when one is chosen.
+    """
+    if ctx.deps.model is None:
+        return {"error": _NO_MODEL}
+    outcome = await run_policy_researcher(
+        ctx.deps,
+        question=question,
+        country=country,
+        technologies=technologies,
+        topic_id=topic_id,
+        usage=ctx.usage,
+        parent_id=ctx.tool_call_id,
+    )
+    return outcome.model_dump()

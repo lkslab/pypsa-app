@@ -3,7 +3,9 @@
 The resolver hands back whole tables, so these tools trim each row to a
 model-facing column set and cap it, one table per call.
 
-The toolset is hidden when the turn carries no knowledge config, since the
+These are the implementations behind the policy researcher's tools
+(`agent.policy_researcher`); the consultant itself never queries a table.
+They resolve the same `knowledge_root` as `agent.knowledge_tools`, since the
 registry ships inside the same knowledge tree.
 """
 
@@ -11,9 +13,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
 
-from pydantic_ai import ModelRetry, RunContext
-from pydantic_ai.tools import ToolDefinition
-from pydantic_ai.toolsets import FunctionToolset
+from pydantic_ai import ModelRetry
 
 from agent.deps import TurnDeps
 from agent.knowledge_tools import knowledge_root
@@ -56,15 +56,6 @@ COVERAGE_NOTE = (
     "was collected for that table, say the country has no rows here, never "
     "that the country has no policy."
 )
-
-policy_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
-
-
-async def _policy_enabled(
-    ctx: RunContext[TurnDeps], tool_def: ToolDefinition
-) -> ToolDefinition | None:
-    """Hide the policy tools unless the turn carries a knowledge config."""
-    return tool_def if ctx.deps.knowledge is not None else None
 
 
 @contextmanager
@@ -140,47 +131,3 @@ async def query_policy_impl(
         "rows": trimmed,
         "note": note,
     }
-
-
-@policy_toolset.tool(prepare=_policy_enabled)
-async def get_policy_coverage(
-    ctx: RunContext[TurnDeps], country: str
-) -> dict[str, Any]:
-    """Check the policy registry's coverage for a country before querying it.
-
-    Call this only for policy-shaped questions (targets, mandates, subsidies,
-    phase-outs), never for "how do I model X". Complete or partial is worth
-    querying, seed is thin so say so, and missing means nothing was
-    collected for that table, not that the country has no policy.
-    """
-    return await get_policy_coverage_impl(ctx.deps, country)
-
-
-@policy_toolset.tool(prepare=_policy_enabled)
-async def query_policy(
-    ctx: RunContext[TurnDeps],
-    country: str,
-    table: Table,
-    year: int | None = None,
-    technology: str | None = None,
-    scenario: str | None = None,
-) -> dict[str, Any]:
-    """Fetch one policy table's rows for a country, one table per call.
-
-    Filter by year, technology or scenario to keep the answer targeted
-    instead of dumping the whole table. An unresolved technology token
-    retries with the taxonomy names it accepts. When a row backs a claim in
-    the report, cite it as plain language plus a markdown link to its
-    source, `[instrument or source name](source_url)`, and track its id in
-    an HTML comment right after it, `<!-- refs: <table>.csv <record_id>
-    -->`. Never say "registry" or show a record id or file name in the
-    visible text.
-    """
-    return await query_policy_impl(
-        ctx.deps,
-        country,
-        table,
-        year=year,
-        technology=technology,
-        scenario=scenario,
-    )
