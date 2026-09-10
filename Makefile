@@ -53,7 +53,7 @@ dev: knowledge
 # design-lint.sh runs before the frontend lint step since it is the fastest
 # frontend check (grep, no toolchain).
 check:
-	uv sync --extra dev --extra server --extra runs --extra agent
+	uv sync --extra dev --extra server
 	uv run --no-sync pre-commit run --all-files
 	uv run --no-sync mypy
 	uv run --no-sync pytest

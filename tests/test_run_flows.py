@@ -107,43 +107,64 @@ def _execute(run: Run):
 
 
 class _StubClient:
-    """Walks a scripted sequence of Snakedispatch job responses.
+    """Walks a scripted sequence of launcher job-status responses.
 
-    ``submit_job`` returns the first entry; each subsequent ``get_job`` call
+    ``create_job`` returns the first entry. Each subsequent ``get_job`` call
     advances one step further, holding on the last entry once exhausted. Each
-    entry is a bare status string, a full job dict (for tests that also
-    assert synced snapshot fields), or an ``Exception`` instance to raise
-    from ``get_job`` for that call instead of returning anything (never used
-    as the first/submit entry).
+    entry is a bare state string (``"queued"``/``"running"``), a full status
+    dict (for tests that also assert synced fields like ``git_sha`` or
+    ``exit_code``), or an ``Exception`` instance to raise from ``get_job`` for
+    that call instead of returning anything (never used as the first/submit
+    entry).
     """
 
-    def __init__(self, job_id: uuid.UUID, statuses: list[Any]) -> None:
-        self.job_id = job_id
+    def __init__(self, statuses: list[Any], events: list[Any] | None = None) -> None:
         self._statuses = statuses
+        # Walked the same way as ``statuses`` (indexed by ``get_job_calls``).
+        # Each entry is the raw ``events.jsonl`` text a tail call for that
+        # tick returns, or an ``Exception`` to raise from ``tail`` instead.
+        # None (the default) means every tail call returns no new data.
+        self._events = events
         self.submitted: dict[str, Any] | None = None
         self.get_job_calls = 0
         self.cancelled_job_id: str | None = None
+        # Every offset a tail("events", ...) call was made with, in order,
+        # lets a test assert the offset actually carries forward.
+        self.tail_offsets: list[int] = []
 
     @staticmethod
-    def _as_job(job_id: str, entry: Any) -> dict[str, Any]:
-        body = entry if isinstance(entry, dict) else {"status": entry}
-        return {"job_id": job_id, **body}
+    def _as_status(job_id: str, entry: Any) -> dict[str, Any]:
+        body = entry if isinstance(entry, dict) else {"state": entry}
+        return {"job_id": job_id, "exit_code": None, "git_sha": None, **body}
 
-    def submit_job(self, payload: dict[str, Any]) -> dict[str, Any]:
+    def create_job(self, job_id: str, payload: dict[str, Any]) -> dict[str, Any]:
         self.submitted = payload
-        return self._as_job(str(self.job_id), self._statuses[0])
+        return self._as_status(job_id, self._statuses[0])
 
-    def get_job(self, job_id: str) -> dict[str, Any]:
+    def get_job(self, job_id: str, workdir: str) -> dict[str, Any]:
         self.get_job_calls += 1
         index = min(self.get_job_calls, len(self._statuses) - 1)
         entry = self._statuses[index]
         if isinstance(entry, Exception):
             raise entry
-        return self._as_job(job_id, entry)
+        return self._as_status(job_id, entry)
 
-    def cancel_job(self, job_id: str) -> dict[str, Any]:
+    def tail(
+        self, job_id: str, workdir: str, stream: str, offset: int
+    ) -> dict[str, Any]:
+        assert stream == "events"
+        self.tail_offsets.append(offset)
+        if self._events is None:
+            return {"data": "", "next_offset": offset, "exited": False}
+        index = min(self.get_job_calls, len(self._events) - 1)
+        entry = self._events[index]
+        if isinstance(entry, Exception):
+            raise entry
+        return {"data": entry, "next_offset": offset + len(entry), "exited": False}
+
+    def cancel_job(self, job_id: str, workdir: str) -> dict[str, Any]:
         self.cancelled_job_id = job_id
-        return {"status": "CANCELLED"}
+        return {"job_id": job_id, "state": "exited", "exit_code": None}
 
 
 class _SubmitFailingClient:
@@ -154,16 +175,16 @@ class _SubmitFailingClient:
         self.get_job_calls = 0
         self.cancelled_job_id: str | None = None
 
-    def submit_job(self, payload: dict[str, Any]) -> dict[str, Any]:
+    def create_job(self, job_id: str, payload: dict[str, Any]) -> dict[str, Any]:
         raise self._error
 
-    def get_job(self, job_id: str) -> dict[str, Any]:
+    def get_job(self, job_id: str, workdir: str) -> dict[str, Any]:
         self.get_job_calls += 1
         raise AssertionError("get_job must never be called: submission never succeeded")
 
-    def cancel_job(self, job_id: str) -> dict[str, Any]:
+    def cancel_job(self, job_id: str, workdir: str) -> dict[str, Any]:
         self.cancelled_job_id = job_id
-        return {"status": "CANCELLED"}
+        return {"job_id": job_id, "state": "exited", "exit_code": None}
 
 
 class _CancellingClient(_StubClient):
@@ -176,15 +197,15 @@ class _CancellingClient(_StubClient):
     way, so this only matters for cleanly observing the exception afterwards).
     """
 
-    def __init__(self, job_id: uuid.UUID, cancel_after: int) -> None:
-        super().__init__(job_id, statuses=["PENDING"])
+    def __init__(self, cancel_after: int) -> None:
+        super().__init__(statuses=["queued"])
         self._cancel_after = cancel_after
 
-    def get_job(self, job_id: str) -> dict[str, Any]:
+    def get_job(self, job_id: str, workdir: str) -> dict[str, Any]:
         self.get_job_calls += 1
         if self.get_job_calls >= self._cancel_after:
             os.kill(os.getpid(), signal.SIGTERM)
-        return {"job_id": job_id, "status": "PENDING"}
+        return self._as_status(job_id, "queued")
 
 
 class _ForcedTimeoutThenCancellingClient(_CancellingClient):
@@ -198,11 +219,11 @@ class _ForcedTimeoutThenCancellingClient(_CancellingClient):
     leave it alone, while still best-effort cancelling the remote job.
     """
 
-    def __init__(self, job_id: uuid.UUID, run_id: uuid.UUID, cancel_after: int) -> None:
-        super().__init__(job_id, cancel_after)
+    def __init__(self, run_id: uuid.UUID, cancel_after: int) -> None:
+        super().__init__(cancel_after)
         self._run_id = run_id
 
-    def get_job(self, job_id: str) -> dict[str, Any]:
+    def get_job(self, job_id: str, workdir: str) -> dict[str, Any]:
         self.get_job_calls += 1
         if self.get_job_calls >= self._cancel_after:
             with new_session() as db:
@@ -212,7 +233,7 @@ class _ForcedTimeoutThenCancellingClient(_CancellingClient):
                 run.completed_at = utcnow()
                 db.commit()
             os.kill(os.getpid(), signal.SIGTERM)
-        return {"job_id": job_id, "status": "PENDING"}
+        return self._as_status(job_id, "queued")
 
 
 def _stub(monkeypatch: pytest.MonkeyPatch, client: _StubClient) -> None:
@@ -227,14 +248,12 @@ def test_walks_pending_running_completed_and_the_row_follows(
     run = _queued_run(
         db, project, backend, configfile="config/test.yaml", snakemake_args=["-n"]
     )
-    job_id = uuid.uuid4()
-    client = _StubClient(job_id, ["PENDING", "RUNNING", "COMPLETED"])
+    client = _StubClient(["queued", "running", {"state": "exited", "exit_code": 0}])
     _stub(monkeypatch, client)
 
     _execute(run)
 
     assert client.submitted == {
-        "workflow": WORKFLOW_URL,
         "workdir_path": str(project_dir(project)),
         "configfile": "config/test.yaml",
         "snakemake_args": ["-n"],
@@ -242,7 +261,7 @@ def test_walks_pending_running_completed_and_the_row_follows(
     db.expire_all()
     row = db.get(Run, run.id)
     assert row.status is RunStatus.COMPLETED
-    assert row.snakedispatch_job_id == job_id
+    assert row.snakedispatch_job_id == run.id
 
 
 def test_failed_status_raises_and_marks_the_row(
@@ -251,7 +270,7 @@ def test_failed_status_raises_and_marks_the_row(
     project = _project(db)
     backend = _backend(db)
     run = _queued_run(db, project, backend)
-    client = _StubClient(uuid.uuid4(), ["PENDING", "FAILED"])
+    client = _StubClient(["queued", {"state": "exited", "exit_code": 1}])
     _stub(monkeypatch, client)
 
     with pytest.raises(run_hpc.WorkflowFailedError):
@@ -260,24 +279,7 @@ def test_failed_status_raises_and_marks_the_row(
     db.expire_all()
     row = db.get(Run, run.id)
     assert row.status is RunStatus.FAILED
-    assert row.status_reason is None
-
-
-def test_error_status_raises_and_marks_the_row_crashed(
-    db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    project = _project(db)
-    backend = _backend(db)
-    run = _queued_run(db, project, backend)
-    client = _StubClient(uuid.uuid4(), ["PENDING", "ERROR"])
-    _stub(monkeypatch, client)
-
-    with pytest.raises(run_hpc.WorkflowFailedError):
-        _execute(run)
-
-    db.expire_all()
-    row = db.get(Run, run.id)
-    assert row.status is RunStatus.CRASHED
+    assert row.status_reason == "snakemake exited with code 1"
 
 
 def test_cancellation_cancels_the_job_and_marks_the_row_cancelled(
@@ -286,8 +288,7 @@ def test_cancellation_cancels_the_job_and_marks_the_row_cancelled(
     project = _project(db)
     backend = _backend(db)
     run = _queued_run(db, project, backend)
-    job_id = uuid.uuid4()
-    client = _CancellingClient(job_id, cancel_after=1)
+    client = _CancellingClient(cancel_after=1)
     _stub(monkeypatch, client)
 
     # Prefect re-delivers the signal to the previous handler on its way out,
@@ -299,7 +300,7 @@ def test_cancellation_cancels_the_job_and_marks_the_row_cancelled(
     finally:
         signal.signal(signal.SIGTERM, previous)
 
-    assert client.cancelled_job_id == str(job_id)
+    assert client.cancelled_job_id == str(run.id)
     db.expire_all()
     row = db.get(Run, run.id)
     assert row.status is RunStatus.CANCELLED
@@ -321,8 +322,7 @@ def test_row_force_failed_before_finally_is_left_untouched_but_still_cancelled(
     project = _project(db)
     backend = _backend(db)
     run = _queued_run(db, project, backend)
-    job_id = uuid.uuid4()
-    client = _ForcedTimeoutThenCancellingClient(job_id, run.id, cancel_after=1)
+    client = _ForcedTimeoutThenCancellingClient(run.id, cancel_after=1)
     _stub(monkeypatch, client)
 
     previous = signal.signal(signal.SIGTERM, lambda *_: None)
@@ -332,7 +332,7 @@ def test_row_force_failed_before_finally_is_left_untouched_but_still_cancelled(
     finally:
         signal.signal(signal.SIGTERM, previous)
 
-    assert client.cancelled_job_id == str(job_id)
+    assert client.cancelled_job_id == str(run.id)
     db.expire_all()
     row = db.get(Run, run.id)
     assert row.status is RunStatus.FAILED
@@ -342,11 +342,11 @@ def test_row_force_failed_before_finally_is_left_untouched_but_still_cancelled(
 def test_completed_at_submit_skips_the_poll_loop(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A job Snakedispatch reports terminal on submission never gets polled."""
+    """A job the launcher reports terminal on submission never gets polled."""
     project = _project(db)
     backend = _backend(db)
     run = _queued_run(db, project, backend)
-    client = _StubClient(uuid.uuid4(), ["COMPLETED"])
+    client = _StubClient([{"state": "exited", "exit_code": 0}])
     _stub(monkeypatch, client)
 
     _execute(run)
@@ -357,30 +357,43 @@ def test_completed_at_submit_skips_the_poll_loop(
     assert row.status is RunStatus.COMPLETED
 
 
+def test_terminal_at_submit_still_tails_progress_once(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A job the launcher reports terminal on submission never gets polled
+    (test_completed_at_submit_skips_the_poll_loop above), so the poll loop's
+    own tail-and-fold never runs either. The submit path must tail the
+    events stream once itself so total_job_count/jobs_finished still land."""
+    project = _project(db)
+    backend = _backend(db)
+    run = _queued_run(db, project, backend)
+    event = '{"event": "progress", "done": 4, "total": 4}\n'
+    client = _StubClient([{"state": "exited", "exit_code": 0}], events=[event])
+    _stub(monkeypatch, client)
+
+    _execute(run)
+
+    assert client.get_job_calls == 0
+    assert client.tail_offsets == [0]
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.COMPLETED
+    assert row.jobs_finished == 4
+    assert row.total_job_count == 4
+
+
 def test_happy_path_carries_snapshot_fields_onto_the_row(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     project = _project(db)
     backend = _backend(db)
     run = _queued_run(db, project, backend)
-    job_id = uuid.uuid4()
     client = _StubClient(
-        job_id,
         [
-            "PENDING",
-            {
-                "status": "RUNNING",
-                "started_at": "2024-01-02T03:04:05",
-                "git_sha": "abc123",
-            },
-            {
-                "status": "COMPLETED",
-                "completed_at": "2024-01-02T04:00:00",
-                "exit_code": 0,
-                "total_job_count": 9,
-                "jobs_finished": 9,
-            },
-        ],
+            "queued",
+            {"state": "running", "git_sha": "abc123"},
+            {"state": "exited", "exit_code": 0},
+        ]
     )
     _stub(monkeypatch, client)
 
@@ -393,7 +406,6 @@ def test_happy_path_carries_snapshot_fields_onto_the_row(
     assert row.completed_at is not None
     assert row.git_sha == "abc123"
     assert row.exit_code == 0
-    assert (row.total_job_count, row.jobs_finished) == (9, 9)
     # The earliest run to report a git_sha pins the project's ground truth.
     assert db.get(Project, project.id).workflow_sha == "abc123"
 
@@ -426,15 +438,13 @@ def test_transient_poll_error_retries_without_cancelling(
     project = _project(db)
     backend = _backend(db)
     run = _queued_run(db, project, backend)
-    job_id = uuid.uuid4()
     client = _StubClient(
-        job_id,
         [
-            "PENDING",
+            "queued",
             SnakedispatchError(503, "backend restarting"),
-            "RUNNING",
-            "COMPLETED",
-        ],
+            "running",
+            {"state": "exited", "exit_code": 0},
+        ]
     )
     _stub(monkeypatch, client)
 
@@ -453,8 +463,7 @@ def test_job_not_found_mid_poll_marks_row_crashed(
     project = _project(db)
     backend = _backend(db)
     run = _queued_run(db, project, backend)
-    job_id = uuid.uuid4()
-    client = _StubClient(job_id, ["PENDING", SnakedispatchError(404, "gone")])
+    client = _StubClient(["queued", SnakedispatchError(404, "gone")])
     _stub(monkeypatch, client)
 
     with pytest.raises(run_hpc.WorkflowFailedError):
@@ -475,11 +484,7 @@ def test_consecutive_transient_errors_past_the_threshold_mark_row_crashed(
     project = _project(db)
     backend = _backend(db)
     run = _queued_run(db, project, backend)
-    job_id = uuid.uuid4()
-    client = _StubClient(
-        job_id,
-        ["PENDING", *([SnakedispatchError(503, "still down")] * 10)],
-    )
+    client = _StubClient(["queued", *([SnakedispatchError(503, "still down")] * 10)])
     _stub(monkeypatch, client)
 
     with pytest.raises(run_hpc.WorkflowFailedError):
@@ -493,6 +498,56 @@ def test_consecutive_transient_errors_past_the_threshold_mark_row_crashed(
     assert row.status_reason == REASON_BACKEND_UNREACHABLE
 
 
+def test_progress_events_on_the_tail_land_on_the_row_and_the_offset_advances(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each tick tails from where the last one left off, never from 0, and
+    the latest progress event on that tail lands on the row's job counts."""
+    project = _project(db)
+    backend = _backend(db)
+    run = _queued_run(db, project, backend)
+    event_1 = '{"event": "progress", "done": 1, "total": 4}\n'
+    event_2 = '{"event": "progress", "done": 3, "total": 4}\n'
+    client = _StubClient(
+        ["queued", "running", "running", {"state": "exited", "exit_code": 0}],
+        events=["", event_1, event_2, ""],
+    )
+    _stub(monkeypatch, client)
+
+    _execute(run)
+
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.COMPLETED
+    # The last progress event seen (tick 2's), not tick 3's empty tail.
+    assert row.jobs_finished == 3
+    assert row.total_job_count == 4
+    assert client.tail_offsets == [0, len(event_1), len(event_1) + len(event_2)]
+
+
+def test_tail_failure_is_logged_and_skipped_not_fatal(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A tail error must never fail the tick or the job status it already
+    obtained from ``get_job``."""
+    project = _project(db)
+    backend = _backend(db)
+    run = _queued_run(db, project, backend)
+    client = _StubClient(
+        ["queued", "running", {"state": "exited", "exit_code": 0}],
+        events=["", SnakedispatchError(503, "tail backend down"), ""],
+    )
+    _stub(monkeypatch, client)
+
+    _execute(run)
+
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.COMPLETED
+    # The offset never advances past a failed tail.
+    assert client.tail_offsets == [0, 0]
+
+
 # --- run callbacks ----------------------------------------------------------
 
 
@@ -504,8 +559,7 @@ def test_fresh_terminal_fires_the_run_callback_once(
     project = _project(db)
     backend = _backend(db)
     run = _queued_run(db, project, backend, callback_url="http://listener.invalid/hook")
-    job_id = uuid.uuid4()
-    client = _StubClient(job_id, ["PENDING", "COMPLETED"])
+    client = _StubClient(["queued", {"state": "exited", "exit_code": 0}])
     _stub(monkeypatch, client)
     calls: list[tuple[str, str]] = []
     monkeypatch.setattr(
@@ -566,14 +620,14 @@ def test_poll_job_bumps_heartbeat_across_successive_polls(db: Session) -> None:
     db.commit()
     spec = run_hpc._hpc_spec_from(run)
     job_id = uuid.uuid4()
-    client = _StubClient(job_id, ["RUNNING", "RUNNING", "RUNNING"])
+    client = _StubClient(["running", "running", "running"])
 
-    run_hpc._poll_job(spec, client, job_id)
+    run_hpc._poll_job(spec, client, job_id, 0)
     db.expire_all()
     first = db.get(Run, run.id).heartbeat_at
     assert first is not None
 
-    run_hpc._poll_job(spec, client, job_id)
+    run_hpc._poll_job(spec, client, job_id, 0)
     db.expire_all()
     second = db.get(Run, run.id).heartbeat_at
 
@@ -590,9 +644,9 @@ def test_poll_job_bumps_heartbeat_even_on_a_transient_error(db: Session) -> None
     db.commit()
     spec = run_hpc._hpc_spec_from(run)
     job_id = uuid.uuid4()
-    client = _StubClient(job_id, ["PENDING", SnakedispatchError(503, "down")])
+    client = _StubClient(["queued", SnakedispatchError(503, "down")])
 
-    polled = run_hpc._poll_job(spec, client, job_id)
+    polled, _next_offset = run_hpc._poll_job(spec, client, job_id, 0)
 
     assert polled is None
     db.expire_all()

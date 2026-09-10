@@ -16,6 +16,7 @@ from pypsa_app.backend.models import (
     AgentMessage,
     AgentSession,
     Network,
+    Project,
     Run,
     RunStatus,
     SnakedispatchBackend,
@@ -48,6 +49,13 @@ def add_backend(db: Session) -> SnakedispatchBackend:
     return backend
 
 
+def add_project(db: Session, owner: User) -> Project:
+    project = Project(user_id=owner.id, name="p")
+    db.add(project)
+    db.commit()
+    return project
+
+
 def add_session(db: Session, user: User) -> AgentSession:
     session = AgentSession(user_id=user.id)
     db.add(session)
@@ -62,6 +70,7 @@ def add_run(
     status: RunStatus = RunStatus.COMPLETED,
     session_id: uuid.UUID | None = None,
     backend_id: uuid.UUID | None = None,
+    project_id: uuid.UUID | None = None,
     exit_code: int | None = 0,
     kind: str = "study",
     configfile: str | None = None,
@@ -72,6 +81,7 @@ def add_run(
         snakedispatch_job_id=run_id if backend_id else None,
         user_id=user.id,
         backend_id=backend_id,
+        project_id=project_id,
         workflow="pypsa-eur",
         status=status,
         exit_code=exit_code,
@@ -320,6 +330,7 @@ def test_resume_failed_run_includes_log_tail(
     calls = _capture_start_turn(app, monkeypatch)
     user = add_user(db)
     backend = add_backend(db)
+    project = add_project(db, user)
     session = add_session(db, user)
     run = add_run(
         db,
@@ -327,13 +338,20 @@ def test_resume_failed_run_includes_log_tail(
         status=RunStatus.FAILED,
         session_id=session.id,
         backend_id=backend.id,
+        project_id=project.id,
         exit_code=1,
     )
 
     class _Client:
-        def get_job_logs_text(self, job_id: str):
-            yield b"line one\n"
-            yield b"boom: it failed\n"
+        def tail(self, job_id: str, workdir: str, stream: str, offset: int):
+            assert stream == "console"
+            if offset == 0:
+                return {
+                    "data": "line one\nboom: it failed\n",
+                    "next_offset": 24,
+                    "exited": False,
+                }
+            return {"data": "", "next_offset": offset, "exited": False}
 
     monkeypatch.setattr(
         app.state.backend_registry, "get_client", lambda _bid: _Client()
@@ -351,6 +369,60 @@ def test_resume_failed_run_includes_log_tail(
     assert "Recent logs:" in text
     assert "boom: it failed" in text
     assert len(calls) == 1
+
+
+def test_resume_failed_run_log_tail_does_not_follow_a_still_running_job(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A CRASHED/FAILED row can be a *forced* terminal the reconcile poller
+    wrote while the remote launcher job is still alive (a lost heartbeat,
+    RUN_MAX_DURATION). The log tail must consume what is there and stop,
+    never polling a job that never reports ``exited``, or this resume turn
+    hangs forever."""
+    _capture_start_turn(app, monkeypatch)
+    user = add_user(db)
+    backend = add_backend(db)
+    project = add_project(db, user)
+    session = add_session(db, user)
+    run = add_run(
+        db,
+        user=user,
+        status=RunStatus.CRASHED,
+        session_id=session.id,
+        backend_id=backend.id,
+        project_id=project.id,
+        exit_code=None,
+    )
+
+    class _StillRunningClient:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def tail(self, job_id: str, workdir: str, stream: str, offset: int):
+            self.calls += 1
+            if self.calls > 2:
+                msg = "must not keep polling a still-running job"
+                raise AssertionError(msg)
+            if self.calls == 1:
+                return {"data": "still going\n", "next_offset": 12, "exited": False}
+            return {"data": "", "next_offset": 12, "exited": False}
+
+    monkeypatch.setattr(
+        app.state.backend_registry,
+        "get_client",
+        lambda _bid: _StillRunningClient(),
+    )
+
+    asyncio.run(
+        resume_module.start_resume_turn(
+            run.id, app.state.backend_registry, app.state.turns
+        )
+    )
+
+    session = db.get(AgentSession, session.id)
+    db.refresh(session)
+    text = session.messages[0].parts["parts"][0]["text"]
+    assert "still going" in text
 
 
 def test_resume_failed_run_log_fetch_failure_degrades(

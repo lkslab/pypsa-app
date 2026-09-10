@@ -27,7 +27,7 @@ from pypsa_app.backend.services.network_import import (
 from pypsa_app.backend.services.uploads import make_temp_path, stream_to_file_with_limit
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.validation import InvalidPathError, validate_path
-from pypsa_app.constants import APP_DIR_NAME
+from snakedispatch.control import APP_DIR
 
 if TYPE_CHECKING:
     import uuid
@@ -77,7 +77,7 @@ def has_workflow_clone(project: Project) -> bool:
 
 
 # The exclude line, directory-anchored so it never matches a file.
-_EXCLUDE_LINE = f"{APP_DIR_NAME}/"
+_EXCLUDE_LINE = f"{APP_DIR}/"
 
 
 def exclude_app_dir(path: Path, *, best_effort: bool = False) -> None:
@@ -111,7 +111,7 @@ def exclude_app_dir(path: Path, *, best_effort: bool = False) -> None:
 
 def app_dir(project: Project) -> Path:
     """The app-owned dir inside the checkout. Pure path math, no I/O."""
-    return project_dir(project) / APP_DIR_NAME
+    return project_dir(project) / APP_DIR
 
 
 def snkmt_db_path(project: Project) -> Path:
@@ -161,7 +161,7 @@ SESSION_RUNS_DIR = "runs"
 
 def bundle_run_reldir(session_id: uuid.UUID, index: int) -> str:
     """The workdir-relative dir a bundle run's folded config writes to."""
-    return f"{APP_DIR_NAME}/sessions/{session_id}/{SESSION_RUNS_DIR}/{index}"
+    return f"{APP_DIR}/sessions/{session_id}/{SESSION_RUNS_DIR}/{index}"
 
 
 def bundle_run_dir(project: Project, session_id: uuid.UUID, index: int) -> Path:
@@ -198,7 +198,7 @@ _BASELINE_VARIANT_RE = re.compile(r"^config(\.[a-z0-9]+)?\.yaml$")
 
 def baseline_config_relpath(variant: str) -> str:
     """The workdir-relative path a baseline variant overlay writes to."""
-    return f"{APP_DIR_NAME}/{BASELINES_DIR}/{variant}"
+    return f"{APP_DIR}/{BASELINES_DIR}/{variant}"
 
 
 def _validate_variant_name(variant: str) -> None:

@@ -957,16 +957,23 @@ def _mark_workflow_cloned(project: Project) -> None:
     (project_dir(project) / ".git").mkdir(parents=True, exist_ok=True)
 
 
-def _mock_client(monkeypatch, *, job_id: uuid.UUID, status: str = "COMPLETED") -> Mock:
+def _mock_client(
+    monkeypatch, *, state: str = "exited", exit_code: int | None = 0
+) -> Mock:
     """A Snakedispatch client for the wrapper flow to submit a run through.
 
     The wrapper flow resolves its client from ``client_for_backend``, so that
     is what this patches rather than the registry. Defaults to a terminal
     status so the flow returns as soon as it submits instead of entering its
-    poll loop with an unconfigured ``get_job``.
+    poll loop with an unconfigured ``get_job``. The launcher is keyed by
+    whatever job id the caller picks, so the response just echoes it back.
     """
     client = Mock()
-    client.submit_job.return_value = {"job_id": str(job_id), "status": status}
+    client.create_job.side_effect = lambda job_id, _payload: {
+        "job_id": job_id,
+        "state": state,
+        "exit_code": exit_code,
+    }
     monkeypatch.setattr(run_hpc, "client_for_backend", lambda _backend: client)
     return client
 
@@ -989,8 +996,7 @@ def test_agent_run_happy_path(
     token, session, project = _mint_turn_with_project(db, user)
     _mark_workflow_cloned(project)
     _add_backend(db)
-    job_id = uuid.uuid4()
-    client = _mock_client(monkeypatch, job_id=job_id)
+    client = _mock_client(monkeypatch)
 
     r = _submit_run(
         agent_client,
@@ -1015,15 +1021,17 @@ def test_agent_run_happy_path(
         time.sleep(0.05)
 
     assert run is not None
-    assert run.snakedispatch_job_id == job_id
+    # The launcher is keyed by whatever job id the caller picks, so the
+    # wrapper flow submits under the run's own id.
+    assert run.snakedispatch_job_id == run_id
     assert run.agent_session_id == session.id
     assert run.project_id == project.id
     assert run.snakemake_args == ["--cores", "4", "results/net.nc", "logs/run.log"]
     assert run.workflow == _WORKFLOW
 
-    # The payload carries the project's workflow and its resolved workdir.
-    payload = client.submit_job.call_args.args[0]
-    assert payload["workflow"] == _WORKFLOW
+    # The payload carries the project's resolved workdir (the launcher
+    # executes the checkout already there, so no workflow URL is sent).
+    payload = client.create_job.call_args.args[1]
     assert payload["workdir_path"] == str(project_dir(project))
     assert payload["configfile"] == "config/test.yaml"
     # Targets fold into the tail of snakemake_args, no targets field on the payload.
@@ -1092,7 +1100,7 @@ def test_agent_run_without_pinned_workflow_is_409(
     user = add_user(db, UserRole.ADMIN)
     token, _, _ = _mint_turn_with_project(db, user, workflow_url=None)
     _add_backend(db)
-    _mock_client(monkeypatch, job_id=uuid.uuid4())
+    _mock_client(monkeypatch)
 
     r = _submit_run(agent_client, token, configfile="config/test.yaml")
 
@@ -1163,12 +1171,12 @@ def test_second_run_queues_instead_of_409(
     token, _, project = _mint_turn_with_project(db, user)
     _mark_workflow_cloned(project)
     _add_backend(db)
-    _mock_client(monkeypatch, job_id=uuid.uuid4())
+    _mock_client(monkeypatch)
 
     first = _submit_run(agent_client, token, configfile="a.yaml")
     assert first.status_code == 201
 
-    _mock_client(monkeypatch, job_id=uuid.uuid4())
+    _mock_client(monkeypatch)
     second = _submit_run(agent_client, token, configfile="b.yaml")
     assert second.status_code == 201
 

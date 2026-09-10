@@ -1,81 +1,18 @@
-from __future__ import annotations
+"""FastAPI dependency wiring for the launcher.
 
-from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, TypedDict, cast
+One process serves one `ShellBackend`, built once by `create_app`'s lifespan
+and stashed on `app.state.launcher`. `get_backend` is the only way a route
+reaches it, so a route never touches `request.app.state` directly.
+"""
 
-from fastapi import HTTPException, Request
+from typing import TYPE_CHECKING
+
+from fastapi import Request
 
 if TYPE_CHECKING:
-    import asyncio
-
-    from snakedispatch.backends.base import ComputeBackend
-    from snakedispatch.config import Settings
-    from snakedispatch.store import JobRecord, JobStore
+    from snakedispatch.backend import ShellBackend
 
 
-class HealthCache(TypedDict):
-    """In-memory cache for the /health/cached endpoint."""
-
-    backend_ok: bool | None
-    checked_at: float
-
-
-@dataclass
-class AppState:
-    """Typed container for all shared runtime state attached to the FastAPI app."""
-
-    store: JobStore
-    backend: ComputeBackend
-    settings: Settings
-    health_cache: HealthCache
-    default_snakemake_args: list[str]
-    allowed_env_vars: list[str] | None = None
-    background_tasks: set[asyncio.Task[None]] = field(default_factory=set)
-    workdir_locks: dict[str, asyncio.Lock] = field(default_factory=dict)
-
-
-def app_state(request: Request) -> AppState:
-    return cast("AppState", request.app.state.app)
-
-
-def get_store(request: Request) -> JobStore:
-    return app_state(request).store
-
-
-def get_backend(request: Request) -> ComputeBackend:
-    return app_state(request).backend
-
-
-def get_default_snakemake_args(request: Request) -> list[str]:
-    return app_state(request).default_snakemake_args
-
-
-def get_allowed_env_vars(request: Request) -> list[str] | None:
-    return app_state(request).allowed_env_vars
-
-
-def provide_background_tasks(request: Request) -> set[asyncio.Task[None]]:
-    """Return the shared background-task set."""
-    return app_state(request).background_tasks
-
-
-def provide_workdir_locks(request: Request) -> dict[str, asyncio.Lock]:
-    """Return the shared per-key workdir lock registry."""
-    return app_state(request).workdir_locks
-
-
-def provide_health_cache(request: Request) -> HealthCache:
-    """Return the shared health-cache dict."""
-    return app_state(request).health_cache
-
-
-def get_settings(request: Request) -> Settings:
-    return app_state(request).settings
-
-
-def require_job(store: JobStore, job_id: str) -> JobRecord:
-    """Return the JobRecord or raise 404."""
-    record = store.get_job(job_id)
-    if record is None:
-        raise HTTPException(status_code=404, detail=f"Job {job_id} not found")
-    return record
+def get_backend(request: Request) -> "ShellBackend":
+    """The launcher's one `ShellBackend`, built at startup."""
+    return request.app.state.launcher  # type: ignore[no-any-return]

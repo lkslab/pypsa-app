@@ -2,19 +2,8 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from unittest.mock import AsyncMock, patch
-
-import pytest
-from fastapi import HTTPException
 
 from snakedispatch import snkmt
-from snakedispatch.models import JobStatus
-from snakedispatch.routes.snkmt import (
-    _build_snkmt_job_response,
-    _require_snkmt,
-    _run_snkmt_query,
-    _strip_work_dir,
-)
 from tests.snakedispatch.conftest import SAMPLE_WORKFLOW_ID
 
 _EMPTY_WORKFLOWS_SCHEMA = (
@@ -31,173 +20,6 @@ def _create_empty_db(path):
     conn.commit()
     conn.close()
     return path
-
-
-def _make_job(**overrides):
-    base = {
-        "id": 1,
-        "snakemake_id": 1,
-        "rule_name": "rule_a",
-        "status": "success",
-        "wildcards": None,
-        "resources": None,
-        "shellcmd": None,
-        "threads": 1,
-        "started_at": None,
-        "completed_at": None,
-    }
-    base.update(overrides)
-    return base
-
-
-class TestBuildJobResponse:
-    def test_basic_fields(self):
-        resp = _build_snkmt_job_response(
-            _make_job(snakemake_id=42, shellcmd="echo hello", threads=2),
-            files_by_job={},
-        )
-        assert resp.snakemake_id == 42
-        assert resp.rule == "rule_a"
-        assert resp.status == "success"
-        assert resp.threads == 2
-        assert resp.files == []
-
-    def test_parses_wildcards_json(self):
-        resp = _build_snkmt_job_response(
-            _make_job(wildcards=json.dumps({"sample": "A"})), files_by_job={}
-        )
-        assert resp.wildcards == {"sample": "A"}
-
-    def test_parses_resources_json(self):
-        resp = _build_snkmt_job_response(
-            _make_job(id=2, snakemake_id=2, resources=json.dumps({"mem_mb": 4096})),
-            files_by_job={},
-        )
-        assert resp.resources == {"mem_mb": 4096}
-
-    def test_attaches_files_from_mapping(self):
-        files_by_job = {5: [{"path": "data/input.txt", "file_type": "INPUT"}]}
-        resp = _build_snkmt_job_response(
-            _make_job(id=5, snakemake_id=5), files_by_job=files_by_job
-        )
-        assert len(resp.files) == 1
-        assert resp.files[0].path == "data/input.txt"
-
-    def test_strips_work_dir_from_file_paths(self):
-        files_by_job = {
-            1: [
-                {"path": "/scratch/jobs/abc/results/output.nc", "file_type": "OUTPUT"},
-                {"path": "/scratch/jobs/abc/input/data.csv", "file_type": "INPUT"},
-            ]
-        }
-        resp = _build_snkmt_job_response(
-            _make_job(id=1, snakemake_id=1),
-            files_by_job=files_by_job,
-            work_dir="/scratch/jobs/abc",
-        )
-        assert resp.files[0].path == "results/output.nc"
-        assert resp.files[1].path == "input/data.csv"
-
-    def test_none_rule_name_becomes_empty_string(self):
-        resp = _build_snkmt_job_response(_make_job(rule_name=None), files_by_job={})
-        assert resp.rule == ""
-
-
-class TestRequireSnkmt:
-    def test_raises_409_for_pending_job(self, store):
-        record = store.create_job("job-pending")
-        record.status = JobStatus.PENDING
-
-        with pytest.raises(HTTPException) as exc_info:
-            _require_snkmt(store, "job-pending")
-        assert exc_info.value.status_code == 409
-
-    def test_raises_409_for_setup_job(self, store):
-        record = store.create_job("job-setup")
-        record.status = JobStatus.SETUP
-
-        with pytest.raises(HTTPException) as exc_info:
-            _require_snkmt(store, "job-setup")
-        assert exc_info.value.status_code == 409
-
-    def test_raises_404_for_unknown_job(self, store):
-        with pytest.raises(HTTPException) as exc_info:
-            _require_snkmt(store, "nonexistent")
-        assert exc_info.value.status_code == 404
-
-    def test_raises_500_when_persistence_disabled(self):
-        store_no_persist = __import__(
-            "snakedispatch.store", fromlist=["JobStore"]
-        ).JobStore(data_dir=None)
-        record = store_no_persist.create_job("job-no-persist")
-        record.status = JobStatus.COMPLETED
-
-        with pytest.raises(HTTPException) as exc_info:
-            _require_snkmt(store_no_persist, "job-no-persist")
-        assert exc_info.value.status_code == 500
-
-    def test_raises_404_when_db_does_not_exist(self, store):
-        record = store.create_job("job-no-db")
-        record.status = JobStatus.COMPLETED
-        # Don't create the snkmt.db, should get 404
-
-        with pytest.raises(HTTPException) as exc_info:
-            _require_snkmt(store, "job-no-db")
-        assert exc_info.value.status_code == 404
-
-    def test_raises_409_for_running_job_without_db(self, store):
-        record = store.create_job("job-running-no-db")
-        store.mark_running("job-running-no-db")
-        record.work_dir = "/some/work/dir"
-        # Don't create snkmt.db, should get 409 (not yet synced)
-
-        with pytest.raises(HTTPException) as exc_info:
-            _require_snkmt(store, "job-running-no-db")
-        assert exc_info.value.status_code == 409
-        assert "not yet synced" in exc_info.value.detail
-
-    def test_returns_db_path(self, store, snkmt_db):
-        record = store.create_job("job-ok")
-        record.status = JobStatus.COMPLETED
-        # Point the store's job dir to snkmt_db's parent
-        job_dir = store.get_snkmt_db_path("job-ok").parent
-        job_dir.mkdir(parents=True, exist_ok=True)
-        import shutil
-
-        shutil.copy(snkmt_db, job_dir / "snkmt.db")
-
-        db_path, work_dir, workflow_files = _require_snkmt(store, "job-ok")
-        assert db_path.exists()
-        assert work_dir is None
-        assert workflow_files is None
-
-
-class TestStripWorkDir:
-    def test_strips_matching_prefix(self):
-        result = _strip_work_dir("/scratch/jobs/abc/output.nc", "/scratch/jobs/abc")
-        assert result == "output.nc"
-
-    def test_strips_prefix_with_trailing_slash(self):
-        result = _strip_work_dir("/scratch/jobs/abc/output.nc", "/scratch/jobs/abc/")
-        assert result == "output.nc"
-
-    def test_returns_original_when_no_match(self):
-        result = _strip_work_dir("/other/path/file.txt", "/scratch/jobs/abc")
-        assert result == "/other/path/file.txt"
-
-    def test_returns_original_when_work_dir_is_none(self):
-        result = _strip_work_dir("/scratch/jobs/abc/output.nc", None)
-        assert result == "/scratch/jobs/abc/output.nc"
-
-    def test_returns_original_when_work_dir_is_empty(self):
-        result = _strip_work_dir("/scratch/jobs/abc/output.nc", "")
-        assert result == "/scratch/jobs/abc/output.nc"
-
-    def test_nested_path(self):
-        result = _strip_work_dir(
-            "/scratch/jobs/abc/results/sub/file.nc", "/scratch/jobs/abc"
-        )
-        assert result == "results/sub/file.nc"
 
 
 class TestGetWorkflow:
@@ -390,23 +212,6 @@ class TestGetJobFilesBySnakemakeId:
     def test_empty_for_unknown(self, snkmt_db):
         with snkmt.connect(snkmt_db) as conn:
             assert snkmt.get_job_files_by_snakemake_id(conn, 999) == []
-
-
-class TestRunSnkmtQuery:
-    async def test_maps_operational_error_to_502(self):
-        with patch(
-            "asyncio.to_thread",
-            new=AsyncMock(side_effect=sqlite3.OperationalError("db locked")),
-        ):
-            with pytest.raises(HTTPException) as exc_info:
-                await _run_snkmt_query("test-job", lambda: None)
-        assert exc_info.value.status_code == 502
-        assert "corrupt" in exc_info.value.detail
-
-    async def test_returns_fn_result_on_success(self):
-        with patch("asyncio.to_thread", new=AsyncMock(return_value={"key": "val"})):
-            result = await _run_snkmt_query("test-job", lambda: {"key": "val"})
-        assert result == {"key": "val"}
 
 
 class TestSafeJsonLoads:

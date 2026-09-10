@@ -1,0 +1,145 @@
+"""In-memory `Transport` for tests that need neither a real filesystem nor processes."""
+
+from __future__ import annotations
+
+import shlex
+from typing import TYPE_CHECKING
+
+from snakedispatch.transport import CommandResult, Transport
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+    from pathlib import Path
+
+
+class FakeTransport(Transport):
+    """Records every call instead of touching the outside world.
+
+    `responses` maps a substring of a command to the `CommandResult` `run`
+    should return for it. The first match wins. Unmatched commands get a
+    successful, empty result.
+    """
+
+    def __init__(self) -> None:
+        self.files: dict[str, bytes] = {}
+        self.commands: list[str] = []
+        self.responses: dict[str, CommandResult] = {}
+        self.killed: list[tuple[int, int]] = []
+        self.alive_pids: set[int] = set()
+        self.spawned: list[tuple[str, str]] = []
+
+    async def run(
+        self,
+        cmd: str,
+        *,
+        cwd: str | None = None,
+        timeout: float | None = None,  # noqa: ASYNC109 matches Transport.run's signature
+    ) -> CommandResult:
+        self.commands.append(cmd)
+        for substring, result in self.responses.items():
+            if substring in cmd:
+                return result
+        return CommandResult(exit_status=0, stdout="", stderr="")
+
+    async def spawn_detached(self, script: str, *, cwd: str) -> None:
+        self.spawned.append((script, cwd))
+
+    async def write_file(
+        self, path: str, content: str, *, executable: bool = False
+    ) -> None:
+        self.files[path] = content.encode()
+
+    async def read_range(self, path: str, offset: int, limit: int) -> bytes:
+        data = self.files.get(path)
+        if data is None:
+            return b""
+        return data[offset : offset + limit]
+
+    async def file_size(self, path: str) -> int | None:
+        data = self.files.get(path)
+        return None if data is None else len(data)
+
+    async def kill_group(self, pid: int, signal: int) -> bool:
+        """Send `signal` to `pid`'s group. `signal == 0` only probes liveness.
+
+        Matches both real transports. `killpg(pgid, 0)` and `kill -0` report
+        liveness without terminating anything, so only a non-zero signal
+        removes the pid from `alive_pids`.
+        """
+        self.killed.append((pid, signal))
+        if pid not in self.alive_pids:
+            return False
+        if signal != 0:
+            self.alive_pids.discard(pid)
+        return True
+
+    async def remove_tree(self, path: str) -> None:
+        prefix = path.rstrip("/") + "/"
+        for key in [k for k in self.files if k == path or k.startswith(prefix)]:
+            del self.files[key]
+
+    async def cancel_scheduler_jobs(self, workdir: str) -> None:
+        self.commands.append(f"scancel:{workdir}")
+
+    async def probe(self) -> bool:
+        return True
+
+
+def write_fake_pixi(
+    directory: Path,
+    *,
+    exit_code: int = 0,
+    lines: Sequence[str] = (),
+    events_lines: Sequence[str] = (),
+    sleep: float = 0.0,
+    has_plugin: bool = True,
+) -> Path:
+    """Write a fake `pixi` executable standing in for the real one in `run.sh`.
+
+    `pixi run python -c "import <module>"` (the wrapper's plugin probe)
+    exits 0 when `has_plugin`, non-zero otherwise. `pixi run snakemake ...`
+    echoes `lines` to stdout (captured by the wrapper into `stdout.log`),
+    appends `events_lines` to whatever path follows a `--logger-*-events`
+    argument (only present when the plugin probe succeeded), sleeps `sleep`
+    seconds, then exits `exit_code`.
+    """
+    echo_lines = "\n".join(f"echo {shlex.quote(line)}" for line in lines) or ":"
+    echo_events = (
+        "\n".join(
+            f'echo {shlex.quote(line)} >> "$events_path"' for line in events_lines
+        )
+        or ":"
+    )
+    script = f"""\
+#!/bin/bash
+cmd="$2"
+if [ "$cmd" = "python" ]; then
+    exit {0 if has_plugin else 1}
+fi
+if [ "$cmd" = "snakemake" ]; then
+    shift 2
+    events_path=""
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --logger-*-events)
+                events_path="$2"
+                shift 2
+                ;;
+            *)
+                shift
+                ;;
+        esac
+    done
+{echo_lines}
+    if [ -n "$events_path" ]; then
+{echo_events}
+    fi
+    sleep {sleep}
+    exit {exit_code}
+fi
+exit 1
+"""
+    path = directory / "pixi"
+    path.write_text(script)
+    path.chmod(0o755)
+    return path

@@ -37,8 +37,8 @@ make test-e2e          # Playwright browser journeys against that stack
 make test-stack-down   # tear it down (-v, so the next boot starts empty)
 ```
 
-The stack ships a local [Snakedispatch](https://github.com/PyPSA/snakedispatch) backend, so the
-runs feature is enabled by default (`SNAKEDISPATCH_BACKENDS` in `compose/compose.yaml`).
+The stack ships a stateless Snakedispatch launcher (local transport, `compose/snakedispatch.config.yaml`),
+so the runs feature is enabled by default (`SNAKEDISPATCH_BACKENDS` in `compose/compose.yaml`).
 
 ### Local mode
 

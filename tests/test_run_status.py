@@ -1,50 +1,28 @@
 """Unit tests for the status mapping tables in services/run_status.py.
 
 Two external vocabularies collapse onto the app's six coarse RunStatus members:
-Snakedispatch's JobStatus (server-mode runs) and Prefect's StateType (the
-poller, once local runs go through Prefect). Both tables are exhaustive over
-their source enum, so a new member either lands in the switch below or fails
-loudly here instead of silently defaulting somewhere downstream.
+the launcher's job state (server-mode runs) and Prefect's StateType (the
+poller, once local runs go through Prefect). The Prefect table is exhaustive
+over its source enum, so a new member either lands in the switch below or
+fails loudly here instead of silently defaulting somewhere downstream.
 """
 
 import uuid
-from datetime import datetime
 
 import pytest
 from prefect.client.schemas.objects import StateType
 
-from pypsa_app.backend.models import Run, RunStatus
+from pypsa_app.backend.models import Project, Run, RunStatus
 from pypsa_app.backend.services.run_status import (
+    REASON_NONZERO_EXIT,
+    REASON_PROCESS_DIED,
     TERMINAL_STATUSES,
-    apply_job_snapshot,
-    coarse_from_job_status,
+    apply_launcher_status,
+    apply_progress,
     coarse_from_prefect_state,
 )
 
 pytestmark = pytest.mark.prefect
-
-# --- snakedispatch JobStatus -> coarse RunStatus ---------------------------
-
-JOB_STATUS_CASES = [
-    ("PENDING", RunStatus.QUEUED),
-    ("SETUP", RunStatus.RUNNING),
-    ("RUNNING", RunStatus.RUNNING),
-    ("COMPLETED", RunStatus.COMPLETED),
-    ("FAILED", RunStatus.FAILED),
-    ("ERROR", RunStatus.CRASHED),
-    ("CANCELLED", RunStatus.CANCELLED),
-]
-
-
-@pytest.mark.parametrize(("job_status", "expected"), JOB_STATUS_CASES)
-def test_coarse_from_job_status(job_status: str, expected: RunStatus) -> None:
-    assert coarse_from_job_status(job_status) == expected
-
-
-def test_coarse_from_job_status_unknown_raises() -> None:
-    with pytest.raises(ValueError, match="GARBAGE"):
-        coarse_from_job_status("GARBAGE")
-
 
 # --- Prefect StateType -> coarse RunStatus ----------------------------------
 
@@ -97,107 +75,192 @@ def test_terminal_statuses_exclude_the_non_terminal_members() -> None:
     assert RunStatus.RUNNING not in TERMINAL_STATUSES
 
 
-# --- apply_job_snapshot ------------------------------------------------------
+# --- apply_launcher_status ---------------------------------------------------
 
 
 def _run(status: RunStatus) -> Run:
-    """A bare, session-less Run row: apply_job_snapshot only mutates attributes."""
+    """A bare, session-less Run row, apply_launcher_status only mutates attributes."""
     return Run(id=uuid.uuid4(), user_id=uuid.uuid4(), workflow="w", status=status)
 
 
-def test_apply_job_snapshot_a_terminal_row_never_regresses_to_non_terminal() -> None:
-    """A stale report arriving after the row settled must not resurrect it."""
-    run = _run(RunStatus.FAILED)
-
-    fresh_terminal = apply_job_snapshot(run, {"status": "RUNNING"})
-
-    assert run.status is RunStatus.FAILED
-    assert fresh_terminal is False
-
-
-def test_apply_job_snapshot_terminal_to_terminal_refinement_is_allowed() -> None:
-    """A 404 having marked the row CRASHED must not block a later FAILED report."""
-    run = _run(RunStatus.CRASHED)
-
-    fresh_terminal = apply_job_snapshot(run, {"status": "FAILED"})
-
-    assert run.status is RunStatus.FAILED
-    assert fresh_terminal is False
-
-
-def test_apply_job_snapshot_running_never_regresses_to_queued() -> None:
-    """The reconcile poller can already have advanced the row to RUNNING off
-    the wrapper flow's own Prefect state while the remote job itself is still
-    PENDING; a job snapshot reporting PENDING must not walk that back to
-    QUEUED — a queued-on-HPC job shows RUNNING once its wrapper flow is
-    executing."""
-    run = _run(RunStatus.RUNNING)
-
-    fresh_terminal = apply_job_snapshot(run, {"status": "PENDING"})
-
-    assert run.status is RunStatus.RUNNING
-    assert fresh_terminal is False
-
-
-def test_apply_job_snapshot_queued_still_advances_to_running() -> None:
-    """The forward-only guard between the two non-terminal stages must not
-    block a real forward move."""
+def test_apply_launcher_status_queued() -> None:
     run = _run(RunStatus.QUEUED)
 
-    fresh_terminal = apply_job_snapshot(run, {"status": "RUNNING"})
+    fresh_terminal = apply_launcher_status(run, {"job_id": "x", "state": "queued"})
 
-    assert run.status is RunStatus.RUNNING
+    assert run.status is RunStatus.QUEUED
     assert fresh_terminal is False
 
 
-def test_apply_job_snapshot_non_terminal_to_terminal_reports_fresh_terminal() -> None:
+def test_apply_launcher_status_running_sets_started_at_once() -> None:
+    run = _run(RunStatus.QUEUED)
+
+    fresh_terminal = apply_launcher_status(run, {"job_id": "x", "state": "running"})
+
+    assert run.status is RunStatus.RUNNING
+    assert fresh_terminal is False
+    assert run.started_at is not None
+    first_started_at = run.started_at
+
+    apply_launcher_status(run, {"job_id": "x", "state": "running"})
+
+    assert run.started_at == first_started_at
+
+
+def test_apply_launcher_status_exited_zero_is_completed() -> None:
     run = _run(RunStatus.RUNNING)
 
-    fresh_terminal = apply_job_snapshot(run, {"status": "COMPLETED"})
+    fresh_terminal = apply_launcher_status(
+        run, {"job_id": "x", "state": "exited", "exit_code": 0}
+    )
 
     assert run.status is RunStatus.COMPLETED
     assert fresh_terminal is True
+    assert run.exit_code == 0
+    assert run.completed_at is not None
 
 
-def test_apply_job_snapshot_syncs_every_field_and_coerces_datetimes() -> None:
-    """Every _SYNC_FIELDS member lands on the row, and Snakedispatch's ISO
-    timestamp strings are parsed to datetimes (SQLite's DateTime column
-    rejects strings outright, postgres would silently accept a raw string)."""
+def test_apply_launcher_status_exited_nonzero_is_failed() -> None:
     run = _run(RunStatus.RUNNING)
-    job = {
-        "status": "RUNNING",
-        "workflow": "https://example.invalid/wf.git",
-        "configfile": "config/test.yaml",
-        "git_ref": "main",
-        "git_sha": "abc123",
-        "git_dirty": True,
-        "exit_code": 0,
-        "started_at": "2024-01-02T03:04:05",
-        "completed_at": "2024-01-02T03:10:00",
-        "total_job_count": 12,
-        "jobs_finished": 3,
-    }
 
-    fresh_terminal = apply_job_snapshot(run, job)
+    fresh_terminal = apply_launcher_status(
+        run, {"job_id": "x", "state": "exited", "exit_code": 3}
+    )
 
+    assert run.status is RunStatus.FAILED
+    assert fresh_terminal is True
+    assert run.exit_code == 3
+    assert run.status_reason == REASON_NONZERO_EXIT.format(code=3)
+    assert run.completed_at is not None
+
+
+def test_apply_launcher_status_exited_none_is_failed_process_died() -> None:
+    run = _run(RunStatus.RUNNING)
+
+    fresh_terminal = apply_launcher_status(
+        run, {"job_id": "x", "state": "exited", "exit_code": None}
+    )
+
+    assert run.status is RunStatus.FAILED
+    assert fresh_terminal is True
+    assert run.status_reason == REASON_PROCESS_DIED
+    assert run.completed_at is not None
+
+
+def test_apply_launcher_status_exited_from_queued_backfills_started_at() -> None:
+    """A run that exits before ever being observed ``running`` (a fast failure,
+    or an already-exited status at submit) still gets a ``started_at``, not
+    just a ``completed_at``."""
+    run = _run(RunStatus.QUEUED)
+    assert run.started_at is None
+
+    fresh_terminal = apply_launcher_status(
+        run, {"job_id": "x", "state": "exited", "exit_code": 1}
+    )
+
+    assert fresh_terminal is True
+    assert run.started_at is not None
+    assert run.completed_at is not None
+
+
+def test_apply_launcher_status_a_terminal_row_never_regresses_to_non_terminal() -> None:
+    """A stale report arriving after the row settled must not resurrect it."""
+    run = _run(RunStatus.CRASHED)
+
+    fresh_terminal = apply_launcher_status(run, {"job_id": "x", "state": "running"})
+
+    assert run.status is RunStatus.CRASHED
     assert fresh_terminal is False
-    assert run.workflow == job["workflow"]
-    assert run.configfile == "config/test.yaml"
-    assert run.git_ref == "main"
+
+
+def test_apply_launcher_status_cancelled_never_overwritten_by_exited() -> None:
+    """A cancelled remote job SIGTERM-killed before it echoes its exit code
+    reports ``exited`` with no exit code on the launcher's next poll. That
+    must not flip the row's settled CANCELLED outcome to FAILED."""
+    run = _run(RunStatus.CANCELLED)
+
+    fresh_terminal = apply_launcher_status(
+        run, {"job_id": "x", "state": "exited", "exit_code": None}
+    )
+
+    assert run.status is RunStatus.CANCELLED
+    assert fresh_terminal is False
+
+
+def test_apply_launcher_status_running_never_regresses_to_queued() -> None:
+    """The reconcile poller can already have advanced the row to RUNNING off
+    the wrapper flow's own Prefect state while the remote job itself is still
+    queued. A launcher report of ``queued`` must not walk that back."""
+    run = _run(RunStatus.RUNNING)
+
+    fresh_terminal = apply_launcher_status(run, {"job_id": "x", "state": "queued"})
+
+    assert run.status is RunStatus.RUNNING
+    assert fresh_terminal is False
+
+
+def test_apply_launcher_status_fresh_terminal_true_exactly_once() -> None:
+    run = _run(RunStatus.RUNNING)
+
+    first = apply_launcher_status(
+        run, {"job_id": "x", "state": "exited", "exit_code": 0}
+    )
+    second = apply_launcher_status(
+        run, {"job_id": "x", "state": "exited", "exit_code": 0}
+    )
+
+    assert first is True
+    assert second is False
+
+
+def test_apply_launcher_status_copies_git_sha_and_dirty() -> None:
+    run = _run(RunStatus.RUNNING)
+
+    apply_launcher_status(
+        run,
+        {
+            "job_id": "x",
+            "state": "running",
+            "git_sha": "abc123",
+            "git_dirty": True,
+        },
+    )
+
     assert run.git_sha == "abc123"
     assert run.git_dirty is True
-    assert run.exit_code == 0
-    assert run.total_job_count == 12
-    assert run.jobs_finished == 3
-    # Naive on purpose, Snakedispatch's ISO strings carry no offset and
-    # _coerce parses them with fromisoformat as-is.
-    assert run.started_at == datetime(2024, 1, 2, 3, 4, 5)  # noqa: DTZ001
-    assert run.completed_at == datetime(2024, 1, 2, 3, 10, 0)  # noqa: DTZ001
 
 
-def test_apply_job_snapshot_unparsable_datetime_becomes_none() -> None:
+def test_apply_launcher_status_pins_project_workflow_sha_once_for_provisioned() -> None:
+    project = Project(id=uuid.uuid4(), user_id=uuid.uuid4(), name="p", path=None)
+    run = _run(RunStatus.RUNNING)
+    run.project = project
+
+    apply_launcher_status(run, {"job_id": "x", "state": "running", "git_sha": "sha1"})
+
+    assert project.workflow_sha == "sha1"
+
+    apply_launcher_status(run, {"job_id": "x", "state": "running", "git_sha": "sha2"})
+
+    assert project.workflow_sha == "sha1"
+
+
+def test_apply_launcher_status_never_pins_registered_project() -> None:
+    project = Project(id=uuid.uuid4(), user_id=uuid.uuid4(), name="p", path="/some/dir")
+    run = _run(RunStatus.RUNNING)
+    run.project = project
+
+    apply_launcher_status(run, {"job_id": "x", "state": "running", "git_sha": "sha1"})
+
+    assert project.workflow_sha is None
+
+
+# --- apply_progress -----------------------------------------------------------
+
+
+def test_apply_progress_writes_both_counts() -> None:
     run = _run(RunStatus.RUNNING)
 
-    apply_job_snapshot(run, {"started_at": "not-a-date"})
+    apply_progress(run, 3, 12)
 
-    assert run.started_at is None
+    assert run.jobs_finished == 3
+    assert run.total_job_count == 12

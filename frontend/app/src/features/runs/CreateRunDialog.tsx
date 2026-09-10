@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react"
-import { ChevronRight, Loader2 } from "lucide-react"
+import { Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { Combobox } from "@/components/ui/combobox"
 import {
   Dialog,
@@ -17,11 +16,9 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
-import { Textarea } from "@/components/ui/textarea"
 import { useCreateRun, useUserBackends } from "@/lib/api/queries"
 import { useOwnProjects } from "@/features/projects"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
-import { cn } from "@/lib/utils"
 import { EMPTY_RUN_FORM, toRunCreate, type RunForm, type RunFormField } from "./run-form"
 import { requestRunNotifications } from "./use-run-notices"
 
@@ -32,9 +29,6 @@ interface Props {
   onOpenChange: (open: boolean) => void
 }
 
-/** Fields that live inside the collapsed Advanced section. */
-const ADVANCED_FIELDS: RunFormField[] = ["envVars"]
-
 export function CreateRunDialog({ open, initial, onOpenChange }: Props) {
   const { data: backends, isLoading: backendsLoading } = useUserBackends({ enabled: open })
   const projects = useOwnProjects()
@@ -44,7 +38,6 @@ export function CreateRunDialog({ open, initial, onOpenChange }: Props) {
     initial ?? { ...EMPTY_RUN_FORM, projectId: currentProjectId },
   )
   const [error, setError] = useState<{ field: RunFormField; message: string } | null>(null)
-  const [advancedOpen, setAdvancedOpen] = useState(false)
   const formRef = useRef<HTMLFormElement>(null)
   const projectFieldRef = useRef<HTMLDivElement>(null)
   const createRun = useCreateRun()
@@ -91,8 +84,6 @@ export function CreateRunDialog({ open, initial, onOpenChange }: Props) {
     const result = toRunCreate(form, pinnedWorkflow)
     if (!result.ok) {
       setError({ field: result.field, message: result.error })
-      // A message about a field nobody can see is not a message.
-      if (ADVANCED_FIELDS.includes(result.field)) setAdvancedOpen(true)
       requestAnimationFrame(() =>
         formRef.current?.querySelector<HTMLElement>(`#run-${result.field}`)?.focus(),
       )
@@ -128,9 +119,7 @@ export function CreateRunDialog({ open, initial, onOpenChange }: Props) {
             </div>
           )}
           {initial && (
-            <p className="text-xs text-muted-foreground">
-              Settings copied from the earlier run. Environment variables are not carried over.
-            </p>
+            <p className="text-xs text-muted-foreground">Settings copied from the earlier run.</p>
           )}
           <Field>
             <FieldLabel>Project *</FieldLabel>
@@ -199,22 +188,6 @@ export function CreateRunDialog({ open, initial, onOpenChange }: Props) {
               onCheckedChange={(v) => set("isPublic", v)}
             />
           </div>
-
-          <Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen}>
-            <CollapsibleTrigger className="group flex items-center gap-1 text-sm font-medium text-muted-foreground hover:text-foreground">
-              <ChevronRight
-                className={cn("size-4 transition-transform", advancedOpen && "rotate-90")}
-              />
-              Advanced
-            </CollapsibleTrigger>
-            <CollapsibleContent className="mt-3 flex flex-col gap-3">
-              <Field>
-                <FieldLabel htmlFor="run-envVars">Environment variables (KEY=value per line)</FieldLabel>
-                <Textarea rows={3} className="font-mono text-xs" {...text("envVars")} />
-                {fieldError("envVars")}
-              </Field>
-            </CollapsibleContent>
-          </Collapsible>
 
           <DialogFooter>
             <DialogClose render={<Button variant="outline" className="min-w-24" disabled={busy} />}>

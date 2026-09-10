@@ -1,16 +1,8 @@
-# Snakedispatch backend config, bind-mounted read-only into the container.
-# Edits need: docker restart pypsa-app-snakedispatch
+# Snakedispatch launcher config, bind-mounted read-only into the container.
+# Flat LauncherConfig fields (snakedispatch/config.py). SNAKEDISPATCH_* env vars
+# override any key here. Edits need a docker restart pypsa-app-snakedispatch.
 
-local:
-  scratch_dir: /data/scratch
-  pixi_path: pixi
-  poll_interval: 5
-  # /data/projects (bind-mounted below in compose.yaml) is the shared project
-  # tree. The app resolves a project's workdir_path under it and hands over an
-  # absolute path, so this container needs the same mount to run a job's
-  # checkout in place.
-  # Directories symlinked into every clone's checkout root as {basename}, for shared caches.
-  # shared_dirs: ["/data/shared/cutouts"]
-  # Snakemake refuses to run without a core count.
-  default_snakemake_args: ["--cores", "all"]
-  allowed_env_vars: []
+transport: local
+pixi_path: pixi
+# Snakemake refuses to run without a core count.
+default_snakemake_args: ["--cores", "all"]

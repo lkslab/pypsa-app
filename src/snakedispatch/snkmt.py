@@ -1,6 +1,7 @@
 """Query layer for the snkmt SQLite database.
 
-Schema defined by snakemake-logger-plugin-snkmt (pinned in app/utils.py):
+Schema defined by snakemake-logger-plugin-snkmt (pinned in the workflow's own
+pixi environment, e.g. `workflows/pypsa-eur/pixi.toml`):
 https://github.com/cademirch/snakemake-logger-plugin-snkmt
 """
 

@@ -1722,6 +1722,10 @@ export interface paths {
         /**
          * Get Run
          * @description Get run detail.
+         *
+         *     Only a local run refreshes its job counts here. An HPC run's counts come
+         *     from the wrapper flow's own poll tick instead, so this route never
+         *     touches the Snakedispatch client.
          */
         get: operations["get_run_api_v1_runs__run_id__get"];
         put?: never;
@@ -1821,12 +1825,11 @@ export interface paths {
          * Stream Run Logs
          * @description Stream live logs via SSE, or plain text with ?format=text.
          *
-         *     A local run has no Snakedispatch client to ask; its logs live in Prefect,
-         *     keyed by the run's own id (the flow run it executes as). An HPC run with
-         *     no job id yet is mid-dispatch, not local: this waits it out rather than
-         *     falling into the Prefect branch and staying there for the run's whole
-         *     life, since a caller (the frontend's log view) opens this stream once on
-         *     mount and never re-branches later.
+         *     A local run has no Snakedispatch client to ask. Its logs live in Prefect,
+         *     keyed by the run's own id. An HPC run with no job id yet is mid-dispatch,
+         *     so this waits for the id rather than falling into the Prefect branch,
+         *     where it would stay for the run's whole life since callers open this
+         *     stream once on mount and never re-branch.
          */
         get: operations["stream_run_logs_api_v1_runs__run_id__logs_get"];
         put?: never;
@@ -1868,11 +1871,15 @@ export interface paths {
          * Get Run Workflow
          * @description Get workflow metadata (DAG, rules, jobs, errors) for a run.
          *
-         *     Branches on the run's backend, not job-id presence: an HPC run with no
+         *     Branches on the run's backend, not job-id presence. An HPC run with no
          *     job id yet is mid-dispatch, not local, and must not read whatever the
          *     project's local snkmt database happens to hold from an unrelated local
          *     run. A single GET, polled by the frontend, so a pre-submit HPC run simply
          *     404s until the wrapper flow's submit call lands rather than waiting here.
+         *
+         *     The stateless launcher carries no DAG/rules data of its own (it only
+         *     tracks one job's console and events streams), so an HPC run has no
+         *     substitute for this yet, 404 same as a run with no data at all.
          */
         get: operations["get_run_workflow_api_v1_runs__run_id__workflow_get"];
         put?: never;
@@ -3503,13 +3510,6 @@ export interface components {
              * @description Path to a Snakemake config file in the workflow repo.
              */
             configfile?: string | null;
-            /**
-             * Env Vars
-             * @description Not currently supported: passing this rejects the request with a 422, on every backend. Reserved until per-run environment variables have somewhere to persist.
-             */
-            env_vars?: {
-                [key: string]: string;
-            } | null;
             /**
              * Extra Files
              * @description Files written into the working directory before execution. Keys are repo-relative paths, values are file contents.

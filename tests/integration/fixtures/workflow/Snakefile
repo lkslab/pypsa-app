@@ -1,6 +1,8 @@
 # Fixture workflow for the integration and e2e suites. Deliberately trivial: one
 # rule, no inputs, no conda envs, so a run reaches a terminal state in seconds.
-# Snakedispatch launches it as `pixi run snakemake --configfile <configfile>`.
+# Snakedispatch's wrapper script launches it as `pixi run snakemake --configfile
+# <configfile>`, with the app's logger plugin (snakemake_logger_plugin_pypsa_app)
+# turned on so job events reach the run row.
 
 
 configfile: "config/config.yaml"

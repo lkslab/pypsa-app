@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { RunResponse } from "@/lib/api/client"
-import { EMPTY_RUN_FORM, parseKeyValues, runToForm, toRunCreate, type RunForm } from "./run-form"
+import { EMPTY_RUN_FORM, runToForm, toRunCreate, type RunForm } from "./run-form"
 
 const PROJECT = "11111111-1111-1111-1111-111111111111"
 
@@ -16,20 +16,6 @@ const body = (patch: Partial<RunForm> = {}, pinned?: string | null) => {
   if (!result.ok) throw new Error(`expected ok, got: ${result.error}`)
   return result.body
 }
-
-describe("parseKeyValues", () => {
-  it("skips blanks and comments", () => {
-    expect(parseKeyValues("A=1\n\n# note\nB=2")).toEqual({ A: "1", B: "2" })
-  })
-
-  it("keeps '=' inside the value", () => {
-    expect(parseKeyValues("URL=https://x/?a=b")).toEqual({ URL: "https://x/?a=b" })
-  })
-
-  it("rejects a line with no '='", () => {
-    expect(parseKeyValues("A=1\noops")).toBeNull()
-  })
-})
 
 describe("toRunCreate", () => {
   it("requires a project before anything else", () => {
@@ -50,17 +36,11 @@ describe("toRunCreate", () => {
     })
   })
 
-  it("reports unparseable environment variables", () => {
-    const result = toRunCreate(form({ envVars: "NOT_A_PAIR" }))
-    expect(result.ok).toBe(false)
-  })
-
   it("emits project_id and sends null for every blank optional field", () => {
     expect(body()).toEqual({
       project_id: PROJECT,
       configfile: null,
       snakemake_args: null,
-      env_vars: null,
       backend_id: null,
       visibility: "private",
     })
@@ -132,7 +112,6 @@ describe("runToForm", () => {
       configfile: "config/test.yaml",
       backendId: "b1",
       snakemakeArgs: "--until solve",
-      envVars: "",
       isPublic: true,
     })
   })

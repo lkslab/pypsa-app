@@ -129,7 +129,9 @@ def test_run_ignores_a_git_ref_in_the_body_and_dispatches_the_pin(
 
     assert res.status_code == 201, res.text
     wait_for_submit_calls(mock, 1)
-    assert mock.submit_job.call_args[0][0]["workflow"] == WORKFLOW
+    assert mock.create_job.call_args[0][1]["workdir_path"] == str(
+        provisioned_dir(project_id)
+    )
 
 
 # --- ensure_ground_truth, against a stubbed clone ------------------------
@@ -497,7 +499,9 @@ def test_run_creation_succeeds_after_workspace_created(
     res = client.post("/runs/", json={"project_id": project_id})
     assert res.status_code == 201, res.text
     wait_for_submit_calls(mock, 1)
-    assert mock.submit_job.call_args[0][0]["workflow"] == WORKFLOW
+    assert mock.create_job.call_args[0][1]["workdir_path"] == str(
+        provisioned_dir(project_id)
+    )
 
 
 # --- diff endpoints, against a real clone -------------------------------

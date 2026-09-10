@@ -55,14 +55,6 @@ class RunCreate(BaseModel):
             "Keys are repo-relative paths, values are file contents."
         ),
     )
-    env_vars: dict[str, str] | None = Field(
-        default=None,
-        description=(
-            "Not currently supported: passing this rejects the request with a "
-            "422, on every backend. Reserved until per-run environment "
-            "variables have somewhere to persist."
-        ),
-    )
     backend_id: uuid.UUID | None = Field(
         default=None,
         description=(

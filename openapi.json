@@ -3790,21 +3790,6 @@
       "description": "Path to a Snakemake config file in the workflow repo.",
       "title": "Configfile"
      },
-     "env_vars": {
-      "anyOf": [
-       {
-        "additionalProperties": {
-         "type": "string"
-        },
-        "type": "object"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "Not currently supported: passing this rejects the request with a 422, on every backend. Reserved until per-run environment variables have somewhere to persist.",
-      "title": "Env Vars"
-     },
      "extra_files": {
       "anyOf": [
        {
@@ -10725,7 +10710,7 @@
     ]
    },
    "get": {
-    "description": "Get run detail.",
+    "description": "Get run detail.\n\nOnly a local run refreshes its job counts here. An HPC run's counts come\nfrom the wrapper flow's own poll tick instead, so this route never\ntouches the Snakedispatch client.",
     "operationId": "get_run_api_v1_runs__run_id__get",
     "parameters": [
      {
@@ -10963,7 +10948,7 @@
   },
   "/api/v1/runs/{run_id}/logs": {
    "get": {
-    "description": "Stream live logs via SSE, or plain text with ?format=text.\n\nA local run has no Snakedispatch client to ask; its logs live in Prefect,\nkeyed by the run's own id (the flow run it executes as). An HPC run with\nno job id yet is mid-dispatch, not local: this waits it out rather than\nfalling into the Prefect branch and staying there for the run's whole\nlife, since a caller (the frontend's log view) opens this stream once on\nmount and never re-branches later.",
+    "description": "Stream live logs via SSE, or plain text with ?format=text.\n\nA local run has no Snakedispatch client to ask. Its logs live in Prefect,\nkeyed by the run's own id. An HPC run with no job id yet is mid-dispatch,\nso this waits for the id rather than falling into the Prefect branch,\nwhere it would stay for the run's whole life since callers open this\nstream once on mount and never re-branch.",
     "operationId": "stream_run_logs_api_v1_runs__run_id__logs_get",
     "parameters": [
      {
@@ -11100,7 +11085,7 @@
   },
   "/api/v1/runs/{run_id}/workflow": {
    "get": {
-    "description": "Get workflow metadata (DAG, rules, jobs, errors) for a run.\n\nBranches on the run's backend, not job-id presence: an HPC run with no\njob id yet is mid-dispatch, not local, and must not read whatever the\nproject's local snkmt database happens to hold from an unrelated local\nrun. A single GET, polled by the frontend, so a pre-submit HPC run simply\n404s until the wrapper flow's submit call lands rather than waiting here.",
+    "description": "Get workflow metadata (DAG, rules, jobs, errors) for a run.\n\nBranches on the run's backend, not job-id presence. An HPC run with no\njob id yet is mid-dispatch, not local, and must not read whatever the\nproject's local snkmt database happens to hold from an unrelated local\nrun. A single GET, polled by the frontend, so a pre-submit HPC run simply\n404s until the wrapper flow's submit call lands rather than waiting here.\n\nThe stateless launcher carries no DAG/rules data of its own (it only\ntracks one job's console and events streams), so an HPC run has no\nsubstitute for this yet, 404 same as a run with no data at all.",
     "operationId": "get_run_workflow_api_v1_runs__run_id__workflow_get",
     "parameters": [
      {

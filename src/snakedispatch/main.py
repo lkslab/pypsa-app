@@ -1,84 +1,51 @@
-"""Application factory: create the FastAPI app with backend, store, and routers."""
+"""The launcher's ASGI app, a small standalone FastAPI service.
+
+There is no in-memory job store, no background loop and nothing to restore
+on startup. The lifespan's whole job is to build the one `ShellBackend`
+every route reaches through `deps.get_backend`. `create_app` takes an
+optional `LauncherConfig` so a test can hand it one built for a temporary git
+checkout and a fake `pixi`. A real deployment builds one from
+`SNAKEDISPATCH_*` env vars (and an optional YAML file) via `load_config` at
+startup, not at import time.
+"""
 
 from __future__ import annotations
 
-import asyncio
-import contextlib
+import logging
 from contextlib import asynccontextmanager
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 from fastapi import FastAPI
 
-from snakedispatch.backends import create_backend
-from snakedispatch.config import Settings, build_settings, load_config
-from snakedispatch.deps import AppState
-from snakedispatch.routes.health import router as health_router
-from snakedispatch.routes.jobs import router as jobs_router
-from snakedispatch.routes.snkmt import router as snkmt_router
-from snakedispatch.store import JobStore
-from snakedispatch.tasks import gc_loop, sync_job_data_loop
+from snakedispatch.backend import build_backend
+from snakedispatch.config import LauncherConfig, load_config
+from snakedispatch.routes import router
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
+logger = logging.getLogger(__name__)
 
-@asynccontextmanager
-async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    settings = build_settings()
-    backend_config, settings_overrides = load_config(settings.SNAKEDISPATCH_CONFIG)
-    if settings_overrides:
-        # Re-create settings with YAML as init defaults but env vars still win
-        settings = Settings(**settings_overrides)
-    store = JobStore(data_dir=Path(settings.DATA_DIR))
-    backend = create_backend(backend_config)
 
-    # Scoped to this app instance to avoid shared state across test instances
-    state = AppState(
-        store=store,
-        backend=backend,
-        settings=settings,
-        health_cache={"backend_ok": None, "checked_at": 0.0},
-        default_snakemake_args=backend_config.default_snakemake_args,
-        allowed_env_vars=backend_config.allowed_env_vars,
-    )
-    app.state.app = state
+def create_app(config: LauncherConfig | None = None) -> FastAPI:
+    """Assemble the launcher's ASGI app.
 
-    store.restore_from_disk()
+    `config` is resolved once, when the lifespan starts, via `load_config()`
+    when none was passed in.
+    """
 
-    gc_task = asyncio.create_task(
-        gc_loop(
-            store,
-            backend,
-            settings.AUTO_CLEANUP_AFTER_HOURS,
-            workdir_locks=state.workdir_locks,
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        resolved = config if config is not None else load_config()
+        app.state.launcher = build_backend(resolved)
+        logger.info(
+            "Snakedispatch launcher started", extra={"transport": resolved.transport}
         )
-    )
-    sync_task = asyncio.create_task(
-        sync_job_data_loop(
-            store,
-            backend,
-            backend_config.snkmt_db_sync_interval,
-        )
-    )
+        yield
 
-    yield
-
-    gc_task.cancel()
-    sync_task.cancel()
-    with contextlib.suppress(asyncio.CancelledError):
-        await gc_task
-    with contextlib.suppress(asyncio.CancelledError):
-        await sync_task
+    app = FastAPI(title="Snakedispatch launcher", lifespan=lifespan)
+    app.include_router(router)
+    return app
 
 
-app = FastAPI(
-    title="snakedispatch",
-    description="Dispatch Snakemake workflows to compute backends",
-    version="0.1.0",
-    lifespan=lifespan,
-)
-
-app.include_router(jobs_router)
-app.include_router(health_router)
-app.include_router(snkmt_router)
+app = create_app()

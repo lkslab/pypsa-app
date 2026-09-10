@@ -1,130 +1,135 @@
+"""The launcher's one settings class, env over YAML, env always wins.
+
+`LauncherConfig` is a `pydantic-settings` model read from
+`SNAKEDISPATCH_*` environment variables. `load_config` additionally accepts a
+YAML file (for values operators would rather commit than export as env vars)
+and wires it in as the lowest-priority source, so an env var always beats the
+same key in YAML.
+"""
+
 from __future__ import annotations
 
-import re
+import os
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 import yaml
-from pydantic import BaseModel, field_validator
-from pydantic_settings import BaseSettings
+from pydantic import BaseModel, model_validator
+from pydantic_settings import (
+    BaseSettings,
+    PydanticBaseSettingsSource,
+    SettingsConfigDict,
+)
 
-BACKEND_KEYS: frozenset[str] = frozenset({"slurm_ssh", "local"})
+if TYPE_CHECKING:
+    from pydantic.fields import FieldInfo
 
-_VALID_ENV_VAR_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
-
-
-def _validate_env_var_names(v: list[str] | None) -> list[str] | None:
-    if v is not None:
-        for name in v:
-            if not _VALID_ENV_VAR_NAME.match(name):
-                msg = f"allowed_env_vars entry is not a valid env var name: {name!r}"
-                raise ValueError(msg)
-    return v
+CONFIG_PATH_ENV_VAR = "SNAKEDISPATCH_CONFIG"
+DEFAULT_CONFIG_PATH = "./config.yaml"
 
 
-class Settings(BaseSettings):
-    """Application settings loaded from environment variables."""
-
-    model_config = {"env_prefix": "", "case_sensitive": True}
-
-    # Path to backend config file
-    SNAKEDISPATCH_CONFIG: str = "./config.yaml"
-
-    # Local persistence
-    DATA_DIR: str = "/data"
-
-    # Health check cache
-    HEALTH_CACHE_TTL_SECONDS: int = 300
-
-    # Cleanup
-    AUTO_CLEANUP_AFTER_HOURS: int = 168
-
-
-class SlurmSSHConfig(BaseModel):
-    """Backend config for SSH-based SLURM clusters."""
+class SSHSettings(BaseModel):
+    """Connection parameters for the SSH transport."""
 
     host: str
     user: str
     key_path: str = "~/.ssh/id_rsa"
     proxy_jump: str | None = None
-    command_timeout: float = 120
-    poll_interval: float = 5.0
-    pixi_path: str
-    scratch_dir: str
-    default_snakemake_args: list[str] = []
-    snkmt_db_sync_interval: float = 30.0
-    allowed_env_vars: list[str] | None = None
-
-    @field_validator("allowed_env_vars")
-    @classmethod
-    def _validate_allowed_env_vars(cls, v: list[str] | None) -> list[str] | None:
-        return _validate_env_var_names(v)
+    command_timeout: float = 120.0
 
 
-class LocalConfig(BaseModel):
-    """Backend config for local execution."""
+class _YamlSettingsSource(PydanticBaseSettingsSource):
+    """Hands back a pre-loaded YAML mapping as a settings source.
 
-    scratch_dir: str = "./.snakedispatch"
-    shared_dirs: list[str] = []
+    Parsing and the unknown-key check happen once in `load_config`, before
+    this source is built, so this class does nothing but replay that dict.
+    """
+
+    def __init__(self, settings_cls: type[BaseSettings], data: dict[str, Any]) -> None:
+        super().__init__(settings_cls)
+        self._data = data
+
+    def get_field_value(
+        self,
+        field: FieldInfo,  # noqa: ARG002 required by the abstract base, unused: __call__ does the work
+        field_name: str,  # noqa: ARG002 required by the abstract base, unused: __call__ does the work
+    ) -> tuple[Any, str, bool]:
+        return None, "", False
+
+    def __call__(self) -> dict[str, Any]:
+        return dict(self._data)
+
+
+class LauncherConfig(BaseSettings):
+    """The launcher's whole configuration surface, read from `SNAKEDISPATCH_*` vars."""
+
+    model_config = SettingsConfigDict(
+        env_prefix="SNAKEDISPATCH_",
+        env_nested_delimiter="__",
+    )
+
+    transport: Literal["local", "ssh"] = "local"
     pixi_path: str = "pixi"
-    poll_interval: float = 5.0
     default_snakemake_args: list[str] = []
-    snkmt_db_sync_interval: float = 30.0
-    allowed_env_vars: list[str] | None = None
+    launch_timeout: float = 10.0
+    ssh: SSHSettings | None = None
 
-    @field_validator("allowed_env_vars")
+    # Set for the duration of one `load_config` call, so
+    # `settings_customise_sources` (a classmethod, with no instance to read
+    # per-call data from) can pick up that call's parsed YAML. Loading
+    # config happens once at startup, never concurrently, so this is safe.
+    _yaml_data: ClassVar[dict[str, Any]] = {}
+
+    @model_validator(mode="after")
+    def _require_ssh_for_ssh_transport(self) -> LauncherConfig:
+        if self.transport == "ssh" and self.ssh is None:
+            msg = "ssh settings are required when transport is 'ssh'"
+            raise ValueError(msg)
+        return self
+
     @classmethod
-    def _validate_allowed_env_vars(cls, v: list[str] | None) -> list[str] | None:
-        return _validate_env_var_names(v)
-
-
-def load_config(
-    path: str,
-) -> tuple[SlurmSSHConfig | LocalConfig, dict[str, Any]]:
-    """Load backend and app configuration from a YAML file."""
-    config_path = Path(path)
-    if not config_path.exists():
-        msg = f"Config file not found: {path}"
-        raise FileNotFoundError(msg)
-
-    data = yaml.safe_load(config_path.read_text())
-    if not isinstance(data, dict) or len(data) == 0:
-        msg = f"Config file is empty or invalid: {path}"
-        raise ValueError(msg)
-
-    settings_fields = set(Settings.model_fields)
-
-    # Separate backend key(s) from snakedispatch settings
-    backend_keys = {k for k in data if k in BACKEND_KEYS}
-    app_keys = {k for k in data if k in settings_fields}
-    unknown_keys = set(data) - backend_keys - app_keys
-
-    if unknown_keys:
-        msg = f"Unknown keys in config file: {sorted(unknown_keys)}"
-        raise ValueError(msg)
-
-    if len(backend_keys) != 1:
-        msg = (
-            f"Config file must have exactly one backend key "
-            f"({', '.join(sorted(BACKEND_KEYS))}), "
-            f"got: {sorted(backend_keys) or 'none'}"
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        # Sources are listed highest-priority first. Appending the YAML
+        # source last means every other source, including plain env vars,
+        # overrides it.
+        return (
+            init_settings,
+            env_settings,
+            dotenv_settings,
+            file_secret_settings,
+            _YamlSettingsSource(settings_cls, cls._yaml_data),
         )
-        raise ValueError(msg)
-
-    backend_key = next(iter(backend_keys))
-    values = data[backend_key] or {}
-
-    backend_config: SlurmSSHConfig | LocalConfig
-    if backend_key == "slurm_ssh":
-        backend_config = SlurmSSHConfig(**values)
-    else:
-        backend_config = LocalConfig(**values)
-
-    settings_overrides = {k: data[k] for k in app_keys}
-
-    return backend_config, settings_overrides
 
 
-def build_settings() -> Settings:
-    """Factory function, just needed for tests."""
-    return Settings()
+def load_config(path: str | None = None) -> LauncherConfig:
+    """Build a `LauncherConfig`, env vars over an optional YAML file.
+
+    Reads YAML from `path`, or `$SNAKEDISPATCH_CONFIG`, or `./config.yaml`. A
+    missing file is fine as long as the environment carries everything the
+    config needs. Unknown YAML keys are rejected.
+    """
+    config_path = Path(path or os.environ.get(CONFIG_PATH_ENV_VAR, DEFAULT_CONFIG_PATH))
+    yaml_data: dict[str, Any] = {}
+    if config_path.is_file():
+        loaded = yaml.safe_load(config_path.read_text()) or {}
+        if not isinstance(loaded, dict):
+            msg = f"Config file must contain a mapping: {config_path}"
+            raise ValueError(msg)
+        unknown = set(loaded) - set(LauncherConfig.model_fields)
+        if unknown:
+            msg = f"Unknown keys in config file: {sorted(unknown)}"
+            raise ValueError(msg)
+        yaml_data = loaded
+
+    LauncherConfig._yaml_data = yaml_data  # noqa: SLF001 same-module wiring into settings_customise_sources, not external access
+    try:
+        return LauncherConfig()
+    finally:
+        LauncherConfig._yaml_data = {}  # noqa: SLF001 same-module wiring into settings_customise_sources, not external access

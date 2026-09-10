@@ -54,11 +54,13 @@ def add_run(
     owner: User,
     status: RunStatus = RunStatus.COMPLETED,
     snakedispatch_job_id: uuid.UUID | None = None,
+    project_id: uuid.UUID | None = None,
 ) -> Run:
     run = Run(
         id=uuid.uuid4(),
         user_id=owner.id,
         backend_id=_add_hpc_backend(db).id,
+        project_id=project_id,
         workflow="pypsa-eur",
         status=status,
         visibility=Visibility.PRIVATE,
@@ -169,11 +171,14 @@ def test_admin_delete_of_an_hpc_run_calls_delete_job_once(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     job_id = uuid.uuid4()
-    run = add_run(db, admin_user(db), snakedispatch_job_id=job_id)
+    project = add_project(db, admin_user(db), Visibility.PRIVATE)
+    run = add_run(
+        db, admin_user(db), snakedispatch_job_id=job_id, project_id=project.id
+    )
     calls: list[str] = []
 
     class _StubClient:
-        def delete_job(self, jid: str) -> None:
+        def delete_job(self, jid: str, workdir: str) -> None:
             calls.append(jid)
 
     monkeypatch.setattr(
@@ -189,11 +194,17 @@ def test_admin_delete_of_an_hpc_run_calls_delete_job_once(
 def test_admin_delete_removes_the_row_even_when_delete_job_raises(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    run = add_run(db, admin_user(db), snakedispatch_job_id=uuid.uuid4())
+    project = add_project(db, admin_user(db), Visibility.PRIVATE)
+    run = add_run(
+        db,
+        admin_user(db),
+        snakedispatch_job_id=uuid.uuid4(),
+        project_id=project.id,
+    )
     run_id = run.id
 
     class _RaisingClient:
-        def delete_job(self, jid: str) -> None:
+        def delete_job(self, jid: str, workdir: str) -> None:
             msg = "backend unreachable"
             raise RuntimeError(msg)
 

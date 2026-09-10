@@ -1,0 +1,111 @@
+"""Transport that runs commands and touches files on the local machine."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+from snakedispatch.transport import CommandResult, Transport, TransportError
+
+
+class LocalTransport(Transport):
+    """Executes everything as a subprocess of the current machine."""
+
+    async def run(
+        self,
+        cmd: str,
+        *,
+        cwd: str | None = None,
+        timeout: float | None = None,  # noqa: ASYNC109 passed to asyncio.wait_for, not a context manager
+    ) -> CommandResult:
+        proc = await asyncio.create_subprocess_exec(
+            "bash",
+            "-c",
+            cmd,
+            cwd=cwd,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        try:
+            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout)
+        except TimeoutError as exc:
+            with contextlib.suppress(ProcessLookupError):
+                proc.kill()
+            await proc.wait()
+            msg = f"command timed out after {timeout}s: {cmd}"
+            raise TransportError(msg) from exc
+        exit_status = proc.returncode if proc.returncode is not None else -1
+        return CommandResult(
+            exit_status=exit_status,
+            stdout=stdout.decode("utf-8", errors="replace"),
+            stderr=stderr.decode("utf-8", errors="replace"),
+        )
+
+    async def spawn_detached(self, script: str, *, cwd: str) -> None:
+        # Own session instead of nohup, macOS nohup dies with "can't detach
+        # from console" under launchd services such as the CI runner.
+        await asyncio.to_thread(
+            subprocess.Popen,
+            ["bash", script],
+            cwd=cwd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+
+    async def write_file(
+        self, path: str, content: str, *, executable: bool = False
+    ) -> None:
+        def _write() -> None:
+            p = Path(path)
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(content)
+            if executable:
+                p.chmod(0o755)
+
+        await asyncio.to_thread(_write)
+
+    async def read_range(self, path: str, offset: int, limit: int) -> bytes:
+        def _read() -> bytes:
+            p = Path(path)
+            if not p.exists():
+                return b""
+            with p.open("rb") as f:
+                f.seek(offset)
+                return f.read(limit)
+
+        return await asyncio.to_thread(_read)
+
+    async def file_size(self, path: str) -> int | None:
+        def _size() -> int | None:
+            p = Path(path)
+            if not p.exists():
+                return None
+            return p.stat().st_size
+
+        return await asyncio.to_thread(_size)
+
+    async def kill_group(self, pid: int, signal: int) -> bool:
+        def _kill() -> bool:
+            try:
+                os.killpg(os.getpgid(pid), signal)
+            except ProcessLookupError:
+                return False
+            return True
+
+        return await asyncio.to_thread(_kill)
+
+    async def remove_tree(self, path: str) -> None:
+        await asyncio.to_thread(shutil.rmtree, path, ignore_errors=True)
+
+    async def cancel_scheduler_jobs(self, workdir: str) -> None:
+        """Local execution has no external scheduler, nothing to cancel."""
+
+    async def probe(self) -> bool:
+        """Local execution is always reachable."""
+        return True
