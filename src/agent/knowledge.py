@@ -32,7 +32,7 @@ import yaml
 logger = logging.getLogger(__name__)
 
 KNOWLEDGE_REPO_URL = "https://github.com/lkslab/zygon-knowledge.git"
-KNOWLEDGE_REV = "ffb1d8e2bb6fff5790ba1469688d237e8ce13b4b"
+KNOWLEDGE_REV = "8809a8cfa8157813074afce2e656af9be37baf15"
 
 Model = Literal["pypsa-eur", "pypsa-earth"]
 RecipeBook = Literal["generation_conversion", "demand"]
