@@ -53,11 +53,18 @@ class FakeTransport(Transport):
         return None if data is None else len(data)
 
     async def kill_group(self, pid: int, signal: int) -> bool:
+        """Send `signal` to `pid`'s group; `signal == 0` only probes liveness.
+
+        Matches both real transports: `killpg(pgid, 0)` and `kill -0` report
+        liveness without terminating anything, so only a non-zero signal
+        removes the pid from `alive_pids`.
+        """
         self.killed.append((pid, signal))
-        if pid in self.alive_pids:
+        if pid not in self.alive_pids:
+            return False
+        if signal != 0:
             self.alive_pids.discard(pid)
-            return True
-        return False
+        return True
 
     async def remove_tree(self, path: str) -> None:
         prefix = path.rstrip("/") + "/"

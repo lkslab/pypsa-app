@@ -99,6 +99,18 @@ class TestSpawnDetached:
         assert cmd.rstrip().endswith("&")
         assert "/scratch/jobs/1" in cmd
 
+    async def test_script_path_is_shell_quoted(self, transport):
+        conn = MagicMock()
+        conn.create_process = MagicMock(return_value=_RemoteProcess())
+
+        with patch.object(transport, "_get_conn", new=AsyncMock(return_value=conn)):
+            await transport.spawn_detached(
+                "a dir/.run.sh; rm -rf /", cwd="/scratch/jobs/1"
+            )
+
+        cmd = conn.create_process.call_args.args[0]
+        assert "nohup bash 'a dir/.run.sh; rm -rf /'" in cmd
+
 
 class TestKillGroupAndCancelSchedulerJobs:
     async def test_kill_group_builds_expected_command(self, transport):
@@ -155,6 +167,93 @@ class TestProbe:
             new=AsyncMock(return_value=_ok_result(exit_status=1)),
         ):
             assert await transport.probe() is False
+
+
+class TestConnectionFailureSurfacesAsTransportError:
+    """A stale connection must raise `TransportError`, never a raw asyncssh/OS error.
+
+    `write_file`, `read_range`, `file_size` and `spawn_detached` all go
+    through `_with_retry` for exactly this reason.
+    """
+
+    async def test_write_file_raises_transport_error(self, transport):
+        with (
+            patch.object(transport, "_get_conn", side_effect=OSError("gone")),
+            patch.object(transport, "_close_conn", new=AsyncMock()),
+            pytest.raises(TransportError),
+        ):
+            await transport.write_file("/scratch/jobs/1/out.txt", "content")
+
+    async def test_read_range_raises_transport_error(self, transport):
+        with (
+            patch.object(transport, "_get_conn", side_effect=OSError("gone")),
+            patch.object(transport, "_close_conn", new=AsyncMock()),
+            pytest.raises(TransportError),
+        ):
+            await transport.read_range("/scratch/jobs/1/out.txt", 0, 10)
+
+    async def test_file_size_raises_transport_error(self, transport):
+        with (
+            patch.object(transport, "_get_conn", side_effect=OSError("gone")),
+            patch.object(transport, "_close_conn", new=AsyncMock()),
+            pytest.raises(TransportError),
+        ):
+            await transport.file_size("/scratch/jobs/1/out.txt")
+
+    async def test_spawn_detached_raises_transport_error(self, transport):
+        with (
+            patch.object(transport, "_get_conn", side_effect=OSError("gone")),
+            patch.object(transport, "_close_conn", new=AsyncMock()),
+            pytest.raises(TransportError),
+        ):
+            await transport.spawn_detached(".pypsa-app/.run.sh", cwd="/scratch/jobs/1")
+
+    async def test_write_file_reconnects_once_then_succeeds(self, transport):
+        written: dict[str, str] = {}
+
+        class _SftpFile:
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *exc_info):
+                return False
+
+            async def write(self, data: str) -> None:
+                written["content"] = data
+
+        class _SftpClient:
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *exc_info):
+                return False
+
+            def open(self, path: str, mode: str):
+                return _SftpFile()
+
+            async def makedirs(self, path: str) -> None:
+                pass
+
+        mock_conn = MagicMock()
+        mock_conn.start_sftp_client = MagicMock(return_value=_SftpClient())
+
+        get_conn_calls = 0
+
+        async def get_conn():
+            nonlocal get_conn_calls
+            get_conn_calls += 1
+            if get_conn_calls == 1:
+                raise OSError("stale connection")
+            return mock_conn
+
+        with (
+            patch.object(transport, "_get_conn", side_effect=get_conn),
+            patch.object(transport, "_close_conn", new=AsyncMock()),
+        ):
+            await transport.write_file("/scratch/jobs/1/out.txt", "hello")
+
+        assert get_conn_calls == 2
+        assert written["content"] == "hello"
 
 
 class TestProxyJump:

@@ -12,7 +12,7 @@ import asyncio
 import logging
 import shlex
 from pathlib import PurePosixPath
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 try:
     import asyncssh
@@ -26,9 +26,13 @@ except ImportError as _err:
 from snakedispatch.transport import CommandResult, Transport, TransportError
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
     from snakedispatch.transport import SSHConfig
 
 logger = logging.getLogger(__name__)
+
+T = TypeVar("T")
 
 
 def _as_text(value: str | bytes | None) -> str:
@@ -108,6 +112,34 @@ class SSHTransport(Transport):
             await self._tunnel.wait_closed()
         self._tunnel = None
 
+    async def _with_retry(
+        self,
+        func: Callable[[asyncssh.SSHClientConnection], Awaitable[T]],
+        *,
+        description: str,
+    ) -> T:
+        """Call `func` with a live connection, reconnecting once on failure.
+
+        Every connection-level use of the transport (`run`, `spawn_detached`,
+        the SFTP primitives) goes through this, so a stale connection always
+        surfaces as `TransportError` — never a raw `asyncssh.Error`, `OSError`
+        or `TimeoutError` leaking past the seam.
+        """
+        try:
+            conn = await self._get_conn()
+            return await func(conn)
+        except (TimeoutError, OSError, asyncssh.Error) as first_exc:
+            logger.debug(
+                "SSH %s failed on first attempt, retrying: %s", description, first_exc
+            )
+            await self._close_conn()
+            try:
+                conn = await self._get_conn()
+                return await func(conn)
+            except (TimeoutError, OSError, asyncssh.Error) as retry_exc:
+                msg = f"SSH {description} failed after reconnect"
+                raise TransportError(msg) from retry_exc
+
     async def _run_ssh(
         self,
         cmd: str,
@@ -115,20 +147,13 @@ class SSHTransport(Transport):
         timeout: float,  # noqa: ASYNC109 passed to asyncio.wait_for, not a context manager
     ) -> asyncssh.SSHCompletedProcess:
         """Run `cmd` over the persistent connection, reconnecting once on failure."""
-        try:
-            conn = await self._get_conn()
+
+        async def _run(
+            conn: asyncssh.SSHClientConnection,
+        ) -> asyncssh.SSHCompletedProcess:
             return await asyncio.wait_for(conn.run(cmd, check=False), timeout=timeout)
-        except (TimeoutError, OSError, asyncssh.Error) as first_exc:
-            logger.debug("SSH command failed on first attempt, retrying: %s", first_exc)
-            await self._close_conn()
-            try:
-                conn = await self._get_conn()
-                return await asyncio.wait_for(
-                    conn.run(cmd, check=False), timeout=timeout
-                )
-            except (TimeoutError, OSError, asyncssh.Error) as retry_exc:
-                msg = f"SSH command failed after reconnect: {cmd}"
-                raise TransportError(msg) from retry_exc
+
+        return await self._with_retry(_run, description=f"command: {cmd}")
 
     async def run(
         self,
@@ -153,53 +178,65 @@ class SSHTransport(Transport):
         # nohup - survives SSH channel close; & - runs in background;
         # /dev/null redirects - detach stdin/stdout/stderr so nothing blocks.
         cmd = (
-            f"cd {shlex.quote(cwd)} && nohup bash {script} </dev/null >/dev/null 2>&1 &"
+            f"cd {shlex.quote(cwd)} && nohup bash {shlex.quote(script)} "
+            "</dev/null >/dev/null 2>&1 &"
         )
-        conn = await self._get_conn()
-        async with conn.create_process(cmd) as proc:
-            try:
-                await asyncio.wait_for(proc.wait(), timeout=5)
-            # Timeout is fine: the process is detached and keeps running.
-            except TimeoutError:
-                logger.debug("spawn_detached wait timed out (expected)")
+
+        async def _spawn(conn: asyncssh.SSHClientConnection) -> None:
+            async with conn.create_process(cmd) as proc:
+                try:
+                    await asyncio.wait_for(proc.wait(), timeout=5)
+                # Timeout is fine: the process is detached and keeps running.
+                except TimeoutError:
+                    logger.debug("spawn_detached wait timed out (expected)")
+
+        await self._with_retry(_spawn, description="spawn_detached")
 
     async def write_file(
         self, path: str, content: str, *, executable: bool = False
     ) -> None:
-        conn = await self._get_conn()
         parent = str(PurePosixPath(path).parent)
-        async with conn.start_sftp_client() as sftp:
-            try:
-                await sftp.makedirs(parent)
-            except asyncssh.SFTPError as exc:
-                if exc.code != asyncssh.FX_FILE_ALREADY_EXISTS:
-                    raise
-            async with sftp.open(path, "w") as f:
-                await f.write(content)
-            if executable:
-                await sftp.chmod(path, 0o755)
+
+        async def _write(conn: asyncssh.SSHClientConnection) -> None:
+            async with conn.start_sftp_client() as sftp:
+                try:
+                    await sftp.makedirs(parent)
+                except asyncssh.SFTPError as exc:
+                    if exc.code != asyncssh.FX_FILE_ALREADY_EXISTS:
+                        raise
+                async with sftp.open(path, "w") as f:
+                    await f.write(content)
+                if executable:
+                    await sftp.chmod(path, 0o755)
+
+        await self._with_retry(_write, description="write_file")
 
     async def read_range(self, path: str, offset: int, limit: int) -> bytes:
-        conn = await self._get_conn()
-        try:
-            async with (
-                conn.start_sftp_client() as sftp,
-                sftp.open(path, "rb") as f,
-            ):
-                await f.seek(offset)
-                data = await f.read(limit)
-        except asyncssh.SFTPNoSuchFile:
-            return b""
-        return cast("bytes", data) if isinstance(data, bytes) else b""
+        async def _read(conn: asyncssh.SSHClientConnection) -> bytes:
+            try:
+                async with (
+                    conn.start_sftp_client() as sftp,
+                    sftp.open(path, "rb") as f,
+                ):
+                    await f.seek(offset)
+                    data = await f.read(limit)
+            except asyncssh.SFTPNoSuchFile:
+                return b""
+            # Opened "rb", so a successful read always returns bytes.
+            return cast("bytes", data)
+
+        return await self._with_retry(_read, description="read_range")
 
     async def file_size(self, path: str) -> int | None:
-        conn = await self._get_conn()
-        try:
-            async with conn.start_sftp_client() as sftp:
-                attrs = await sftp.stat(path)
-        except asyncssh.SFTPNoSuchFile:
-            return None
-        return attrs.size
+        async def _stat(conn: asyncssh.SSHClientConnection) -> int | None:
+            try:
+                async with conn.start_sftp_client() as sftp:
+                    attrs = await sftp.stat(path)
+            except asyncssh.SFTPNoSuchFile:
+                return None
+            return attrs.size
+
+        return await self._with_retry(_stat, description="file_size")
 
     async def kill_group(self, pid: int, signal: int) -> bool:
         cmd = f"kill -{signal} -- -$(ps -o pgid= -p {pid} | tr -d ' ')"
