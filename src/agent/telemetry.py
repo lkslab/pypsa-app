@@ -72,9 +72,9 @@ def configure(exporter: SpanExporter | None = None) -> TracerProvider | None:
     """
     if _state.decided:
         return _state.provider
-    _state.decided = True
     if exporter is None:
         if not _endpoint_set():
+            _state.decided = True
             _state.provider = None
             return None
         # With no args the exporter reads the endpoint env var itself.
@@ -90,7 +90,11 @@ def configure(exporter: SpanExporter | None = None) -> TracerProvider | None:
             include_model_request_parameters=True,
         )
     )
+    # Record the decision only once it is durable: if building the provider
+    # raised (a misconfigured exporter env), the next turn retries and fails
+    # loudly instead of silently running untraced for the process lifetime.
     _state.provider = provider
+    _state.decided = True
     return provider
 
 
