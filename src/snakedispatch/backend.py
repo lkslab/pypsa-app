@@ -89,6 +89,9 @@ class ShellBackend:
 
         sha_result = await self._transport.run("git rev-parse HEAD", cwd=workdir)
         status_result = await self._transport.run("git status --porcelain", cwd=workdir)
+        if sha_result.exit_status != 0 or status_result.exit_status != 0:
+            msg = f"git probe failed in workdir: {workdir}"
+            raise LaunchError(msg)
         git_sha = sha_result.stdout.strip()
         git_dirty = any(line.strip() for line in status_result.stdout.splitlines())
 
@@ -180,7 +183,7 @@ class ShellBackend:
         self, job_id: str, workdir: str, stream: Stream, offset: int, limit: int
     ) -> TailResponse:
         """One chunk of `stream`, cut at the last newline unless the job has exited."""
-        capped_limit = min(limit, _MAX_TAIL_LIMIT)
+        capped_limit = max(0, min(limit, _MAX_TAIL_LIMIT))
         current = await self.status(job_id, workdir)
         exited = current.state == "exited"
 

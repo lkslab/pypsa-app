@@ -13,7 +13,7 @@ import signal
 import pytest
 
 from snakedispatch import control
-from snakedispatch.backend import JobNotFoundError, ShellBackend
+from snakedispatch.backend import JobNotFoundError, LaunchError, ShellBackend
 from snakedispatch.config import LauncherConfig
 from snakedispatch.models import JobCreate
 from snakedispatch.plugin import PLUGIN_FILENAME
@@ -38,6 +38,10 @@ def _pid_path() -> str:
 
 def _exit_path() -> str:
     return str(control.control_file(WORKDIR, JOB_ID, control.EXIT_FILE))
+
+
+def _console_path() -> str:
+    return str(control.control_file(WORKDIR, JOB_ID, control.CONSOLE_LOG))
 
 
 class _RecordingTransport(FakeTransport):
@@ -160,6 +164,21 @@ class TestCreate:
         assert transport.commands == []
         assert status.git_sha == "deadbeef"
 
+    async def test_git_probe_failure_raises_launch_error(self) -> None:
+        transport = _RecordingTransport()
+        transport.responses["rev-parse HEAD"] = CommandResult(
+            128, "", "fatal: ambiguous argument 'HEAD'"
+        )
+        transport.responses["status --porcelain"] = CommandResult(0, "", "")
+        backend = ShellBackend(transport, _config())
+
+        with pytest.raises(LaunchError):
+            await backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR))
+
+        # Nothing was written: an unborn-HEAD or lock-contended probe leaves
+        # no half-launched control directory behind.
+        assert transport.files == {}
+
 
 class TestStatus:
     async def test_maps_exitcode(self) -> None:
@@ -210,6 +229,22 @@ class TestStatus:
 
         with pytest.raises(JobNotFoundError):
             await backend.status(JOB_ID, WORKDIR)
+
+
+class TestTail:
+    async def test_negative_limit_is_clamped_instead_of_reading_the_whole_file(
+        self,
+    ) -> None:
+        transport = FakeTransport()
+        transport.files[_marker()] = b"#!/bin/bash\n"
+        transport.files[_exit_path()] = b"0"
+        transport.files[_console_path()] = b"line one\nline two\n"
+        backend = ShellBackend(transport, _config())
+
+        tail = await backend.tail(JOB_ID, WORKDIR, "console", 0, -1)
+
+        assert tail.data == ""
+        assert tail.next_offset == 0
 
 
 class TestCancel:
