@@ -29,7 +29,7 @@ from agent import knowledge
 from agent.deps import TurnDeps
 from agent.interview import CONSULTANT, project_instructions_text, study_text
 from agent.inventory import ToolSpec, subagent_tools, visible_tools
-from agent.knowledge import Model, RecipeBook
+from agent.knowledge import CarrierBook, Model
 from agent.registry import (
     TABLES,
     RegistryError,
@@ -67,7 +67,10 @@ INSTRUCTIONS_SOURCE = "src/agent/interview.py"
 Kind = Literal["instructions", "knowledge", "policy", "tools"]
 
 _MODELS: frozenset[str] = frozenset(get_args(Model))
-_BOOKS: frozenset[str] = frozenset(get_args(RecipeBook))
+_BOOKS: frozenset[str] = frozenset(get_args(CarrierBook))
+# "recipes" is the carriers shelf's pre-rename name; sessions stored before
+# the rename replay their tool calls as that path.
+_CARRIER_SHELVES: frozenset[str] = frozenset({"carriers", "recipes"})
 _TABLES: frozenset[str] = frozenset(TABLES)
 
 
@@ -126,7 +129,9 @@ async def session_document(
     `subagents/<name>/tools[/<tool>]` the same for a nested agent;
     `policy/<CC>/coverage` and `policy/<CC>/<table>` replay a registry call;
     every other path is a shelf into the knowledge base: `topics`,
-    `topics/<slug>`, `recipes/<book>/<slug>`, `methods/<slug>` and
+    `topics/<slug>`, `carriers`, `carriers/<slug>`, `carriers/<book>/<slug>` (and
+    `recipes/<book>/<slug>`, the pre-rename path stored sessions replay),
+    `methods/<slug>` and
     `data-quality/<model>/<CC>`.
     """
     parts = [p for p in path.strip("/").split("/") if p]
@@ -326,10 +331,17 @@ def _load_card(root: Path, shelf: str, rest: list[str]) -> tuple[Any, str, Path]
     if shelf == "topics" and len(rest) == 1:
         doc, path = knowledge.locate_topic(root, rest[0])
         return doc, str(doc.get("title") or rest[0]), path
-    if shelf == "recipes" and len(rest) == 2 and rest[0] in _BOOKS:  # noqa: PLR2004 book plus slug
-        book = cast("RecipeBook", rest[0])
-        doc, path = knowledge.locate_recipe(root, book, rest[1])
-        return doc, str(doc.get("title") or rest[1]), path
+    if shelf == "carriers" and not rest:
+        return knowledge.carrier_index(root), "Carriers", knowledge.carriers_dir(root)
+    if shelf in _CARRIER_SHELVES and 1 <= len(rest) <= 2:  # noqa: PLR2004 slug, or book plus slug
+        # A card is addressed by slug alone or under its book; the book only narrows.
+        book = rest[0] if len(rest) == 2 else None  # noqa: PLR2004
+        if book is not None and book not in _BOOKS:
+            raise KnowledgeDocumentError
+        doc, path = knowledge.locate_carrier(
+            root, rest[-1], cast("CarrierBook", book) if book else None
+        )
+        return doc, str(doc.get("title") or rest[-1]), path
     if shelf == "methods" and len(rest) == 1:
         doc, path = knowledge.locate_method(root, rest[0])
         return doc, str(doc.get("title") or rest[0]), path

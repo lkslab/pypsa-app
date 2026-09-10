@@ -127,7 +127,7 @@ def _bundle_doc(
                         },
                         "justified_by": {
                             "book": "generation_conversion",
-                            "recipe": "wind",
+                            "card": "wind",
                             "rung": "L1",
                         },
                     },
@@ -362,7 +362,7 @@ def test_gate_bundle_code_change_fails_kind_not_executable(
             "payload": {"file": "scripts/x.py", "content": "x = 1"},
             "justified_by": {
                 "book": "generation_conversion",
-                "recipe": "wind",
+                "card": "wind",
                 "rung": "L2",
             },
         }

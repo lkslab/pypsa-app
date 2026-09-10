@@ -1,4 +1,4 @@
-"""check_network_asserts: did the folded bundle's cited recipe asserts hold
+"""check_network_asserts: did the folded bundle's cited carrier asserts hold
 against a network?
 
 Uses the same fixture knowledge tree as test_referee_config_static.py.
@@ -53,13 +53,13 @@ def _config_change(
     value: object = 4.0,
     *,
     book: str = "generation_conversion",
-    recipe: str = "wind",
+    card: str = "wind",
     rung: str = "L1",
 ) -> ConfigChange:
     return ConfigChange(
         kind="config",
         payload=ConfigPayload(key=key, value=value),
-        justified_by=Justification(book=book, recipe=recipe, rung=rung),  # type: ignore[arg-type]
+        justified_by=Justification(book=book, card=card, rung=rung),  # type: ignore[arg-type]
     )
 
 
@@ -133,7 +133,7 @@ def test_duplicate_citations_evaluate_once() -> None:
 
     verdict = check_network_asserts(bundle, NETWORK_PATH, "solved", KNOWLEDGE_ROOT)
 
-    # Both changes cite the same book, recipe and rung, so this also covers
+    # Both changes cite the same book, card and rung, so this also covers
     # that duplicate config keys collapse in fold() to one entry.
     assert len(_codes(verdict, "pass")) == 1
     assert len([f for f in verdict.findings if f.code == "assert-failed"]) == 1
@@ -151,13 +151,13 @@ def test_missing_network_file_fails(tmp_path: Path) -> None:
     assert str(tmp_path) not in fail_messages[0]
 
 
-def test_recipe_without_asserts_skips() -> None:
+def test_carrier_without_asserts_skips() -> None:
     bundle = _bundle(
         [
             _config_change(
                 key="renewable.hydro.carriers",
                 value=["ror"],
-                recipe="hydro",
+                card="hydro",
             )
         ]
     )

@@ -1,7 +1,7 @@
 """Resolver for the assistant's knowledge base.
 
 The knowledge base is a pinned checkout of the zygon-knowledge repo: `topics/`,
-`recipes/<book>/`, `methods/` and `data_quality/<model>/` hold the YAML cards
+`carriers/<book>/`, `methods/` and `data_quality/<model>/` hold the YAML cards
 this module reads, next to the `baselines/`, `policy/` and `basemaps/` trees
 other modules read. This module fetches that checkout to disk at
 `KNOWLEDGE_REV` and turns a slug into one parsed card.
@@ -25,7 +25,7 @@ import os
 import re
 import subprocess
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
 import yaml
 
@@ -35,7 +35,10 @@ KNOWLEDGE_REPO_URL = "https://github.com/lkslab/zygon-knowledge.git"
 KNOWLEDGE_REV = "8809a8cfa8157813074afce2e656af9be37baf15"
 
 Model = Literal["pypsa-eur", "pypsa-earth"]
-RecipeBook = Literal["generation_conversion", "demand"]
+CarrierBook = Literal["generation_conversion", "demand"]
+# The two books, in the order list_carriers groups them and locate_carrier
+# searches them. Shared with the referee's citation check and the Context tab.
+CARRIER_BOOKS: tuple[CarrierBook, ...] = get_args(CarrierBook)
 
 # Credentials embedded in a URL, as git echoes them back in its diagnostics.
 _USERINFO = re.compile(r"://[^@/\s]+@")
@@ -151,22 +154,70 @@ def locate_topic(root: Path, slug: str) -> tuple[dict[str, Any], Path]:
     return hit
 
 
-def load_recipe(root: Path, book: RecipeBook, slug: str) -> dict[str, Any]:
-    """One recipe card from a book, shared across models."""
-    return locate_recipe(root, book, slug)[0]
+def carriers_dir(root: Path) -> Path:
+    """The directory the carrier books live in."""
+    return root / "carriers"
 
 
-def locate_recipe(
-    root: Path, book: RecipeBook, slug: str
+def carrier_index(root: Path) -> list[dict[str, Any]]:
+    """Every carrier card as a row sorted by book then id, with the models it covers."""
+    rows = []
+    for book in CARRIER_BOOKS:
+        for path in (carriers_dir(root) / book).glob("*.yaml"):
+            doc = _read(path)
+            if doc is None:
+                continue
+            rows.append(
+                {
+                    "id": doc.get("id", path.stem),
+                    "book": book,
+                    "title": doc.get("title", ""),
+                    "summary": " ".join(str(doc.get("summary", "")).split()),
+                    "models": [
+                        entry["model"]
+                        for entry in doc.get("models") or []
+                        if isinstance(entry, dict) and entry.get("model")
+                    ],
+                }
+            )
+    return sorted(rows, key=lambda row: (row["book"], row["id"]))
+
+
+def list_carriers(root: Path, model: Model) -> dict[str, list[dict[str, str]]]:
+    """Carrier cards that carry a section for `model`, id and title, grouped by book.
+
+    Kept to id and title on purpose: the base holds ~150 cards and the scoper
+    reads the whole list before opening one, so every extra column is paid
+    150 times. The title names the technology; get_carrier has the summary.
+    """
+    grouped: dict[str, list[dict[str, str]]] = {book: [] for book in CARRIER_BOOKS}
+    for row in carrier_index(root):
+        if model in row["models"]:
+            grouped[row["book"]].append({"id": row["id"], "title": row["title"]})
+    return grouped
+
+
+def load_carrier(
+    root: Path, slug: str, book: CarrierBook | None = None
+) -> dict[str, Any]:
+    """One carrier card, shared across models; the book is found when not given."""
+    return locate_carrier(root, slug, book)[0]
+
+
+def locate_carrier(
+    root: Path, slug: str, book: CarrierBook | None = None
 ) -> tuple[dict[str, Any], Path]:
-    """`load_recipe` plus the file the card came from."""
-    recipes = root / "recipes"
-    hit = _first(recipes, recipes / book / f"{slug}.yaml")
+    """`load_carrier` plus the file the card came from, whose parent is its book.
+
+    Card ids are unique across the two books, so a caller need not know which
+    one holds a card; passing `book` only narrows the search.
+    """
+    carriers = carriers_dir(root)
+    books = (book,) if book else CARRIER_BOOKS
+    hit = _first(carriers, *(carriers / b / f"{slug}.yaml" for b in books))
     if hit is None:
-        msg = (
-            f"No recipe '{slug}' in {book}; call get_topic_card for the "
-            "recipes a topic names"
-        )
+        where = f" in {book}" if book else ""
+        msg = f"No carrier card '{slug}'{where}; call list_carriers"
         raise KnowledgeError(msg)
     return hit
 
@@ -203,7 +254,7 @@ def locate_country(root: Path, model: Model, iso2: str) -> tuple[dict[str, Any],
 
 
 def model_section(doc: dict[str, Any], model: Model) -> dict[str, Any]:
-    """The `models[]` entry for a model in a topic, recipe or method card.
+    """The `models[]` entry for a model in a topic, carrier or method card.
 
     Cards are written once for every model they apply to. A caller wants the
     one section that matches the network in front of it.

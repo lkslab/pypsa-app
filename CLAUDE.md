@@ -151,7 +151,8 @@ knowledge content. It is fetched in place into `settings.knowledge_path` on firs
 are hidden when the turn carries no knowledge config. To edit knowledge content in place, run with
 `KNOWLEDGE_DIR=<working clone> KNOWLEDGE_PINNED=false`: the checkout is then read as-is and never
 fetched or reset. The checkout's layout is `topics/` (one card per topic, a `models[]` section per
-model), `recipes/<book>/`, `methods/`, `data_quality/<model>/countries/`, `baselines/<model>/`,
+model), `carriers/<book>/` (one card per technology or demand, two books, not wired to topics: the scoper
+lists them on demand), `methods/`, `data_quality/<model>/countries/`, `baselines/<model>/`,
 `policy/` and `basemaps/`; `archive/` is never read. There is no version marker: a topic is listed
 for a model when it has a section for it, and everything outside `archive/` is usable.
 
@@ -170,8 +171,9 @@ it dispatches a nested agent as a tool and relays the typed brief. `src/agent/su
 its tool calls forwarded into the turn's event queue tagged `agent`/`parent_id`, which `loop._merge`
 streams live and the Context tab lists under the dispatching call; `src/agent/subagents.py` registers
 each one so the tab can also show its instructions and tools (`subagents/<name>/...`). The agents:
-`scoper.py` (`scope_question`: data quality, one topic card, its recipes and methods, over
-`knowledge_tools.py`'s impls), `policy_researcher.py` (`research_policy`: coverage then rows, over
+`scoper.py` (`scope_question`: data quality, one topic card, the carrier cards the question or its
+`carriers` argument names, the topic's methods, over `knowledge_tools.py`'s impls; a brief with
+`carriers_needed` tells the consultant to ask the user which technology and dispatch again), `policy_researcher.py` (`research_policy`: coverage then rows, over
 `policy_tools.py`'s impls, each item carrying the name, source URL, table and record id a Policy
 Context bullet needs), `diagnostician.py` (`diagnose_run`: log tail, inspection, a dry-run-validated
 config fix, over `workdir.py`'s impls; never dispatches), `results_analyst.py` (`analyse_results`:

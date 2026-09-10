@@ -10,10 +10,10 @@ exist in the model's default config, the new value's type must match the
 default's, and the key must have a live consumer (grepped, never invented --
 the worst silent failure is a dead key that lets the run succeed while
 quietly ignoring the change). `justified_by` is resolved through
-referee.citations, the shared citation resolver. The cited recipe's
-`levers` must cover the changed key (WARN only -- a recipe key may record a
-parent path) and the cited rung must sit on the recipe's `boundary` ladder
-for this model (FAIL if the ladder omits it, WARN if the recipe carries no
+referee.citations, the shared citation resolver. The cited carrier card's
+`levers` must cover the changed key (WARN only -- a lever key may record a
+parent path) and the cited rung must sit on the card's `boundary` ladder
+for this model (FAIL if the ladder omits it, WARN if the card carries no
 ladder at all). method_payload changes are citation-checked the same way
 through load_method. Their payload materialization and patch application
 (zygon shells out to `patch`) are deferred to phase 4, so each emits a SKIP
@@ -21,7 +21,7 @@ finding naming that.
 
 Ported from zygon's referee/check_config.py and referee/common.py
 (type_compatible, grep_consumers, lever_covers, the boundary-ladder half of
-citation_check, find_recipe). `fold` lives in bundle.py, shared with other
+citation_check, find_carrier). `fold` lives in bundle.py, shared with other
 checkers. Citation resolution lives in referee/citations.py, shared with
 network_asserts.py. Not ported: the kind-rung matrix half of
 citation_check (already enforced bundle-wide in bundle.py's
@@ -46,8 +46,8 @@ from pypsa_app.backend.referee.bundle import (
 )
 from pypsa_app.backend.referee.citations import (
     knowledge_available,
+    resolve_carrier_section,
     resolve_method_section,
-    resolve_recipe_section,
 )
 from pypsa_app.backend.referee.verdict import Verdict
 
@@ -75,11 +75,11 @@ def type_compatible(default: Any, value: Any) -> bool:
 
 
 def lever_covers(levers: list[dict[str, Any]], key: str) -> str | None:
-    """Which of a recipe section's levers covers `key`, or None.
+    """Which of a carrier section's levers covers `key`, or None.
 
     A cover is an exact match or a prefix relation in either direction (a
     lever may record a parent path). Ported verbatim from zygon's
-    common.lever_covers, over the real recipe schema's `levers` list of
+    common.lever_covers, over the real carrier-card schema's `levers` list of
     `{key, effect, default, provenance}` dicts.
     """
     for lever in levers:
@@ -236,7 +236,7 @@ def _check_config_change(
         )
         return
 
-    section = resolve_recipe_section(
+    section = resolve_carrier_section(
         addr, change.justified_by, model, cast("Path", knowledge_root), verdict
     )
     if section is None:
@@ -244,12 +244,12 @@ def _check_config_change(
     levers = section.get("levers") or []
     lk = lever_covers(levers, key)
     if lk:
-        verdict.ok("lever-match", f"{addr}: '{key}' covered by recipe lever '{lk}'")
+        verdict.ok("lever-match", f"{addr}: '{key}' covered by carrier lever '{lk}'")
     else:
         verdict.warn(
             "not-in-levers",
-            f"{addr}: '{key}' not among the cited recipe's levers -- either "
-            "the recipe is incomplete or the citation is loose",
+            f"{addr}: '{key}' not among the cited carrier card's levers -- either "
+            "the card is incomplete or the citation is loose",
         )
 
 
@@ -260,11 +260,11 @@ def _check_method_payload_change(
     knowledge_root: Path | None,
     verdict: Verdict,
 ) -> None:
-    if change.payload.method != change.justified_by.recipe:
+    if change.payload.method != change.justified_by.card:
         verdict.fail(
             "payload-method-mismatch",
             f"{addr}: method_payload materializes '{change.payload.method}' but "
-            f"cites '{change.justified_by.recipe}' -- they must be the same spec",
+            f"cites '{change.justified_by.card}' -- they must be the same spec",
         )
 
     if not knowledge_available(knowledge_root):
@@ -278,7 +278,7 @@ def _check_method_payload_change(
         addr, change.justified_by, model, cast("Path", knowledge_root), verdict
     )
     if section is not None:
-        verdict.ok("citation", f"{addr}: methods/{change.justified_by.recipe} resolves")
+        verdict.ok("citation", f"{addr}: methods/{change.justified_by.card} resolves")
     verdict.skip(
         "payload-deferred",
         f"{addr}: payload materialization and patch application for "

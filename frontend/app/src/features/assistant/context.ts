@@ -119,6 +119,9 @@ export type Tone = "chart-1" | "chart-2" | "chart-3" | "chart-4" | "chart-5"
 const TONES: Record<string, Tone> = {
   list_topics: "chart-1",
   get_topic_card: "chart-1",
+  list_carriers: "chart-1",
+  get_carrier: "chart-1",
+  // Pre-rename sessions: the knowledge route still serves this shelf.
   get_recipe: "chart-1",
   get_method: "chart-1",
   get_data_quality: "chart-1",
@@ -174,6 +177,7 @@ const SUMMARY_ARGS = [
   "path",
   "name",
   "topic_id",
+  "carrier_id",
   "recipe_id",
   "method_id",
   "country",
@@ -202,6 +206,15 @@ function knowledgeDocument(name: string, args: Args): KnowledgeRef | null {
       return { path: "topics" }
     case "get_topic_card":
       return str(args, "topic_id") ? { path: `topics/${str(args, "topic_id")}` } : null
+    case "list_carriers":
+      return { path: "carriers" }
+    case "get_carrier": {
+      const id = str(args, "carrier_id")
+      if (!id) return null
+      const book = str(args, "book")
+      return { path: book ? `carriers/${book}/${id}` : `carriers/${id}` }
+    }
+    // Pre-rename sessions: the knowledge route still serves this shelf.
     case "get_recipe":
       return str(args, "book") && str(args, "recipe_id")
         ? { path: `recipes/${str(args, "book")}/${str(args, "recipe_id")}` }

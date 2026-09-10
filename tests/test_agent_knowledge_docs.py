@@ -55,13 +55,34 @@ def test_topic_index_lists_every_card_with_its_models() -> None:
     assert doc.source == "topics"
 
 
+def test_the_carriers_shelf_lists_every_card_with_its_book() -> None:
+    doc = _doc("carriers")
+
+    rows = yaml.safe_load(doc.content)
+    assert [(row["book"], row["id"]) for row in rows] == [
+        ("demand", "load"),
+        ("generation_conversion", "hydro"),
+        ("generation_conversion", "wind"),
+    ]
+    assert doc.title == "Carriers"
+    assert doc.source == "carriers"
+
+
 @pytest.mark.parametrize(
     ("path", "key", "source"),
     [
         (
+            "carriers/generation_conversion/wind",
+            "id",
+            "carriers/generation_conversion/wind.yaml",
+        ),
+        ("carriers/wind", "id", "carriers/generation_conversion/wind.yaml"),
+        ("carriers/demand/load", "id", "carriers/demand/load.yaml"),
+        # The pre-rename shelf: stored sessions replay their calls as this path.
+        (
             "recipes/generation_conversion/wind",
             "id",
-            "recipes/generation_conversion/wind.yaml",
+            "carriers/generation_conversion/wind.yaml",
         ),
         ("methods/flat", "family", "methods/flat.yaml"),
         ("methods/dir", "id", "methods/dir/spec.yaml"),
@@ -85,7 +106,10 @@ def test_the_other_shelves_resolve_and_name_their_file(
     "path",
     [
         "topics/nope",
+        "carriers/wrong-book/wind",
         "recipes/wrong-book/wind",
+        "carriers/nope",
+        "carriers/generation_conversion/load",
         "methods/../secret",
         "data-quality/pypsa-mars/de",
         "data-quality/de",
@@ -186,6 +210,7 @@ def test_subagents_index_names_each_with_its_tools() -> None:
     ]
     assert rows[-1] == {"name": "plotter", "tools": ["list_cards", "render_card"]}
     assert "get_topic_card" in rows[0]["tools"]
+    assert "list_carriers" in rows[0]["tools"]
 
 
 def test_a_subagents_instructions_are_its_own_text() -> None:

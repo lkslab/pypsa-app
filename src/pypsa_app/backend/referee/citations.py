@@ -1,9 +1,9 @@
 """Shared citation resolver: the one sanctioned backend->agent import.
 
 Retrieval and every post-run checker resolve a bundle's `justified_by`
-through this module. A citation names a book, a recipe (or method) slug,
-and a rung. Resolving it loads the card via agent.knowledge and checks
-that rung against the recipe's boundary ladder for the bundle's model.
+through this module. A citation names a book, a carrier card (or method)
+id, and a rung. Resolving it loads the card via agent.knowledge and checks
+that rung against the card's boundary ladder for the bundle's model.
 Every failure and warning lands on the caller's Verdict, never raised
 past this module.
 
@@ -15,21 +15,20 @@ base's cards.
 
 import re
 from pathlib import Path
-from typing import Any, get_args
+from typing import Any
 
 from agent.knowledge import (
+    CARRIER_BOOKS,
     KnowledgeError,
-    RecipeBook,
     is_checkout,
+    load_carrier,
     load_method,
-    load_recipe,
     model_section,
 )
 from agent.registry import TABLES, RegistryError, Table, record_ids
 from pypsa_app.backend.referee.bundle import Justification, ModelName
 from pypsa_app.backend.referee.verdict import Verdict
 
-RECIPE_BOOKS: tuple[RecipeBook, ...] = get_args(RecipeBook)
 METHODS_BOOK = "methods"
 
 REFS_RE = re.compile(r"<!--\s*refs:\s*(.*?)-->", re.S)
@@ -44,27 +43,27 @@ def knowledge_available(knowledge_root: Path | None) -> bool:
     return knowledge_root is not None and is_checkout(knowledge_root)
 
 
-def resolve_recipe_section(
+def resolve_carrier_section(
     addr: str,
     jb: Justification,
     model: ModelName,
     knowledge_root: Path,
     verdict: Verdict,
 ) -> dict[str, Any] | None:
-    """find_recipe, a thin wrapper over load_recipe + model_section, plus the
+    """find_carrier, a thin wrapper over load_carrier + model_section, plus the
     boundary-ladder half of zygon's citation_check (the kind-rung matrix half
     is already enforced bundle-wide by bundle.py's kind-rung-mismatch check).
     """
-    if jb.book not in RECIPE_BOOKS:
+    if jb.book not in CARRIER_BOOKS:
         verdict.fail(
             "book-not-citable",
-            f"{addr}: book {jb.book!r} is not a recipe book (citable: "
-            f"{list(RECIPE_BOOKS)}) -- cite a card-named recipe",
+            f"{addr}: book {jb.book!r} is not a carrier book (citable: "
+            f"{list(CARRIER_BOOKS)}) -- cite a carrier card by its book and id",
         )
         return None
     try:
-        recipe = load_recipe(knowledge_root, jb.book, jb.recipe)
-        section = model_section(recipe, model)
+        card = load_carrier(knowledge_root, jb.card, jb.book)
+        section = model_section(card, model)
     except KnowledgeError as e:
         verdict.fail("citation-unresolvable", f"{addr}: {e}")
         return None
@@ -73,13 +72,13 @@ def resolve_recipe_section(
     if not ladder:
         verdict.warn(
             "ladder-missing",
-            f"{addr}: recipe '{jb.recipe}' carries no boundary ladder for "
+            f"{addr}: carrier card '{jb.card}' carries no boundary ladder for "
             f"{model} -- rung {jb.rung} is unverifiable",
         )
     elif jb.rung not in ladder:
         verdict.fail(
             "rung-not-on-ladder",
-            f"{addr}: cites {jb.rung} but the recipe's boundary ladder for "
+            f"{addr}: cites {jb.rung} but the carrier card's boundary ladder for "
             f"{model} only has {sorted(r for r in ladder if r)}",
         )
     return section
@@ -101,7 +100,7 @@ def resolve_method_section(
         )
         return None
     try:
-        method = load_method(knowledge_root, jb.recipe)
+        method = load_method(knowledge_root, jb.card)
         return model_section(method, model)
     except KnowledgeError as e:
         verdict.fail("citation-unresolvable", f"{addr}: {e}")

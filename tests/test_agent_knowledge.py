@@ -17,12 +17,15 @@ import pytest
 from agent import knowledge
 from agent.knowledge import (
     KnowledgeError,
+    carrier_index,
     ensure_knowledge,
+    list_carriers,
     list_topics,
+    load_carrier,
     load_country,
     load_method,
-    load_recipe,
     load_topic,
+    locate_carrier,
     model_section,
     topic_index,
 )
@@ -77,7 +80,7 @@ def test_load_topic_resolves_card_with_its_model_sections():
     assert "schema_version" not in topic
     section = model_section(topic, "pypsa-eur")
     assert section["version_anchor"]["ref"] == "308c7397"
-    assert section["recipes"] == {"generation_conversion": ["wind"], "demand": []}
+    assert "recipes" not in section
 
 
 def test_load_topic_unknown_slug_raises():
@@ -97,29 +100,73 @@ def test_load_topic_rejects_absolute_slug(tmp_path):
         load_topic(FIXTURE_ROOT, str(tmp_path / "evil"))
 
 
-# --- recipes ----------------------------------------------------------------
+# --- carriers ---------------------------------------------------------------
 
 
-def test_load_recipe_finds_the_shared_card():
-    recipe = load_recipe(FIXTURE_ROOT, "generation_conversion", "wind")
+def test_load_carrier_finds_the_shared_card():
+    card = load_carrier(FIXTURE_ROOT, "wind", "generation_conversion")
 
-    assert recipe["id"] == "wind"
-    assert [entry["model"] for entry in recipe["models"]] == [
+    assert card["id"] == "wind"
+    assert [entry["model"] for entry in card["models"]] == [
         "pypsa-eur",
         "pypsa-earth",
     ]
 
 
-def test_load_recipe_unknown_slug_raises():
-    with pytest.raises(KnowledgeError, match="solar"):
-        load_recipe(FIXTURE_ROOT, "generation_conversion", "solar")
+def test_locate_carrier_finds_the_book_when_none_is_given():
+    doc, path = locate_carrier(FIXTURE_ROOT, "load")
+
+    assert doc["id"] == "load"
+    assert path.parent.name == "demand"
+
+
+def test_load_carrier_wrong_book_is_a_miss():
+    with pytest.raises(KnowledgeError, match="'load' in generation_conversion"):
+        load_carrier(FIXTURE_ROOT, "load", "generation_conversion")
+
+
+def test_load_carrier_unknown_slug_points_at_the_list():
+    with pytest.raises(KnowledgeError, match="No carrier card 'solar'") as info:
+        load_carrier(FIXTURE_ROOT, "solar")
+
+    assert "list_carriers" in str(info.value)
+    assert "get_topic_card" not in str(info.value)
+
+
+def test_load_carrier_rejects_path_traversal():
+    with pytest.raises(KnowledgeError):
+        load_carrier(FIXTURE_ROOT, "../topics/alpha")
+
+
+def test_carrier_index_lists_every_card_with_its_models():
+    rows = carrier_index(FIXTURE_ROOT)
+
+    assert [(row["book"], row["id"]) for row in rows] == [
+        ("demand", "load"),
+        ("generation_conversion", "hydro"),
+        ("generation_conversion", "wind"),
+    ]
+    assert rows[0]["models"] == ["pypsa-eur", "pypsa-earth"]
+    assert rows[1]["models"] == ["pypsa-eur"]
+    assert "\n" not in rows[0]["summary"]
+
+
+def test_list_carriers_groups_by_book_and_filters_by_model():
+    eur = list_carriers(FIXTURE_ROOT, "pypsa-eur")
+    earth = list_carriers(FIXTURE_ROOT, "pypsa-earth")
+
+    assert list(eur) == ["generation_conversion", "demand"]
+    assert [row["id"] for row in eur["generation_conversion"]] == ["hydro", "wind"]
+    assert eur["demand"] == [{"id": "load", "title": "Electricity load"}]
+    assert [row["id"] for row in earth["generation_conversion"]] == ["wind"]
+    assert list(eur["demand"][0]) == ["id", "title"]
 
 
 def test_model_section_picks_the_matching_entry():
-    recipe = load_recipe(FIXTURE_ROOT, "generation_conversion", "wind")
+    card = load_carrier(FIXTURE_ROOT, "wind", "generation_conversion")
 
-    assert model_section(recipe, "pypsa-earth")["carriers"] == ["onwind", "offwind"]
-    assert "offwind-dc" in model_section(recipe, "pypsa-eur")["carriers"]
+    assert model_section(card, "pypsa-earth")["carriers"] == ["onwind", "offwind"]
+    assert "offwind-dc" in model_section(card, "pypsa-eur")["carriers"]
 
 
 def test_model_section_missing_model_raises_with_the_document_id():

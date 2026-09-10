@@ -12,7 +12,7 @@ from agent.deps import TurnDeps
 from agent.policy_researcher import policy_agent
 from agent.schemas import KnowledgeConfig, ProjectDirInfo
 from agent.scope_tools import research_policy, scope_question
-from agent.scoper import scoper_agent
+from agent.scoper import ScopingBrief, scoper_agent
 from tests.helpers.agent import tool_names
 from tests.test_agent_scoper import BRIEF
 
@@ -21,7 +21,8 @@ DISPATCHES = {"scope_question", "research_policy"}
 RAW_TOOLS = {
     "list_topics",
     "get_topic_card",
-    "get_recipe",
+    "list_carriers",
+    "get_carrier",
     "get_method",
     "get_data_quality",
     "get_policy_coverage",
@@ -155,3 +156,22 @@ async def test_dispatches_refuse_without_a_model(deps: TurnDeps) -> None:
 
     assert "No model" in scoped["error"]
     assert "No model" in researched["error"]
+
+
+async def test_scope_question_forwards_carriers(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    deps.model = object()  # type: ignore[assignment]
+    seen: dict[str, object] = {}
+
+    async def fake_run_scoper(_deps: TurnDeps, **kwargs: object) -> ScopingBrief:
+        seen.update(kwargs)
+        return ScopingBrief.model_validate(BRIEF)
+
+    monkeypatch.setattr("agent.scope_tools.run_scoper", fake_run_scoper)
+
+    result = await scope_question(_Ctx(deps), "wind?", "DE", carriers=["wind"])
+
+    assert seen["carriers"] == ["wind"]
+    assert result["carriers"][0]["id"] == "wind"
+    assert result["carriers_needed"] is False

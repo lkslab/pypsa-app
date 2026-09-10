@@ -149,7 +149,7 @@ async def test_reads_the_run_inspects_fixes_and_dry_runs(
                     "key": "load.scale",
                     "old_value": "1.0",
                     "new_value": "1.2",
-                    "why": "the demand recipe scales load under load.scale",
+                    "why": "the load carrier card scales demand under load.scale",
                 },
                 "dry_run_ok": True,
                 "dry_run_tail": "Nothing to be done.",

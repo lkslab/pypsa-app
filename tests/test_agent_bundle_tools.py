@@ -3,7 +3,7 @@
 A thin wrapper over the bundle submit back-channel (task 5). Visibility is
 gated on the session having a project, same as the artifact and baseline
 tools. When the turn also carries a knowledge config, the call fetches the
-knowledge checkout first, since the gate resolves the bundle's cited recipes
+knowledge checkout first, since the gate resolves the bundle's cited carrier cards
 off the shared volume.
 """
 
@@ -141,7 +141,7 @@ async def test_submit_bundle_surfaces_transport_error(deps: TurnDeps) -> None:
 async def test_submit_bundle_fetches_knowledge_root_first(
     project: ProjectDirInfo, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The gate resolves cited recipes off the shared volume, so it must exist."""
+    """The gate resolves cited carrier cards off the shared volume, so it must exist."""
     monkeypatch.setattr(knowledge_tools, "_ready", {str(FIXTURE_ROOT)})
     respx.post(BUNDLE_SUBMIT_BACKCHANNEL).mock(
         return_value=httpx.Response(201, json=SUCCESS_BODY)

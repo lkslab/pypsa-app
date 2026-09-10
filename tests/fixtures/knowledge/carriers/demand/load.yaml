@@ -1,0 +1,33 @@
+id: load
+title: Electricity load
+summary: >-
+  Where the hourly electricity demand comes from and the one key that
+  scales it.
+when_to_use: The user asks how demand is set or wants it scaled.
+models:
+- model: pypsa-eur
+  component: Load
+  carriers:
+  - AC
+  levers:
+  - key: load.scale
+    effect: Multiplies the hourly electricity load everywhere.
+    default: "1.0"
+    provenance: config/config.default.yaml:scale;scripts/build_electricity_demand.py:scale
+  boundary:
+  - variant: scale electricity demand
+    rung: L1
+    note: Edit load.scale.
+- model: pypsa-earth
+  component: Load
+  carriers:
+  - AC
+  levers:
+  - key: load.scale
+    effect: Multiplies the hourly electricity load everywhere.
+    default: "1.0"
+    provenance: config.yaml:scale;scripts/build_demand_profiles.py:scale
+  boundary:
+  - variant: scale electricity demand
+    rung: L1
+    note: Edit load.scale.

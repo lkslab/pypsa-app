@@ -1,7 +1,7 @@
 """Baseline runs: finding or dispatching a project's reference run per model.
 
 A baseline run executes a model's reference config, read from the knowledge
-base's recipe, through the normal runs pipeline. Local backend only in this
+base's manifest, through the normal runs pipeline. Local backend only in this
 phase: an HPC submission would run a bundle-authored overlay in a workdir
 snakedispatch never prepared for that model's own toolchain.
 """
