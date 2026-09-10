@@ -16,7 +16,7 @@ from snakedispatch import control
 from snakedispatch.backend import JobNotFoundError, LaunchError, ShellBackend
 from snakedispatch.config import LauncherConfig
 from snakedispatch.models import JobCreate
-from snakedispatch.plugin import PLUGIN_FILENAME
+from snakedispatch.plugin import DEPLOYED_PLUGIN_PATH
 from snakedispatch.transport import CommandResult
 from tests.snakedispatch.fakes import FakeTransport
 
@@ -135,7 +135,7 @@ class TestCreate:
         cdir = str(control.control_dir(WORKDIR, JOB_ID))
         expected = {
             f"{cdir}/{control.GIT_FILE}",
-            f"{cdir}/{control.PLUGIN_DIR}/{PLUGIN_FILENAME}",
+            f"{cdir}/{control.PLUGIN_DIR}/{DEPLOYED_PLUGIN_PATH}",
             f"{cdir}/{control.RUN_SCRIPT}",
             f"{WORKDIR}/license.txt",
             f"{WORKDIR}/config/local.yaml",

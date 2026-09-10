@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 
 from snakedispatch import control
 from snakedispatch.models import JobStatusResponse, TailResponse
-from snakedispatch.plugin import PLUGIN_FILENAME, plugin_source
+from snakedispatch.plugin import DEPLOYED_PLUGIN_PATH, plugin_source
 from snakedispatch.transports.local import LocalTransport
 from snakedispatch.wrapper import build_wrapper_script
 
@@ -106,7 +106,7 @@ class ShellBackend:
 
         plugin_path = str(
             control.control_file(
-                workdir, job_id, f"{control.PLUGIN_DIR}/{PLUGIN_FILENAME}"
+                workdir, job_id, f"{control.PLUGIN_DIR}/{DEPLOYED_PLUGIN_PATH}"
             )
         )
         await self._transport.write_file(plugin_path, plugin_source())

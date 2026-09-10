@@ -3,17 +3,24 @@ from __future__ import annotations
 import dataclasses
 import json
 import logging
+import subprocess
+import sys
+from typing import TYPE_CHECKING
 
 import pytest
 from snakemake_interface_logger_plugins import common
 from snakemake_interface_logger_plugins.registry.plugin import Plugin
 
+from snakedispatch.plugin import DEPLOYED_PLUGIN_PATH, plugin_source
 from snakedispatch.plugin.snakemake_logger_plugin_pypsa_app import (
     EVENT_NAMES,
     LogHandler,
     LogHandlerSettings,
 )
 from snakedispatch.wrapper import PLUGIN_MODULE
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 def _record(event: str | None, **extra: object) -> logging.LogRecord:
@@ -61,6 +68,35 @@ class TestPluginRegistration:
             _logger_settings_cls=LogHandlerSettings,
         )
         assert plugin.cli_prefix == "logger-pypsa-app"
+
+    def test_deployed_shape_registers_with_the_real_registry(
+        self, tmp_path: Path
+    ) -> None:
+        """`PluginRegistryBase.collect_plugins` walks `pkgutil.iter_modules()`
+        and skips anything where `not moduleinfo.ispkg`, so a flat
+        `<module>.py` on `sys.path` is silently never registered — only the
+        package shape `ShellBackend.create` deploys (`DEPLOYED_PLUGIN_PATH`)
+        is discovered. Runs in a subprocess of this interpreter: the
+        registry is a process-wide singleton, and a fresh process is cleaner
+        than resetting `LoggerPluginRegistry._instance` in-process.
+        """
+        deployed = tmp_path / DEPLOYED_PLUGIN_PATH
+        deployed.parent.mkdir(parents=True, exist_ok=True)
+        deployed.write_text(plugin_source())
+
+        probe = (
+            "import snakemake_interface_logger_plugins.registry as r; "
+            "print(r.LoggerPluginRegistry().get_registered_plugins())"
+        )
+        result = subprocess.run(
+            [sys.executable, "-c", probe],
+            cwd=tmp_path,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+
+        assert result.stdout.strip() == "['pypsa-app']"
 
 
 class TestEmit:

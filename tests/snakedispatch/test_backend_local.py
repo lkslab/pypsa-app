@@ -21,7 +21,7 @@ from snakedispatch.backend import LaunchError, ShellBackend
 from snakedispatch.config import LauncherConfig
 from snakedispatch.events import parse_events
 from snakedispatch.models import JobCreate
-from snakedispatch.plugin import PLUGIN_FILENAME
+from snakedispatch.plugin import DEPLOYED_PLUGIN_PATH
 from snakedispatch.transports.local import LocalTransport
 from tests.helpers.git import git
 from tests.snakedispatch.fakes import write_fake_pixi
@@ -93,7 +93,7 @@ class TestCreate:
         cdir = _control_dir(workdir)
         assert (cdir / control.RUN_SCRIPT).exists()
         assert os.access(cdir / control.RUN_SCRIPT, os.X_OK)
-        assert (cdir / control.PLUGIN_DIR / PLUGIN_FILENAME).exists()
+        assert (cdir / control.PLUGIN_DIR / DEPLOYED_PLUGIN_PATH).exists()
 
         expected_sha = git("rev-parse", "HEAD", cwd=workdir)
         git_data = json.loads((cdir / control.GIT_FILE).read_text())
