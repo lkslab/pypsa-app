@@ -2,14 +2,13 @@
 
 The consultant keeps only the workspace tools (materialize the checkout,
 read a file) and the two that hand a run's outputs to the app (promote a
-network, attach a figure); the diagnostician runs the shell, the editors
+network, attach a figure); the diagnostician runs the shell, the editor
 and the dry run from here. One module so both agents call the same code
 and the executor seam is crossed in one place.
 """
 
 import logging
 import re
-import tempfile
 from http import HTTPStatus
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -90,39 +89,20 @@ async def snakemake_impl(
     targets: list[str] | None = None,
     configfile: str | None = None,
     extra_args: list[str] | None = None,
-    *,
-    execute: bool = False,
 ) -> dict[str, Any]:
-    """Dry-run snakemake locally, or dispatch a real run through the app."""
-    if not execute:
-        exec_config, root = _require_project_dir(deps)
-        # -n is owned by the tool and prepended, so a bare no-dry-run call is impossible
-        argv = (
-            ["snakemake", "-n"]
-            + (["--configfile", configfile] if configfile else [])
-            + (extra_args or [])
-            + (targets or [])
-        )
-        result = await deps.executor.run(
-            argv, root, exec_config.timeout, exec_config.output_cap
-        )
-        return _exec_result(result)
-    try:
-        response = await deps.http.post(
-            f"{deps.app_base_url}/api/v1/agent/runs",
-            headers=_headers(deps),
-            json={
-                "configfile": configfile,
-                "targets": targets,
-                "snakemake_args": extra_args,
-                "backend_id": None,
-            },
-        )
-    except httpx.HTTPError as e:
-        return {"error": f"Could not dispatch the run: {e}"}
-    if response.is_success:
-        return json_dict(response)
-    return {"error": _back_channel_error(response)}
+    """Dry-run snakemake locally."""
+    exec_config, root = _require_project_dir(deps)
+    # -n is owned by the tool and prepended, so a bare no-dry-run call is impossible
+    argv = (
+        ["snakemake", "-n"]
+        + (["--configfile", configfile] if configfile else [])
+        + (extra_args or [])
+        + (targets or [])
+    )
+    result = await deps.executor.run(
+        argv, root, exec_config.timeout, exec_config.output_cap
+    )
+    return _exec_result(result)
 
 
 async def get_run_status_impl(deps: TurnDeps, run_id: str) -> dict[str, Any]:
@@ -137,26 +117,6 @@ async def get_run_status_impl(deps: TurnDeps, run_id: str) -> dict[str, Any]:
     if response.is_success:
         return json_dict(response)
     return {"error": _back_channel_error(response)}
-
-
-async def run_python_impl(deps: TurnDeps, script: str) -> dict[str, Any]:
-    """Run a Python script from a temp file inside the project dir."""
-    exec_config, root = _require_project_dir(deps)
-    tmp = tempfile.NamedTemporaryFile(  # noqa: SIM115 deleted in the finally below
-        dir=root, suffix=".py", delete=False, mode="w", encoding="utf-8"
-    )
-    try:
-        with tmp:
-            tmp.write(script)
-        result = await deps.executor.run(
-            [exec_config.python, tmp.name],
-            root,
-            exec_config.timeout,
-            exec_config.output_cap,
-        )
-    finally:
-        Path(tmp.name).unlink(missing_ok=True)  # noqa: ASYNC240 cheap local-FS call
-    return _exec_result(result)
 
 
 # split on whitespace and shell separators so snakemake matches as a whole token
@@ -191,8 +151,8 @@ async def run_shell_impl(deps: TurnDeps, command: str) -> dict[str, Any]:
     exec_config, root = _require_project_dir(deps)
     if _is_foreground_snakemake(command):
         return {
-            "error": "Refusing to run a full snakemake workflow in the shell. Use the "
-            "snakemake tool (execute=True to dispatch, or execute=False for a dry-run)."
+            "error": "Refusing to run a full snakemake workflow in the shell. "
+            "Use the dry_run tool instead."
         }
     result = await deps.executor.run(
         ["/bin/sh", "-c", command], root, exec_config.timeout, exec_config.output_cap
@@ -215,16 +175,6 @@ async def read_file_impl(deps: TurnDeps, path: str) -> str:
     if len(data) > cap:
         return data[:cap].decode(errors="replace") + "...[truncated]"
     return data.decode(errors="replace")
-
-
-async def write_file_impl(deps: TurnDeps, path: str, content: str) -> dict[str, Any]:
-    """Write a project-dir file, creating parent directories inside it."""
-    _, root = _require_project_dir(deps)
-    target = _safe_path(root, path)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    data = content.encode()
-    target.write_bytes(data)
-    return {"path": path, "bytes_written": len(data)}
 
 
 async def edit_file_impl(

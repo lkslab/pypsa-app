@@ -137,9 +137,7 @@ async def dry_run(
 
     Returns stdout, stderr and exit code.
     """
-    return await snakemake_impl(
-        ctx.deps.turn, targets, configfile, extra_args, execute=False
-    )
+    return await snakemake_impl(ctx.deps.turn, targets, configfile, extra_args)
 
 
 async def run_diagnostician(
