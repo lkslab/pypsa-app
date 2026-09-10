@@ -60,6 +60,11 @@ it lies and converted into the app's own record, leaving the original untouched.
 settings are `MODE` and `DATA_DIR` (`--data-dir` overrides the latter); everything else is
 server-mode only.
 
+Setting the standard `OTEL_EXPORTER_OTLP_ENDPOINT` env var makes the assistant export
+OpenTelemetry traces — one `turn` span per assistant reply, tagged with the session and message
+id, with pydantic-ai's model request and tool spans beneath it and prompt content included — over
+OTLP/HTTP to that endpoint. Unset, nothing is configured and nothing is exported.
+
 ### Frontend
 
 React + Vite SPA in `frontend/app/` (shadcn/ui, ECharts, TanStack Query).

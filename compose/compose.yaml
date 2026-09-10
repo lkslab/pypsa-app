@@ -216,6 +216,11 @@ services:
         SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP: ${PYPSA_APP_VERSION:-}
     container_name: pypsa-app-agent
     command: ["watchfiles", "--filter", "python", "uvicorn agent.main:app --host 0.0.0.0 --port 8000", "/app/src"]
+    environment:
+      # Only the agent runs the turn loop in server mode, so it alone exports
+      # assistant traces. An empty passthrough counts as unset, leaving tracing
+      # off unless a real OTLP/HTTP endpoint is set on the host.
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
     volumes:
     - ../src:/app/src
     # The agent execs in the project tree, at the absolute path the app hands it per turn.
