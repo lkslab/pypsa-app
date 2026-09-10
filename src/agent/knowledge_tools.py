@@ -132,8 +132,7 @@ async def get_topic_card_impl(
         doc = knowledge.load_topic(root, topic_id)
     section = _section(doc, model)
     # coverage, approach and pitfalls come first on purpose, since the model
-    # reads the mapping in order and the verdict, how the model treats the
-    # question, and the caveats all have to land before the wiring.
+    # reads the mapping in order and the caveats have to land before the wiring.
     return {
         "coverage": section.get("coverage", "unknown"),
         "approach": section.get("approach", ""),
