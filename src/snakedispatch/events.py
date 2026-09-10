@@ -1,8 +1,8 @@
 """Parsing helpers for the JSONL event stream the logger plugin writes.
 
 The wire format is one JSON object per line (see
-`snakedispatch/plugin/snakemake_logger_plugin_pypsa_app.py` for the writer);
-these helpers are the read side, shared by anything that tails or replays
+`snakedispatch/plugin/snakemake_logger_plugin_pypsa_app.py` for the writer).
+These helpers are the read side, shared by anything that tails or replays
 `events.jsonl`.
 """
 
@@ -36,7 +36,7 @@ RunEvent = dict[str, Any]
 def parse_events(text: str) -> list[RunEvent]:
     """Parse one JSON object per non-empty line.
 
-    A malformed line is skipped with a WARNING naming its line number; this
+    A malformed line is skipped with a WARNING naming its line number. This
     never raises, since a run's events file may be read mid-write.
     """
     events: list[RunEvent] = []

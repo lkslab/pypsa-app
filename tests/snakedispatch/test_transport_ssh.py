@@ -112,9 +112,9 @@ class TestSpawnDetached:
         assert "nohup bash 'a dir/.run.sh; rm -rf /'" in cmd
 
     async def test_connection_drop_during_wait_does_not_respawn(self, transport):
-        """Once create_process succeeds the process is launched: a failure in
+        """Once create_process succeeds the process is launched. A failure in
         proc.wait() (or __aexit__) must not trigger _with_retry's reconnect,
-        which would call create_process — and so launch the process — again.
+        which would call create_process, and so launch the process, again.
         """
 
         class _FailingWaitProcess:

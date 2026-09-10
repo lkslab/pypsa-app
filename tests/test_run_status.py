@@ -79,7 +79,7 @@ def test_terminal_statuses_exclude_the_non_terminal_members() -> None:
 
 
 def _run(status: RunStatus) -> Run:
-    """A bare, session-less Run row: apply_launcher_status only mutates attributes."""
+    """A bare, session-less Run row, apply_launcher_status only mutates attributes."""
     return Run(id=uuid.uuid4(), user_id=uuid.uuid4(), workflow="w", status=status)
 
 
@@ -176,7 +176,7 @@ def test_apply_launcher_status_a_terminal_row_never_regresses_to_non_terminal() 
 def test_apply_launcher_status_running_never_regresses_to_queued() -> None:
     """The reconcile poller can already have advanced the row to RUNNING off
     the wrapper flow's own Prefect state while the remote job itself is still
-    queued; a launcher report of ``queued`` must not walk that back."""
+    queued. A launcher report of ``queued`` must not walk that back."""
     run = _run(RunStatus.RUNNING)
 
     fresh_terminal = apply_launcher_status(run, {"job_id": "x", "state": "queued"})

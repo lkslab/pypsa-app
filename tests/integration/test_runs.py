@@ -76,7 +76,7 @@ def test_successful_run_produces_logs_and_outputs(
     status = poll_run(api, run["id"], until=TERMINAL, timeout=RUN_TIMEOUT)
     assert status == "COMPLETED"
 
-    # Equal and at least 1: proves the logger plugin was discovered, ran inside
+    # Equal and at least 1 proves the logger plugin was discovered, ran inside
     # the workflow's own pixi env, and its job-finished events reached the row
     # through the flow, rather than the run merely finishing regardless.
     finished = api.get(f"/api/v1/runs/{run['id']}")

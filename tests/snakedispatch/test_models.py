@@ -1,4 +1,4 @@
-"""`JobCreate`'s validation: the launcher's one client-facing request body."""
+"""`JobCreate`'s validation, the launcher's one client-facing request body."""
 
 from __future__ import annotations
 

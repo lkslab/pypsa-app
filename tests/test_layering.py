@@ -156,7 +156,7 @@ def test_workdir_root_names_are_confined_to_settings_and_project_workdir() -> No
 
 
 def test_launcher_never_imports_the_app() -> None:
-    """The launcher (`src/snakedispatch`) is a standalone service: `pypsa_app`
+    """The launcher (`src/snakedispatch`) is a standalone service. `pypsa_app`
     imports it, never the other way round, and it never reaches into the
     assistant's `agent` package either.
     """

@@ -109,7 +109,7 @@ def _execute(run: Run):
 class _StubClient:
     """Walks a scripted sequence of launcher job-status responses.
 
-    ``create_job`` returns the first entry; each subsequent ``get_job`` call
+    ``create_job`` returns the first entry. Each subsequent ``get_job`` call
     advances one step further, holding on the last entry once exhausted. Each
     entry is a bare state string (``"queued"``/``"running"``), a full status
     dict (for tests that also assert synced fields like ``git_sha`` or
@@ -120,15 +120,15 @@ class _StubClient:
 
     def __init__(self, statuses: list[Any], events: list[Any] | None = None) -> None:
         self._statuses = statuses
-        # Walked the same way as ``statuses`` (indexed by ``get_job_calls``):
-        # each entry is the raw ``events.jsonl`` text a tail call for that
+        # Walked the same way as ``statuses`` (indexed by ``get_job_calls``).
+        # Each entry is the raw ``events.jsonl`` text a tail call for that
         # tick returns, or an ``Exception`` to raise from ``tail`` instead.
         # None (the default) means every tail call returns no new data.
         self._events = events
         self.submitted: dict[str, Any] | None = None
         self.get_job_calls = 0
         self.cancelled_job_id: str | None = None
-        # Every offset a tail("events", ...) call was made with, in order —
+        # Every offset a tail("events", ...) call was made with, in order,
         # lets a test assert the offset actually carries forward.
         self.tail_offsets: list[int] = []
 

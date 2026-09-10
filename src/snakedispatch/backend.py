@@ -1,7 +1,7 @@
-"""`ShellBackend`: the launcher's whole orchestration, over a `Transport`.
+"""`ShellBackend`, the launcher's whole orchestration, over a `Transport`.
 
 Every method reconstructs its answer from the run's control directory (the
-path contract in `control.py`) at call time — there is no in-memory job
+path contract in `control.py`) at call time, there is no in-memory job
 record, no background loop, no cache. `build_backend` is the one place a
 `LauncherConfig` becomes a live `Transport`.
 """
@@ -38,14 +38,14 @@ class JobNotFoundError(LookupError):
 
 
 class LaunchError(RuntimeError):
-    """A run failed to launch: not a git checkout, or the pid file never appeared."""
+    """A run failed to launch, not a git checkout, or the pid file never appeared."""
 
 
 class ShellBackend:
     """Create, inspect and tear down runs over one `Transport`.
 
-    Every call takes the run's `workdir` explicitly (never stored): the
-    caller — the app, which owns project/workdir bookkeeping — is the only
+    Every call takes the run's `workdir` explicitly, never stored. The
+    caller, the app, owns project/workdir bookkeeping, and is the only
     place that association lives.
     """
 
@@ -62,7 +62,7 @@ class ShellBackend:
         return data.decode("utf-8", errors="replace")
 
     def _marker(self, workdir: str, job_id: str) -> str:
-        """`run.sh`'s path: written last among `create`'s files, so its
+        """`run.sh`'s path, written last among `create`'s files, so its
         presence is this backend's proof that a job with this id exists.
         """
         return str(control.control_file(workdir, job_id, control.RUN_SCRIPT))
@@ -72,7 +72,7 @@ class ShellBackend:
     ) -> tuple[JobStatusResponse, bool]:
         """Launch a new run, or hand back the existing one for the same id.
 
-        Idempotent on `job_id`: a control directory that already exists is
+        Idempotent on `job_id`. A control directory that already exists is
         never touched again, so a retried request is safe.
         """
         workdir = spec.workdir_path
@@ -257,13 +257,13 @@ def build_backend(config: LauncherConfig) -> ShellBackend:
     if config.transport == "local":
         transport = LocalTransport()
     else:
-        # Deferred: transports.ssh (and the asyncssh it needs) is imported
+        # Deferred, transports.ssh (and the asyncssh it needs) is imported
         # only once the ssh transport is actually selected.
         from snakedispatch.transport import SSHConfig  # noqa: PLC0415
         from snakedispatch.transports import ssh_transport  # noqa: PLC0415
 
         if config.ssh is None:
-            # Unreachable: LauncherConfig's model validator requires ssh
+            # Unreachable, LauncherConfig's model validator requires ssh
             # settings whenever transport == "ssh".
             msg = "ssh transport selected without ssh settings"
             raise LaunchError(msg)

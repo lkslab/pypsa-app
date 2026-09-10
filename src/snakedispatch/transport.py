@@ -1,7 +1,7 @@
 """The abstract execution boundary every launcher command runs through.
 
 A `Transport` is the seam between backend orchestration (`ShellBackend`, built
-on top of it) and where a command actually executes: the local machine or a
+on top of it) and where a command actually executes, the local machine or a
 remote HPC head node over SSH. Swapping the transport swaps the target
 without touching orchestration code. `FakeTransport`
 (`tests/snakedispatch/fakes.py`) swaps it again for tests that need neither a
@@ -16,7 +16,7 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class CommandResult:
-    """The outcome of a `Transport.run` call: exit status plus captured output."""
+    """The outcome of a `Transport.run` call, exit status plus captured output."""
 
     exit_status: int
     stdout: str
@@ -24,9 +24,9 @@ class CommandResult:
 
 
 class TransportError(RuntimeError):
-    """A transport-level failure: connection, timeout, or remote-side error.
+    """A transport-level failure, connection, timeout, or remote-side error.
 
-    Never raised for a command that ran and exited non-zero — that outcome is
+    Never raised for a command that ran and exited non-zero, that outcome is
     a `CommandResult` with a nonzero `exit_status`, not an exception.
     """
 
@@ -47,10 +47,10 @@ class SSHConfig:
 
 
 class Transport(ABC):
-    """Where a command runs and files live: the local machine or over SSH.
+    """Where a command runs and files live, the local machine or over SSH.
 
     Every method is async. `TransportError` is reserved for connection,
-    timeout or remote failures; a command that ran and exited non-zero comes
+    timeout or remote failures. A command that ran and exited non-zero comes
     back as a `CommandResult`, never an exception.
     """
 
@@ -67,7 +67,7 @@ class Transport(ABC):
 
     @abstractmethod
     async def spawn_detached(self, script: str, *, cwd: str) -> None:
-        """Launch `script` in its own session, no stdio attached; return at once."""
+        """Launch `script` in its own session, no stdio attached, return at once."""
         ...
 
     @abstractmethod

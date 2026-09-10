@@ -2,7 +2,7 @@
 
 Each test pins the exact path, query and body the client sends for the
 launcher's stateless HTTP contract (PUT/GET/tail/cancel/delete/health), and
-the three error mappings the app relies on everywhere it calls Snakedispatch:
+the three error mappings the app relies on everywhere it calls Snakedispatch,
 404 -> a client-facing "not found", a connect failure -> 503, a timeout -> 504.
 """
 

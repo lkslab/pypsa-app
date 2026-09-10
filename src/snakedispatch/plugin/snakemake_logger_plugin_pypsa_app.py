@@ -1,8 +1,8 @@
-"""Standalone Snakemake logger plugin: turns log records into JSONL events.
+"""Standalone Snakemake logger plugin, turns log records into JSONL events.
 
 This module is copied into a run's control directory and imported by
 Snakemake itself, running under the workflow's pixi environment rather than
-the app's own interpreter — so it must stay importable on Python >= 3.11
+the app's own interpreter, so it must stay importable on Python >= 3.11
 (Snakemake 9's floor) with nothing beyond the standard library and
 `snakemake_interface_logger_plugins` on the path. Do not import `pypsa_app`,
 `snakedispatch` or anything else from this file.
@@ -117,15 +117,15 @@ _EVENT_BUILDERS: dict[str, Callable[[LogRecord], dict[str, Any]]] = {
 }
 
 # The eight event names this plugin emits, derived from the builders above so
-# the two lists cannot drift apart. Everything else — a record with no
+# the two lists cannot drift apart. Everything else, a record with no
 # `event` attribute, or one of `shellcmd`/`run_info`/`debug_dag`/
-# `resources_info`/`group_*` — is dropped.
+# `resources_info`/`group_*`, is dropped.
 EVENT_NAMES = frozenset(_EVENT_BUILDERS)
 
 
 @dataclass
 class LogHandlerSettings(LogHandlerSettingsBase):
-    """CLI settings for the `pypsa-app` logger plugin: one required path."""
+    """CLI settings for the `pypsa-app` logger plugin, one required path."""
 
     events: str | None = field(
         default=None,

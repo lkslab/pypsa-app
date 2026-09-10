@@ -62,7 +62,7 @@ _HPC_POLL_INTERVAL = 5.0
 
 # How many *consecutive* transient Snakedispatch errors the poll loop tolerates
 # before giving up on the job as unreachable rather than polling it forever.
-# At the default interval that is ~10 minutes — long enough to ride out a
+# At the default interval that is ~10 minutes, long enough to ride out a
 # Snakedispatch redeploy or restart, short enough not to poll a lost job forever.
 _MAX_CONSECUTIVE_POLL_ERRORS = 120
 
@@ -134,7 +134,7 @@ def _resolve_client(backend_id: uuid.UUID) -> SnakedispatchClient:
 def _submit_payload(spec: HpcRunSpec) -> dict[str, Any]:
     """The launcher's ``JobCreate`` payload, built from the row.
 
-    No ``workflow`` key: the launcher executes an existing git checkout in
+    No ``workflow`` key. The launcher executes an existing git checkout in
     place (``spec.workdir``) rather than cloning one, so the workflow URL
     never leaves the app.
     """
@@ -174,13 +174,13 @@ def _mark_submitted(
 
 
 def _mark_crashed(spec: HpcRunSpec, reason: str, *, status_reason: str) -> RunStatus:
-    """Force the row CRASHED: the remote job is presumed lost, not cancelled.
+    """Force the row CRASHED, the remote job is presumed lost, not cancelled.
 
     Used when Snakedispatch reports the job outright gone (404) or after too
     many consecutive transient poll errors to keep waiting it out. No remote
-    cancel call: a 404'd job has nothing left to cancel, and a job merely
-    unreachable behind a flaky backend should not also be asked to cancel
-    itself on top of being given up on locally.
+    cancel call happens here. A 404'd job has nothing left to cancel, and a
+    job merely unreachable behind a flaky backend should not also be asked
+    to cancel itself on top of being given up on locally.
 
     ``reason`` is the log detail. ``status_reason`` is the client-facing
     ``REASON_*`` string written onto the row, only on the same fresh-terminal
@@ -210,28 +210,28 @@ def _poll_job(
     job_id: uuid.UUID,
     events_offset: int,
 ) -> tuple[RunStatus | None, int]:
-    """One poll. None status means a transient error the caller should just
-    retry; the offset always carries forward for the caller's next call.
+    """One poll. A None status means a transient error the caller should
+    just retry. The offset always carries forward for the caller's next call.
 
     The job is fetched before the session opens, so a slow or unreachable
     Snakedispatch never pins a pooled DB connection across the network call.
 
     A mid-poll network blip (a Snakedispatch restart, a timeout) must never
-    read as "the job is gone" and cancel a perfectly healthy, hours-long HPC
-    job. Only a 404 — Snakedispatch itself reporting the job unknown — is
+    read as the job being gone and cancel a perfectly healthy, hours-long
+    HPC job. Only a 404, Snakedispatch itself reporting the job unknown, is
     treated as the job genuinely lost, and that reads as CRASHED, not
-    CANCELLED: nobody cancelled it.
+    CANCELLED, since nobody cancelled it.
 
     Once the job status itself is in hand, this also tails the job's events
-    stream from ``events_offset`` (never from 0 — that would re-read the
-    whole log every tick) and folds any fresh progress into the same commit.
-    A tail failure is logged and skipped: it must never fail the tick or the
-    job status this poll already obtained.
+    stream from ``events_offset``, never from 0 since that would re-read
+    the whole log every tick, and folds any fresh progress into the same
+    commit. A tail failure is logged and skipped, it must never fail the
+    tick or the job status this poll already obtained.
 
-    Every tick that reaches this point bumps the row's heartbeat, folded into
-    whatever commit the tick already makes: the snapshot's own commit below on
-    a successful poll, or a dedicated one here when the poll itself failed
-    transiently and nothing else changed.
+    Every tick that reaches this point bumps the row's heartbeat, folded
+    into whatever commit the tick already makes, the snapshot's own commit
+    below on a successful poll, or a dedicated one here when the poll
+    itself failed transiently and nothing else changed.
     """
     try:
         job = client.get_job(str(job_id), str(spec.workdir))
@@ -294,7 +294,7 @@ def _finalize_non_terminal_row(
     """Force the row terminal, best-effort cancelling any job we did obtain.
 
     Called from the flow's ``finally`` only when the poll loop never itself
-    wrote a terminal status: a submit-time exception (``status`` is FAILED by
+    wrote a terminal status, a submit-time exception (``status`` is FAILED by
     then), or Prefect's own cancellation (``status`` is whatever the last
     poll saw, which is why it is re-checked here rather than trusted as-is).
     ``client``/``job_id`` are still None when the exception struck before
@@ -306,8 +306,8 @@ def _finalize_non_terminal_row(
     submit-time exception, or None for Prefect's own cancellation. Never
     re-derived once a row has already settled.
 
-    The ``run.status not in TERMINAL_STATUSES`` check gates the callback too:
-    if cancel_run already settled and notified for this row (the common case
+    The ``run.status not in TERMINAL_STATUSES`` check gates the callback too.
+    If cancel_run already settled and notified for this row (the common case
     for a route-initiated cancellation racing this same ``finally``), the
     fresh read here sees it already terminal and this fires nothing.
     """
@@ -334,7 +334,7 @@ def run_workflow_snakedispatch_flow() -> None:
 
     Raises when the remote job ends FAILED or CRASHED, so the flow run's state
     and the row's status tell the same story. The row always reaches a
-    terminal status by the time this returns or raises: the ``finally``
+    terminal status by the time this returns or raises. The ``finally``
     forces it FAILED for a submit-time exception, or CANCELLED for Prefect's
     own cancellation (a BaseException that never reaches ``except Exception``),
     best-effort cancelling any remote job that was actually obtained.
@@ -349,15 +349,15 @@ def run_workflow_snakedispatch_flow() -> None:
             "Run flow started",
             extra={"workflow": spec.workflow, "configfile": spec.configfile},
         )
-        # First write after the row loads: without this, a row that sat
+        # First write after the row loads. Without this, a row that sat
         # QUEUED past the worker's own pickup, or a slow first submit call,
-        # has no heartbeat at all until the poll loop's first tick — the same
+        # has no heartbeat at all until the poll loop's first tick, the same
         # heartbeat-less gap the local flow closes above.
         bump_heartbeat(spec.run_id)
 
         client: SnakedispatchClient | None = None
         job_id: uuid.UUID | None = None
-        # The default a cancellation mid-flight leaves behind; the paths that
+        # The default a cancellation mid-flight leaves behind. The paths that
         # know better overwrite it (mirrors run_workflow_local_flow).
         status = RunStatus.CANCELLED
         # The client-facing reason for a status this flow itself forces.
@@ -367,14 +367,14 @@ def run_workflow_snakedispatch_flow() -> None:
         terminal = False
         consecutive_errors = 0
         # Carried across ticks so each tail starts where the last one left
-        # off — never re-reads the whole events stream from 0.
+        # off, never re-reading the whole events stream from 0.
         events_offset = 0
 
         try:
             client = _resolve_client(spec.backend_id)
             # The launcher is stateless and keyed by whatever job id the
             # caller picks (idempotent PUT), so the run's own id doubles as
-            # its job id rather than one minted by the launcher: a retried
+            # its job id rather than one minted by the launcher. A retried
             # submit call for the same run always lands on the same job.
             # Only assigned once ``create_job`` itself succeeds, so a
             # submit-time exception leaves ``job_id`` None and the ``finally``

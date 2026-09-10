@@ -1,7 +1,7 @@
 """Transport that runs commands and touches files over a persistent SSH connection.
 
 `asyncssh` is imported eagerly at module scope, exactly like the SlurmSSH
-backend it replaces — this module is only ever imported lazily itself, via
+backend it replaces. This module is only ever imported lazily itself, via
 `transports.ssh_transport()`, so a deployment that never selects SSH never
 pays for the dependency.
 """
@@ -123,7 +123,7 @@ class SSHTransport(Transport):
 
         Every connection-level use of the transport (`run`, `spawn_detached`,
         the SFTP primitives) goes through this, so a stale connection always
-        surfaces as `TransportError` — never a raw `asyncssh.Error`, `OSError`
+        surfaces as `TransportError`, never a raw `asyncssh.Error`, `OSError`
         or `TimeoutError` leaking past the seam.
         """
         try:
@@ -176,8 +176,8 @@ class SSHTransport(Transport):
         )
 
     async def spawn_detached(self, script: str, *, cwd: str) -> None:
-        # nohup - survives SSH channel close; & - runs in background;
-        # /dev/null redirects - detach stdin/stdout/stderr so nothing blocks.
+        # nohup survives SSH channel close, & runs in background, and the
+        # /dev/null redirects detach stdin/stdout/stderr so nothing blocks.
         cmd = (
             f"cd {shlex.quote(cwd)} && nohup bash {shlex.quote(script)} "
             "</dev/null >/dev/null 2>&1 &"

@@ -257,7 +257,7 @@ def test_get_run_for_an_inflight_hpc_run_returns_the_row_without_touching_the_cl
 ) -> None:
     """Status is the wrapper flow's/poller's job, and progress now comes off
     that same flow's own poll tick (``tasks/run_hpc.py``), not a live read
-    here — GET must never touch the Snakedispatch client for an HPC run."""
+    here. GET must never touch the Snakedispatch client for an HPC run."""
     owner = admin_user(db)
     hpc_backend = _add_hpc_backend(db)
     project = add_pinned_project(db, owner, "https://example.invalid/wf.git")
@@ -1150,7 +1150,7 @@ def test_local_run_workflow_tab_404_without_a_db(app: FastAPI, db: Session) -> N
 
 def test_hpc_run_workflow_tab_404s_always(app: FastAPI, db: Session) -> None:
     """The stateless launcher carries no DAG/rules data, so an HPC run's
-    workflow tab 404s unconditionally — no snkmt substitute to fall back to."""
+    workflow tab 404s unconditionally, no snkmt substitute to fall back to."""
     owner = admin_user(db)
     hpc_backend = _add_hpc_backend(db)
     project = add_pinned_project(db, owner, "https://example.invalid/wf.git")

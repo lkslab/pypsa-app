@@ -1,7 +1,7 @@
 """`ShellBackend` over a real `LocalTransport`, real bash `run.sh`, fake `pixi`.
 
 Every test runs the actual wrapper script (`build_wrapper_script`) as a real
-subprocess against a temporary git checkout; only `pixi` itself is faked
+subprocess against a temporary git checkout. Only `pixi` itself is faked
 (`write_fake_pixi`), so `pixi run python -c "import ..."` and `pixi run
 snakemake ...` behave exactly as the wrapper expects without needing a real
 Snakemake install.

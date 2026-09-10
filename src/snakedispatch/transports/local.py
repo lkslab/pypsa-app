@@ -46,7 +46,7 @@ class LocalTransport(Transport):
         )
 
     async def spawn_detached(self, script: str, *, cwd: str) -> None:
-        # Own session instead of nohup: macOS nohup dies with "can't detach
+        # Own session instead of nohup, macOS nohup dies with "can't detach
         # from console" under launchd services such as the CI runner.
         await asyncio.to_thread(
             subprocess.Popen,
@@ -104,7 +104,7 @@ class LocalTransport(Transport):
         await asyncio.to_thread(shutil.rmtree, path, ignore_errors=True)
 
     async def cancel_scheduler_jobs(self, workdir: str) -> None:
-        """Local execution has no external scheduler; nothing to cancel."""
+        """Local execution has no external scheduler, nothing to cancel."""
 
     async def probe(self) -> bool:
         """Local execution is always reachable."""

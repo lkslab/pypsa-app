@@ -1,9 +1,9 @@
 """The control-directory path contract every run's files live under.
 
-One run's control directory is `<workdir>/.pypsa-app/runs/<job_id>`: the
+One run's control directory, `<workdir>/.pypsa-app/runs/<job_id>`, holds the
 wrapper script, its pid and exit code, the console log and the events JSONL
 file, the git pin, and a copy of the logger plugin. Every path here is a pure
-function of `workdir` and `job_id` — no lookup, no state kept outside the
+function of `workdir` and `job_id`, no lookup, no state kept outside the
 directory itself.
 """
 
@@ -37,8 +37,8 @@ _JOB_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 def validate_job_id(job_id: str) -> str:
     """Return `job_id` unchanged if it is safe to use as one path segment.
 
-    Raises `ValueError` unless it matches `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`:
-    starts with an alphanumeric, no `/`, at most 128 characters total — so
+    Raises `ValueError` unless it matches `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`,
+    starting with an alphanumeric, no `/`, at most 128 characters total, so
     `..` and absolute paths can never escape the run's control directory.
     """
     if not _JOB_ID_RE.fullmatch(job_id):
@@ -48,7 +48,7 @@ def validate_job_id(job_id: str) -> str:
 
 
 def control_dir(workdir: str, job_id: str) -> PurePosixPath:
-    """The control directory for one run: `<workdir>/.pypsa-app/runs/<job_id>`."""
+    """The control directory for one run, `<workdir>/.pypsa-app/runs/<job_id>`."""
     validate_job_id(job_id)
     return PurePosixPath(workdir) / APP_DIR / RUNS_DIR / job_id
 

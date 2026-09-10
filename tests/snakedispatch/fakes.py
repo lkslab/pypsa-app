@@ -16,7 +16,7 @@ class FakeTransport(Transport):
     """Records every call instead of touching the outside world.
 
     `responses` maps a substring of a command to the `CommandResult` `run`
-    should return for it; the first match wins. Unmatched commands get a
+    should return for it. The first match wins. Unmatched commands get a
     successful, empty result.
     """
 
@@ -60,9 +60,9 @@ class FakeTransport(Transport):
         return None if data is None else len(data)
 
     async def kill_group(self, pid: int, signal: int) -> bool:
-        """Send `signal` to `pid`'s group; `signal == 0` only probes liveness.
+        """Send `signal` to `pid`'s group. `signal == 0` only probes liveness.
 
-        Matches both real transports: `killpg(pgid, 0)` and `kill -0` report
+        Matches both real transports. `killpg(pgid, 0)` and `kill -0` report
         liveness without terminating anything, so only a non-zero signal
         removes the pid from `alive_pids`.
         """

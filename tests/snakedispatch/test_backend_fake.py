@@ -1,6 +1,6 @@
-"""`ShellBackend` over `FakeTransport`: exercises the SSH-shaped paths.
+"""`ShellBackend` over `FakeTransport`, exercises the SSH-shaped paths.
 
-Every scenario that needs to control exactly what a "process" does under
+Every scenario that needs to control exactly what a fake process does under
 signals (stays alive through a liveness poll, dies at once) gets its own
 tiny `FakeTransport` subclass local to this file, rather than teaching the
 shared `FakeTransport` more tricks than the rest of the suite needs.
@@ -70,7 +70,7 @@ class _RecordingTransport(FakeTransport):
 
 
 class _SlowToDieTransport(FakeTransport):
-    """Never dies from SIGTERM during a liveness poll; SIGKILL kills it at once."""
+    """Never dies from SIGTERM during a liveness poll, SIGKILL kills it at once."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -131,7 +131,7 @@ class TestCreate:
             f"{WORKDIR}/config/local.yaml",
         }
         # `_RecordingTransport.spawn_detached` also drops a pid file, standing
-        # in for the wrapper process actually starting; `create` itself only
+        # in for the wrapper process actually starting. `create` itself only
         # ever writes the five files above.
         assert set(transport.files) == {*expected, f"{cdir}/{control.PID_FILE}"}
 
@@ -175,7 +175,7 @@ class TestCreate:
         with pytest.raises(LaunchError):
             await backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR))
 
-        # Nothing was written: an unborn-HEAD or lock-contended probe leaves
+        # Nothing was written. An unborn-HEAD or lock-contended probe leaves
         # no half-launched control directory behind.
         assert transport.files == {}
 

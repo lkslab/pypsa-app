@@ -1,4 +1,4 @@
-"""The launcher's one settings class: env over YAML, env always wins.
+"""The launcher's one settings class, env over YAML, env always wins.
 
 `LauncherConfig` is a `pydantic-settings` model read from
 `SNAKEDISPATCH_*` environment variables. `load_config` additionally accepts a
@@ -96,7 +96,7 @@ class LauncherConfig(BaseSettings):
         dotenv_settings: PydanticBaseSettingsSource,
         file_secret_settings: PydanticBaseSettingsSource,
     ) -> tuple[PydanticBaseSettingsSource, ...]:
-        # Sources are listed highest-priority first: appending the YAML
+        # Sources are listed highest-priority first. Appending the YAML
         # source last means every other source, including plain env vars,
         # overrides it.
         return (
@@ -111,7 +111,7 @@ class LauncherConfig(BaseSettings):
 def load_config(path: str | None = None) -> LauncherConfig:
     """Build a `LauncherConfig`, env vars over an optional YAML file.
 
-    Reads YAML from `path`, or `$SNAKEDISPATCH_CONFIG`, or `./config.yaml`; a
+    Reads YAML from `path`, or `$SNAKEDISPATCH_CONFIG`, or `./config.yaml`. A
     missing file is fine as long as the environment carries everything the
     config needs. Unknown YAML keys are rejected.
     """

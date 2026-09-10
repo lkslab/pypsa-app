@@ -2,9 +2,9 @@
 
 The launcher keeps no state of its own outside a run's control directory
 (``<workdir>/.pypsa-app/runs/<job_id>``), so every method past ``create_job``
-takes the same ``workdir`` the job was created with: there is no server-side
-lookup from job id alone. See ``src/snakedispatch/routes.py`` for the six
-routes this mirrors.
+takes the same ``workdir`` the job was created with, since there is no
+server-side lookup from job id alone. See ``src/snakedispatch/routes.py``
+for the six routes this mirrors.
 """
 
 from __future__ import annotations
@@ -70,7 +70,7 @@ class SnakedispatchClient:
         return cast("dict[str, Any]", self._request("GET", "/health").json())
 
     def create_job(self, job_id: str, payload: dict[str, Any]) -> dict[str, Any]:
-        """PUT the job's launch parameters. Idempotent: 201 fresh, 200 existed."""
+        """PUT the job's launch parameters, idempotent (201 fresh, 200 existed)."""
         response = self._request("PUT", f"/jobs/{job_id}", json=payload)
         return cast("dict[str, Any]", response.json())
 
@@ -104,7 +104,7 @@ class SnakedispatchClient:
 
         Loops ``tail("console", offset)``, yielding each line of ``data``
         (newline stripped) and advancing ``offset`` to ``next_offset``. Stops
-        once a chunk comes back both empty and ``exited``; an empty,
+        once a chunk comes back both empty and ``exited``. An empty,
         not-yet-exited chunk sleeps ``poll_interval`` before polling again.
         A caller that wants a finished run's whole log just iterates this to
         exhaustion.

@@ -138,7 +138,7 @@ class TestGetJob:
         self, tmp_path: Path, workdir: Path
     ) -> None:
         """A launcher-side parse failure (a corrupt control file) is the
-        launcher's own bug, not a bad request: it must not be misreported as
+        launcher's own bug, not a bad request. It must not be misreported as
         422, the status reserved for a bad job id or a non-absolute workdir.
         """
         async with _launcher_client(

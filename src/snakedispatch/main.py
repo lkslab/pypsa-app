@@ -1,10 +1,10 @@
-"""The launcher's ASGI app: a small standalone FastAPI service.
+"""The launcher's ASGI app, a small standalone FastAPI service.
 
 There is no in-memory job store, no background loop and nothing to restore
-on startup: the lifespan's whole job is to build the one `ShellBackend`
+on startup. The lifespan's whole job is to build the one `ShellBackend`
 every route reaches through `deps.get_backend`. `create_app` takes an
 optional `LauncherConfig` so a test can hand it one built for a temporary git
-checkout and a fake `pixi`; a real deployment builds one from
+checkout and a fake `pixi`. A real deployment builds one from
 `SNAKEDISPATCH_*` env vars (and an optional YAML file) via `load_config` at
 startup, not at import time.
 """
@@ -30,8 +30,8 @@ logger = logging.getLogger(__name__)
 def create_app(config: LauncherConfig | None = None) -> FastAPI:
     """Assemble the launcher's ASGI app.
 
-    `config` is resolved once, when the lifespan starts: `load_config()` when
-    none was passed in.
+    `config` is resolved once, when the lifespan starts, via `load_config()`
+    when none was passed in.
     """
 
     @asynccontextmanager

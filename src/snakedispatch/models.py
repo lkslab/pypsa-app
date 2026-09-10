@@ -1,7 +1,7 @@
 """Pydantic request/response schemas for the launcher's stateless API.
 
 Every response is built fresh from the control directory on disk
-(`backend.py`): there is no persisted job record anywhere in this process,
+(`backend.py`). There is no persisted job record anywhere in this process,
 so these models carry no timestamps or counters beyond what a control
 directory itself holds.
 """
@@ -19,7 +19,7 @@ from snakedispatch.control import (
 
 
 class JobCreate(BaseModel):
-    """POST /jobs request body: one run's launch parameters."""
+    """POST /jobs request body, one run's launch parameters."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -80,7 +80,7 @@ class TailResponse(BaseModel):
 
 
 class HealthResponse(BaseModel):
-    """Launcher-level health: whether its transport is reachable."""
+    """Launcher-level health, whether its transport is reachable."""
 
     status: Literal["ok", "degraded"]
     transport: bool

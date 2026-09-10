@@ -1,7 +1,7 @@
 """The bash wrapper script that launches one Snakemake run.
 
 `build_wrapper_script` is the single place the snakemake command line is
-assembled: it captures the run's pid and exit code into the control
+assembled. It captures the run's pid and exit code into the control
 directory, probes for the logger plugin (installed alongside the wrapper
 under `<control_dir>/plugin`) and only turns on `--logger` when the probe
 succeeds, so a Snakemake 8 environment or a broken `PYTHONPATH` degrades to a
@@ -33,7 +33,7 @@ def build_wrapper_script(
 ) -> str:
     """Build the run's `run.sh` wrapper script.
 
-    `control_dir` and `pixi_path` are expected absolute; every interpolated
+    `control_dir` and `pixi_path` are expected absolute. Every interpolated
     value is `shlex.quote`d, including each entry of `snakemake_args`.
     """
     pixi = shlex.quote(pixi_path)

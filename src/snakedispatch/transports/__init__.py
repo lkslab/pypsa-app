@@ -1,9 +1,9 @@
-"""Transport implementations: local execution, exposed eagerly, and SSH, lazily wired.
+"""Transport implementations, local execution exposed eagerly, SSH lazily wired.
 
 `LocalTransport` has no optional dependency and is exposed eagerly.
 `SSHTransport` needs `asyncssh` (the server extra), so it is reached through
-`ssh_transport()`, which imports the `transports.ssh` module — and therefore
-`asyncssh` — only when a caller actually wants an SSH transport.
+`ssh_transport()`, which imports the `transports.ssh` module, and therefore
+`asyncssh`, only when a caller actually wants an SSH transport.
 """
 
 from __future__ import annotations

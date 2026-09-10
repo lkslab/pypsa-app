@@ -1,6 +1,6 @@
 # Snakedispatch launcher config, bind-mounted read-only into the container.
-# Flat LauncherConfig fields (snakedispatch/config.py); SNAKEDISPATCH_* env vars
-# override any key here. Edits need: docker restart pypsa-app-snakedispatch
+# Flat LauncherConfig fields (snakedispatch/config.py). SNAKEDISPATCH_* env vars
+# override any key here. Edits need a docker restart pypsa-app-snakedispatch.
 
 transport: local
 pixi_path: pixi

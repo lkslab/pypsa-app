@@ -22,7 +22,7 @@ class TestFakeTransportKillGroup:
         transport.alive_pids.add(1234)
 
         assert await transport.kill_group(1234, 0) is True
-        # Still alive: a signal-0 probe never discards the pid.
+        # Still alive, a signal-0 probe never discards the pid.
         assert await transport.kill_group(1234, 0) is True
         assert transport.killed == [(1234, 0), (1234, 0)]
 

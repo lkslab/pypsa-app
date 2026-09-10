@@ -6,8 +6,9 @@ DB does not: Prefect holds the log lines, and the run's app-private snkmt
 database holds job/rule counts and the DAG. Nothing here ever writes a log
 line into the app DB; these functions read the two live sources on demand,
 the same way ``services/run_remote.py`` reads an HPC run's Snakedispatch
-client. ``sse_frame`` is exported for that module to reuse: an HPC run's
-console lines need the same SSE framing as a local run's Prefect log lines.
+client. ``sse_frame`` is exported for that module to reuse, since an HPC
+run's console lines need the same SSE framing as a local run's Prefect log
+lines.
 """
 
 from __future__ import annotations
@@ -209,11 +210,11 @@ async def _collect_logs(flow_run_id: uuid.UUID) -> AsyncIterator[str]:
 def sse_frame(message: str) -> bytes:
     """Frame one log message as a single SSE event.
 
-    Shared with ``services/run_remote.py``'s HPC console stream: both a local
+    Shared with ``services/run_remote.py``'s HPC console stream, both a local
     run's Prefect log lines and an HPC run's Snakedispatch console lines need
     the same framing. A message with embedded newlines (a traceback) needs
     one ``data:`` line per physical line, mirroring sse-starlette's own
-    framing: a bare line that happened to start with ``event:`` would
+    framing, since a bare line that happened to start with ``event:`` would
     otherwise read as SSE control syntax instead of log content, and
     everything past the first embedded blank line would silently vanish
     rather than continuing the same event.
@@ -292,11 +293,9 @@ def local_run_workflow(project: Project) -> dict[str, Any]:
     """The run's workflow tab payload (DAG, rules, jobs, errors), built from
     the run's snkmt db.
 
-    A local-only surface: the stateless launcher carries no DAG/rules data of
-    its own, so an HPC run has no equivalent yet (``routes/runs.py``'s
-    ``get_run_workflow`` 404s that branch instead of calling this). Raises
-    ``NoWorkflowDataError`` when there is no database yet, or snakemake has
-    not written a workflow row into it yet.
+    Local-only. The stateless launcher carries no DAG/rules data, so an HPC
+    run has no equivalent. Raises ``NoWorkflowDataError`` when there is no
+    database yet, or snakemake has not written a workflow row into it.
     """
     db_path = snkmt_db_path(project)
     if not db_path.is_file():

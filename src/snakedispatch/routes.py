@@ -1,15 +1,15 @@
 """The launcher's six routes and its one error-translation seam.
 
-Every route takes `workdir` explicitly (the launcher is stateless: it keeps
+Every route takes `workdir` explicitly (the launcher is stateless, it keeps
 no association between a job id and a workdir outside the control directory
 itself). `job_id` and `workdir` are validated *before* the backend is ever
-touched, so a `ValueError` there means exactly one thing: a bad request,
-mapped to 422. Once inside the backend, `JobNotFoundError` -> 404,
-`LaunchError` -> 500 with its message, `TransportError` -> 503; a `ValueError`
-raised from parsing a corrupt control file (a partially written `exitcode` or
-`pid`, a truncated `git.json`) is a launcher-side bug, not a bad request, and
-is left to fall through to FastAPI's default 500 rather than misreported as
-422. Error mapping lives here and nowhere else.
+touched, so a `ValueError` there always means a bad request, mapped to 422.
+Once inside the backend, `JobNotFoundError` -> 404, `LaunchError` -> 500 with
+its message, `TransportError` -> 503. A `ValueError` raised from parsing a
+corrupt control file (a partially written `exitcode` or `pid`, a truncated
+`git.json`) is a launcher-side bug, not a bad request, and is left to fall
+through to FastAPI's default 500 rather than misreported as 422. Error
+mapping lives here and nowhere else.
 """
 
 from __future__ import annotations
@@ -67,7 +67,7 @@ def _map_backend_errors() -> Iterator[None]:
 
 
 def _validate_request(job_id: str, workdir: str) -> None:
-    """Validate `job_id` and `workdir` together; raises `ValueError`."""
+    """Validate `job_id` and `workdir` together, raises `ValueError`."""
     validate_job_id(job_id)
     if not PurePath(workdir).is_absolute():
         msg = f"workdir must be an absolute path: {workdir!r}"
@@ -130,7 +130,7 @@ async def cancel_job(
     workdir: str,
     backend: BackendDep,
 ) -> JobStatusResponse:
-    """Terminate the run's process group; a no-op if it already exited."""
+    """Terminate the run's process group, a no-op if it already exited."""
     with _map_validation_errors():
         _validate_request(job_id, workdir)
     with _map_backend_errors():

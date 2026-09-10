@@ -150,12 +150,9 @@ def get_run(
 ) -> RunResponse:
     """Get run detail.
 
-    Only a local run gets a live read here, and only to refresh its job
-    counts off the project's snkmt database: the flow itself pushes status
-    at start and completion. An HPC run's counts come from the wrapper
-    flow's own poll tick instead (``tasks/run_hpc.py``, tailing the run's
-    events stream with the offset carried across ticks), so this route never
-    touches the Snakedispatch client at all.
+    Only a local run refreshes its job counts here. An HPC run's counts come
+    from the wrapper flow's own poll tick instead, so this route never
+    touches the Snakedispatch client.
     """
     run = auth.model
     if run.status not in TERMINAL_STATUSES and run.snakedispatch_job_id is None:
@@ -233,12 +230,11 @@ async def stream_run_logs(
 ) -> StreamingResponse:
     """Stream live logs via SSE, or plain text with ?format=text.
 
-    A local run has no Snakedispatch client to ask; its logs live in Prefect,
-    keyed by the run's own id (the flow run it executes as). An HPC run with
-    no job id yet is mid-dispatch, not local: this waits it out rather than
-    falling into the Prefect branch and staying there for the run's whole
-    life, since a caller (the frontend's log view) opens this stream once on
-    mount and never re-branches later.
+    A local run has no Snakedispatch client to ask. Its logs live in Prefect,
+    keyed by the run's own id. An HPC run with no job id yet is mid-dispatch,
+    so this waits for the id rather than falling into the Prefect branch,
+    where it would stay for the run's whole life since callers open this
+    stream once on mount and never re-branch.
     """
     run = auth.model
     job_id = run.snakedispatch_job_id
@@ -256,9 +252,9 @@ async def stream_run_logs(
 
     if run.project is None:
         raise HTTPException(404, "Run has no workdir to read logs from")
-    # ``await_hpc_job_id`` above may have resolved the id off a fresh read
-    # rather than this same (possibly stale) ORM instance; ``run_remote``
-    # reads it straight off the row, so keep them in sync.
+    # ``await_hpc_job_id`` above may have resolved the id off a fresh read,
+    # not this same (possibly stale) ORM instance. ``run_remote`` reads it
+    # straight off the row, so sync it here.
     run.snakedispatch_job_id = job_id
     sd_client = registry.require_client(run.backend_id)
     if output_format == "text":
@@ -276,7 +272,7 @@ def get_run_workflow(
 ) -> dict[str, Any]:
     """Get workflow metadata (DAG, rules, jobs, errors) for a run.
 
-    Branches on the run's backend, not job-id presence: an HPC run with no
+    Branches on the run's backend, not job-id presence. An HPC run with no
     job id yet is mid-dispatch, not local, and must not read whatever the
     project's local snkmt database happens to hold from an unrelated local
     run. A single GET, polled by the frontend, so a pre-submit HPC run simply
@@ -284,7 +280,7 @@ def get_run_workflow(
 
     The stateless launcher carries no DAG/rules data of its own (it only
     tracks one job's console and events streams), so an HPC run has no
-    substitute for this yet — 404 same as a run with no data at all.
+    substitute for this yet, 404 same as a run with no data at all.
     """
     run = auth.model
     if is_local_backend(run.backend):

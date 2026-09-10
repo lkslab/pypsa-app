@@ -10,11 +10,11 @@ RunStatus members here rather than in the callers that read them:
   which reads every run — local and HPC — as a Prefect flow run. Forward-only:
   a terminal row is never re-derived from a state read after the fact.
 
-The Prefect table is exhaustive over its source enum: an unmapped Prefect
+The Prefect table is exhaustive over its source enum. An unmapped Prefect
 state cannot happen since ``StateType`` is a closed enum, covered member for
 member below.
 
-``apply_launcher_status`` lives here too: it is the one place that turns a raw
+``apply_launcher_status`` lives here too. It is the one place that turns a raw
 launcher ``JobStatusResponse`` dict into row mutations, used by the HPC
 wrapper flow (``tasks/run_hpc.py::run_workflow_snakedispatch_flow``) at submit
 and on each poll. ``apply_progress`` is the separate, narrower sibling for the
@@ -110,7 +110,7 @@ def coarse_from_prefect_state(
 # --- launcher status application ---------------------------------------------
 
 # Rank of the two non-terminal coarse statuses, mirroring run_reconcile's own
-# _RANK: forward-only applies between them too, not just terminal-vs-not.
+# _RANK. Forward-only applies between them too, not just terminal-vs-not.
 _NON_TERMINAL_RANK = {RunStatus.QUEUED: 0, RunStatus.RUNNING: 1}
 
 _STATE_TO_NON_TERMINAL = {
@@ -138,17 +138,16 @@ def _coarse_from_launcher_state(status: dict[str, Any]) -> RunStatus | None:
 def _apply_status_transition(run: Run, status: dict[str, Any]) -> bool:
     """Move ``run.status`` towards what the launcher reports, forward-only.
 
-    A terminal row never reopens to a non-terminal one: a stale or
+    A terminal row never reopens to a non-terminal one, since a stale or
     out-of-order report arriving after the row already settled must not
-    resurrect it. Terminal-to-terminal refinement (e.g. a 404 having marked
-    the row CRASHED before a late FAILED report arrives) is still allowed.
+    resurrect it. Terminal-to-terminal refinement (e.g. a 404 marking the
+    row CRASHED before a late FAILED report arrives) is still allowed.
 
-    Between the two non-terminal stages, RUNNING never regresses to QUEUED
-    either: the reconcile poller can already have advanced the row to
-    RUNNING off the wrapper flow's own Prefect state before the remote job
-    itself has left the queue — a queued-on-HPC job shows RUNNING once its
-    wrapper flow is executing, even while every poll until the job actually
-    starts keeps reporting ``queued``.
+    RUNNING also never regresses to QUEUED, since the reconcile poller can
+    already have advanced the row to RUNNING off the wrapper flow's own
+    Prefect state before the remote job itself has left the queue, and a
+    queued-on-HPC job keeps reporting ``queued`` until the job actually
+    starts.
 
     Returns True exactly when the run freshly entered a terminal status.
     """
@@ -225,8 +224,8 @@ def apply_launcher_status(run: Run, status: dict[str, Any]) -> bool:
 def apply_progress(run: Run, done: int, total: int) -> None:
     """Sync job counts read off a run's events tail.
 
-    Used by the HPC wrapper flow's own poll tick (``tasks/run_hpc.py``):
-    status is that same tick's job to write via ``apply_launcher_status``,
+    Used by the HPC wrapper flow's own poll tick (``tasks/run_hpc.py``).
+    Writing status is that same tick's job via ``apply_launcher_status``,
     this only refreshes the job counters the UI polls in the meantime.
     """
     run.jobs_finished = done

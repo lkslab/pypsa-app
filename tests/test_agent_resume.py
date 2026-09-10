@@ -376,8 +376,8 @@ def test_resume_failed_run_log_tail_does_not_follow_a_still_running_job(
 ) -> None:
     """A CRASHED/FAILED row can be a *forced* terminal the reconcile poller
     wrote while the remote launcher job is still alive (a lost heartbeat,
-    RUN_MAX_DURATION). The log tail must consume what is there and stop —
-    never poll a job that never reports ``exited`` — or this resume turn
+    RUN_MAX_DURATION). The log tail must consume what is there and stop,
+    never polling a job that never reports ``exited``, or this resume turn
     hangs forever."""
     _capture_start_turn(app, monkeypatch)
     user = add_user(db)

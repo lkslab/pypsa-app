@@ -119,7 +119,7 @@ def _log_tail(run: Run, registry: BackendRegistry) -> str:
     bridging into the async Prefect client with ``asyncio.run`` is safe here.
 
     An HPC run's console is read with bounded ``tail`` calls rather than
-    ``iter_console_lines``: resume fires for CRASHED and FAILED rows, and
+    ``iter_console_lines``. Resume fires for CRASHED and FAILED rows, and
     both can be *forced* terminals the reconcile poller wrote while the
     remote launcher job itself is still alive (a lost heartbeat,
     ``RUN_MAX_DURATION``). ``iter_console_lines`` follows a still-running job
