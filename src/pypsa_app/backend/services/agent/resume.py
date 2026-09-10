@@ -64,7 +64,7 @@ _LOG_TAIL_MAX_BYTES = 4000
 # Bounded window kept while streaming, generous enough for a clean line split.
 _LOG_READ_WINDOW = _LOG_TAIL_MAX_BYTES * 8
 _LOGS_UNAVAILABLE = "logs unavailable"
-_FAILURE_STATUSES = {RunStatus.FAILED, RunStatus.CRASHED}
+FAILURE_STATUSES = {RunStatus.FAILED, RunStatus.CRASHED}
 # Cancelled runs are user-stopped, so resuming them would re-engage stopped work.
 _RESUME_STATUSES = {RunStatus.COMPLETED, RunStatus.FAILED, RunStatus.CRASHED}
 
@@ -110,7 +110,7 @@ def _truncate_tail(text: str) -> str:
     return tail
 
 
-def _log_tail(run: Run, registry: BackendRegistry) -> str:
+def log_tail(run: Run, registry: BackendRegistry) -> str:
     """The last log lines of a failed run, degrading to a note on any failure.
 
     A local run has no Snakedispatch client to read from; its log lives in
@@ -160,8 +160,8 @@ def _build_message_text(db: Session, run: Run, registry: BackendRegistry) -> str
     ]
     if run.kind == "bundle":
         lines += ["", settle_bundle_run(db, run)]
-    if run.status in _FAILURE_STATUSES:
-        lines += ["", "Recent logs:", _log_tail(run, registry)]
+    if run.status in FAILURE_STATUSES:
+        lines += ["", "Recent logs:", log_tail(run, registry)]
     return "\n".join(lines)
 
 

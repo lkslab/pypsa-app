@@ -9,7 +9,7 @@ import respx
 from pydantic_ai import ModelRetry
 from pydantic_ai.models.test import TestModel
 
-from agent import tools
+from agent import tools, workdir
 from agent.executor import ExecResult, LocalExecutor
 from agent.schemas import ExecConfig, ProjectDirInfo
 from agent.tools import TurnDeps
@@ -39,7 +39,10 @@ def project(tmp_path: Path) -> ProjectDirInfo:
     workdir = tmp_path / "projects" / PROJECT_ID
     workdir.mkdir(parents=True)
     return ProjectDirInfo(
-        project_id=PROJECT_ID, workflow_url="http://repo", workdir=str(workdir)
+        project_id=PROJECT_ID,
+        workflow_url="http://repo",
+        workdir=str(workdir),
+        stage="post-oracle",
     )
 
 
@@ -63,7 +66,7 @@ def _project_path(deps: TurnDeps) -> Path:
 async def test_run_python_executes_in_the_project(deps: TurnDeps) -> None:
     path = _project_path(deps)
 
-    result = await tools.run_python_impl(
+    result = await workdir.run_python_impl(
         deps, "open('out.txt', 'w').write('hi')\nprint('done')"
     )
 
@@ -77,7 +80,7 @@ async def test_run_python_executes_in_the_project(deps: TurnDeps) -> None:
 async def test_run_python_output_cap_truncates(deps: TurnDeps) -> None:
     deps.exec_config.output_cap = 64
 
-    result = await tools.run_python_impl(deps, "print('x' * 5000)")
+    result = await workdir.run_python_impl(deps, "print('x' * 5000)")
 
     assert result["truncated"] is True
     assert len(result["stdout"]) <= 64
@@ -86,7 +89,7 @@ async def test_run_python_output_cap_truncates(deps: TurnDeps) -> None:
 async def test_run_shell_runs_in_the_project(deps: TurnDeps) -> None:
     (_project_path(deps) / "config.yaml").write_text("co2: 0.1\n")
 
-    result = await tools.run_shell_impl(deps, "ls")
+    result = await workdir.run_shell_impl(deps, "ls")
 
     assert result["exit_code"] == 0
     assert "config.yaml" in result["stdout"]
@@ -95,18 +98,18 @@ async def test_run_shell_runs_in_the_project(deps: TurnDeps) -> None:
 async def test_file_round_trip_and_parent_dirs(deps: TurnDeps) -> None:
     path = _project_path(deps)
 
-    written = await tools.write_file_impl(deps, "sub/dir/note.txt", "hello")
+    written = await workdir.write_file_impl(deps, "sub/dir/note.txt", "hello")
 
     assert written["bytes_written"] == 5
     assert (path / "sub/dir/note.txt").read_text() == "hello"
-    assert await tools.read_file_impl(deps, "sub/dir/note.txt") == "hello"
+    assert await workdir.read_file_impl(deps, "sub/dir/note.txt") == "hello"
 
 
 async def test_read_file_caps_content(deps: TurnDeps) -> None:
     deps.exec_config.output_cap = 10
-    await tools.write_file_impl(deps, "big.txt", "y" * 100)
+    await workdir.write_file_impl(deps, "big.txt", "y" * 100)
 
-    content = await tools.read_file_impl(deps, "big.txt")
+    content = await workdir.read_file_impl(deps, "big.txt")
 
     assert content.startswith("y" * 10)
     assert content.endswith("...[truncated]")
@@ -115,9 +118,9 @@ async def test_read_file_caps_content(deps: TurnDeps) -> None:
 @pytest.mark.parametrize("bad_path", ["../escape.txt", "/etc/passwd"])
 async def test_file_tools_reject_escapes(deps: TurnDeps, bad_path: str) -> None:
     with pytest.raises(ModelRetry):
-        await tools.read_file_impl(deps, bad_path)
+        await workdir.read_file_impl(deps, bad_path)
     with pytest.raises(ModelRetry):
-        await tools.write_file_impl(deps, bad_path, "x")
+        await workdir.write_file_impl(deps, bad_path, "x")
 
 
 async def test_file_tools_reject_symlink_escape(deps: TurnDeps, tmp_path: Path) -> None:
@@ -127,9 +130,9 @@ async def test_file_tools_reject_symlink_escape(deps: TurnDeps, tmp_path: Path) 
     (path / "link.txt").symlink_to(outside)
 
     with pytest.raises(ModelRetry):
-        await tools.read_file_impl(deps, "link.txt")
+        await workdir.read_file_impl(deps, "link.txt")
     with pytest.raises(ModelRetry):
-        await tools.write_file_impl(deps, "link.txt", "overwritten")
+        await workdir.write_file_impl(deps, "link.txt", "overwritten")
     assert outside.read_text() == "secret"
 
 
@@ -152,7 +155,7 @@ async def test_snakemake_dry_run_builds_argv_with_n_first(deps: TurnDeps) -> Non
     rec = RecordingExecutor()
     deps.executor = rec
 
-    result = await tools.snakemake_impl(
+    result = await workdir.snakemake_impl(
         deps, targets=["all"], configfile="config.yaml", extra_args=["-p"]
     )
 
@@ -167,7 +170,7 @@ async def test_snakemake_dry_run_keeps_n_even_with_conflicting_args(
     rec = RecordingExecutor()
     deps.executor = rec
 
-    await tools.snakemake_impl(deps, extra_args=["--forceall", "--cores", "8"])
+    await workdir.snakemake_impl(deps, extra_args=["--forceall", "--cores", "8"])
 
     argv = rec.calls[0]["argv"]
     assert argv[:2] == ["snakemake", "-n"]
@@ -179,7 +182,7 @@ async def test_snakemake_dry_run_uses_exec_timeout(deps: TurnDeps) -> None:
     deps.executor = rec
     deps.exec_config.timeout = 42
 
-    await tools.snakemake_impl(deps)
+    await workdir.snakemake_impl(deps)
 
     assert rec.calls[0]["timeout"] == 42
     assert rec.calls[0]["cwd"] == _project_path(deps)
@@ -196,7 +199,7 @@ async def test_snakemake_execute_dispatches_and_returns_reference(
         )
     )
 
-    result = await tools.snakemake_impl(
+    result = await workdir.snakemake_impl(
         deps,
         targets=["all"],
         configfile="config.yaml",
@@ -225,7 +228,7 @@ async def test_snakemake_execute_surfaces_409_as_readable_error(
         )
     )
 
-    result = await tools.snakemake_impl(deps, configfile="config.yaml", execute=True)
+    result = await workdir.snakemake_impl(deps, configfile="config.yaml", execute=True)
 
     assert "error" in result
     assert "no project" in result["error"]
@@ -236,7 +239,7 @@ async def test_snakemake_execute_surfaces_409_as_readable_error(
 async def test_snakemake_execute_surfaces_transport_error(deps: TurnDeps) -> None:
     respx.post(RUNS_BACKCHANNEL).mock(side_effect=httpx.ConnectError("boom"))
 
-    result = await tools.snakemake_impl(deps, configfile="config.yaml", execute=True)
+    result = await workdir.snakemake_impl(deps, configfile="config.yaml", execute=True)
 
     assert "error" in result
 
@@ -250,7 +253,7 @@ async def test_promote_network_dispatches_and_returns_reference(
         return_value=httpx.Response(201, json={"network_id": network_id, "name": "net"})
     )
 
-    result = await tools.promote_network_impl(deps, "data/net.nc", run_id="r1")
+    result = await workdir.promote_network_impl(deps, "data/net.nc", run_id="r1")
 
     assert route.called
     body = json.loads(route.calls[0].request.content)
@@ -266,7 +269,7 @@ async def test_promote_network_surfaces_error(deps: TurnDeps) -> None:
         )
     )
 
-    result = await tools.promote_network_impl(deps, "data/foo.txt")
+    result = await workdir.promote_network_impl(deps, "data/foo.txt")
 
     assert "error" in result
     assert ".nc" in result["error"]
@@ -289,7 +292,7 @@ async def test_get_run_status_passes_through_fields(deps: TurnDeps) -> None:
         )
     )
 
-    result = await tools.get_run_status_impl(deps, run_id)
+    result = await workdir.get_run_status_impl(deps, run_id)
 
     assert result["status"] == "running"
     assert result["jobs_finished"] == 2
@@ -303,7 +306,7 @@ async def test_get_run_status_surfaces_404_as_readable_error(deps: TurnDeps) -> 
         return_value=httpx.Response(404, json={"detail": "Run not found."})
     )
 
-    result = await tools.get_run_status_impl(deps, run_id)
+    result = await workdir.get_run_status_impl(deps, run_id)
 
     assert "error" in result
     assert "not found" in result["error"].lower()
@@ -315,7 +318,9 @@ async def test_create_workspace_dispatches_and_returns_pending(deps: TurnDeps) -
         return_value=httpx.Response(200, json={"status": "pending", "task_id": "t1"})
     )
 
-    result = await tools.create_workspace_impl(deps, workflow="http://repo", ref="main")
+    result = await workdir.create_workspace_impl(
+        deps, workflow="http://repo", ref="main"
+    )
 
     assert route.called
     body = json.loads(route.calls[0].request.content)
@@ -331,7 +336,7 @@ async def test_create_workspace_repeat_reports_ready(deps: TurnDeps) -> None:
         )
     )
 
-    result = await tools.create_workspace_impl(deps)
+    result = await workdir.create_workspace_impl(deps)
 
     assert result["status"] == "ready"
     assert "error" not in result
@@ -345,7 +350,7 @@ async def test_create_workspace_pin_conflict_surfaces_error(deps: TurnDeps) -> N
         )
     )
 
-    result = await tools.create_workspace_impl(deps, workflow="http://other")
+    result = await workdir.create_workspace_impl(deps, workflow="http://other")
 
     assert "error" in result
     assert "already pinned" in result["error"]
@@ -360,7 +365,7 @@ async def test_create_workspace_surfaces_error(deps: TurnDeps) -> None:
         )
     )
 
-    result = await tools.create_workspace_impl(deps, workflow="bad")
+    result = await workdir.create_workspace_impl(deps, workflow="bad")
 
     assert "error" in result
     assert "status" not in result
@@ -384,7 +389,7 @@ async def test_attach_figure_posts_multipart_and_returns_reference(
         )
     )
 
-    result = await tools.attach_figure_impl(deps, "chart.png", "Chart", "a caption")
+    result = await workdir.attach_figure_impl(deps, "chart.png", "Chart", "a caption")
 
     assert route.called
     body = route.calls[0].request.read()
@@ -404,13 +409,13 @@ async def test_attach_figure_posts_multipart_and_returns_reference(
 
 async def test_attach_figure_missing_file_is_retryable(deps: TurnDeps) -> None:
     with pytest.raises(ModelRetry):
-        await tools.attach_figure_impl(deps, "missing.png", "Chart")
+        await workdir.attach_figure_impl(deps, "missing.png", "Chart")
 
 
 @pytest.mark.parametrize("bad_path", ["../escape.png", "/etc/passwd"])
 async def test_attach_figure_rejects_escapes(deps: TurnDeps, bad_path: str) -> None:
     with pytest.raises(ModelRetry):
-        await tools.attach_figure_impl(deps, bad_path, "Chart")
+        await workdir.attach_figure_impl(deps, bad_path, "Chart")
 
 
 @respx.mock
@@ -422,42 +427,42 @@ async def test_attach_figure_surfaces_backend_error_as_retry(deps: TurnDeps) -> 
     )
 
     with pytest.raises(ModelRetry, match="unsupported figure type"):
-        await tools.attach_figure_impl(deps, "chart.txt", "Chart")
+        await workdir.attach_figure_impl(deps, "chart.txt", "Chart")
 
 
 async def test_edit_file_replaces_unique_match(deps: TurnDeps) -> None:
     path = _project_path(deps)
-    await tools.write_file_impl(deps, "note.txt", "alpha beta gamma")
+    await workdir.write_file_impl(deps, "note.txt", "alpha beta gamma")
 
-    result = await tools.edit_file_impl(deps, "note.txt", "beta", "delta")
+    result = await workdir.edit_file_impl(deps, "note.txt", "beta", "delta")
 
     assert result == {"path": "note.txt", "replacements": 1}
     assert (path / "note.txt").read_text() == "alpha delta gamma"
 
 
 async def test_edit_file_zero_matches_is_retryable(deps: TurnDeps) -> None:
-    await tools.write_file_impl(deps, "note.txt", "alpha beta")
+    await workdir.write_file_impl(deps, "note.txt", "alpha beta")
 
     with pytest.raises(ModelRetry, match="not found"):
-        await tools.edit_file_impl(deps, "note.txt", "missing", "x")
+        await workdir.edit_file_impl(deps, "note.txt", "missing", "x")
 
 
 async def test_edit_file_multiple_matches_is_retryable(deps: TurnDeps) -> None:
-    await tools.write_file_impl(deps, "note.txt", "beta beta")
+    await workdir.write_file_impl(deps, "note.txt", "beta beta")
 
     with pytest.raises(ModelRetry, match="not unique"):
-        await tools.edit_file_impl(deps, "note.txt", "beta", "x")
+        await workdir.edit_file_impl(deps, "note.txt", "beta", "x")
 
 
 @pytest.mark.parametrize("bad_path", ["../escape.txt", "/etc/passwd"])
 async def test_edit_file_rejects_escapes(deps: TurnDeps, bad_path: str) -> None:
     with pytest.raises(ModelRetry):
-        await tools.edit_file_impl(deps, bad_path, "a", "b")
+        await workdir.edit_file_impl(deps, bad_path, "a", "b")
 
 
 async def test_edit_file_unreadable_is_retryable(deps: TurnDeps) -> None:
     with pytest.raises(ModelRetry, match="Could not read"):
-        await tools.edit_file_impl(deps, "absent.txt", "a", "b")
+        await workdir.edit_file_impl(deps, "absent.txt", "a", "b")
 
 
 @pytest.mark.parametrize(
@@ -475,7 +480,7 @@ async def test_run_shell_tripwire_rejects_full_snakemake(
     rec = RecordingExecutor()
     deps.executor = rec
 
-    result = await tools.run_shell_impl(deps, command)
+    result = await workdir.run_shell_impl(deps, command)
 
     assert "error" in result
     assert "snakemake tool" in result["error"]
@@ -496,7 +501,7 @@ async def test_run_shell_tripwire_allows(deps: TurnDeps, command: str) -> None:
     rec = RecordingExecutor()
     deps.executor = rec
 
-    result = await tools.run_shell_impl(deps, command)
+    result = await workdir.run_shell_impl(deps, command)
 
     assert "error" not in result
     assert len(rec.calls) == 1
@@ -505,16 +510,13 @@ async def test_run_shell_tripwire_allows(deps: TurnDeps, command: str) -> None:
 
 EXEC_TOOLS = {
     "create_workspace",
-    "promote_network",
-    "run_python",
-    "run_shell",
     "read_file",
-    "write_file",
-    "edit_file",
-    "snakemake",
-    "get_run_status",
+    "promote_network",
     "attach_figure",
 }
+# The two that show from the first scoping turn: a checkout must be
+# materialized and readable before anything else happens.
+WORKSPACE_TOOLS = {"create_workspace", "read_file"}
 
 
 async def test_exec_tools_hidden_without_exec_config(deps: TurnDeps) -> None:
@@ -541,6 +543,34 @@ async def test_exec_tools_exposed_with_exec_config_and_project(deps: TurnDeps) -
     assert EXEC_TOOLS <= names
 
 
+async def test_only_the_workspace_tools_show_before_post_oracle(
+    deps: TurnDeps,
+) -> None:
+    assert deps.project is not None
+    deps.project.stage = "scoping"
+
+    names = await tool_names(deps)
+
+    assert WORKSPACE_TOOLS <= names
+    assert (names & EXEC_TOOLS) == WORKSPACE_TOOLS
+
+
+async def test_run_status_is_never_a_main_agent_tool(deps: TurnDeps) -> None:
+    """The resume turn is the signal; nothing to poll."""
+    assert "get_run_status" not in await tool_names(deps)
+
+
+async def test_the_shell_editors_and_dispatcher_are_never_main_agent_tools(
+    deps: TurnDeps,
+) -> None:
+    """The diagnostician runs them; the consultant only dispatches it."""
+    names = await tool_names(deps)
+
+    assert names.isdisjoint(
+        {"run_python", "run_shell", "snakemake", "write_file", "edit_file"}
+    )
+
+
 async def test_instructions_mention_the_project(deps: TurnDeps) -> None:
     model = TestModel(call_tools=[], custom_output_text="ok")
     result = await tools.agent.run("hi", deps=deps, model=model)
@@ -553,10 +583,10 @@ async def test_instructions_mention_the_project(deps: TurnDeps) -> None:
 async def test_tools_require_a_project(deps: TurnDeps) -> None:
     deps.project = None
     for call in (
-        tools.run_python_impl(deps, "print(1)"),
-        tools.run_shell_impl(deps, "ls"),
-        tools.read_file_impl(deps, "a.txt"),
-        tools.write_file_impl(deps, "a.txt", "x"),
+        workdir.run_python_impl(deps, "print(1)"),
+        workdir.run_shell_impl(deps, "ls"),
+        workdir.read_file_impl(deps, "a.txt"),
+        workdir.write_file_impl(deps, "a.txt", "x"),
     ):
         with pytest.raises(ModelRetry, match="no project"):
             await call

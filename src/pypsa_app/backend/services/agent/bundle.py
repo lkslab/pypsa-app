@@ -442,6 +442,38 @@ def _settle_resolved(
     return _verdict_block(verdict, checks, _manifest_relpath(index))
 
 
+@dataclass(frozen=True)
+class BundleRunNetwork:
+    """A settled bundle run's network and the baseline it compares against."""
+
+    network_path: str
+    model: str
+    variant: str
+
+
+def bundle_run_network(db: Session, run: Run) -> BundleRunNetwork | None:
+    """The workdir-relative network a bundle run produced, with its manifest's
+    model and variant, or None when the run is not a bundle run or nothing
+    it declared exists on disk."""
+    if run.kind != "bundle" or run.configfile is None:
+        return None
+    index = bundle_run_index_from_configfile(run.configfile)
+    if index is None:
+        return None
+    resolved = _resolve_manifest(db, run, index)
+    if isinstance(resolved, Verdict):
+        return None
+    project, _session_id, manifest = resolved
+    _checks, picked = _pick_network(project_dir(project), manifest.get("verify") or [])
+    if picked is None:
+        return None
+    return BundleRunNetwork(
+        network_path=picked[1],
+        model=str(manifest.get("model", "pypsa-eur")),
+        variant=str(manifest.get("variant", "config.yaml")),
+    )
+
+
 def settle_bundle_run(db: Session, run: Run) -> str:
     """Post-run settlement for a bundle run, checks, manifest rewrite, and
     the resume text block reporting the verdict.
