@@ -9,12 +9,13 @@ very definitions a session's model reads at turn start; `subagent_tools`
 does the same for a nested agent's toolset.
 """
 
+from collections.abc import Sequence
 from typing import Any
 
 from pydantic import BaseModel
 from pydantic_ai import RunContext
 from pydantic_ai.models.test import TestModel
-from pydantic_ai.toolsets import CombinedToolset
+from pydantic_ai.toolsets import AbstractToolset, CombinedToolset
 from pydantic_ai.usage import RunUsage
 
 from agent.deps import TurnDeps
@@ -30,16 +31,16 @@ class ToolSpec(BaseModel):
     parameters: dict[str, Any]
 
 
-async def visible_tools(deps: TurnDeps) -> list[ToolSpec]:
-    """The tools a turn with `deps` exposes, in the order the model gets them.
+async def _list_tools(
+    toolsets: Sequence[AbstractToolset[Any]], deps: Any
+) -> list[ToolSpec]:
+    """The tools the toolsets expose for `deps`, in the order the model gets them.
 
     The model in the context is a stand-in: no request is made, the hooks
     only look at the deps.
     """
-    ctx: RunContext[TurnDeps] = RunContext(
-        deps=deps, model=TestModel(), usage=RunUsage()
-    )
-    tools = await CombinedToolset(agent.toolsets).get_tools(ctx)
+    ctx: RunContext[Any] = RunContext(deps=deps, model=TestModel(), usage=RunUsage())
+    tools = await CombinedToolset(toolsets).get_tools(ctx)
     return [
         ToolSpec(
             name=tool.tool_def.name,
@@ -48,19 +49,13 @@ async def visible_tools(deps: TurnDeps) -> list[ToolSpec]:
         )
         for tool in tools.values()
     ]
+
+
+async def visible_tools(deps: TurnDeps) -> list[ToolSpec]:
+    """The tools a turn with `deps` exposes, in the order the model gets them."""
+    return await _list_tools(agent.toolsets, deps)
 
 
 async def subagent_tools(spec: SubagentSpec, deps: TurnDeps) -> list[ToolSpec]:
     """The tools a nested agent exposes, listed against stand-in deps."""
-    ctx: RunContext[Any] = RunContext(
-        deps=spec.stub_deps(deps), model=TestModel(), usage=RunUsage()
-    )
-    tools = await CombinedToolset(spec.agent.toolsets).get_tools(ctx)
-    return [
-        ToolSpec(
-            name=tool.tool_def.name,
-            description=tool.tool_def.description or "",
-            parameters=dict(tool.tool_def.parameters_json_schema),
-        )
-        for tool in tools.values()
-    ]
+    return await _list_tools(spec.agent.toolsets, spec.stub_deps(deps))
