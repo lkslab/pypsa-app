@@ -81,6 +81,7 @@ class TurnRegistry:
     def __init__(self) -> None:
         self._buffers: dict[uuid.UUID, TurnBuffer] = {}
         self._tasks: dict[uuid.UUID, asyncio.Task[None]] = {}
+        self._last_app_url: str | None = None
 
     def get_buffer(self, message_id: uuid.UUID) -> TurnBuffer | None:
         return self._buffers.get(message_id)
@@ -105,8 +106,15 @@ class TurnRegistry:
         workdir: Path | None = None,
         model: str | None = None,
         instructions: str | None = None,
+        app_url: str | None = None,
     ) -> None:
         """Spawn the background task streaming one turn from the agent service."""
+        # Resume turns start from the reconcile loop with no request in scope,
+        # so they reuse the address the last interactive turn was reached on.
+        if app_url is not None:
+            self._last_app_url = app_url
+        else:
+            app_url = self._last_app_url
         buffer = TurnBuffer()
         self._buffers[message_id] = buffer
         task = asyncio.get_running_loop().create_task(
@@ -121,6 +129,7 @@ class TurnRegistry:
                 workdir=workdir,
                 model=model,
                 instructions=instructions,
+                app_url=app_url,
                 buffer=buffer,
                 registry=self,
             )
@@ -169,7 +178,14 @@ def _build_payload(  # noqa: PLR0913, PLR0917 aggregates the full turn context i
     *,
     prompt: str = "",
     instructions: str | None = None,
+    app_url: str | None = None,
 ) -> dict[str, Any]:
+    # Both URL settings are server-only, so local mode dials the address the
+    # browser reached the app on.
+    if settings.is_local and app_url:
+        app_base_url = app_url
+    else:
+        app_base_url = settings.agent_app_url or settings.base_url
     exec_config = None
     if settings.agent_exec_active:
         exec_config = {
@@ -192,7 +208,7 @@ def _build_payload(  # noqa: PLR0913, PLR0917 aggregates the full turn context i
         "instructions": instructions,
         "model": _model_block(model, db, user_id),
         "app": {
-            "base_url": settings.agent_app_url or settings.base_url,
+            "base_url": app_base_url,
             "turn_token": mint_turn_token(user_id, message_id),
         },
         "exec": exec_config,
@@ -276,6 +292,7 @@ async def _run_turn(  # noqa: PLR0913 keyword-only turn context threaded to the 
     workdir: Path | None,
     model: str | None,
     instructions: str | None,
+    app_url: str | None,
     buffer: TurnBuffer,
     registry: TurnRegistry,
 ) -> None:
@@ -298,6 +315,7 @@ async def _run_turn(  # noqa: PLR0913 keyword-only turn context threaded to the 
                     db,
                     prompt=prompt,
                     instructions=instructions,
+                    app_url=app_url,
                 )
 
         payload = await asyncio.to_thread(_resolve_payload)
