@@ -54,6 +54,7 @@ async def plot_impl(  # noqa: PLR0913 the tool's full parameter set
     nearest_card: str | None,
     usage: RunUsage,
     run_id: str | None = None,
+    parent_id: str | None = None,
 ) -> dict[str, Any]:
     """Dispatch the plotter for one figure, returning its outcome as a dict."""
     if deps.model is None:
@@ -68,6 +69,7 @@ async def plot_impl(  # noqa: PLR0913 the tool's full parameter set
         reference=reference,
         nearest_card=nearest_card,
         usage=usage,
+        parent_id=parent_id,
     )
     if isinstance(outcome, PlotFailure):
         return {"error": outcome.error}
@@ -114,4 +116,5 @@ async def plot(  # noqa: PLR0913, PLR0917 the tool's full parameter set, exposed
         nearest_card=nearest_card,
         usage=ctx.usage,
         run_id=run_id,
+        parent_id=ctx.tool_call_id,
     )

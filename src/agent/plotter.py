@@ -4,8 +4,10 @@ Re-expresses zygon's plotter.md for the card route only. This deployment has
 no fork route and no freehand scripts, so the whole surface is two tools:
 list the card index, render one card. A 422 from the render call carries the
 card's legal params and becomes a `ModelRetry`, so the model self-corrects
-once instead of improvising around the schema. Nested runs share the outer
-turn's model and `RunUsage`, so their tokens count as part of the turn.
+once instead of improvising around the schema. The run itself goes through
+`subagent.run_nested`: the outer turn's model and `RunUsage`, so its tokens
+count as part of the turn, and every nested tool call forwarded to the
+outer stream tagged "plotter".
 """
 
 import json
@@ -16,11 +18,11 @@ from typing import Any
 import httpx
 from pydantic import BaseModel
 from pydantic_ai import Agent, ModelRetry, RunContext
-from pydantic_ai.exceptions import UnexpectedModelBehavior
 from pydantic_ai.usage import RunUsage
 
 from agent.deps import TurnDeps, back_channel_error
 from agent.deps import headers as _headers
+from agent.subagent import run_nested
 
 PLOTTER_INSTRUCTIONS = """\
 You render exactly one figure per dispatch and return a compact result. You
@@ -189,20 +191,23 @@ async def run_plotter(
     reference: str,
     nearest_card: str | None,
     usage: RunUsage,
+    parent_id: str | None = None,
 ) -> PlotOutcome | PlotFailure:
     """Run the nested plotter agent for one dispatch.
 
-    Shares the outer turn's model and usage counter, so the nested tool
-    calls and completions bill against the same turn. Exhausted render
-    retries or a final output that fails validation both come back as
+    `parent_id` is the outer tool call dispatching it, so the plotter's own
+    calls show under it. A run that never produces an outcome comes back as
     `PlotFailure` rather than raising into the outer turn.
     """
     plotter_deps = PlotterDeps(turn=deps, source=source, reference=reference)
     prompt = _dispatch_prompt(request, source, reference, nearest_card)
-    try:
-        result = await plotter_agent.run(
-            prompt, deps=plotter_deps, model=deps.model, usage=usage
-        )
-    except UnexpectedModelBehavior as e:
-        return PlotFailure(error=str(e))
-    return result.output
+    return await run_nested(
+        plotter_agent,
+        prompt,
+        deps=deps,
+        nested_deps=plotter_deps,
+        usage=usage,
+        name="plotter",
+        parent_id=parent_id,
+        on_failure=lambda message: PlotFailure(error=message),
+    )

@@ -701,6 +701,43 @@
       ],
       "title": "Jobs Finished"
      },
+     "kind": {
+      "title": "Kind",
+      "type": "string"
+     },
+     "log_tail": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Log Tail"
+     },
+     "model": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Model"
+     },
+     "network_path": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Network Path"
+     },
      "run_id": {
       "format": "uuid",
       "title": "Run Id",
@@ -720,11 +757,23 @@
        }
       ],
       "title": "Total Job Count"
+     },
+     "variant": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Variant"
      }
     },
     "required": [
      "run_id",
-     "status"
+     "status",
+     "kind"
     ],
     "title": "AgentRunStatusResponse",
     "type": "object"
@@ -4746,6 +4795,33 @@
     "title": "StatisticsParams",
     "type": "object"
    },
+   "SubagentSummary": {
+    "description": "One subagent a turn can dispatch: its name, source and tools.",
+    "properties": {
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "source": {
+      "title": "Source",
+      "type": "string"
+     },
+     "tools": {
+      "items": {
+       "$ref": "#/components/schemas/ToolSpec"
+      },
+      "title": "Tools",
+      "type": "array"
+     }
+    },
+    "required": [
+     "name",
+     "source",
+     "tools"
+    ],
+    "title": "SubagentSummary",
+    "type": "object"
+   },
    "TaskQueuedResponse": {
     "description": "Response when a task is queued",
     "properties": {
@@ -4902,6 +4978,17 @@
    },
    "ToolCallPart": {
     "properties": {
+     "agent": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Agent"
+     },
      "args": {
       "additionalProperties": true,
       "title": "Args",
@@ -4914,6 +5001,17 @@
      "name": {
       "title": "Name",
       "type": "string"
+     },
+     "parent_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Parent Id"
      },
      "summary": {
       "default": "",
@@ -7050,7 +7148,7 @@
     ]
    },
    "put": {
-    "description": "Write a session artifact and run its referee check. Persists regardless.",
+    "description": "Write a session artifact and run its referee check at the study's stage.\n\nPersists regardless of the verdict.",
     "operationId": "put_agent_artifact_api_v1_agent_artifacts__name__put",
     "parameters": [
      {
@@ -7112,7 +7210,7 @@
   },
   "/api/v1/agent/artifacts/{name}/edit": {
    "post": {
-    "description": "Replace the unique occurrence of old_string, then run the referee check.",
+    "description": "Replace the unique occurrence of old_string, then check at the study's stage.",
     "operationId": "edit_agent_artifact_api_v1_agent_artifacts__name__edit_post",
     "parameters": [
      {
@@ -7752,7 +7850,7 @@
   },
   "/api/v1/agent/runs/{run_id}": {
    "get": {
-    "description": "Status of a run linked to this turn's session, read from the DB only.\n\nThe run's own flow keeps the row fresh (with the reconcile loop as crash\nnet), so this never calls snakedispatch. A run not linked to this session\nis a 404, same as a missing one, to not leak it.",
+    "description": "Status of a run linked to this turn's session, read from the DB.\n\nThe run's own flow keeps the row fresh (with the reconcile loop as crash\nnet), so the status never calls snakedispatch. A failed run carries its\nlog tail, the same lines the resume message shows, for the\ndiagnostician; a bundle run carries the network it produced and the\nbaseline it compares against, for the results analyst. A run not linked\nto this session is a 404, same as a missing one, to not leak it.",
     "operationId": "get_agent_run_api_v1_agent_runs__run_id__get",
     "parameters": [
      {
@@ -8447,9 +8545,57 @@
     ]
    }
   },
+  "/api/v1/agent/sessions/{session_id}/subagents": {
+   "get": {
+    "description": "The subagents a turn of this session can dispatch, with their tools.",
+    "operationId": "list_session_subagents_api_v1_agent_sessions__session_id__subagents_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Session Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/SubagentSummary"
+         },
+         "title": "Response List Session Subagents Api V1 Agent Sessions  Session Id  Subagents Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "List Session Subagents",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
   "/api/v1/agent/sessions/{session_id}/tools": {
    "get": {
-    "description": "The tool definitions a turn of this session hands the model.",
+    "description": "The tool definitions a turn of this session hands the model, at its stage.",
     "operationId": "list_session_tools_api_v1_agent_sessions__session_id__tools_get",
     "parameters": [
      {

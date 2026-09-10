@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { AgentMessageResponse } from "@/lib/api/client"
-import { callSummary, sessionContext, toolTone } from "./context"
+import { callSummary, knowledgeTitle, sessionContext, toolTone } from "./context"
 
 type Part = NonNullable<AgentMessageResponse["parts"]["parts"]>[number]
 
@@ -127,5 +127,81 @@ describe("sessionContext", () => {
       },
       { path: "policy/DE/targets", kind: "knowledge", reads: 1, writes: 0, calls: [4] },
     ])
+  })
+})
+
+describe("sessionContext with subagents", () => {
+  it("nests a subagent's calls under the call that dispatched it, badged with its name", () => {
+    const plot: Part = { type: "tool-call", id: "p1", name: "plot", args: { request: "fleet map" }, summary: "ok" }
+    const nested = (id: string, name: string, args: Record<string, unknown>): Part => ({
+      type: "tool-call",
+      id,
+      name,
+      args,
+      summary: "ok",
+      agent: "plotter",
+      parent_id: "p1",
+    })
+    const ctx = sessionContext([
+      message([
+        plot,
+        nested("n1", "list_cards", {}),
+        nested("n2", "render_card", { plot_id: "network_map", params: {} }),
+        call("read_artifact", { name: "report.md" }),
+      ]),
+    ])
+    expect(ctx.calls.map((c) => [c.ordinal, c.name, c.agent, c.parentOrdinal])).toEqual([
+      [1, "plot", undefined, undefined],
+      [2, "list_cards", "plotter", 1],
+      [3, "render_card", "plotter", 1],
+      [4, "read_artifact", undefined, undefined],
+    ])
+    expect(ctx.calls[2].summary).toBe("network_map")
+  })
+
+  it("still attributes a subagent's knowledge read to its document", () => {
+    const ctx = sessionContext([
+      message([
+        { type: "tool-call", id: "s1", name: "scope_question", args: { question: "storage?" }, summary: "" },
+        {
+          type: "tool-call",
+          id: "n1",
+          name: "get_topic_card",
+          args: { topic_id: "storage-dispatch" },
+          summary: "",
+          agent: "scoper",
+          parent_id: "s1",
+        },
+      ]),
+    ])
+    expect(ctx.files).toEqual([
+      { path: "topics/storage-dispatch", kind: "knowledge", reads: 1, writes: 0, calls: [2] },
+    ])
+    expect(ctx.calls[1].parentOrdinal).toBe(1)
+  })
+
+  it("leaves a nested call unparented when its parent is not in the session", () => {
+    const ctx = sessionContext([
+      message([
+        {
+          type: "tool-call",
+          id: "n1",
+          name: "list_cards",
+          args: {},
+          summary: "",
+          agent: "plotter",
+          parent_id: "gone",
+        },
+      ]),
+    ])
+    expect(ctx.calls[0].agent).toBe("plotter")
+    expect(ctx.calls[0].parentOrdinal).toBeUndefined()
+  })
+
+  it("names subagent documents by subagent and shelf", () => {
+    expect(knowledgeTitle("subagents")).toBe("Subagents")
+    expect(knowledgeTitle("subagents/plotter/instructions")).toBe("plotter instructions")
+    expect(knowledgeTitle("subagents/plotter/tools")).toBe("plotter tools")
+    expect(knowledgeTitle("subagents/plotter/tools/render_card")).toBe("plotter · render_card")
   })
 })

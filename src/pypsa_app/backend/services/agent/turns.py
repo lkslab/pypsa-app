@@ -229,6 +229,26 @@ _REF_PARTS: dict[str, tuple[str, tuple[str, ...]]] = {
 }
 
 
+def _tool_call_part(data: dict[str, Any]) -> dict[str, Any]:
+    """A `tool-call` event as the part it is stored as.
+
+    A nested agent's call carries its attribution (the subagent's name and
+    the dispatching call's id); the outer agent's own calls stay as they
+    were stored before.
+    """
+    part = {
+        "type": "tool-call",
+        "id": data.get("id", ""),
+        "name": data.get("name", ""),
+        "args": data.get("args", {}),
+        "summary": "",
+    }
+    for key in ("agent", "parent_id"):
+        if data.get(key):
+            part[key] = data[key]
+    return part
+
+
 class _PartsAccumulator:
     """Fold the event stream into the parts blob one message stores."""
 
@@ -248,15 +268,7 @@ class _PartsAccumulator:
             else:
                 self.parts.append({"type": "text", "text": event.data.get("delta", "")})
         elif event.event == "tool-call":
-            self.parts.append(
-                {
-                    "type": "tool-call",
-                    "id": event.data.get("id", ""),
-                    "name": event.data.get("name", ""),
-                    "args": event.data.get("args", {}),
-                    "summary": "",
-                }
-            )
+            self.parts.append(_tool_call_part(event.data))
         elif event.event == "tool-result":
             for part in self.parts:
                 if part["type"] == "tool-call" and part["id"] == event.data.get("id"):

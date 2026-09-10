@@ -42,6 +42,10 @@ interface ToolCallView {
   args: unknown
   summary: string
   state: ToolState
+  /** The subagent that made this call, when it was not the outer agent. */
+  agent?: string
+  /** The calls a subagent made while this call dispatched it. */
+  children?: ToolCallView[]
 }
 
 interface ToolsUsedProps {
@@ -50,19 +54,20 @@ interface ToolsUsedProps {
   className?: string
 }
 
-/** Tool calls of a turn as a Task step list, collapsed into one line. */
+/** Tool calls of a turn as a Task step list, collapsed into one line. A
+ * subagent's calls sit indented under the call that dispatched it. */
 function ToolsUsed({ calls, streaming, className }: ToolsUsedProps) {
   if (calls.length === 0) return null
+  const total = calls.reduce((n, call) => n + 1 + (call.children?.length ?? 0), 0)
 
   return (
-    <Task
-      title={`Tools used (${calls.length})`}
-      status={streaming ? "running" : "done"}
-      className={className}
-    >
+    <Task title={`Tools used (${total})`} status={streaming ? "running" : "done"} className={className}>
       {calls.map((call, i) => (
         <TaskItem key={i}>
           <ToolEntry call={call} />
+          {call.children?.map((child, j) => (
+            <ToolEntry key={j} call={child} nested />
+          ))}
         </TaskItem>
       ))}
     </Task>
@@ -70,12 +75,12 @@ function ToolsUsed({ calls, streaming, className }: ToolsUsedProps) {
 }
 
 /** One bullet, icon plus label. Arguments and result are a click away. */
-function ToolEntry({ call }: { call: ToolCallView }) {
+function ToolEntry({ call, nested = false }: { call: ToolCallView; nested?: boolean }) {
   const snippet = argsSnippet(call.args)
   const Icon = toolIcon(call.name)
 
   return (
-    <Collapsible data-slot="ai-tool-entry" className="w-full">
+    <Collapsible data-slot="ai-tool-entry" data-agent={call.agent} className={cn("w-full", nested && "pl-5")}>
       <CollapsibleTrigger className="group/tool-entry flex w-full items-start gap-2 rounded-[0.375rem] px-1.5 py-0.5 text-left text-xs outline-none hover:bg-list-item-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
         <span
           className={cn("mt-0.5 shrink-0", call.state === "incomplete" && "opacity-40")}
@@ -90,6 +95,11 @@ function ToolEntry({ call }: { call: ToolCallView }) {
         </span>
         <span className="min-w-0 break-all">
           <span className="font-medium">{call.name}</span>
+          {call.agent && (
+            <span className="ml-1 rounded-sm bg-muted px-1 font-mono text-[10px] text-muted-foreground">
+              {call.agent}
+            </span>
+          )}
           {snippet && <span className="text-muted-foreground"> {snippet}</span>}
         </span>
         <ChevronDown className="ml-auto size-3.5 shrink-0 text-muted-foreground opacity-0 transition-[transform,opacity] group-hover/tool-entry:opacity-100 group-data-[panel-open]/tool-entry:rotate-180 group-data-[panel-open]/tool-entry:opacity-100" />

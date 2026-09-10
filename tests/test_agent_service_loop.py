@@ -9,6 +9,7 @@ from pydantic_ai.messages import ModelResponse, ToolCallPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from pydantic_ai.models.test import TestModel
 
+from agent.interview import STUDY_CORE, STUDY_STAGES
 from agent.loop import turn_events, turn_sse
 from agent.plotter import plotter_agent
 from agent.schemas import (
@@ -17,6 +18,7 @@ from agent.schemas import (
     ModelConfig,
     ProjectDirInfo,
     RecordedEntry,
+    Stage,
     TextEntry,
     TurnRequest,
 )
@@ -42,7 +44,10 @@ def _request(
     )
 
 
-def _exec_request(project: ProjectDirInfo | None = None) -> TurnRequest:
+def _exec_request(
+    project: ProjectDirInfo | None = None, stage: Stage = "post-oracle"
+) -> TurnRequest:
+    """A turn with exec and a project; post-oracle, where the exec tools show."""
     return TurnRequest(
         session_id="s1",
         prompt="run the workflow",
@@ -63,6 +68,7 @@ def _exec_request(project: ProjectDirInfo | None = None) -> TurnRequest:
             project_id="dead0000-0000-0000-0000-000000000000",
             workflow_url="http://repo",
             workdir="/nonexistent/projects/dead0000-0000-0000-0000-000000000000",
+            stage=stage,
         ),
     )
 
@@ -260,7 +266,8 @@ async def test_missing_session_instructions_do_not_break_the_request() -> None:
 
 
 @respx.mock
-async def test_retrieval_discipline_reaches_the_model_request() -> None:
+async def test_the_research_dispatches_reach_the_model_request() -> None:
+    """The consultant is told to scope through the scoper, never from memory."""
     received: list[list] = []
 
     async def stream_model(messages, info: AgentInfo):
@@ -271,7 +278,10 @@ async def test_retrieval_discipline_reaches_the_model_request() -> None:
         [e async for e in turn_events(_request())]
 
     assert received
-    assert "Retrieval discipline" in received[0][-1].instructions
+    instructions = received[0][-1].instructions
+    assert "scope_question" in instructions
+    assert "research_policy" in instructions
+    assert "never from memory" in instructions
 
 
 @respx.mock
@@ -293,7 +303,10 @@ async def test_consultant_instructions_reach_every_request() -> None:
 
 
 @respx.mock
-async def test_study_instructions_reach_the_model_request_with_a_project() -> None:
+async def test_study_instructions_reach_the_model_request_at_the_projects_stage() -> (
+    None
+):
+    """A scoping turn reads the core and the scoping block, not the later ones."""
     received: list[list] = []
 
     async def stream_model(messages, info: AgentInfo):
@@ -301,11 +314,30 @@ async def test_study_instructions_reach_the_model_request_with_a_project() -> No
         yield "ok"
 
     with agent.override(model=FunctionModel(stream_function=stream_model)):
-        [e async for e in turn_events(_exec_request())]
+        [e async for e in turn_events(_exec_request(stage="scoping"))]
 
     assert received
     instructions = received[0][-1].instructions
-    assert "check_artifacts" in instructions
+    assert STUDY_CORE.strip() in instructions
+    assert STUDY_STAGES["scoping"].strip() in instructions
+    assert STUDY_STAGES["pre-bundle"].strip() not in instructions
+    assert "submit_bundle" not in instructions
+
+
+@respx.mock
+async def test_a_pre_bundle_turn_reads_the_pre_bundle_block() -> None:
+    received: list[list] = []
+
+    async def stream_model(messages, info: AgentInfo):
+        received.append(list(messages))
+        yield "ok"
+
+    with agent.override(model=FunctionModel(stream_function=stream_model)):
+        [e async for e in turn_events(_exec_request(stage="pre-bundle"))]
+
+    instructions = received[0][-1].instructions
+    assert STUDY_STAGES["pre-bundle"].strip() in instructions
+    assert STUDY_STAGES["scoping"].strip() not in instructions
     assert "submit_bundle" in instructions
 
 
@@ -359,30 +391,6 @@ async def test_save_report_emits_report_created() -> None:
 
     created = next(d for n, d in events if n == "report-created")
     assert created["name"] == "R"
-
-
-@respx.mock
-async def test_snakemake_execute_emits_run_created() -> None:
-    run_id = "8a3a2e6e-0000-0000-0000-000000000000"
-    respx.post("http://app:8000/api/v1/agent/runs").mock(
-        return_value=httpx.Response(
-            201, json={"run_id": run_id, "status": "queued", "name": "run-x"}
-        )
-    )
-
-    async def stream_model(messages, info: AgentInfo):
-        if len(messages) == 1:
-            args = json.dumps({"configfile": "config.yaml", "execute": True})
-            yield {0: DeltaToolCall(name="snakemake", json_args=args)}
-        else:
-            yield "Dispatched."
-
-    with agent.override(model=FunctionModel(stream_function=stream_model)):
-        events = [e async for e in turn_events(_exec_request())]
-
-    created = next(d for n, d in events if n == "run-created")
-    assert created["run_id"] == run_id
-    assert created["name"] == "run-x"
 
 
 @respx.mock
@@ -486,29 +494,6 @@ async def test_submit_bundle_emits_run_created() -> None:
 
 
 @respx.mock
-async def test_snakemake_dry_run_emits_no_run_created() -> None:
-    project = ProjectDirInfo(
-        project_id="dead0000-0000-0000-0000-000000000000",
-        workflow_url="http://repo",
-        workdir="/nonexistent/projects/dead0000-0000-0000-0000-000000000000",
-    )
-
-    async def stream_model(messages, info: AgentInfo):
-        if len(messages) == 1:
-            args = json.dumps({"configfile": "config.yaml", "execute": False})
-            yield {0: DeltaToolCall(name="snakemake", json_args=args)}
-        else:
-            yield "Dry run done."
-
-    with agent.override(model=FunctionModel(stream_function=stream_model)):
-        events = [e async for e in turn_events(_exec_request(project))]
-
-    names = [n for n, _ in events]
-    assert "tool-result" in names
-    assert "run-created" not in names
-
-
-@respx.mock
 async def test_attach_figure_emits_figure_event(tmp_path: Path) -> None:
     project_id = "dead0000-0000-0000-0000-000000000000"
     project_dir = tmp_path / "projects" / project_id
@@ -550,7 +535,10 @@ async def test_attach_figure_emits_figure_event(tmp_path: Path) -> None:
             default_repo_url="http://repo",
         ),
         project=ProjectDirInfo(
-            project_id=project_id, workflow_url="http://repo", workdir=str(project_dir)
+            project_id=project_id,
+            workflow_url="http://repo",
+            workdir=str(project_dir),
+            stage="post-oracle",
         ),
     )
 
@@ -607,6 +595,7 @@ async def test_plot_result_with_figure_id_emits_figure_event() -> None:
             project_id="dead0000-0000-0000-0000-000000000000",
             workflow_url="http://repo",
             workdir="/nonexistent/projects/dead0000-0000-0000-0000-000000000000",
+            stage="post-oracle",
         ),
     )
 
@@ -624,6 +613,82 @@ async def test_plot_result_with_figure_id_emits_figure_event() -> None:
     # carry a real one plus a non-empty name for the chip's label.
     assert created["media_type"] == "image/png"
     assert created["name"]
+
+
+@respx.mock
+async def test_nested_plotter_calls_stream_tagged_before_the_outer_result() -> None:
+    """The plotter's own list_cards call reaches the stream, parented on plot,
+    after plot's tool-call and before plot's tool-result; one figure chip."""
+    respx.get("http://app:8000/api/v1/agent/figures/cards").mock(
+        return_value=httpx.Response(200, json={"cards": [], "index": "# INDEX"})
+    )
+    nested_calls = {"n": 0}
+
+    def plotter_model_fn(messages: list, info: AgentInfo) -> ModelResponse:
+        nested_calls["n"] += 1
+        if nested_calls["n"] == 1:
+            return ModelResponse(parts=[ToolCallPart(tool_name="list_cards", args={})])
+        tool_name = next(
+            t.name for t in info.output_tools if t.name.endswith("PlotOutcome")
+        )
+        return ModelResponse(
+            parts=[
+                ToolCallPart(
+                    tool_name=tool_name,
+                    args={
+                        "card_used": "assumptions",
+                        "plot_id": "assumptions",
+                        "figure_id": "1-assumptions/figure.png",
+                        "interactive_id": "1-assumptions/figure.html",
+                        "caption": "House assumptions for the baseline.",
+                        "params": {},
+                        "numbers": {},
+                    },
+                )
+            ]
+        )
+
+    async def stream_model(messages, info: AgentInfo):
+        if len(messages) == 1:
+            args = json.dumps({"request": "show the house assumptions"})
+            yield {0: DeltaToolCall(name="plot", json_args=args)}
+        else:
+            yield "Here is the figure."
+
+    request = TurnRequest(
+        session_id="s1",
+        prompt="plot the house assumptions",
+        model=ModelConfig(
+            model="claude-sonnet-4-5",
+            api_key="k",
+            base_url="https://api.anthropic.com/v1/",
+        ),
+        app=AppConfig(base_url="http://app:8000", turn_token="tok"),
+        project=ProjectDirInfo(
+            project_id="dead0000-0000-0000-0000-000000000000",
+            workflow_url="http://repo",
+            workdir="/nonexistent/projects/dead0000-0000-0000-0000-000000000000",
+            stage="post-oracle",
+        ),
+    )
+
+    with (
+        plotter_agent.override(model=FunctionModel(plotter_model_fn)),
+        agent.override(model=FunctionModel(stream_function=stream_model)),
+    ):
+        events = [e async for e in turn_events(request)]
+
+    calls = [(n, d) for n, d in events if n in {"tool-call", "tool-result"}]
+    assert [(n, d["name"], d.get("agent")) for n, d in calls] == [
+        ("tool-call", "plot", None),
+        ("tool-call", "list_cards", "plotter"),
+        ("tool-result", "list_cards", "plotter"),
+        ("tool-result", "plot", None),
+    ]
+    plot_id = calls[0][1]["id"]
+    assert calls[1][1]["parent_id"] == plot_id
+    assert calls[2][1]["parent_id"] == plot_id
+    assert [n for n, _ in events].count("figure") == 1
 
 
 async def test_provider_error_becomes_error_event() -> None:

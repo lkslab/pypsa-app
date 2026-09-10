@@ -1,5 +1,6 @@
 """Agent route authorization and back-channel behavior."""
 
+import json
 import time
 import uuid
 from pathlib import Path
@@ -1253,11 +1254,100 @@ def test_agent_run_status_reads_the_row(agent_client: TestClient, db: Session) -
     assert r.json() == {
         "run_id": str(run.id),
         "status": "RUNNING",
+        "kind": "study",
         "exit_code": None,
         "jobs_finished": 3,
         "total_job_count": 10,
         "completed_at": None,
+        "log_tail": None,
+        "network_path": None,
+        "model": None,
+        "variant": None,
     }
+
+
+def test_agent_run_status_of_a_failed_run_carries_the_log_tail(
+    agent_client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The diagnostician reads the same lines the resume message shows."""
+    from pypsa_app.backend.api.routes.agent.backchannel import runs as runs_module
+
+    monkeypatch.setattr(runs_module, "log_tail", lambda run, registry: "boom: rule x")
+    user = add_user(db, UserRole.ADMIN)
+    token, session, _ = _mint_turn_with_project(db, user)
+    backend = _add_backend(db)
+    run = Run(
+        id=uuid.uuid4(),
+        user_id=user.id,
+        backend_id=backend.id,
+        agent_session_id=session.id,
+        workflow="x",
+        status=RunStatus.FAILED,
+        exit_code=1,
+    )
+    db.add(run)
+    db.commit()
+
+    r = agent_client.get(
+        f"{AGENT_PREFIX}/runs/{run.id}",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 200
+    assert r.json()["log_tail"] == "boom: rule x"
+    assert r.json()["network_path"] is None
+
+
+def test_agent_run_status_of_a_bundle_run_names_its_network(
+    agent_client: TestClient, db: Session
+) -> None:
+    """The results analyst plots the network the run's manifest declares."""
+    from pypsa_app.backend.services.project_workdir import (
+        bundle_run_dir,
+        bundle_run_reldir,
+    )
+
+    user = add_user(db, UserRole.ADMIN)
+    token, session, project = _mint_turn_with_project(db, user)
+    _mark_workflow_cloned(project)
+    backend = _add_backend(db)
+    (project_dir(project) / "results").mkdir(parents=True, exist_ok=True)
+    (project_dir(project) / "results" / "solved.nc").write_bytes(b"nc")
+    bundle_run_dir(project, session.id, 1).joinpath("manifest.json").write_text(
+        json.dumps(
+            {
+                "model": "pypsa-eur",
+                "variant": "config.de.yaml",
+                "verify": [{"stage": "solved", "path": "results/solved.nc"}],
+            }
+        )
+    )
+    run = Run(
+        id=uuid.uuid4(),
+        user_id=user.id,
+        backend_id=backend.id,
+        project_id=project.id,
+        agent_session_id=session.id,
+        workflow="x",
+        kind="bundle",
+        configfile=f"{bundle_run_reldir(session.id, 1)}/config.yaml",
+        status=RunStatus.COMPLETED,
+    )
+    db.add(run)
+    db.commit()
+
+    r = agent_client.get(
+        f"{AGENT_PREFIX}/runs/{run.id}",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 200
+    body = r.json()
+    assert body["kind"] == "bundle"
+    assert body["network_path"] == "results/solved.nc"
+    assert body["model"] == "pypsa-eur"
+    assert body["variant"] == "config.de.yaml"
+    assert body["log_tail"] is None
 
 
 def test_agent_run_status_of_another_session_is_404(
@@ -1824,17 +1914,73 @@ def test_a_strangers_knowledge_document_is_404(
     assert r.status_code == 404
 
 
-def test_a_project_session_hands_the_model_the_full_toolset(
+def test_a_fresh_project_session_hands_the_model_the_scoping_toolset(
     agent_client: TestClient, db: Session
 ) -> None:
+    """No tracker yet, so the session is at scoping: no plot, bundle or exec tools."""
     session_id, _project = _session_with_project(db, _caller(db))
 
     r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/tools")
 
     assert r.status_code == 200
-    names = [t["name"] for t in r.json()]
-    assert {"plot", "query_policy", "get_topic_card", "read_artifact"} <= set(names)
+    names = {t["name"] for t in r.json()}
+    assert {
+        "scope_question",
+        "research_policy",
+        "read_artifact",
+        "check_artifacts",
+    } <= names
+    assert {"plot", "submit_bundle", "ensure_baseline", "run_shell"}.isdisjoint(names)
     assert all(isinstance(t["parameters"], dict) for t in r.json())
+
+
+def test_a_settled_tracker_moves_the_session_to_the_pre_bundle_toolset(
+    agent_client: TestClient, db: Session
+) -> None:
+    from pypsa_app.backend.services.project_workdir import ensure_session_dir
+    from tests.test_referee_tracker import GOOD_TRACKER
+
+    session_id, project = _session_with_project(db, _caller(db))
+    sdir = ensure_session_dir(project, uuid.UUID(session_id))
+    (sdir / "tracker.yaml").write_text(GOOD_TRACKER)
+
+    r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/tools")
+    doc = agent_client.get(
+        f"{AGENT_PREFIX}/sessions/{session_id}/knowledge/instructions"
+    )
+
+    names = {t["name"] for t in r.json()}
+    assert {"plot", "submit_bundle", "ensure_baseline"} <= names
+    assert "run_shell" not in names
+    assert "Stage: pre-bundle." in doc.json()["content"]
+
+
+def test_a_session_lists_its_subagents_with_their_tools(
+    agent_client: TestClient,
+) -> None:
+    session_id = _create_session(agent_client)
+
+    r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/subagents")
+
+    assert r.status_code == 200
+    assert [s["name"] for s in r.json()] == [
+        "scoper",
+        "policy_researcher",
+        "diagnostician",
+        "results_analyst",
+        "plotter",
+    ]
+    assert [t["name"] for t in r.json()[-1]["tools"]] == ["list_cards", "render_card"]
+
+
+def test_a_strangers_subagents_are_404(
+    agent_client: TestClient, other_user_client: TestClient, db: Session
+) -> None:
+    session_id, _project = _session_with_project(db, _caller(db))
+
+    r = other_user_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/subagents")
+
+    assert r.status_code == 404
 
 
 def test_a_session_without_a_project_lacks_the_exec_tools(

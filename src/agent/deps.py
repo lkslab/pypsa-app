@@ -1,11 +1,13 @@
 """Per-turn dependencies threaded through the agent's tools."""
 
+import asyncio
 from dataclasses import dataclass, field
 from typing import Any
 
 import httpx
 from pydantic_ai.models import Model
 
+from agent.events import TurnEvent
 from agent.executor import Executor, LocalExecutor
 from agent.schemas import ExecConfig, KnowledgeConfig, ProjectDirInfo
 
@@ -21,6 +23,10 @@ class TurnDeps:
     executor: Executor = field(default_factory=LocalExecutor)
     knowledge: KnowledgeConfig | None = None
     model: Model | None = None
+    # The outer turn's event queue. A nested agent run (see subagent.py)
+    # forwards its tool calls here and the loop merges them into the stream;
+    # None when nothing is listening (tool listings, direct tool tests).
+    events: asyncio.Queue[TurnEvent] | None = None
 
 
 def headers(deps: TurnDeps) -> dict[str, str]:

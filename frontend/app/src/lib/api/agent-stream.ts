@@ -110,9 +110,18 @@ export function useAgentTurn(sessionId: string | null, messageId: string | null)
     source.addEventListener("tool-call", (e) => {
       const data = parse<Omit<ToolCallPart, "type" | "summary">>(e, "tool-call")
       if (!data) return
+      // A nested agent's call carries its agent name and the dispatching
+      // call's id; an outer call carries neither.
       partsRef.current = [
         ...partsRef.current,
-        { type: "tool-call", id: data.id, name: data.name, args: data.args, summary: "" },
+        {
+          type: "tool-call",
+          id: data.id,
+          name: data.name,
+          args: data.args,
+          summary: "",
+          ...(data.agent ? { agent: data.agent, parent_id: data.parent_id } : {}),
+        },
       ]
       dirty = true
     })
