@@ -1,0 +1,195 @@
+from __future__ import annotations
+
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+
+from snakedispatch.transport import SSHConfig, TransportError
+from snakedispatch.transports.ssh import SSHTransport
+
+
+@pytest.fixture
+def config() -> SSHConfig:
+    return SSHConfig(host="hpc.example.com", user="testuser")
+
+
+@pytest.fixture
+def transport(config) -> SSHTransport:
+    return SSHTransport(config)
+
+
+def _ok_result(stdout: str = "", exit_status: int = 0):
+    result = MagicMock()
+    result.exit_status = exit_status
+    result.stdout = stdout
+    result.stderr = ""
+    return result
+
+
+class _RemoteProcess:
+    """Minimal async-context stand-in for an asyncssh remote process."""
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc_info):
+        return False
+
+    async def wait(self) -> int:
+        return 0
+
+
+class TestRunRetry:
+    async def test_reconnects_once_on_stale_connection_then_succeeds(self, transport):
+        mock_conn = AsyncMock()
+        mock_conn.run = AsyncMock(return_value=_ok_result("output"))
+
+        get_conn_calls = 0
+
+        async def get_conn():
+            nonlocal get_conn_calls
+            get_conn_calls += 1
+            if get_conn_calls == 1:
+                raise OSError("stale connection")
+            return mock_conn
+
+        with (
+            patch.object(transport, "_get_conn", side_effect=get_conn),
+            patch.object(transport, "_close_conn", new=AsyncMock()) as mock_close,
+        ):
+            result = await transport.run("echo hello")
+
+        mock_close.assert_called_once()
+        assert get_conn_calls == 2
+        assert result.exit_status == 0
+        assert result.stdout == "output"
+
+    async def test_raises_transport_error_after_second_failure(self, transport):
+        with (
+            patch.object(transport, "_get_conn", side_effect=OSError("gone")),
+            patch.object(transport, "_close_conn", new=AsyncMock()),
+            pytest.raises(TransportError),
+        ):
+            await transport.run("echo hello")
+
+    async def test_cwd_is_prefixed_with_cd(self, transport):
+        mock_conn = AsyncMock()
+        mock_conn.run = AsyncMock(return_value=_ok_result())
+
+        with patch.object(
+            transport, "_get_conn", new=AsyncMock(return_value=mock_conn)
+        ):
+            await transport.run("snakemake", cwd="/scratch/jobs/1")
+
+        run_cmd = mock_conn.run.call_args.args[0]
+        assert run_cmd.startswith("cd /scratch/jobs/1 && ")
+        assert run_cmd.endswith("snakemake")
+
+
+class TestSpawnDetached:
+    async def test_command_has_nohup_ampersand_and_cwd(self, transport):
+        conn = MagicMock()
+        conn.create_process = MagicMock(return_value=_RemoteProcess())
+
+        with patch.object(transport, "_get_conn", new=AsyncMock(return_value=conn)):
+            await transport.spawn_detached(".pypsa-app/.run.sh", cwd="/scratch/jobs/1")
+
+        cmd = conn.create_process.call_args.args[0]
+        assert "nohup bash .pypsa-app/.run.sh" in cmd
+        assert cmd.rstrip().endswith("&")
+        assert "/scratch/jobs/1" in cmd
+
+
+class TestKillGroupAndCancelSchedulerJobs:
+    async def test_kill_group_builds_expected_command(self, transport):
+        calls: list[str] = []
+
+        async def run_ssh(cmd, **kwargs):
+            calls.append(cmd)
+            return _ok_result()
+
+        with patch.object(transport, "_run_ssh", side_effect=run_ssh):
+            ok = await transport.kill_group(1234, 15)
+
+        assert ok is True
+        assert "kill -15 -- -$(ps -o pgid= -p 1234 | tr -d ' ')" in calls[0]
+
+    async def test_kill_group_false_on_nonzero_exit(self, transport):
+        async def run_ssh(cmd, **kwargs):
+            return _ok_result(exit_status=1)
+
+        with patch.object(transport, "_run_ssh", side_effect=run_ssh):
+            assert await transport.kill_group(1234, 15) is False
+
+    async def test_cancel_scheduler_jobs_builds_expected_command(self, transport):
+        calls: list[str] = []
+
+        async def run_ssh(cmd, **kwargs):
+            calls.append(cmd)
+            return _ok_result()
+
+        with patch.object(transport, "_run_ssh", side_effect=run_ssh):
+            await transport.cancel_scheduler_jobs("/scratch/jobs/1")
+
+        cmd = calls[0]
+        assert "squeue --user=testuser" in cmd
+        assert "/scratch/jobs/1" in cmd
+        assert "scancel" in cmd
+
+
+class TestProbe:
+    async def test_returns_false_on_os_error(self, transport):
+        with patch.object(transport, "_run_ssh", side_effect=OSError("down")):
+            assert await transport.probe() is False
+
+    async def test_returns_true_on_success(self, transport):
+        with patch.object(
+            transport, "_run_ssh", new=AsyncMock(return_value=_ok_result())
+        ):
+            assert await transport.probe() is True
+
+    async def test_returns_false_on_nonzero_exit(self, transport):
+        with patch.object(
+            transport,
+            "_run_ssh",
+            new=AsyncMock(return_value=_ok_result(exit_status=1)),
+        ):
+            assert await transport.probe() is False
+
+
+class TestProxyJump:
+    async def test_opens_tunnel_and_passes_it_to_connect(self):
+        config = SSHConfig(
+            host="hpc.example.com",
+            user="testuser",
+            proxy_jump="jump@bastion.example.com",
+        )
+        transport = SSHTransport(config)
+
+        mock_tunnel = MagicMock()
+        mock_conn = MagicMock()
+        mock_conn.is_closed = MagicMock(return_value=False)
+
+        connect_calls: list[tuple[tuple, dict]] = []
+        call_index = 0
+
+        async def mock_connect(*args, **kwargs):
+            nonlocal call_index
+            connect_calls.append((args, kwargs))
+            call_index += 1
+            return mock_tunnel if call_index == 1 else mock_conn
+
+        with patch(
+            "snakedispatch.transports.ssh.asyncssh.connect",
+            side_effect=mock_connect,
+        ):
+            conn = await transport._get_conn()
+
+        assert conn is mock_conn
+        assert len(connect_calls) == 2
+        first_args, first_kwargs = connect_calls[0]
+        assert first_args == ("bastion.example.com",)
+        assert first_kwargs["username"] == "jump"
+        _, second_kwargs = connect_calls[1]
+        assert second_kwargs["host"] == "hpc.example.com"
+        assert second_kwargs["tunnel"] is mock_tunnel
