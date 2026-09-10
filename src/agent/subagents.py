@@ -14,8 +14,14 @@ from typing import Any
 from pydantic_ai import Agent
 
 from agent.deps import TurnDeps
+from agent.diagnostician import (
+    DIAGNOSTICIAN_INSTRUCTIONS,
+    DiagnosticianDeps,
+    diagnostician_agent,
+)
 from agent.plotter import PLOTTER_INSTRUCTIONS, PlotterDeps, plotter_agent
 from agent.policy_researcher import POLICY_INSTRUCTIONS, PolicyDeps, policy_agent
+from agent.results_analyst import RESULTS_INSTRUCTIONS, ResultsDeps, results_agent
 from agent.scoper import SCOPER_INSTRUCTIONS, ScoperDeps, scoper_agent
 
 
@@ -48,6 +54,22 @@ SUBAGENTS: dict[str, SubagentSpec] = {
         instructions=POLICY_INSTRUCTIONS,
         source="src/agent/policy_researcher.py",
         stub_deps=lambda deps: PolicyDeps(turn=deps, question="", country=""),
+    ),
+    "diagnostician": SubagentSpec(
+        name="diagnostician",
+        agent=diagnostician_agent,
+        instructions=DIAGNOSTICIAN_INSTRUCTIONS,
+        source="src/agent/diagnostician.py",
+        stub_deps=lambda deps: DiagnosticianDeps(turn=deps, run_id=""),
+    ),
+    "results_analyst": SubagentSpec(
+        name="results_analyst",
+        agent=results_agent,
+        instructions=RESULTS_INSTRUCTIONS,
+        source="src/agent/results_analyst.py",
+        stub_deps=lambda deps: ResultsDeps(
+            turn=deps, run_id="", question_is_delta=True
+        ),
     ),
     "plotter": SubagentSpec(
         name="plotter",

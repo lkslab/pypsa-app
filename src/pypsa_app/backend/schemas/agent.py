@@ -185,10 +185,18 @@ class AgentRunCreatedResponse(BaseModel):
 class AgentRunStatusResponse(BaseModel):
     run_id: UUID
     status: str
+    kind: str
     exit_code: int | None = None
     jobs_finished: int | None = None
     total_job_count: int | None = None
     completed_at: datetime | None = None
+    # The last log lines of a failed run, for the diagnostician; null otherwise.
+    log_tail: str | None = None
+    # A settled bundle run's network, workdir-relative, and the baseline it
+    # compares against, for the results analyst; null for any other run.
+    network_path: str | None = None
+    model: str | None = None
+    variant: str | None = None
 
 
 class AgentNetworkPromotedResponse(BaseModel):

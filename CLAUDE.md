@@ -157,7 +157,7 @@ The assistant's knowledge base is the `src/pypsa_app/knowledge` submodule (priva
 `lkslab/zygon-knowledge`), shipped as `pypsa_app` package data and read in place at
 `settings.knowledge_path` — bump the gitlink to ship new knowledge content, and edit cards in that
 checkout to try content in place. `src/agent/knowledge.py` resolves cards under that root and the
-retrieval toolset (`src/agent/knowledge_tools.py`) is hidden when the turn carries no knowledge
+two research dispatches (`src/agent/scope_tools.py`) are hidden when the turn carries no knowledge
 config. The Docker image and the wheel refuse to build without the tree (`make knowledge`
 initialises it; CI uses the `KNOWLEDGE_REPO_TOKEN` Actions secret), so unit tests never need it and
 point at `tests/fixtures/knowledge` instead. The tree's layout is `topics/` (one card per topic, a
@@ -167,11 +167,28 @@ marker: a topic is listed for a model when it has a section for it, and everythi
 `archive/` is usable.
 
 `src/agent/interview.py` holds the assistant's whole instruction text as plain string constants,
-`CONSULTANT` always on and `STUDY` the interview method for a project session, so the wording that
-drives every turn lives in one place instead of scattered per-toolset fragments. `src/agent/policy_tools.py`
-exposes the country policy registry (`get_policy_coverage`, `query_policy`) as two model-facing tools,
-coverage checked before any table query, so a study's Policy Context section cites real targets and
-rules instead of the model's memory.
+`CONSULTANT` always on, `STUDY_CORE` the artifact contract of a project session, and `STUDY_STAGES`
+one block per referee stage, so the wording that drives every turn lives in one place and a turn
+reads only the block for its stage. The backend computes the stage (`services/agent/stage.py`:
+post-oracle once a bundle run completed, pre-bundle once the tracker's pre-bundle keys are settled,
+scoping otherwise) and passes it as `ProjectDirInfo.stage`; the toolsets' `prepare` hooks gate on it
+(baseline runs, `plot` and `submit_bundle` from pre-bundle; `promote_network`, `attach_figure` and the
+post-oracle dispatches from post-oracle), and the artifact writes are checked at it.
+
+The consultant never reads a card, queries a table, debugs a run or picks a results figure itself:
+it dispatches a nested agent as a tool and relays the typed brief. `src/agent/subagent.py`
+(`run_nested`) runs every nested agent on the turn's model and usage counter, capped in requests, with
+its tool calls forwarded into the turn's event queue tagged `agent`/`parent_id`, which `loop._merge`
+streams live and the Context tab lists under the dispatching call; `src/agent/subagents.py` registers
+each one so the tab can also show its instructions and tools (`subagents/<name>/...`). The agents:
+`scoper.py` (`scope_question`: data quality, one topic card, its recipes and methods, over
+`knowledge_tools.py`'s impls), `policy_researcher.py` (`research_policy`: coverage then rows, over
+`policy_tools.py`'s impls, each item carrying the name, source URL, table and record id a Policy
+Context bullet needs), `diagnostician.py` (`diagnose_run`: log tail, inspection, a dry-run-validated
+config fix, over `workdir.py`'s impls; never dispatches), `results_analyst.py` (`analyse_results`:
+the four Results figures on the run's network through the plotter, with anchors and numbers) and
+`plotter.py` (`plot`). `GET /agent/runs/{id}` carries a failed run's log tail and a bundle run's
+network, model and variant so the last two self-serve.
 
 ### Frontend (`frontend/app/`)
 

@@ -7,7 +7,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.api.deps import get_db
+from pypsa_app.backend.api.deps import get_backend_registry, get_db
 from pypsa_app.backend.api.routes.agent.backchannel.auth import (
     TurnContext,
     get_turn_context,
@@ -18,6 +18,9 @@ from pypsa_app.backend.schemas.agent import (
     AgentRunCreatedResponse,
     AgentRunStatusResponse,
 )
+from pypsa_app.backend.services.agent.bundle import bundle_run_network
+from pypsa_app.backend.services.agent.resume import FAILURE_STATUSES, log_tail
+from pypsa_app.backend.services.backend_registry import BackendRegistry
 from pypsa_app.backend.services.run_dispatch import (
     RunCreateParams,
     dispatch_run,
@@ -81,21 +84,31 @@ def get_agent_run(
     run_id: uuid.UUID,
     db: Annotated[Session, Depends(get_db)],
     context: Annotated[TurnContext, Depends(get_turn_context)],
+    registry: Annotated[BackendRegistry, Depends(get_backend_registry)],
 ) -> AgentRunStatusResponse:
-    """Status of a run linked to this turn's session, read from the DB only.
+    """Status of a run linked to this turn's session, read from the DB.
 
     The run's own flow keeps the row fresh (with the reconcile loop as crash
-    net), so this never calls snakedispatch. A run not linked to this session
-    is a 404, same as a missing one, to not leak it.
+    net), so the status never calls snakedispatch. A failed run carries its
+    log tail, the same lines the resume message shows, for the
+    diagnostician; a bundle run carries the network it produced and the
+    baseline it compares against, for the results analyst. A run not linked
+    to this session is a 404, same as a missing one, to not leak it.
     """
     run = db.get(Run, run_id)
     if run is None or run.agent_session_id != context.turn.session.id:
         raise HTTPException(404, "Run not found")
+    network = bundle_run_network(db, run)
     return AgentRunStatusResponse(
         run_id=run.id,
         status=run.status,
+        kind=run.kind,
         exit_code=run.exit_code,
         jobs_finished=run.jobs_finished,
         total_job_count=run.total_job_count,
         completed_at=run.completed_at,
+        log_tail=log_tail(run, registry) if run.status in FAILURE_STATUSES else None,
+        network_path=network.network_path if network else None,
+        model=network.model if network else None,
+        variant=network.variant if network else None,
     )
