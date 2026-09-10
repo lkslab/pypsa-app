@@ -325,4 +325,52 @@ describe("ChatMessage tool strip with subagents", () => {
     expect(entries[1].className).toContain("pl-5")
     expect(screen.getAllByText("render_card")).toHaveLength(1)
   })
+
+  const scoped = (summary: string): MessagePart[] => [
+    { type: "tool-call", id: "s1", name: "scope_question", args: { question: "storage?" }, summary },
+    {
+      type: "tool-call",
+      id: "n1",
+      name: "get_topic_card",
+      args: { topic_id: "storage-dispatch" },
+      summary,
+      agent: "scoper",
+      parent_id: "s1",
+    },
+  ]
+
+  it("tags the header with the dispatched subagent, and the tag unfolds the tool list", async () => {
+    renderTurn(assistantTurn([...scoped("ok"), { type: "text", text: "Storage is covered." }]))
+    const tag = screen.getByTitle("The assistant dispatched the Scoper subagent. Show its calls.")
+    expect(tag.textContent).toContain("dispatched Scoper")
+    expect(tag.getAttribute("data-state")).toBe("done")
+    expect(document.querySelectorAll('[data-slot="ai-tool-entry"]')).toHaveLength(0)
+
+    await userEvent.setup().click(tag)
+
+    const entries = document.querySelectorAll('[data-slot="ai-tool-entry"]')
+    expect(entries).toHaveLength(2)
+    expect(entries[1].getAttribute("data-agent")).toBe("scoper")
+    expect(entries[1].textContent).toContain("Scoper")
+    expect(entries[0].textContent).toContain("→ Scoper")
+  })
+
+  it("spins the tag while the dispatch is still running", () => {
+    renderTurn({ ...assistantTurn(scoped("")), status: "streaming" })
+    const tag = document.querySelector('[data-slot="ai-dispatch-tag"]')
+    expect(tag?.getAttribute("data-state")).toBe("running")
+  })
+
+  it("shows one tag per subagent however often it was dispatched, none without a dispatch", () => {
+    renderTurn(
+      assistantTurn([
+        ...scoped("ok"),
+        { type: "tool-call", id: "s2", name: "scope_question", args: { question: "wind?" }, summary: "ok" },
+      ]),
+    )
+    expect(document.querySelectorAll('[data-slot="ai-dispatch-tag"]')).toHaveLength(1)
+
+    renderTurn(assistantTurn([{ type: "tool-call", id: "r1", name: "read_file", args: { path: "a" }, summary: "ok" }]))
+    expect(document.querySelectorAll('[data-slot="ai-dispatch-tag"]')).toHaveLength(1)
+  })
 })

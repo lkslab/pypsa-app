@@ -42,6 +42,8 @@ export interface ContextCall {
   agent?: string
   /** The ordinal of the call that dispatched the subagent making this one. */
   parentOrdinal?: number
+  /** The subagent this call dispatched, when it is a dispatch tool. */
+  dispatches?: string
   /** The argument that says what the call was about, one line. */
   summary: string
   /** The stored result summary, when the turn recorded one. */
@@ -65,6 +67,30 @@ export const SUBAGENTS_PATH = "subagents"
 /** The knowledge tools' default model, matching `DEFAULT_MODEL` on the agent side. */
 const DEFAULT_MODEL = "pypsa-eur"
 
+/** How a reader sees each subagent; the registry keys stay machine names. */
+const SUBAGENT_LABEL: Record<string, string> = {
+  scoper: "Scoper",
+  policy_researcher: "Policy researcher",
+  diagnostician: "Run diagnostician",
+  results_analyst: "Results analyst",
+  plotter: "Plotter",
+}
+
+/** A subagent's readable name; an unmapped one shows as it is. */
+export const subagentLabel = (name: string): string => SUBAGENT_LABEL[name] ?? name
+
+/** The subagent each dispatch tool runs; keep in step with src/agent/subagents.py. */
+const DISPATCHES: Record<string, string> = {
+  scope_question: "scoper",
+  research_policy: "policy_researcher",
+  diagnose_run: "diagnostician",
+  analyse_results: "results_analyst",
+  plot: "plotter",
+}
+
+/** The subagent a tool dispatches, or undefined for a tool that does its own work. */
+export const dispatchedAgent = (tool: string): string | undefined => DISPATCHES[tool]
+
 /** How a knowledge tab is named: the document's last segment, or Instructions. */
 export function knowledgeTitle(path: string): string {
   if (path === INSTRUCTIONS_PATH) return "Instructions"
@@ -72,11 +98,12 @@ export function knowledgeTitle(path: string): string {
   if (path === SUBAGENTS_PATH) return "Subagents"
   if (path.startsWith("policy/")) return path.slice("policy/".length)
   if (path.startsWith(`${SUBAGENTS_PATH}/`)) {
-    // subagents/<name>/instructions -> "<name> instructions",
-    // subagents/<name>/tools/<tool> -> "<name> · <tool>"
+    // subagents/<name>/instructions -> "<Label> instructions",
+    // subagents/<name>/tools/<tool> -> "<Label> · <tool>"
     const [name, shelf, tool] = path.split("/").slice(1)
-    if (shelf === INSTRUCTIONS_PATH) return `${name} instructions`
-    return tool ? `${name} · ${tool}` : `${name} tools`
+    const label = subagentLabel(name)
+    if (shelf === INSTRUCTIONS_PATH) return `${label} instructions`
+    return tool ? `${label} · ${tool}` : `${label} tools`
   }
   return basename(path)
 }
@@ -248,6 +275,8 @@ export function sessionContext(messages: AgentMessageResponse[]): SessionContext
         const parent = part.parent_id ? ordinals.get(part.parent_id) : undefined
         if (parent) call.parentOrdinal = parent
       }
+      const dispatched = dispatchedAgent(part.name)
+      if (dispatched) call.dispatches = dispatched
       const doc = knowledgeDocument(part.name, args)
       if (doc) {
         call.target = touch({ kind: "knowledge", ...doc }, "read", ordinal)

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { AgentMessageResponse } from "@/lib/api/client"
-import { callSummary, knowledgeTitle, sessionContext, toolTone } from "./context"
+import { callSummary, dispatchedAgent, knowledgeTitle, sessionContext, subagentLabel, toolTone } from "./context"
 
 type Part = NonNullable<AgentMessageResponse["parts"]["parts"]>[number]
 
@@ -178,6 +178,20 @@ describe("sessionContext with subagents", () => {
       { path: "topics/storage-dispatch", kind: "knowledge", reads: 1, writes: 0, calls: [2] },
     ])
     expect(ctx.calls[1].parentOrdinal).toBe(1)
+    expect(ctx.calls[0].dispatches).toBe("scoper")
+    expect(ctx.calls[1].dispatches).toBeUndefined()
+  })
+
+  it("names each subagent for a reader and knows which tool dispatches it", () => {
+    expect(subagentLabel("scoper")).toBe("Scoper")
+    expect(subagentLabel("policy_researcher")).toBe("Policy researcher")
+    expect(subagentLabel("diagnostician")).toBe("Run diagnostician")
+    expect(subagentLabel("results_analyst")).toBe("Results analyst")
+    expect(subagentLabel("plotter")).toBe("Plotter")
+    expect(subagentLabel("newcomer")).toBe("newcomer")
+    expect(dispatchedAgent("scope_question")).toBe("scoper")
+    expect(dispatchedAgent("analyse_results")).toBe("results_analyst")
+    expect(dispatchedAgent("read_file")).toBeUndefined()
   })
 
   it("leaves a nested call unparented when its parent is not in the session", () => {
@@ -200,8 +214,8 @@ describe("sessionContext with subagents", () => {
 
   it("names subagent documents by subagent and shelf", () => {
     expect(knowledgeTitle("subagents")).toBe("Subagents")
-    expect(knowledgeTitle("subagents/plotter/instructions")).toBe("plotter instructions")
-    expect(knowledgeTitle("subagents/plotter/tools")).toBe("plotter tools")
-    expect(knowledgeTitle("subagents/plotter/tools/render_card")).toBe("plotter · render_card")
+    expect(knowledgeTitle("subagents/plotter/instructions")).toBe("Plotter instructions")
+    expect(knowledgeTitle("subagents/plotter/tools")).toBe("Plotter tools")
+    expect(knowledgeTitle("subagents/plotter/tools/render_card")).toBe("Plotter · render_card")
   })
 })
