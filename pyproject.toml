@@ -55,8 +55,8 @@ dependencies = [
 
 [project.optional-dependencies]
 # Server mode backend: PostgreSQL and Redis (sessions + cache).
-# asyncssh powers the vendored snakedispatch service's (src/snakedispatch)
-# optional SlurmSSH backend.
+# asyncssh powers the vendored snakedispatch launcher's (src/snakedispatch)
+# optional SSH transport, for a remote HPC head node.
 server = [
     "psycopg2-binary>=2.9,<3",
     "redis>=6.4,<9",

@@ -179,6 +179,7 @@ services:
         # compose commands never need it, the Dockerfile requires it at build time.
         SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP: ${PYPSA_APP_VERSION:-}
     container_name: pypsa-app-snakedispatch
+    restart: unless-stopped
     # watchfiles restarts the app on src changes, matching the API's --reload.
     command: ["watchfiles", "--filter", "python", "uvicorn snakedispatch.main:app --host 0.0.0.0 --port 8000", "/app/src"]
     environment:
