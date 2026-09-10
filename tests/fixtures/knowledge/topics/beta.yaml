@@ -1,0 +1,20 @@
+id: beta
+title: Hydrogen network build-out
+question: How much hydrogen pipeline capacity does the model build?
+when_to_use:
+- The user asks about hydrogen pipelines or pipeline retrofits.
+models:
+- model: pypsa-earth
+  coverage: partial
+  gap_assessment: >-
+    Only the pipeline retrofit assumptions are written up; no executable
+    recipe exists yet.
+  recipes:
+    generation_conversion: []
+    demand: []
+  methods: []
+  defaults: []
+  plots: []
+  version_anchor:
+    ref: 1a2b3c4d
+    date: "2026-01-01"

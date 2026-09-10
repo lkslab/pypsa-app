@@ -200,6 +200,7 @@ def _build_payload(  # noqa: PLR0913, PLR0917 aggregates the full turn context i
         "knowledge": {
             "root": str(settings.knowledge_path),
             "token": settings.knowledge_repo_token,
+            "pinned": settings.knowledge_pinned,
         },
     }
 

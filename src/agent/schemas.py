@@ -46,6 +46,9 @@ class ProjectDirInfo(BaseModel):
 class KnowledgeConfig(BaseModel):
     root: str
     token: str | None = None
+    # False: root is a working checkout the operator edits in place, used as-is
+    # and never fetched or reset to the pinned revision.
+    pinned: bool = True
 
 
 class TurnRequest(BaseModel):

@@ -88,6 +88,17 @@ class Settings(BaseSettings):
         json_schema_extra={"category": "Application"},
     )
 
+    knowledge_pinned: bool = Field(
+        default=True,
+        description=(
+            "Keep the knowledge base checkout at the revision this release pins, "
+            "fetching and resetting it as needed. Set to false to use KNOWLEDGE_DIR "
+            "as-is, never fetched or reset, for editing knowledge content in place "
+            "(requires KNOWLEDGE_DIR)."
+        ),
+        json_schema_extra={"category": "Application"},
+    )
+
     map_style_url: str = Field(
         default="https://tiles.openfreemap.org/styles/positron",
         description="MapLibre style URL used for the map lens in light mode",
@@ -693,6 +704,9 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_mode_matrix(self) -> Self:
+        if not self.knowledge_pinned and not self.knowledge_dir:
+            msg = "KNOWLEDGE_PINNED=false requires KNOWLEDGE_DIR"
+            raise ValueError(msg)
         # Must run before resolve_database_url, whose assignment would mark
         # database_url as user-set for every local-mode Settings() otherwise.
         if self.is_local:

@@ -11,6 +11,7 @@ Environment variables for PyPSA App.
 | `DATA_DIR` | File storage directory to store application data and network files | - | both |
 | `PROJECTS_ROOT` | Root directory for project workdirs. Defaults to a directory inside data_dir. | - | server |
 | `KNOWLEDGE_DIR` | Root directory for the assistant's knowledge base checkout. Defaults to a directory inside data_dir. | - | both |
+| `KNOWLEDGE_PINNED` | Keep the knowledge base checkout at the revision this release pins, fetching and resetting it as needed. Set to false to use KNOWLEDGE_DIR as-is, never fetched or reset, for editing knowledge content in place (requires KNOWLEDGE_DIR). | `true` | both |
 | `MAP_STYLE_URL` | MapLibre style URL used for the map lens in light mode | `https://tiles.openfreemap.org/styles/positron` | both |
 | `MAP_STYLE_URL_DARK` | MapLibre style URL used for the map lens in dark mode | `https://tiles.openfreemap.org/styles/dark` | both |
 | `CORS_ORIGINS` | Comma-separated list of allowed CORS origins for the separate frontend | `http://localhost:5173,http://localhost:5174` | server |

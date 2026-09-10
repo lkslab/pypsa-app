@@ -34,38 +34,39 @@ def _doc(path: str, **filters: object):
 
 
 def test_topic_card_renders_as_yaml_with_its_title() -> None:
-    doc = _doc("pypsa-eur/topics/alpha")
+    doc = _doc("topics/alpha")
 
     assert doc.kind == "knowledge"
-    assert doc.path == "pypsa-eur/topics/alpha"
+    assert doc.path == "topics/alpha"
     assert doc.title == "Onshore wind expansion"
-    assert doc.source == "cookbooks/pypsa-eur/topics/alpha.yaml"
+    assert doc.source == "topics/alpha.yaml"
     assert yaml.safe_load(doc.content)["question"].startswith("How much onshore")
 
 
-def test_topic_index_lists_the_models_cards() -> None:
-    doc = _doc("pypsa-eur/topics")
+def test_topic_index_lists_every_card_with_its_models() -> None:
+    doc = _doc("topics")
 
     rows = yaml.safe_load(doc.content)
-    assert [row["id"] for row in rows][:1] == ["alpha"]
-    assert doc.title == "Topics for pypsa-eur"
-    assert doc.source == "cookbooks/pypsa-eur/topics"
+    assert [row["id"] for row in rows] == ["alpha", "beta"]
+    assert rows[0]["coverage"] == {"pypsa-eur": "ready"}
+    assert doc.title == "Topics"
+    assert doc.source == "topics"
 
 
 @pytest.mark.parametrize(
     ("path", "key", "source"),
     [
         (
-            "pypsa-eur/recipes/generation_conversion/wind",
+            "recipes/generation_conversion/wind",
             "id",
-            "cookbooks/pypsa-eur/generation_conversion/wind.yaml",
+            "recipes/generation_conversion/wind.yaml",
         ),
-        ("pypsa-eur/methods/flat", "family", "cookbooks/methods/flat.yaml"),
-        ("pypsa-eur/methods/dir", "id", "cookbooks/methods/dir/spec.yaml"),
+        ("methods/flat", "family", "methods/flat.yaml"),
+        ("methods/dir", "id", "methods/dir/spec.yaml"),
         (
-            "pypsa-eur/data-quality/de",
+            "data-quality/pypsa-eur/de",
             "scorecard",
-            "cookbooks/pypsa-eur/data_quality/countries/DE.yaml",
+            "data_quality/pypsa-eur/countries/DE.yaml",
         ),
     ],
 )
@@ -81,12 +82,14 @@ def test_the_other_shelves_resolve_and_name_their_file(
 @pytest.mark.parametrize(
     "path",
     [
-        "pypsa-eur/topics/nope",
-        "pypsa-eur/recipes/wrong-book/wind",
-        "pypsa-eur/methods/../secret",
-        "pypsa-mars/topics/alpha",
+        "topics/nope",
+        "recipes/wrong-book/wind",
+        "methods/../secret",
+        "data-quality/pypsa-mars/de",
+        "data-quality/de",
         "pypsa-eur",
-        "pypsa-eur/topics/alpha/extra",
+        "pypsa-eur/topics/alpha",
+        "topics/alpha/extra",
         "policy/DE",
         "policy/DE/not-a-table",
         "",
@@ -102,7 +105,7 @@ def test_policy_coverage_replays_the_registry_verdicts() -> None:
 
     assert doc.kind == "policy"
     assert doc.path == "policy/DE/coverage"
-    assert doc.source == "data/energy_brockhaus/coverage.csv"
+    assert doc.source == "policy/coverage.csv"
     assert yaml.safe_load(doc.content)["targets"] == "complete"
 
 
@@ -110,7 +113,7 @@ def test_policy_table_carries_the_filters_it_was_narrowed_with() -> None:
     doc = _doc("policy/DE/targets", year=2030, technology="wind_offshore")
 
     body = yaml.safe_load(doc.content)
-    assert doc.source == "data/energy_brockhaus/targets.csv"
+    assert doc.source == "policy/targets.csv"
     assert body["filters"] == {"year": 2030, "technology": "wind_offshore"}
     assert body["rows"]
     assert all(row["technology"] == "wind_offshore" for row in body["rows"])

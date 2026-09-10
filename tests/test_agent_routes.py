@@ -1663,9 +1663,7 @@ def test_owner_reads_a_knowledge_card_the_session_consulted(
     monkeypatch.setattr(settings, "knowledge_dir", str(KNOWLEDGE_FIXTURES))
     session_id, _project = _session_with_project(db, _caller(db))
 
-    r = agent_client.get(
-        f"{AGENT_PREFIX}/sessions/{session_id}/knowledge/pypsa-eur/topics/alpha"
-    )
+    r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/knowledge/topics/alpha")
 
     assert r.status_code == 200
     body = r.json()

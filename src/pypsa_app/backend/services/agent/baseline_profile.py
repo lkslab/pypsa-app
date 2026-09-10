@@ -7,7 +7,7 @@ pure function seam over an explicit knowledge root and workdir. Zygon's
 snakemake-binary resolution and per-model env knobs are not ported: this app
 always invokes the standard toolchain, never a machine-local override.
 
-A model's profile lives at `fixtures/recipes/baseline-<model>/manifest.yaml`
+A model's profile lives at `baselines/<model>/manifest.yaml`
 under the knowledge root, alongside its `config[.<variant>].yaml` overlays,
 the reference GB config plus per-country variants.
 """
@@ -44,13 +44,13 @@ class BaselineProfile(BaseModel):
     verify: dict[str, str]
 
 
-def _recipe_dir(knowledge_root: Path, model: ModelName) -> Path:
-    return knowledge_root / "fixtures" / "recipes" / f"baseline-{model}"
+def _baseline_dir(knowledge_root: Path, model: ModelName) -> Path:
+    return knowledge_root / "baselines" / model
 
 
 def load_profile(knowledge_root: Path, model: ModelName) -> BaselineProfile:
     """The model's baseline profile, read from the knowledge base's manifest."""
-    path = _recipe_dir(knowledge_root, model) / "manifest.yaml"
+    path = _baseline_dir(knowledge_root, model) / "manifest.yaml"
     if not path.is_file():
         msg = f"knowledge base has no baseline profile for {model}"
         raise ProfileError(msg)
@@ -70,12 +70,12 @@ def load_profile(knowledge_root: Path, model: ModelName) -> BaselineProfile:
 
 def list_variants(knowledge_root: Path, model: ModelName) -> list[str]:
     """The model's config variant file names, `DEFAULT_VARIANT` first, rest sorted."""
-    recipe_dir = _recipe_dir(knowledge_root, model)
-    if not recipe_dir.is_dir():
+    baseline_dir = _baseline_dir(knowledge_root, model)
+    if not baseline_dir.is_dir():
         msg = f"knowledge base has no baseline profile for {model}"
         raise ProfileError(msg)
     names = [
-        p.name for p in recipe_dir.glob("config*.yaml") if VARIANT_RE.match(p.name)
+        p.name for p in baseline_dir.glob("config*.yaml") if VARIANT_RE.match(p.name)
     ]
     rest = sorted(name for name in names if name != DEFAULT_VARIANT)
     return ([DEFAULT_VARIANT] if DEFAULT_VARIANT in names else []) + rest
@@ -86,7 +86,7 @@ def read_variant(knowledge_root: Path, model: ModelName, variant: str) -> str:
     if not VARIANT_RE.match(variant):
         msg = f"'{variant}' is not a valid baseline config variant name"
         raise ProfileError(msg)
-    path = _recipe_dir(knowledge_root, model) / variant
+    path = _baseline_dir(knowledge_root, model) / variant
     if not path.is_file():
         msg = f"no such baseline config variant: {variant}"
         raise ProfileError(msg)

@@ -1,7 +1,7 @@
 """Policy registry tools and the trimming they apply to raw registry rows.
 
 The tools are thin over `agent.registry`, so these tests run against the same
-mini energy_brockhaus fixture the registry tests use and never clone.
+mini policy registry fixture the registry tests use and never clone.
 `knowledge_tools._ready` is primed with the fixture root so `ensure_root`
 never reaches git. What is worth pinning here is the shape the model sees,
 coverage first, one table per call, rows capped and trimmed to model-facing
@@ -141,7 +141,7 @@ async def test_query_over_the_cap_returns_forty_rows_and_narrowing_note(
 ) -> None:
     root = tmp_path / "knowledge"
     shutil.copytree(FIXTURE_ROOT, root)
-    table_dir = root / "data" / "energy_brockhaus"
+    table_dir = root / "policy"
     header = (
         "record_id,country,technology,model_carrier,asset_name,operator,"
         "capacity_value,capacity_unit,status,year,retire_year,lat,lon,source,"
@@ -173,7 +173,7 @@ async def test_query_missing_table_raises_model_retry_without_a_path(
     deps: TurnDeps, ready: set[str], tmp_path: Path
 ) -> None:
     root = tmp_path / "knowledge"
-    (root / "data" / "energy_brockhaus").mkdir(parents=True)
+    (root / "policy").mkdir(parents=True)
     ready.add(str(root))
     deps.knowledge = KnowledgeConfig(root=str(root))
 
@@ -193,7 +193,7 @@ async def test_query_missing_taxonomy_raises_model_retry_without_a_path(
     same as query's, since it runs before `query` is ever reached."""
     root = tmp_path / "knowledge"
     shutil.copytree(FIXTURE_ROOT, root)
-    (root / "data" / "energy_brockhaus" / "technology_taxonomy.csv").unlink()
+    (root / "policy" / "technology_taxonomy.csv").unlink()
     ready.add(str(root))
     deps.knowledge = KnowledgeConfig(root=str(root))
 

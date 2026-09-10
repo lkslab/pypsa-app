@@ -218,6 +218,7 @@ def test_build_payload_knowledge_root_and_token(
     assert payload["knowledge"] == {
         "root": str(turns.settings.knowledge_path),
         "token": None,
+        "pinned": True,
     }
 
 

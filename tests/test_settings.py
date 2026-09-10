@@ -1,5 +1,7 @@
 """Auth-related settings validation."""
 
+from pathlib import Path
+
 import pytest
 from pydantic import ValidationError
 
@@ -141,3 +143,13 @@ def test_oidc_fields_are_server_only() -> None:
             oidc_only=True,
             oidc_initial_admin="admin@example.com",
         )
+
+
+def test_unpinned_knowledge_requires_a_directory() -> None:
+    with pytest.raises(ValueError, match="requires KNOWLEDGE_DIR"):
+        Settings(knowledge_pinned=False)
+
+
+def test_unpinned_knowledge_with_a_directory_is_accepted(tmp_path: Path) -> None:
+    s = Settings(knowledge_pinned=False, knowledge_dir=str(tmp_path))
+    assert s.knowledge_path == tmp_path

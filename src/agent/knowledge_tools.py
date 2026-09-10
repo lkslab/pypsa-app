@@ -4,13 +4,13 @@ The resolver in `agent.knowledge` hands back whole cards. These tools decide
 what of a card the model is allowed to see, under two rules. One card per
 call, never a top-k dump, so the model reads what it retrieved instead of
 skimming ten near-matches. And the honest part of a card comes first, a topic
-leads with `coverage` and `gap_assessment`, a v1 topic says outright that it
-cannot scope a study, and a draft method says it is not a promise. A model
-that never sees the caveats writes confident nonsense about them.
+leads with `coverage` and `gap_assessment`. A model that never sees the
+caveats writes confident nonsense about them.
 
-Recipes and methods are written for several models at once. A tool returns
-only the section for the model in front of the user, so an earth-only carrier
-list can never be read as advice about a eur network.
+Topics, recipes and methods are written for several models at once. A tool
+returns only the section for the model in front of the user, so a topic's
+coverage verdict is the verdict for that model and never a neighbour's, and an
+earth-only carrier list can never be read as advice about a eur network.
 
 The whole toolset is hidden when the turn carries no knowledge config, and each
 call first makes sure the checkout is on disk. That check shells out to git, so
@@ -33,11 +33,6 @@ from agent import knowledge
 from agent.deps import TurnDeps
 from agent.knowledge import KnowledgeError, Model, RecipeBook
 
-V1_TOPIC_NOTE = (
-    "This topic has no v2 wiring yet and cannot scope a study. Say so and stop."
-)
-DRAFT_METHOD_NOTE = "Draft on this model: it does not exist for promises to the user."
-
 # Roots this process has already fetched, so the git check is paid once.
 _ready: set[str] = set()
 
@@ -50,6 +45,7 @@ _ready: set[str] = set()
 _locks: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = (
     weakref.WeakKeyDictionary()
 )
+
 
 knowledge_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
 
@@ -97,6 +93,14 @@ async def ensure_root(deps: TurnDeps) -> Path:
     root = Path(config.root)
     if config.root in _ready:
         return root
+    if not config.pinned:
+        # An operator's working checkout: read in place, never fetch or reset,
+        # so uncommitted card edits survive the first tool call.
+        if not knowledge.is_checkout(root):
+            msg = "The knowledge base directory has no topics."
+            raise ModelRetry(msg)
+        _ready.add(config.root)
+        return root
     async with _fetch_lock():
         # Whoever waited here may have been waiting for this very root.
         if config.root in _ready:
@@ -125,7 +129,7 @@ def _section(doc: dict[str, Any], model: Model) -> dict[str, Any]:
 
 
 async def list_topics_impl(deps: TurnDeps, model: Model) -> list[dict[str, Any]]:
-    """Topic summary rows for a model, ranked."""
+    """Topic summary rows for a model, sorted by id."""
     root = await ensure_root(deps)
     with _model_facing():
         return knowledge.list_topics(root, model)
@@ -134,30 +138,25 @@ async def list_topics_impl(deps: TurnDeps, model: Model) -> list[dict[str, Any]]
 async def get_topic_card_impl(
     deps: TurnDeps, model: Model, topic_id: str
 ) -> dict[str, Any]:
-    """One topic card, coverage first, with v1 cards flagged unusable."""
+    """One topic card reduced to the model's section, coverage first."""
     root = await ensure_root(deps)
     with _model_facing():
-        doc = knowledge.load_topic(root, model, topic_id)
+        doc = knowledge.load_topic(root, topic_id)
+    section = _section(doc, model)
     # coverage and gap_assessment come first on purpose, since the model reads
     # the mapping in order and what is missing has to land before the wiring.
-    card: dict[str, Any] = {
-        "coverage": doc.get("coverage", "unknown"),
-        "gap_assessment": doc.get("gap_assessment", ""),
+    return {
+        "coverage": section.get("coverage", "unknown"),
+        "gap_assessment": section.get("gap_assessment", ""),
         "id": doc.get("id", topic_id),
         "title": doc.get("title", ""),
-        "rank": doc.get("rank", 0),
-        "schema_version": doc.get("schema_version", 1),
-    }
-    if card["schema_version"] < 2:  # noqa: PLR2004 v1 is the only other version
-        return card | {"usable": False, "note": V1_TOPIC_NOTE}
-    return card | {
         "question": doc.get("question", ""),
-        "when_to_use": doc.get("when_to_use", ""),
-        "recipes": doc.get("recipes") or [],
-        "methods": doc.get("methods") or [],
-        "defaults": doc.get("defaults") or {},
-        "plots": doc.get("plots") or [],
-        "version_anchor": doc.get("version_anchor", ""),
+        "when_to_use": doc.get("when_to_use") or [],
+        "recipes": section.get("recipes") or {},
+        "methods": section.get("methods") or [],
+        "defaults": section.get("defaults") or [],
+        "plots": section.get("plots") or [],
+        "version_anchor": section.get("version_anchor") or {},
     }
 
 
@@ -167,7 +166,7 @@ async def get_recipe_impl(
     """One recipe card, reduced to the requested model's section."""
     root = await ensure_root(deps)
     with _model_facing():
-        doc = knowledge.load_recipe(root, model, book, recipe_id)
+        doc = knowledge.load_recipe(root, book, recipe_id)
     return {
         "id": doc.get("id", recipe_id),
         "title": doc.get("title", ""),
@@ -183,22 +182,15 @@ async def get_method_impl(
     """One method spec, reduced to the requested model's section."""
     root = await ensure_root(deps)
     with _model_facing():
-        doc = knowledge.load_method(root, model, method_id)
-    status = str(doc.get("status", "draft"))
-    spec = {
+        doc = knowledge.load_method(root, method_id)
+    return {
         "id": doc.get("id", method_id),
         "title": doc.get("title", ""),
         "family": doc.get("family", ""),
         "what": doc.get("what", ""),
         "when_to_use": doc.get("when_to_use", ""),
-        "status": status,
         "section": _section(doc, model),
     }
-    # Anything not explicitly verified is treated as a draft, since an
-    # unrecognised status is a reason to hedge, not to stay silent.
-    if status != "verified":
-        spec["note"] = DRAFT_METHOD_NOTE
-    return spec
 
 
 async def get_data_quality_impl(
@@ -219,8 +211,7 @@ async def get_data_quality_impl(
 
 
 # pypsa-eur is the default model in the interview text too; pypsa-earth is
-# for geographies outside Europe. Without a default the model has been
-# calling `list_topics` bare and burning a retry on the validation error.
+# for geographies outside Europe.
 DEFAULT_MODEL: Model = "pypsa-eur"
 
 

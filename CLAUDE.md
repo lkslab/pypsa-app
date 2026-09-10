@@ -146,9 +146,14 @@ private members.
 
 The assistant's knowledge base (`src/agent/knowledge.py`) is a clone of the private
 `lkslab/zygon-knowledge` repo, pinned by `KNOWLEDGE_REV` in that module — bump the pin to ship new
-cookbook content. It is fetched in place into `settings.knowledge_path` on first tool use
+knowledge content. It is fetched in place into `settings.knowledge_path` on first tool use
 (`KNOWLEDGE_REPO_TOKEN` in server mode); the retrieval toolset (`src/agent/knowledge_tools.py`) is
-hidden when the turn carries no knowledge config.
+hidden when the turn carries no knowledge config. To edit knowledge content in place, run with
+`KNOWLEDGE_DIR=<working clone> KNOWLEDGE_PINNED=false`: the checkout is then read as-is and never
+fetched or reset. The checkout's layout is `topics/` (one card per topic, a `models[]` section per
+model), `recipes/<book>/`, `methods/`, `data_quality/<model>/countries/`, `baselines/<model>/`,
+`policy/` and `basemaps/`; `archive/` is never read. There is no version marker: a topic is listed
+for a model when it has a section for it, and everything outside `archive/` is usable.
 
 `src/agent/interview.py` holds the assistant's whole instruction text as plain string constants,
 `CONSULTANT` always on and `STUDY` the interview method for a project session, so the wording that
