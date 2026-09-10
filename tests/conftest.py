@@ -145,6 +145,15 @@ def fake_session_store(
     return store
 
 
+@pytest.fixture(autouse=True)
+def _no_otel_endpoint(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A developer shell with an OTLP endpoint set must not turn assistant
+    trace export on inside the suite. The tracing tests inject their own
+    exporter through ``telemetry.configure(exporter=...)`` instead."""
+    monkeypatch.delenv("OTEL_EXPORTER_OTLP_ENDPOINT", raising=False)
+    monkeypatch.delenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", raising=False)
+
+
 @pytest.fixture(autouse=True, scope="session")
 def _no_developer_dotenv():
     """Settings() built inside tests must not read a developer .env.

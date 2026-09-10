@@ -12,6 +12,7 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 import httpx
+from opentelemetry.trace import StatusCode
 from pydantic_ai import Agent
 from pydantic_ai.messages import (
     FunctionToolCallEvent,
@@ -27,6 +28,7 @@ from pydantic_ai.messages import (
     UserPromptPart,
 )
 
+from agent import telemetry
 from agent.deps import TurnDeps
 from agent.llm import build_model
 from agent.schemas import HistoryEntry, RecordedEntry, TextEntry, TurnRequest
@@ -90,88 +92,96 @@ async def turn_events(request: TurnRequest) -> AsyncIterator[TurnEvent]:
     run itself, so a bad config (e.g. no API key) becomes an `error` event instead of
     an unhandled exception on the stream.
     """
-    async with httpx.AsyncClient(timeout=30.0) as http:
-        deps = TurnDeps(
-            app_base_url=request.app.base_url.rstrip("/"),
-            turn_token=request.app.turn_token,
-            http=http,
-            exec_config=request.exec,
-            project=request.project,
-            instructions=request.instructions,
-            knowledge=request.knowledge,
-        )
-        try:
-            model = build_model(request.model)
-            deps.model = model
-            history = _to_history(request.history)
-            async with agent.iter(
-                request.prompt, deps=deps, model=model, message_history=history
-            ) as run:
-                async for node in run:
-                    if Agent.is_model_request_node(node):
-                        async with node.stream(run.ctx) as stream:
-                            async for event in stream:
-                                if (
-                                    isinstance(event, PartStartEvent)
-                                    and isinstance(event.part, TextPart)
-                                    and event.part.content
-                                ):
-                                    yield ("text-delta", {"delta": event.part.content})
-                                elif isinstance(event, PartDeltaEvent) and isinstance(
-                                    event.delta, TextPartDelta
-                                ):
-                                    yield (
-                                        "text-delta",
-                                        {"delta": event.delta.content_delta},
-                                    )
-                    elif Agent.is_call_tools_node(node):
-                        async with node.stream(run.ctx) as stream:
-                            async for event in stream:
-                                if isinstance(event, FunctionToolCallEvent):
-                                    yield (
-                                        "tool-call",
-                                        {
-                                            "id": event.part.tool_call_id,
-                                            "name": event.part.tool_name,
-                                            "args": event.part.args_as_dict(),
-                                        },
-                                    )
-                                elif isinstance(event, FunctionToolResultEvent):
-                                    result = event.part
-                                    yield (
-                                        "tool-result",
-                                        {
-                                            "id": result.tool_call_id,
-                                            "name": result.tool_name,
-                                            "summary": _summarize(result.content),
-                                        },
-                                    )
-                                    ref = (
-                                        _REF_EVENTS.get(result.tool_name)
-                                        if result.tool_name is not None
-                                        else None
-                                    )
-                                    if (
-                                        ref is not None
-                                        and isinstance(result.content, dict)
-                                        and ref[1] in result.content
-                                        and (
-                                            ref[2] is None or result.content.get(ref[2])
-                                        )
-                                    ):
-                                        yield (ref[0], result.content)
-            usage = run.usage
-            yield ("history", {"messages": json.loads(run.new_messages_json())})
-            yield (
-                "usage",
-                {
-                    "input_tokens": usage.input_tokens,
-                    "output_tokens": usage.output_tokens,
-                    "cache_read_tokens": usage.cache_read_tokens,
-                    "cache_write_tokens": usage.cache_write_tokens,
-                },
+    telemetry.configure()
+    with telemetry.turn_span(request.session_id, request.message_id) as span:
+        async with httpx.AsyncClient(timeout=30.0) as http:
+            deps = TurnDeps(
+                app_base_url=request.app.base_url.rstrip("/"),
+                turn_token=request.app.turn_token,
+                http=http,
+                exec_config=request.exec,
+                project=request.project,
+                instructions=request.instructions,
+                knowledge=request.knowledge,
             )
-        except Exception as e:
-            logger.exception("Turn failed")
-            yield ("error", {"kind": "provider", "message": str(e)[:500]})
-        yield ("done", {})
+            try:
+                model = build_model(request.model)
+                deps.model = model
+                history = _to_history(request.history)
+                async with agent.iter(
+                    request.prompt, deps=deps, model=model, message_history=history
+                ) as run:
+                    async for node in run:
+                        if Agent.is_model_request_node(node):
+                            async with node.stream(run.ctx) as stream:
+                                async for event in stream:
+                                    if (
+                                        isinstance(event, PartStartEvent)
+                                        and isinstance(event.part, TextPart)
+                                        and event.part.content
+                                    ):
+                                        yield (
+                                            "text-delta",
+                                            {"delta": event.part.content},
+                                        )
+                                    elif isinstance(
+                                        event, PartDeltaEvent
+                                    ) and isinstance(event.delta, TextPartDelta):
+                                        yield (
+                                            "text-delta",
+                                            {"delta": event.delta.content_delta},
+                                        )
+                        elif Agent.is_call_tools_node(node):
+                            async with node.stream(run.ctx) as stream:
+                                async for event in stream:
+                                    if isinstance(event, FunctionToolCallEvent):
+                                        yield (
+                                            "tool-call",
+                                            {
+                                                "id": event.part.tool_call_id,
+                                                "name": event.part.tool_name,
+                                                "args": event.part.args_as_dict(),
+                                            },
+                                        )
+                                    elif isinstance(event, FunctionToolResultEvent):
+                                        result = event.part
+                                        yield (
+                                            "tool-result",
+                                            {
+                                                "id": result.tool_call_id,
+                                                "name": result.tool_name,
+                                                "summary": _summarize(result.content),
+                                            },
+                                        )
+                                        ref = (
+                                            _REF_EVENTS.get(result.tool_name)
+                                            if result.tool_name is not None
+                                            else None
+                                        )
+                                        if (
+                                            ref is not None
+                                            and isinstance(result.content, dict)
+                                            and ref[1] in result.content
+                                            and (
+                                                ref[2] is None
+                                                or result.content.get(ref[2])
+                                            )
+                                        ):
+                                            yield (ref[0], result.content)
+                usage = run.usage
+                yield ("history", {"messages": json.loads(run.new_messages_json())})
+                yield (
+                    "usage",
+                    {
+                        "input_tokens": usage.input_tokens,
+                        "output_tokens": usage.output_tokens,
+                        "cache_read_tokens": usage.cache_read_tokens,
+                        "cache_write_tokens": usage.cache_write_tokens,
+                    },
+                )
+            except Exception as e:
+                logger.exception("Turn failed")
+                span.record_exception(e)
+                span.set_status(StatusCode.ERROR)
+                yield ("error", {"kind": "provider", "message": str(e)[:500]})
+            yield ("done", {})
