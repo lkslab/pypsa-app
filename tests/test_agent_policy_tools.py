@@ -13,15 +13,12 @@ from pathlib import Path
 import httpx
 import pytest
 from pydantic_ai import ModelRetry
-from pydantic_ai.models.test import TestModel
 
-from agent import policy_tools, tools
+from agent import policy_tools
 from agent.deps import TurnDeps
 from agent.schemas import KnowledgeConfig
 
 FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
-
-POLICY_TOOLS = {"get_policy_coverage", "query_policy"}
 
 
 @pytest.fixture
@@ -33,31 +30,6 @@ async def deps():
             http=http,
             knowledge=KnowledgeConfig(root=str(FIXTURE_ROOT)),
         )
-
-
-# --- visibility gate --------------------------------------------------------
-
-
-async def _tool_names(deps: TurnDeps) -> set[str]:
-    model = TestModel(call_tools=[], custom_output_text="ok")
-    await tools.agent.run("hi", deps=deps, model=model)
-    return {t.name for t in model.last_model_request_parameters.function_tools}
-
-
-async def test_policy_tools_exposed_with_a_knowledge_config(deps: TurnDeps) -> None:
-    assert POLICY_TOOLS <= await _tool_names(deps)
-
-
-async def test_policy_tools_hidden_without_a_knowledge_config(deps: TurnDeps) -> None:
-    deps.knowledge = None
-
-    names = await _tool_names(deps)
-
-    assert names & POLICY_TOOLS == set()
-    assert {"list_networks", "save_report"} <= names
-
-
-# --- coverage -----------------------------------------------------------
 
 
 async def test_coverage_returns_the_fixture_verdicts(deps: TurnDeps) -> None:

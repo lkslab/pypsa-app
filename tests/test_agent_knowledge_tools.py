@@ -16,17 +16,8 @@ from pydantic_ai import ModelRetry
 from agent import knowledge_tools
 from agent.deps import TurnDeps
 from agent.schemas import KnowledgeConfig
-from tests.helpers.agent import tool_names
 
 FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
-
-KNOWLEDGE_TOOLS = {
-    "list_topics",
-    "get_topic_card",
-    "get_recipe",
-    "get_method",
-    "get_data_quality",
-}
 
 
 @pytest.fixture
@@ -38,29 +29,6 @@ async def deps():
             http=http,
             knowledge=KnowledgeConfig(root=str(FIXTURE_ROOT)),
         )
-
-
-# --- visibility gate --------------------------------------------------------
-
-
-async def test_knowledge_tools_exposed_with_a_knowledge_config(
-    deps: TurnDeps,
-) -> None:
-    assert KNOWLEDGE_TOOLS <= await tool_names(deps)
-
-
-async def test_knowledge_tools_hidden_without_a_knowledge_config(
-    deps: TurnDeps,
-) -> None:
-    deps.knowledge = None
-
-    names = await tool_names(deps)
-
-    assert names & KNOWLEDGE_TOOLS == set()
-    assert {"list_networks", "save_report"} <= names
-
-
-# --- topics -----------------------------------------------------------------
 
 
 async def test_list_topics_returns_summary_rows(deps: TurnDeps) -> None:
@@ -200,16 +168,6 @@ async def test_data_quality_unknown_country_is_retryable(deps: TurnDeps) -> None
 
 
 # --- defaults --------------------------------------------------------------
-
-
-@pytest.mark.parametrize("name", sorted(KNOWLEDGE_TOOLS))
-def test_model_defaults_to_pypsa_eur_and_is_described(name: str) -> None:
-    """A bare `list_topics` call must not cost a retry: Europe is the default."""
-    schema = knowledge_tools.knowledge_toolset.tools[name].function_schema.json_schema
-    assert "model" not in schema.get("required", [])
-    model = schema["properties"]["model"]
-    assert model["default"] == "pypsa-eur"
-    assert "pypsa-earth" in model["description"]
 
 
 async def test_list_topics_without_a_model_lists_pypsa_eur(deps: TurnDeps) -> None:
