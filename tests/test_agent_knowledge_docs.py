@@ -11,12 +11,14 @@ from pathlib import Path
 import pytest
 import yaml
 
-from agent.interview import CONSULTANT, STUDY
+from agent.interview import CONSULTANT, STUDY, STUDY_CORE, STUDY_STAGES
+from agent.plotter import PLOTTER_INSTRUCTIONS
 from pypsa_app.backend.models import AgentSession
 from pypsa_app.backend.services.agent.knowledge_docs import (
     KnowledgeDocumentError,
     PolicyFilters,
     session_document,
+    session_subagents,
     session_tools,
 )
 from pypsa_app.backend.settings import settings
@@ -143,7 +145,9 @@ def test_instructions_end_with_the_sessions_own() -> None:
 def test_tools_of_a_session_without_a_project_skip_the_project_bound_ones() -> None:
     names = [t.name for t in asyncio.run(session_tools(AgentSession()))]
 
-    assert {"list_networks", "save_report", "list_topics", "query_policy"} <= set(names)
+    assert {"list_networks", "save_report", "scope_question", "research_policy"} <= set(
+        names
+    )
     assert {"run_shell", "read_artifact", "plot", "submit_bundle"}.isdisjoint(names)
 
 
@@ -155,7 +159,7 @@ def test_tools_index_and_one_definition_render_as_documents() -> None:
     assert index.source == "src/agent/tools.py"
     rows = yaml.safe_load(index.content)
     assert {"name", "description"} == set(rows[0])
-    assert "list_topics" in [row["name"] for row in rows]
+    assert "scope_question" in [row["name"] for row in rows]
     body = yaml.safe_load(one.content)
     assert body["name"] == "save_report"
     assert "properties" in body["parameters"]
@@ -165,3 +169,110 @@ def test_tools_index_and_one_definition_render_as_documents() -> None:
 def test_tools_the_session_does_not_have_are_not_found(path: str) -> None:
     with pytest.raises(KnowledgeDocumentError):
         _doc(path)
+
+
+def test_subagents_index_names_each_with_its_tools() -> None:
+    doc = _doc("subagents")
+
+    assert doc.kind == "tools"
+    assert doc.source == "src/agent/subagents.py"
+    rows = yaml.safe_load(doc.content)
+    assert [row["name"] for row in rows] == [
+        "scoper",
+        "policy_researcher",
+        "diagnostician",
+        "results_analyst",
+        "plotter",
+    ]
+    assert rows[-1] == {"name": "plotter", "tools": ["list_cards", "render_card"]}
+    assert "get_topic_card" in rows[0]["tools"]
+
+
+def test_a_subagents_instructions_are_its_own_text() -> None:
+    doc = _doc("subagents/plotter/instructions")
+
+    assert doc.kind == "instructions"
+    assert doc.path == "subagents/plotter/instructions"
+    assert doc.title == "plotter instructions"
+    assert doc.source == "src/agent/plotter.py"
+    assert doc.content == PLOTTER_INSTRUCTIONS.strip("\n") + "\n"
+
+
+def test_a_subagents_tools_index_and_one_definition_render_as_documents() -> None:
+    index = _doc("subagents/plotter/tools")
+    one = _doc("subagents/plotter/tools/render_card")
+
+    assert index.kind == "tools"
+    assert index.source == "src/agent/plotter.py"
+    assert [row["name"] for row in yaml.safe_load(index.content)] == [
+        "list_cards",
+        "render_card",
+    ]
+    assert one.path == "subagents/plotter/tools/render_card"
+    body = yaml.safe_load(one.content)
+    assert body["name"] == "render_card"
+    assert "plot_id" in body["parameters"]["properties"]
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "subagents/nope",
+        "subagents/nope/tools",
+        "subagents/plotter",
+        "subagents/plotter/knowledge",
+        "subagents/plotter/instructions/extra",
+        "subagents/plotter/tools/plot",
+        "subagents/plotter/tools/a/b",
+    ],
+)
+def test_subagent_paths_that_name_nothing_are_not_found(path: str) -> None:
+    with pytest.raises(KnowledgeDocumentError):
+        _doc(path)
+
+
+def test_session_subagents_list_the_plotter_with_its_tools() -> None:
+    summaries = asyncio.run(session_subagents(AgentSession()))
+
+    assert [s.name for s in summaries] == [
+        "scoper",
+        "policy_researcher",
+        "diagnostician",
+        "results_analyst",
+        "plotter",
+    ]
+    assert summaries[-1].source == "src/agent/plotter.py"
+    assert [t.name for t in summaries[-1].tools] == ["list_cards", "render_card"]
+
+
+def test_instructions_of_a_project_session_follow_its_stage(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The observer reads the block the turn at that stage reads, no other."""
+    from pypsa_app.backend.models import Project
+
+    project = Project(name="p", path=str(tmp_path))
+    session = AgentSession(project=project)
+
+    doc = asyncio.run(
+        session_document(session, "instructions", PolicyFilters(), stage="pre-bundle")
+    )
+
+    assert STUDY_CORE.strip("\n") in doc.content
+    assert STUDY_STAGES["pre-bundle"].strip("\n") in doc.content
+    assert STUDY_STAGES["scoping"].strip("\n") not in doc.content
+    assert STUDY_STAGES["post-oracle"].strip("\n") not in doc.content
+
+
+def test_tools_of_a_project_session_follow_its_stage(tmp_path: Path) -> None:
+    from pypsa_app.backend.models import Project
+
+    project = Project(name="p", path=str(tmp_path))
+    session = AgentSession(project=project)
+
+    scoping = {t.name for t in asyncio.run(session_tools(session, "scoping"))}
+    pre_bundle = {t.name for t in asyncio.run(session_tools(session, "pre-bundle"))}
+
+    assert "plot" not in scoping
+    assert {"read_artifact", "list_baseline_variants", "scope_question"} <= scoping
+    assert {"plot", "submit_bundle", "ensure_baseline"} <= pre_bundle

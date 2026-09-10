@@ -22,6 +22,10 @@ class ToolCallPart(BaseModel):
     name: str
     args: dict[str, Any] = Field(default_factory=dict)
     summary: str = ""
+    # Set on a call a nested agent made: the subagent's name and the id of
+    # the outer call that dispatched it. Null on the outer agent's own calls.
+    agent: str | None = None
+    parent_id: str | None = None
 
 
 class ReportRefPart(BaseModel):

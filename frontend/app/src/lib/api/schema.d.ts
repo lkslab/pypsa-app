@@ -532,7 +532,9 @@ export interface paths {
         get: operations["get_agent_artifact_api_v1_agent_artifacts__name__get"];
         /**
          * Put Agent Artifact
-         * @description Write a session artifact and run its referee check. Persists regardless.
+         * @description Write a session artifact and run its referee check at the study's stage.
+         *
+         *     Persists regardless of the verdict.
          */
         put: operations["put_agent_artifact_api_v1_agent_artifacts__name__put"];
         post?: never;
@@ -553,7 +555,7 @@ export interface paths {
         put?: never;
         /**
          * Edit Agent Artifact
-         * @description Replace the unique occurrence of old_string, then run the referee check.
+         * @description Replace the unique occurrence of old_string, then check at the study's stage.
          */
         post: operations["edit_agent_artifact_api_v1_agent_artifacts__name__edit_post"];
         delete?: never;
@@ -796,11 +798,14 @@ export interface paths {
         };
         /**
          * Get Agent Run
-         * @description Status of a run linked to this turn's session, read from the DB only.
+         * @description Status of a run linked to this turn's session, read from the DB.
          *
          *     The run's own flow keeps the row fresh (with the reconcile loop as crash
-         *     net), so this never calls snakedispatch. A run not linked to this session
-         *     is a 404, same as a missing one, to not leak it.
+         *     net), so the status never calls snakedispatch. A failed run carries its
+         *     log tail, the same lines the resume message shows, for the
+         *     diagnostician; a bundle run carries the network it produced and the
+         *     baseline it compares against, for the results analyst. A run not linked
+         *     to this session is a 404, same as a missing one, to not leak it.
          */
         get: operations["get_agent_run_api_v1_agent_runs__run_id__get"];
         put?: never;
@@ -1013,6 +1018,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agent/sessions/{session_id}/subagents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Session Subagents
+         * @description The subagents a turn of this session can dispatch, with their tools.
+         */
+        get: operations["list_session_subagents_api_v1_agent_sessions__session_id__subagents_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agent/sessions/{session_id}/tools": {
         parameters: {
             query?: never;
@@ -1022,7 +1047,7 @@ export interface paths {
         };
         /**
          * List Session Tools
-         * @description The tool definitions a turn of this session hands the model.
+         * @description The tool definitions a turn of this session hands the model, at its stage.
          */
         get: operations["list_session_tools_api_v1_agent_sessions__session_id__tools_get"];
         put?: never;
@@ -2335,6 +2360,14 @@ export interface components {
             exit_code?: number | null;
             /** Jobs Finished */
             jobs_finished?: number | null;
+            /** Kind */
+            kind: string;
+            /** Log Tail */
+            log_tail?: string | null;
+            /** Model */
+            model?: string | null;
+            /** Network Path */
+            network_path?: string | null;
             /**
              * Run Id
              * Format: uuid
@@ -2344,6 +2377,8 @@ export interface components {
             status: string;
             /** Total Job Count */
             total_job_count?: number | null;
+            /** Variant */
+            variant?: string | null;
         };
         /** AgentSessionCreate */
         AgentSessionCreate: {
@@ -3890,6 +3925,18 @@ export interface components {
             statistic: "capacity_factor" | "capex" | "curtailment" | "energy_balance" | "expanded_capacity" | "expanded_capex" | "fom" | "installed_capacity" | "installed_capex" | "market_value" | "opex" | "optimal_capacity" | "overnight_cost" | "prices" | "revenue" | "supply" | "system_cost" | "transmission" | "withdrawal";
         };
         /**
+         * SubagentSummary
+         * @description One subagent a turn can dispatch: its name, source and tools.
+         */
+        SubagentSummary: {
+            /** Name */
+            name: string;
+            /** Source */
+            source: string;
+            /** Tools */
+            tools: components["schemas"]["ToolSpec"][];
+        };
+        /**
          * TaskQueuedResponse
          * @description Response when a task is queued
          */
@@ -3965,6 +4012,8 @@ export interface components {
         };
         /** ToolCallPart */
         ToolCallPart: {
+            /** Agent */
+            agent?: string | null;
             /** Args */
             args?: {
                 [key: string]: unknown;
@@ -3973,6 +4022,8 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+            /** Parent Id */
+            parent_id?: string | null;
             /**
              * Summary
              * @default
@@ -6047,6 +6098,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TurnStartedResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_session_subagents_api_v1_agent_sessions__session_id__subagents_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubagentSummary"][];
                 };
             };
             /** @description Validation Error */

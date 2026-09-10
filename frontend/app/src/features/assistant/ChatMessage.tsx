@@ -131,16 +131,26 @@ function EventMessage({ view }: { view: TurnView }) {
   )
 }
 
-/** Every tool call of the turn, in the order the agent made them. */
+/** Every tool call of the turn, in the order the agent made them; a
+ * subagent's calls grouped under the call that dispatched it. */
 function toolCalls(view: TurnView): ToolCallView[] {
-  return view.parts
-    .filter((p) => p.type === "tool-call")
-    .map((p) => ({
+  const calls: ToolCallView[] = []
+  const byId = new Map<string, ToolCallView>()
+  for (const p of view.parts) {
+    if (p.type !== "tool-call") continue
+    const call: ToolCallView = {
       name: p.name,
       args: p.args,
       summary: p.summary,
       state: toolState(p.summary, view.status),
-    }))
+      ...(p.agent ? { agent: p.agent } : {}),
+    }
+    byId.set(p.id, call)
+    const parent = p.parent_id ? byId.get(p.parent_id) : undefined
+    if (parent) (parent.children ??= []).push(call)
+    else calls.push(call)
+  }
+  return calls
 }
 
 /** Per-turn footer with copy, token counts and time. Always shown on the last

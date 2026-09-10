@@ -5,7 +5,9 @@
  * name a path or a document are attributable: `read_file` and friends on the
  * workdir, the artifact tools on the session's own files, the retrieval tools
  * on the knowledge base and the policy registry. A shell or Python call is
- * listed with its command, since what it read is not knowable from here.
+ * listed with its command, since what it read is not knowable from here. A
+ * call a subagent made carries the subagent's name and sits under the call
+ * that dispatched it.
  */
 import type { AgentMessageResponse } from "@/lib/api/client"
 import { basename } from "@/lib/format"
@@ -36,6 +38,10 @@ export interface ContextCall {
   /** 1-based position among the session's tool calls. */
   ordinal: number
   name: string
+  /** The subagent that made this call, when it was not the outer agent. */
+  agent?: string
+  /** The ordinal of the call that dispatched the subagent making this one. */
+  parentOrdinal?: number
   /** The argument that says what the call was about, one line. */
   summary: string
   /** The stored result summary, when the turn recorded one. */
@@ -53,6 +59,8 @@ export interface SessionContext {
 export const INSTRUCTIONS_PATH = "instructions"
 /** The document path prefix of the tool definitions the model is handed. */
 export const TOOLS_PATH = "tools"
+/** The document path prefix of the subagents' instructions and tools. */
+export const SUBAGENTS_PATH = "subagents"
 
 /** The knowledge tools' default model, matching `DEFAULT_MODEL` on the agent side. */
 const DEFAULT_MODEL = "pypsa-eur"
@@ -61,7 +69,15 @@ const DEFAULT_MODEL = "pypsa-eur"
 export function knowledgeTitle(path: string): string {
   if (path === INSTRUCTIONS_PATH) return "Instructions"
   if (path === TOOLS_PATH) return "Tools"
+  if (path === SUBAGENTS_PATH) return "Subagents"
   if (path.startsWith("policy/")) return path.slice("policy/".length)
+  if (path.startsWith(`${SUBAGENTS_PATH}/`)) {
+    // subagents/<name>/instructions -> "<name> instructions",
+    // subagents/<name>/tools/<tool> -> "<name> · <tool>"
+    const [name, shelf, tool] = path.split("/").slice(1)
+    if (shelf === INSTRUCTIONS_PATH) return `${name} instructions`
+    return tool ? `${name} · ${tool}` : `${name} tools`
+  }
   return basename(path)
 }
 
@@ -94,6 +110,15 @@ const TONES: Record<string, Tone> = {
   get_run_status: "chart-3",
   get_policy_coverage: "chart-5",
   query_policy: "chart-5",
+  // The plotter's own tools, next to the plot call that dispatches it.
+  list_cards: "chart-4",
+  render_card: "chart-4",
+  // The two research dispatches share their subagent's family colour.
+  scope_question: "chart-1",
+  research_policy: "chart-5",
+  // The post-oracle dispatches: the diagnostician runs commands, the analyst plots.
+  diagnose_run: "chart-3",
+  analyse_results: "chart-4",
 }
 
 export const toolTone = (name: string): Tone => TONES[name] ?? "chart-4"
@@ -191,6 +216,8 @@ export function callSummary(name: string, args: Args): string {
 export function sessionContext(messages: AgentMessageResponse[]): SessionContext {
   const files = new Map<string, ContextFile>()
   const calls: ContextCall[] = []
+  // Tool call id -> ordinal, so a subagent's call finds the call that dispatched it.
+  const ordinals = new Map<string, number>()
   const touch = (
     file: Omit<ContextFile, "reads" | "writes" | "calls">,
     access: "read" | "write",
@@ -209,11 +236,17 @@ export function sessionContext(messages: AgentMessageResponse[]): SessionContext
       if (part.type !== "tool-call") continue
       const args = (part.args ?? {}) as Args
       const ordinal = calls.length + 1
+      ordinals.set(part.id, ordinal)
       const call: ContextCall = {
         ordinal,
         name: part.name,
         summary: callSummary(part.name, args),
         result: part.summary ?? "",
+      }
+      if (part.agent) {
+        call.agent = part.agent
+        const parent = part.parent_id ? ordinals.get(part.parent_id) : undefined
+        if (parent) call.parentOrdinal = parent
       }
       const doc = knowledgeDocument(part.name, args)
       if (doc) {

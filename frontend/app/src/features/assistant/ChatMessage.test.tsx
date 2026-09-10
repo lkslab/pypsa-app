@@ -3,6 +3,7 @@
  * in RunChip.test; here we only assert the parts reach the right renderer.
  */
 import { render, screen } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { MessagePart } from "@/lib/api/client"
 import { useTabStore } from "@/stores/tabs"
@@ -295,5 +296,33 @@ describe("event-role message", () => {
     const { container } = renderTurn(eventTurn)
     expect(container.querySelector('[data-from="user"]')).toBeNull()
     expect(container.querySelector('[data-slot="ai-message"]')).toBeNull()
+  })
+})
+
+describe("ChatMessage tool strip with subagents", () => {
+  it("groups a subagent's calls under the call that dispatched it, counted once", async () => {
+    renderTurn({
+      ...assistantTurn([
+        { type: "tool-call", id: "p1", name: "plot", args: { request: "fleet map" }, summary: "ok" },
+        {
+          type: "tool-call",
+          id: "n1",
+          name: "render_card",
+          args: { plot_id: "network_map" },
+          summary: "ok",
+          agent: "plotter",
+          parent_id: "p1",
+        },
+        { type: "text", text: "Here is the figure." },
+      ]),
+      status: "streaming",
+    })
+    // The list is folded until opened, whatever the turn's status.
+    await userEvent.setup().click(screen.getByText("Tools used (2)"))
+    const entries = document.querySelectorAll('[data-slot="ai-tool-entry"]')
+    expect(entries).toHaveLength(2)
+    expect(entries[1].getAttribute("data-agent")).toBe("plotter")
+    expect(entries[1].className).toContain("pl-5")
+    expect(screen.getAllByText("render_card")).toHaveLength(1)
   })
 })

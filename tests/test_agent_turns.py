@@ -175,6 +175,8 @@ def test_build_payload_project_maps_fields(monkeypatch: pytest.MonkeyPatch) -> N
         "project_id": str(project_id),
         "workflow_url": "https://github.com/PyPSA/pypsa-eur",
         "workdir": "/data/projects/x",
+        # No db to read the tracker from, so the stage is the first one.
+        "stage": "scoping",
     }
 
 
@@ -220,6 +222,47 @@ def test_build_payload_knowledge_root_and_token(
         "token": None,
         "pinned": True,
     }
+
+
+def test_accumulator_keeps_nested_call_attribution() -> None:
+    """A nested agent's call stores its agent and parent; an outer call stays bare."""
+    acc = turns._PartsAccumulator()
+    acc.take(TurnEvent("tool-call", {"id": "p1", "name": "plot", "args": {}}))
+    acc.take(
+        TurnEvent(
+            "tool-call",
+            {
+                "id": "n1",
+                "name": "list_cards",
+                "args": {},
+                "agent": "plotter",
+                "parent_id": "p1",
+            },
+        )
+    )
+    acc.take(
+        TurnEvent(
+            "tool-result",
+            {
+                "id": "n1",
+                "name": "list_cards",
+                "summary": "# INDEX",
+                "agent": "plotter",
+            },
+        )
+    )
+    assert acc.parts == [
+        {"type": "tool-call", "id": "p1", "name": "plot", "args": {}, "summary": ""},
+        {
+            "type": "tool-call",
+            "id": "n1",
+            "name": "list_cards",
+            "args": {},
+            "summary": "# INDEX",
+            "agent": "plotter",
+            "parent_id": "p1",
+        },
+    ]
 
 
 def test_accumulator_folds_run_created_into_run_ref() -> None:
@@ -316,6 +359,7 @@ async def test_start_turn_passes_session_project_into_payload(
         "project_id": str(project.id),
         "workflow_url": "https://github.com/PyPSA/pypsa-eur",
         "workdir": str(project_dir(project)),
+        "stage": "scoping",
     }
 
 
