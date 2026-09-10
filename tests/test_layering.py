@@ -10,10 +10,12 @@ in this phase add more rules against the same helper.
 from __future__ import annotations
 
 import ast
+import sys
 from pathlib import Path
 
 SRC_ROOT = Path(__file__).resolve().parent.parent / "src"
 BACKEND_ROOT = SRC_ROOT / "pypsa_app" / "backend"
+SNAKEDISPATCH_ROOT = SRC_ROOT / "snakedispatch"
 
 # Layers below the API: none of them may know FastAPI exists, or reach up into
 # the routing layer that translates a DomainError to HTTP.
@@ -149,5 +151,37 @@ def test_workdir_root_names_are_confined_to_settings_and_project_workdir() -> No
         if str(path.relative_to(SRC_ROOT)) not in _WORKDIR_ROOT_ALLOWED_FILES
         for hits in [names_and_attrs_of(path) & _WORKDIR_ROOT_NAMES]
         if hits
+    }
+    assert not offenders, offenders
+
+
+def test_launcher_never_imports_the_app() -> None:
+    """The launcher (`src/snakedispatch`) is a standalone service: `pypsa_app`
+    imports it, never the other way round, and it never reaches into the
+    assistant's `agent` package either.
+    """
+    offenders = {
+        str(path.relative_to(SRC_ROOT)): hits
+        for path in sorted(SNAKEDISPATCH_ROOT.rglob("*.py"))
+        for hits in [_matches(imports_of(path), "pypsa_app", "agent")]
+        if hits
+    }
+    assert not offenders, offenders
+
+
+def test_plugin_module_is_standalone() -> None:
+    """The logger plugin is copied into a run's control directory and
+    imported by Snakemake under the workflow's own pixi environment, which
+    may not have `pypsa_app` or even the app's Python version on it. It may
+    import only the standard library and `snakemake_interface_logger_plugins`.
+    """
+    plugin_path = SNAKEDISPATCH_ROOT / "plugin" / "snakemake_logger_plugin_pypsa_app.py"
+    allowed_top_level = set(sys.stdlib_module_names) | {
+        "snakemake_interface_logger_plugins"
+    }
+    offenders = {
+        module
+        for module in imports_of(plugin_path)
+        if module.split(".")[0] not in allowed_top_level
     }
     assert not offenders, offenders

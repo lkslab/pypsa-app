@@ -1,0 +1,207 @@
+"""Standalone Snakemake logger plugin: turns log records into JSONL events.
+
+This module is copied into a run's control directory and imported by
+Snakemake itself, running under the workflow's pixi environment rather than
+the app's own interpreter — so it must stay importable on Python >= 3.11
+(Snakemake 9's floor) with nothing beyond the standard library and
+`snakemake_interface_logger_plugins` on the path. Do not import `pypsa_app`,
+`snakedispatch` or anything else from this file.
+
+Snakemake derives the plugin name from the module name (the
+`snakemake_logger_plugin_` prefix stripped, underscores turned to dashes),
+so this file registers as `pypsa-app` and its CLI flags are `--logger
+pypsa-app --logger-pypsa-app-events <path>`.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, TextIO
+
+from snakemake_interface_logger_plugins.base import LogHandlerBase
+from snakemake_interface_logger_plugins.settings import LogHandlerSettingsBase
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from logging import LogRecord
+
+# The eight event names this plugin emits. Everything else — a record with no
+# `event` attribute, or one of `shellcmd`/`run_info`/`debug_dag`/
+# `resources_info`/`group_*` — is dropped.
+EVENT_NAMES = frozenset(
+    {
+        "workflow_started",
+        "rulegraph",
+        "job_info",
+        "job_started",
+        "job_finished",
+        "job_error",
+        "progress",
+        "error",
+    }
+)
+
+
+def _to_jsonsafe(value: object) -> object:
+    """Coerce one attribute value into something `json.dumps` can render."""
+    if isinstance(value, dict):
+        return {str(key): _to_jsonsafe(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple, set)):
+        return [_to_jsonsafe(item) for item in value]
+    if isinstance(value, (str, int, float, bool)) or value is None:
+        return value
+    return str(value)
+
+
+def _attr(record: LogRecord, name: str) -> Any:
+    return getattr(record, name, None)
+
+
+def _workflow_started(record: LogRecord) -> dict[str, Any]:
+    return {
+        "snakefile": _attr(record, "snakefile"),
+        "workdir": _attr(record, "cwd"),
+        "command_line": _attr(record, "cmd"),
+        "snakemake_version": _attr(record, "snakemake_version"),
+    }
+
+
+def _rulegraph(record: LogRecord) -> dict[str, Any]:
+    return {"rulegraph": _attr(record, "rulegraph")}
+
+
+def _job_info(record: LogRecord) -> dict[str, Any]:
+    return {
+        "jobid": _attr(record, "jobid"),
+        "rule": _attr(record, "rule_name"),
+        "wildcards": _attr(record, "wildcards"),
+        "resources": _attr(record, "resources"),
+        "threads": _attr(record, "threads"),
+        "shellcmd": _attr(record, "shellcmd"),
+        "input": _attr(record, "input"),
+        "output": _attr(record, "output"),
+        "log": _attr(record, "log"),
+        "benchmark": _attr(record, "benchmark"),
+        "reason": _attr(record, "reason"),
+        "local": _attr(record, "local"),
+    }
+
+
+def _job_started(record: LogRecord) -> dict[str, Any]:
+    return {"jobs": _attr(record, "jobs")}
+
+
+def _job_finished(record: LogRecord) -> dict[str, Any]:
+    return {"jobid": _attr(record, "job_id")}
+
+
+def _job_error(record: LogRecord) -> dict[str, Any]:
+    message = record.getMessage()
+    rule_msg = _attr(record, "rule_msg")
+    if rule_msg:
+        message = f"{message} {rule_msg}"
+    return {
+        "jobid": _attr(record, "jobid"),
+        "rule": _attr(record, "rule_name"),
+        "message": message,
+        "log": _attr(record, "log"),
+        "shellcmd": _attr(record, "shellcmd"),
+        "aux": _attr(record, "aux"),
+    }
+
+
+def _progress(record: LogRecord) -> dict[str, Any]:
+    return {"done": _attr(record, "done"), "total": _attr(record, "total")}
+
+
+def _error(record: LogRecord) -> dict[str, Any]:
+    return {"exception": _attr(record, "exception"), "message": record.getMessage()}
+
+
+_EVENT_BUILDERS: dict[str, Callable[[LogRecord], dict[str, Any]]] = {
+    "workflow_started": _workflow_started,
+    "rulegraph": _rulegraph,
+    "job_info": _job_info,
+    "job_started": _job_started,
+    "job_finished": _job_finished,
+    "job_error": _job_error,
+    "progress": _progress,
+    "error": _error,
+}
+
+
+def _event_payload(record: LogRecord, event: str) -> dict[str, Any] | None:
+    """The event-specific keys for `event`, or `None` if it is not one of ours."""
+    builder = _EVENT_BUILDERS.get(event)
+    return builder(record) if builder is not None else None
+
+
+@dataclass
+class LogHandlerSettings(LogHandlerSettingsBase):
+    """CLI settings for the `pypsa-app` logger plugin: one required path."""
+
+    events: str | None = field(
+        default=None,
+        metadata={
+            "help": "Path to the JSONL file to append run events to.",
+            "required": True,
+        },
+    )
+
+
+class LogHandler(LogHandlerBase):
+    """Appends one JSON line per recognised event to `settings.events`."""
+
+    _file: TextIO
+
+    def __post_init__(self) -> None:
+        settings = self.settings
+        if not isinstance(settings, LogHandlerSettings) or settings.events is None:
+            msg = "logger-pypsa-app requires --logger-pypsa-app-events"
+            raise ValueError(msg)
+        events_path = Path(settings.events)
+        events_path.parent.mkdir(parents=True, exist_ok=True)
+        self._file = events_path.open("a", encoding="utf-8")
+
+    def emit(self, record: LogRecord) -> None:
+        event = getattr(record, "event", None)
+        event_name = str(event) if event is not None else None
+        if event_name not in EVENT_NAMES:
+            return
+        payload = _event_payload(record, event_name)
+        if payload is None:
+            return
+        line = {
+            "ts": datetime.fromtimestamp(record.created, tz=UTC).isoformat(),
+            "event": event_name,
+            **{key: _to_jsonsafe(value) for key, value in payload.items()},
+        }
+        self._file.write(json.dumps(line) + "\n")
+        self._file.flush()
+
+    def close(self) -> None:
+        self._file.close()
+        super().close()
+
+    @property
+    def writes_to_stream(self) -> bool:
+        return False
+
+    @property
+    def writes_to_file(self) -> bool:
+        return False
+
+    @property
+    def has_filter(self) -> bool:
+        return True
+
+    @property
+    def has_formatter(self) -> bool:
+        return True
+
+    @property
+    def needs_rulegraph(self) -> bool:
+        return True

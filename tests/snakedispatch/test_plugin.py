@@ -1,0 +1,270 @@
+from __future__ import annotations
+
+import dataclasses
+import json
+import logging
+
+import pytest
+from snakemake_interface_logger_plugins import common
+from snakemake_interface_logger_plugins.registry.plugin import Plugin
+
+from snakedispatch.plugin.snakemake_logger_plugin_pypsa_app import (
+    EVENT_NAMES,
+    LogHandler,
+    LogHandlerSettings,
+)
+from snakedispatch.wrapper import PLUGIN_MODULE
+
+
+def _record(event: str | None, **extra: object) -> logging.LogRecord:
+    record = logging.LogRecord(
+        name="snakemake",
+        level=logging.INFO,
+        pathname="",
+        lineno=0,
+        msg=extra.pop("msg", ""),
+        args=(),
+        exc_info=None,
+    )
+    if event is not None:
+        record.event = event  # type: ignore[attr-defined]
+    for key, value in extra.items():
+        setattr(record, key, value)
+    return record
+
+
+def _handler(path) -> LogHandler:
+    settings = LogHandlerSettings(events=str(path))
+    return LogHandler(common_settings=object(), settings=settings)  # type: ignore[arg-type]
+
+
+def _lines(path) -> list[dict]:
+    return [json.loads(line) for line in path.read_text().splitlines()]
+
+
+class TestLogHandlerSettings:
+    def test_has_exactly_one_required_field(self):
+        fields = dataclasses.fields(LogHandlerSettings)
+        required = [f.name for f in fields if f.metadata.get("required")]
+        assert [f.name for f in fields] == ["events"]
+        assert required == ["events"]
+
+
+class TestPluginRegistration:
+    def test_cli_prefix_matches_the_wrapper_flags(self):
+        name = PLUGIN_MODULE.removeprefix(common.logger_plugin_module_prefix).replace(
+            "_", "-"
+        )
+        plugin = Plugin(
+            _name=name,
+            log_handler=LogHandler,
+            _logger_settings_cls=LogHandlerSettings,
+        )
+        assert plugin.cli_prefix == "logger-pypsa-app"
+
+
+class TestEmit:
+    def test_workflow_started(self, tmp_path):
+        path = tmp_path / "events.jsonl"
+        handler = _handler(path)
+        handler.emit(
+            _record(
+                "workflow_started",
+                snakefile="/wf/Snakefile",
+                cwd="/wf",
+                cmd="snakemake --cores 4",
+                snakemake_version="9.0.0",
+            )
+        )
+        handler.close()
+        (line,) = _lines(path)
+        assert line["event"] == "workflow_started"
+        assert line["snakefile"] == "/wf/Snakefile"
+        assert line["workdir"] == "/wf"
+        assert line["command_line"] == "snakemake --cores 4"
+        assert line["snakemake_version"] == "9.0.0"
+        assert "ts" in line
+
+    def test_rulegraph(self, tmp_path):
+        path = tmp_path / "events.jsonl"
+        handler = _handler(path)
+        handler.emit(_record("rulegraph", rulegraph={"nodes": []}))
+        handler.close()
+        (line,) = _lines(path)
+        assert line["event"] == "rulegraph"
+        assert line["rulegraph"] == {"nodes": []}
+
+    def test_job_info(self, tmp_path):
+        path = tmp_path / "events.jsonl"
+        handler = _handler(path)
+        handler.emit(
+            _record(
+                "job_info",
+                jobid=1,
+                rule_name="my_rule",
+                wildcards={"sample": "A"},
+                resources={"mem_mb": 1000},
+                threads=2,
+                shellcmd="echo hi",
+                input=["a.txt"],
+                output=["b.txt"],
+                log=["log.txt"],
+                benchmark=None,
+                reason="Missing output files",
+                local=False,
+            )
+        )
+        handler.close()
+        (line,) = _lines(path)
+        assert line["event"] == "job_info"
+        assert line["jobid"] == 1
+        assert line["rule"] == "my_rule"
+        assert line["wildcards"] == {"sample": "A"}
+        assert line["resources"] == {"mem_mb": 1000}
+        assert line["threads"] == 2
+        assert line["shellcmd"] == "echo hi"
+        assert line["input"] == ["a.txt"]
+        assert line["output"] == ["b.txt"]
+        assert line["log"] == ["log.txt"]
+        assert line["benchmark"] is None
+        assert line["reason"] == "Missing output files"
+        assert line["local"] is False
+
+    def test_job_started(self, tmp_path):
+        path = tmp_path / "events.jsonl"
+        handler = _handler(path)
+        handler.emit(_record("job_started", jobs=[1, 2, 3]))
+        handler.close()
+        (line,) = _lines(path)
+        assert line["event"] == "job_started"
+        assert line["jobs"] == [1, 2, 3]
+
+    def test_job_finished(self, tmp_path):
+        path = tmp_path / "events.jsonl"
+        handler = _handler(path)
+        handler.emit(_record("job_finished", job_id=7))
+        handler.close()
+        (line,) = _lines(path)
+        assert line["event"] == "job_finished"
+        assert line["jobid"] == 7
+
+    def test_job_error_joins_rule_msg_when_set(self, tmp_path):
+        path = tmp_path / "events.jsonl"
+        handler = _handler(path)
+        handler.emit(
+            _record(
+                "job_error",
+                msg="rule failed",
+                jobid=3,
+                rule_name="my_rule",
+                rule_msg="see the log",
+                log=["log.txt"],
+                shellcmd="false",
+                aux={"code": 1},
+            )
+        )
+        handler.close()
+        (line,) = _lines(path)
+        assert line["event"] == "job_error"
+        assert line["jobid"] == 3
+        assert line["rule"] == "my_rule"
+        assert "rule failed" in line["message"]
+        assert "see the log" in line["message"]
+        assert line["log"] == ["log.txt"]
+        assert line["shellcmd"] == "false"
+        assert line["aux"] == {"code": 1}
+
+    def test_job_error_without_rule_msg(self, tmp_path):
+        path = tmp_path / "events.jsonl"
+        handler = _handler(path)
+        handler.emit(_record("job_error", msg="rule failed", jobid=3))
+        handler.close()
+        (line,) = _lines(path)
+        assert line["message"] == "rule failed"
+
+    def test_progress(self, tmp_path):
+        path = tmp_path / "events.jsonl"
+        handler = _handler(path)
+        handler.emit(_record("progress", done=2, total=10))
+        handler.close()
+        (line,) = _lines(path)
+        assert line["event"] == "progress"
+        assert line["done"] == 2
+        assert line["total"] == 10
+
+    def test_error(self, tmp_path):
+        path = tmp_path / "events.jsonl"
+        handler = _handler(path)
+        handler.emit(_record("error", msg="boom", exception="ValueError"))
+        handler.close()
+        (line,) = _lines(path)
+        assert line["event"] == "error"
+        assert line["message"] == "boom"
+        assert line["exception"] == "ValueError"
+
+    def test_missing_attribute_serializes_as_null(self, tmp_path):
+        path = tmp_path / "events.jsonl"
+        handler = _handler(path)
+        handler.emit(_record("job_finished"))
+        handler.close()
+        (line,) = _lines(path)
+        assert line["jobid"] is None
+
+    def test_record_without_event_writes_nothing(self, tmp_path):
+        path = tmp_path / "events.jsonl"
+        handler = _handler(path)
+        handler.emit(_record(None))
+        handler.close()
+        assert path.read_text() == ""
+
+    @pytest.mark.parametrize("event", ["shellcmd", "run_info", "debug_dag"])
+    def test_events_outside_the_set_write_nothing(self, tmp_path, event):
+        path = tmp_path / "events.jsonl"
+        handler = _handler(path)
+        handler.emit(_record(event))
+        handler.close()
+        assert path.read_text() == ""
+
+    def test_non_json_resource_value_is_stringified(self, tmp_path):
+        class Weird:
+            def __str__(self) -> str:
+                return "weird-value"
+
+        path = tmp_path / "events.jsonl"
+        handler = _handler(path)
+        handler.emit(_record("job_info", resources={"custom": Weird()}))
+        handler.close()
+        (line,) = _lines(path)
+        assert line["resources"] == {"custom": "weird-value"}
+
+    def test_flushes_after_each_emit(self, tmp_path):
+        path = tmp_path / "events.jsonl"
+        handler = _handler(path)
+        handler.emit(_record("progress", done=1, total=2))
+        # Read via a separate handle without closing the writer, proving the
+        # write was flushed rather than buffered.
+        assert len(_lines(path)) == 1
+        handler.emit(_record("progress", done=2, total=2))
+        assert len(_lines(path)) == 2
+        handler.close()
+
+    def test_creates_parent_directories(self, tmp_path):
+        path = tmp_path / "nested" / "dir" / "events.jsonl"
+        handler = _handler(path)
+        handler.emit(_record("progress", done=1, total=1))
+        handler.close()
+        assert path.exists()
+
+
+class TestHandlerContract:
+    def test_flags(self, tmp_path):
+        handler = _handler(tmp_path / "events.jsonl")
+        assert handler.writes_to_stream is False
+        assert handler.writes_to_file is False
+        assert handler.has_filter is True
+        assert handler.has_formatter is True
+        assert handler.needs_rulegraph is True
+        handler.close()
+
+    def test_event_names_has_eight_entries(self):
+        assert len(EVENT_NAMES) == 8
