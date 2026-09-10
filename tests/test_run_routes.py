@@ -252,6 +252,45 @@ def test_run_responses_carry_agent_session_id(app: FastAPI, db: Session) -> None
     assert listed[str(manual_run.id)] is None
 
 
+def test_get_run_for_an_inflight_hpc_run_returns_the_row_without_touching_the_client(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Status is the wrapper flow's/poller's job, and progress now comes off
+    that same flow's own poll tick (``tasks/run_hpc.py``), not a live read
+    here — GET must never touch the Snakedispatch client for an HPC run."""
+    owner = admin_user(db)
+    hpc_backend = _add_hpc_backend(db)
+    project = add_pinned_project(db, owner, "https://example.invalid/wf.git")
+    run = Run(
+        id=uuid.uuid4(),
+        user_id=owner.id,
+        backend_id=hpc_backend.id,
+        project_id=project.id,
+        workflow="pypsa-eur",
+        status=RunStatus.RUNNING,
+        snakedispatch_job_id=uuid.uuid4(),
+        total_job_count=9,
+        jobs_finished=4,
+    )
+    db.add(run)
+    db.commit()
+
+    def _boom(_bid: uuid.UUID) -> None:
+        msg = "get_run must not touch the Snakedispatch client for an HPC run"
+        raise AssertionError(msg)
+
+    monkeypatch.setattr(app.state.backend_registry, "get_client", _boom)
+    monkeypatch.setattr(app.state.backend_registry, "require_client", _boom)
+
+    res = TestClient(app).get(f"/runs/{run.id}")
+
+    assert res.status_code == 200
+    body = res.json()
+    assert body["status"] == "RUNNING"
+    assert body["total_job_count"] == 9
+    assert body["jobs_finished"] == 4
+
+
 def test_unknown_run_is_404(app: FastAPI) -> None:
     res = TestClient(app).get(f"/runs/{uuid.uuid4()}")
 
@@ -874,6 +913,48 @@ def test_hpc_pre_submit_logs_wait_for_the_job_id_then_proxy_snakedispatch(
     assert "hpc log line" in res.text
 
 
+def test_hpc_logs_sse_yields_the_tailed_lines_and_a_done_event(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The SSE branch wraps ``iter_console_lines`` in the same SSE framing as
+    a local run's Prefect logs, and still ends with ``event: done``."""
+    owner = admin_user(db)
+    hpc_backend = _add_hpc_backend(db)
+    project = add_pinned_project(db, owner, "https://example.invalid/wf.git")
+    job_id = uuid.uuid4()
+    run = Run(
+        id=uuid.uuid4(),
+        user_id=owner.id,
+        backend_id=hpc_backend.id,
+        project_id=project.id,
+        workflow="pypsa-eur",
+        status=RunStatus.RUNNING,
+        snakedispatch_job_id=job_id,
+    )
+    db.add(run)
+    db.commit()
+
+    class _StubClient:
+        def iter_console_lines(self, jid: str, workdir: str):
+            assert jid == str(job_id)
+            assert workdir == str(project_dir(project))
+            yield "hpc line one"
+            yield "hpc line two"
+
+    monkeypatch.setattr(
+        app.state.backend_registry, "require_client", lambda _bid: _StubClient()
+    )
+
+    res = TestClient(app).get(f"/runs/{run.id}/logs")
+
+    assert res.status_code == 200
+    assert res.headers["content-type"].startswith("text/event-stream")
+    body = res.text
+    assert "data: hpc line one\n\n" in body
+    assert "data: hpc line two\n\n" in body
+    assert body.endswith("event: done\ndata: \n\n")
+
+
 def test_hpc_submit_failure_falls_back_to_the_wrapper_flows_own_logs(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1098,6 +1179,30 @@ def test_local_run_workflow_tab_404_without_a_db(app: FastAPI, db: Session) -> N
     project = add_project(db, owner, Visibility.PRIVATE)
     run = add_run(db, owner)
     run.project_id = project.id
+    db.commit()
+
+    res = TestClient(app).get(f"/runs/{run.id}/workflow")
+
+    assert res.status_code == 404
+    assert res.json()["detail"] == "Workflow data not available for this run"
+
+
+def test_hpc_run_workflow_tab_404s_always(app: FastAPI, db: Session) -> None:
+    """The stateless launcher carries no DAG/rules data, so an HPC run's
+    workflow tab 404s unconditionally — no snkmt substitute to fall back to."""
+    owner = admin_user(db)
+    hpc_backend = _add_hpc_backend(db)
+    project = add_pinned_project(db, owner, "https://example.invalid/wf.git")
+    run = Run(
+        id=uuid.uuid4(),
+        user_id=owner.id,
+        backend_id=hpc_backend.id,
+        project_id=project.id,
+        workflow="pypsa-eur",
+        status=RunStatus.COMPLETED,
+        snakedispatch_job_id=uuid.uuid4(),
+    )
+    db.add(run)
     db.commit()
 
     res = TestClient(app).get(f"/runs/{run.id}/workflow")

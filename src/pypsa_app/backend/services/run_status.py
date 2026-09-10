@@ -225,10 +225,9 @@ def apply_launcher_status(run: Run, status: dict[str, Any]) -> bool:
 def apply_progress(run: Run, done: int, total: int) -> None:
     """Sync job counts read off a run's events tail.
 
-    Used by ``get_run``'s HPC in-flight branch: status is the wrapper flow's
-    job to write and the reconcile poller's to catch if it doesn't
-    (``services/run_reconcile.py``), so a live read here only refreshes the
-    counters the UI polls while it waits, never the status itself.
+    Used by the HPC wrapper flow's own poll tick (``tasks/run_hpc.py``):
+    status is that same tick's job to write via ``apply_launcher_status``,
+    this only refreshes the job counters the UI polls in the meantime.
     """
     run.jobs_finished = done
     run.total_job_count = total

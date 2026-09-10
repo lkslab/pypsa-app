@@ -5,8 +5,9 @@ A local run's ``Run.id`` is the id of the Prefect flow run executing it
 DB does not: Prefect holds the log lines, and the run's app-private snkmt
 database holds job/rule counts and the DAG. Nothing here ever writes a log
 line into the app DB; these functions read the two live sources on demand,
-the same way ``api/routes/runs.py`` already does for an HPC run's
-Snakedispatch client.
+the same way ``services/run_remote.py`` reads an HPC run's Snakedispatch
+client. ``sse_frame`` is exported for that module to reuse: an HPC run's
+console lines need the same SSE framing as a local run's Prefect log lines.
 """
 
 from __future__ import annotations
@@ -205,15 +206,17 @@ async def _collect_logs(flow_run_id: uuid.UUID) -> AsyncIterator[str]:
                 return
 
 
-def _sse_frame(message: str) -> bytes:
+def sse_frame(message: str) -> bytes:
     """Frame one log message as a single SSE event.
 
-    A message with embedded newlines (a traceback) needs one ``data:`` line
-    per physical line, mirroring sse-starlette's own framing: a bare line
-    that happened to start with ``event:`` would otherwise read as SSE
-    control syntax instead of log content, and everything past the first
-    embedded blank line would silently vanish rather than continuing the
-    same event.
+    Shared with ``services/run_remote.py``'s HPC console stream: both a local
+    run's Prefect log lines and an HPC run's Snakedispatch console lines need
+    the same framing. A message with embedded newlines (a traceback) needs
+    one ``data:`` line per physical line, mirroring sse-starlette's own
+    framing: a bare line that happened to start with ``event:`` would
+    otherwise read as SSE control syntax instead of log content, and
+    everything past the first embedded blank line would silently vanish
+    rather than continuing the same event.
     """
     body = "".join(f"data: {part}\n" for part in message.split("\n"))
     return (body + "\n").encode()
@@ -227,7 +230,7 @@ async def prefect_log_sse(flow_run_id: uuid.UUID) -> AsyncIterator[bytes]:
     has settled and every line up to that point has been sent.
     """
     async for message in _collect_logs(flow_run_id):
-        yield _sse_frame(message)
+        yield sse_frame(message)
     yield b"event: done\ndata: \n\n"
 
 
@@ -363,4 +366,5 @@ __all__ = [
     "prefect_log_text_stream",
     "refresh_local_run",
     "snkmt_db_path",
+    "sse_frame",
 ]

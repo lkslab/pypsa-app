@@ -33,6 +33,7 @@ from pypsa_app.backend.services.run_status import (
     REASON_SUBMIT_FAILED,
     TERMINAL_STATUSES,
     apply_launcher_status,
+    apply_progress,
     bump_heartbeat,
 )
 from pypsa_app.backend.services.snakedispatch import SnakedispatchError
@@ -44,6 +45,7 @@ from pypsa_app.backend.tasks.run_flows import (
     WorkflowFailedError,
     _flow_run_id,
 )
+from snakedispatch.events import latest_progress, parse_events
 
 if TYPE_CHECKING:
     import uuid
@@ -205,9 +207,13 @@ def _mark_crashed(spec: HpcRunSpec, reason: str, *, status_reason: str) -> RunSt
 
 
 def _poll_job(
-    spec: HpcRunSpec, client: SnakedispatchClient, job_id: uuid.UUID
-) -> RunStatus | None:
-    """One poll. None means a transient error the caller should just retry.
+    spec: HpcRunSpec,
+    client: SnakedispatchClient,
+    job_id: uuid.UUID,
+    events_offset: int,
+) -> tuple[RunStatus | None, int]:
+    """One poll. None status means a transient error the caller should just
+    retry; the offset always carries forward for the caller's next call.
 
     The job is fetched before the session opens, so a slow or unreachable
     Snakedispatch never pins a pooled DB connection across the network call.
@@ -218,6 +224,12 @@ def _poll_job(
     treated as the job genuinely lost, and that reads as CRASHED, not
     CANCELLED: nobody cancelled it.
 
+    Once the job status itself is in hand, this also tails the job's events
+    stream from ``events_offset`` (never from 0 — that would re-read the
+    whole log every tick) and folds any fresh progress into the same commit.
+    A tail failure is logged and skipped: it must never fail the tick or the
+    job status this poll already obtained.
+
     Every tick that reaches this point bumps the row's heartbeat, folded into
     whatever commit the tick already makes: the snapshot's own commit below on
     a successful poll, or a dedicated one here when the poll itself failed
@@ -227,18 +239,32 @@ def _poll_job(
         job = client.get_job(str(job_id), str(spec.workdir))
     except SnakedispatchError as exc:
         if exc.status_code == 404:  # noqa: PLR2004
-            return _mark_crashed(
+            status = _mark_crashed(
                 spec,
                 "Snakedispatch reports the job unknown (404)",
                 status_reason=REASON_JOB_UNKNOWN,
             )
+            return status, events_offset
         logger.warning(
             "Transient error polling run %s on Snakedispatch: %s",
             spec.run_id,
             exc.detail,
         )
         bump_heartbeat(spec.run_id)
-        return None
+        return None, events_offset
+
+    next_offset = events_offset
+    progress: tuple[int, int] | None = None
+    try:
+        chunk = client.tail(str(job_id), str(spec.workdir), "events", events_offset)
+        next_offset = chunk["next_offset"]
+        progress = latest_progress(parse_events(chunk["data"]))
+    except SnakedispatchError:
+        logger.warning(
+            "Tail failed for run %s; skipping progress this tick",
+            spec.run_id,
+            exc_info=True,
+        )
 
     pending: PendingCallback | None = None
     with new_session() as db:
@@ -248,13 +274,15 @@ def _poll_job(
             raise RunNotFoundError(msg)
         run.heartbeat_at = utcnow()
         fresh_terminal = apply_launcher_status(run, job)
+        if progress is not None:
+            apply_progress(run, *progress)
         db.commit()
         if fresh_terminal:
             pending = pending_callback(run)
         status = run.status
     if pending:
         send_pending(pending)
-    return status
+    return status, next_offset
 
 
 def _finalize_non_terminal_row(
@@ -340,6 +368,9 @@ def run_workflow_snakedispatch_flow() -> None:
         status_reason: str | None = None
         terminal = False
         consecutive_errors = 0
+        # Carried across ticks so each tail starts where the last one left
+        # off — never re-reads the whole events stream from 0.
+        events_offset = 0
 
         try:
             client = _resolve_client(spec.backend_id)
@@ -357,7 +388,7 @@ def run_workflow_snakedispatch_flow() -> None:
 
             while not terminal:
                 time.sleep(_HPC_POLL_INTERVAL)
-                polled = _poll_job(spec, client, job_id)
+                polled, events_offset = _poll_job(spec, client, job_id, events_offset)
                 if polled is None:
                     consecutive_errors += 1
                     if consecutive_errors < _MAX_CONSECUTIVE_POLL_ERRORS:

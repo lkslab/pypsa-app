@@ -224,34 +224,6 @@ def test_cancel_unknown_run_is_404(app: FastAPI, db: Session) -> None:
 # --- get sync -------------------------------------------------------------
 
 
-def test_get_run_refreshes_progress_but_never_status_for_an_hpc_run(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Status is the wrapper flow's/poller's job now; GET only refreshes progress
-    off the run's events tail."""
-    project = add_project(db, admin_user(db))
-    run = add_run(db, admin_user(db), status=RunStatus.RUNNING, project_id=project.id)
-    client = Mock()
-    client.tail.return_value = {
-        "stream": "events",
-        "offset": 0,
-        "next_offset": 42,
-        "data": '{"event": "progress", "done": 4, "total": 9}\n',
-        "exited": False,
-    }
-    monkeypatch.setattr(app.state.backend_registry, "get_client", lambda _bid: client)
-
-    res = TestClient(app).get(f"/runs/{run.id}")
-
-    assert res.status_code == 200
-    body = res.json()
-    assert body["status"] == "RUNNING"
-    assert body["total_job_count"] == 9
-    assert body["jobs_finished"] == 4
-    with new_session() as fresh:
-        assert fresh.get(Run, run.id).status == RunStatus.RUNNING
-
-
 def test_cancel_other_users_private_run_is_404(app: FastAPI, db: Session) -> None:
     run = add_run(db, add_user(db), status=RunStatus.RUNNING)
     authenticate_as(app, add_user(db))

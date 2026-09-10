@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from collections.abc import Iterator, Sequence
+from collections.abc import Sequence
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
@@ -40,6 +40,7 @@ from pypsa_app.backend.schemas.run import (
     RunResponse,
     RunUpdate,
 )
+from pypsa_app.backend.services import run_remote
 from pypsa_app.backend.services.backend_registry import (
     BackendRegistry,
     is_local_backend,
@@ -48,7 +49,6 @@ from pypsa_app.backend.services.callback import send_after_response
 from pypsa_app.backend.services.config_deviations import compute_deviations
 from pypsa_app.backend.services.project_workdir import (
     has_workflow_clone,
-    project_dir,
     resolve_workdir_file,
 )
 from pypsa_app.backend.services.run_dispatch import (
@@ -67,12 +67,10 @@ from pypsa_app.backend.services.run_live import (
     refresh_local_run,
 )
 from pypsa_app.backend.services.run_queries import delete_run_and_remote, list_runs_page
-from pypsa_app.backend.services.run_status import TERMINAL_STATUSES, apply_progress
-from pypsa_app.backend.services.snakedispatch import SnakedispatchError
+from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
 from pypsa_app.backend.services.workdir_git import show_file
 from pypsa_app.backend.services.workspace import ensure_ground_truth
 from pypsa_app.backend.settings import settings
-from snakedispatch.events import latest_progress, parse_events
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -152,36 +150,19 @@ def list_runs(
 def get_run(
     auth: Annotated[Authorized[Run], Depends(require_run("read"))],
     db: Annotated[Session, Depends(get_db)],
-    registry: Annotated[BackendRegistry, Depends(get_backend_registry)],
 ) -> RunResponse:
-    """Get run detail."""
-    run = auth.model
-    if run.status not in TERMINAL_STATUSES:
-        if run.snakedispatch_job_id is None:
-            # Local runs are never polled: the flow itself pushes status at
-            # start and completion. A live read only refreshes job counts.
-            refresh_local_run(run, db)
-        elif run.project is not None:
-            client = registry.get_client(run.backend_id)
-            if client:
-                try:
-                    # Status is the wrapper flow's job to write and the
-                    # reconcile poller's to catch if it doesn't — a live read
-                    # here only refreshes the counters the UI polls while it
-                    # waits off the run's events tail, never the status itself.
-                    chunk = client.tail(
-                        str(run.snakedispatch_job_id),
-                        str(project_dir(run.project)),
-                        "events",
-                        0,
-                    )
-                    progress = latest_progress(parse_events(chunk["data"]))
-                    if progress is not None:
-                        apply_progress(run, *progress)
-                        db.commit()
-                except SnakedispatchError:
-                    logger.warning("Run sync failed for %s", run.id, exc_info=True)
+    """Get run detail.
 
+    Only a local run gets a live read here, and only to refresh its job
+    counts off the project's snkmt database: the flow itself pushes status
+    at start and completion. An HPC run's counts come from the wrapper
+    flow's own poll tick instead (``tasks/run_hpc.py``, tailing the run's
+    events stream with the offset carried across ticks), so this route never
+    touches the Snakedispatch client at all.
+    """
+    run = auth.model
+    if run.status not in TERMINAL_STATUSES and run.snakedispatch_job_id is None:
+        refresh_local_run(run, db)
     return RunResponse.model_validate(run)
 
 
@@ -278,22 +259,18 @@ async def stream_run_logs(
 
     if run.project is None:
         raise HTTPException(404, "Run has no workdir to read logs from")
+    # ``await_hpc_job_id`` above may have resolved the id off a fresh read
+    # rather than this same (possibly stale) ORM instance; ``run_remote``
+    # reads it straight off the row, so keep them in sync.
+    run.snakedispatch_job_id = job_id
     sd_client = registry.require_client(run.backend_id)
-    workdir = str(project_dir(run.project))
     if output_format == "text":
-
-        def _text_lines() -> Iterator[bytes]:
-            for line in sd_client.iter_console_lines(str(job_id), workdir):
-                yield f"{line}\n".encode()
-
-        return StreamingResponse(_text_lines(), media_type="text/plain")
-
-    def _sse_lines() -> Iterator[bytes]:
-        for line in sd_client.iter_console_lines(str(job_id), workdir):
-            yield f"data: {line}\n\n".encode()
-        yield b"event: done\ndata: \n\n"
-
-    return StreamingResponse(_sse_lines(), media_type="text/event-stream")
+        return StreamingResponse(
+            run_remote.console_text(run, sd_client), media_type="text/plain"
+        )
+    return StreamingResponse(
+        run_remote.console_sse(run, sd_client), media_type="text/event-stream"
+    )
 
 
 @router.get("/{run_id}/workflow")
@@ -358,16 +335,7 @@ def cancel_run(
     """
     run = auth.model
 
-    if run.snakedispatch_job_id is not None and run.project is not None:
-        sd_client = registry.require_client(run.backend_id)
-        try:
-            sd_client.cancel_job(
-                str(run.snakedispatch_job_id), str(project_dir(run.project))
-            )
-        except SnakedispatchError:
-            logger.warning(
-                "Snakedispatch cancel failed for run %s", run.id, exc_info=True
-            )
+    run_remote.cancel_remote_job(run, registry)
 
     # Best-effort: Prefect orchestrates the actual transition. The row
     # settles here regardless, so a UI waiting on this response sees
