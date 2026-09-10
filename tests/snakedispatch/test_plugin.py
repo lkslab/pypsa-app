@@ -69,9 +69,7 @@ class TestPluginRegistration:
         )
         assert plugin.cli_prefix == "logger-pypsa-app"
 
-    def test_deployed_shape_registers_with_the_real_registry(
-        self, tmp_path: Path
-    ) -> None:
+    def test_deployed_shape_registers_and_builds_cli_args(self, tmp_path: Path) -> None:
         """`PluginRegistryBase.collect_plugins` walks `pkgutil.iter_modules()`
         and skips anything where `not moduleinfo.ispkg`, so a flat
         `<module>.py` on `sys.path` is silently never registered — only the
@@ -79,14 +77,27 @@ class TestPluginRegistration:
         is discovered. Runs in a subprocess of this interpreter: the
         registry is a process-wide singleton, and a fresh process is cleaner
         than resetting `LoggerPluginRegistry._instance` in-process.
+
+        Also drives `register_cli_args` and parses a real argument through
+        it: `dataclass_field_to_argument_args` falls back to `field.type` for
+        argparse's `type=` kwarg, and under `from __future__ import
+        annotations` that is the *string* `"str | None"`, not a type — a
+        plain `ArgumentParser` reproduces the same crash Snakemake's own CLI
+        construction hit without needing Snakemake installed.
         """
         deployed = tmp_path / DEPLOYED_PLUGIN_PATH
         deployed.parent.mkdir(parents=True, exist_ok=True)
         deployed.write_text(plugin_source())
 
         probe = (
-            "import snakemake_interface_logger_plugins.registry as r; "
-            "print(r.LoggerPluginRegistry().get_registered_plugins())"
+            "import argparse\n"
+            "import snakemake_interface_logger_plugins.registry as r\n"
+            "reg = r.LoggerPluginRegistry()\n"
+            "print(reg.get_registered_plugins())\n"
+            "parser = argparse.ArgumentParser()\n"
+            "reg.register_cli_args(parser)\n"
+            "ns = parser.parse_args(['--logger-pypsa-app-events', '/tmp/x.jsonl'])\n"
+            "print(ns.logger_pypsa_app_events)\n"
         )
         result = subprocess.run(
             [sys.executable, "-c", probe],
@@ -96,7 +107,9 @@ class TestPluginRegistration:
             check=True,
         )
 
-        assert result.stdout.strip() == "['pypsa-app']"
+        stdout_lines = result.stdout.splitlines()
+        assert stdout_lines[0] == "['pypsa-app']"
+        assert stdout_lines[1] == "/tmp/x.jsonl"
 
 
 class TestEmit:

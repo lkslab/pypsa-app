@@ -132,6 +132,13 @@ class LogHandlerSettings(LogHandlerSettingsBase):
         metadata={
             "help": "Path to the JSONL file to append run events to.",
             "required": True,
+            # `dataclass_field_to_argument_args` falls back to `field.type`
+            # for argparse's `type=` kwarg when metadata carries none; under
+            # `from __future__ import annotations` that field is the string
+            # "str | None", not a type, and argparse's own Optional
+            # inference only fires for an actual `Union` object. Spell it
+            # out explicitly so argparse gets a callable.
+            "type": str,
         },
     )
 
