@@ -153,10 +153,10 @@ describe("ContextPanel", () => {
     ])
     expect(await screen.findByText(/knowledge \(2\)/i)).toBeTruthy()
     const user = userEvent.setup()
-    await user.click(screen.getAllByTitle("Open pypsa-eur/topics/capacity-expansion")[0])
+    await user.click(screen.getAllByTitle("Open topics/capacity-expansion")[0])
     await user.click(screen.getAllByTitle("Open policy/DE/targets?year=2030")[0])
     expect(openTabs()).toEqual([
-      { kind: "knowledge", sessionId: "s1", path: "pypsa-eur/topics/capacity-expansion" },
+      { kind: "knowledge", sessionId: "s1", path: "topics/capacity-expansion" },
       { kind: "knowledge", sessionId: "s1", path: "policy/DE/targets", query: "year=2030" },
     ])
   })

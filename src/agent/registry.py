@@ -1,8 +1,8 @@
 """Query the assistant's policy registry, ported from zygon's registry.py.
 
-The registry (energy_brockhaus) is a longitudinal database of national energy
-targets, assets, subsidies and regulation, shipped as CSV tables under the
-knowledge base's `data/energy_brockhaus/` tree. This module resolves a
+The registry is a longitudinal database of national energy targets, assets,
+subsidies and regulation, shipped as CSV tables under the knowledge base's
+`policy/` tree. This module resolves a
 technology alias, brackets a milestone year, ranks scenarios and unions bloc
 rows into a member state's query.
 
@@ -57,8 +57,8 @@ class RegistryError(Exception):
 
 
 def registry_dir(root: Path) -> Path:
-    """The energy_brockhaus tables directory under a knowledge root."""
-    return root / "data" / "energy_brockhaus"
+    """The policy registry's tables directory under a knowledge root."""
+    return root / "policy"
 
 
 def resolve_technology(root: Path, token: str) -> str | None:

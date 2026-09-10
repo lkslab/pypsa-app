@@ -147,17 +147,17 @@ const country = (args: Args) => str(args, "country").toUpperCase()
 function knowledgeDocument(name: string, args: Args): KnowledgeRef | null {
   switch (name) {
     case "list_topics":
-      return { path: `${model(args)}/topics` }
+      return { path: "topics" }
     case "get_topic_card":
-      return str(args, "topic_id") ? { path: `${model(args)}/topics/${str(args, "topic_id")}` } : null
+      return str(args, "topic_id") ? { path: `topics/${str(args, "topic_id")}` } : null
     case "get_recipe":
       return str(args, "book") && str(args, "recipe_id")
-        ? { path: `${model(args)}/recipes/${str(args, "book")}/${str(args, "recipe_id")}` }
+        ? { path: `recipes/${str(args, "book")}/${str(args, "recipe_id")}` }
         : null
     case "get_method":
-      return str(args, "method_id") ? { path: `${model(args)}/methods/${str(args, "method_id")}` } : null
+      return str(args, "method_id") ? { path: `methods/${str(args, "method_id")}` } : null
     case "get_data_quality":
-      return country(args) ? { path: `${model(args)}/data-quality/${country(args)}` } : null
+      return country(args) ? { path: `data-quality/${model(args)}/${country(args)}` } : null
     case "get_policy_coverage":
       return country(args) ? { path: `policy/${country(args)}/coverage` } : null
     case "query_policy": {

@@ -33,7 +33,7 @@ KIND_RUNGS: dict[str, tuple[Rung, ...]] = {
 
 
 class Justification(BaseModel):
-    """The cookbook grounding: which recipe and rung justify a change."""
+    """The knowledge grounding: which recipe and rung justify a change."""
 
     book: str = Field(min_length=1)
     recipe: str = Field(min_length=1)

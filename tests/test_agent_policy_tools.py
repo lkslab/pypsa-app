@@ -1,7 +1,7 @@
 """Policy registry tools and the trimming they apply to raw registry rows.
 
 The tools are thin over `agent.registry`, so these tests run against the same
-mini energy_brockhaus fixture the registry tests use. What is worth pinning
+mini policy registry fixture the registry tests use. What is worth pinning
 here is the shape the model sees,
 coverage first, one table per call, rows capped and trimmed to model-facing
 columns with empty strings dropped.
@@ -132,7 +132,7 @@ async def test_query_over_the_cap_returns_forty_rows_and_narrowing_note(
 ) -> None:
     root = tmp_path / "knowledge"
     shutil.copytree(FIXTURE_ROOT, root)
-    table_dir = root / "data" / "energy_brockhaus"
+    table_dir = root / "policy"
     header = (
         "record_id,country,technology,model_carrier,asset_name,operator,"
         "capacity_value,capacity_unit,status,year,retire_year,lat,lon,source,"
@@ -163,7 +163,7 @@ async def test_query_missing_table_raises_model_retry_without_a_path(
     deps: TurnDeps, tmp_path: Path
 ) -> None:
     root = tmp_path / "knowledge"
-    (root / "data" / "energy_brockhaus").mkdir(parents=True)
+    (root / "policy").mkdir(parents=True)
     deps.knowledge = KnowledgeConfig(root=str(root))
 
     with pytest.raises(ModelRetry) as exc_info:
@@ -182,7 +182,7 @@ async def test_query_missing_taxonomy_raises_model_retry_without_a_path(
     same as query's, since it runs before `query` is ever reached."""
     root = tmp_path / "knowledge"
     shutil.copytree(FIXTURE_ROOT, root)
-    (root / "data" / "energy_brockhaus" / "technology_taxonomy.csv").unlink()
+    (root / "policy" / "technology_taxonomy.csv").unlink()
     deps.knowledge = KnowledgeConfig(root=str(root))
 
     with pytest.raises(ModelRetry) as exc_info:
