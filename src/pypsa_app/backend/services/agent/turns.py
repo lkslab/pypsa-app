@@ -19,12 +19,14 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import AgentMessage, AgentSession
+from pypsa_app.backend.models import AgentMessage, AgentSession, Project
+from pypsa_app.backend.referee.verdict import Stage
 from pypsa_app.backend.services.agent.client import (
     AgentServiceError,
     TurnEvent,
     stream_turn,
 )
+from pypsa_app.backend.services.agent.stage import study_stage
 from pypsa_app.backend.services.project_workdir import has_workflow_clone
 from pypsa_app.backend.services.runtime_settings import agent_llm_config
 from pypsa_app.backend.services.workdir_git import (
@@ -200,6 +202,7 @@ def _build_payload(  # noqa: PLR0913, PLR0917 aggregates the full turn context i
             "project_id": str(project_id),
             "workflow_url": workflow_url,
             "workdir": str(workdir),
+            "stage": _stage(db, project_id, session_id),
         }
     return {
         "session_id": str(session_id),
@@ -215,6 +218,16 @@ def _build_payload(  # noqa: PLR0913, PLR0917 aggregates the full turn context i
         "project": project_info,
         "knowledge": {"root": str(settings.knowledge_path)},
     }
+
+
+def _stage(db: Session | None, project_id: uuid.UUID, session_id: uuid.UUID) -> Stage:
+    """The study's stage for the payload; scoping without a db to read it from."""
+    if db is None:
+        return "scoping"
+    project = db.get(Project, project_id)
+    if project is None:
+        return "scoping"
+    return study_stage(db, project, session_id)
 
 
 # Event name -> (part type, fields copied from the event data). These three

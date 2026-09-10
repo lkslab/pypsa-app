@@ -1,0 +1,51 @@
+"""Where a session's study stands, read off its artifacts and runs.
+
+The referee's three stages (scoping, pre-bundle, post-oracle) are inputs to
+its checks; this module is the one place that derives which of them a
+session is in, so the turn payload, the artifact routes and the observer
+views all agree. Nothing here is a judgment the model makes: a study is
+post-oracle once a bundle run has completed, pre-bundle once every key the
+pre-bundle tracker check requires is settled, and scoping until then.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from pypsa_app.backend.referee.tracker import check_tracker
+from pypsa_app.backend.services.agent.artifacts import latest_bundle_run_id
+from pypsa_app.backend.services.project_workdir import session_dir
+
+if TYPE_CHECKING:
+    import uuid
+
+    from sqlalchemy.orm import Session
+
+    from pypsa_app.backend.models import AgentSession, Project
+    from pypsa_app.backend.referee.verdict import Stage
+
+
+def study_stage(db: Session, project: Project, session_id: uuid.UUID) -> Stage:
+    """The stage the session's study is in.
+
+    Only a COMPLETED bundle run advances a session to post-oracle: one still
+    running, or one that failed, leaves it where it was, so a fix and a
+    resubmission happen at pre-bundle. The tracker check is the referee's
+    own, so a missing or unparsable tracker, and its rule that an explicit
+    null emissions target counts as settled, read the same way here as in
+    the checks. `session_dir` is pure path math, so an unmaterialized
+    project simply reads as scoping.
+    """
+    if latest_bundle_run_id(db, session_id) is not None:
+        return "post-oracle"
+    if not check_tracker(session_dir(project, session_id), "pre-bundle").failed:
+        return "pre-bundle"
+    return "scoping"
+
+
+def session_stage(db: Session, session: AgentSession) -> Stage:
+    """`study_stage` for a session, scoping without a project."""
+    project = session.project
+    if project is None:
+        return "scoping"
+    return study_stage(db, project, session.id)

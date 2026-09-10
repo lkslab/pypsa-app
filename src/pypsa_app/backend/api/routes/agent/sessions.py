@@ -58,6 +58,7 @@ from pypsa_app.backend.services.agent.knowledge_docs import (
     session_tools,
 )
 from pypsa_app.backend.services.agent.session import delete_agent_session, open_turn
+from pypsa_app.backend.services.agent.stage import session_stage
 from pypsa_app.backend.services.agent.turns import TurnRegistry
 from pypsa_app.backend.services.project_workdir import (
     WorkspaceNotReadyError,
@@ -325,7 +326,9 @@ async def get_session_knowledge_document(
     a reader leaves no trace.
     """
     session = _readable_session(db, user, session_id)
-    return await session_document(session, path, filters)
+    return await session_document(
+        session, path, filters, stage=session_stage(db, session)
+    )
 
 
 @router.get("/sessions/{session_id}/tools")
@@ -334,9 +337,9 @@ async def list_session_tools(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
 ) -> list[ToolSpec]:
-    """The tool definitions a turn of this session hands the model."""
+    """The tool definitions a turn of this session hands the model, at its stage."""
     session = _readable_session(db, user, session_id)
-    return await session_tools(session)
+    return await session_tools(session, session_stage(db, session))
 
 
 @router.get("/sessions/{session_id}/subagents")

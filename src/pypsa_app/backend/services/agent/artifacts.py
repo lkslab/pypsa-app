@@ -36,10 +36,6 @@ if TYPE_CHECKING:
 
 ARTIFACT_NAMES: frozenset[str] = frozenset({"report.md", "tracker.yaml", "bundle.yaml"})
 
-# The referee stage these back-channel checks run at. Later phases add
-# pre-bundle/post-oracle callers -- this service only ever writes during scoping.
-_STAGE: Stage = "scoping"
-
 
 class ArtifactError(DomainError):
     """Client-facing: names the artifact, never a filesystem path."""
@@ -84,12 +80,14 @@ def peek_artifact(project: Project, session_id: uuid.UUID, name: str) -> str | N
     return path.read_text() if path.is_file() else None
 
 
-def _check(project: Project, session_id: uuid.UUID, name: str, text: str) -> Verdict:
+def _check(
+    project: Project, session_id: uuid.UUID, name: str, text: str, stage: Stage
+) -> Verdict:
     sdir = session_dir(project, session_id)
     if name == "report.md":
-        return check_report(sdir, _STAGE, knowledge_root=settings.knowledge_path)
+        return check_report(sdir, stage, knowledge_root=settings.knowledge_path)
     if name == "tracker.yaml":
-        return check_tracker(sdir, _STAGE)
+        return check_tracker(sdir, stage)
     bundle, verdict = check_bundle(text)
     if bundle is not None:
         verdict.merge(
@@ -99,13 +97,22 @@ def _check(project: Project, session_id: uuid.UUID, name: str, text: str) -> Ver
 
 
 def write_artifact(
-    project: Project, session_id: uuid.UUID, name: str, content: str
+    project: Project,
+    session_id: uuid.UUID,
+    name: str,
+    content: str,
+    stage: Stage = "scoping",
 ) -> Verdict:
-    """Write an artifact and return its verdict. Persists even on a failing verdict."""
+    """Write an artifact and return its verdict at `stage`.
+
+    Persists even on a failing verdict. The stage is the study's current
+    one (see `services.agent.stage`), so a report written once every
+    scoping key is settled is judged by the pre-bundle rules.
+    """
     _require_known(name)
     sdir = ensure_session_dir(project, session_id)
     (sdir / name).write_text(content)
-    return _check(project, session_id, name, content)
+    return _check(project, session_id, name, content, stage)
 
 
 def edit_artifact(
@@ -114,6 +121,7 @@ def edit_artifact(
     name: str,
     old_string: str,
     new_string: str,
+    stage: Stage = "scoping",
 ) -> Verdict:
     """Read, replace the single occurrence of old_string, then write.
 
@@ -130,7 +138,7 @@ def edit_artifact(
         msg = f"old_string is not unique in {name} ({count} matches), add more context"
         raise ArtifactError(msg)
     new_content = content.replace(old_string, new_string)
-    return write_artifact(project, session_id, name, new_content)
+    return write_artifact(project, session_id, name, new_content, stage)
 
 
 def latest_bundle_run_id(db: Session, session_id: uuid.UUID) -> str | None:
