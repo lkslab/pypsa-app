@@ -27,6 +27,7 @@ import {
   TOOLS_PATH,
   knowledgeTitle,
   sessionContext,
+  subagentLabel,
   toolTone,
   type ContextCall,
   type ContextFile,
@@ -74,9 +75,24 @@ function CallChip({
 
 /** The subagent that made a call, in mono next to its chip. */
 function AgentBadge({ agent }: { agent: string }) {
+  const label = subagentLabel(agent)
   return (
-    <span className="shrink-0 rounded-sm bg-muted px-1 font-mono text-2xs text-muted-foreground" title={`made by the ${agent} subagent`}>
-      {agent}
+    <span className="shrink-0 rounded-sm bg-muted px-1 font-mono text-2xs text-muted-foreground" title={`made by the ${label} subagent`}>
+      {label}
+    </span>
+  )
+}
+
+/** The subagent a call dispatched, next to the call's chip. */
+function DispatchBadge({ agent }: { agent: string }) {
+  const label = subagentLabel(agent)
+  return (
+    <span
+      className="flex shrink-0 items-center gap-1 rounded-sm bg-muted px-1 font-mono text-2xs text-muted-foreground"
+      title={`dispatched the ${label} subagent`}
+    >
+      <Bot className="size-3" aria-hidden />
+      dispatched {label}
     </span>
   )
 }
@@ -204,6 +220,7 @@ export function ContextPanel({ sessionId, projectId }: { sessionId: string; proj
                         <span className="flex min-w-0 items-center gap-1.5">
                           <CallChip ordinal={call.ordinal} name={call.name} agent={call.agent} />
                           {call.agent && <AgentBadge agent={call.agent} />}
+                          {call.dispatches && <DispatchBadge agent={call.dispatches} />}
                           <span className="truncate font-mono text-xs">{call.summary}</span>
                         </span>
                       }
@@ -244,9 +261,14 @@ export function ContextPanel({ sessionId, projectId }: { sessionId: string; proj
                   <div key={subagent.name} className="flex flex-col">
                     <Row
                       icon={<Bot className="size-3.5 shrink-0 text-muted-foreground" />}
-                      label={<span className="font-mono text-xs">{subagent.name}</span>}
+                      label={
+                        <span className="flex min-w-0 items-baseline gap-1.5">
+                          <span className="text-xs">{subagentLabel(subagent.name)}</span>
+                          <span className="font-mono text-2xs text-muted-foreground">{subagent.name}</span>
+                        </span>
+                      }
                       subtitle="instructions, sent on every dispatch"
-                      title={`Open the ${subagent.name} instructions`}
+                      title={`Open the ${subagentLabel(subagent.name)} instructions`}
                       onClick={() =>
                         open({
                           kind: "knowledge",
@@ -262,7 +284,7 @@ export function ContextPanel({ sessionId, projectId }: { sessionId: string; proj
                         icon={<ToneDot name={tool.name} />}
                         label={<span className="font-mono text-xs">{tool.name}</span>}
                         subtitle={tool.description.split(/(?<=\.)\s/)[0]}
-                        title={`Open the ${subagent.name} ${tool.name} definition`}
+                        title={`Open the ${subagentLabel(subagent.name)} ${tool.name} definition`}
                         onClick={() =>
                           open({
                             kind: "knowledge",

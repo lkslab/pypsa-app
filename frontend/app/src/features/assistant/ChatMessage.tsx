@@ -1,5 +1,5 @@
 import { format } from "date-fns"
-import { Check, CircleStop, Copy, Info, RotateCw, TriangleAlert, Unplug } from "lucide-react"
+import { Bot, Check, CircleStop, Copy, Info, RotateCw, TriangleAlert, Unplug } from "lucide-react"
 import { useState } from "react"
 import { Link } from "react-router"
 import { Message, MessageContent } from "@/components/ai-elements/message"
@@ -8,6 +8,7 @@ import { Response } from "@/components/ai-elements/response"
 import { Shimmer } from "@/components/ai-elements/shimmer"
 import { ToolsUsed, type ToolCallView, type ToolState } from "@/components/ai-elements/tool"
 import { Button } from "@/components/ui/button"
+import { Spinner } from "@/components/ui/spinner"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { IconButton } from "@/components/icon-button"
 import type { AgentUsage } from "@/lib/api/agent-stream"
@@ -17,6 +18,7 @@ import { projectPath } from "@/lib/open"
 import { ChangeCard } from "@/features/changes"
 import { RunChip } from "@/features/runs"
 import { useTabStore } from "@/stores/tabs"
+import { dispatchedAgent, subagentLabel } from "./context"
 import { partsText, type ExtendedPart, type TurnView } from "./turn"
 
 /** Compact token count, e.g. 175,983 -> 175k. Under 1000 stays exact. */
@@ -57,14 +59,33 @@ export function ChatMessage({
     )
   }
 
+  return <AssistantMessage view={view} onRetry={onRetry} isLast={isLast} />
+}
+
+/** An assistant turn: its parts, then the tools it used, folded. The header
+ * names every subagent the turn dispatched; a tag unfolds the tool list, where
+ * the dispatch and the subagent's own calls sit. */
+function AssistantMessage({
+  view,
+  onRetry,
+  isLast,
+}: {
+  view: TurnView
+  onRetry?: () => void
+  isLast?: boolean
+}) {
+  const [toolsOpen, setToolsOpen] = useState(false)
   const tools = toolCalls(view)
 
   return (
     <Message from="assistant">
       <MessageContent className="group flex flex-col gap-1">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <img src="/favicon.svg" alt="" className="size-5 shrink-0" />
           <span className="text-xs font-medium">Assistant</span>
+          {dispatches(tools).map((d) => (
+            <DispatchTag key={d.agent} {...d} onClick={() => setToolsOpen(true)} />
+          ))}
         </div>
         {(view.parts as ExtendedPart[]).map((part, i) => {
           if (part.type === "tool-call" || part.type === "tool-approval") return null
@@ -105,7 +126,12 @@ export function ChatMessage({
             )}
           </div>
         )}
-        <ToolsUsed calls={tools} streaming={view.status === "streaming"} />
+        <ToolsUsed
+          calls={tools}
+          streaming={view.status === "streaming"}
+          open={toolsOpen}
+          onOpenChange={setToolsOpen}
+        />
         {(view.status === "complete" || view.status === "cancelled") && (
           <TurnActions view={view} isLast={isLast} />
         )}
@@ -138,12 +164,14 @@ function toolCalls(view: TurnView): ToolCallView[] {
   const byId = new Map<string, ToolCallView>()
   for (const p of view.parts) {
     if (p.type !== "tool-call") continue
+    const dispatched = dispatchedAgent(p.name)
     const call: ToolCallView = {
       name: p.name,
       args: p.args,
       summary: p.summary,
       state: toolState(p.summary, view.status),
-      ...(p.agent ? { agent: p.agent } : {}),
+      ...(p.agent ? { agent: p.agent, agentLabel: subagentLabel(p.agent) } : {}),
+      ...(dispatched ? { dispatches: subagentLabel(dispatched) } : {}),
     }
     byId.set(p.id, call)
     const parent = p.parent_id ? byId.get(p.parent_id) : undefined
@@ -151,6 +179,45 @@ function toolCalls(view: TurnView): ToolCallView[] {
     else calls.push(call)
   }
   return calls
+}
+
+interface Dispatch {
+  agent: string
+  label: string
+  running: boolean
+}
+
+/** The subagents the outer agent dispatched, one per subagent in first-dispatch
+ * order, running while any dispatch of it still is. */
+function dispatches(calls: ToolCallView[]): Dispatch[] {
+  const seen = new Map<string, Dispatch>()
+  for (const call of calls) {
+    const agent = dispatchedAgent(call.name)
+    if (!agent) continue
+    const entry = seen.get(agent) ?? { agent, label: subagentLabel(agent), running: false }
+    entry.running ||= call.state === "running"
+    seen.set(agent, entry)
+  }
+  return [...seen.values()]
+}
+
+/** `dispatched Scoper`, next to the Assistant label; a spinner while the
+ * subagent runs. Clicking it unfolds the tool list below. */
+function DispatchTag({ agent, label, running, onClick }: Dispatch & { onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      data-slot="ai-dispatch-tag"
+      data-agent={agent}
+      data-state={running ? "running" : "done"}
+      className="flex items-center gap-1 rounded-sm bg-muted px-1.5 text-2xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+      title={`The assistant dispatched the ${label} subagent. Show its calls.`}
+      onClick={onClick}
+    >
+      {running ? <Spinner className="size-3 [&_svg]:size-3" /> : <Bot className="size-3" aria-hidden />}
+      dispatched {label}
+    </button>
+  )
 }
 
 /** Per-turn footer with copy, token counts and time. Always shown on the last
