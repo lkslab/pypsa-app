@@ -6,6 +6,15 @@ dev-chain: forgejo lkstrp/pypsa-app
 
 GitHub issues/PRs currently live on `lkslab/pypsa-app`, not `PyPSA/pypsa-app`. Use `--repo lkslab/pypsa-app` for all `gh` operations.
 
+Submodules, initialised non-recursively (`git submodule update --init`): `workflows/pypsa-eur`
+is the `lkslab/pypsa-eur` soft fork (future forks land as `workflows/<model>`), `knowledge` is
+`lkslab/zygon-knowledge` pinned at the same commit as `KNOWLEDGE_REV` in `src/agent/knowledge.py`
+(bump both together), `dev` is `lkslab/pypsa-app-dev` (evals). Work inside one like any
+directory: commit there, then commit the pointer bump here in the same step, and push the
+submodule to a branch named like the pypsa-app branch before the PR (the headless harness does
+that itself). The submodule repos' `main` is caught up by hand. Ruff excludes the three dirs;
+the image, CI and pytest never touch them.
+
 Greenfield policy: while releases carry a prerelease suffix (see Versioning below) there is no backwards compatibility. No data migrations, no deprecation paths, no compat shims. Delete, don't preserve. Staging data is disposable. Alembic stays squashed to a single revision: regenerate it with `make migration` (which deletes the old revision, autogenerates a fresh one with the next sequential id, and renders boolean server defaults portably as `sa.false()`), never append. `downgrade()` raises. The app refuses to boot when the live schema diverges from the ORM metadata or carries a revision the code does not know, so after a regeneration recreate the database (the bumped id makes an old one refuse to boot). The `/api/v1` prefix stays, but its contents break freely. Ends at the first suffix-free (stable) release.
 
 Versioning: CalVer, `YYYY.MINOR.MICRO` (MINOR is the month, MICRO the same-month patch), e.g. `2026.9.0`. Pre-stable releases carry a PEP 440 prerelease suffix (`2026.9.0a1`, tagged `v2026.9.0-alpha`); the first suffix-free tag marks stable and there is no suffix after it. The `/api/v1` prefix carries HTTP API compatibility, not the app version. Tags are prefixed `v`.
