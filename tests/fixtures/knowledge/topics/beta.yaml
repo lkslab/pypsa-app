@@ -6,9 +6,10 @@ when_to_use:
 models:
 - model: pypsa-earth
   coverage: partial
-  gap_assessment: >-
-    Only the pipeline retrofit assumptions are written up; no executable
-    recipe exists yet.
+  approach: >-
+    Only the pipeline retrofit assumptions are written up.
+  pitfalls:
+  - No executable recipe exists yet.
   recipes:
     generation_conversion: []
     demand: []
