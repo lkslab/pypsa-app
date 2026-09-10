@@ -176,6 +176,8 @@ def _apply_status_transition(run: Run, status: dict[str, Any]) -> bool:
         new_status in TERMINAL_STATUSES and old_status not in TERMINAL_STATUSES
     )
     if fresh_terminal:
+        if run.started_at is None:
+            run.started_at = utcnow()
         run.completed_at = utcnow()
         exit_code = status.get("exit_code")
         run.exit_code = exit_code

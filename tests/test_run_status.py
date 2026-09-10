@@ -147,6 +147,22 @@ def test_apply_launcher_status_exited_none_is_failed_process_died() -> None:
     assert run.completed_at is not None
 
 
+def test_apply_launcher_status_exited_from_queued_backfills_started_at() -> None:
+    """A run that exits before ever being observed ``running`` (a fast failure,
+    or an already-exited status at submit) still gets a ``started_at``, not
+    just a ``completed_at``."""
+    run = _run(RunStatus.QUEUED)
+    assert run.started_at is None
+
+    fresh_terminal = apply_launcher_status(
+        run, {"job_id": "x", "state": "exited", "exit_code": 1}
+    )
+
+    assert fresh_terminal is True
+    assert run.started_at is not None
+    assert run.completed_at is not None
+
+
 def test_apply_launcher_status_a_terminal_row_never_regresses_to_non_terminal() -> None:
     """A stale report arriving after the row settled must not resurrect it."""
     run = _run(RunStatus.CRASHED)

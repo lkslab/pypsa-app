@@ -8,6 +8,7 @@ the three error mappings the app relies on everywhere it calls Snakedispatch:
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import httpx
@@ -74,10 +75,8 @@ def test_create_job_puts_exact_path_and_body(client: SnakedispatchClient) -> Non
     assert route.called
     request = route.calls.last.request
     assert request.url.path == "/jobs/job-1"
-    assert httpx.Request("PUT", request.url, content=request.content) is not None
-    import json as _json
-
-    assert _json.loads(request.content) == payload
+    assert request.method == "PUT"
+    assert json.loads(request.content) == payload
     assert result["state"] == "queued"
 
 
