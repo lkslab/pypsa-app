@@ -7,7 +7,7 @@ skimming ten near-matches. And the honest part of a card comes first, a topic
 leads with `coverage`, `approach` and `pitfalls`. A model that never sees the
 caveats writes confident nonsense about them.
 
-Topics, recipes and methods are written for several models at once. A tool
+Topics, carrier cards and methods are written for several models at once. A tool
 returns only the section for the model in front of the user, so a topic's
 coverage verdict is the verdict for that model and never a neighbour's, and an
 earth-only carrier list can never be read as advice about a eur network.
@@ -27,7 +27,7 @@ from pydantic_ai import ModelRetry
 
 from agent import knowledge
 from agent.deps import TurnDeps
-from agent.knowledge import KnowledgeError, Model, RecipeBook
+from agent.knowledge import CarrierBook, KnowledgeError, Model
 
 
 @contextmanager
@@ -96,7 +96,6 @@ async def get_topic_card_impl(
         "title": doc.get("title", ""),
         "question": doc.get("question", ""),
         "when_to_use": doc.get("when_to_use") or [],
-        "recipes": section.get("recipes") or {},
         "methods": section.get("methods") or [],
         "defaults": section.get("defaults") or [],
         "plots": section.get("plots") or [],
@@ -104,15 +103,25 @@ async def get_topic_card_impl(
     }
 
 
-async def get_recipe_impl(
-    deps: TurnDeps, model: Model, book: RecipeBook, recipe_id: str
-) -> dict[str, Any]:
-    """One recipe card, reduced to the requested model's section."""
+async def list_carriers_impl(
+    deps: TurnDeps, model: Model
+) -> dict[str, list[dict[str, str]]]:
+    """Carrier cards with a section for the model, id and title, grouped by book."""
     root = knowledge_root(deps)
     with _model_facing():
-        doc = knowledge.load_recipe(root, book, recipe_id)
+        return knowledge.list_carriers(root, model)
+
+
+async def get_carrier_impl(
+    deps: TurnDeps, model: Model, carrier_id: str, book: CarrierBook | None = None
+) -> dict[str, Any]:
+    """One carrier card, reduced to the requested model's section."""
+    root = knowledge_root(deps)
+    with _model_facing():
+        doc, path = knowledge.locate_carrier(root, carrier_id, book)
     return {
-        "id": doc.get("id", recipe_id),
+        "id": doc.get("id", carrier_id),
+        "book": path.parent.name,
         "title": doc.get("title", ""),
         "summary": doc.get("summary", ""),
         "when_to_use": doc.get("when_to_use", ""),

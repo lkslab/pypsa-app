@@ -98,6 +98,12 @@ KEYS: tuple[KeySpec, ...] = (
         desc="the ONE topic card slug the study runs on",
     ),
     KeySpec(
+        id="carriers",
+        required_from=None,
+        type="list-str",
+        desc="carrier card ids the study hinges on, agreed with the user",
+    ),
+    KeySpec(
         id="foresight",
         required_from="pre-bundle",
         type="enum",

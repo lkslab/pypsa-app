@@ -2,7 +2,8 @@
 
 The consultant never opens a card itself. It hands the user's question and
 country to the scoper, which works the retrieval discipline (data quality
-first, one topic card, only the recipes and methods that card names) and
+first, one topic card, the carrier cards the question names, only the
+methods that card names) and
 returns a typed brief: the grades, the coverage verdict, what the cards
 name, whether a study can be scoped, and a plain summary the consultant
 relays. The rules that keep model claims tied to cards live here, in the
@@ -12,7 +13,7 @@ Runs through `subagent.run_nested`: the outer turn's model and usage, every
 retrieval call forwarded to the outer stream tagged "scoper".
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
@@ -20,12 +21,13 @@ from pydantic_ai import Agent, RunContext
 from pydantic_ai.usage import RunUsage
 
 from agent.deps import TurnDeps
-from agent.knowledge import Model, RecipeBook
+from agent.knowledge import CarrierBook, Model
 from agent.knowledge_tools import (
+    get_carrier_impl,
     get_data_quality_impl,
     get_method_impl,
-    get_recipe_impl,
     get_topic_card_impl,
+    list_carriers_impl,
     list_topics_impl,
 )
 from agent.subagent import run_nested
@@ -46,14 +48,20 @@ card's coverage verdict come before any wiring. Retrieval discipline:
    verbatim. A coverage of gap cannot scope a study: set can_scope false
    and say why in plain_summary. Name the other
    topics you considered in alternatives.
-3. Open at most three of the recipes the card names, through get_recipe,
-   the ones that bear on the question. A recipe's boundary ladder gives
-   its rungs; only L0 and L1 execute in this deployment, so a recipe is
-   executable when its ladder holds one of those. No executable recipe
-   also means can_scope false.
+3. Carrier cards describe one technology or demand each (a generator, a
+   conversion route, a load) and are not tied to a topic. Call
+   list_carriers and open, through get_carrier, the cards for the carriers
+   the dispatch names under Carriers: and the ones the question itself
+   names, at most three. A card's boundary ladder gives its rungs; only L0
+   and L1 execute in this deployment, so a carrier is executable when its
+   ladder holds one of those. Report that per card in carriers; it never
+   changes can_scope. When neither the dispatch nor the question names a
+   carrier, open none: set carriers_needed true and put up to five titles
+   from list_carriers that fit the topic into carrier_options, for the
+   consultant to offer the user.
 4. Fetch a method with get_method only when the card names it for this
    model. A method exists only once get_method returned it.
-5. Never open a card the topic does not name, never carry a section over
+5. Never open a method the topic does not name, never carry a section over
    from another model, and never state a mechanism the cards do not. If no
    topic fits, return ScopingFailure naming the nearest topic.
 
@@ -91,11 +99,12 @@ class TopicVerdict(BaseModel):
     version_anchor: str = ""
 
 
-class RecipeNote(BaseModel):
-    """One recipe the card names, with the rungs its boundary ladder offers."""
+class CarrierNote(BaseModel):
+    """One carrier card opened for the question, with the rungs its ladder offers."""
 
-    book: RecipeBook
+    book: CarrierBook
     id: str
+    title: str = ""
     summary: str = ""
     rungs: list[str] = Field(default_factory=list)
     # True when the ladder holds L0 or L1, the rungs this deployment executes.
@@ -117,11 +126,17 @@ class ScopingBrief(BaseModel):
     country: str
     data_quality: DataQuality
     topic: TopicVerdict
-    recipes: list[RecipeNote] = Field(default_factory=list)
+    carriers: list[CarrierNote] = Field(default_factory=list)
+    # True when neither the dispatch nor the question named a carrier, so the
+    # consultant asks the user which one and dispatches again with it.
+    carriers_needed: bool = False
+    # Titles from list_carriers that fit the topic, for the consultant to offer
+    # when carriers_needed; empty otherwise.
+    carrier_options: list[str] = Field(default_factory=list)
     methods: list[MethodNote] = Field(default_factory=list)
     policy_relevant: bool = False
     policy_why: str = ""
-    # False when the coverage is gap or no named recipe executes here.
+    # False only when the topic's coverage is gap.
     can_scope: bool
     plain_summary: str
     alternatives: list[str] = Field(default_factory=list)
@@ -140,6 +155,8 @@ class ScoperDeps:
     question: str
     country: str
     model: Model
+    # Carrier ids or names the consultant passed on, from the user or the question.
+    carriers: list[str] = field(default_factory=list)
 
 
 scoper_agent: Agent[ScoperDeps, ScopingBrief | ScopingFailure] = Agent(
@@ -171,8 +188,8 @@ async def list_topics(ctx: RunContext[ScoperDeps]) -> list[dict[str, Any]]:
 @scoper_agent.tool
 async def get_topic_card(ctx: RunContext[ScoperDeps], topic_id: str) -> dict[str, Any]:
     """Open one topic card as it applies to the study's model: coverage,
-    approach and pitfalls first, then the recipes, methods, defaults and
-    plots it names.
+    approach and pitfalls first, then the methods, defaults and plots it
+    names.
 
     Args:
         topic_id: The topic's id from list_topics.
@@ -181,18 +198,30 @@ async def get_topic_card(ctx: RunContext[ScoperDeps], topic_id: str) -> dict[str
 
 
 @scoper_agent.tool
-async def get_recipe(
-    ctx: RunContext[ScoperDeps], book: RecipeBook, recipe_id: str
-) -> dict[str, Any]:
-    """Fetch one recipe the topic card names, reduced to the study's model.
+async def list_carriers(ctx: RunContext[ScoperDeps]) -> dict[str, list[dict[str, str]]]:
+    """List the carrier cards that have a section for the study's model,
+    grouped by book (generation_conversion, demand), id and title only.
 
-    Its section's boundary ladder lists the rungs a change can take.
+    A carrier absent from the list has no card for this model. Open one
+    with get_carrier; the summary and ladder live there.
+    """
+    return await list_carriers_impl(ctx.deps.turn, ctx.deps.model)
+
+
+@scoper_agent.tool
+async def get_carrier(
+    ctx: RunContext[ScoperDeps], carrier_id: str, book: CarrierBook | None = None
+) -> dict[str, Any]:
+    """Fetch one carrier card, reduced to the study's model.
+
+    Its section's boundary ladder lists the rungs a change can take; the
+    result names the book the card lives in.
 
     Args:
-        book: The recipe book the topic card names it under.
-        recipe_id: The recipe's id from the topic card.
+        carrier_id: The card's id from list_carriers or the dispatch.
+        book: Optional; narrows the lookup when known, else both books are searched.
     """
-    return await get_recipe_impl(ctx.deps.turn, ctx.deps.model, book, recipe_id)
+    return await get_carrier_impl(ctx.deps.turn, ctx.deps.model, carrier_id, book)
 
 
 @scoper_agent.tool
@@ -205,14 +234,15 @@ async def get_method(ctx: RunContext[ScoperDeps], method_id: str) -> dict[str, A
     return await get_method_impl(ctx.deps.turn, ctx.deps.model, method_id)
 
 
-def _dispatch_prompt(question: str, country: str, model: Model) -> str:
-    return "\n".join(
-        [
-            f"Question: {question}",
-            f"Country: {country}",
-            f"Model: {model}",
-        ]
-    )
+def _dispatch_prompt(deps: ScoperDeps) -> str:
+    lines = [
+        f"Question: {deps.question}",
+        f"Country: {deps.country}",
+        f"Model: {deps.model}",
+    ]
+    if deps.carriers:
+        lines.append(f"Carriers: {', '.join(deps.carriers)}")
+    return "\n".join(lines)
 
 
 async def run_scoper(
@@ -221,20 +251,28 @@ async def run_scoper(
     question: str,
     country: str,
     model: Model,
+    carriers: list[str] | None = None,
     usage: RunUsage,
     parent_id: str | None = None,
 ) -> ScopingBrief | ScopingFailure:
     """Scope one question, returning the brief or why none could be made."""
     scoper_deps = ScoperDeps(
-        turn=deps, question=question, country=country.strip().upper(), model=model
+        turn=deps,
+        question=question,
+        country=country.strip().upper(),
+        model=model,
+        carriers=[c.strip() for c in carriers or [] if c.strip()],
     )
     return await run_nested(
         scoper_agent,
-        _dispatch_prompt(question, scoper_deps.country, model),
+        _dispatch_prompt(scoper_deps),
         deps=deps,
         nested_deps=scoper_deps,
         usage=usage,
         name="scoper",
         parent_id=parent_id,
         on_failure=lambda message: ScopingFailure(error=message),
+        # Data quality, the topic list, the card, the carrier list, up to three
+        # cards, the methods, the brief: more calls than the default budget.
+        request_limit=16,
     )

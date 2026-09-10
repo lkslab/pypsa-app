@@ -1,6 +1,12 @@
 """check_bundle: parse + structurally validate a bundle YAML, text-in verdict-out."""
 
-from pypsa_app.backend.referee.bundle import KIND_RUNGS, Bundle, check_bundle, fold
+from pypsa_app.backend.referee.bundle import (
+    KIND_RUNGS,
+    Bundle,
+    Justification,
+    check_bundle,
+    fold,
+)
 
 VALID_BUNDLE = """
 schema_version: "1"
@@ -20,7 +26,7 @@ iterations:
           value: 55
         justified_by:
           book: generation_conversion
-          recipe: heat-pumps
+          card: heat-pumps
           rung: L1
     extraction: []
     run: null
@@ -37,7 +43,7 @@ iterations:
           old_value: 55
         justified_by:
           book: generation_conversion
-          recipe: heat-pumps
+          card: heat-pumps
           rung: L1
         supersedes: "1/0"
     extraction:
@@ -119,8 +125,8 @@ def test_malformed_supersedes_format_fails() -> None:
 def test_l4_justified_config_change_fails_rung_check() -> None:
     assert "L4" not in KIND_RUNGS["config"]
     text = VALID_BUNDLE.replace(
-        "          recipe: heat-pumps\n          rung: L1\n",
-        "          recipe: heat-pumps\n          rung: L4\n",
+        "          card: heat-pumps\n          rung: L1\n",
+        "          card: heat-pumps\n          rung: L4\n",
         1,
     )
 
@@ -191,7 +197,7 @@ iterations:
           content: "print('v1')"
         justified_by:
           book: generation_conversion
-          recipe: heat-pumps
+          card: heat-pumps
           rung: L2
     extraction: []
     run: null
@@ -207,7 +213,7 @@ iterations:
           content: "print('v2')"
         justified_by:
           book: generation_conversion
-          recipe: heat-pumps
+          card: heat-pumps
           rung: L2
     extraction: []
     run: null
@@ -332,3 +338,21 @@ def test_fold_drops_superseded_code_change() -> None:
 
     addrs = {addr for addr, _ in effective}
     assert addrs == {"2/0"}
+
+
+def test_pre_rename_recipe_key_still_loads_as_card() -> None:
+    """Bundles written before the carriers rename cite `recipe:`; they keep
+    loading, and the parsed citation reads as `card`."""
+    bundle, verdict = check_bundle(
+        VALID_BUNDLE.replace("card: heat-pumps", "recipe: heat-pumps")
+    )
+
+    assert bundle is not None
+    assert verdict.failed is False
+    assert bundle.iterations[0].changes[0].justified_by.card == "heat-pumps"
+
+
+def test_justification_dumps_the_card_key() -> None:
+    jb = Justification(book="demand", card="load", rung="L1")
+
+    assert jb.model_dump() == {"book": "demand", "card": "load", "rung": "L1"}

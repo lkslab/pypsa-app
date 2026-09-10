@@ -45,7 +45,7 @@ async def diagnose_run(ctx: RunContext[TurnDeps], run_id: str) -> dict[str, Any]
     """Diagnose a failed run and prepare a dry-run-validated config fix.
 
     A nested diagnostician reads the run's log tail, inspects the checkout,
-    applies the smallest config change a cited recipe supports and dry-runs
+    applies the smallest config change a cited carrier card supports and dry-runs
     it. Returns cause, evidence, the fix (file, key, old_value, new_value,
     why) or null when the cause is not a config matter, dry_run_ok, and a
     plain_summary to present. Nothing is dispatched: present the fix, and

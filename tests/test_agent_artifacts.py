@@ -47,7 +47,7 @@ iterations:
           value: 5
         justified_by:
           book: generation_conversion
-          recipe: some-recipe
+          card: some-carrier
           rung: L2
 """
 

@@ -36,20 +36,28 @@ async def scope_question(
     question: str,
     country: str,
     model: Model = DEFAULT_MODEL,
+    carriers: list[str] | None = None,
 ) -> dict[str, Any]:
     """Scope an energy question against the knowledge base.
 
     A nested scoper reads the country's data quality, picks the one topic
-    card that fits, and opens the recipes and methods it names. Returns a
-    brief: data_quality with its flags, the topic's coverage verdict,
-    approach and pitfalls, the recipes with their rungs and whether they
-    execute here, policy_relevant, can_scope, and a plain_summary to relay. Or
-    {"error": ..., "nearest_topic": ...} when no card fits.
+    card that fits, opens the carrier cards the question or `carriers` name
+    (a carrier is one technology or demand: onshore wind, heat pumps,
+    aviation demand), and the methods the topic names. Returns a brief:
+    data_quality with its flags, the topic's coverage verdict, approach and
+    pitfalls, carriers with their rungs and whether each executes here,
+    carriers_needed (true when no carrier was named: relay the verdict, ask
+    the user which technology they care about, offer carrier_options, then
+    call again with carriers), methods, policy_relevant, can_scope, and a
+    plain_summary to relay. Or {"error": ..., "nearest_topic": ...} when no
+    card fits.
 
     Args:
         question: The user's question, in their words.
         country: Two-letter ISO code of the study country (Germany is DE).
         model: pypsa-eur for Europe (the default), pypsa-earth elsewhere.
+        carriers: The carriers the user named, as list_carriers ids or plain
+            technology names; omit on the first call when the question names none.
     """
     if ctx.deps.model is None:
         return {"error": _NO_MODEL}
@@ -58,6 +66,7 @@ async def scope_question(
         question=question,
         country=country,
         model=model,
+        carriers=carriers,
         usage=ctx.usage,
         parent_id=ctx.tool_call_id,
     )

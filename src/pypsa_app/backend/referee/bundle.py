@@ -13,7 +13,7 @@ import re
 from typing import Annotated, Any, Literal
 
 import yaml
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import AliasChoices, BaseModel, Field, ValidationError
 from pydantic_core import ErrorDetails
 
 from pypsa_app.backend.referee.verdict import Verdict
@@ -33,10 +33,15 @@ KIND_RUNGS: dict[str, tuple[Rung, ...]] = {
 
 
 class Justification(BaseModel):
-    """The knowledge grounding: which recipe and rung justify a change."""
+    """The knowledge grounding: which card and rung justify a change.
+
+    `card` is a carrier card id under `book`, or a method id when book is
+    `methods`. Bundles written before the carriers rename say `recipe`; the
+    alias keeps every bundle.yaml in a live project loading.
+    """
 
     book: str = Field(min_length=1)
-    recipe: str = Field(min_length=1)
+    card: str = Field(min_length=1, validation_alias=AliasChoices("card", "recipe"))
     rung: Rung
 
 
