@@ -9,6 +9,7 @@ pays for the dependency.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import shlex
 from pathlib import PurePosixPath
@@ -183,12 +184,20 @@ class SSHTransport(Transport):
         )
 
         async def _spawn(conn: asyncssh.SSHClientConnection) -> None:
-            async with conn.create_process(cmd) as proc:
-                try:
-                    await asyncio.wait_for(proc.wait(), timeout=5)
-                # Timeout is fine: the process is detached and keeps running.
-                except TimeoutError:
-                    logger.debug("spawn_detached wait timed out (expected)")
+            proc_cm = conn.create_process(cmd)
+            proc = await proc_cm.__aenter__()
+            # From here the command line has been delivered and the detached
+            # process is launched. A retry past this point would spawn it a
+            # second time, so nothing below may propagate to _with_retry.
+            try:
+                await asyncio.wait_for(proc.wait(), timeout=5)
+            except (TimeoutError, OSError, asyncssh.Error) as exc:
+                logger.debug(
+                    "spawn_detached wait failed (process is detached): %s", exc
+                )
+            finally:
+                with contextlib.suppress(OSError, asyncssh.Error):
+                    await proc_cm.__aexit__(None, None, None)
 
         await self._with_retry(_spawn, description="spawn_detached")
 

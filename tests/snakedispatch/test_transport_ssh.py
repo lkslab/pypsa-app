@@ -111,6 +111,43 @@ class TestSpawnDetached:
         cmd = conn.create_process.call_args.args[0]
         assert "nohup bash 'a dir/.run.sh; rm -rf /'" in cmd
 
+    async def test_connection_drop_during_wait_does_not_respawn(self, transport):
+        """Once create_process succeeds the process is launched: a failure in
+        proc.wait() (or __aexit__) must not trigger _with_retry's reconnect,
+        which would call create_process — and so launch the process — again.
+        """
+
+        class _FailingWaitProcess:
+            async def wait(self) -> int:
+                raise OSError("connection dropped")
+
+        class _ProcessContextManager:
+            def __init__(self) -> None:
+                self.aexit_calls = 0
+
+            async def __aenter__(self) -> _FailingWaitProcess:
+                return _FailingWaitProcess()
+
+            async def __aexit__(self, *exc_info: object) -> bool:
+                self.aexit_calls += 1
+                return False
+
+        proc_cm = _ProcessContextManager()
+        conn = MagicMock()
+        create_calls: list[str] = []
+
+        def _create_process(cmd: str, *args, **kwargs):
+            create_calls.append(cmd)
+            return proc_cm
+
+        conn.create_process = MagicMock(side_effect=_create_process)
+
+        with patch.object(transport, "_get_conn", new=AsyncMock(return_value=conn)):
+            await transport.spawn_detached(".pypsa-app/.run.sh", cwd="/scratch/jobs/1")
+
+        assert len(create_calls) == 1
+        assert proc_cm.aexit_calls == 1
+
 
 class TestKillGroupAndCancelSchedulerJobs:
     async def test_kill_group_builds_expected_command(self, transport):
