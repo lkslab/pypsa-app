@@ -7,6 +7,8 @@ session having a project, same as the artifact and bundle tools.
 import httpx
 import pytest
 import respx
+from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
+from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.test import TestModel
 
 from agent import check_tools, tools
@@ -114,6 +116,27 @@ async def test_check_artifacts_passes_stage_as_a_query_param(deps: TurnDeps) -> 
     assert route.calls[0].request.url.params["stage"] == "scoping"
     assert result["stage"] == "scoping"
     assert result["passed"] is True
+
+
+@respx.mock
+async def test_check_artifacts_defaults_to_the_projects_stage(deps: TurnDeps) -> None:
+    route = respx.get(CHECK_BACKCHANNEL).mock(
+        return_value=httpx.Response(200, json=PASSING_BODY | {"stage": "pre-bundle"})
+    )
+    assert deps.project is not None
+    deps.project.stage = "pre-bundle"
+
+    def model_fn(messages, info: AgentInfo) -> ModelResponse:
+        if len(messages) == 1:
+            return ModelResponse(
+                parts=[ToolCallPart(tool_name="check_artifacts", args={})]
+            )
+        return ModelResponse(parts=[TextPart(content="checked")])
+
+    with tools.agent.override(model=FunctionModel(model_fn)):
+        await tools.agent.run("check", deps=deps)
+
+    assert route.calls[0].request.url.params["stage"] == "pre-bundle"
 
 
 @respx.mock

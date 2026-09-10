@@ -6,7 +6,7 @@ tools. Returns a flat fix list built from both verdicts' FAIL findings, so
 there is one list to work down instead of two verdict shapes.
 """
 
-from typing import Any, Literal
+from typing import Any
 
 import httpx
 from pydantic_ai import RunContext
@@ -15,10 +15,9 @@ from pydantic_ai.toolsets import FunctionToolset
 
 from agent.deps import TurnDeps, back_channel_error
 from agent.deps import headers as _headers
+from agent.schemas import Stage
 
 check_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
-
-Stage = Literal["scoping", "pre-bundle", "post-oracle"]
 
 
 async def _check_enabled(
@@ -56,14 +55,16 @@ async def check_artifacts_impl(deps: TurnDeps, stage: Stage) -> dict[str, Any]:
 
 @check_toolset.tool(prepare=_check_enabled)
 async def check_artifacts(
-    ctx: RunContext[TurnDeps], stage: Stage = "scoping"
+    ctx: RunContext[TurnDeps], stage: Stage | None = None
 ) -> dict[str, Any]:
     """Check report.md and tracker.yaml against the referee's contract. Read-only.
 
-    Run at scoping after editing either artifact, at pre-bundle before
-    submit_bundle, and at post-oracle before presenting results to the user
-    (it checks that a Results figure cites the run). Returns both verdicts
-    plus a fix list of every '[FAIL] code: msg' line from either one. Work
-    down that list before moving on.
+    Defaults to the session's current stage; pass one to look ahead (at
+    post-oracle it also checks that a Results figure cites the run). Returns
+    both verdicts plus a fix list of every '[FAIL] code: msg' line from
+    either one. Work down that list before moving on.
     """
+    if stage is None:
+        project = ctx.deps.project
+        stage = project.stage if project is not None else "scoping"
     return await check_artifacts_impl(ctx.deps, stage)

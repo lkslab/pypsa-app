@@ -2,7 +2,8 @@
 
 Most tools call the pypsa-app API. The exec tools additionally run commands
 through the executor seam inside the session's project directory, and are hidden
-unless the turn carries both an exec config and a project.
+unless the turn carries both an exec config and a project; all but the two that
+materialize and read the checkout wait for post-oracle.
 """
 
 import logging
@@ -59,12 +60,33 @@ async def list_networks(ctx: RunContext[TurnDeps]) -> list[dict[str, Any]]:
     return json_list(response)
 
 
+async def _workspace_enabled(
+    ctx: RunContext[TurnDeps], tool_def: ToolDefinition
+) -> ToolDefinition | None:
+    """Hide the workspace tools unless the turn has an exec config and a project.
+
+    Materializing the checkout and reading its files are needed from the
+    first scoping turn on, so these are not held back by stage.
+    """
+    deps = ctx.deps
+    active = deps.exec_config is not None and deps.project is not None
+    return tool_def if active else None
+
+
 async def _exec_enabled(
     ctx: RunContext[TurnDeps], tool_def: ToolDefinition
 ) -> ToolDefinition | None:
-    """Hide the exec tools unless the turn has an exec config and a project."""
+    """Hide the exec tools until post-oracle, on top of the workspace gate.
+
+    Shell, editor and workflow dispatch belong to the run stage; a network to
+    promote and figures to attach exist only once a run has settled.
+    """
     deps = ctx.deps
-    active = deps.exec_config is not None and deps.project is not None
+    active = (
+        deps.exec_config is not None
+        and deps.project is not None
+        and deps.project.stage == "post-oracle"
+    )
     return tool_def if active else None
 
 
@@ -371,7 +393,7 @@ async def save_report(
     return json_dict(response)
 
 
-@agent.tool(prepare=_exec_enabled)
+@agent.tool(prepare=_workspace_enabled)
 async def create_workspace(
     ctx: RunContext[TurnDeps], workflow: str | None = None, ref: str | None = None
 ) -> dict[str, Any]:
@@ -428,13 +450,7 @@ async def snakemake(
     )
 
 
-@agent.tool(prepare=_exec_enabled)
-async def get_run_status(ctx: RunContext[TurnDeps], run_id: str) -> dict[str, Any]:
-    """Fetch the status of a dispatched run by its id."""
-    return await get_run_status_impl(ctx.deps, run_id)
-
-
-@agent.tool(prepare=_exec_enabled)
+@agent.tool(prepare=_workspace_enabled)
 async def read_file(ctx: RunContext[TurnDeps], path: str) -> str:
     """Read a file from the project dir. The path is relative to its root."""
     return await read_file_impl(ctx.deps, path)

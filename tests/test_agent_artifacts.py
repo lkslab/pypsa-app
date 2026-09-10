@@ -455,3 +455,26 @@ def test_foreign_turn_token_is_rejected(agent_client: TestClient, db: Session) -
     r = _get(agent_client, forged_token, "report.md")
 
     assert r.status_code == 401
+
+
+def test_put_report_is_judged_at_pre_bundle_once_the_tracker_is_settled(
+    agent_client: TestClient, db: Session
+) -> None:
+    """A settled tracker moves the session on: the scaffold now fails its slots."""
+    from pypsa_app.backend.referee.report import report_scaffold
+    from tests.test_referee_tracker import GOOD_TRACKER
+
+    user = add_user(db)
+    project = _add_project(db, user)
+    materialize(project)
+    token, _session = mint_turn(db, user, project)
+
+    before = _put(agent_client, token, "report.md", report_scaffold())
+    _put(agent_client, token, "tracker.yaml", GOOD_TRACKER)
+    after = _put(agent_client, token, "report.md", report_scaffold())
+
+    assert not any(f["level"] == "fail" for f in before.json()["verdict"]["findings"])
+    codes = {
+        f["code"] for f in after.json()["verdict"]["findings"] if f["level"] == "fail"
+    }
+    assert "prose-missing" in codes or any(c.startswith("prose-") for c in codes)

@@ -31,7 +31,19 @@ baseline_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
 async def _baseline_enabled(
     ctx: RunContext[TurnDeps], tool_def: ToolDefinition
 ) -> ToolDefinition | None:
-    """Hide the baseline tools unless the turn has a project."""
+    """Hide the baseline run tools until the study is past scoping."""
+    project = ctx.deps.project
+    return tool_def if project is not None and project.stage != "scoping" else None
+
+
+async def _variants_enabled(
+    ctx: RunContext[TurnDeps], tool_def: ToolDefinition
+) -> ToolDefinition | None:
+    """Hide the variant listing unless the turn has a project.
+
+    resolution_variant is settled during scoping, so the listing is on from
+    the first turn, unlike the run tools.
+    """
     return tool_def if ctx.deps.project is not None else None
 
 
@@ -105,7 +117,7 @@ async def get_baseline_impl(
     return {"error": back_channel_error(response)}
 
 
-@baseline_toolset.tool(prepare=_baseline_enabled)
+@baseline_toolset.tool(prepare=_variants_enabled)
 async def list_baseline_variants(
     ctx: RunContext[TurnDeps], model: Model = "pypsa-eur"
 ) -> dict[str, Any]:

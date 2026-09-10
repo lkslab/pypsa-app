@@ -26,6 +26,7 @@ from pypsa_app.backend.services.agent.artifacts import (
     read_artifact,
     write_artifact,
 )
+from pypsa_app.backend.services.agent.stage import study_stage
 
 router = APIRouter()
 
@@ -79,9 +80,14 @@ def put_agent_artifact(
     db: Annotated[Session, Depends(get_db)],
     context: Annotated[TurnContext, Depends(get_turn_context)],
 ) -> ArtifactVerdict:
-    """Write a session artifact and run its referee check. Persists regardless."""
+    """Write a session artifact and run its referee check at the study's stage.
+
+    Persists regardless of the verdict.
+    """
     project = session_project(db, context)
-    verdict = write_artifact(project, context.turn.session.id, name, body.content)
+    session_id = context.turn.session.id
+    stage = study_stage(db, project, session_id)
+    verdict = write_artifact(project, session_id, name, body.content, stage)
     return ArtifactVerdict(name=name, verdict=verdict)
 
 
@@ -92,13 +98,16 @@ def edit_agent_artifact(
     db: Annotated[Session, Depends(get_db)],
     context: Annotated[TurnContext, Depends(get_turn_context)],
 ) -> ArtifactVerdict:
-    """Replace the unique occurrence of old_string, then run the referee check."""
+    """Replace the unique occurrence of old_string, then check at the study's stage."""
     project = session_project(db, context)
+    session_id = context.turn.session.id
+    stage = study_stage(db, project, session_id)
     verdict = edit_artifact(
         project,
-        context.turn.session.id,
+        session_id,
         name,
         body.old_string,
         body.new_string,
+        stage,
     )
     return ArtifactVerdict(name=name, verdict=verdict)
