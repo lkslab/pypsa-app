@@ -5,21 +5,25 @@
  * are always there; then every call in order, commands included; then the
  * knowledge documents (cards, policy answers), the workdir files and the
  * session's own artifacts, apart since they open through different routes,
- * each pointing back at the calls that touched it; and last the tool
- * definitions the model is handed. Calls and files share one colour per tool
- * family, next to the tool's name. The list grows as turns complete; a turn
+ * each pointing back at the calls that touched it; then the tool
+ * definitions the model is handed, and last the subagents it can dispatch,
+ * each with its own instructions and tools. A call a subagent made sits
+ * indented under the call that dispatched it, badged with the subagent's
+ * name. Calls and files share one colour per tool family, next to the
+ * tool's name. The list grows as turns complete; a turn
  * in flight is not yet in it. The Context tab is its home.
  */
 import { useMemo } from "react"
-import { BookOpen, FileCode2, FilePen, FileText, ScrollText, Terminal, Wrench } from "lucide-react"
+import { BookOpen, Bot, FileCode2, FilePen, FileText, ScrollText, Terminal, Wrench } from "lucide-react"
 import { Empty as PanelEmpty, ErrorState, Row } from "@/components/list-rows"
 import { Spinner } from "@/components/ui/spinner"
-import { useAgentMessages, useAgentTools } from "@/lib/api/queries"
+import { useAgentMessages, useAgentSubagents, useAgentTools } from "@/lib/api/queries"
 import { useOpenInProject } from "@/lib/open"
 import { cn } from "@/lib/utils"
 import type { TabDescriptor } from "@/stores/tabs"
 import {
   INSTRUCTIONS_PATH,
+  SUBAGENTS_PATH,
   TOOLS_PATH,
   knowledgeTitle,
   sessionContext,
@@ -46,14 +50,33 @@ const TONE_DOT: Record<Tone, string> = {
 }
 
 /** `#3 get_topic_card`, in the tool's colour; the ordinal alone when the name is implied. */
-function CallChip({ ordinal, name, withName = true }: { ordinal: number; name: string; withName?: boolean }) {
+function CallChip({
+  ordinal,
+  name,
+  agent,
+  withName = true,
+}: {
+  ordinal: number
+  name: string
+  agent?: string
+  withName?: boolean
+}) {
   return (
     <span
       className={cn("shrink-0 rounded-sm px-1 font-mono text-2xs tabular-nums", TONE_CHIP[toolTone(name)])}
-      title={`call #${ordinal}: ${name}`}
+      title={`call #${ordinal}: ${name}${agent ? ` (${agent})` : ""}`}
     >
       #{ordinal}
       {withName && ` ${name}`}
+    </span>
+  )
+}
+
+/** The subagent that made a call, in mono next to its chip. */
+function AgentBadge({ agent }: { agent: string }) {
+  return (
+    <span className="shrink-0 rounded-sm bg-muted px-1 font-mono text-2xs text-muted-foreground" title={`made by the ${agent} subagent`}>
+      {agent}
     </span>
   )
 }
@@ -133,6 +156,7 @@ function FileGroup({
 export function ContextPanel({ sessionId, projectId }: { sessionId: string; projectId: string }) {
   const { data: messages, isLoading, error, refetch } = useAgentMessages(sessionId)
   const tools = useAgentTools(sessionId)
+  const subagents = useAgentSubagents(sessionId)
   const open = useOpenInProject(projectId)
   const context = useMemo(() => sessionContext(messages ?? []), [messages])
   const knowledge = context.files.filter((f) => f.kind === "knowledge")
@@ -174,10 +198,12 @@ export function ContextPanel({ sessionId, projectId }: { sessionId: string; proj
                   {context.calls.map((call) => (
                     <Row
                       key={call.ordinal}
+                      className={call.parentOrdinal ? "pl-6" : undefined}
                       icon={<Terminal className="size-3.5 shrink-0 text-muted-foreground" />}
                       label={
                         <span className="flex min-w-0 items-center gap-1.5">
-                          <CallChip ordinal={call.ordinal} name={call.name} />
+                          <CallChip ordinal={call.ordinal} name={call.name} agent={call.agent} />
+                          {call.agent && <AgentBadge agent={call.agent} />}
                           <span className="truncate font-mono text-xs">{call.summary}</span>
                         </span>
                       }
@@ -211,6 +237,45 @@ export function ContextPanel({ sessionId, projectId }: { sessionId: string; proj
                 </p>
               )}
             </div>
+            {subagents.data && subagents.data.length > 0 && (
+              <div className="flex flex-col">
+                <SectionTitle>Subagents ({subagents.data.length})</SectionTitle>
+                {subagents.data.map((subagent) => (
+                  <div key={subagent.name} className="flex flex-col">
+                    <Row
+                      icon={<Bot className="size-3.5 shrink-0 text-muted-foreground" />}
+                      label={<span className="font-mono text-xs">{subagent.name}</span>}
+                      subtitle="instructions, sent on every dispatch"
+                      title={`Open the ${subagent.name} instructions`}
+                      onClick={() =>
+                        open({
+                          kind: "knowledge",
+                          sessionId,
+                          path: `${SUBAGENTS_PATH}/${subagent.name}/${INSTRUCTIONS_PATH}`,
+                        })
+                      }
+                    />
+                    {subagent.tools.map((tool) => (
+                      <Row
+                        key={tool.name}
+                        className="pl-6"
+                        icon={<ToneDot name={tool.name} />}
+                        label={<span className="font-mono text-xs">{tool.name}</span>}
+                        subtitle={tool.description.split(/(?<=\.)\s/)[0]}
+                        title={`Open the ${subagent.name} ${tool.name} definition`}
+                        onClick={() =>
+                          open({
+                            kind: "knowledge",
+                            sessionId,
+                            path: `${SUBAGENTS_PATH}/${subagent.name}/${TOOLS_PATH}/${tool.name}`,
+                          })
+                        }
+                      />
+                    ))}
+                  </div>
+                ))}
+              </div>
+            )}
           </>
         )}
       </div>

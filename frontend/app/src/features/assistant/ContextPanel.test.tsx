@@ -16,9 +16,20 @@ type Part = NonNullable<AgentMessage["parts"]["parts"]>[number]
 const PROJECT_ID = "11111111-1111-1111-1111-111111111111"
 const MESSAGES_PATH = "/api/v1/agent/sessions/s1/messages"
 const TOOLS_PATH = "/api/v1/agent/sessions/s1/tools"
+const SUBAGENTS_PATH = "/api/v1/agent/sessions/s1/subagents"
 const TOOLS = [
   { name: "read_file", description: "Read a file. Paths are relative.", parameters: {} },
   { name: "plot", description: "Render a plot card.", parameters: {} },
+]
+const SUBAGENTS = [
+  {
+    name: "plotter",
+    source: "src/agent/plotter.py",
+    tools: [
+      { name: "list_cards", description: "List the plot cards. Read it first.", parameters: {} },
+      { name: "render_card", description: "Render one card.", parameters: {} },
+    ],
+  },
 ]
 
 let http: FetchStub
@@ -60,6 +71,7 @@ const assistant = (id: string, parts: Part[]): AgentMessage => ({
 const setup = (messages: AgentMessage[]) => {
   http.route(MESSAGES_PATH, messages)
   http.route(TOOLS_PATH, TOOLS)
+  http.route(SUBAGENTS_PATH, SUBAGENTS)
   http.route(`/api/v1/projects/${PROJECT_ID}/contents`, EMPTY_CONTENTS)
   const Wrapper = wrapper(testQueryClient())
   render(
@@ -158,6 +170,45 @@ describe("ContextPanel", () => {
     expect(openTabs()).toEqual([
       { kind: "knowledge", sessionId: "s1", path: "topics/capacity-expansion" },
       { kind: "knowledge", sessionId: "s1", path: "policy/DE/targets", query: "year=2030" },
+    ])
+  })
+})
+
+describe("ContextPanel with subagents", () => {
+  it("indents a subagent's call under the call that dispatched it, badged with its name", async () => {
+    setup([
+      assistant("m1", [
+        { type: "tool-call", id: "p1", name: "plot", args: { request: "fleet map" }, summary: "ok" },
+        {
+          type: "tool-call",
+          id: "n1",
+          name: "render_card",
+          args: { plot_id: "network_map" },
+          summary: "ok",
+          agent: "plotter",
+          parent_id: "p1",
+        },
+      ]),
+    ])
+    expect(await screen.findByText(/calls \(2\)/i)).toBeTruthy()
+    expect(screen.getByTitle("call #1: plot")).toBeTruthy()
+    expect(screen.getByTitle("call #2: render_card (plotter)")).toBeTruthy()
+    expect(screen.getByTitle("made by the plotter subagent").textContent).toBe("plotter")
+    const nested = screen.getByTitle("render_card: network_map")
+    expect(nested.className).toContain("pl-6")
+    expect(screen.getByTitle("plot: fleet map").className).not.toContain("pl-6")
+  })
+
+  it("lists each subagent with its instructions and tools, opening them as knowledge tabs", async () => {
+    setup([])
+    expect(await screen.findByText(/subagents \(1\)/i)).toBeTruthy()
+    expect(screen.getByText("List the plot cards.")).toBeTruthy()
+    const user = userEvent.setup()
+    await user.click(screen.getByTitle("Open the plotter instructions"))
+    await user.click(screen.getByTitle("Open the plotter render_card definition"))
+    expect(openTabs()).toEqual([
+      { kind: "knowledge", sessionId: "s1", path: "subagents/plotter/instructions" },
+      { kind: "knowledge", sessionId: "s1", path: "subagents/plotter/tools/render_card" },
     ])
   })
 })

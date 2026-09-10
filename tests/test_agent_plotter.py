@@ -5,6 +5,7 @@ calls (list_cards, render_card) against a respx-stubbed figures
 back-channel, `run_plotter` wires it to the outer turn's model and usage.
 """
 
+import asyncio
 import json
 
 import httpx
@@ -37,6 +38,7 @@ def project() -> ProjectDirInfo:
         project_id=PROJECT_ID,
         workflow_url="http://repo",
         workdir=f"/nonexistent/projects/{PROJECT_ID}",
+        stage="pre-bundle",
     )
 
 
@@ -505,6 +507,44 @@ async def test_plot_impl_forwards_run_id_into_the_render_source(
     }
 
 
+@respx.mock
+async def test_run_plotter_forwards_nested_events_with_parent_id(
+    deps: TurnDeps,
+) -> None:
+    """Each plotter call reaches the outer queue tagged plotter, under the plot call."""
+    respx.get(CARDS_URL).mock(
+        return_value=httpx.Response(200, json={"cards": [], "index": "# INDEX"})
+    )
+    deps.events = asyncio.Queue()
+    calls = {"n": 0}
+
+    def model_fn(messages, info: AgentInfo) -> ModelResponse:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return ModelResponse(parts=[ToolCallPart(tool_name="list_cards", args={})])
+        return _final_call(info, "PlotFailure", {"error": "no card fits"})
+
+    with plotter_agent.override(model=FunctionModel(model_fn)):
+        outcome = await run_plotter(
+            deps,
+            request="something no card draws",
+            source={"kind": "baseline"},
+            reference="auto",
+            nearest_card=None,
+            usage=RunUsage(),
+            parent_id="plot-1",
+        )
+
+    assert isinstance(outcome, PlotFailure)
+    events = []
+    while not deps.events.empty():
+        events.append(deps.events.get_nowait())
+    assert [(n, d["name"], d["agent"], d["parent_id"]) for n, d in events] == [
+        ("tool-call", "list_cards", "plotter", "plot-1"),
+        ("tool-result", "list_cards", "plotter", "plot-1"),
+    ]
+
+
 # --- visibility gate -------------------------------------------------------------
 
 
@@ -518,3 +558,10 @@ async def test_plot_tool_hidden_without_a_project(deps: TurnDeps) -> None:
     names = await tool_names(deps)
 
     assert "plot" not in names
+
+
+async def test_plot_tool_hidden_at_scoping(deps: TurnDeps) -> None:
+    assert deps.project is not None
+    deps.project.stage = "scoping"
+
+    assert "plot" not in await tool_names(deps)

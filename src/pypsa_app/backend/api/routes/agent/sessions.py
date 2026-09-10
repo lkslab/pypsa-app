@@ -52,7 +52,9 @@ from pypsa_app.backend.services.agent.figures import FIGURE_MEDIA, figure_path
 from pypsa_app.backend.services.agent.knowledge_docs import (
     KnowledgeDocument,
     PolicyFilters,
+    SubagentSummary,
     session_document,
+    session_subagents,
     session_tools,
 )
 from pypsa_app.backend.services.agent.session import delete_agent_session, open_turn
@@ -335,6 +337,17 @@ async def list_session_tools(
     """The tool definitions a turn of this session hands the model."""
     session = _readable_session(db, user, session_id)
     return await session_tools(session)
+
+
+@router.get("/sessions/{session_id}/subagents")
+async def list_session_subagents(
+    session_id: uuid.UUID,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_active_user)],
+) -> list[SubagentSummary]:
+    """The subagents a turn of this session can dispatch, with their tools."""
+    session = _readable_session(db, user, session_id)
+    return await session_subagents(session)
 
 
 @router.post("/sessions/{session_id}/messages")

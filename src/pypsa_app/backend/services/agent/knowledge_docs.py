@@ -5,10 +5,11 @@ instruction text a session consumed. None of those is a file in the project:
 the cards are loaded by the retrieval tools from the knowledge checkout, the
 registry answers come out of CSV tables, and the instructions are string
 constants sent as the system prompt, and the tool definitions the model is
-handed at turn start are built by the toolsets' hooks. Each is addressed here
-by a document path that mirrors the tool call which produced it, and rendered
-as YAML text so the reader sees the card the tool loaded rather than a
-paraphrase.
+handed at turn start are built by the toolsets' hooks. The subagents a turn
+can dispatch have instructions and tools of their own, listed under
+`subagents/<name>/`. Each is addressed here by a document path that mirrors
+the tool call which produced it, and rendered as YAML text so the reader
+sees the card the tool loaded rather than a paraphrase.
 
 Read-only and observer-safe: nothing here fetches the knowledge base, so an
 observer never triggers a clone; a checkout that is not there yet reads as
@@ -27,7 +28,7 @@ from pydantic import BaseModel
 from agent import knowledge
 from agent.deps import TurnDeps
 from agent.interview import CONSULTANT, STUDY, project_instructions_text
-from agent.inventory import ToolSpec, visible_tools
+from agent.inventory import ToolSpec, subagent_tools, visible_tools
 from agent.knowledge import Model, RecipeBook
 from agent.registry import (
     TABLES,
@@ -38,6 +39,7 @@ from agent.registry import (
     registry_dir,
 )
 from agent.schemas import ExecConfig, KnowledgeConfig, ProjectDirInfo
+from agent.subagents import SUBAGENTS, SubagentSpec
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import AgentSession
 from pypsa_app.backend.services.project_workdir import (
@@ -51,6 +53,9 @@ logger = logging.getLogger(__name__)
 INSTRUCTIONS_PATH = "instructions"
 POLICY_PREFIX = "policy"
 TOOLS_PREFIX = "tools"
+SUBAGENTS_PREFIX = "subagents"
+# Where the subagent registry lives, for the index document.
+SUBAGENTS_SOURCE = "src/agent/subagents.py"
 # Where the tool definitions are assembled from, for the reader who wants to
 # see the code behind a description.
 TOOLS_SOURCE = "src/agent/tools.py"
@@ -97,6 +102,14 @@ class PolicyFilters(BaseModel):
     scenario: str | None = None
 
 
+class SubagentSummary(BaseModel):
+    """One subagent a turn can dispatch: its name, source and tools."""
+
+    name: str
+    source: str
+    tools: list[ToolSpec]
+
+
 async def session_document(
     session: AgentSession, path: str, filters: PolicyFilters
 ) -> KnowledgeDocument:
@@ -104,6 +117,8 @@ async def session_document(
 
     `instructions` is the text the session's turns are prompted with;
     `tools` and `tools/<name>` the definitions the model is handed;
+    `subagents`, `subagents/<name>/instructions` and
+    `subagents/<name>/tools[/<tool>]` the same for a nested agent;
     `policy/<CC>/coverage` and `policy/<CC>/<table>` replay a registry call;
     every other path is a shelf into the knowledge base: `topics`,
     `topics/<slug>`, `recipes/<book>/<slug>`, `methods/<slug>` and
@@ -120,6 +135,8 @@ async def session_document(
         )
     if parts and parts[0] == TOOLS_PREFIX:
         return _tools_document(await session_tools(session), parts[1:])
+    if parts and parts[0] == SUBAGENTS_PREFIX:
+        return await _subagent_document(session, parts[1:])
     root = settings.knowledge_path
     if parts and parts[0] == POLICY_PREFIX:
         return _policy_document(root, parts[1:], filters)
@@ -156,6 +173,26 @@ async def session_tools(session: AgentSession) -> list[ToolSpec]:
     materialized project, knowledge whenever the app has a knowledge path.
     The client is never used, the hooks only read the deps.
     """
+    async with httpx.AsyncClient() as http:
+        return await visible_tools(_session_deps(session, http))
+
+
+async def session_subagents(session: AgentSession) -> list[SubagentSummary]:
+    """The subagents a turn of this session can dispatch, with their tools."""
+    async with httpx.AsyncClient() as http:
+        deps = _session_deps(session, http)
+        return [
+            SubagentSummary(
+                name=spec.name,
+                source=spec.source,
+                tools=await subagent_tools(spec, deps),
+            )
+            for spec in SUBAGENTS.values()
+        ]
+
+
+def _session_deps(session: AgentSession, http: httpx.AsyncClient) -> TurnDeps:
+    """Deps the way a turn builds them, for listing tools; never used to call."""
     project = session.project
     project_info: ProjectDirInfo | None = None
     if project is not None:
@@ -175,27 +212,31 @@ async def session_tools(session: AgentSession) -> list[ToolSpec]:
             output_cap=settings.agent_exec_output_cap,
             default_repo_url=settings.agent_default_workflow_repo,
         )
-    async with httpx.AsyncClient() as http:
-        deps = TurnDeps(
-            app_base_url="http://unused.invalid",
-            turn_token="",
-            http=http,
-            exec_config=exec_config,
-            project=project_info,
-            knowledge=KnowledgeConfig(root=str(settings.knowledge_path)),
-        )
-        return await visible_tools(deps)
+    return TurnDeps(
+        app_base_url="http://unused.invalid",
+        turn_token="",
+        http=http,
+        exec_config=exec_config,
+        project=project_info,
+        knowledge=KnowledgeConfig(root=str(settings.knowledge_path)),
+    )
 
 
-def _tools_document(tools: list[ToolSpec], rest: list[str]) -> KnowledgeDocument:
+def _tools_document(
+    tools: list[ToolSpec],
+    rest: list[str],
+    *,
+    prefix: str = TOOLS_PREFIX,
+    source: str = TOOLS_SOURCE,
+) -> KnowledgeDocument:
     if not rest:
         rows = [{"name": t.name, "description": t.description} for t in tools]
         return KnowledgeDocument(
-            path=TOOLS_PREFIX,
+            path=prefix,
             kind="tools",
             title=f"{len(tools)} tools",
             content=_dump(rows),
-            source=TOOLS_SOURCE,
+            source=source,
         )
     if len(rest) != 1:
         raise KnowledgeDocumentError
@@ -203,12 +244,50 @@ def _tools_document(tools: list[ToolSpec], rest: list[str]) -> KnowledgeDocument
     if spec is None:
         raise KnowledgeDocumentError
     return KnowledgeDocument(
-        path=f"{TOOLS_PREFIX}/{spec.name}",
+        path=f"{prefix}/{spec.name}",
         kind="tools",
         title=spec.name,
         content=_dump(spec.model_dump()),
-        source=TOOLS_SOURCE,
+        source=source,
     )
+
+
+async def _subagent_document(
+    session: AgentSession, rest: list[str]
+) -> KnowledgeDocument:
+    """The index, one subagent's instructions, or its tools index or one tool."""
+    if not rest:
+        summaries = await session_subagents(session)
+        rows = [{"name": s.name, "tools": [t.name for t in s.tools]} for s in summaries]
+        return KnowledgeDocument(
+            path=SUBAGENTS_PREFIX,
+            kind="tools",
+            title=f"{len(rows)} subagents",
+            content=_dump(rows),
+            source=SUBAGENTS_SOURCE,
+        )
+    spec: SubagentSpec | None = SUBAGENTS.get(rest[0])
+    if spec is None or len(rest) < 2:  # noqa: PLR2004 name plus instructions or tools
+        raise KnowledgeDocumentError
+    name, shelf, tail = rest[0], rest[1], rest[2:]
+    if shelf == INSTRUCTIONS_PATH and not tail:
+        return KnowledgeDocument(
+            path=f"{SUBAGENTS_PREFIX}/{name}/{INSTRUCTIONS_PATH}",
+            kind="instructions",
+            title=f"{name} instructions",
+            content=spec.instructions.strip("\n") + "\n",
+            source=spec.source,
+        )
+    if shelf == TOOLS_PREFIX:
+        async with httpx.AsyncClient() as http:
+            tools = await subagent_tools(spec, _session_deps(session, http))
+        return _tools_document(
+            tools,
+            tail,
+            prefix=f"{SUBAGENTS_PREFIX}/{name}/{TOOLS_PREFIX}",
+            source=spec.source,
+        )
+    raise KnowledgeDocumentError
 
 
 def _knowledge_document(root: Path, parts: list[str]) -> KnowledgeDocument:

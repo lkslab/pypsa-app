@@ -85,6 +85,7 @@ export const keys = {
   agentMessages: (sessionId: string | undefined) => ["agent-messages", sessionId],
   agentArtifact: (sessionId: string | undefined, name: string) => ["agent-artifact", sessionId, name],
   agentTools: (sessionId: string | undefined) => ["agent-tools", sessionId],
+  agentSubagents: (sessionId: string | undefined) => ["agent-subagents", sessionId],
   agentKnowledge: (sessionId: string | undefined, path: string, query: string) => [
     "agent-knowledge",
     sessionId,

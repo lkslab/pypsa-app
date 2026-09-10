@@ -60,6 +60,21 @@ export function useAgentTools(sessionId: string | undefined) {
   })
 }
 
+/** The subagents a turn of the session can dispatch, each with its tools. */
+export function useAgentSubagents(sessionId: string | undefined) {
+  return useQuery({
+    queryKey: keys.agentSubagents(sessionId),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/agent/sessions/{session_id}/subagents", {
+          params: { path: { session_id: sessionId! } },
+        }),
+      ),
+    enabled: !!sessionId,
+    staleTime: 60_000,
+  })
+}
+
 /** The session list, optionally narrowed by a filter AST (the project facet). */
 export function useAgentSessions(filterQ?: string, enabled = true) {
   return useQuery({

@@ -6,6 +6,7 @@ for the HTTP service. An ASGI-transport hop would buffer the whole body, so the
 in-process path must never go through the HTTP app.
 """
 
+import asyncio
 import json
 import logging
 from collections.abc import AsyncIterator
@@ -30,6 +31,7 @@ from pydantic_ai.messages import (
 
 from agent import telemetry
 from agent.deps import TurnDeps
+from agent.events import TurnEvent, tool_call_data, tool_result_data
 from agent.llm import build_model
 from agent.schemas import HistoryEntry, RecordedEntry, TextEntry, TurnRequest
 from agent.tools import agent
@@ -42,7 +44,6 @@ logger = logging.getLogger(__name__)
 # every field regardless of whether the gate suppresses the chip.
 _REF_EVENTS: dict[str, tuple[str, str, str | None]] = {
     "save_report": ("report-created", "report_id", None),
-    "snakemake": ("run-created", "run_id", None),
     # A reused baseline still returns run_id, but only a freshly dispatched
     # one should surface a new run chip.
     "ensure_baseline": ("run-created", "run_id", "created"),
@@ -52,7 +53,7 @@ _REF_EVENTS: dict[str, tuple[str, str, str | None]] = {
 }
 
 
-type TurnEvent = tuple[str, dict[str, Any]]
+__all__ = ["TurnEvent", "turn_events", "turn_sse"]
 
 
 def _sse(event: str, data: dict[str, Any]) -> str:
@@ -80,9 +81,40 @@ def _to_history(entries: list[HistoryEntry]) -> list[ModelMessage]:
     return history
 
 
-def _summarize(content: object) -> str:
-    text = json.dumps(content, default=str) if not isinstance(content, str) else content
-    return text[:200]
+async def _merge[T](
+    stream: AsyncIterator[T], queue: asyncio.Queue[TurnEvent]
+) -> AsyncIterator[T | TurnEvent]:
+    """Yield the node stream's items and, as they arrive, the queue's events.
+
+    A tool runs inside the stream's `__anext__`, so while it runs the stream
+    is silent; a nested agent inside that tool pushes its own tool events
+    into the queue instead. Racing the two lets those events out live. The
+    queue is drained before every stream item, so a nested call always
+    precedes its parent's `tool-result`, and once more when the stream ends.
+    Only the queue task is ever cancelled: cancelling a pending `__anext__`
+    would abort the tool it is running.
+    """
+    next_task = asyncio.ensure_future(anext(stream))
+    get_task = asyncio.ensure_future(queue.get())
+    try:
+        while True:
+            done, _ = await asyncio.wait(
+                {next_task, get_task}, return_when=asyncio.FIRST_COMPLETED
+            )
+            if get_task in done:
+                yield get_task.result()
+                get_task = asyncio.ensure_future(queue.get())
+            if next_task in done:
+                while not queue.empty():
+                    yield queue.get_nowait()
+                try:
+                    item = next_task.result()
+                except StopAsyncIteration:
+                    return
+                yield item
+                next_task = asyncio.ensure_future(anext(stream))
+    finally:
+        get_task.cancel()
 
 
 async def turn_events(request: TurnRequest) -> AsyncIterator[TurnEvent]:
@@ -95,6 +127,7 @@ async def turn_events(request: TurnRequest) -> AsyncIterator[TurnEvent]:
     telemetry.configure()
     with telemetry.turn_span(request.session_id, request.message_id) as span:
         async with httpx.AsyncClient(timeout=30.0) as http:
+            events: asyncio.Queue[TurnEvent] = asyncio.Queue()
             deps = TurnDeps(
                 app_base_url=request.app.base_url.rstrip("/"),
                 turn_token=request.app.turn_token,
@@ -103,6 +136,7 @@ async def turn_events(request: TurnRequest) -> AsyncIterator[TurnEvent]:
                 project=request.project,
                 instructions=request.instructions,
                 knowledge=request.knowledge,
+                events=events,
             )
             try:
                 model = build_model(request.model)
@@ -133,26 +167,18 @@ async def turn_events(request: TurnRequest) -> AsyncIterator[TurnEvent]:
                                         )
                         elif Agent.is_call_tools_node(node):
                             async with node.stream(run.ctx) as stream:
-                                async for event in stream:
+                                async for item in _merge(stream, events):
+                                    if isinstance(item, tuple):
+                                        # A nested agent's call, already tagged;
+                                        # never a chip, the outer result fires it.
+                                        yield item
+                                        continue
+                                    event = item
                                     if isinstance(event, FunctionToolCallEvent):
-                                        yield (
-                                            "tool-call",
-                                            {
-                                                "id": event.part.tool_call_id,
-                                                "name": event.part.tool_name,
-                                                "args": event.part.args_as_dict(),
-                                            },
-                                        )
+                                        yield ("tool-call", tool_call_data(event.part))
                                     elif isinstance(event, FunctionToolResultEvent):
                                         result = event.part
-                                        yield (
-                                            "tool-result",
-                                            {
-                                                "id": result.tool_call_id,
-                                                "name": result.tool_name,
-                                                "summary": _summarize(result.content),
-                                            },
-                                        )
+                                        yield ("tool-result", tool_result_data(result))
                                         ref = (
                                             _REF_EVENTS.get(result.tool_name)
                                             if result.tool_name is not None
