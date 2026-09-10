@@ -44,6 +44,10 @@ interface ToolCallView {
   state: ToolState
   /** The subagent that made this call, when it was not the outer agent. */
   agent?: string
+  /** How that subagent is shown; falls back to `agent`. */
+  agentLabel?: string
+  /** The subagent this call dispatched, as shown, when it is a dispatch. */
+  dispatches?: string
   /** The calls a subagent made while this call dispatched it. */
   children?: ToolCallView[]
 }
@@ -51,17 +55,26 @@ interface ToolCallView {
 interface ToolsUsedProps {
   calls: ToolCallView[]
   streaming: boolean
+  /** Controlled fold state, so something outside the list can unfold it. */
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
   className?: string
 }
 
 /** Tool calls of a turn as a Task step list, collapsed into one line. A
  * subagent's calls sit indented under the call that dispatched it. */
-function ToolsUsed({ calls, streaming, className }: ToolsUsedProps) {
+function ToolsUsed({ calls, streaming, open, onOpenChange, className }: ToolsUsedProps) {
   if (calls.length === 0) return null
   const total = calls.reduce((n, call) => n + 1 + (call.children?.length ?? 0), 0)
 
   return (
-    <Task title={`Tools used (${total})`} status={streaming ? "running" : "done"} className={className}>
+    <Task
+      title={`Tools used (${total})`}
+      status={streaming ? "running" : "done"}
+      open={open}
+      onOpenChange={onOpenChange}
+      className={className}
+    >
       {calls.map((call, i) => (
         <TaskItem key={i}>
           <ToolEntry call={call} />
@@ -97,7 +110,15 @@ function ToolEntry({ call, nested = false }: { call: ToolCallView; nested?: bool
           <span className="font-medium">{call.name}</span>
           {call.agent && (
             <span className="ml-1 rounded-sm bg-muted px-1 font-mono text-[10px] text-muted-foreground">
-              {call.agent}
+              {call.agentLabel ?? call.agent}
+            </span>
+          )}
+          {call.dispatches && (
+            <span
+              className="ml-1 rounded-sm bg-muted px-1 font-mono text-[10px] text-muted-foreground"
+              title={`dispatched the ${call.dispatches} subagent`}
+            >
+              → {call.dispatches}
             </span>
           )}
           {snippet && <span className="text-muted-foreground"> {snippet}</span>}

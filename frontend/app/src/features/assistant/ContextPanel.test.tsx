@@ -193,7 +193,8 @@ describe("ContextPanel with subagents", () => {
     expect(await screen.findByText(/calls \(2\)/i)).toBeTruthy()
     expect(screen.getByTitle("call #1: plot")).toBeTruthy()
     expect(screen.getByTitle("call #2: render_card (plotter)")).toBeTruthy()
-    expect(screen.getByTitle("made by the plotter subagent").textContent).toBe("plotter")
+    expect(screen.getByTitle("made by the Plotter subagent").textContent).toBe("Plotter")
+    expect(screen.getByTitle("dispatched the Plotter subagent").textContent).toContain("dispatched Plotter")
     const nested = screen.getByTitle("render_card: network_map")
     expect(nested.className).toContain("pl-6")
     expect(screen.getByTitle("plot: fleet map").className).not.toContain("pl-6")
@@ -203,9 +204,10 @@ describe("ContextPanel with subagents", () => {
     setup([])
     expect(await screen.findByText(/subagents \(1\)/i)).toBeTruthy()
     expect(screen.getByText("List the plot cards.")).toBeTruthy()
+    expect(screen.getByText("Plotter")).toBeTruthy()
     const user = userEvent.setup()
-    await user.click(screen.getByTitle("Open the plotter instructions"))
-    await user.click(screen.getByTitle("Open the plotter render_card definition"))
+    await user.click(screen.getByTitle("Open the Plotter instructions"))
+    await user.click(screen.getByTitle("Open the Plotter render_card definition"))
     expect(openTabs()).toEqual([
       { kind: "knowledge", sessionId: "s1", path: "subagents/plotter/instructions" },
       { kind: "knowledge", sessionId: "s1", path: "subagents/plotter/tools/render_card" },
