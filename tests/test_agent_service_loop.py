@@ -30,6 +30,7 @@ def _request(
 ) -> TurnRequest:
     return TurnRequest(
         session_id="s1",
+        message_id="m1",
         prompt=prompt,
         history=history or [],
         instructions=instructions,
@@ -45,6 +46,7 @@ def _request(
 def _exec_request(project: ProjectDirInfo | None = None) -> TurnRequest:
     return TurnRequest(
         session_id="s1",
+        message_id="m1",
         prompt="run the workflow",
         model=ModelConfig(
             model="claude-sonnet-4-5",
@@ -536,6 +538,7 @@ async def test_attach_figure_emits_figure_event(tmp_path: Path) -> None:
 
     request = TurnRequest(
         session_id="s1",
+        message_id="m1",
         prompt="attach the chart",
         model=ModelConfig(
             model="claude-sonnet-4-5",
@@ -596,6 +599,7 @@ async def test_plot_result_with_figure_id_emits_figure_event() -> None:
 
     request = TurnRequest(
         session_id="s1",
+        message_id="m1",
         prompt="plot the house assumptions",
         model=ModelConfig(
             model="claude-sonnet-4-5",
@@ -641,6 +645,7 @@ async def test_provider_error_becomes_error_event() -> None:
 async def test_unreachable_endpoint_becomes_error_event() -> None:
     request = TurnRequest(
         session_id="s1",
+        message_id="m1",
         prompt="hi",
         # Port 9 is unassigned locally, so the connection fails fast.
         model=ModelConfig(model="llama3", base_url="http://127.0.0.1:9/v1"),

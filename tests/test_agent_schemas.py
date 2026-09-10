@@ -75,6 +75,7 @@ def test_change_card_part_roundtrip() -> None:
 def _base_turn_request() -> dict:
     return {
         "session_id": "s1",
+        "message_id": "m1",
         "prompt": "hi",
         "history": [{"kind": "text", "role": "user", "content": "earlier"}],
         "model": {"model": "claude", "base_url": "http://llm"},

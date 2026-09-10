@@ -304,6 +304,29 @@ def test_build_payload_knowledge_root(monkeypatch: pytest.MonkeyPatch) -> None:
     assert payload["knowledge"] == {"root": str(turns.settings.knowledge_path)}
 
 
+def test_build_payload_carries_message_id(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
+    message_id = uuid.uuid4()
+    payload = turns._build_payload(uuid.uuid4(), message_id, uuid.uuid4(), [])
+    assert payload["message_id"] == str(message_id)
+
+
+def test_turn_request_requires_message_id() -> None:
+    """The wire schema rejects a payload with no message id: greenfield, no default."""
+    from pydantic import ValidationError
+
+    from agent.schemas import TurnRequest
+
+    payload = {
+        "session_id": "s1",
+        "prompt": "hi",
+        "model": {"model": "m", "base_url": "http://model"},
+        "app": {"base_url": "http://app", "turn_token": "tok"},
+    }
+    with pytest.raises(ValidationError):
+        TurnRequest.model_validate(payload)
+
+
 def test_accumulator_folds_run_created_into_run_ref() -> None:
     acc = turns._PartsAccumulator()
     acc.take(TurnEvent("run-created", {"run_id": "r1", "name": "run-x"}))

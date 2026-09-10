@@ -236,6 +236,7 @@ async def test_edit_artifact_surfaces_500_as_error(deps: TurnDeps) -> None:
 def _exec_request(project: ProjectDirInfo) -> TurnRequest:
     return TurnRequest(
         session_id="s1",
+        message_id="m1",
         prompt="update the report",
         model=ModelConfig(
             model="claude-sonnet-4-5",
@@ -285,6 +286,7 @@ async def test_artifact_instructions_reach_the_model_without_exec(
 
     request = TurnRequest(
         session_id="s1",
+        message_id="m1",
         prompt="update the report",
         model=ModelConfig(
             model="claude-sonnet-4-5",
