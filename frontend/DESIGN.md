@@ -64,7 +64,7 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
 - Actions per view: one `default` Button, `outline` secondaries, `ghost` tertiaries, at most three visible
   in a header, the rest in a `DropdownMenu` overflow (`ProjectsListPage.tsx`).
 - Progressive disclosure over density: advanced options behind `Collapsible`
-  (`features/runs/CreateRunDialog.tsx`), details behind the row menu, never all at once.
+  (`features/reports/BlockDialog.tsx`), details behind the row menu, never all at once.
 - Text alignment: left. Centered only for single-line titles in `Empty` and auth cards.
 - Responsive: only `md` and `lg` breakpoints (`hidden md:table-cell`, `hidden lg:table-cell` in
   `ProjectsListPage.tsx`). Every page is usable at 768px.
@@ -117,7 +117,7 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
   "e.g." (`placeholder="Search projects…"`, `placeholder="sk-…"`).
 - Input by intent: up to four options `ToggleGroup` (`SettingsPage.tsx` theme), more `Select`, long or
   searchable lists `Combobox` (`RunDetailPage.tsx`). Booleans `Switch`.
-- Over five fields: rest under a `Collapsible` "Advanced" (`CreateRunDialog.tsx`). Password inputs get a
+- Over five fields: rest under a `Collapsible` "Advanced" (`BlockDialog.tsx`). Password inputs get a
   show/hide toggle in an `InputGroup` and live requirement feedback.
 - Dialog forms are a `<form onSubmit>` so Enter submits, autofocus the first field, carry a Cancel
   button, disable submit until valid, show `Loader2` in the submit while pending (`SettingsPage.tsx`).
