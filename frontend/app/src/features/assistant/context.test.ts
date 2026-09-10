@@ -97,11 +97,11 @@ describe("sessionContext", () => {
       message([call("get_topic_card", { topic_id: "capacity-expansion" })]),
     ])
     expect(ctx.files).toEqual([
-      { path: "pypsa-eur/topics", kind: "knowledge", reads: 1, writes: 0, calls: [1] },
-      { path: "pypsa-eur/topics/capacity-expansion", kind: "knowledge", reads: 2, writes: 0, calls: [2, 6] },
-      { path: "pypsa-earth/recipes/demand/load", kind: "knowledge", reads: 1, writes: 0, calls: [3] },
-      { path: "pypsa-eur/methods/compare", kind: "knowledge", reads: 1, writes: 0, calls: [4] },
-      { path: "pypsa-eur/data-quality/DE", kind: "knowledge", reads: 1, writes: 0, calls: [5] },
+      { path: "topics", kind: "knowledge", reads: 1, writes: 0, calls: [1] },
+      { path: "topics/capacity-expansion", kind: "knowledge", reads: 2, writes: 0, calls: [2, 6] },
+      { path: "recipes/demand/load", kind: "knowledge", reads: 1, writes: 0, calls: [3] },
+      { path: "methods/compare", kind: "knowledge", reads: 1, writes: 0, calls: [4] },
+      { path: "data-quality/pypsa-eur/DE", kind: "knowledge", reads: 1, writes: 0, calls: [5] },
     ])
   })
 

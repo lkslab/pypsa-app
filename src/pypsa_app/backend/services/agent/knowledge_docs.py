@@ -105,7 +105,9 @@ async def session_document(
     `instructions` is the text the session's turns are prompted with;
     `tools` and `tools/<name>` the definitions the model is handed;
     `policy/<CC>/coverage` and `policy/<CC>/<table>` replay a registry call;
-    every other path is `<model>/<shelf>/…` into the knowledge base.
+    every other path is a shelf into the knowledge base: `topics`,
+    `topics/<slug>`, `recipes/<book>/<slug>`, `methods/<slug>` and
+    `data-quality/<model>/<CC>`.
     """
     parts = [p for p in path.strip("/").split("/") if p]
     if parts == [INSTRUCTIONS_PATH]:
@@ -210,12 +212,11 @@ def _tools_document(tools: list[ToolSpec], rest: list[str]) -> KnowledgeDocument
 
 
 def _knowledge_document(root: Path, parts: list[str]) -> KnowledgeDocument:
-    if len(parts) < 2 or parts[0] not in _MODELS:  # noqa: PLR2004 model plus shelf
+    if not parts:
         raise KnowledgeDocumentError
-    model = cast("Model", parts[0])
-    shelf, rest = parts[1], parts[2:]
+    shelf, rest = parts[0], parts[1:]
     try:
-        doc, title, source = _load_card(root, model, shelf, rest)
+        doc, title, source = _load_card(root, shelf, rest)
     except knowledge.KnowledgeError as exc:
         raise KnowledgeDocumentError(str(exc)) from exc
     return KnowledgeDocument(
@@ -227,26 +228,24 @@ def _knowledge_document(root: Path, parts: list[str]) -> KnowledgeDocument:
     )
 
 
-def _load_card(
-    root: Path, model: Model, shelf: str, rest: list[str]
-) -> tuple[Any, str, Path]:
+def _load_card(root: Path, shelf: str, rest: list[str]) -> tuple[Any, str, Path]:
     """The parsed card, a title for it and the file it came from; a miss raises."""
     if shelf == "topics" and not rest:
-        rows = knowledge.list_topics(root, model)
-        return rows, f"Topics for {model}", knowledge.topics_dir(root, model)
+        return knowledge.topic_index(root), "Topics", knowledge.topics_dir(root)
     if shelf == "topics" and len(rest) == 1:
-        doc, path = knowledge.locate_topic(root, model, rest[0])
+        doc, path = knowledge.locate_topic(root, rest[0])
         return doc, str(doc.get("title") or rest[0]), path
     if shelf == "recipes" and len(rest) == 2 and rest[0] in _BOOKS:  # noqa: PLR2004 book plus slug
         book = cast("RecipeBook", rest[0])
-        doc, path = knowledge.locate_recipe(root, model, book, rest[1])
+        doc, path = knowledge.locate_recipe(root, book, rest[1])
         return doc, str(doc.get("title") or rest[1]), path
     if shelf == "methods" and len(rest) == 1:
-        doc, path = knowledge.locate_method(root, model, rest[0])
+        doc, path = knowledge.locate_method(root, rest[0])
         return doc, str(doc.get("title") or rest[0]), path
-    if shelf == "data-quality" and len(rest) == 1:
-        doc, path = knowledge.locate_country(root, model, rest[0])
-        return doc, f"Data quality for {rest[0].upper()}", path
+    if shelf == "data-quality" and len(rest) == 2 and rest[0] in _MODELS:  # noqa: PLR2004 model plus country
+        model = cast("Model", rest[0])
+        doc, path = knowledge.locate_country(root, model, rest[1])
+        return doc, f"Data quality for {rest[1].upper()} ({model})", path
     raise KnowledgeDocumentError
 
 

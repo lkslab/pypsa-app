@@ -53,7 +53,6 @@ _H2_LEVEL = 2
 # Provenance vocabulary for the policy registry, allowed only in the
 # machine-facing refs comment, never in the report's visible text.
 REGISTRY_MARKS = (
-    "energy_brockhaus",
     "record_id",
     "targets.csv",
     "regulation.csv",
@@ -161,7 +160,7 @@ SECTIONS: tuple[SectionSpec, ...] = (
         anchor="<!-- z:policy-context -->",
         prose=SlotSpec(
             bullets=BulletLimits(min=3, max=8, max_words=24),
-            cites="energy_brockhaus",
+            cites="policy",
             todo=(
                 "TODO(policy context): bullets ONLY, the targets, rules or "
                 "subsidies that make this question live. Cite user-facing: "
@@ -244,7 +243,7 @@ SECTIONS: tuple[SectionSpec, ...] = (
                 id="policy-read",
                 anchor="<!-- z:results-policy-read -->",
                 bullets=BulletLimits(min=3, max=8, max_words=24),
-                cites="energy_brockhaus",
+                cites="policy",
                 position="last",
                 todo=(
                     "TODO(policy read): bullets ONLY, the run's headline "

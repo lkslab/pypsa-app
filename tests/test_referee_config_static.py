@@ -6,7 +6,7 @@ zygon-knowledge cards: wind.yaml's pypsa-eur section carries a `levers` list
 (`renewable.onwind.capacity_per_sqkm`, `renewable.onwind.potential`) and a
 `boundary` ladder with only L1 on it. hydro.yaml carries levers but no
 boundary ladder at all (an incomplete real-world card). flat.yaml is a
-verified v2 method.
+a method with sections for both models.
 """
 
 from pathlib import Path

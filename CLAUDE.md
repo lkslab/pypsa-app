@@ -155,11 +155,16 @@ private members.
 
 The assistant's knowledge base is the `src/pypsa_app/knowledge` submodule (private
 `lkslab/zygon-knowledge`), shipped as `pypsa_app` package data and read in place at
-`settings.knowledge_path` — bump the gitlink to ship new cookbook content. `src/agent/knowledge.py`
-resolves cards under that root and the retrieval toolset (`src/agent/knowledge_tools.py`) is hidden
-when the turn carries no knowledge config. The Docker image and the wheel refuse to build without
-the tree (`make knowledge` initialises it; CI uses the `KNOWLEDGE_REPO_TOKEN` Actions secret), so
-unit tests never need it and point at `tests/fixtures/knowledge` instead.
+`settings.knowledge_path` — bump the gitlink to ship new knowledge content, and edit cards in that
+checkout to try content in place. `src/agent/knowledge.py` resolves cards under that root and the
+retrieval toolset (`src/agent/knowledge_tools.py`) is hidden when the turn carries no knowledge
+config. The Docker image and the wheel refuse to build without the tree (`make knowledge`
+initialises it; CI uses the `KNOWLEDGE_REPO_TOKEN` Actions secret), so unit tests never need it and
+point at `tests/fixtures/knowledge` instead. The tree's layout is `topics/` (one card per topic, a
+`models[]` section per model), `recipes/<book>/`, `methods/`, `data_quality/<model>/countries/`,
+`baselines/<model>/`, `policy/` and `basemaps/`; `archive/` is never read. There is no version
+marker: a topic is listed for a model when it has a section for it, and everything outside
+`archive/` is usable.
 
 `src/agent/interview.py` holds the assistant's whole instruction text as plain string constants,
 `CONSULTANT` always on and `STUDY` the interview method for a project session, so the wording that

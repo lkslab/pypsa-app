@@ -49,17 +49,17 @@ const setup = (desc: TabDescriptor) => {
 describe("KnowledgeTab", () => {
   it("shows a card as text, headed by the file it came from", async () => {
     // The client encodes the path parameter whole, slashes included, as the workdir file route does.
-    http.route("/api/v1/agent/sessions/s1/knowledge/pypsa-eur%2Ftopics%2Falpha", {
-      path: "pypsa-eur/topics/alpha",
+    http.route("/api/v1/agent/sessions/s1/knowledge/topics%2Falpha", {
+      path: "topics/alpha",
       kind: "knowledge",
       title: "Onshore wind",
       content: "id: alpha\ntitle: Onshore wind\n",
-      source: "cookbooks/pypsa-eur/topics/alpha.yaml",
+      source: "topics/alpha.yaml",
     })
-    setup({ kind: "knowledge", sessionId: "s1", path: "pypsa-eur/topics/alpha" })
+    setup({ kind: "knowledge", sessionId: "s1", path: "topics/alpha" })
     expect(await screen.findByText("title: Onshore wind")).toBeTruthy()
     expect(screen.getByText("knowledge base")).toBeTruthy()
-    expect(screen.getByText("(cookbooks/pypsa-eur/topics/alpha.yaml)")).toBeTruthy()
+    expect(screen.getByText("(topics/alpha.yaml)")).toBeTruthy()
   })
 
   it("passes a policy table's query on and names the instructions plainly", async () => {
@@ -68,7 +68,7 @@ describe("KnowledgeTab", () => {
       kind: "policy",
       title: "Targets for DE",
       content: "rows: []\n",
-      source: "data/energy_brockhaus/targets.csv",
+      source: "policy/targets.csv",
     })
     setup({ kind: "knowledge", sessionId: "s1", path: "policy/DE/targets", query: "year=2030" })
     expect(await screen.findByText("rows: []")).toBeTruthy()

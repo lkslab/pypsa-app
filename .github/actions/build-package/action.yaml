@@ -29,4 +29,4 @@ runs:
     run: |
       listing=$(unzip -l "${{ steps.baipp.outputs.dist }}"/*.whl)
       grep -q 'pypsa_app/backend/static/app/index.html' <<< "$listing"
-      grep -q 'pypsa_app/knowledge/cookbooks/' <<< "$listing"
+      grep -q 'pypsa_app/knowledge/topics/' <<< "$listing"

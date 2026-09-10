@@ -1,9 +1,10 @@
 """Knowledge retrieval tools and the honesty gates they enforce.
 
 The tools are thin over the resolver, so these tests run against the same
-fixture cookbook tree. What is worth pinning here is the shape the model sees,
-coverage before recipes, one model section instead of a whole card, and the
-notes that stop the assistant from promising a v1 topic or a draft method.
+fixture knowledge tree. What is worth pinning here is the shape the model
+sees, coverage before recipes, one model section instead of a whole card, and
+the retry that stops the assistant from carrying a card over to a model it has
+no section for.
 """
 
 from pathlib import Path
@@ -65,31 +66,45 @@ async def test_knowledge_tools_hidden_without_a_knowledge_config(
 async def test_list_topics_returns_summary_rows(deps: TurnDeps) -> None:
     rows = await knowledge_tools.list_topics_impl(deps, "pypsa-eur")
 
-    assert [row["id"] for row in rows] == ["alpha", "beta"]
+    assert [row["id"] for row in rows] == ["alpha"]
     assert rows[0]["coverage"] == "ready"
+
+
+async def test_list_topics_omits_topics_without_a_section_for_the_model(
+    deps: TurnDeps,
+) -> None:
+    rows = await knowledge_tools.list_topics_impl(deps, "pypsa-earth")
+
+    assert [(row["id"], row["coverage"]) for row in rows] == [("beta", "partial")]
 
 
 async def test_topic_card_leads_with_the_coverage_gates(deps: TurnDeps) -> None:
     card = await knowledge_tools.get_topic_card_impl(deps, "pypsa-eur", "alpha")
 
     assert list(card)[:2] == ["coverage", "gap_assessment"]
-    assert card["schema_version"] == 2
-    assert card["recipes"] == ["generation_conversion/wind"]
-    assert card["methods"] == ["flat"]
-    assert card["version_anchor"] == "308c7397"
-    assert "usable" not in card
+    assert set(card) == {
+        "coverage",
+        "gap_assessment",
+        "id",
+        "title",
+        "question",
+        "when_to_use",
+        "recipes",
+        "methods",
+        "defaults",
+        "plots",
+        "version_anchor",
+    }
+    assert card["recipes"] == {"generation_conversion": ["wind"], "demand": []}
+    assert card["methods"] == [{"id": "flat", "role": "primary"}]
+    assert card["version_anchor"] == {"ref": "308c7397", "date": "2026-01-01"}
 
 
-async def test_topic_card_on_a_v1_card_is_marked_unusable(deps: TurnDeps) -> None:
-    card = await knowledge_tools.get_topic_card_impl(deps, "pypsa-eur", "beta")
-
-    assert list(card)[:2] == ["coverage", "gap_assessment"]
-    assert card["schema_version"] == 1
-    assert card["usable"] is False
-    assert card["note"] == (
-        "This topic has no v2 wiring yet and cannot scope a study. Say so and stop."
-    )
-    assert "recipes" not in card
+async def test_topic_card_without_a_section_for_the_model_names_the_covered_models(
+    deps: TurnDeps,
+) -> None:
+    with pytest.raises(ModelRetry, match="covers: pypsa-eur"):
+        await knowledge_tools.get_topic_card_impl(deps, "pypsa-earth", "alpha")
 
 
 async def test_topic_card_unknown_slug_is_retryable(deps: TurnDeps) -> None:
@@ -133,29 +148,26 @@ async def test_recipe_unknown_slug_is_retryable(deps: TurnDeps) -> None:
 # --- methods ----------------------------------------------------------------
 
 
-async def test_method_verified_carries_no_draft_note(deps: TurnDeps) -> None:
+async def test_method_returns_only_the_requested_model_section(
+    deps: TurnDeps,
+) -> None:
     method = await knowledge_tools.get_method_impl(deps, "pypsa-eur", "flat")
 
-    assert method["status"] == "verified"
+    assert "status" not in method
+    assert "note" not in method
     assert method["family"] == "comparison"
     assert method["section"]["statistic"] == "optimal_capacity"
-    assert "note" not in method
 
 
-async def test_method_draft_carries_the_draft_note(deps: TurnDeps) -> None:
+async def test_directory_method_resolves(deps: TurnDeps) -> None:
     method = await knowledge_tools.get_method_impl(deps, "pypsa-eur", "dir")
 
-    assert method["status"] == "draft"
-    assert method["note"] == (
-        "Draft on this model: it does not exist for promises to the user."
-    )
+    assert "note" not in method
     assert method["section"]["groupby"] == ["carrier"]
 
 
-async def test_method_without_an_executable_spec_is_retryable(
-    deps: TurnDeps,
-) -> None:
-    with pytest.raises(ModelRetry, match="no executable"):
+async def test_method_unknown_slug_is_retryable(deps: TurnDeps) -> None:
+    with pytest.raises(ModelRetry, match="No method 'old'"):
         await knowledge_tools.get_method_impl(deps, "pypsa-eur", "old")
 
 
@@ -187,14 +199,7 @@ async def test_data_quality_unknown_country_is_retryable(deps: TurnDeps) -> None
         await knowledge_tools.get_data_quality_impl(deps, "pypsa-eur", "fr")
 
 
-# --- missing installation ------------------------------------------------------
-
-
-async def test_missing_tree_surfaces_as_a_retry(deps: TurnDeps, tmp_path: Path) -> None:
-    deps.knowledge = KnowledgeConfig(root=str(tmp_path))
-
-    with pytest.raises(ModelRetry, match="missing from this installation"):
-        await knowledge_tools.list_topics_impl(deps, "pypsa-eur")
+# --- defaults --------------------------------------------------------------
 
 
 @pytest.mark.parametrize("name", sorted(KNOWLEDGE_TOOLS))

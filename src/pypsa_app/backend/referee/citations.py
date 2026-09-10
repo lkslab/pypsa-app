@@ -20,6 +20,7 @@ from typing import Any, get_args
 from agent.knowledge import (
     KnowledgeError,
     RecipeBook,
+    is_checkout,
     load_method,
     load_recipe,
     model_section,
@@ -40,7 +41,7 @@ _TABLES_BY_CSV: dict[str, Table] = dict(zip(TABLE_FILES, TABLES, strict=True))
 def knowledge_available(knowledge_root: Path | None) -> bool:
     """A fetched checkout, distinguishable from `None` or a not-yet-fetched
     root without shelling out to git ourselves."""
-    return knowledge_root is not None and (knowledge_root / "cookbooks").is_dir()
+    return knowledge_root is not None and is_checkout(knowledge_root)
 
 
 def resolve_recipe_section(
@@ -62,7 +63,7 @@ def resolve_recipe_section(
         )
         return None
     try:
-        recipe = load_recipe(knowledge_root, model, jb.book, jb.recipe)
+        recipe = load_recipe(knowledge_root, jb.book, jb.recipe)
         section = model_section(recipe, model)
     except KnowledgeError as e:
         verdict.fail("citation-unresolvable", f"{addr}: {e}")
@@ -100,7 +101,7 @@ def resolve_method_section(
         )
         return None
     try:
-        method = load_method(knowledge_root, model, jb.recipe)
+        method = load_method(knowledge_root, jb.recipe)
         return model_section(method, model)
     except KnowledgeError as e:
         verdict.fail("citation-unresolvable", f"{addr}: {e}")

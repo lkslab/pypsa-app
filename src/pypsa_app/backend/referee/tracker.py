@@ -9,7 +9,7 @@ vocabulary (order, type, stage requiredness) so it exists exactly once,
 Ported from zygon's referee/check_tracker.py, replacing the loaded YAML dict
 schema with the KEYS spec below and the print-based Report with Verdict.
 
-Not ported: the fixtures/recipes/baseline-* variant-existence WARN and the
+Not ported: the baselines/<model> variant-existence WARN and the
 runs id pattern WARN (both encode zygon's own runspace conventions, and runs
 wiring is a later phase here), the baseline-unwritten FAIL (the consistency
 check here only compares against baseline.txt when the file exists -- the
@@ -102,7 +102,7 @@ KEYS: tuple[KeySpec, ...] = (
         required_from="pre-bundle",
         type="enum",
         values=("overnight", "myopic", "perfect"),
-        desc="overnight single-year is the default; pathway = a verified method",
+        desc="overnight single-year is the default; pathway = a cited method",
     ),
     KeySpec(
         id="planning_horizons",
@@ -140,7 +140,7 @@ KEYS: tuple[KeySpec, ...] = (
         id="methods",
         required_from=None,
         type="list-str",
-        desc="verified method spec ids the study cites",
+        desc="method spec ids the study cites",
     ),
     KeySpec(
         id="runs",

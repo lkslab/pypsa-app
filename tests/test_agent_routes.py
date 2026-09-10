@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from pypsa_app.backend import settings as settings_module
 from pypsa_app.backend.api.deps import get_current_user_optional
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.api.routes.agent.backchannel import (
@@ -1762,12 +1763,10 @@ KNOWLEDGE_FIXTURES = Path(__file__).parent / "fixtures" / "knowledge"
 def test_owner_reads_a_knowledge_card_the_session_consulted(
     agent_client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(settings, "knowledge_dir", str(KNOWLEDGE_FIXTURES))
+    monkeypatch.setattr(settings_module, "KNOWLEDGE_ROOT", KNOWLEDGE_FIXTURES)
     session_id, _project = _session_with_project(db, _caller(db))
 
-    r = agent_client.get(
-        f"{AGENT_PREFIX}/sessions/{session_id}/knowledge/pypsa-eur/topics/alpha"
-    )
+    r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/knowledge/topics/alpha")
 
     assert r.status_code == 200
     body = r.json()
@@ -1779,7 +1778,7 @@ def test_owner_reads_a_knowledge_card_the_session_consulted(
 def test_policy_filters_travel_as_query_parameters(
     agent_client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(settings, "knowledge_dir", str(KNOWLEDGE_FIXTURES))
+    monkeypatch.setattr(settings_module, "KNOWLEDGE_ROOT", KNOWLEDGE_FIXTURES)
     session_id, _project = _session_with_project(db, _caller(db))
 
     r = agent_client.get(

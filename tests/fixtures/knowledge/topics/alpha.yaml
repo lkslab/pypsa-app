@@ -1,0 +1,29 @@
+id: alpha
+title: Onshore wind expansion
+question: How much onshore wind does the model build and where?
+when_to_use:
+- The user asks about onshore wind capacity, its siting, or why a region builds none.
+models:
+- model: pypsa-eur
+  coverage: ready
+  gap_assessment: >-
+    Covered end to end. Land eligibility assumptions are documented in the
+    wind recipe.
+  recipes:
+    generation_conversion:
+    - wind
+    demand: []
+  methods:
+  - id: flat
+    role: primary
+  defaults:
+  - key: renewable.onwind.capacity_per_sqkm
+    value: "3"
+  plots:
+  - id: alpha_capacity_bar
+    role: results
+    params:
+      carrier: onwind
+  version_anchor:
+    ref: 308c7397
+    date: "2026-01-01"
