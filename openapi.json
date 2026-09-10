@@ -3790,21 +3790,6 @@
       "description": "Path to a Snakemake config file in the workflow repo.",
       "title": "Configfile"
      },
-     "env_vars": {
-      "anyOf": [
-       {
-        "additionalProperties": {
-         "type": "string"
-        },
-        "type": "object"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "Not currently supported: passing this rejects the request with a 422, on every backend. Reserved until per-run environment variables have somewhere to persist.",
-      "title": "Env Vars"
-     },
      "extra_files": {
       "anyOf": [
        {
@@ -10721,7 +10706,7 @@
     ]
    },
    "get": {
-    "description": "Get run detail.",
+    "description": "Get run detail.\n\nOnly a local run gets a live read here, and only to refresh its job\ncounts off the project's snkmt database: the flow itself pushes status\nat start and completion. An HPC run's counts come from the wrapper\nflow's own poll tick instead (``tasks/run_hpc.py``, tailing the run's\nevents stream with the offset carried across ticks), so this route never\ntouches the Snakedispatch client at all.",
     "operationId": "get_run_api_v1_runs__run_id__get",
     "parameters": [
      {

@@ -136,9 +136,7 @@ def _submit_payload(spec: HpcRunSpec) -> dict[str, Any]:
 
     No ``workflow`` key: the launcher executes an existing git checkout in
     place (``spec.workdir``) rather than cloning one, so the workflow URL
-    never leaves the app. No ``env_vars`` either: the route rejects it at
-    creation for every backend (``Run`` has no column to read it back from),
-    so it never reaches here.
+    never leaves the app.
     """
     payload: dict[str, Any] = {
         "workdir_path": str(spec.workdir),

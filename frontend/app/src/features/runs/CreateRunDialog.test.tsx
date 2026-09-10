@@ -106,7 +106,6 @@ describe("CreateRunDialog", () => {
 
   it("renders no cache or import fields", async () => {
     setup()
-    await userEvent.click(screen.getByText("Advanced"))
     expect(screen.queryByText(/cache key/i)).not.toBeInTheDocument()
     expect(screen.queryByText(/cache dirs/i)).not.toBeInTheDocument()
     expect(screen.queryByText(/import networks/i)).not.toBeInTheDocument()
@@ -216,38 +215,6 @@ describe("CreateRunDialog", () => {
     ).toHaveValue("https://example.org/wf.git")
   })
 
-  it("rejects malformed environment variables before sending anything", async () => {
-    setup()
-    await userEvent.type(
-      screen.getByPlaceholderText("https://github.com/org/workflow.git"),
-      "https://example.org/wf.git",
-    )
-    await userEvent.click(screen.getByText("Advanced"))
-    await userEvent.type(screen.getByLabelText(/environment variables/i), "NOT_A_PAIR")
-    await userEvent.click(launch())
-
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Environment variables must be KEY=value lines",
-    )
-    expect(posted()).toBeUndefined()
-  })
-
-  it("reopens Advanced when the error is hidden inside it", async () => {
-    setup()
-    await userEvent.type(
-      screen.getByPlaceholderText("https://github.com/org/workflow.git"),
-      "https://example.org/wf.git",
-    )
-    await userEvent.click(screen.getByText("Advanced"))
-    await userEvent.type(screen.getByLabelText(/environment variables/i), "NOT_A_PAIR")
-    // Collapse it again, so the offending field is off-screen at submit time.
-    await userEvent.click(screen.getByText("Advanced"))
-    await userEvent.click(launch())
-
-    // A message naming a field the user cannot see is not a message.
-    expect(await screen.findByLabelText(/environment variables/i)).toBeVisible()
-  })
-
   it("blocks the launch when the user has no backend", async () => {
     http.route("/api/v1/runs/backends", [])
     setup()
@@ -263,7 +230,6 @@ describe("CreateRunDialog", () => {
         configfile: "config/test.yaml",
         backendId: "b1",
         snakemakeArgs: "--until solve",
-        envVars: "",
         isPublic: false,
       },
     })

@@ -98,9 +98,6 @@ async def create_run(
     ``dispatch_run`` picks the flow that executes it (in-process for local,
     through Snakedispatch for anything else).
     """
-    if body.env_vars:
-        raise HTTPException(422, "env_vars are not supported yet")
-
     project = load_project(db, body.project_id)
     if project is None or not can_modify(user, project):
         raise HTTPException(404, "Project not found")

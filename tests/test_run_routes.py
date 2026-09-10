@@ -519,24 +519,6 @@ def test_local_run_creation_returns_queued_with_the_flow_run_id(
     assert row.snakedispatch_job_id is None
 
 
-def test_local_run_creation_rejects_env_vars(
-    app: FastAPI, db: Session, tmp_path
-) -> None:
-    """Local runs have nowhere to put per-run env vars yet; a silent no-op
-    would be worse than a 422."""
-    owner = admin_user(db)
-    project = add_pinned_project(db, owner, str(tmp_path / "no-such-origin"))
-    add_local_backend(db)
-
-    res = TestClient(app).post(
-        "/runs/",
-        headers=JSON,
-        json={"project_id": str(project.id), "env_vars": {"FOO": "bar"}},
-    )
-
-    assert res.status_code == 422
-
-
 def test_local_run_creation_is_503_when_the_deployment_is_not_registered_yet(
     app: FastAPI, db: Session, tmp_path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -647,27 +629,6 @@ def test_hpc_run_creation_returns_queued_with_the_flow_run_id(
     # The launcher is keyed by whatever job id the caller picks, so the
     # wrapper flow submits under the run's own id.
     assert row.snakedispatch_job_id == run_id
-
-
-def test_hpc_run_creation_rejects_env_vars(app: FastAPI, db: Session) -> None:
-    """env_vars are rejected at creation for every backend, not only local:
-    the HPC wrapper flow builds its payload from the Run row, which has no
-    env_vars column to read them back from."""
-    owner = admin_user(db)
-    project = add_pinned_project(db, owner, "https://example.invalid/wf.git")
-    add_hpc_backend(db)
-
-    res = TestClient(app).post(
-        "/runs/",
-        headers=JSON,
-        json={
-            "project_id": str(project.id),
-            "workflow": "https://example.invalid/wf.git",
-            "env_vars": {"FOO": "bar"},
-        },
-    )
-
-    assert res.status_code == 422
 
 
 # --- local-backend live surfaces: logs, cancel, delete, workflow tab ------

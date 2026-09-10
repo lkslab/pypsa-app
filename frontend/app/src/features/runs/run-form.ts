@@ -12,7 +12,6 @@ export interface RunForm {
   configfile: string
   backendId: string
   snakemakeArgs: string
-  envVars: string
   isPublic: boolean
 }
 
@@ -22,24 +21,7 @@ export const EMPTY_RUN_FORM: RunForm = {
   configfile: "",
   backendId: "",
   snakemakeArgs: "",
-  envVars: "",
   isPublic: false,
-}
-
-/**
- * Parse "KEY=value" lines into a record; ignores blanks and comments.
- * Returns null when a line has no `=`, which the caller reports as invalid input.
- */
-export function parseKeyValues(text: string): Record<string, string> | null {
-  const out: Record<string, string> = {}
-  for (const line of text.split("\n")) {
-    const t = line.trim()
-    if (!t || t.startsWith("#")) continue
-    const eq = t.indexOf("=")
-    if (eq === -1) return null
-    out[t.slice(0, eq).trim()] = t.slice(eq + 1)
-  }
-  return out
 }
 
 /**
@@ -57,9 +39,6 @@ export function splitArgs(text: string): string[] {
  * Refill the form from a run that already happened, for "run it again". The
  * inverse of toRunCreate for everything the API echoes back. The run's project
  * carries over so the repeat lands in the same workdir.
- *
- * Environment variables are not on RunResponse — the backend does not hand them
- * back — so a re-run starts with those blank and the user re-enters any it needs.
  */
 export function runToForm(run: RunResponse): RunForm {
   return {
@@ -68,7 +47,6 @@ export function runToForm(run: RunResponse): RunForm {
     configfile: run.configfile ?? "",
     backendId: run.backend?.id ?? "",
     snakemakeArgs: (run.snakemake_args ?? []).join(" "),
-    envVars: "",
     isPublic: run.visibility === "public",
   }
 }
@@ -93,10 +71,6 @@ export function toRunCreate(form: RunForm, pinnedWorkflow?: string | null): RunF
   if (!pinned && !form.workflow.trim())
     return { ok: false, error: "Workflow repository URL is required", field: "workflow" }
 
-  const env = parseKeyValues(form.envVars)
-  if (env === null)
-    return { ok: false, error: "Environment variables must be KEY=value lines", field: "envVars" }
-
   const snakemakeArgs = splitArgs(form.snakemakeArgs)
   return {
     ok: true,
@@ -105,7 +79,6 @@ export function toRunCreate(form: RunForm, pinnedWorkflow?: string | null): RunF
       project_id: form.projectId,
       configfile: form.configfile.trim() || null,
       snakemake_args: snakemakeArgs.length ? snakemakeArgs : null,
-      env_vars: Object.keys(env).length ? env : null,
       backend_id: form.backendId || null,
       visibility: form.isPublic ? "public" : "private",
     },

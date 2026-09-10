@@ -17,9 +17,9 @@ from tests.integration.conftest import FIXTURE_WORKFLOW_URL, ensure_workspace, p
 # because the suite is black-box and only knows the public status strings.
 TERMINAL = {"COMPLETED", "FAILED", "CANCELLED", "CRASHED"}
 
-# The fixture workflow ships no pixi.lock on purpose, so the first run on a cold
-# stack pays a full conda solve and download before snakemake even starts. That
-# is minutes, not seconds. The workflow itself finishes instantly afterwards.
+# The fixture workflow does ship a pixi.lock, but the first run on a cold stack
+# still pays for installing that env from scratch before snakemake even starts.
+# That is minutes, not seconds. The workflow itself finishes instantly afterwards.
 RUN_TIMEOUT = 600.0
 
 
@@ -75,6 +75,14 @@ def test_successful_run_produces_logs_and_outputs(
 
     status = poll_run(api, run["id"], until=TERMINAL, timeout=RUN_TIMEOUT)
     assert status == "COMPLETED"
+
+    # Equal and at least 1: proves the logger plugin was discovered, ran inside
+    # the workflow's own pixi env, and its job-finished events reached the row
+    # through the flow, rather than the run merely finishing regardless.
+    finished = api.get(f"/api/v1/runs/{run['id']}")
+    assert finished.status_code == 200, finished.text
+    body = finished.json()
+    assert body["total_job_count"] == body["jobs_finished"] >= 1, body
 
     # Plain text, because the default response is an SSE stream that a blocking
     # GET would sit on.

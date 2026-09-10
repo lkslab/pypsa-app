@@ -1722,6 +1722,13 @@ export interface paths {
         /**
          * Get Run
          * @description Get run detail.
+         *
+         *     Only a local run gets a live read here, and only to refresh its job
+         *     counts off the project's snkmt database: the flow itself pushes status
+         *     at start and completion. An HPC run's counts come from the wrapper
+         *     flow's own poll tick instead (``tasks/run_hpc.py``, tailing the run's
+         *     events stream with the offset carried across ticks), so this route never
+         *     touches the Snakedispatch client at all.
          */
         get: operations["get_run_api_v1_runs__run_id__get"];
         put?: never;
@@ -1873,6 +1880,10 @@ export interface paths {
          *     project's local snkmt database happens to hold from an unrelated local
          *     run. A single GET, polled by the frontend, so a pre-submit HPC run simply
          *     404s until the wrapper flow's submit call lands rather than waiting here.
+         *
+         *     The stateless launcher carries no DAG/rules data of its own (it only
+         *     tracks one job's console and events streams), so an HPC run has no
+         *     substitute for this yet — 404 same as a run with no data at all.
          */
         get: operations["get_run_workflow_api_v1_runs__run_id__workflow_get"];
         put?: never;
@@ -3502,13 +3513,6 @@ export interface components {
              * @description Path to a Snakemake config file in the workflow repo.
              */
             configfile?: string | null;
-            /**
-             * Env Vars
-             * @description Not currently supported: passing this rejects the request with a 422, on every backend. Reserved until per-run environment variables have somewhere to persist.
-             */
-            env_vars?: {
-                [key: string]: string;
-            } | null;
             /**
              * Extra Files
              * @description Files written into the working directory before execution. Keys are repo-relative paths, values are file contents.
