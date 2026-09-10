@@ -453,9 +453,13 @@ class BundleRunNetwork:
 
 def bundle_run_network(db: Session, run: Run) -> BundleRunNetwork | None:
     """The workdir-relative network a bundle run produced, with its manifest's
-    model and variant, or None when the run is not a bundle run or nothing
-    it declared exists on disk."""
-    if run.kind != "bundle" or run.configfile is None:
+    model and variant, or None when the run is not a completed bundle run or
+    nothing it declared exists on disk."""
+    if (
+        run.kind != "bundle"
+        or run.status != RunStatus.COMPLETED
+        or run.configfile is None
+    ):
         return None
     index = bundle_run_index_from_configfile(run.configfile)
     if index is None:

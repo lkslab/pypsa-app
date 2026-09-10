@@ -1345,6 +1345,55 @@ def test_agent_run_status_of_a_bundle_run_names_its_network(
     assert body["log_tail"] is None
 
 
+def test_agent_run_status_of_an_unsettled_bundle_run_carries_no_network(
+    agent_client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A failed leg must not surface the network a previous leg produced."""
+    from pypsa_app.backend.api.routes.agent.backchannel import runs as runs_module
+    from pypsa_app.backend.services.project_workdir import (
+        bundle_run_dir,
+        bundle_run_reldir,
+    )
+
+    monkeypatch.setattr(runs_module, "log_tail", lambda run, registry: "boom")
+    user = add_user(db, UserRole.ADMIN)
+    token, session, project = _mint_turn_with_project(db, user)
+    _mark_workflow_cloned(project)
+    backend = _add_backend(db)
+    (project_dir(project) / "results").mkdir(parents=True, exist_ok=True)
+    (project_dir(project) / "results" / "solved.nc").write_bytes(b"nc")
+    bundle_run_dir(project, session.id, 1).joinpath("manifest.json").write_text(
+        json.dumps(
+            {
+                "model": "pypsa-eur",
+                "variant": "config.de.yaml",
+                "verify": [{"stage": "solved", "path": "results/solved.nc"}],
+            }
+        )
+    )
+    run = Run(
+        id=uuid.uuid4(),
+        user_id=user.id,
+        backend_id=backend.id,
+        project_id=project.id,
+        agent_session_id=session.id,
+        workflow="x",
+        kind="bundle",
+        configfile=f"{bundle_run_reldir(session.id, 1)}/config.yaml",
+        status=RunStatus.FAILED,
+    )
+    db.add(run)
+    db.commit()
+
+    r = agent_client.get(
+        f"{AGENT_PREFIX}/runs/{run.id}",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 200
+    assert r.json()["network_path"] is None
+
+
 def test_agent_run_status_of_another_session_is_404(
     agent_client: TestClient, db: Session
 ) -> None:
