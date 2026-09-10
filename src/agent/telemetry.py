@@ -77,8 +77,7 @@ def configure(exporter: SpanExporter | None = None) -> TracerProvider | None:
         if not _endpoint_set():
             _state.provider = None
             return None
-        # No arguments: the SDK reads the endpoint env var and appends
-        # /v1/traces itself.
+        # With no args the exporter reads the endpoint env var itself.
         exporter = OTLPSpanExporter()
     service_name = os.environ.get("OTEL_SERVICE_NAME") or _DEFAULT_SERVICE_NAME
     provider = TracerProvider(resource=Resource.create({"service.name": service_name}))

@@ -52,8 +52,8 @@ dependencies = [
     "pydantic-ai-slim[anthropic,openai]>=2,<3",
     "sse-starlette>=3.4.5,<4",
     # OpenTelemetry export for the assistant's turn spans. opentelemetry-api
-    # already rides in transitively via pydantic-ai; the SDK and the OTLP/HTTP
-    # protobuf exporter are what turn instrumentation into exported traces.
+    # already rides in transitively via pydantic-ai, so only the SDK and the
+    # OTLP/HTTP protobuf exporter are declared here.
     "opentelemetry-sdk>=1.44,<2",
     "opentelemetry-exporter-otlp-proto-http>=1.44,<2",
 ]

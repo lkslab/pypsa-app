@@ -312,7 +312,7 @@ def test_build_payload_carries_message_id(monkeypatch: pytest.MonkeyPatch) -> No
 
 
 def test_turn_request_requires_message_id() -> None:
-    """The wire schema rejects a payload with no message id: greenfield, no default."""
+    """The wire schema rejects a payload with no message id, no default."""
     from pydantic import ValidationError
 
     from agent.schemas import TurnRequest

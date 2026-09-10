@@ -217,9 +217,9 @@ services:
     container_name: pypsa-app-agent
     command: ["watchfiles", "--filter", "python", "uvicorn agent.main:app --host 0.0.0.0 --port 8000", "/app/src"]
     environment:
-      # The agent is the only service that runs the turn loop in server mode, so
-      # it alone exports assistant traces. Empty passthrough counts as unset:
-      # tracing stays off unless a real OTLP/HTTP endpoint is set on the host.
+      # Only the agent runs the turn loop in server mode, so it alone exports
+      # assistant traces. An empty passthrough counts as unset, leaving tracing
+      # off unless a real OTLP/HTTP endpoint is set on the host.
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
     volumes:
     - ../src:/app/src
