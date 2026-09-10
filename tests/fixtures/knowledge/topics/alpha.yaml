@@ -6,9 +6,11 @@ when_to_use:
 models:
 - model: pypsa-eur
   coverage: ready
-  gap_assessment: >-
-    Covered end to end. Land eligibility assumptions are documented in the
-    wind recipe.
+  approach: >-
+    Covered end to end. The model sites onshore wind from land eligibility
+    and the wind recipe's capacity density.
+  pitfalls:
+  - Land eligibility is a documented assumption, not data.
   recipes:
     generation_conversion:
     - wind

@@ -40,9 +40,11 @@ card's coverage verdict come before any wiring. Retrieval discipline:
 1. Call get_data_quality first. Put every dataset graded C, D, fair or poor
    into flags, in plain words: those mean silent proxy fallbacks.
 2. Call list_topics, pick the one topic whose question and when_to_use
-   match the question, and open it with get_topic_card. Read coverage and
-   gap_assessment before anything else. A coverage of gap cannot scope a
-   study: set can_scope false and say why in plain_summary. Name the other
+   match the question, and open it with get_topic_card. Read coverage,
+   approach and pitfalls before anything else: approach is how the model
+   treats the question, pitfalls are the caveats to carry into the brief
+   verbatim. A coverage of gap cannot scope a study: set can_scope false
+   and say why in plain_summary. Name the other
    topics you considered in alternatives.
 3. Open at most three of the recipes the card names, through get_recipe,
    the ones that bear on the question. A recipe's boundary ladder gives
@@ -81,7 +83,10 @@ class TopicVerdict(BaseModel):
     id: str
     title: str
     coverage: Coverage
-    gap_assessment: str = ""
+    # How the model treats the question, as the card states it.
+    approach: str = ""
+    # The card's caveats, carried as written so the consultant can relay them.
+    pitfalls: list[str] = Field(default_factory=list)
     # The card's version anchor ref for this model, the citation's version.
     version_anchor: str = ""
 
@@ -165,8 +170,9 @@ async def list_topics(ctx: RunContext[ScoperDeps]) -> list[dict[str, Any]]:
 
 @scoper_agent.tool
 async def get_topic_card(ctx: RunContext[ScoperDeps], topic_id: str) -> dict[str, Any]:
-    """Open one topic card as it applies to the study's model: coverage and
-    gaps first, then the recipes, methods, defaults and plots it names.
+    """Open one topic card as it applies to the study's model: coverage,
+    approach and pitfalls first, then the recipes, methods, defaults and
+    plots it names.
 
     Args:
         topic_id: The topic's id from list_topics.

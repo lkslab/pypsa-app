@@ -41,9 +41,9 @@ async def scope_question(
 
     A nested scoper reads the country's data quality, picks the one topic
     card that fits, and opens the recipes and methods it names. Returns a
-    brief: data_quality with its flags, the topic's coverage verdict and
-    gap assessment, the recipes with their rungs and whether they execute
-    here, policy_relevant, can_scope, and a plain_summary to relay. Or
+    brief: data_quality with its flags, the topic's coverage verdict,
+    approach and pitfalls, the recipes with their rungs and whether they
+    execute here, policy_relevant, can_scope, and a plain_summary to relay. Or
     {"error": ..., "nearest_topic": ...} when no card fits.
 
     Args:
