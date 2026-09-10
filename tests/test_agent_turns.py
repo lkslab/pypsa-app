@@ -6,11 +6,14 @@ import subprocess
 import uuid
 from pathlib import Path
 
+import httpx
 import pytest
 from fastapi import FastAPI
 from sqlalchemy.orm import Session
 
 import pypsa_app.backend.services.agent.turns as turns
+from pypsa_app.backend.api.routes.agent import router as agent_router
+from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
     AgentMessage,
     AgentSession,
@@ -19,9 +22,13 @@ from pypsa_app.backend.models import (
     UserRole,
     Visibility,
 )
+from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.agent.client import TurnEvent
 from pypsa_app.backend.services.agent.turns import TurnBuffer, TurnRegistry
 from pypsa_app.backend.services.project_workdir import project_dir
+from pypsa_app.backend.settings import API_V1_PREFIX
+
+AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 
 
 @pytest.fixture
@@ -118,6 +125,87 @@ def test_build_payload_app_base_url_prefers_agent_app_url(
     assert payload["app"]["base_url"] == "http://172.17.0.1:8000"
 
 
+async def test_local_turn_payload_carries_the_request_url(
+    app_factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Local mode points the back-channel at the URL the browser dialed, not at
+    the server-only base_url default (the Vite dev server, where nothing
+    listens)."""
+    local_app = app_factory(
+        (agent_router, AGENT_PREFIX), agent_service_secret="test-secret"
+    )
+    with new_session() as db:
+        runtime_settings.set_value(db, runtime_settings.KEY_API_KEY, "sk-test")
+        runtime_settings.set_value(db, runtime_settings.KEY_MODELS, "m1")
+
+    captured: dict = {}
+
+    async def fake_stream(payload):
+        captured.update(payload)
+        yield TurnEvent("done", {})
+
+    monkeypatch.setattr(turns, "stream_turn", fake_stream)
+
+    transport = httpx.ASGITransport(app=local_app)
+    async with httpx.AsyncClient(
+        transport=transport, base_url="http://testserver"
+    ) as client:
+        created = await client.post(f"{AGENT_PREFIX}/sessions/", json={"name": "chat"})
+        session_id = created.json()["id"]
+        r = await client.post(
+            f"{AGENT_PREFIX}/sessions/{session_id}/messages", json={"content": "hi"}
+        )
+        assert r.status_code == 200
+        task = local_app.state.turns.task(uuid.UUID(r.json()["message_id"]))
+        assert task is not None
+        await asyncio.wait_for(task, 5)
+
+    assert captured["app"]["base_url"] == "http://testserver"
+
+
+async def test_resume_turn_reuses_the_last_interactive_app_url(
+    db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
+) -> None:
+    """A resume start carries no request, so it dials the address the last
+    interactive turn was reached on."""
+    monkeypatch.setattr(turns.settings, "mode", "local")
+    monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
+    test_user, session, msg = seed_streaming_message(db)
+    resume_msg = AgentMessage(
+        session_id=session.id, role="assistant", parts={}, status="streaming"
+    )
+    db.add(resume_msg)
+    db.commit()
+
+    captured: list[dict] = []
+
+    async def fake_stream(payload):
+        captured.append(payload)
+        yield TurnEvent("done", {})
+
+    monkeypatch.setattr(turns, "stream_turn", fake_stream)
+
+    registry.start(
+        session_id=session.id,
+        message_id=msg.id,
+        user_id=test_user.id,
+        history=[],
+        prompt="hi",
+        app_url="http://127.0.0.1:8000",
+    )
+    await asyncio.wait_for(registry._tasks[msg.id], 5)
+    registry.start(
+        session_id=session.id,
+        message_id=resume_msg.id,
+        user_id=test_user.id,
+        history=[],
+        prompt="run finished",
+    )
+    await asyncio.wait_for(registry._tasks[resume_msg.id], 5)
+
+    assert [p["app"]["base_url"] for p in captured] == ["http://127.0.0.1:8000"] * 2
+
+
 def test_build_payload_exec_absent_when_disabled(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -210,15 +298,10 @@ def test_build_payload_instructions_forwarded(
     assert payload["instructions"] == "Answer in French."
 
 
-def test_build_payload_knowledge_root_and_token(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_build_payload_knowledge_root(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
     payload = turns._build_payload(uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), [])
-    assert payload["knowledge"] == {
-        "root": str(turns.settings.knowledge_path),
-        "token": None,
-    }
+    assert payload["knowledge"] == {"root": str(turns.settings.knowledge_path)}
 
 
 def test_accumulator_folds_run_created_into_run_ref() -> None:

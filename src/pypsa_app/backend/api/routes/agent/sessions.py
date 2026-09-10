@@ -5,7 +5,7 @@ import uuid
 from collections.abc import AsyncIterator
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -304,6 +304,7 @@ def get_session_artifact(
 async def post_message(
     session_id: uuid.UUID,
     body: AgentMessageCreate,
+    request: Request,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
     turns: Annotated[TurnRegistry, Depends(get_turn_registry)],
@@ -328,6 +329,9 @@ async def post_message(
         workdir=project_dir(session.project) if session.project else None,
         model=session.model,
         instructions=session.instructions,
+        # In local mode the back-channel dials the address the browser reached
+        # the app on, since no app URL is configured there.
+        app_url=str(request.base_url).rstrip("/"),
     )
     return TurnStartedResponse(message_id=opened.message_id)
 

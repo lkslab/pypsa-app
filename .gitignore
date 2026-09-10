@@ -1,5 +1,3 @@
-# dev
-dev
 /data
 todo.md
 .desloppify/
@@ -123,3 +121,6 @@ scorecard.png
 
 # Prefect home/results from local test runs
 .prefect-test/
+
+# untracked local clones
+/external/

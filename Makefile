@@ -16,7 +16,7 @@ FOLLOW = nohup $(COMPOSE) logs -f > .compose.log 2>&1 & echo "logs -> .compose.l
 # after one `make dev` frontend edits are live (hard-refresh); backend uses --reload.
 WATCH = cd frontend/app && nohup npx vite build --watch > ../../.vite.log 2>&1 & echo "frontend watch -> .vite.log"
 
-.PHONY: dev check check-compose migration down logs test-stack-up test-stack-up-isolated test-stack-down test-stack-down-isolated test-integration test-e2e
+.PHONY: dev knowledge check check-compose migration down logs test-stack-up test-stack-up-isolated test-stack-down test-stack-down-isolated test-integration test-e2e
 
 # Regenerate the single squashed Alembic revision, bumping its id. Deletes the
 # current revision and autogenerates a fresh one from the models, then applies
@@ -24,6 +24,12 @@ WATCH = cd frontend/app && nohup npx vite build --watch > ../../.vite.log 2>&1 &
 # database afterwards: the bumped id makes an old one refuse to boot.
 migration:
 	uv run python scripts/regenerate_migration.py
+
+# The assistant's knowledge base ships inside the image from the submodule, and
+# the Dockerfile refuses to build without it. Needs read access to
+# lkslab/zygon-knowledge; a no-op once initialised.
+knowledge:
+	git submodule update --init src/pypsa_app/knowledge
 
 # One command: start the stack (backend --reload) and a frontend watcher. --wait
 # blocks until every healthcheck passes, so this returns only once the app is up.
@@ -33,7 +39,7 @@ migration:
 # into the image build, so the container never needs .git.
 SCM_VERSION = uv run --quiet --with setuptools-scm --no-project python -c 'from setuptools_scm import get_version; print(get_version())'
 
-dev:
+dev: knowledge
 	cd frontend/app && [ -d node_modules ] || npm ci
 	cd frontend/app && npx vite build
 	PYPSA_APP_VERSION="$$($(SCM_VERSION))" $(COMPOSE) up -d --build --wait
@@ -70,7 +76,7 @@ logs:
 # Boots the stack the integration and e2e suites run against: `dev` without the
 # log follower and frontend watcher, plus the fixture workflow repo the gitserver
 # container serves.
-test-stack-up:
+test-stack-up: knowledge
 	scripts/build_fixture_repo.sh
 	cd frontend/app && [ -d node_modules ] || npm ci
 	cd frontend/app && npx vite build
@@ -78,7 +84,7 @@ test-stack-up:
 
 # Same stack, isolated for concurrent runs (see COMPOSE_ISO). The caller sets
 # COMPOSE_PROJECT_NAME and APP_PORT; the API lands on 127.0.0.1:$$APP_PORT.
-test-stack-up-isolated:
+test-stack-up-isolated: knowledge
 	scripts/build_fixture_repo.sh
 	cd frontend/app && [ -d node_modules ] || npm ci
 	cd frontend/app && npx vite build

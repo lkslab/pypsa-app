@@ -45,7 +45,6 @@ class ProjectDirInfo(BaseModel):
 
 class KnowledgeConfig(BaseModel):
     root: str
-    token: str | None = None
 
 
 class TurnRequest(BaseModel):

@@ -10,7 +10,6 @@ Environment variables for PyPSA App.
 | `BASE_URL` | Publicly accessible URL of the application | `http://localhost:5173` | server |
 | `DATA_DIR` | File storage directory to store application data and network files | - | both |
 | `PROJECTS_ROOT` | Root directory for project workdirs. Defaults to a directory inside data_dir. | - | server |
-| `KNOWLEDGE_DIR` | Root directory for the assistant's knowledge base checkout. Defaults to a directory inside data_dir. | - | both |
 | `MAP_STYLE_URL` | MapLibre style URL used for the map lens in light mode | `https://tiles.openfreemap.org/styles/positron` | both |
 | `MAP_STYLE_URL_DARK` | MapLibre style URL used for the map lens in dark mode | `https://tiles.openfreemap.org/styles/dark` | both |
 | `DEFAULT_WORKFLOW_REPO` | Default workflow repo checked out for a new project workspace. | `https://github.com/PyPSA/pypsa-eur` | both |
@@ -82,15 +81,16 @@ Environment variables for PyPSA App.
 | `AGENT_SERVICE_URL` | URL of the agent service (e.g. http://agent:8000). Unset disables the assistant. | - | server |
 | `AGENT_SERVICE_SECRET` | Shared secret signing turn tokens for the agent back-channel. | - | server |
 | `AGENT_APP_URL` | URL the agent service uses to reach the app API. Falls back to base_url. | - | server |
-| `AGENT_LLM_MODELS` | Comma-separated model names users may pick for the assistant. The first entry is the default. Left unset (or blank) with a non-default AGENT_LLM_BASE_URL, the list is discovered from the provider's /models endpoint instead. Planned to become an admin setting. | `claude-sonnet-4-5` | server |
+| `AGENT_LLM_MODELS` | Comma-separated model names users may pick for the assistant. The first entry is the default. Left unset (or blank) with a non-default AGENT_LLM_BASE_URL, the list is discovered from the provider's /models endpoint instead. Planned to become an admin setting. | `z-ai/glm-5.3-flash` | server |
 | `AGENT_LLM_API_KEY` | API key for the LLM provider. Optional for local endpoints. | - | server |
-| `AGENT_LLM_BASE_URL` | OpenAI-compatible API base URL. Anthropic by default. OpenAI: https://api.openai.com/v1/. Ollama: http://localhost:11434/v1. A non-default value with no configured model list makes the assistant discover its models from this endpoint's /models. | `https://api.anthropic.com/v1/` | server |
+| `AGENT_LLM_BASE_URL` | OpenAI-compatible API base URL. OpenRouter by default, which reaches every provider through one key. OpenAI: https://api.openai.com/v1/. Ollama: http://localhost:11434/v1. A non-default value with no configured model list makes the assistant discover its models from this endpoint's /models. | `https://openrouter.ai/api/v1` | server |
 | `AGENT_TURN_TIMEOUT` | Wall clock limit in seconds for one agent turn. | `600` | server |
 | `AGENT_EXEC_ENABLED` | Enable agent code execution tools (unsandboxed, keep off on multi-user deployments). Unset defaults on in local mode, off in server mode. | - | server |
 | `AGENT_EXEC_TIMEOUT` | Wall clock limit in seconds for one execution tool call. | `120` | server |
 | `AGENT_EXEC_OUTPUT_CAP` | Max bytes of combined stdout/stderr kept per execution call. | `32768` | server |
 | `AGENT_EXEC_PYTHON` | Interpreter used for the run_python tool. | `python3` | server |
 | `KNOWLEDGE_REPO_TOKEN` | GitHub token for cloning the private knowledge base repo. Unset relies on ambient git credentials. | - | server |
+| `AGENT_DEFAULT_WORKFLOW_REPO` | Default workflow repo the agent checks out for a new workdir. | `https://github.com/PyPSA/pypsa-eur` | server |
 
 ## Redis
 

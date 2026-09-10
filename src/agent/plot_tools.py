@@ -2,10 +2,7 @@
 
 One tool, `plot`, dispatches the nested plotter agent (`agent.plotter`) on
 one request and hands back its outcome. Visible whenever the turn has a
-project, same gate as the other project-scoped toolsets. When the turn also
-carries a knowledge config, the call fetches the knowledge checkout first,
-since the backend's baseline resolution reads config variants off the same
-shared volume.
+project, same gate as the other project-scoped toolsets.
 """
 
 from typing import Any, Literal
@@ -17,7 +14,6 @@ from pydantic_ai.usage import RunUsage
 
 from agent.deps import TurnDeps
 from agent.knowledge import Model as ModelName
-from agent.knowledge_tools import ensure_root
 from agent.plotter import PlotFailure, run_plotter
 
 plot_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
@@ -64,8 +60,6 @@ async def plot_impl(  # noqa: PLR0913 the tool's full parameter set
         return {"error": "No model is configured for this turn's plotter."}
     if source == "network" and network_path is None:
         return {"error": "network_path is required when source is 'network'."}
-    if deps.knowledge is not None:
-        await ensure_root(deps)
     figure_source = _figure_source(source, network_path, model, variant, run_id)
     outcome = await run_plotter(
         deps,

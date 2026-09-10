@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react"
+import { Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -57,7 +58,7 @@ export function AgentLLMSettings() {
             id="agent-base-url"
             value={baseUrl}
             onChange={(e) => setBaseUrl(e.target.value)}
-            placeholder="https://api.openai.com/v1"
+            placeholder="https://openrouter.ai/api/v1"
           />
         </div>
         <div className="flex flex-col gap-1.5">
@@ -75,12 +76,13 @@ export function AgentLLMSettings() {
             id="agent-models"
             value={models}
             onChange={(e) => setModels(e.target.value)}
-            placeholder="gpt-4o, gpt-4o-mini"
+            placeholder="z-ai/glm-5.3-flash"
           />
           <p className="text-xs text-muted-foreground">Comma-separated. The first is the default.</p>
         </div>
         <div>
           <Button onClick={save} disabled={!changed || update.isPending}>
+            {update.isPending && <Loader2 className="size-4 animate-spin" />}
             Save
           </Button>
         </div>

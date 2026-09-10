@@ -43,6 +43,7 @@ EXPECTED_SERVER_ONLY = {
     "agent_exec_output_cap",
     "agent_exec_python",
     "knowledge_repo_token",
+    "agent_default_workflow_repo",
     "redis_url",
     "plot_cache_ttl",
     "network_cache_ttl",

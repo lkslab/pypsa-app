@@ -60,6 +60,29 @@ def _project_path(deps: TurnDeps) -> Path:
     return Path(deps.project.workdir)
 
 
+async def test_exec_tools_refuse_before_the_workspace_exists(
+    exec_config: ExecConfig, tmp_path: Path
+) -> None:
+    """A launcher-fresh project has no workdir on disk yet, and the exec tools
+    must say so instead of leaking the subprocess errno."""
+    missing = ProjectDirInfo(
+        project_id=PROJECT_ID,
+        workflow_url="http://repo",
+        workdir=str(tmp_path / "projects" / "missing"),
+    )
+    async with httpx.AsyncClient() as http:
+        deps = TurnDeps(
+            app_base_url="http://app:8000",
+            turn_token="tok",
+            http=http,
+            exec_config=exec_config,
+            project=missing,
+            executor=LocalExecutor(),
+        )
+        with pytest.raises(ModelRetry, match="workspace does not exist yet"):
+            await tools.run_shell_impl(deps, "ls")
+
+
 async def test_run_python_executes_in_the_project(deps: TurnDeps) -> None:
     path = _project_path(deps)
 

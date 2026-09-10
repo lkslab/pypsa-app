@@ -1,24 +1,19 @@
 """Knowledge retrieval tools and the honesty gates they enforce.
 
 The tools are thin over the resolver, so these tests run against the same
-fixture cookbook tree and never clone. `knowledge_tools._ready` is primed with
-the fixture root so `ensure_knowledge` is skipped. What is worth pinning here
-is the shape the model sees, coverage before recipes, one model section
-instead of a whole card, and the notes that stop the assistant from promising
-a v1 topic or a draft method.
+fixture cookbook tree. What is worth pinning here is the shape the model sees,
+coverage before recipes, one model section instead of a whole card, and the
+notes that stop the assistant from promising a v1 topic or a draft method.
 """
 
-import asyncio
-import time
 from pathlib import Path
 
 import httpx
 import pytest
 from pydantic_ai import ModelRetry
 
-from agent import knowledge, knowledge_tools
+from agent import knowledge_tools
 from agent.deps import TurnDeps
-from agent.knowledge import KnowledgeError
 from agent.schemas import KnowledgeConfig
 from tests.helpers.agent import tool_names
 
@@ -34,15 +29,7 @@ KNOWLEDGE_TOOLS = {
 
 
 @pytest.fixture
-def ready(monkeypatch: pytest.MonkeyPatch) -> set[str]:
-    """A per-test readiness set, primed so no test reaches git."""
-    primed = {str(FIXTURE_ROOT)}
-    monkeypatch.setattr(knowledge_tools, "_ready", primed)
-    return primed
-
-
-@pytest.fixture
-async def deps(ready: set[str]):
+async def deps():
     async with httpx.AsyncClient() as http:
         yield TurnDeps(
             app_base_url="http://app:8000",
@@ -200,67 +187,14 @@ async def test_data_quality_unknown_country_is_retryable(deps: TurnDeps) -> None
         await knowledge_tools.get_data_quality_impl(deps, "pypsa-eur", "fr")
 
 
-# --- fetch ------------------------------------------------------------------
+# --- missing installation ------------------------------------------------------
 
 
-async def test_fetch_failure_surfaces_as_a_retry(
-    deps: TurnDeps, ready: set[str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    ready.clear()
+async def test_missing_tree_surfaces_as_a_retry(deps: TurnDeps, tmp_path: Path) -> None:
+    deps.knowledge = KnowledgeConfig(root=str(tmp_path))
 
-    def boom(root: Path, token: str | None) -> Path:
-        msg = "The knowledge base could not be fetched."
-        raise KnowledgeError(msg)
-
-    monkeypatch.setattr(knowledge, "ensure_knowledge", boom)
-
-    with pytest.raises(ModelRetry, match="could not be fetched"):
+    with pytest.raises(ModelRetry, match="missing from this installation"):
         await knowledge_tools.list_topics_impl(deps, "pypsa-eur")
-
-    assert ready == set()
-
-
-async def test_fetch_runs_once_per_root(
-    deps: TurnDeps, ready: set[str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    ready.clear()
-    calls: list[Path] = []
-
-    def record(root: Path, token: str | None) -> Path:
-        calls.append(root)
-        return root
-
-    monkeypatch.setattr(knowledge, "ensure_knowledge", record)
-
-    await knowledge_tools.list_topics_impl(deps, "pypsa-eur")
-    await knowledge_tools.list_topics_impl(deps, "pypsa-eur")
-
-    assert calls == [FIXTURE_ROOT]
-    assert ready == {str(FIXTURE_ROOT)}
-
-
-async def test_concurrent_first_calls_fetch_once(
-    deps: TurnDeps, ready: set[str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The model opens a turn with parallel tool calls, only one may run git."""
-    ready.clear()
-    calls: list[Path] = []
-
-    def slow(root: Path, token: str | None) -> Path:
-        calls.append(root)
-        time.sleep(0.05)
-        return root
-
-    monkeypatch.setattr(knowledge, "ensure_knowledge", slow)
-
-    await asyncio.gather(
-        knowledge_tools.list_topics_impl(deps, "pypsa-eur"),
-        knowledge_tools.get_data_quality_impl(deps, "pypsa-eur", "de"),
-        knowledge_tools.get_topic_card_impl(deps, "pypsa-eur", "alpha"),
-    )
-
-    assert calls == [FIXTURE_ROOT]
-    assert ready == {str(FIXTURE_ROOT)}
 
 
 @pytest.mark.parametrize("name", sorted(KNOWLEDGE_TOOLS))
