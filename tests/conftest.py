@@ -406,11 +406,15 @@ def app_factory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
     def _make(
         *routers: tuple[APIRouter, str],
+        knowledge_root: Path | None = None,
         **settings_overrides: object,
     ) -> FastAPI:
         # Mirror local mode's derived layout ({data_dir}/pypsa-app.db) so a
         # flow subprocess handed only DATA_DIR resolves the same database.
         monkeypatch.setattr(settings_module.settings, "data_dir", str(tmp_path))
+        # The bundled knowledge tree is a module constant, not a setting.
+        if knowledge_root is not None:
+            monkeypatch.setattr(settings_module, "KNOWLEDGE_ROOT", knowledge_root)
         url = f"sqlite:///{tmp_path}/pypsa-app.db"
         monkeypatch.setattr(settings_module.settings, "database_url", url)
         for name, value in settings_overrides.items():

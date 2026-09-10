@@ -29,7 +29,6 @@ from httpx import ASGITransport
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from agent import knowledge_tools
 from agent.artifact_tools import read_artifact_impl, write_artifact_impl
 from agent.bundle_tools import submit_bundle_impl
 from agent.check_tools import check_artifacts_impl
@@ -144,7 +143,7 @@ def app(app_factory) -> FastAPI:
         mode="server",
         agent_service_url="http://agent:8000",
         agent_service_secret="test-secret",
-        knowledge_dir=str(KNOWLEDGE_ROOT),
+        knowledge_root=KNOWLEDGE_ROOT,
     )
 
 
@@ -272,7 +271,6 @@ async def test_interview_loop_walks_policy_to_post_oracle(
     pixi: None,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(knowledge_tools, "_ready", {str(KNOWLEDGE_ROOT)})
     # _prepare_resume never calls turns.start itself, but a resume that did
     # would otherwise try to reach a real model. Stubbed defensively.
     monkeypatch.setattr(app.state.turns, "start", lambda **_kw: None)

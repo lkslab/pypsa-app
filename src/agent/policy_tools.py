@@ -3,9 +3,8 @@
 The resolver hands back whole tables, so these tools trim each row to a
 model-facing column set and cap it, one table per call.
 
-The toolset is hidden when the turn carries no knowledge config, using the
-same `ensure_root` and readiness cache as `agent.knowledge_tools`, since the
-registry ships inside the same knowledge checkout.
+The toolset is hidden when the turn carries no knowledge config, since the
+registry ships inside the same knowledge tree.
 """
 
 from collections.abc import Iterator
@@ -17,7 +16,7 @@ from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import FunctionToolset
 
 from agent.deps import TurnDeps
-from agent.knowledge_tools import ensure_root
+from agent.knowledge_tools import knowledge_root
 from agent.registry import RegistryError, Table, coverage, query, resolve_technology
 
 ROW_CAP = 40
@@ -90,7 +89,7 @@ def _trim_row(row: dict[str, str]) -> dict[str, str]:
 
 async def get_policy_coverage_impl(deps: TurnDeps, country: str) -> dict[str, Any]:
     """The country's per-table coverage verdicts, and how to read them."""
-    root = await ensure_root(deps)
+    root = knowledge_root(deps)
     with _model_facing():
         verdicts = coverage(root, country)
     return {
@@ -110,7 +109,7 @@ async def query_policy_impl(
     scenario: str | None,
 ) -> dict[str, Any]:
     """One policy table's rows for a country, trimmed and capped."""
-    root = await ensure_root(deps)
+    root = knowledge_root(deps)
     canonical: str | None = None
     with _model_facing():
         if technology is not None:

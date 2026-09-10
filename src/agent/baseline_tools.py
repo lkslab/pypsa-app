@@ -6,10 +6,7 @@ reused by every figure that compares against it. `ensure_baseline` finds or
 dispatches it and returns immediately, `get_baseline` reads its current status
 without dispatching anything.
 
-Visible whenever the turn has a project, same gate as the artifact tools. When
-the turn also carries a knowledge config, every call fetches the knowledge
-checkout first, since the backend reads the model's config variants off the
-same shared volume.
+Visible whenever the turn has a project, same gate as the artifact tools.
 """
 
 from http import HTTPStatus
@@ -23,7 +20,6 @@ from pydantic_ai.toolsets import FunctionToolset
 from agent.deps import TurnDeps, back_channel_error, json_dict
 from agent.deps import headers as _headers
 from agent.knowledge import Model
-from agent.knowledge_tools import ensure_root
 
 baseline_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
 
@@ -35,19 +31,8 @@ async def _baseline_enabled(
     return tool_def if ctx.deps.project is not None else None
 
 
-async def _ensure_knowledge_root(deps: TurnDeps) -> None:
-    """Fetch the knowledge checkout first when the turn carries a config.
-
-    The backend resolves config variants off the same knowledge tree, so the
-    two containers must share a checkout before it can find them.
-    """
-    if deps.knowledge is not None:
-        await ensure_root(deps)
-
-
 async def list_baseline_variants_impl(deps: TurnDeps, model: Model) -> dict[str, Any]:
     """The model's config variant names, default variant first."""
-    await _ensure_knowledge_root(deps)
     try:
         response = await deps.http.get(
             f"{deps.app_base_url}/api/v1/agent/baseline/variants",
@@ -67,7 +52,6 @@ async def ensure_baseline_impl(
     deps: TurnDeps, model: Model, variant: str
 ) -> dict[str, Any]:
     """Find or dispatch the project's baseline run for a model and variant."""
-    await _ensure_knowledge_root(deps)
     try:
         response = await deps.http.post(
             f"{deps.app_base_url}/api/v1/agent/baseline",
@@ -87,7 +71,6 @@ async def get_baseline_impl(
     deps: TurnDeps, model: Model, variant: str
 ) -> dict[str, Any]:
     """The project's current baseline status, without dispatching a run."""
-    await _ensure_knowledge_root(deps)
     try:
         response = await deps.http.get(
             f"{deps.app_base_url}/api/v1/agent/baseline",

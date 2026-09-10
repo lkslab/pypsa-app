@@ -23,6 +23,10 @@ jobs:
       with:
         fetch-depth: 0   # Needed for setuptools_scm
 
+    - uses: ./.github/actions/checkout-knowledge
+      with:
+        token: ${{ secrets.KNOWLEDGE_REPO_TOKEN }}
+
     - uses: ./.github/actions/build-package
 
   frontend:

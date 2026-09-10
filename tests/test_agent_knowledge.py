@@ -1,23 +1,17 @@
-"""Knowledge resolver, contracted against a mini cookbook tree and real git.
+"""Knowledge resolver, contracted against a mini cookbook tree.
 
 The resolver is a pure seam, a root directory in and parsed dicts out. The
 fixture tree under tests/fixtures/knowledge mirrors the shapes zygon's
 cookbooks use (v2 cards next to a v1/ shelf, flat and directory methods),
-small enough to read in one screen. The fetch tests pull from a throwaway repo
-built in tmp_path over file://, so nothing here touches the network.
+small enough to read in one screen.
 """
 
-import base64
-import logging
-import subprocess
 from pathlib import Path
 
 import pytest
 
-from agent import knowledge
 from agent.knowledge import (
     KnowledgeError,
-    ensure_knowledge,
     list_topics,
     load_country,
     load_method,
@@ -25,27 +19,8 @@ from agent.knowledge import (
     load_topic,
     model_section,
 )
-from tests.helpers.git import git
 
 FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
-
-
-def _commit(repo: Path, name: str, body: str) -> str:
-    (repo / "cookbooks").mkdir(exist_ok=True)
-    (repo / "cookbooks" / name).write_text(body)
-    git("add", "-A", cwd=repo)
-    git("commit", "-m", f"add {name}", cwd=repo)
-    return git("rev-parse", "HEAD", cwd=repo)
-
-
-@pytest.fixture
-def origin(tmp_path: Path) -> Path:
-    """A two-commit knowledge repo to clone from."""
-    repo = tmp_path / "origin"
-    repo.mkdir()
-    git("init", "-b", "main", cwd=repo)
-    _commit(repo, "first.yaml", "id: first\n")
-    return repo
 
 
 # --- topics -----------------------------------------------------------------
@@ -191,159 +166,9 @@ def test_load_country_unknown_raises():
         load_country(FIXTURE_ROOT, "pypsa-eur", "fr")
 
 
-# --- fetch ------------------------------------------------------------------
+# --- missing installation ------------------------------------------------------
 
 
-def test_ensure_knowledge_fetches_into_root(tmp_path, monkeypatch, origin):
-    head = git("rev-parse", "HEAD", cwd=origin)
-    monkeypatch.setattr(knowledge, "KNOWLEDGE_REPO_URL", f"file://{origin}")
-    monkeypatch.setattr(knowledge, "KNOWLEDGE_REV", head)
-    root = tmp_path / "knowledge"
-
-    assert ensure_knowledge(root, None) == root
-    assert (root / "cookbooks" / "first.yaml").read_text() == "id: first\n"
-    assert git("rev-parse", "HEAD", cwd=root) == head
-
-
-def test_ensure_knowledge_works_in_place_on_a_non_empty_root(
-    tmp_path, monkeypatch, origin
-):
-    """Root can be a bind mount, so it must be filled in place, never renamed
-    or replaced."""
-    head = git("rev-parse", "HEAD", cwd=origin)
-    monkeypatch.setattr(knowledge, "KNOWLEDGE_REPO_URL", f"file://{origin}")
-    monkeypatch.setattr(knowledge, "KNOWLEDGE_REV", head)
-    root = tmp_path / "knowledge"
-    root.mkdir()
-    (root / "junk.txt").write_text("left over from an older rev")
-    inode = root.stat().st_ino
-
-    ensure_knowledge(root, None)
-
-    assert root.stat().st_ino == inode
-    assert (root / "cookbooks" / "first.yaml").exists()
-    assert not (root / "junk.txt").exists()
-
-
-def test_ensure_knowledge_is_a_no_op_when_head_matches(tmp_path, monkeypatch, origin):
-    head = git("rev-parse", "HEAD", cwd=origin)
-    monkeypatch.setattr(knowledge, "KNOWLEDGE_REPO_URL", f"file://{origin}")
-    monkeypatch.setattr(knowledge, "KNOWLEDGE_REV", head)
-    root = tmp_path / "knowledge"
-    ensure_knowledge(root, None)
-    marker = root / "cookbooks" / "marker.txt"
-    marker.write_text("untouched")
-
-    ensure_knowledge(root, None)
-
-    assert marker.read_text() == "untouched"
-
-
-def test_ensure_knowledge_refetches_when_head_differs(tmp_path, monkeypatch, origin):
-    first = git("rev-parse", "HEAD", cwd=origin)
-    monkeypatch.setattr(knowledge, "KNOWLEDGE_REPO_URL", f"file://{origin}")
-    monkeypatch.setattr(knowledge, "KNOWLEDGE_REV", first)
-    root = tmp_path / "knowledge"
-    ensure_knowledge(root, None)
-    marker = root / "cookbooks" / "marker.txt"
-    marker.write_text("stale")
-    second = _commit(origin, "second.yaml", "id: second\n")
-    monkeypatch.setattr(knowledge, "KNOWLEDGE_REV", second)
-
-    ensure_knowledge(root, None)
-
-    assert (root / "cookbooks" / "second.yaml").exists()
-    assert not marker.exists()
-    assert git("rev-parse", "HEAD", cwd=root) == second
-
-
-def test_ensure_knowledge_raises_when_the_fetch_fails(tmp_path, monkeypatch):
-    monkeypatch.setattr(
-        knowledge, "KNOWLEDGE_REPO_URL", f"file://{tmp_path / 'missing'}"
-    )
-    root = tmp_path / "knowledge"
-
-    with pytest.raises(KnowledgeError, match="KNOWLEDGE_REPO_TOKEN"):
-        ensure_knowledge(root, None)
-
-    assert not (root / "cookbooks").exists()
-
-
-def test_ensure_knowledge_retries_after_a_failed_fetch(tmp_path, monkeypatch, origin):
-    """A failure leaves root re-initialisable, so the next call still works."""
-    head = git("rev-parse", "HEAD", cwd=origin)
-    monkeypatch.setattr(
-        knowledge, "KNOWLEDGE_REPO_URL", f"file://{tmp_path / 'missing'}"
-    )
-    monkeypatch.setattr(knowledge, "KNOWLEDGE_REV", head)
-    root = tmp_path / "knowledge"
-    with pytest.raises(KnowledgeError):
-        ensure_knowledge(root, None)
-
-    monkeypatch.setattr(knowledge, "KNOWLEDGE_REPO_URL", f"file://{origin}")
-
-    assert ensure_knowledge(root, None) == root
-    assert git("rev-parse", "HEAD", cwd=root) == head
-
-
-def test_ensure_knowledge_keeps_the_token_out_of_argv(tmp_path, monkeypatch, caplog):
-    token = "ghs-s3cr3t-token"
-    commands: list[list[str]] = []
-    envs: list[dict[str, str]] = []
-    stderr = "fatal: could not read from https://github.com/lkslab/zygon-knowledge.git"
-
-    def fake_run(cmd, **kwargs):
-        commands.append(list(cmd))
-        envs.append(dict(kwargs.get("env") or {}))
-        if "fetch" in cmd:
-            return subprocess.CompletedProcess(cmd, 128, "", stderr)
-        return subprocess.CompletedProcess(cmd, 0, "", "")
-
-    monkeypatch.setattr(knowledge.subprocess, "run", fake_run)
-    caplog.set_level(logging.WARNING, logger="agent.knowledge")
-
-    with pytest.raises(KnowledgeError) as excinfo:
-        ensure_knowledge(tmp_path / "knowledge", token)
-
-    assert token not in str(excinfo.value)
-    assert token not in caplog.text
-    assert "could not read from" in caplog.text
-    assert all(token not in " ".join(cmd) for cmd in commands)
-    assert any(knowledge.KNOWLEDGE_REPO_URL in cmd for cmd in commands)
-
-
-def test_ensure_knowledge_passes_the_token_as_a_fetch_header(tmp_path, monkeypatch):
-    token = "ghs-s3cr3t-token"
-    envs: dict[str, dict[str, str]] = {}
-
-    def fake_run(cmd, **kwargs):
-        envs[cmd[1]] = dict(kwargs.get("env") or {})
-        return subprocess.CompletedProcess(cmd, 0, "", "")
-
-    monkeypatch.setattr(knowledge.subprocess, "run", fake_run)
-
-    ensure_knowledge(tmp_path / "knowledge", token)
-
-    basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
-    fetch = envs["fetch"]
-    assert fetch["GIT_CONFIG_COUNT"] == "1"
-    assert fetch["GIT_CONFIG_KEY_0"] == "http.https://github.com/.extraheader"
-    assert fetch["GIT_CONFIG_VALUE_0"] == f"Authorization: Basic {basic}"
-    assert "GIT_CONFIG_COUNT" not in envs["init"]
-    assert "GIT_CONFIG_COUNT" not in envs["checkout"]
-
-
-def test_ensure_knowledge_writes_no_credentials_into_the_checkout(
-    tmp_path, monkeypatch, origin
-):
-    head = git("rev-parse", "HEAD", cwd=origin)
-    monkeypatch.setattr(knowledge, "KNOWLEDGE_REPO_URL", f"file://{origin}")
-    monkeypatch.setattr(knowledge, "KNOWLEDGE_REV", head)
-    root = tmp_path / "knowledge"
-
-    ensure_knowledge(root, "ghs-s3cr3t-token")
-
-    config = (root / ".git" / "config").read_text()
-    assert "ghs-s3cr3t-token" not in config
-    assert "x-access-token" not in config
-    assert "extraheader" not in config
+def test_missing_cookbooks_raise_the_installation_error(tmp_path):
+    with pytest.raises(KnowledgeError, match="missing from this installation"):
+        list_topics(tmp_path, "pypsa-eur")

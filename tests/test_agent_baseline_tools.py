@@ -14,9 +14,9 @@ import pytest
 import respx
 from pydantic_ai import ModelRetry
 
-from agent import baseline_tools, knowledge_tools, tools
+from agent import baseline_tools, tools
 from agent.deps import TurnDeps
-from agent.schemas import KnowledgeConfig, ProjectDirInfo
+from agent.schemas import ProjectDirInfo
 from tests.helpers.agent import tool_names
 
 BASELINE_BACKCHANNEL = "http://app:8000/api/v1/agent/baseline"
@@ -197,79 +197,6 @@ async def test_get_baseline_422_raises_model_retry(deps: TurnDeps) -> None:
 
     with pytest.raises(ModelRetry, match="overlay missing"):
         await baseline_tools.get_baseline_impl(deps, "pypsa-eur", "config.yaml")
-
-
-# --- knowledge root is fetched first ------------------------------------------
-
-
-@respx.mock
-async def test_ensure_baseline_fetches_knowledge_root_first(
-    project: ProjectDirInfo, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The backend reads variants off the shared volume, so the checkout must exist."""
-    monkeypatch.setattr(knowledge_tools, "_ready", {str(FIXTURE_ROOT)})
-    respx.post(BASELINE_BACKCHANNEL).mock(
-        return_value=httpx.Response(
-            201,
-            json={
-                "run_id": "8a3a2e6e-0000-0000-0000-000000000000",
-                "status": "queued",
-                "variant": "config.yaml",
-                "solved_path": "results/networks/base.nc",
-                "ready": False,
-                "created": True,
-            },
-        )
-    )
-    calls: list[str] = []
-    real_ensure_root = knowledge_tools.ensure_root
-
-    async def spy(deps: TurnDeps) -> Path:
-        calls.append("called")
-        return await real_ensure_root(deps)
-
-    monkeypatch.setattr(baseline_tools, "ensure_root", spy)
-
-    async with httpx.AsyncClient() as http:
-        deps = TurnDeps(
-            app_base_url="http://app:8000",
-            turn_token="tok",
-            http=http,
-            project=project,
-            knowledge=KnowledgeConfig(root=str(FIXTURE_ROOT)),
-        )
-        await baseline_tools.ensure_baseline_impl(deps, "pypsa-eur", "config.yaml")
-
-    assert calls == ["called"]
-
-
-@respx.mock
-async def test_ensure_baseline_skips_knowledge_root_without_a_config(
-    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """No knowledge config on the turn means no checkout to fetch."""
-    respx.post(BASELINE_BACKCHANNEL).mock(
-        return_value=httpx.Response(
-            201,
-            json={
-                "run_id": "8a3a2e6e-0000-0000-0000-000000000000",
-                "status": "queued",
-                "variant": "config.yaml",
-                "solved_path": "results/networks/base.nc",
-                "ready": False,
-                "created": True,
-            },
-        )
-    )
-
-    async def boom(_: TurnDeps) -> Path:
-        msg = "should not be called"
-        raise AssertionError(msg)
-
-    monkeypatch.setattr(baseline_tools, "ensure_root", boom)
-
-    assert deps.knowledge is None
-    await baseline_tools.ensure_baseline_impl(deps, "pypsa-eur", "config.yaml")
 
 
 # --- instructions ------------------------------------------------------------

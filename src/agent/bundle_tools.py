@@ -18,7 +18,6 @@ from pydantic_ai.toolsets import FunctionToolset
 
 from agent.deps import TurnDeps, back_channel_error, json_dict
 from agent.deps import headers as _headers
-from agent.knowledge_tools import ensure_root
 
 bundle_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
 
@@ -32,8 +31,6 @@ async def _bundle_enabled(
 
 async def submit_bundle_impl(deps: TurnDeps) -> dict[str, Any]:
     """POST the session's bundle for execution, returning the created run."""
-    if deps.knowledge is not None:
-        await ensure_root(deps)
     try:
         response = await deps.http.post(
             f"{deps.app_base_url}/api/v1/agent/bundle/submit",

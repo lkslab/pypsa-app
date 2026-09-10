@@ -33,9 +33,6 @@ services:
       AGENT_APP_URL: http://api:8000
       # Absolute in-container mount path, shared with snakedispatch and the agent.
       PROJECTS_ROOT: /data/projects
-      # Already what DATA_DIR's default resolves to; set explicitly so it is
-      # visible here, shared with the agent's knowledge base checkout.
-      KNOWLEDGE_DIR: /data/knowledge
       # Container-perspective overrides of the host-relative .env.local values.
       # The storage path must be the same string in the api and worker
       # containers: persisted results record it absolutely.
@@ -223,8 +220,6 @@ services:
     - ../src:/app/src
     # The agent execs in the project tree, at the absolute path the app hands it per turn.
     - ../data/projects:/data/projects
-    # The knowledge base checkout, at the same absolute path the app hands it per turn.
-    - ../data/knowledge:/data/knowledge
     healthcheck:
       test: ["CMD-SHELL", "python -c 'import urllib.request; urllib.request.urlopen(\"http://localhost:8000/health\")'"]
       interval: 10s

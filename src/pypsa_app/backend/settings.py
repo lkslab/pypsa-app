@@ -10,6 +10,10 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 logger = logging.getLogger(__name__)
 
+# The assistant's knowledge base, the zygon-knowledge submodule shipped as
+# package data. Tests point at a fixture tree by monkeypatching this constant.
+KNOWLEDGE_ROOT = Path(__file__).resolve().parents[1] / "knowledge"
+
 API_V1_PREFIX = "/api/v1"
 SESSION_COOKIE_NAME = "pypsa_session"
 
@@ -71,15 +75,6 @@ class Settings(BaseSettings):
         json_schema_extra={"server_only": True, "category": "Application"},
     )
 
-    knowledge_dir: str | None = Field(
-        default=None,
-        description=(
-            "Root directory for the assistant's knowledge base checkout. "
-            "Defaults to a directory inside data_dir."
-        ),
-        json_schema_extra={"category": "Application"},
-    )
-
     map_style_url: str = Field(
         default="https://tiles.openfreemap.org/styles/positron",
         description="MapLibre style URL used for the map lens in light mode",
@@ -110,10 +105,8 @@ class Settings(BaseSettings):
 
     @property
     def knowledge_path(self) -> Path:
-        """Knowledge base checkout root, explicit value or a dir under data_dir."""
-        if self.knowledge_dir:
-            return Path(self.knowledge_dir)
-        return self.data_dir_path / "knowledge"
+        """Root of the bundled knowledge base."""
+        return KNOWLEDGE_ROOT
 
     # Observability
     log_format: Literal["text", "json"] | None = Field(
@@ -515,18 +508,6 @@ class Settings(BaseSettings):
     agent_default_workflow_repo: str = Field(
         default="https://github.com/PyPSA/pypsa-eur",
         description="Default workflow repo the agent checks out for a new workdir.",
-        json_schema_extra={
-            "server_only": True,
-            "category": "Agent",
-            "depends_on": "agent_service_url",
-        },
-    )
-    knowledge_repo_token: str | None = Field(
-        default=None,
-        description=(
-            "GitHub token for cloning the private knowledge base repo. "
-            "Unset relies on ambient git credentials."
-        ),
         json_schema_extra={
             "server_only": True,
             "category": "Agent",
