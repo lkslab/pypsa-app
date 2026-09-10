@@ -25,10 +25,9 @@ from agent.deps import TurnDeps, back_channel_error, json_dict, json_list
 from agent.deps import headers as _headers
 from agent.executor import ExecResult
 from agent.interview import CONSULTANT, project_instructions_text, study_instructions
-from agent.knowledge_tools import knowledge_toolset
 from agent.plot_tools import plot_toolset
-from agent.policy_tools import policy_toolset
 from agent.schemas import ExecConfig, ProjectDirInfo
+from agent.scope_tools import scope_toolset
 
 logger = logging.getLogger(__name__)
 
@@ -39,8 +38,7 @@ agent: Agent[TurnDeps, str] = Agent(
     deps_type=TurnDeps,
     instructions=INSTRUCTIONS,
     toolsets=[
-        knowledge_toolset,
-        policy_toolset,
+        scope_toolset,
         artifact_toolset,
         baseline_toolset,
         plot_toolset,
