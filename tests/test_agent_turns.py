@@ -227,7 +227,7 @@ def test_build_payload_exec_present_when_enabled(
     monkeypatch.setattr(turns.settings, "agent_exec_output_cap", 32768)
     monkeypatch.setattr(
         turns.settings,
-        "agent_default_workflow_repo",
+        "default_workflow_repo",
         "https://github.com/PyPSA/pypsa-eur",
     )
     payload = turns._build_payload(uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), [])

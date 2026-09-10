@@ -2364,7 +2364,8 @@ export interface components {
          * AgentWorkspaceCreate
          * @description Create the session project's workspace, cloning ``workflow`` at ``ref``.
          *
-         *     A null ``workflow`` falls back to the project's pinned workflow.
+         *     A null ``workflow`` falls back to the project's pinned workflow, or the
+         *     app's default workflow when the project has no pin yet.
          */
         AgentWorkspaceCreate: {
             /** Ref */
@@ -4128,12 +4129,15 @@ export interface components {
         /**
          * WorkspaceCreateRequest
          * @description Create a project workspace by cloning ``workflow`` at ``ref``.
+         *
+         *     A falsy ``workflow`` (absent or empty) falls back to the app's default
+         *     workflow on an unpinned project.
          */
         WorkspaceCreateRequest: {
             /** Ref */
             ref?: string | null;
             /** Workflow */
-            workflow: string;
+            workflow?: string | null;
         };
         /**
          * WorkspaceStatusResponse

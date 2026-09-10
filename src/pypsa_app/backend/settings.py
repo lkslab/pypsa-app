@@ -85,6 +85,11 @@ class Settings(BaseSettings):
         description="MapLibre style URL used for the map lens in dark mode",
         json_schema_extra={"category": "Application"},
     )
+    default_workflow_repo: str = Field(
+        default="https://github.com/PyPSA/pypsa-eur",
+        description="Default workflow repo checked out for a new project workspace.",
+        json_schema_extra={"category": "Application"},
+    )
 
     @property
     def data_dir_path(self) -> Path:
@@ -499,6 +504,18 @@ class Settings(BaseSettings):
     agent_exec_python: str = Field(
         default="python3",
         description="Interpreter used for the run_python tool.",
+        json_schema_extra={
+            "server_only": True,
+            "category": "Agent",
+            "depends_on": "agent_service_url",
+        },
+    )
+    knowledge_repo_token: str | None = Field(
+        default=None,
+        description=(
+            "GitHub token for cloning the private knowledge base repo. "
+            "Unset relies on ambient git credentials."
+        ),
         json_schema_extra={
             "server_only": True,
             "category": "Agent",

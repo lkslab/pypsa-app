@@ -42,6 +42,7 @@ EXPECTED_SERVER_ONLY = {
     "agent_exec_timeout",
     "agent_exec_output_cap",
     "agent_exec_python",
+    "knowledge_repo_token",
     "agent_default_workflow_repo",
     "redis_url",
     "plot_cache_ttl",
@@ -79,7 +80,6 @@ NEWLY_SERVER_ONLY = [
     "agent_exec_timeout",
     "agent_exec_output_cap",
     "agent_exec_python",
-    "agent_default_workflow_repo",
 ]
 
 NEWLY_SERVER_ONLY_VALUES: dict[str, object] = {
@@ -96,7 +96,6 @@ NEWLY_SERVER_ONLY_VALUES: dict[str, object] = {
     "agent_exec_timeout": 30,
     "agent_exec_output_cap": 1024,
     "agent_exec_python": "python3.13",
-    "agent_default_workflow_repo": "https://github.com/PyPSA/pypsa-eur",
 }
 
 
@@ -209,6 +208,16 @@ def test_auth_enabled_tracks_mode() -> None:
 def test_ratelimit_active_is_false_in_local() -> None:
     assert Settings().ratelimit_active is False
     assert Settings(**server_kwargs()).ratelimit_active is True
+
+
+def test_local_mode_boots_with_default_workflow_repo_set(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """default_workflow_repo is a both-mode setting, not the server-only matrix."""
+    monkeypatch.setenv("DEFAULT_WORKFLOW_REPO", "https://github.com/other/repo")
+    s = Settings()
+    assert s.mode == "local"
+    assert s.default_workflow_repo == "https://github.com/other/repo"
 
 
 def test_agent_exec_active_defaults_by_mode_and_explicit_wins() -> None:
