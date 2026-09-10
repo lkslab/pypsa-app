@@ -46,7 +46,7 @@ def workdir(tmp_path: Path) -> Path:
 
 @contextlib.asynccontextmanager
 async def _launcher_client(
-    tmp_path: Path, **pixi_kwargs: object
+    tmp_path: Path, *, raise_app_exceptions: bool = True, **pixi_kwargs: object
 ) -> AsyncIterator[AsyncClient]:
     pixi_dir = tmp_path / "pixi_home"
     pixi_dir.mkdir(exist_ok=True)
@@ -54,7 +54,7 @@ async def _launcher_client(
     config = LauncherConfig(pixi_path=str(pixi), launch_timeout=5.0)
     app = create_app(config)
     async with app.router.lifespan_context(app):
-        transport = ASGITransport(app=app)
+        transport = ASGITransport(app=app, raise_app_exceptions=raise_app_exceptions)
         async with AsyncClient(transport=transport, base_url="http://test") as client:
             yield client
 
@@ -134,6 +134,26 @@ class TestGetJob:
             )
             assert resp.status_code == 422
 
+    async def test_corrupt_exitcode_file_is_not_422(
+        self, tmp_path: Path, workdir: Path
+    ) -> None:
+        """A launcher-side parse failure (a corrupt control file) is the
+        launcher's own bug, not a bad request: it must not be misreported as
+        422, the status reserved for a bad job id or a non-absolute workdir.
+        """
+        async with _launcher_client(
+            tmp_path, sleep=0.1, raise_app_exceptions=False
+        ) as client:
+            await client.put(f"/jobs/{JOB_ID}", json={"workdir_path": str(workdir)})
+            await _wait_for_exit(client, JOB_ID, workdir)
+
+            exit_file = workdir / ".pypsa-app" / "runs" / JOB_ID / "exitcode"
+            exit_file.write_text("not-an-int")
+
+            resp = await client.get(f"/jobs/{JOB_ID}", params={"workdir": str(workdir)})
+            assert resp.status_code != 422
+            assert resp.status_code == 500
+
 
 class TestTail:
     async def test_offset_continues_where_next_offset_left_off(
@@ -183,6 +203,28 @@ class TestTail:
             )
             assert resp.status_code == 200
             assert resp.json()["data"] == ""
+
+    async def test_negative_offset_is_422(self, tmp_path: Path, workdir: Path) -> None:
+        async with _launcher_client(tmp_path, sleep=0.1) as client:
+            await client.put(f"/jobs/{JOB_ID}", json={"workdir_path": str(workdir)})
+            await _wait_for_exit(client, JOB_ID, workdir)
+
+            resp = await client.get(
+                f"/jobs/{JOB_ID}/tail/console",
+                params={"workdir": str(workdir), "offset": -1, "limit": 1 << 16},
+            )
+            assert resp.status_code == 422
+
+    async def test_negative_limit_is_422(self, tmp_path: Path, workdir: Path) -> None:
+        async with _launcher_client(tmp_path, sleep=0.1) as client:
+            await client.put(f"/jobs/{JOB_ID}", json={"workdir_path": str(workdir)})
+            await _wait_for_exit(client, JOB_ID, workdir)
+
+            resp = await client.get(
+                f"/jobs/{JOB_ID}/tail/console",
+                params={"workdir": str(workdir), "offset": 0, "limit": -1},
+            )
+            assert resp.status_code == 422
 
 
 class TestCancel:
