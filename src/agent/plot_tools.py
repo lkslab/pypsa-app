@@ -22,8 +22,9 @@ plot_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
 async def _plot_enabled(
     ctx: RunContext[TurnDeps], tool_def: ToolDefinition
 ) -> ToolDefinition | None:
-    """Hide the plot tool unless the turn has a project."""
-    return tool_def if ctx.deps.project is not None else None
+    """Hide the plot tool until the study is past scoping."""
+    project = ctx.deps.project
+    return tool_def if project is not None and project.stage != "scoping" else None
 
 
 def _figure_source(

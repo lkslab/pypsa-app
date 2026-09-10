@@ -27,7 +27,7 @@ from pydantic import BaseModel
 
 from agent import knowledge
 from agent.deps import TurnDeps
-from agent.interview import CONSULTANT, STUDY, project_instructions_text
+from agent.interview import CONSULTANT, project_instructions_text, study_text
 from agent.inventory import ToolSpec, subagent_tools, visible_tools
 from agent.knowledge import Model, RecipeBook
 from agent.registry import (
@@ -42,6 +42,7 @@ from agent.schemas import ExecConfig, KnowledgeConfig, ProjectDirInfo
 from agent.subagents import SUBAGENTS, SubagentSpec
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import AgentSession
+from pypsa_app.backend.referee.verdict import Stage
 from pypsa_app.backend.services.project_workdir import (
     WorkspaceNotReadyError,
     project_dir,
@@ -111,9 +112,13 @@ class SubagentSummary(BaseModel):
 
 
 async def session_document(
-    session: AgentSession, path: str, filters: PolicyFilters
+    session: AgentSession,
+    path: str,
+    filters: PolicyFilters,
+    *,
+    stage: Stage = "scoping",
 ) -> KnowledgeDocument:
-    """Resolve a document path for a session.
+    """Resolve a document path for a session at its study's stage.
 
     `instructions` is the text the session's turns are prompted with;
     `tools` and `tools/<name>` the definitions the model is handed;
@@ -130,11 +135,11 @@ async def session_document(
             path=INSTRUCTIONS_PATH,
             kind="instructions",
             title="Instructions",
-            content=instructions_text(session),
+            content=instructions_text(session, stage),
             source=INSTRUCTIONS_SOURCE,
         )
     if parts and parts[0] == TOOLS_PREFIX:
-        return _tools_document(await session_tools(session), parts[1:])
+        return _tools_document(await session_tools(session, stage), parts[1:])
     if parts and parts[0] == SUBAGENTS_PREFIX:
         return await _subagent_document(session, parts[1:])
     root = settings.knowledge_path
@@ -143,12 +148,13 @@ async def session_document(
     return _knowledge_document(root, parts)
 
 
-def instructions_text(session: AgentSession) -> str:
+def instructions_text(session: AgentSession, stage: Stage = "scoping") -> str:
     """The instruction text a turn of this session is prompted with.
 
     Assembled the way the agent's instruction hooks do: the consultant
-    identity always, then the project sentence and the interview method for
-    a session with a project, then the session's own instructions.
+    identity always, then the project sentence and the interview method at
+    the study's stage for a session with a project, then the session's own
+    instructions.
     """
     blocks = [CONSULTANT]
     project = session.project
@@ -160,21 +166,24 @@ def instructions_text(session: AgentSession) -> str:
             root = None
         if root is not None:
             blocks.append(project_instructions_text(root, project.workflow_url))
-        blocks.append(STUDY)
+        blocks.append(study_text(stage))
     if session.instructions:
         blocks.append(session.instructions)
     return "\n\n".join(block.strip("\n") for block in blocks) + "\n"
 
 
-async def session_tools(session: AgentSession) -> list[ToolSpec]:
+async def session_tools(
+    session: AgentSession, stage: Stage = "scoping"
+) -> list[ToolSpec]:
     """The tools a turn of this session hands the model, as of this code.
 
     Built from deps the way a turn builds them: exec and project only with a
-    materialized project, knowledge whenever the app has a knowledge path.
-    The client is never used, the hooks only read the deps.
+    materialized project, at the study's stage, knowledge whenever the app
+    has a knowledge path. The client is never used, the hooks only read the
+    deps.
     """
     async with httpx.AsyncClient() as http:
-        return await visible_tools(_session_deps(session, http))
+        return await visible_tools(_session_deps(session, http, stage))
 
 
 async def session_subagents(session: AgentSession) -> list[SubagentSummary]:
@@ -191,7 +200,9 @@ async def session_subagents(session: AgentSession) -> list[SubagentSummary]:
         ]
 
 
-def _session_deps(session: AgentSession, http: httpx.AsyncClient) -> TurnDeps:
+def _session_deps(
+    session: AgentSession, http: httpx.AsyncClient, stage: Stage = "scoping"
+) -> TurnDeps:
     """Deps the way a turn builds them, for listing tools; never used to call."""
     project = session.project
     project_info: ProjectDirInfo | None = None
@@ -201,6 +212,7 @@ def _session_deps(session: AgentSession, http: httpx.AsyncClient) -> TurnDeps:
                 project_id=str(project.id),
                 workflow_url=project.workflow_url,
                 workdir=str(project_dir(project)),
+                stage=stage,
             )
         except WorkspaceNotReadyError:
             project_info = None

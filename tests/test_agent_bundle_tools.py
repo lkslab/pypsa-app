@@ -44,6 +44,7 @@ def project() -> ProjectDirInfo:
         project_id=PROJECT_ID,
         workflow_url="http://repo",
         workdir=f"/nonexistent/projects/{PROJECT_ID}",
+        stage="pre-bundle",
     )
 
 
@@ -63,6 +64,13 @@ async def deps(project: ProjectDirInfo):
 
 async def test_submit_bundle_exposed_with_a_project(deps: TurnDeps) -> None:
     assert "submit_bundle" in await tool_names(deps)
+
+
+async def test_submit_bundle_hidden_at_scoping(deps: TurnDeps) -> None:
+    assert deps.project is not None
+    deps.project.stage = "scoping"
+
+    assert "submit_bundle" not in await tool_names(deps)
 
 
 async def test_submit_bundle_hidden_without_a_project(deps: TurnDeps) -> None:
@@ -159,5 +167,6 @@ async def test_bundle_instructions_reach_the_model(project: ProjectDirInfo) -> N
 
     assert received
     instructions = received[0][-1].instructions or ""
+    # The fixture project sits at pre-bundle, whose block names the submit.
+    assert "Stage: pre-bundle." in instructions
     assert "submit_bundle" in instructions
-    assert "config changes execute" in instructions

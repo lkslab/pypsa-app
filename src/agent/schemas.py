@@ -37,10 +37,17 @@ class ExecConfig(BaseModel):
     default_repo_url: str
 
 
+# The referee's stages, mirrored here since agent code never imports the app.
+Stage = Literal["scoping", "pre-bundle", "post-oracle"]
+
+
 class ProjectDirInfo(BaseModel):
     project_id: str
     workflow_url: str | None = None
     workdir: str
+    # Where the session's study stands, computed by the backend from its
+    # artifacts at turn start; picks the instruction block and the tools.
+    stage: Stage = "scoping"
 
 
 class KnowledgeConfig(BaseModel):

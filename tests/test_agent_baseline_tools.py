@@ -32,6 +32,7 @@ def project() -> ProjectDirInfo:
         project_id=PROJECT_ID,
         workflow_url="http://repo",
         workdir=f"/nonexistent/projects/{PROJECT_ID}",
+        stage="pre-bundle",
     )
 
 
@@ -51,6 +52,17 @@ async def deps(project: ProjectDirInfo):
 
 async def test_baseline_tools_exposed_with_a_project(deps: TurnDeps) -> None:
     assert BASELINE_TOOLS <= await tool_names(deps)
+
+
+async def test_only_the_variant_listing_shows_at_scoping(deps: TurnDeps) -> None:
+    """resolution_variant is settled during scoping; the runs come later."""
+    assert deps.project is not None
+    deps.project.stage = "scoping"
+
+    names = await tool_names(deps)
+
+    assert "list_baseline_variants" in names
+    assert {"ensure_baseline", "get_baseline"}.isdisjoint(names)
 
 
 async def test_baseline_tools_hidden_without_a_project(deps: TurnDeps) -> None:
