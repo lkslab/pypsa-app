@@ -2,7 +2,7 @@
 
 The tools are thin over the resolver, so these tests run against the same
 fixture knowledge tree. What is worth pinning here is the shape the model
-sees, coverage before recipes, one model section instead of a whole card, and
+sees, coverage before carriers, one model section instead of a whole card, and
 the retry that stops the assistant from carrying a card over to a model it has
 no section for.
 """
@@ -58,13 +58,11 @@ async def test_topic_card_leads_with_the_coverage_gates(deps: TurnDeps) -> None:
         "title",
         "question",
         "when_to_use",
-        "recipes",
         "methods",
         "defaults",
         "plots",
         "version_anchor",
     }
-    assert card["recipes"] == {"generation_conversion": ["wind"], "demand": []}
     assert card["methods"] == [{"id": "flat", "role": "primary"}]
     assert card["version_anchor"] == {"ref": "308c7397", "date": "2026-01-01"}
 
@@ -81,37 +79,56 @@ async def test_topic_card_unknown_slug_is_retryable(deps: TurnDeps) -> None:
         await knowledge_tools.get_topic_card_impl(deps, "pypsa-eur", "gamma")
 
 
-# --- recipes ----------------------------------------------------------------
+# --- carriers ---------------------------------------------------------------
 
 
-async def test_recipe_returns_only_the_requested_model_section(
+async def test_carrier_returns_only_the_requested_model_section(
     deps: TurnDeps,
 ) -> None:
-    recipe = await knowledge_tools.get_recipe_impl(
-        deps, "pypsa-eur", "generation_conversion", "wind"
+    card = await knowledge_tools.get_carrier_impl(
+        deps, "pypsa-eur", "wind", "generation_conversion"
     )
 
-    assert recipe["id"] == "wind"
-    assert recipe["title"] == "Onshore and offshore wind generators"
-    assert recipe["section"]["model"] == "pypsa-eur"
-    assert "offwind-dc" in recipe["section"]["carriers"]
-    assert "models" not in recipe
+    assert card["id"] == "wind"
+    assert card["book"] == "generation_conversion"
+    assert card["title"] == "Onshore and offshore wind generators"
+    assert card["section"]["model"] == "pypsa-eur"
+    assert "offwind-dc" in card["section"]["carriers"]
+    assert "models" not in card
 
 
-async def test_recipe_without_a_section_names_the_models_it_has(
+async def test_carrier_is_found_without_its_book(deps: TurnDeps) -> None:
+    card = await knowledge_tools.get_carrier_impl(deps, "pypsa-eur", "load")
+
+    assert card["book"] == "demand"
+    assert card["section"]["levers"][0]["key"] == "load.scale"
+
+
+async def test_carrier_without_a_section_names_the_models_it_has(
     deps: TurnDeps,
 ) -> None:
     with pytest.raises(ModelRetry, match="pypsa-eur"):
-        await knowledge_tools.get_recipe_impl(
-            deps, "pypsa-earth", "generation_conversion", "hydro"
-        )
+        await knowledge_tools.get_carrier_impl(deps, "pypsa-earth", "hydro")
 
 
-async def test_recipe_unknown_slug_is_retryable(deps: TurnDeps) -> None:
-    with pytest.raises(ModelRetry, match="solar"):
-        await knowledge_tools.get_recipe_impl(
-            deps, "pypsa-eur", "generation_conversion", "solar"
-        )
+async def test_carrier_unknown_slug_is_retryable_and_names_the_list(
+    deps: TurnDeps,
+) -> None:
+    with pytest.raises(ModelRetry, match=r"solar.*list_carriers"):
+        await knowledge_tools.get_carrier_impl(deps, "pypsa-eur", "solar")
+
+
+async def test_list_carriers_returns_id_and_title_grouped_by_book(
+    deps: TurnDeps,
+) -> None:
+    grouped = await knowledge_tools.list_carriers_impl(deps, "pypsa-earth")
+
+    assert grouped == {
+        "generation_conversion": [
+            {"id": "wind", "title": "Onshore and offshore wind generators"}
+        ],
+        "demand": [{"id": "load", "title": "Electricity load"}],
+    }
 
 
 # --- methods ----------------------------------------------------------------

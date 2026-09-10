@@ -79,6 +79,7 @@ describe("sessionContext", () => {
 
   it("colours calls by tool family and cuts a long command to one line", () => {
     expect(toolTone("get_topic_card")).toBe(toolTone("list_topics"))
+    expect(toolTone("get_carrier")).toBe(toolTone("list_topics"))
     expect(toolTone("run_shell")).not.toBe(toolTone("read_file"))
     expect(toolTone("something_new")).toBe("chart-4")
     expect(callSummary("run_shell", { command: `${"x".repeat(200)}\nmore` })).toHaveLength(120)
@@ -90,7 +91,11 @@ describe("sessionContext", () => {
       message([
         call("list_topics", {}),
         call("get_topic_card", { model: "pypsa-eur", topic_id: "capacity-expansion" }),
+        // A pre-rename session: the stored call still reads its old shelf.
         call("get_recipe", { model: "pypsa-earth", book: "demand", recipe_id: "load" }),
+        call("list_carriers", {}),
+        call("get_carrier", { carrier_id: "wind" }),
+        call("get_carrier", { model: "pypsa-earth", book: "demand", carrier_id: "load" }),
         call("get_method", { method_id: "compare" }),
         call("get_data_quality", { country: "de" }),
       ]),
@@ -98,10 +103,13 @@ describe("sessionContext", () => {
     ])
     expect(ctx.files).toEqual([
       { path: "topics", kind: "knowledge", reads: 1, writes: 0, calls: [1] },
-      { path: "topics/capacity-expansion", kind: "knowledge", reads: 2, writes: 0, calls: [2, 6] },
+      { path: "topics/capacity-expansion", kind: "knowledge", reads: 2, writes: 0, calls: [2, 9] },
       { path: "recipes/demand/load", kind: "knowledge", reads: 1, writes: 0, calls: [3] },
-      { path: "methods/compare", kind: "knowledge", reads: 1, writes: 0, calls: [4] },
-      { path: "data-quality/pypsa-eur/DE", kind: "knowledge", reads: 1, writes: 0, calls: [5] },
+      { path: "carriers", kind: "knowledge", reads: 1, writes: 0, calls: [4] },
+      { path: "carriers/wind", kind: "knowledge", reads: 1, writes: 0, calls: [5] },
+      { path: "carriers/demand/load", kind: "knowledge", reads: 1, writes: 0, calls: [6] },
+      { path: "methods/compare", kind: "knowledge", reads: 1, writes: 0, calls: [7] },
+      { path: "data-quality/pypsa-eur/DE", kind: "knowledge", reads: 1, writes: 0, calls: [8] },
     ])
   })
 

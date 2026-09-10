@@ -9,10 +9,7 @@ models:
   approach: >-
     Only the pipeline retrofit assumptions are written up.
   pitfalls:
-  - No executable recipe exists yet.
-  recipes:
-    generation_conversion: []
-    demand: []
+  - No executable carrier card exists yet.
   methods: []
   defaults: []
   plots: []

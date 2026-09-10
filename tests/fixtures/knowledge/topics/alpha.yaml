@@ -8,13 +8,9 @@ models:
   coverage: ready
   approach: >-
     Covered end to end. The model sites onshore wind from land eligibility
-    and the wind recipe's capacity density.
+    and the wind carrier card's capacity density.
   pitfalls:
   - Land eligibility is a documented assumption, not data.
-  recipes:
-    generation_conversion:
-    - wind
-    demand: []
   methods:
   - id: flat
     role: primary

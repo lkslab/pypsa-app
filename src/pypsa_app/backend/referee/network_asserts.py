@@ -3,12 +3,12 @@ demonstrably land in the network?
 
 Ported from zygon's referee/check_network.py over an explicit network path
 and knowledge root, instead of a CLI. For every distinct citation
-(book, recipe, rung) among the folded bundle's changes, this resolves the
-cited recipe section through referee.citations and evaluates the asserts
+(book, card, rung) among the folded bundle's changes, this resolves the
+cited carrier section through referee.citations and evaluates the asserts
 whose `variant` sits on the cited rung's boundary-ladder variants and whose
 `stage` (when set) matches the given stage. Each `check` expression is
 evaluated with `n` (the network), `np`, and `pd` in scope. Truthy passes,
-falsy fails with the recipe's note, and a raise counts as a failure too.
+falsy fails with the card's note, and a raise counts as a failure too.
 This checks presence and sign only, a failing assert means the change did
 not land, never that the result is bad.
 
@@ -25,7 +25,7 @@ from typing import Any, Literal
 from pypsa_app.backend.referee.bundle import Bundle, Change, ModelName, Rung, fold
 from pypsa_app.backend.referee.citations import (
     knowledge_available,
-    resolve_recipe_section,
+    resolve_carrier_section,
 )
 from pypsa_app.backend.referee.verdict import Verdict
 
@@ -91,7 +91,7 @@ def _evaluate_asserts(
         variant_label = f"{label} [{a.get('variant')}]"
         check = a.get("check", "")
         try:
-            # recipe-authored, provenance-checked content, trusted
+            # card-authored, provenance-checked content, trusted
             result = eval(check, {"__builtins__": {}}, scope)  # noqa: S307
         except Exception as e:  # noqa: BLE001 recorded in the verdict, not logged
             verdict.fail(
@@ -118,14 +118,14 @@ def _check_citation(
     ctx: _Context,
     verdict: Verdict,
 ) -> None:
-    section = resolve_recipe_section(
+    section = resolve_carrier_section(
         f"{addr} ({label})", change.justified_by, ctx.model, ctx.knowledge_root, verdict
     )
     if section is None:
         return
 
     if not section.get("asserts"):
-        verdict.skip("no-asserts", f"{label}: recipe carries no asserts yet")
+        verdict.skip("no-asserts", f"{label}: carrier card carries no asserts yet")
         return
 
     applicable = _applicable_asserts(section, rung, ctx.stage)
@@ -145,7 +145,7 @@ def check_network_asserts(
     stage: NetworkStage,
     knowledge_root: Path | None,
 ) -> Verdict:
-    """Evaluate the folded bundle's cited recipe asserts against a network.
+    """Evaluate the folded bundle's cited carrier asserts against a network.
     Pure: bundle + network path + roots in, verdict out."""
     verdict = Verdict(checker="network-asserts")
     changes = fold(bundle)
@@ -179,11 +179,11 @@ def check_network_asserts(
     cited: dict[CitationKey, tuple[str, Change]] = {}
     for addr, change in changes:
         jb = change.justified_by
-        cited.setdefault((jb.book, jb.recipe, jb.rung), (addr, change))
+        cited.setdefault((jb.book, jb.card, jb.rung), (addr, change))
 
-    for (book, recipe, rung), (addr, change) in sorted(
+    for (book, card, rung), (addr, change) in sorted(
         cited.items(), key=lambda kv: kv[0]
     ):
-        _check_citation(addr, change, rung, f"{book}/{recipe}", ctx, verdict)
+        _check_citation(addr, change, rung, f"{book}/{card}", ctx, verdict)
 
     return verdict

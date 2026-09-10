@@ -5,7 +5,7 @@ come from the session's own `bundle.yaml` and `tracker.yaml`. Visible
 whenever the turn has a project, the same gate as the other project-scoped
 toolsets. When the turn also carries a knowledge config, the call fetches
 the knowledge checkout first, because the gate resolves the bundle's cited
-recipes off the same shared volume.
+carrier cards off the same shared volume.
 """
 
 from http import HTTPStatus

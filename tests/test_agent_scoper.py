@@ -15,6 +15,7 @@ from pydantic_ai.messages import (
     RetryPromptPart,
     ToolCallPart,
     ToolReturnPart,
+    UserPromptPart,
 )
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.usage import RunUsage
@@ -47,6 +48,14 @@ def _last_part(messages, tool_name: str, part_type: type):
     return None
 
 
+def _prompt(messages) -> str:
+    for message in messages:
+        for part in getattr(message, "parts", []):
+            if isinstance(part, UserPromptPart):
+                return str(part.content)
+    return ""
+
+
 def _final(info: AgentInfo, kind: str, data: dict) -> ModelResponse:
     tool_name = next(t.name for t in info.output_tools if t.name.endswith(kind))
     return ModelResponse(parts=[ToolCallPart(tool_name=tool_name, args=data)])
@@ -72,15 +81,18 @@ BRIEF = {
         "pitfalls": ["Land eligibility is a documented assumption, not data."],
         "version_anchor": "308c7397",
     },
-    "recipes": [
+    "carriers": [
         {
             "book": "generation_conversion",
             "id": "wind",
+            "title": "Onshore and offshore wind generators",
             "summary": "Where wind generators come from.",
             "rungs": ["L1"],
             "executable": True,
         }
     ],
+    "carriers_needed": False,
+    "carrier_options": [],
     "methods": [{"id": "flat", "family": "capacity", "what": "Sum capacity."}],
     "policy_relevant": False,
     "policy_why": "A modelling question, no instrument at stake.",
@@ -99,8 +111,9 @@ def _drain(deps: TurnDeps) -> list[tuple[str, dict]]:
 
 
 async def test_works_the_discipline_and_returns_the_brief(deps: TurnDeps) -> None:
-    """Data quality, the list, one card, one recipe, one method, then the brief;
-    every retrieval result reaches the model, every call reaches the queue."""
+    """Data quality, the list, one card, the carrier list, one carrier, one
+    method, then the brief; every retrieval result reaches the model, every
+    call reaches the queue."""
     calls = {"n": 0}
     seen: dict[str, object] = {}
 
@@ -120,9 +133,16 @@ async def test_works_the_discipline_and_returns_the_brief(deps: TurnDeps) -> Non
             seen["card"] = _last_part(
                 messages, "get_topic_card", ToolReturnPart
             ).content
-            return _call("get_recipe", book="generation_conversion", recipe_id="wind")
+            return _call("list_carriers")
         if calls["n"] == 5:
-            seen["recipe"] = _last_part(messages, "get_recipe", ToolReturnPart).content
+            seen["carriers"] = _last_part(
+                messages, "list_carriers", ToolReturnPart
+            ).content
+            return _call("get_carrier", carrier_id="wind")
+        if calls["n"] == 6:
+            seen["carrier"] = _last_part(
+                messages, "get_carrier", ToolReturnPart
+            ).content
             return _call("get_method", method_id="flat")
         seen["method"] = _last_part(messages, "get_method", ToolReturnPart).content
         return _final(info, "ScopingBrief", BRIEF)
@@ -139,18 +159,23 @@ async def test_works_the_discipline_and_returns_the_brief(deps: TurnDeps) -> Non
 
     assert isinstance(outcome, ScopingBrief)
     assert outcome.topic.coverage == "ready"
-    assert outcome.recipes[0].executable is True
+    assert outcome.carriers[0].executable is True
+    assert outcome.carriers_needed is False
     assert seen["quality"]["iso2"] == "DE"
     assert [row["id"] for row in seen["topics"]] == ["alpha"]
     assert seen["card"]["coverage"] == "ready"
-    assert seen["recipe"]["section"]["boundary"][0]["rung"] == "L1"
+    assert "recipes" not in seen["card"]
+    assert seen["carriers"]["demand"] == [{"id": "load", "title": "Electricity load"}]
+    assert seen["carrier"]["book"] == "generation_conversion"
+    assert seen["carrier"]["section"]["boundary"][0]["rung"] == "L1"
     assert seen["method"]["id"] == "flat"
     events = _drain(deps)
     assert [(n, d["name"]) for n, d in events if n == "tool-call"] == [
         ("tool-call", "get_data_quality"),
         ("tool-call", "list_topics"),
         ("tool-call", "get_topic_card"),
-        ("tool-call", "get_recipe"),
+        ("tool-call", "list_carriers"),
+        ("tool-call", "get_carrier"),
         ("tool-call", "get_method"),
     ]
     assert all(
@@ -205,7 +230,7 @@ async def test_a_gap_verdict_comes_back_as_a_brief_that_cannot_scope(
             BRIEF
             | {
                 "topic": BRIEF["topic"] | {"coverage": "gap"},
-                "recipes": [],
+                "carriers": [],
                 "can_scope": False,
                 "plain_summary": "No executable method is wired for this yet.",
             },
@@ -250,3 +275,65 @@ def test_the_scoper_is_registered_for_the_context_tab() -> None:
     assert spec.agent is scoper_agent
     assert spec.source == "src/agent/scoper.py"
     assert "get_data_quality first" in spec.instructions
+    assert "list_carriers" in spec.instructions
+
+
+async def test_a_brief_that_names_no_carrier_asks_for_one_and_still_scopes(
+    deps: TurnDeps,
+) -> None:
+    """Executability is a per-carrier note, never the scoping gate: a brief
+    with no carrier opened keeps can_scope and flags the ask."""
+
+    def model_fn(messages, info: AgentInfo) -> ModelResponse:
+        return _final(
+            info,
+            "ScopingBrief",
+            BRIEF
+            | {
+                "carriers": [],
+                "carriers_needed": True,
+                "carrier_options": ["Onshore and offshore wind generators"],
+            },
+        )
+
+    with scoper_agent.override(model=FunctionModel(model_fn)):
+        outcome = await run_scoper(
+            deps,
+            question="How does Germany decarbonise?",
+            country="DE",
+            model="pypsa-eur",
+            usage=RunUsage(),
+        )
+
+    assert isinstance(outcome, ScopingBrief)
+    assert outcome.carriers_needed is True
+    assert outcome.carrier_options == ["Onshore and offshore wind generators"]
+    assert outcome.can_scope is True
+
+
+async def test_named_carriers_reach_the_dispatch_prompt(deps: TurnDeps) -> None:
+    prompts: list[str] = []
+
+    def model_fn(messages, info: AgentInfo) -> ModelResponse:
+        prompts.append(_prompt(messages))
+        return _final(info, "ScopingBrief", BRIEF)
+
+    with scoper_agent.override(model=FunctionModel(model_fn)):
+        await run_scoper(
+            deps,
+            question="wind and load",
+            country="DE",
+            model="pypsa-eur",
+            carriers=["wind", " load ", ""],
+            usage=RunUsage(),
+        )
+        await run_scoper(
+            deps,
+            question="anything",
+            country="DE",
+            model="pypsa-eur",
+            usage=RunUsage(),
+        )
+
+    assert "Carriers: wind, load" in prompts[0]
+    assert "Carriers:" not in prompts[1]
