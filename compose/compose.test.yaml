@@ -13,6 +13,9 @@ services:
       # fixture git server so the suites never reach GitHub and the e2e run flow
       # executes the local fixture workflow instead of PyPSA-Eur.
       DEFAULT_WORKFLOW_REPO: http://gitserver/workflow.git
+      # The fixture repo has no commit at the fork pin, so pin to its own default
+      # branch instead.
+      DEFAULT_WORKFLOW_REF: main
       # The suites log in far more often than a human does, and the dev limit
       # of 5/minute would fail unrelated tests.
       RATELIMIT_LOGIN: 100/minute

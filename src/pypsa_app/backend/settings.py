@@ -86,8 +86,24 @@ class Settings(BaseSettings):
         json_schema_extra={"category": "Application"},
     )
     default_workflow_repo: str = Field(
-        default="https://github.com/PyPSA/pypsa-eur",
+        default="https://github.com/lkslab/pypsa-eur",
         description="Default workflow repo checked out for a new project workspace.",
+        json_schema_extra={"category": "Application"},
+    )
+    default_workflow_ref: str | None = Field(
+        default="82b13507314c2fbc5dd8b6c3a3ea99198ad98488",
+        description=(
+            "Ref cloned when a workspace falls back to the default repo. "
+            "Bump together with the workflows/pypsa-eur submodule."
+        ),
+        json_schema_extra={"category": "Application"},
+    )
+    workflow_repo_token: str | None = Field(
+        default=None,
+        description=(
+            "Read token for the default workflow repo only, never sent to "
+            "any other repo."
+        ),
         json_schema_extra={"category": "Application"},
     )
 

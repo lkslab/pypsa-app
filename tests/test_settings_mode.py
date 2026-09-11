@@ -220,6 +220,29 @@ def test_local_mode_boots_with_default_workflow_repo_set(
     assert s.default_workflow_repo == "https://github.com/other/repo"
 
 
+def test_default_workflow_ref_and_token_are_both_modes() -> None:
+    """Neither field is in the server-only matrix, so a later server_only
+    marker on either is a deliberate change."""
+    assert "default_workflow_ref" not in SERVER_ONLY_FIELDS
+    assert "workflow_repo_token" not in SERVER_ONLY_FIELDS
+
+
+def test_default_workflow_ref_and_token_construct_in_local_mode() -> None:
+    s = Settings(default_workflow_ref="deadbeef", workflow_repo_token="tok")
+    assert s.mode == "local"
+    assert s.default_workflow_ref == "deadbeef"
+    assert s.workflow_repo_token == "tok"
+
+
+def test_default_workflow_ref_and_token_construct_in_server_mode() -> None:
+    s = Settings(
+        **server_kwargs(default_workflow_ref="deadbeef", workflow_repo_token="tok")
+    )
+    assert s.mode == "server"
+    assert s.default_workflow_ref == "deadbeef"
+    assert s.workflow_repo_token == "tok"
+
+
 def test_agent_exec_active_defaults_by_mode_and_explicit_wins() -> None:
     """agent_exec_enabled is server-only, so explicit overrides only apply
     in server mode."""

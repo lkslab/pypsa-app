@@ -17,6 +17,7 @@ import os
 import sqlite3
 import time
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from prefect import flow, get_run_logger
@@ -40,6 +41,7 @@ from pypsa_app.backend.services.callback import (
 from pypsa_app.backend.services.project_workdir import (
     exclude_app_dir,
     project_dir,
+    snakemake_cache_dir,
     snkmt_db_path,
 )
 from pypsa_app.backend.services.run_status import (
@@ -56,6 +58,12 @@ from pypsa_app.backend.tasks.run_flows import (
     WorkflowFailedError,
     _flow_run_id,
 )
+from snakedispatch.caching import (
+    cache_args,
+    cache_env,
+    output_cache_path,
+    storage_prefix_path,
+)
 
 # snkmt is a pure-stdlib query layer, so importing it costs nothing and needs
 # none of the runs extra's dependencies.
@@ -63,7 +71,6 @@ from snakedispatch.snkmt import fetch_workflow_counts
 
 if TYPE_CHECKING:
     import uuid
-    from pathlib import Path
 
     from sqlalchemy.orm import Session
 
@@ -321,6 +328,14 @@ def _execute(spec: RunSpec, workdir: Path, db_path: Path) -> int:
         "snakemake",
         *_snkmt_logger_args(workdir, env, db_path),
     ]
+    if not spec.in_place:
+        # A registered directory is the user's own. Only a provisioned
+        # project's run shares the app-wide between-workflow cache.
+        cache_dir = str(snakemake_cache_dir())
+        Path(output_cache_path(cache_dir)).mkdir(parents=True, exist_ok=True)
+        Path(storage_prefix_path(cache_dir)).mkdir(parents=True, exist_ok=True)
+        env.update(cache_env(cache_dir))
+        args += cache_args(cache_dir)
     if spec.configfile:
         args += ["--configfile", spec.configfile]
     args += spec.snakemake_args
