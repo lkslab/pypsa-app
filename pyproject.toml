@@ -115,6 +115,7 @@ where = ["src"]
 "pypsa_app" = ["knowledge/**/*"]
 "pypsa_app.backend" = ["static/**/*"]
 "pypsa_app.plots" = ["INDEX.md"]
+"pypsa_app.backend.services.agent" = ["echarts_function_keys.json"]
 
 [tool.setuptools_scm]
 version_scheme = "no-guess-dev"

@@ -58,6 +58,7 @@ check:
 	uv run --no-sync mypy
 	uv run --no-sync pytest
 	bash scripts/design-lint.sh
+	cd frontend/app && npm run gen:echarts-keys -- --check
 	cd frontend/app && npm run lint
 	cd frontend/app && npm run build
 
