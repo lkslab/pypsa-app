@@ -9,7 +9,7 @@ from uuid import UUID
 
 from fastapi import Depends, HTTPException, Path, Request
 from sqlalchemy import select
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from pypsa_app.backend.auth.authenticate import resolve_current_user
 from pypsa_app.backend.database import new_session
@@ -130,7 +130,7 @@ def load_run(db: Session, run_id: UUID) -> Run | None:
                 joinedload(Run.backend),
                 joinedload(Run.networks),
                 joinedload(Run.project),
-                joinedload(Run.jobs),
+                selectinload(Run.jobs),
             )
             .where(Run.id == run_id)
         )
