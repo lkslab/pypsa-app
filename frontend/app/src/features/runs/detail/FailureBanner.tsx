@@ -34,7 +34,12 @@ export function FailureBanner({
           This run failed without reporting a rule error. The reason is usually near the end of the
           log.
         </span>
-        <Button variant="outline" size="sm" className="ml-auto h-6 text-xs" onClick={onOpenLogs}>
+        <Button
+          variant="outline"
+          size="sm"
+          className="ml-auto h-8 text-xs md:h-6"
+          onClick={onOpenLogs}
+        >
           View logs
         </Button>
       </div>
@@ -62,11 +67,16 @@ export function FailureBanner({
         <CircleAlert className="size-4 shrink-0 text-destructive" />
         <span className="text-sm font-medium">This run failed</span>
         <div className="ml-auto flex items-center gap-1">
-          <Button variant="outline" size="sm" className="h-6 text-xs" onClick={copy}>
+          <Button variant="outline" size="sm" className="h-8 text-xs md:h-6" onClick={copy}>
             <Copy className="size-3" />
             Copy error
           </Button>
-          <Button variant="outline" size="sm" className="h-6 text-xs" onClick={onOpenLogs}>
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-8 text-xs md:h-6"
+            onClick={onOpenLogs}
+          >
             View logs
           </Button>
         </div>
