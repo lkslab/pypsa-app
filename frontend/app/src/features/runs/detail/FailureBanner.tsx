@@ -41,10 +41,14 @@ export function FailureBanner({
     )
   }
 
+  const wildcards =
+    failedJob?.wildcards && Object.keys(failedJob.wildcards).length > 0
+      ? failedJob.wildcards
+      : undefined
   const text = failedJob
     ? [
         `rule: ${failedJob.rule}`,
-        failedJob.wildcards ? `wildcards: ${formatWildcards(failedJob.wildcards)}` : undefined,
+        wildcards ? `wildcards: ${formatWildcards(wildcards)}` : undefined,
         failedJob.error_message,
       ]
         .filter(Boolean)
@@ -71,9 +75,9 @@ export function FailureBanner({
         <div className="mt-1.5 space-y-1 text-sm">
           <div>
             <span className="font-mono text-xs">{failedJob.rule}</span>
-            {failedJob.wildcards && (
+            {wildcards && (
               <span className="ml-2 font-mono text-xs text-muted-foreground">
-                {formatWildcards(failedJob.wildcards)}
+                {formatWildcards(wildcards)}
               </span>
             )}
           </div>

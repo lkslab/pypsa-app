@@ -17,6 +17,7 @@ from pypsa_app.backend.services.compute import (
     JobNotFoundError,
     validate_workdir,
 )
+from snakedispatch.control import validate_job_id
 from snakedispatch.models import JobStatusResponse, TailResponse
 
 if TYPE_CHECKING:
@@ -35,6 +36,17 @@ def _validate_workdir(workdir: str) -> None:
     """
     try:
         validate_workdir(workdir)
+    except ValueError as exc:
+        raise ComputeError(422, str(exc)) from exc
+
+
+def _validate_job_id(job_id: str) -> None:
+    """`validate_job_id`, mapped to `ComputeError` for the same reason as
+    `_validate_workdir`: a bad job id would otherwise round-trip to the
+    launcher only to come back as a 422 that `_request` folds into 502.
+    """
+    try:
+        validate_job_id(job_id)
     except ValueError as exc:
         raise ComputeError(422, str(exc)) from exc
 
@@ -74,6 +86,7 @@ class HttpComputeBackend:
         return response
 
     def create(self, job_id: str, spec: JobCreate) -> JobStatusResponse:
+        _validate_job_id(job_id)
         response = self._request(
             "PUT", f"/jobs/{job_id}", json=spec.model_dump(mode="json")
         )

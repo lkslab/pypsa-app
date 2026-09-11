@@ -158,25 +158,18 @@ def sync_local_backend(db: Session) -> SnakedispatchBackend:
 def probe_backends(registry: BackendRegistry) -> None:
     """Non-fatal startup health check over every backend the registry holds.
 
-    Logs at INFO on success, WARNING on failure; never raises, so an
-    unreachable backend at startup does not stop the app from serving.
+    ``health()`` never raises by contract — each adapter reports an
+    unreachable backend as a ``False`` return, not an exception — so this
+    only branches on that boolean: INFO when reachable, WARNING when not.
+    Either way the app still starts; an unreachable backend at startup does
+    not stop it from serving.
     """
     for backend_id, backend in registry.all_backends().items():
         name = registry.get_name(backend_id)
-        try:
-            healthy = backend.health()
-            logger.info(
-                "Compute backend %s connected: %s",
-                name,
-                "ok" if healthy else "degraded",
-            )
-        except Exception as e:
-            logger.warning(
-                "Compute backend %s unreachable at startup: %s",
-                name,
-                e,
-                exc_info=True,
-            )
+        if backend.health():
+            logger.info("Compute backend %s connected", name)
+        else:
+            logger.warning("Compute backend %s unreachable at startup", name)
 
 
 def is_local_backend(backend: SnakedispatchBackend | None) -> bool:

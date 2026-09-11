@@ -191,6 +191,16 @@ def test_non_absolute_workdir_raises_422(
     assert exc.value.status_code == 422
 
 
+def test_create_with_invalid_job_id_raises_422(
+    make_backend: Callable[..., ComputeBackend], workdir: Path
+) -> None:
+    backend = make_backend()
+
+    with pytest.raises(ComputeError) as exc:
+        backend.create("bad/job/id", JobCreate(workdir_path=str(workdir)))
+    assert exc.value.status_code == 422
+
+
 def test_local_backend_serializes_concurrent_calls(
     tmp_path: Path, workdir: Path
 ) -> None:

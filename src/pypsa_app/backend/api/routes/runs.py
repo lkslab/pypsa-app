@@ -82,8 +82,9 @@ async def create_run(
 
     A provisioned project runs its pinned workflow, a registered one the
     user's own checkout in place. One creation path for every backend:
-    ``dispatch_run`` picks the flow that executes it (in-process for local,
-    through Snakedispatch for anything else).
+    every run is the same Prefect flow (``tasks/run_flow.py``) over the
+    ``ComputeBackend`` resolved for it, in-process for local, over
+    Snakedispatch's HTTP routes for anything else.
     """
     project = load_project(db, body.project_id)
     if project is None or not can_modify(user, project):

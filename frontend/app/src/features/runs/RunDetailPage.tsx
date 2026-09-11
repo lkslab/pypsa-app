@@ -43,6 +43,14 @@ import { ConfigTab } from "./detail/ConfigTab"
 import { OverviewTab } from "./detail/OverviewTab"
 import { DurationChip, VisibilityIcon } from "./detail/chips"
 
+const SECTIONS: SectionDef[] = [
+  { id: "overview", label: "Overview" },
+  { id: "logs", label: "Logs" },
+  { id: "outputs", label: "Outputs" },
+  { id: "config", label: "Config" },
+]
+const SECTION_IDS = new Set(SECTIONS.map((s) => s.id))
+
 export default function RunDetailPage() {
   const { runId: id } = useParams()
   const { runsEnabled, mode, deploymentMode } = useAuth()
@@ -64,7 +72,12 @@ export default function RunDetailPage() {
   const initialSection = useRef<string | null>(null)
   if (run && !initialSection.current)
     initialSection.current = isTerminalRun(run.status) ? "overview" : "logs"
-  const [section, setSection] = useUrlField("section", initialSection.current ?? "logs")
+  const defaultSection = initialSection.current ?? "logs"
+  const [rawSection, setSection] = useUrlField("section", defaultSection)
+  // A stale deep link (e.g. `?section=workflow` from the retired Workflow
+  // tab) must land on the default section instead of matching no tab and
+  // rendering a blank body.
+  const section = SECTION_IDS.has(rawSection) ? rawSection : defaultSection
 
   // The workflow names the run in the header crumb and the tab title, nothing
   // while it loads.
@@ -123,13 +136,6 @@ export default function RunDetailPage() {
     if (run.visibility === "public") setVisibility.mutate({ id, visibility: "private" })
     else showDialog({ kind: "publishRun", id, label: run.workflow })
   }
-
-  const sections: SectionDef[] = [
-    { id: "overview", label: "Overview" },
-    { id: "logs", label: "Logs" },
-    { id: "outputs", label: "Outputs" },
-    { id: "config", label: "Config" },
-  ]
 
   return (
     <div className="flex h-full flex-col">
@@ -276,7 +282,7 @@ export default function RunDetailPage() {
         </div>
       </IdentityBar>
 
-      <SectionTabs sections={sections} value={section} onChange={setSection} />
+      <SectionTabs sections={SECTIONS} value={section} onChange={setSection} />
 
       <div className="min-h-0 flex-1 border-t">
         {section === "overview" && <OverviewTab run={run} onOpenSection={setSection} />}

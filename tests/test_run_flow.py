@@ -337,9 +337,16 @@ def test_create_failing_transiently_twice_then_succeeding_is_retried(
     assert row.status is RunStatus.COMPLETED
 
 
-def test_create_failing_permanently_fails_the_row_with_no_job_to_cancel(
+def test_create_failing_permanently_fails_the_row_and_still_tries_a_cancel(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """No job was ever created, so the cancel this still attempts is a
+    no-op on a real backend (a swallowed 404 in `_best_effort_cancel`) — the
+    flow cannot tell "create raised before the job exists" apart from
+    "launch raised after create already made it", so it treats both alike
+    rather than risk orphaning the second case (see the DB-write-failure
+    test below).
+    """
     project = _project(db)
     _make_clone_dir(project)
     backend_row = _backend(db)
@@ -350,7 +357,39 @@ def test_create_failing_permanently_fails_the_row_with_no_job_to_cancel(
     with pytest.raises(ComputeError):
         _execute(run)
 
-    assert fake.cancelled == []
+    assert fake.cancelled == [str(run.id)]
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.FAILED
+    assert row.status_reason == REASON_SUBMIT_FAILED
+
+
+def test_launch_db_write_failing_after_create_still_cancels_the_live_job(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`backend.create()` inside `launch` succeeds (the job is live), but a
+    later step in the same task — recording its status onto the row — then
+    raises. That job must not be orphaned just because `launch` itself never
+    returned: the flow still has to attempt a cancel on it.
+    """
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _queued_run(db, project, backend_row)
+    fake = FakeComputeBackend([JobStatusResponse(job_id="x", state="running")])
+    install_fake_backend(monkeypatch, fake)
+
+    def _boom(*_args: object, **_kwargs: object) -> None:
+        msg = "db write blew up"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(run_flow, "apply_launcher_status", _boom)
+
+    with pytest.raises(RuntimeError, match="db write blew up"):
+        _execute(run)
+
+    assert len(fake.created) == 1
+    assert fake.cancelled == [str(run.id)]
     db.expire_all()
     row = db.get(Run, run.id)
     assert row.status is RunStatus.FAILED

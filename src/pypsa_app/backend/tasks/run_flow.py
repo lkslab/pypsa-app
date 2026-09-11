@@ -499,14 +499,16 @@ def run_workflow_flow() -> None:
         # still within preparation, is what tells REASON_SUBMIT_FAILED from
         # REASON_PREPARATION_FAILED apart in the catch-all below.
         reached_launch = False
-        # True from the moment launch's own job returns until monitor
-        # confirms it exited (or a 404 confirms it is already gone): the
+        # True from the moment launch is about to be called until monitor
+        # confirms the job exited (or a 404 confirms it is already gone): the
         # window in which the finally below must still try to stop it for an
-        # unexpected error or a threshold give-up. Prefect's own
-        # cancellation is caught by the ``status is CANCELLED`` check below
-        # instead, since it can interrupt the flow *inside* the launch call
-        # itself, before this ever gets set — the job may already exist by
-        # then even though launch never returned.
+        # unexpected error or a threshold give-up. Set before the call, not
+        # after it returns — launch's own backend.create() can succeed and
+        # then a later step inside launch (a DB write) still raise, and that
+        # already-live job must not be left orphaned just because launch
+        # itself never returned. A stray cancel against a job that in fact
+        # never got created is harmless: _best_effort_cancel swallows a 404
+        # as a warning.
         may_still_be_running = False
         # True once launch's own already-terminal branch has cancelled the
         # job it just created, so the finally below never asks for a second,
@@ -516,8 +518,8 @@ def run_workflow_flow() -> None:
         try:
             prepare(spec)
             reached_launch = True
-            launch(spec, backend)
             may_still_be_running = True
+            launch(spec, backend)
             job_status = monitor(spec, backend)
             may_still_be_running = False
             status, exit_code, reason = _coarse_outcome(job_status)

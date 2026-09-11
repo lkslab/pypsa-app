@@ -368,6 +368,16 @@ describe("RunDetailPage sections", () => {
     expect(await screen.findByTestId("config-file")).toBeInTheDocument()
   })
 
+  it("falls back to the default section for a stale ?section= the retired Workflow tab left behind", async () => {
+    setup({
+      runOverrides: { status: "COMPLETED" },
+      path: `/runs/${RUN_ID}?section=workflow`,
+    })
+    await screen.findByText("pypsa-eur")
+    expect(screen.getByRole("tab", { name: /overview/i })).toHaveAttribute("aria-selected", "true")
+    expect(screen.queryByRole("tab", { name: /workflow/i })).not.toBeInTheDocument()
+  })
+
   it("names the rule, wildcards and message for a failed run with a failed_job, hiding the traceback behind a disclosure", async () => {
     const { default: userEvent } = await import("@testing-library/user-event")
     setup({
