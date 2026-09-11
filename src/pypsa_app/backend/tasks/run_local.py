@@ -329,7 +329,7 @@ def _execute(spec: RunSpec, workdir: Path, db_path: Path) -> int:
         *_snkmt_logger_args(workdir, env, db_path),
     ]
     if not spec.in_place:
-        # A registered directory is the user's own; only a provisioned
+        # A registered directory is the user's own. Only a provisioned
         # project's run shares the app-wide between-workflow cache.
         cache_dir = str(snakemake_cache_dir())
         Path(output_cache_path(cache_dir)).mkdir(parents=True, exist_ok=True)

@@ -93,8 +93,8 @@ class Settings(BaseSettings):
     default_workflow_ref: str | None = Field(
         default="82b13507314c2fbc5dd8b6c3a3ea99198ad98488",
         description=(
-            "Ref cloned when a workspace falls back to the default repo; "
-            "bump together with the workflows/pypsa-eur submodule."
+            "Ref cloned when a workspace falls back to the default repo. "
+            "Bump together with the workflows/pypsa-eur submodule."
         ),
         json_schema_extra={"category": "Application"},
     )

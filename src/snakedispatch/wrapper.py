@@ -43,7 +43,7 @@ def build_wrapper_script(
     `control_dir` and `pixi_path` are expected absolute. Every interpolated
     value is `shlex.quote`d, including each entry of `snakemake_args`. With
     `cache_dir` unset the output is byte-identical to a plain, cache-free
-    run; with it set, the script creates the cache's two subdirectories,
+    run. With it set, the script creates the cache's two subdirectories,
     exports `SNAKEMAKE_OUTPUT_CACHE` (the env export is what makes this work
     over the SSH transport too, since the launcher's own environment never
     reaches a remote shell) and inserts the matching snakemake flags right

@@ -334,7 +334,7 @@ def test_resolve_rejects_a_dot_prefixed_key_even_into_the_cache(store_env) -> No
 
 def test_list_of_a_cache_directory_symlink_lists_its_children(store_env) -> None:
     """A `directory()` cache hit restores as a symlink whose resolved target
-    is a directory; listing it must key children on the request path, not
+    is a directory. Listing it must key children on the request path, not
     the resolved (out-of-root) target, and never raise a bare ValueError.
     """
     _db, _user, project = store_env
@@ -349,7 +349,7 @@ def test_list_of_a_cache_directory_symlink_lists_its_children(store_env) -> None
 
 
 def test_resolve_returns_the_resolved_cache_target_not_the_link(store_env) -> None:
-    """TOCTOU guard: the returned path is the cache target itself, not the
+    """TOCTOU guard. The returned path is the cache target itself, not the
     still-live symlink, so a later open cannot be retargeted by flipping the
     link after this check has already run.
     """

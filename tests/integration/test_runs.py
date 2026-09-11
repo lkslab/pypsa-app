@@ -180,21 +180,22 @@ def test_second_project_run_obtains_the_shared_step_from_the_cache(
 
     `build_shared` has no inputs and no params, so its provenance hash is the
     same for every project that clones this workflow. The first run (on the
-    fixture `project`) populates the shared cache; the second project's run of
+    fixture `project`) populates the shared cache. The second project's run of
     the same rule then only needs to symlink the cached file back, proving the
     launcher's `cache_dir` is shared across projects rather than per-project.
 
     Snakemake 9.26.1 only prints something cache-related to a real (non-dry)
-    run's log from `OutputFileCache` itself, at INFO level, from `symlink()`:
-    "Symlinking output file <path> from cache." A store (a miss) logs "Moving
-    output file <path> to cache." first, then the same symlink line, because
-    storing also restores the output via a symlink; a hit skips straight to the
-    symlink line. So the store line's absence is what turns the symlink line
-    into proof of a hit rather than a store. (The literal "obtained from global
-    between-workflow cache" wording exists in this version, but only in the
-    dry-run reporter, never in a real run's log.)
+    run's log from `OutputFileCache` itself, at INFO level, from `symlink()`.
+    That line reads "Symlinking output file <path> from cache." A store (a
+    miss) logs "Moving output file <path> to cache." first, then the same
+    symlink line, because storing also restores the output via a symlink. A
+    hit skips straight to the symlink line. So the store line's absence is
+    what turns the symlink line into proof of a hit rather than a store. (The
+    literal "obtained from global between-workflow cache" wording exists in
+    this version, but only in the dry-run reporter, never in a real run's
+    log.)
 
-    Only the second run's own log is asserted: on a warm stack the first run
+    Only the second run's own log is asserted. On a warm stack the first run
     may already be a hit itself, so its log says nothing about which project
     populated the cache.
     """

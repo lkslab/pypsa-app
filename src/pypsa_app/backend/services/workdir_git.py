@@ -167,7 +167,7 @@ def clone_auth_env(url: str) -> dict[str, str]:
     Empty unless settings.workflow_repo_token is set and url's scheme and
     netloc match settings.default_workflow_repo's - so a workflow hosted
     anywhere else never sees the token. The token itself never appears in
-    argv, in .git/config, or in a log line: it travels only in the process
+    argv, in .git/config, or in a log line. It travels only in the process
     env, as an http.<url>/.extraheader git config override
     (GIT_CONFIG_COUNT/GIT_CONFIG_KEY_0/GIT_CONFIG_VALUE_0), carrying a Basic
     Authorization header built from "x-access-token:<token>".

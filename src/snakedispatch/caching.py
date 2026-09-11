@@ -1,7 +1,7 @@
 """Snakemake's between-workflow cache layout, shared with the app's local flow.
 
 `--cache` takes `nargs="*"`, so it must never be the last flag on the command
-line before a bare token snakemake would otherwise read as a rule name:
+line before a bare token snakemake would otherwise read as a rule name.
 `cache_args` always pairs it with `--local-storage-prefix <dir>` immediately
 after, and every caller inserts the pair as a unit, before `--configfile` and
 the run's own arguments. The two subdirectories this module names

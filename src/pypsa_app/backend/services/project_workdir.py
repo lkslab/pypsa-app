@@ -264,16 +264,16 @@ def delete_project_dir(project: Project) -> None:
 def _resolve_visible(root: Path, rel_path: str, *, must_exist: bool) -> Path:
     """Resolve a key inside root, refusing escapes and dot-prefixed segments.
 
-    Validates the key lexically first: the parent directory resolved must sit
+    Validates the key lexically first. The parent directory resolved must sit
     inside the resolved root, and no segment of the given key (not of a
     resolved target) may be ".." or dot-prefixed. Checking the key rather than
     the resolved path is what lets the one sanctioned symlink target, the
-    snakemake cache, through at all: its resolved target sits under a
+    snakemake cache, through at all. Its resolved target sits under a
     dot-prefixed directory, which would otherwise 404 every cache hit. A leaf
     that is a symlink whose target resolves under `snakemake_cache_dir()`
     returns that resolved target - never the still-live link, so a later
     open can't be retargeted by flipping the symlink after this check has
-    run. Every other symlink is resolved fully and re-checked: escaping root
+    run. Every other symlink is resolved fully and re-checked. Escaping root
     is refused like any other path outside it, and - since the lexical key
     check above only catches a dot segment in the key itself - a symlink
     whose *resolved* path carries a dot segment (an alias into `.git` or
@@ -312,7 +312,7 @@ def list_workdir(project: Project, rel_path: str = "") -> list[WorkdirEntry]:
     Dot-prefixed names stay hidden, which keeps .git, .snakemake and .pypsa-app
     out of the listing. Escapes and dot segments 404 exactly like file
     resolution, and symlinks are reported by what they point at. Children are
-    keyed on the request path, not on the resolved target: a `directory()`
+    keyed on the request path, not on the resolved target. A `directory()`
     cache hit resolves outside root entirely, so relative-to-root math on the
     target itself would raise instead of listing.
     """
@@ -386,7 +386,7 @@ def promote_network(
     Copies the source into a temp path and imports that copy, so the source
     file is never touched. Every promotion is its own network, including a
     second promotion of the same output. The display name comes from the
-    request key, not from `source.name`: a cache hit resolves to the cache's
+    request key, not from `source.name`. A cache hit resolves to the cache's
     own opaque blob name, which carries neither the caller's suffix nor a
     meaningful filename.
     """
