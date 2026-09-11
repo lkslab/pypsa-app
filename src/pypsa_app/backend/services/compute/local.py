@@ -15,6 +15,7 @@ else reaches the launcher only through the `ComputeBackend` seam.
 from __future__ import annotations
 
 import asyncio
+import threading
 from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
@@ -59,11 +60,17 @@ class LocalComputeBackend:
 
     Owns one private `asyncio` event loop for the lifetime of the instance,
     running every `ShellBackend` coroutine on it with `run_until_complete`.
+    One instance is shared across every request in local mode (the registry
+    hands out the same object), and `run_until_complete` raises if called
+    again while the loop is already running one call — so a `threading.Lock`
+    serializes every method onto the loop, one call at a time, rather than
+    letting two overlapping requests from FastAPI's threadpool crash.
     """
 
     def __init__(self, shell: ShellBackend) -> None:
         self._shell = shell
         self._loop = asyncio.new_event_loop()
+        self._lock = threading.Lock()
 
     @classmethod
     def from_settings(cls) -> LocalComputeBackend:
@@ -72,14 +79,14 @@ class LocalComputeBackend:
         return cls(ShellBackend(LocalTransport(), config))
 
     def create(self, job_id: str, spec: JobCreate) -> JobStatusResponse:
-        with _map_errors():
+        with self._lock, _map_errors():
             status, _created = self._loop.run_until_complete(
                 self._shell.create(job_id, spec)
             )
         return status
 
     def status(self, job_id: str, workdir: str) -> JobStatusResponse:
-        with _map_errors():
+        with self._lock, _map_errors():
             validate_workdir(workdir)
             return self._loop.run_until_complete(self._shell.status(job_id, workdir))
 
@@ -91,19 +98,19 @@ class LocalComputeBackend:
         offset: int,
         limit: int = 65536,
     ) -> TailResponse:
-        with _map_errors():
+        with self._lock, _map_errors():
             validate_workdir(workdir)
             return self._loop.run_until_complete(
                 self._shell.tail(job_id, workdir, stream, offset, limit)
             )
 
     def cancel(self, job_id: str, workdir: str) -> JobStatusResponse:
-        with _map_errors():
+        with self._lock, _map_errors():
             validate_workdir(workdir)
             return self._loop.run_until_complete(self._shell.cancel(job_id, workdir))
 
     def delete(self, job_id: str, workdir: str) -> None:
-        with _map_errors():
+        with self._lock, _map_errors():
             validate_workdir(workdir)
             self._loop.run_until_complete(self._shell.delete(job_id, workdir))
 

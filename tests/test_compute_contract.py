@@ -13,6 +13,7 @@ a compliance gap in that adapter, not a test bug.
 from __future__ import annotations
 
 import json
+import threading
 import time
 from typing import TYPE_CHECKING
 
@@ -188,3 +189,38 @@ def test_non_absolute_workdir_raises_422(
     with pytest.raises(ComputeError) as exc:
         backend.status(JOB_ID, "relative/path")
     assert exc.value.status_code == 422
+
+
+def test_local_backend_serializes_concurrent_calls(
+    tmp_path: Path, workdir: Path
+) -> None:
+    """One `LocalComputeBackend` is shared across every request in local mode
+    (the registry hands out one instance), so two overlapping calls from
+    FastAPI's threadpool must not crash. Unserialized, two threads calling
+    `self._loop.run_until_complete(...)` on the same loop at once raise
+    `RuntimeError` from asyncio itself.
+    """
+    pixi_dir = tmp_path / "pixi_home"
+    pixi_dir.mkdir()
+    pixi = write_fake_pixi(pixi_dir, sleep=0.2)
+    config = LauncherConfig(pixi_path=str(pixi), launch_timeout=5.0)
+    backend = LocalComputeBackend(ShellBackend(LocalTransport(), config))
+    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+
+    errors: list[BaseException] = []
+
+    def _hammer() -> None:
+        try:
+            for _ in range(20):
+                backend.status(JOB_ID, str(workdir))
+                backend.health()
+        except BaseException as exc:  # noqa: BLE001 the test's own assertion is the report
+            errors.append(exc)
+
+    threads = [threading.Thread(target=_hammer) for _ in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert errors == []
