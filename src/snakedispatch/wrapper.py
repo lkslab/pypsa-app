@@ -40,14 +40,13 @@ def build_wrapper_script(
 ) -> str:
     """Build the run's `run.sh` wrapper script.
 
-    `control_dir` and `pixi_path` are expected absolute. Every interpolated
-    value is `shlex.quote`d, including each entry of `snakemake_args`. With
-    `cache_dir` unset the output is byte-identical to a plain, cache-free
-    run. With it set, the script creates the cache's two subdirectories,
-    exports `SNAKEMAKE_OUTPUT_CACHE` (the env export is what makes this work
-    over the SSH transport too, since the launcher's own environment never
-    reaches a remote shell) and inserts the matching snakemake flags right
-    after the logger args and before `--configfile`.
+    `control_dir` and `pixi_path` are expected absolute; every interpolated
+    value is `shlex.quote`d, including each `snakemake_args` entry. With
+    `cache_dir` unset the output is byte-identical to a cache-free run. With it
+    set, the script creates the two cache subdirs, exports
+    `SNAKEMAKE_OUTPUT_CACHE` (an env export so it also reaches a remote SSH
+    shell, which the launcher's own environment never does) and inserts the
+    cache flags after the logger args and before `--configfile`.
     """
     pixi = shlex.quote(pixi_path)
     ctl = shlex.quote(control_dir)

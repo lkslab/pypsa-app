@@ -75,11 +75,10 @@ SNAKEMAKE_CACHE_DIR = ".snakemake-cache"
 
 
 def snakemake_cache_dir() -> Path:
-    """The app-wide snakemake cache root, not created by this call.
+    """The app-wide snakemake cache root (not created here).
 
-    A dot-prefixed sibling of the projects root's id-keyed dirs, so it can
-    never collide with a provisioned project (those are UUIDs) and, sitting
-    outside every workdir, never shows up in a listing.
+    Dot-prefixed, so it can't collide with a UUID-named project dir and never
+    shows up in a listing.
     """
     return settings.projects_path / SNAKEMAKE_CACHE_DIR
 
@@ -264,21 +263,13 @@ def delete_project_dir(project: Project) -> None:
 def _resolve_visible(root: Path, rel_path: str, *, must_exist: bool) -> Path:
     """Resolve a key inside root, refusing escapes and dot-prefixed segments.
 
-    Validates the key lexically first. The parent directory resolved must sit
-    inside the resolved root, and no segment of the given key (not of a
-    resolved target) may be ".." or dot-prefixed. Checking the key rather than
-    the resolved path is what lets the one sanctioned symlink target, the
-    snakemake cache, through at all. Its resolved target sits under a
-    dot-prefixed directory, which would otherwise 404 every cache hit. A leaf
-    that is a symlink whose target resolves under `snakemake_cache_dir()`
-    returns that resolved target - never the still-live link, so a later
-    open can't be retargeted by flipping the symlink after this check has
-    run. Every other symlink is resolved fully and re-checked. Escaping root
-    is refused like any other path outside it, and - since the lexical key
-    check above only catches a dot segment in the key itself - a symlink
-    whose *resolved* path carries a dot segment (an alias into `.git` or
-    `.pypsa-app` committed inside the workflow repo) is refused the same way
-    a direct dot-prefixed key is.
+    The key is checked lexically (no ".." or dot-prefixed segment) and its
+    parent must resolve inside root. Checking the key, not the resolved target,
+    is what lets the one sanctioned symlink through: a leaf pointing into
+    `snakemake_cache_dir()` returns its resolved target (not the live link, so a
+    post-check symlink flip can't retarget a later open). Every other symlink is
+    resolved and re-checked, so an alias resolving onto a dot segment (`.git`,
+    `.pypsa-app`) is refused like a direct dot-prefixed key.
     """
     candidate = root / rel_path
     if rel_path in ("", "."):
@@ -309,12 +300,10 @@ def _resolve_visible(root: Path, rel_path: str, *, must_exist: bool) -> Path:
 def list_workdir(project: Project, rel_path: str = "") -> list[WorkdirEntry]:
     """The direct children of one workdir directory, dirs first.
 
-    Dot-prefixed names stay hidden, which keeps .git, .snakemake and .pypsa-app
-    out of the listing. Escapes and dot segments 404 exactly like file
-    resolution, and symlinks are reported by what they point at. Children are
-    keyed on the request path, not on the resolved target. A `directory()`
-    cache hit resolves outside root entirely, so relative-to-root math on the
-    target itself would raise instead of listing.
+    Dot-prefixed names stay hidden (.git, .snakemake, .pypsa-app); escapes and
+    dot segments 404 as in file resolution. Children are keyed on the request
+    path, not the resolved target: a `directory()` cache hit resolves outside
+    root, so relative-to-root math on the target would raise.
     """
     root = project_dir(project)
     if rel_path == "" and not root.is_dir():
@@ -354,10 +343,8 @@ def write_workdir_file(
 
     Needs the checkout to exist, since a write into an empty project dir would
     leave `workspace.clone_workspace` with a non-empty target it refuses to
-    clone into. A key that already exists as a symlink - into the cache or
-    anywhere else inside the workdir - is unlinked first, so the upload always
-    lands in a fresh regular file at the key instead of writing through the
-    link.
+    clone into. A key that already exists as a symlink is unlinked first, so the
+    upload lands in a fresh file instead of writing through the link.
     """
     root = project_dir(project)
     # Key first, so an escape is refused as one whether or not a clone exists.
@@ -385,10 +372,9 @@ def promote_network(
 
     Copies the source into a temp path and imports that copy, so the source
     file is never touched. Every promotion is its own network, including a
-    second promotion of the same output. The display name comes from the
-    request key, not from `source.name`. A cache hit resolves to the cache's
-    own opaque blob name, which carries neither the caller's suffix nor a
-    meaningful filename.
+    second promotion of the same output. The display name comes from the request
+    key, not `source.name`: a cache hit resolves to an opaque blob name with
+    neither the caller's suffix nor a meaningful filename.
     """
     source = resolve_workdir_file(project, rel_path)
     display_name = PurePosixPath(rel_path).name

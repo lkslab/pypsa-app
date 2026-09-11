@@ -176,10 +176,9 @@ def pin_workspace_workflow(
     already on the row — so a caller queues the clone for exactly that pin
     rather than the request's own (possibly stale or absent) ref.
 
-    Falling back to the default repo (no workflow given, on an unpinned
-    project) with no explicit ref pins settings.default_workflow_ref instead
-    of leaving it None, so the queued clone lands on the fork's known-good
-    commit. An explicit workflow or an explicit ref is untouched.
+    A default-repo fallback (no workflow, unpinned project) with no explicit ref
+    pins settings.default_workflow_ref rather than None, so the clone lands on
+    the fork's known-good commit. An explicit workflow or ref is untouched.
     """
     workflow_url = resolve_workspace_workflow(project, workflow)
     if project.workflow_url is None:

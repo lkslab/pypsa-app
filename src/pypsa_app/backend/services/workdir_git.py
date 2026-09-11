@@ -164,17 +164,13 @@ def origin_url(path: Path) -> str | None:
 def clone_auth_env(url: str) -> dict[str, str]:
     """Git env carrying a read token for `url`, scoped to the default repo alone.
 
-    Empty unless settings.workflow_repo_token is set and url matches
-    settings.default_workflow_repo exactly (scheme, netloc and path, a
-    trailing ".git" ignored on either side) - never merely the same host. The
-    workflow url is user input in server mode, so a host-only match would let
-    any user clone a different private repo on that host and have the app
-    authenticate it with the same token; the token is only ever needed for
-    the default-repo fallback. The token itself never appears in argv, in
-    .git/config, or in a log line. It travels only in the process env, as an
-    http.<url>/.extraheader git config override
-    (GIT_CONFIG_COUNT/GIT_CONFIG_KEY_0/GIT_CONFIG_VALUE_0), carrying a Basic
-    Authorization header built from "x-access-token:<token>".
+    Empty unless workflow_repo_token is set and url matches default_workflow_repo
+    exactly (scheme, netloc, path; a trailing ".git" ignored), never just the
+    same host: the workflow url is user input, so a host-only match would let any
+    user borrow the token for a different private repo on that host. The token
+    never reaches argv, .git/config, or a log; it rides the process env as an
+    http.<url>/.extraheader override (GIT_CONFIG_*) with a Basic auth header from
+    "x-access-token:<token>".
     """
     token = settings.workflow_repo_token
     if not token:
@@ -202,9 +198,8 @@ def clone_repo(url: str, dest: Path, ref: str | None = None) -> None:
     then fetched and checked out detached, since a plain `--branch` clone only
     accepts a branch or tag, never a sha. Terminal prompts are disabled
     (`run_git`'s standing behavior), so a private url fails instead of hanging a
-    background flow on a credential prompt. A read token for the default
-    workflow repo, if configured, rides along in the env for the clone and
-    fetch (`clone_auth_env`), never in argv or on disk.
+    background flow on a credential prompt. A configured default-repo token rides
+    the clone and fetch in the env (`clone_auth_env`), never in argv or on disk.
     """
     dest.parent.mkdir(parents=True, exist_ok=True)
     env = clone_auth_env(url)

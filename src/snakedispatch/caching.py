@@ -1,13 +1,10 @@
 """Snakemake's between-workflow cache layout, shared with the app's local flow.
 
-`--cache` takes `nargs="*"`, so it must never be the last flag on the command
-line before a bare token snakemake would otherwise read as a rule name.
-`cache_args` always pairs it with `--local-storage-prefix <dir>` immediately
-after, and every caller inserts the pair as a unit, before `--configfile` and
-the run's own arguments. The two subdirectories this module names
-(`output-cache`, `storage`) under one `cache_dir` are the same layout the
-app's local flow resolves its own cache root against, so both sides agree on
-where the cache lives without either one importing the other.
+`--cache` takes `nargs="*"`, so `cache_args` always pairs it with
+`--local-storage-prefix <dir>` right after and callers insert the pair as a
+unit, before `--configfile`. The subdirs named here (`output-cache`, `storage`)
+under one `cache_dir` are the layout both sides resolve against, so neither
+imports the other.
 """
 
 from __future__ import annotations
