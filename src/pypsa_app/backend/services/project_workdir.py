@@ -71,6 +71,19 @@ def under_projects_root(path: Path) -> bool:
     return path.resolve().is_relative_to(settings.projects_path.resolve())
 
 
+SNAKEMAKE_CACHE_DIR = ".snakemake-cache"
+
+
+def snakemake_cache_dir() -> Path:
+    """The app-wide snakemake cache root, not created by this call.
+
+    A dot-prefixed sibling of the projects root's id-keyed dirs, so it can
+    never collide with a provisioned project (those are UUIDs) and, sitting
+    outside every workdir, never shows up in a listing.
+    """
+    return settings.projects_path / SNAKEMAKE_CACHE_DIR
+
+
 def has_workflow_clone(project: Project) -> bool:
     """True when the workdir has been materialized as a workflow checkout."""
     return (project_dir(project) / ".git").exists()

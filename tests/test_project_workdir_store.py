@@ -25,6 +25,7 @@ from pypsa_app.backend.services.project import delete_project_cascade
 from pypsa_app.backend.services.project_workdir import (
     BASELINES_DIR,
     SESSION_RUNS_DIR,
+    SNAKEMAKE_CACHE_DIR,
     WorkdirEntry,
     WorkspaceNotReadyError,
     app_dir,
@@ -41,6 +42,7 @@ from pypsa_app.backend.services.project_workdir import (
     read_baseline_config,
     resolve_workdir_file,
     session_dir,
+    snakemake_cache_dir,
     under_projects_root,
     write_baseline_config,
     write_workdir_file,
@@ -142,6 +144,23 @@ def test_under_projects_root_is_false_for_a_registered_path_outside_it(
     project = _detached(path=str(tmp_path / "elsewhere" / "wf"))
 
     assert under_projects_root(project_dir(project)) is False
+
+
+def test_snakemake_cache_dir_is_under_projects_path(app_factory) -> None:
+    app_factory()
+
+    path = snakemake_cache_dir()
+
+    assert path == settings.projects_path / SNAKEMAKE_CACHE_DIR
+    assert not path.exists()
+
+
+def test_snakemake_cache_dir_follows_an_explicit_projects_root(
+    app_factory, tmp_path: Path
+) -> None:
+    app_factory(projects_root=str(tmp_path / "proot"))
+
+    assert snakemake_cache_dir() == tmp_path / "proot" / SNAKEMAKE_CACHE_DIR
 
 
 def test_app_dir_is_dot_hidden_inside_the_workdir(store_env) -> None:
