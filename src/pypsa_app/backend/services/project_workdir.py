@@ -16,7 +16,7 @@ import logging
 import os
 import re
 import shutil
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
 from pypsa_app.backend.errors import DomainError, UnsupportedSourceError
@@ -267,14 +267,18 @@ def _resolve_visible(root: Path, rel_path: str, *, must_exist: bool) -> Path:
     Validates the key lexically first: the parent directory resolved must sit
     inside the resolved root, and no segment of the given key (not of a
     resolved target) may be ".." or dot-prefixed. Checking the key rather than
-    the resolved path matters for the one sanctioned symlink target, the
-    snakemake cache: its resolved target sits under a dot-prefixed directory,
-    which would otherwise 404 every cache hit. A leaf that is a symlink whose
-    target resolves under `snakemake_cache_dir()` is returned unresolved, so
-    callers read straight through the link into the cache. Every other
-    symlink escape is refused like any other path outside root; a symlink
-    whose target lies inside root keeps today's behaviour of resolving
-    straight through.
+    the resolved path is what lets the one sanctioned symlink target, the
+    snakemake cache, through at all: its resolved target sits under a
+    dot-prefixed directory, which would otherwise 404 every cache hit. A leaf
+    that is a symlink whose target resolves under `snakemake_cache_dir()`
+    returns that resolved target - never the still-live link, so a later
+    open can't be retargeted by flipping the symlink after this check has
+    run. Every other symlink is resolved fully and re-checked: escaping root
+    is refused like any other path outside it, and - since the lexical key
+    check above only catches a dot segment in the key itself - a symlink
+    whose *resolved* path carries a dot segment (an alias into `.git` or
+    `.pypsa-app` committed inside the workflow repo) is refused the same way
+    a direct dot-prefixed key is.
     """
     candidate = root / rel_path
     if rel_path in ("", "."):
@@ -291,11 +295,15 @@ def _resolve_visible(root: Path, rel_path: str, *, must_exist: bool) -> Path:
     if leaf.is_symlink():
         target = leaf.resolve()
         if target.is_relative_to(snakemake_cache_dir().resolve()):
-            if must_exist and not leaf.exists():
+            if must_exist and not target.exists():
                 raise InvalidPathError(404, f"File not found: {leaf.name}")
-            return leaf
+            return target
 
-    return validate_path(candidate, base_dir=root, must_exist=must_exist)
+    path = validate_path(candidate, base_dir=root, must_exist=must_exist)
+    hidden = path.relative_to(root.resolve()).parts
+    if any(part.startswith(".") for part in hidden):
+        raise InvalidPathError(404, f"File not found: {path.name}")
+    return path
 
 
 def list_workdir(project: Project, rel_path: str = "") -> list[WorkdirEntry]:
@@ -374,11 +382,15 @@ def promote_network(
 
     Copies the source into a temp path and imports that copy, so the source
     file is never touched. Every promotion is its own network, including a
-    second promotion of the same output.
+    second promotion of the same output. The display name comes from the
+    request key, not from `source.name`: a cache hit resolves to the cache's
+    own opaque blob name, which carries neither the caller's suffix nor a
+    meaningful filename.
     """
     source = resolve_workdir_file(project, rel_path)
+    display_name = PurePosixPath(rel_path).name
     try:
-        suffix = check_source_suffix(source.name)
+        suffix = check_source_suffix(display_name)
     except UnsupportedSourceError as exc:
         msg = f"{exc}, got: {rel_path}"
         raise UnsupportedSourceError(msg) from exc
@@ -387,7 +399,7 @@ def promote_network(
     try:
         return import_network_file(
             tmp,
-            original_filename=source.name,
+            original_filename=display_name,
             user_id=user.id,
             db=db,
             source_run_id=run.id if run else None,

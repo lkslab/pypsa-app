@@ -332,6 +332,60 @@ def test_resolve_rejects_a_dot_prefixed_key_even_into_the_cache(store_env) -> No
         resolve_workdir_file(project, ".pypsa-app/x")
 
 
+def test_resolve_returns_the_resolved_cache_target_not_the_link(store_env) -> None:
+    """TOCTOU guard: the returned path is the cache target itself, not the
+    still-live symlink, so a later open cannot be retargeted by flipping the
+    link after this check has already run.
+    """
+    _db, _user, project = store_env
+    cache_file = put_cache_file("output-cache/abc123")
+    link = link_cached_output(project, "results/shared.txt", cache_file)
+
+    resolved = resolve_workdir_file(project, "results/shared.txt")
+
+    assert resolved == cache_file.resolve()
+    assert resolved != link
+    assert not resolved.is_symlink()
+
+
+def test_resolve_rejects_a_symlink_aliasing_the_hidden_tree(store_env) -> None:
+    """A symlink whose own key carries no dot segment but whose target does
+    (an alias committed inside a cloned workflow repo) must not expose the
+    dot-hidden app tree.
+    """
+    _db, _user, project = store_env
+    ensure_app_dir(project)
+
+    (project_dir(project) / "alias").symlink_to(app_dir(project))
+
+    with pytest.raises(InvalidPathError):
+        resolve_workdir_file(project, "alias/project.json")
+
+
+def test_list_rejects_a_symlink_aliasing_the_hidden_tree(store_env) -> None:
+    _db, _user, project = store_env
+    ensure_app_dir(project)
+
+    (project_dir(project) / "alias").symlink_to(app_dir(project))
+
+    with pytest.raises(InvalidPathError):
+        list_workdir(project, "alias")
+
+
+def test_resolve_rejects_a_symlink_reading_the_workdirs_git_config(store_env) -> None:
+    """A symlink can alias `.git/config` directly, which can carry a
+    credentialed clone URL, without any dot segment in its own key.
+    """
+    _db, _user, project = store_env
+    put_file(project, ".git/config", b"[remote]\nurl = https://user:pw@host/repo\n")
+    (project_dir(project) / "leaf.json").symlink_to(
+        project_dir(project) / ".git" / "config"
+    )
+
+    with pytest.raises(InvalidPathError):
+        resolve_workdir_file(project, "leaf.json")
+
+
 def test_resolve_missing_file_raises(store_env) -> None:
     _db, _user, project = store_env
 
@@ -775,6 +829,25 @@ def test_promotion_with_a_run_links_source_run_id(promote_env) -> None:
     network = promote_network(db, project, "results/net.nc", user, run=run)
 
     assert network.source_run_id == run.id
+
+
+def test_promotion_through_a_cache_symlink_uses_the_key_as_the_display_name(
+    store_env, nc_file: Path
+) -> None:
+    """The cache target's own filename is a scheduler-internal cache key, so
+    the suffix check and the reported filename must come from the request
+    key rather than from `resolve_workdir_file`'s now fully-resolved return.
+    """
+    db, user, project = store_env
+    cache_file = snakemake_cache_dir() / "output-cache" / "opaque-cache-key"
+    cache_file.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy(nc_file, cache_file)
+    link_cached_output(project, "results/cached.nc", cache_file)
+
+    network = promote_network(db, project, "results/cached.nc", user)
+
+    assert network.filename == "cached.nc"
+    assert network.source_path == "results/cached.nc"
 
 
 def test_promotion_inside_a_registered_directory(registered_env, nc_file: Path) -> None:
