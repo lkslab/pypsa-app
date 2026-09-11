@@ -96,15 +96,6 @@ export const commands: Command[] = [
     run: () => showDialog({ kind: "uploadNetwork" }),
   },
   {
-    id: "create.run",
-    label: "Launch run",
-    group: "Create",
-    icon: Play,
-    enabled: (c) => !!c.runsEnabled,
-    run: () => showDialog({ kind: "newRun" }),
-  },
-
-  {
     id: "create.open",
     label: "Import project",
     group: "Create",

@@ -22,9 +22,6 @@ const DeleteNetworkConfirm = lazy(() =>
 const PublishNetworkConfirm = lazy(() =>
   import("@/features/networks/confirms").then((m) => ({ default: m.PublishNetworkConfirm })),
 )
-const CreateRunDialog = lazy(() =>
-  import("@/features/runs/CreateRunDialog").then((m) => ({ default: m.CreateRunDialog })),
-)
 const CancelRunConfirm = lazy(() =>
   import("@/features/runs/confirms").then((m) => ({ default: m.CancelRunConfirm })),
 )
@@ -72,9 +69,6 @@ export function AppDialogs() {
     <Suspense fallback={null}>
       {open?.kind === "uploadNetwork" && (
         <UploadNetworkDialog open onOpenChange={onOpenChange} initialFile={open.file} />
-      )}
-      {open?.kind === "newRun" && (
-        <CreateRunDialog open initial={open.initial} onOpenChange={onOpenChange} />
       )}
       {open?.kind === "renameNetwork" && (
         <RenameNetworkDialog network={open.network} open onOpenChange={onOpenChange} />
