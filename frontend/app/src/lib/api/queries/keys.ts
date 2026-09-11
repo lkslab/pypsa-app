@@ -67,7 +67,6 @@ export const keys = {
   run: (id: string | undefined) => ["run", id],
   runConfig: (id: string | undefined) => ["run-config", id],
   runConfigDeviations: (id: string | undefined) => ["run", id, "config-deviations"],
-  runWorkflow: (id: string | undefined) => ["run-workflow", id],
   backends: () => ["backends"],
 
   adminNetworks: () => ["admin", "networks"],

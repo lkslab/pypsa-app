@@ -1,8 +1,7 @@
-import { useEffect, useRef } from "react"
+import { useRef } from "react"
 import {
   Ban,
   Calendar,
-  CircleAlert,
   GitBranch,
   MessageSquare,
   MoreHorizontal,
@@ -10,7 +9,6 @@ import {
   Server,
   Trash2,
 } from "lucide-react"
-import { useQueryClient } from "@tanstack/react-query"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
@@ -40,7 +38,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { LogViewer } from "./detail/LogViewer"
-import { WorkflowTab } from "./detail/WorkflowTab"
 import { OutputsTab } from "./detail/OutputsTab"
 import { ConfigTab } from "./detail/ConfigTab"
 import { OverviewTab } from "./detail/OverviewTab"
@@ -73,20 +70,6 @@ export default function RunDetailPage() {
   // while it loads.
   useBreadcrumb(run ? [{ label: run.workflow }] : [])
   useDocumentTitle(run?.workflow)
-
-  // The last live poll of the workflow tab can predate the final rules, so the
-  // flip to a terminal status refreshes it once.
-  const qc = useQueryClient()
-  const status = run?.status
-  const wasLive = useRef(false)
-  useEffect(() => {
-    if (!status) return
-    const terminal = isTerminalRun(status)
-    if (wasLive.current && terminal) {
-      void qc.invalidateQueries({ queryKey: ["run-workflow", id] })
-    }
-    wasLive.current = !terminal
-  }, [status, id, qc])
 
   if (mode === "loading") return null
   if (!runsEnabled)
@@ -122,7 +105,6 @@ export default function RunDetailPage() {
 
   const project = run.project_id ? projects.get(run.project_id) : undefined
   const terminal = isTerminalRun(run.status)
-  const failed = run.status === "FAILED" || run.status === "CRASHED"
   const label = run.workflow
   const writable = mayWrite(run.owner.username)
 
@@ -145,14 +127,6 @@ export default function RunDetailPage() {
   const sections: SectionDef[] = [
     { id: "overview", label: "Overview" },
     { id: "logs", label: "Logs" },
-    {
-      id: "workflow",
-      label: "Workflow",
-      // The at-a-glance failure signal, now that the banner lives in Overview.
-      indicator: failed ? (
-        <CircleAlert role="img" aria-label="Run failed" className="ml-1.5 size-3 text-destructive" />
-      ) : undefined,
-    },
     { id: "outputs", label: "Outputs" },
     { id: "config", label: "Config" },
   ]
@@ -305,11 +279,8 @@ export default function RunDetailPage() {
       <SectionTabs sections={sections} value={section} onChange={setSection} />
 
       <div className="min-h-0 flex-1 border-t">
-        {section === "overview" && (
-          <OverviewTab run={run} runId={id} onOpenSection={setSection} />
-        )}
+        {section === "overview" && <OverviewTab run={run} onOpenSection={setSection} />}
         {section === "logs" && <LogViewer runId={id} />}
-        {section === "workflow" && <WorkflowTab runId={id} live={!terminal} />}
         {section === "outputs" && (
           <OutputsTab
             projectId={run.project_id ?? undefined}
