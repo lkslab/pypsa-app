@@ -1,5 +1,5 @@
-# Fixture workflow for the integration and e2e suites. Deliberately trivial: one
-# rule, no inputs, no conda envs, so a run reaches a terminal state in seconds.
+# Fixture workflow for the integration and e2e suites. Deliberately trivial:
+# no real inputs, no conda envs, so a run reaches a terminal state in seconds.
 # Snakedispatch's wrapper script launches it as `pixi run snakemake --configfile
 # <configfile>`, with the app's logger plugin (snakemake_logger_plugin_pypsa_app)
 # turned on so job events reach the run row.
@@ -11,6 +11,7 @@ configfile: "config/config.yaml"
 rule all:
     input:
         config.get("target", "results/output.txt"),
+        expand("results/samples/{sample}.txt", sample=["a", "b"]),
 
 
 rule write_output:
@@ -26,6 +27,25 @@ rule write_output:
             exit 1
         fi
         echo "fixture workflow ok" > {output}
+        """
+
+
+# Two independent instances of the same rule, so the jobs endpoint has a rule
+# with more than one job to aggregate and per-job benchmark metrics to assert
+# on (`max_rss_mb` etc, from the TSV Snakemake writes at `benchmark:`). The
+# short sleep is not padding: Snakemake's benchmark thread takes its first
+# memory sample half a second in (`BENCHMARK_INTERVAL_SHORT`), so a job that
+# exits before that tick writes `NA` for every resource column, only `s` (wall
+# time) populated. Sleeping past it is what makes `max_rss` real.
+rule per_sample:
+    output:
+        "results/samples/{sample}.txt",
+    benchmark:
+        "benchmarks/{sample}.tsv"
+    shell:
+        """
+        sleep 1
+        echo {wildcards.sample} > {output}
         """
 
 
