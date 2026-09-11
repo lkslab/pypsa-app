@@ -20,13 +20,16 @@ runs:
     shell: bash
     run: npx vite build
 
-  - name: Build and inspect Python package
-    id: baipp
-    uses: hynek/build-and-inspect-python-package@ebd3b6c6d32b78607276633a23bdd4481bd23ca8   # v2.18.0
+  # uv, not build-and-inspect-python-package: baipp uploads the dist as an
+  # Actions artifact, and this repo shares an exhausted org storage quota.
+  # The caller installs uv before this action.
+  - name: Build the wheel
+    shell: bash
+    run: uv build --wheel --out-dir dist
 
   - name: Verify the wheel bundles the SPA and the knowledge base
     shell: bash
     run: |
-      listing=$(unzip -l "${{ steps.baipp.outputs.dist }}"/*.whl)
+      listing=$(unzip -l dist/*.whl)
       grep -q 'pypsa_app/backend/static/app/index.html' <<< "$listing"
       grep -q 'pypsa_app/knowledge/cookbooks/' <<< "$listing"
