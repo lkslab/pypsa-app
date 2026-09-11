@@ -81,6 +81,7 @@ class PlotterDeps:
 
 
 plotter_agent: Agent[PlotterDeps, PlotOutcome | PlotFailure] = Agent(
+    name="plotter",
     deps_type=PlotterDeps,
     output_type=(PlotOutcome, PlotFailure),
     instructions=PLOTTER_INSTRUCTIONS,

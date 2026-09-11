@@ -661,6 +661,7 @@ async def test_nested_plotter_calls_stream_tagged_before_the_outer_result() -> N
 
     request = TurnRequest(
         session_id="s1",
+        message_id="m1",
         prompt="plot the house assumptions",
         model=ModelConfig(
             model="claude-sonnet-4-5",

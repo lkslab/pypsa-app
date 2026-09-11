@@ -70,6 +70,8 @@ def _plot_request() -> TurnRequest:
             project_id="dead0000-0000-0000-0000-000000000000",
             workflow_url="http://repo",
             workdir="/nonexistent/projects/dead0000-0000-0000-0000-000000000000",
+            # The plot tool is gated on the post-oracle stage.
+            stage="post-oracle",
         ),
     )
 
@@ -176,7 +178,7 @@ async def test_plot_turn_nests_plotter_under_execute_tool_under_turn() -> None:
     spans = _finished(exporter)
     turn = _by_name(spans, telemetry.TURN_SPAN_NAME)
     execute_plot = _by_name(spans, "execute_tool plot")
-    plotter = _by_name(spans, "invoke_agent plotter_agent")
+    plotter = _by_name(spans, "invoke_agent plotter")
     assert _has_ancestor(execute_plot, turn, spans)
     assert _has_ancestor(plotter, execute_plot, spans)
 
