@@ -23,26 +23,22 @@ from pypsa_app.backend.services.backend_registry import BackendRegistry
 from pypsa_app.backend.services.network_queries import delete_network_and_record
 from pypsa_app.backend.services.project import delete_project_cascade
 from pypsa_app.backend.services.project_workdir import (
-    BASELINES_DIR,
-    SESSION_RUNS_DIR,
     WorkdirEntry,
     WorkspaceNotReadyError,
     app_dir,
-    baseline_config_relpath,
-    bundle_run_dir,
-    bundle_run_reldir,
     delete_project_dir,
     ensure_app_dir,
     ensure_session_dir,
     list_workdir,
-    next_bundle_run_index,
+    next_submission_index,
     project_dir,
     promote_network,
-    read_baseline_config,
     resolve_workdir_file,
+    scenario_run_dir,
+    scenario_run_reldir,
     session_dir,
+    submission_reldir,
     under_projects_root,
-    write_baseline_config,
     write_workdir_file,
 )
 from pypsa_app.backend.settings import settings
@@ -321,23 +317,38 @@ def test_ensure_session_dir_works_on_a_registered_directory(registered_env) -> N
 # --- bundle runs -------------------------------------------------------------
 
 
-def test_bundle_run_reldir_renders_the_posix_relpath() -> None:
+def test_submission_reldir_renders_the_posix_relpath() -> None:
     sid = uuid.uuid4()
 
-    assert bundle_run_reldir(sid, 3) == f".pypsa-app/sessions/{sid}/runs/3"
+    assert submission_reldir(sid, 3) == f".pypsa-app/sessions/{sid}/runs/3"
 
 
-def test_bundle_run_dir_creates_it_under_the_session(store_env) -> None:
+def test_scenario_run_reldir_appends_the_slug() -> None:
+    sid = uuid.uuid4()
+
+    assert (
+        scenario_run_reldir(sid, 3, "tight-cap")
+        == f".pypsa-app/sessions/{sid}/runs/3/tight-cap"
+    )
+
+
+@pytest.mark.parametrize("slug", ["../x", "Tight", "a/b", "", "-lead", "x" * 41])
+def test_scenario_run_reldir_rejects_a_malformed_slug(slug: str) -> None:
+    with pytest.raises(InvalidPathError):
+        scenario_run_reldir(uuid.uuid4(), 1, slug)
+
+
+def test_scenario_run_dir_creates_it_under_the_session(store_env) -> None:
     _db, _user, project = store_env
     sid = uuid.uuid4()
 
-    path = bundle_run_dir(project, sid, 1)
+    path = scenario_run_dir(project, sid, 1, "study")
 
-    assert path == session_dir(project, sid) / SESSION_RUNS_DIR / "1"
     assert path.is_dir()
+    assert path == session_dir(project, sid) / "runs" / "1" / "study"
 
 
-def test_bundle_run_dir_refuses_a_checkout_less_provisioned_project(
+def test_scenario_run_dir_refuses_a_checkout_less_provisioned_project(
     app_factory,
 ) -> None:
     app_factory()
@@ -349,95 +360,23 @@ def test_bundle_run_dir_refuses_a_checkout_less_provisioned_project(
         db.refresh(project)
 
         with pytest.raises(WorkspaceNotReadyError):
-            bundle_run_dir(project, uuid.uuid4(), 1)
+            scenario_run_dir(project, uuid.uuid4(), 1, "study")
 
 
-def test_next_bundle_run_index_is_one_when_none_exist(store_env) -> None:
+def test_next_submission_index_is_one_when_none_exist(store_env) -> None:
     _db, _user, project = store_env
     sid = uuid.uuid4()
 
-    assert next_bundle_run_index(project, sid) == 1
+    assert next_submission_index(project, sid) == 1
 
 
-def test_next_bundle_run_index_is_max_plus_one_with_gaps(store_env) -> None:
+def test_next_submission_index_is_max_plus_one_with_gaps(store_env) -> None:
     _db, _user, project = store_env
     sid = uuid.uuid4()
-    bundle_run_dir(project, sid, 1)
-    bundle_run_dir(project, sid, 4)
+    scenario_run_dir(project, sid, 1, "study")
+    scenario_run_dir(project, sid, 4, "study")
 
-    assert next_bundle_run_index(project, sid) == 5
-
-
-# --- baseline configs -------------------------------------------------------
-
-
-def test_baseline_config_relpath_is_posix_under_baselines() -> None:
-    assert baseline_config_relpath("config.yaml") == ".pypsa-app/baselines/config.yaml"
-
-
-def test_write_baseline_config_lands_under_the_app_dir(store_env) -> None:
-    _db, _user, project = store_env
-
-    relpath = write_baseline_config(project, "config.yaml", "run:\n  name: baseline\n")
-
-    assert relpath == ".pypsa-app/baselines/config.yaml"
-    written = app_dir(project) / BASELINES_DIR / "config.yaml"
-    assert written.read_text() == "run:\n  name: baseline\n"
-
-
-def test_write_baseline_config_lands_in_a_registered_directory(
-    registered_env,
-) -> None:
-    _db, _user, project = registered_env
-
-    relpath = write_baseline_config(project, "config.de.yaml", "countries: [DE]\n")
-
-    assert relpath == ".pypsa-app/baselines/config.de.yaml"
-    written = Path(project.path) / ".pypsa-app" / "baselines" / "config.de.yaml"
-    assert written.read_text() == "countries: [DE]\n"
-
-
-def test_write_baseline_config_refuses_a_checkout_less_provisioned_project(
-    app_factory,
-) -> None:
-    app_factory()
-    with new_session() as db:
-        user = db.scalars(sa.select(User)).one()
-        project = Project(user_id=user.id, name="p", visibility=Visibility.PRIVATE)
-        db.add(project)
-        db.commit()
-        db.refresh(project)
-
-        with pytest.raises(WorkspaceNotReadyError):
-            write_baseline_config(project, "config.yaml", "run: {}\n")
-
-        assert not project_dir(project).exists()
-
-
-@pytest.mark.parametrize(
-    "variant",
-    [
-        "../evil.yaml",
-        "sub/config.yaml",
-        "..",
-        "config.yaml/../../etc",
-        "notconfig.yaml",
-    ],
-)
-def test_write_baseline_config_rejects_a_malformed_variant_name(
-    store_env, variant: str
-) -> None:
-    _db, _user, project = store_env
-
-    with pytest.raises(InvalidPathError):
-        write_baseline_config(project, variant, "run: {}\n")
-
-
-def test_read_baseline_config_rejects_a_malformed_variant_name(store_env) -> None:
-    _db, _user, project = store_env
-
-    with pytest.raises(InvalidPathError):
-        read_baseline_config(project, "../../etc/passwd")
+    assert next_submission_index(project, sid) == 5
 
 
 # --- listing --------------------------------------------------------------

@@ -13,6 +13,7 @@ filesystem path.
 """
 
 import csv
+from collections.abc import Collection
 from functools import cache
 from pathlib import Path
 from typing import Literal, cast
@@ -48,6 +49,10 @@ _SCEN_RANK = {
 _TARGET_GROUP_KEYS = ("country", "technology", "metric", "unit", "basis")
 _COUNTRY_CODE_LEN = 2
 
+# Aggregate taxonomy tokens that name a whole family: a query for one of
+# them also matches every token of the named taxonomy group.
+_FAMILY_GROUPS = {"renewables": "renewable", "fossil": "fossil", "storage": "storage"}
+
 
 class RegistryError(Exception):
     """A registry table is unavailable or a country code is malformed.
@@ -65,6 +70,44 @@ def resolve_technology(root: Path, token: str) -> str | None:
     """The canonical technology token for an alias, or None when unknown."""
     amap = _alias_map(_load(root, "technology_taxonomy"))
     return amap.get(token.strip().lower())
+
+
+def expand_technology(root: Path, token: str) -> list[str]:
+    """The canonical token for `token` plus the tokens of its family.
+
+    A family is the tokens prefixed `<canonical>_` (`wind` covers
+    `wind_onshore`, `wind_offshore` and `wind_offshore_float`) and, for the
+    aggregate tokens in `_FAMILY_GROUPS`, every token of that taxonomy
+    group (`renewables` covers solar, the winds, hydro, biomass, ...).
+    Empty for an unknown token.
+    """
+    canonical = resolve_technology(root, token)
+    if canonical is None:
+        return []
+    taxonomy = _load(root, "technology_taxonomy")
+    prefix = f"{canonical.lower()}_"
+    group = _FAMILY_GROUPS.get(canonical.lower())
+    out = [canonical]
+    for row in taxonomy:
+        name = row["technology"].strip()
+        if name == canonical:
+            continue
+        if name.lower().startswith(prefix) or (
+            group is not None and row["group"].strip().lower() == group
+        ):
+            out.append(name)
+    return out
+
+
+def technologies_present(root: Path, country: str, table: Table) -> list[str]:
+    """The distinct technology tokens of a country's rows in one table.
+
+    Bloc rows count, since a query returns them too. Sorted, so the list
+    reads the same on every call.
+    """
+    code = _normalize_country(country)
+    rows = _country_filter(root, _load(root, table), code)
+    return sorted({r["technology"] for r in rows if r["technology"]})
 
 
 def coverage(root: Path, country: str) -> dict[Table, Coverage]:
@@ -97,7 +140,7 @@ def query(
     table: Table,
     *,
     year: int | None = None,
-    technology: str | None = None,
+    technology: str | Collection[str] | None = None,
     scenario: str | None = None,
 ) -> list[dict[str, str]]:
     """Registry rows for a country, filtered and flagged per table semantics.
@@ -107,12 +150,18 @@ def query(
     basis), picks the requested (or best-ranked) scenario, then the exact
     year else the bracketing rows flagged `nearest`. `assets`, `subsidies`
     and `regulation` are filtered by their active window when `year` is
-    given. `technology` matches the already-resolved canonical token.
+    given. `technology` is one already-resolved canonical token or a
+    collection of them, any of which a row may carry.
     """
     code = _normalize_country(country)
     rows = _country_filter(root, _load(root, table), code)
     if technology:
-        rows = [r for r in rows if r["technology"].lower() == technology.lower()]
+        tokens = (
+            {technology.lower()}
+            if isinstance(technology, str)
+            else {t.lower() for t in technology}
+        )
+        rows = [r for r in rows if r["technology"].lower() in tokens]
     if table == "targets":
         return _select_targets(rows, year, scenario)
     if table == "assets":

@@ -82,7 +82,7 @@ def main() -> None:
     cols = lib.carrier_colors(n, list(shown) + list(ref_shown or {}))
     title = p["title"] or (
         f"Energy balance at '{p['bus_carrier']}' -- {supply:,.1f} TWh/a supplied"
-        + (" vs baseline" if ref_shown is not None else "")
+        + (" vs reference" if ref_shown is not None else "")
     )
     fig, pfig, deltas = lib.barh_vs(
         plt,
@@ -97,7 +97,11 @@ def main() -> None:
     caption = (
         f"Supply {supply:,.1f} vs withdrawal {demand:,.1f} TWh/a at "
         f"'{p['bus_carrier']}' buses; storage/transmission appear on both sides"
-        + ("; ticks = baseline, signed labels = delta" if ref_shown is not None else "")
+        + (
+            "; ticks = reference, signed labels = delta"
+            if ref_shown is not None
+            else ""
+        )
         + f". {lib.resolution_note(n)}."
     )
     if note is not None:
@@ -111,7 +115,9 @@ def main() -> None:
     if p["refs"]:
         numbers["references"] = p["refs"]
     if ref_shown is not None:
-        numbers["baseline_balance_twh"] = {k: round(v, 3) for k, v in ref_shown.items()}
+        numbers["reference_balance_twh"] = {
+            k: round(v, 3) for k, v in ref_shown.items()
+        }
         numbers["delta_twh"] = deltas
 
     lib.finish(args.outdir, PLOT_ID, p, args.source, numbers, caption, fig, pfig)

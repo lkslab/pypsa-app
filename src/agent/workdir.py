@@ -107,12 +107,14 @@ async def snakemake_impl(
     """Dry-run snakemake locally, or dispatch a real run through the app."""
     if not execute:
         exec_config, root = _require_project_dir(deps)
-        # -n is owned by the tool and prepended, so a bare no-dry-run call is impossible
+        # -n is owned by the tool and prepended, so a bare no-dry-run call is
+        # impossible; --configfile takes several files, so it goes last or it
+        # would swallow the targets.
         argv = (
             ["snakemake", "-n"]
-            + (["--configfile", configfile] if configfile else [])
             + (extra_args or [])
             + (targets or [])
+            + (["--configfile", configfile] if configfile else [])
         )
         result = await deps.executor.run(
             argv, root, exec_config.timeout, exec_config.output_cap

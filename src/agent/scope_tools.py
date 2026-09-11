@@ -44,11 +44,12 @@ async def scope_question(
     card that fits, opens the carrier cards the question or `carriers` name
     (a carrier is one technology or demand: onshore wind, heat pumps,
     aviation demand), and the methods the topic names. Returns a brief:
-    data_quality with its flags, the topic's coverage verdict, approach and
-    pitfalls, carriers with their rungs and whether each executes here,
-    carriers_needed (true when no carrier was named: relay the verdict, ask
-    the user which technology they care about, offer carrier_options, then
-    call again with carriers), methods, policy_relevant, can_scope, and a
+    data_quality with its flags, the topic's approach and pitfalls (how the
+    model treats the question, and the limitations to design the study
+    around), carriers with their rungs and whether each executes here,
+    carriers_needed (true when no carrier was named: relay the approach,
+    ask the user which technology they care about, offer carrier_options,
+    then call again with carriers), methods, policy_relevant, and a
     plain_summary to relay. Or {"error": ..., "nearest_topic": ...} when no
     card fits.
 
@@ -84,10 +85,13 @@ async def research_policy(
     """Research the policy registry for a question's targets, mandates,
     subsidies and phase-outs.
 
-    A nested researcher checks coverage and queries only the tables worth
-    querying. Returns a brief: the per-table coverage, items (each with the
-    name and source_url a Policy Context bullet shows and the table and
-    record_id its refs comment tracks), gaps, and a plain_summary. Or
+    A nested researcher reads the registry once and judges its rows against
+    the tracker's settled framing. Returns a brief: the per-table coverage,
+    items (the rows that would change a number or a setting in the study,
+    each with the name and source_url a Policy Context bullet shows and the
+    table and record_id its refs comment tracks), background (rows it saw
+    that do not bear directly on the study, kept for a follow-up and never
+    brought up unasked), gaps, and a plain_summary about the items. Or
     {"error": ...} when the registry holds nothing usable.
 
     Args:

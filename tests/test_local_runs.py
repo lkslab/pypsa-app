@@ -322,6 +322,9 @@ def test_completed_run_records_exit_code_counts_and_pin(
     assert argv[:3] == ["run", "snakemake", "--logger"]
     assert "--logger-snkmt-db" in argv
     assert argv[argv.index("--configfile") + 1] == "config/test.yaml"
+    # The config file is the last argument: anything after --configfile would
+    # be read as another config file.
+    assert argv[-2:] == ["--configfile", "config/test.yaml"]
 
 
 def test_flow_entry_configures_logging(

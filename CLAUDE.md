@@ -167,17 +167,18 @@ initialises it; CI uses the `KNOWLEDGE_REPO_TOKEN` Actions secret), so unit test
 point at `tests/fixtures/knowledge` instead. The tree's layout is `topics/` (one card per topic, a
 `models[]` section per model), `carriers/<book>/` (one card per technology or demand, two books, not
 wired to topics: the scoper lists them on demand), `methods/`, `data_quality/<model>/countries/`,
-`baselines/<model>/`, `policy/` and `basemaps/`; `archive/` is never read. There is no version
+`policy/` and `basemaps/`; `archive/` is never read (`baselines/` is legacy, no longer read). There is no version
 marker: a topic is listed for a model when it has a section for it, and everything outside
 `archive/` is usable.
 
 `src/agent/interview.py` holds the assistant's whole instruction text as plain string constants,
-`CONSULTANT` always on, `STUDY_CORE` the artifact contract of a project session, and `STUDY_STAGES`
+`CONSULTANT` always on, `CHAT` the block of a session without a project (the only place
+`save_report` shows), `STUDY_CORE` the artifact contract of a project session, and `STUDY_STAGES`
 one block per referee stage, so the wording that drives every turn lives in one place and a turn
 reads only the block for its stage. The backend computes the stage (`services/agent/stage.py`:
 post-oracle once a bundle run completed, pre-bundle once the tracker's pre-bundle keys are settled,
 scoping otherwise) and passes it as `ProjectDirInfo.stage`; the toolsets' `prepare` hooks gate on it
-(baseline runs, `plot` and `submit_bundle` from pre-bundle; `promote_network`, `attach_figure` and the
+(`submit_bundle` from pre-bundle; `plot`, `promote_network`, `attach_figure` and the
 post-oracle dispatches from post-oracle), and the artifact writes are checked at it.
 
 The consultant never reads a card, queries a table, debugs a run or picks a results figure itself:
@@ -186,15 +187,23 @@ it dispatches a nested agent as a tool and relays the typed brief. `src/agent/su
 its tool calls forwarded into the turn's event queue tagged `agent`/`parent_id`, which `loop._merge`
 streams live and the Context tab lists under the dispatching call; `src/agent/subagents.py` registers
 each one so the tab can also show its instructions and tools (`subagents/<name>/...`). The agents:
-`scoper.py` (`scope_question`: data quality, one topic card, the carrier cards the question or its
-`carriers` argument names, the topic's methods, over `knowledge_tools.py`'s impls; a brief with
-`carriers_needed` tells the consultant to ask the user which technology and dispatch again), `policy_researcher.py` (`research_policy`: coverage then rows, over
+`scoper.py` (`scope_question`: data quality, one topic card with its approach and pitfalls, the
+carrier cards the question or its `carriers` argument names, the topic's methods, over
+`knowledge_tools.py`'s impls; every topic can be modelled, the pitfalls are the limitations the
+consultant designs the study around, and a brief with `carriers_needed` tells it to ask the user
+which technology and dispatch again), `policy_researcher.py` (`research_policy`: coverage then rows, over
 `policy_tools.py`'s impls, each item carrying the name, source URL, table and record id a Policy
 Context bullet needs), `diagnostician.py` (`diagnose_run`: log tail, inspection, a dry-run-validated
 config fix, over `workdir.py`'s impls; never dispatches), `results_analyst.py` (`analyse_results`:
 the four Results figures on the run's network through the plotter, with anchors and numbers) and
-`plotter.py` (`plot`). `GET /agent/runs/{id}` carries a failed run's log tail and a bundle run's
-network, model and variant so the last two self-serve.
+`plotter.py` (`plot`) and `report_writer.py` (`compile_report`: the only writer of `report.md`,
+dispatched when, and only when, the user asks for the report; it reads `tracker.yaml` and the
+session's rendered figures over `GET /agent/figures`, writes through the artifact back-channel
+and works down the referee's verdict, so the report contract lives in its instructions and
+nowhere the consultant reads). The consultant's own artifact writes are `tracker.yaml` and
+`bundle.yaml` only, its self-check is `check_tracker`, and `submit_bundle` gates on the tracker
+and bundle checks, never on the report. `GET /agent/runs/{id}` carries a failed run's log tail and
+a bundle run's network, scenario, configfile and sibling runs so the analyst and diagnostician self-serve.
 
 ### Frontend (`frontend/app/`)
 

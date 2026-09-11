@@ -92,7 +92,7 @@ def main() -> None:
         "mean_price_eur_mwh": {k: round(v, 2) for k, v in means.items()}
     }
     if ref_means is not None:
-        numbers["baseline_mean_price_eur_mwh"] = {
+        numbers["reference_mean_price_eur_mwh"] = {
             k: round(v, 2) for k, v in ref_means.items()
         }
 

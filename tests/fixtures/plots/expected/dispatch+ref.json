@@ -1,5 +1,5 @@
 {
- "baseline_generation_twh": {
+ "reference_generation_twh": {
   "CCGT": 0.02,
   "OCGT": 0.0,
   "nuclear": 0.02,

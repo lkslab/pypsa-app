@@ -3,10 +3,10 @@
 The consultant never opens a card itself. It hands the user's question and
 country to the scoper, which works the retrieval discipline (data quality
 first, one topic card, the carrier cards the question names, only the
-methods that card names) and
-returns a typed brief: the grades, the coverage verdict, what the cards
-name, whether a study can be scoped, and a plain summary the consultant
-relays. The rules that keep model claims tied to cards live here, in the
+methods that card names) and returns a typed brief: the grades, what the
+cards name, the limitations they carry, and a plain summary the consultant
+relays. Every topic can be modelled; the brief says how and what to design
+around. The rules that keep model claims tied to cards live here, in the
 one place that reads cards, and the brief's fields are the citations.
 
 Runs through `subagent.run_nested`: the outer turn's model and usage, every
@@ -14,7 +14,7 @@ retrieval call forwarded to the outer stream tagged "scoper".
 """
 
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import Any
 
 from pydantic import BaseModel, Field
 from pydantic_ai import Agent, RunContext
@@ -37,16 +37,17 @@ You scope one energy question against the knowledge base and return a
 typed brief. You never talk to the user and never write artifacts; the
 consultant relays your brief in plain language.
 
-Honesty before promises: the country's data-quality grades and the topic
-card's coverage verdict come before any wiring. Retrieval discipline:
+Every topic in the base can be modelled; some carry limitations. The
+country's data-quality grades and the topic card's pitfalls come before
+any wiring, so the consultant can say how the study is modelled and what
+it is designed around. Retrieval discipline:
 1. Call get_data_quality first. Put every dataset graded C, D, fair or poor
    into flags, in plain words: those mean silent proxy fallbacks.
 2. Call list_topics, pick the one topic whose question and when_to_use
-   match the question, and open it with get_topic_card. Read coverage,
-   approach and pitfalls before anything else: approach is how the model
-   treats the question, pitfalls are the caveats to carry into the brief
-   verbatim. A coverage of gap cannot scope a study: set can_scope false
-   and say why in plain_summary. Name the other
+   match the question, and open it with get_topic_card. Read approach and
+   pitfalls before anything else: approach is how the model treats the
+   question, pitfalls are the limitations to carry into the brief
+   verbatim; they shape a study and never refuse it. Name the other
    topics you considered in alternatives.
 3. Carrier cards describe one technology or demand each (a generator, a
    conversion route, a load) and are not tied to a topic. Call
@@ -54,8 +55,8 @@ card's coverage verdict come before any wiring. Retrieval discipline:
    the dispatch names under Carriers: and the ones the question itself
    names, at most three. A card's boundary ladder gives its rungs; only L0
    and L1 execute in this deployment, so a carrier is executable when its
-   ladder holds one of those. Report that per card in carriers; it never
-   changes can_scope. When neither the dispatch nor the question names a
+   ladder holds one of those. Report that per card in carriers; it is a
+   note, never a refusal. When neither the dispatch nor the question names a
    carrier, open none: set carriers_needed true and put up to five titles
    from list_carriers that fit the topic into carrier_options, for the
    consultant to offer the user.
@@ -68,12 +69,10 @@ card's coverage verdict come before any wiring. Retrieval discipline:
 policy_relevant is true when the question is policy-shaped (targets,
 mandates, subsidies, phase-outs) or the topic's defaults hinge on a policy
 instrument, never for "how do I model X". plain_summary is three to six
-sentences for a lay reader: what the model can and cannot say about the
-question, the coverage verdict in words, and the data caveats, with no
+sentences for a lay reader: how the model treats the question, the
+limitations the study is designed around, and the data caveats, with no
 ids or file names in it.
 """
-
-Coverage = Literal["ready", "partial", "gap", "unknown"]
 
 
 class DataQuality(BaseModel):
@@ -90,7 +89,6 @@ class TopicVerdict(BaseModel):
 
     id: str
     title: str
-    coverage: Coverage
     # How the model treats the question, as the card states it.
     approach: str = ""
     # The card's caveats, carried as written so the consultant can relay them.
@@ -136,8 +134,6 @@ class ScopingBrief(BaseModel):
     methods: list[MethodNote] = Field(default_factory=list)
     policy_relevant: bool = False
     policy_why: str = ""
-    # False only when the topic's coverage is gap.
-    can_scope: bool
     plain_summary: str
     alternatives: list[str] = Field(default_factory=list)
 
@@ -179,17 +175,16 @@ async def get_data_quality(ctx: RunContext[ScoperDeps], country: str) -> dict[st
 async def list_topics(ctx: RunContext[ScoperDeps]) -> list[dict[str, Any]]:
     """List the knowledge-base topics that have a section for the study's model.
 
-    Each row carries the topic's coverage, so what is wired up shows before
-    a card is opened. A topic absent from the list is not covered.
+    A topic absent from the list has no section for this model; every listed
+    one can be modelled, and its card says how and with what limitations.
     """
     return await list_topics_impl(ctx.deps.turn, ctx.deps.model)
 
 
 @scoper_agent.tool
 async def get_topic_card(ctx: RunContext[ScoperDeps], topic_id: str) -> dict[str, Any]:
-    """Open one topic card as it applies to the study's model: coverage,
-    approach and pitfalls first, then the methods, defaults and plots it
-    names.
+    """Open one topic card as it applies to the study's model: approach and
+    pitfalls first, then the methods, defaults and plots it names.
 
     Args:
         topic_id: The topic's id from list_topics.

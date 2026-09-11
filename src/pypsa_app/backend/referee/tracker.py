@@ -9,12 +9,11 @@ vocabulary (order, type, stage requiredness) so it exists exactly once,
 Ported from zygon's referee/check_tracker.py, replacing the loaded YAML dict
 schema with the KEYS spec below and the print-based Report with Verdict.
 
-Not ported: the baselines/<model> variant-existence WARN and the
-runs id pattern WARN (both encode zygon's own runspace conventions, and runs
-wiring is a later phase here), the baseline-unwritten FAIL (the consistency
-check here only compares against baseline.txt when the file exists -- the
-reverse direction, baseline.txt content with no settled resolution_variant,
-is a WARN, ported), and the --init/--repair CLI (callers own writing
+Not ported: the runs id pattern WARN (it encodes zygon's own runspace
+conventions), everything about zygon's baseline run and its baseline.txt
+sentinel (this app runs no reference config: the study frame is settled
+here as spatial_resolution and temporal_resolution and goes into the bundle
+like every other key), and the --init/--repair CLI (callers own writing
 tracker_scaffold()'s output to disk).
 """
 
@@ -27,6 +26,7 @@ from typing import Any
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
+from pypsa_app.backend.referee.bundle import SCENARIO_SLUG_RE
 from pypsa_app.backend.referee.verdict import Stage, Verdict
 
 _SCHEMA_VERSION = "1"
@@ -64,9 +64,9 @@ class KeySpec(BaseModel):
     required_from: Stage | None
     type: str
     values: tuple[str, ...] | None = None
+    # For str: the whole value; for list-str: every element.
     pattern: str | None = None
     append_only: bool = False
-    baseline_consistency: bool = False
     desc: str = ""
 
 
@@ -117,12 +117,24 @@ KEYS: tuple[KeySpec, ...] = (
         desc="years; one entry unless a pathway method is cited",
     ),
     KeySpec(
-        id="resolution_variant",
+        id="spatial_resolution",
+        required_from="pre-bundle",
+        type="int",
+        desc="node count (clustering.cluster_network.n_clusters), with its trade",
+    ),
+    KeySpec(
+        id="temporal_resolution",
         required_from="pre-bundle",
         type="str",
-        pattern=r"^(default|config\.[a-z0-9]+\.yaml)$",
-        baseline_consistency=True,
-        desc='baseline ("default") or a named country/resolution variant file',
+        pattern=r"^(hourly|[0-9]+[hd])$",
+        desc="hourly or an averaging step like 3h, 24h (clustering.temporal.averaging)",
+    ),
+    KeySpec(
+        id="scenarios",
+        required_from=None,
+        type="list-str",
+        pattern=SCENARIO_SLUG_RE,
+        desc="the cases compared, reference first; exactly the bundle's scenarios",
     ),
     KeySpec(
         id="emissions_target",
@@ -197,9 +209,19 @@ def _shape_error_list_int(value: Any, _spec: KeySpec) -> str | None:
     return None
 
 
-def _shape_error_list_str(value: Any, _spec: KeySpec) -> str | None:
+def _shape_error_list_str(value: Any, spec: KeySpec) -> str | None:
     if not isinstance(value, list) or any(not _nonempty_str(x) for x in value):
         return "want a list of non-empty strings"
+    if spec.pattern:
+        for x in value:
+            if not re.match(spec.pattern, x.strip()):
+                return f"{x!r} does not match {spec.pattern}"
+    return None
+
+
+def _shape_error_int(value: Any, _spec: KeySpec) -> str | None:
+    if not isinstance(value, int) or isinstance(value, bool):
+        return f"want an integer, got {type(value).__name__}"
     return None
 
 
@@ -221,6 +243,7 @@ _SHAPE_CHECKS: dict[str, Callable[[Any, KeySpec], str | None]] = {
     "enum": _shape_error_enum,
     "list-int": _shape_error_list_int,
     "list-str": _shape_error_list_str,
+    "int": _shape_error_int,
     "str-or-null": _shape_error_str_or_null,
     "str-or-list": _shape_error_str_or_list,
 }
@@ -372,55 +395,31 @@ def _check_stage_requirements(
         # present-but-illegal entries already failed in _check_entries
 
 
-def _check_baseline(sdir: Path, entries: dict[str, Any], verdict: Verdict) -> None:
-    """resolution_variant vs baseline.txt, the file the driver reads.
-
-    Only checked when baseline.txt exists, nothing to compare against
-    otherwise. An empty baseline.txt line is consistent with a "default"
-    resolution_variant (nothing written yet is not yet a mismatch), and
-    content with no settled resolution_variant WARNs rather than FAILs --
-    the file exists ahead of the tracker catching up.
-    """
-    variant = entries.get("resolution_variant")
-    baseline_path = sdir / "baseline.txt"
-    if not baseline_path.is_file():
-        return
-    line = baseline_path.read_text().strip()
-    if variant is not None:
-        if line != variant and not (variant == "default" and not line):
-            verdict.fail(
-                "baseline-mismatch",
-                f"tracker resolution_variant is {variant!r} but baseline.txt "
-                f"says {line!r} -- the driver reads baseline.txt; keep the two "
-                f"identical",
-            )
-    elif line:
-        verdict.warn(
-            "baseline-mismatch",
-            f"baseline.txt says {line!r} but the tracker has no "
-            f"resolution_variant -- record the agreed variant",
-        )
-
-
-def settled_value(text: str, key_id: str) -> Any | None:
-    """One settled key's value, or None when unsettled or unparsable.
+def settled_entries(text: str) -> dict[str, Any]:
+    """Every settled key's value by id, empty when unparsable.
 
     Lenient by design. The strict shape check is `check_tracker`'s job.
-    This is a plain lookup for callers that just need a value.
+    This is a plain lookup for callers that just need the values.
     """
     try:
         doc = yaml.safe_load(text)
     except yaml.YAMLError:
-        return None
+        return {}
     if not isinstance(doc, dict):
-        return None
+        return {}
     keys = doc.get("keys")
     if not isinstance(keys, dict):
-        return None
-    entry = keys.get(key_id)
-    if not isinstance(entry, dict):
-        return None
-    return entry.get("value")
+        return {}
+    return {
+        str(kid): entry.get("value")
+        for kid, entry in keys.items()
+        if isinstance(entry, dict)
+    }
+
+
+def settled_value(text: str, key_id: str) -> Any | None:
+    """One settled key's value, or None when unsettled or unparsable."""
+    return settled_entries(text).get(key_id)
 
 
 def check_tracker(sdir: Path, stage: Stage) -> Verdict:
@@ -453,5 +452,4 @@ def check_tracker(sdir: Path, stage: Stage) -> Verdict:
     vocab = {key.id: key for key in KEYS}
     entries = _check_entries(raw_keys, vocab, verdict)
     _check_stage_requirements(stage, raw_keys, entries, verdict)
-    _check_baseline(sdir, entries, verdict)
     return verdict

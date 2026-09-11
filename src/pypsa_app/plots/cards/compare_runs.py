@@ -1,9 +1,9 @@
 #!/usr/bin/env python
-"""compare_runs: baseline vs run, per carrier. The result figure.
+"""compare_runs: reference vs run, per carrier. The result figure.
 
 Grouped bars of the reference network against a second network for one
 metric, the figure that shows an intervention did what it claimed.
---network/--source is the reference (baseline), --network-b/--source-b is
+--network/--source is the reference, --network-b/--source-b is
 the run.
 
 Ported from zygon's plots/compare_runs.py onto the --source/--reference
@@ -34,7 +34,7 @@ SCHEMA = {
         "choices": ["capacity", "energy"],
         "help": "capacity (GW installed) or energy (TWh generated)",
     },
-    "label_a": {"type": str, "default": "baseline", "help": "reference label"},
+    "label_a": {"type": str, "default": "reference", "help": "reference label"},
     "label_b": {"type": str, "default": "study", "help": "run label"},
     "top": {
         "type": int,

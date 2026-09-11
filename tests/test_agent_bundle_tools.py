@@ -1,7 +1,7 @@
 """The bundle tool: submit_bundle.
 
 A thin wrapper over the bundle submit back-channel (task 5). Visibility is
-gated on the session having a project, same as the artifact and baseline
+gated on the session having a project, same as the artifact
 tools. When the turn also carries a knowledge config, the call fetches the
 knowledge checkout first, since the gate resolves the bundle's cited carrier cards
 off the shared volume.
@@ -27,14 +27,19 @@ FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
 RUN_ID = "8a3a2e6e-0000-0000-0000-000000000000"
 
 SUCCESS_BODY = {
-    "run_id": RUN_ID,
-    "name": "bundle-run-1",
-    "status": "queued",
+    "submission": 1,
     "model": "pypsa-eur",
-    "variant": "config.yaml",
-    "configfile": ".pypsa-app/sessions/s1/runs/1/config.yaml",
-    "targets": ["results/networks/base_s.nc"],
-    "manifest_path": ".pypsa-app/sessions/s1/runs/1/manifest.json",
+    "runs": [
+        {
+            "run_id": RUN_ID,
+            "name": "bundle-s1-study",
+            "status": "queued",
+            "scenario": "study",
+            "configfile": ".pypsa-app/sessions/s1/runs/1/study/config.yaml",
+            "targets": ["results/study/networks/solved_2040.nc"],
+            "manifest_path": "runs/1/study/manifest.json",
+        }
+    ],
 }
 
 

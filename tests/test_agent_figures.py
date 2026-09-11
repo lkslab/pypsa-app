@@ -1,5 +1,6 @@
 """Figure storage and routes, uploaded over the back-channel and served by session."""
 
+import json
 import uuid
 
 import pytest
@@ -169,6 +170,70 @@ def test_svg_figure_is_served_with_sandbox_csp_and_nosniff(
     assert got.headers["content-type"].startswith("image/svg+xml")
     assert got.headers["content-security-policy"] == "sandbox allow-scripts"
     assert got.headers["x-content-type-options"] == "nosniff"
+
+
+def _rendered_dir(sdir, name: str, meta: dict) -> None:
+    fig_dir = sdir / "figures" / name
+    fig_dir.mkdir(parents=True)
+    (fig_dir / "meta.json").write_text(json.dumps(meta))
+    (fig_dir / "figure.png").write_bytes(b"")
+
+
+def test_list_figures_returns_every_rendered_card_in_index_order(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db)
+    project = _add_project(db, user)
+    materialize(project)
+    token, session = mint_turn(db, user, project)
+    sdir = session_dir(project, session.id)
+    _rendered_dir(
+        sdir,
+        "2-fleet",
+        {"plot_id": "network_map", "params": {"layer": "fleet"}, "caption": "Fleet"},
+    )
+    _rendered_dir(
+        sdir,
+        "10-result",
+        {"plot_id": "compare_runs", "source": {"run_id": "r1"}, "numbers": {"gw": 3}},
+    )
+    _rendered_dir(sdir, "1-assumptions", {"plot_id": "assumptions"})
+    # An upload and a dir without a usable meta.json are not rendered cards.
+    (sdir / "figures" / "deadbeef.png").write_bytes(b"")
+    (sdir / "figures" / "3-broken").mkdir()
+
+    r = agent_client.get(
+        f"{AGENT_PREFIX}/figures", headers={"Authorization": f"Bearer {token}"}
+    )
+
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert [f["figure_id"] for f in body] == [
+        "1-assumptions/figure.png",
+        "2-fleet/figure.png",
+        "10-result/figure.png",
+    ]
+    assert body[1]["params"] == {"layer": "fleet"}
+    assert body[1]["caption"] == "Fleet"
+    assert body[2]["source"] == {"run_id": "r1"}
+    assert body[2]["numbers"] == {"gw": 3}
+    assert body[2]["interactive_id"] == "10-result/figure.html"
+
+
+def test_list_figures_is_empty_before_any_render(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db)
+    project = _add_project(db, user)
+    materialize(project)
+    token, _session = mint_turn(db, user, project)
+
+    r = agent_client.get(
+        f"{AGENT_PREFIX}/figures", headers={"Authorization": f"Bearer {token}"}
+    )
+
+    assert r.status_code == 200
+    assert r.json() == []
 
 
 def test_upload_without_a_project_is_409(agent_client: TestClient, db: Session) -> None:

@@ -1,5 +1,5 @@
 {
- "baseline_price_max_eur_mwh": {
+ "reference_price_max_eur_mwh": {
   "AC": 22263.1,
   "H2": 618.0
  },

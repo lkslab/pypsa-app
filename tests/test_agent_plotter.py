@@ -30,6 +30,8 @@ from tests.helpers.agent import tool_names
 CARDS_URL = "http://app:8000/api/v1/agent/figures/cards"
 RENDER_URL = "http://app:8000/api/v1/agent/figures/render"
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"
+RUN_ID = "8a3a2e6e-0000-0000-0000-000000000000"
+RUN_SOURCE = {"kind": "run", "run_id": RUN_ID}
 
 
 @pytest.fixture
@@ -38,7 +40,7 @@ def project() -> ProjectDirInfo:
         project_id=PROJECT_ID,
         workflow_url="http://repo",
         workdir=f"/nonexistent/projects/{PROJECT_ID}",
-        stage="pre-bundle",
+        stage="post-oracle",
     )
 
 
@@ -58,12 +60,12 @@ def _rendered_figure(**overrides: object) -> dict:
         "figure_id": "1-assumptions/figure.png",
         "interactive_id": "1-assumptions/figure.html",
         "name": "assumptions",
-        "caption": "House assumptions for the baseline.",
+        "caption": "House assumptions for the study run.",
         "media_type": "image/png",
         "plot_id": "assumptions",
         "params": {},
         "numbers": {"count": 3},
-        "source": {"kind": "baseline"},
+        "source": {"kind": "run", "run_id": RUN_ID, "scenario": "study"},
     }
     base.update(overrides)
     return base
@@ -136,8 +138,8 @@ async def test_lists_cards_then_renders_returns_plot_outcome_with_route_figure_i
         outcome = await run_plotter(
             deps,
             request="show me the house assumptions",
-            source={"kind": "baseline", "model": "pypsa-eur", "variant": "config.yaml"},
-            reference="auto",
+            sources=[RUN_SOURCE],
+            reference=None,
             nearest_card=None,
             usage=RunUsage(),
         )
@@ -208,8 +210,8 @@ async def test_render_card_422_is_retried_with_corrected_params_and_succeeds(
         outcome = await run_plotter(
             deps,
             request="show me the house assumptions",
-            source={"kind": "baseline"},
-            reference="auto",
+            sources=[RUN_SOURCE],
+            reference=None,
             nearest_card=None,
             usage=RunUsage(),
         )
@@ -247,8 +249,8 @@ async def test_render_card_retries_exhausted_yields_plot_failure(
         outcome = await run_plotter(
             deps,
             request="show me the house assumptions",
-            source={"kind": "baseline"},
-            reference="auto",
+            sources=[RUN_SOURCE],
+            reference=None,
             nearest_card=None,
             usage=RunUsage(),
         )
@@ -299,8 +301,8 @@ async def test_nested_run_usage_adds_to_the_outer_run_usage(deps: TurnDeps) -> N
         outcome = await run_plotter(
             deps,
             request="show me the house assumptions",
-            source={"kind": "baseline"},
-            reference="auto",
+            sources=[RUN_SOURCE],
+            reference=None,
             nearest_card=None,
             usage=usage,
         )
@@ -350,11 +352,9 @@ async def test_plot_impl_without_model_returns_error_dict(deps: TurnDeps) -> Non
     result = await plot_tools.plot_impl(
         deps,
         request="show me the house assumptions",
-        source="baseline",
-        network_path=None,
-        model="pypsa-eur",
-        variant="config.yaml",
-        reference="auto",
+        sources=[RUN_ID],
+        reference=None,
+        labels=None,
         nearest_card=None,
         usage=RunUsage(),
     )
@@ -362,31 +362,40 @@ async def test_plot_impl_without_model_returns_error_dict(deps: TurnDeps) -> Non
     assert "error" in result
 
 
-async def test_plot_impl_network_source_without_path_returns_error_dict(
-    deps: TurnDeps,
-) -> None:
-    """A network source needs a path, nothing downstream can fix a missing one.
+async def test_plot_impl_refuses_an_ill_shaped_dispatch(deps: TurnDeps) -> None:
+    """Empty sources, mismatched labels and a reference next to a set are
+    refused before any nested run.
 
-    Set a dummy deps.model so the check under test is the one that fires: a
+    Set a dummy deps.model so the checks under test are the ones that fire: a
     real nested run here (wrong-typed model) would blow up loudly instead of
     quietly returning the wrong error, so this also guards against a
-    regression that removes the early return.
+    regression that removes the early returns.
     """
     deps.model = object()  # type: ignore[assignment]
+    common = {"request": "x", "nearest_card": None, "usage": RunUsage()}
 
-    result = await plot_tools.plot_impl(
-        deps,
-        request="show me the fleet dispatch",
-        source="network",
-        network_path=None,
-        model="pypsa-eur",
-        variant="config.yaml",
-        reference="auto",
-        nearest_card=None,
-        usage=RunUsage(),
+    empty = await plot_tools.plot_impl(
+        deps, sources=[], reference=None, labels=None, **common
+    )
+    labels = await plot_tools.plot_impl(
+        deps, sources=[RUN_ID], reference=None, labels=["a", "b"], **common
+    )
+    reference = await plot_tools.plot_impl(
+        deps, sources=[RUN_ID, RUN_ID], reference=RUN_ID, labels=None, **common
     )
 
-    assert "network_path" in result["error"]
+    assert "sources is empty" in empty["error"]
+    assert "2 labels for 1 sources" in labels["error"]
+    assert "reference only applies to a single source" in reference["error"]
+
+
+def test_figure_source_splits_run_ids_from_paths() -> None:
+    assert plot_tools.figure_source(RUN_ID) == {"kind": "run", "run_id": RUN_ID}
+    assert plot_tools.figure_source("results/net.nc", "ref") == {
+        "kind": "network",
+        "path": "results/net.nc",
+        "label": "ref",
+    }
 
 
 @respx.mock
@@ -432,11 +441,9 @@ async def test_plot_impl_success_dict_carries_media_type_and_name(
         result = await plot_tools.plot_impl(
             deps,
             request="show me the house assumptions",
-            source="baseline",
-            network_path=None,
-            model="pypsa-eur",
-            variant="config.yaml",
-            reference="auto",
+            sources=[RUN_ID],
+            reference=None,
+            labels=None,
             nearest_card=None,
             usage=RunUsage(),
         )
@@ -447,11 +454,11 @@ async def test_plot_impl_success_dict_carries_media_type_and_name(
 
 
 @respx.mock
-async def test_plot_impl_forwards_run_id_into_the_render_source(
+async def test_plot_impl_forwards_sources_and_reference_into_the_render(
     deps: TurnDeps,
 ) -> None:
-    """plot_impl must fold a run id into the render request's source dict,
-    so the phase 5 post-oracle can read it back from the card's meta.json."""
+    """plot_impl turns run ids and paths into the render request's source
+    dicts, labels included, so the card's meta.json records the run."""
     deps.model = object()  # type: ignore[assignment] # forced by the override below
     render_route = respx.post(RENDER_URL).mock(
         return_value=httpx.Response(201, json=_rendered_figure())
@@ -488,23 +495,20 @@ async def test_plot_impl_forwards_run_id_into_the_render_source(
         result = await plot_tools.plot_impl(
             deps,
             request="show me the fleet dispatch for this run",
-            source="network",
-            network_path="results/run/networks/net.nc",
-            model="pypsa-eur",
-            variant="config.yaml",
-            reference="none",
+            sources=[RUN_ID, "results/run/networks/net.nc"],
+            reference=None,
+            labels=["reference", "other"],
             nearest_card=None,
             usage=RunUsage(),
-            run_id="11111111-1111-1111-1111-111111111111",
         )
 
     assert "error" not in result
     sent = json.loads(render_route.calls.last.request.content)
-    assert sent["source"] == {
-        "kind": "network",
-        "path": "results/run/networks/net.nc",
-        "run_id": "11111111-1111-1111-1111-111111111111",
-    }
+    assert sent["sources"] == [
+        {"kind": "run", "run_id": RUN_ID, "label": "reference"},
+        {"kind": "network", "path": "results/run/networks/net.nc", "label": "other"},
+    ]
+    assert sent["reference"] is None
 
 
 @respx.mock
@@ -528,8 +532,8 @@ async def test_run_plotter_forwards_nested_events_with_parent_id(
         outcome = await run_plotter(
             deps,
             request="something no card draws",
-            source={"kind": "baseline"},
-            reference="auto",
+            sources=[RUN_SOURCE],
+            reference=None,
             nearest_card=None,
             usage=RunUsage(),
             parent_id="plot-1",
@@ -560,8 +564,10 @@ async def test_plot_tool_hidden_without_a_project(deps: TurnDeps) -> None:
     assert "plot" not in names
 
 
-async def test_plot_tool_hidden_at_scoping(deps: TurnDeps) -> None:
+@pytest.mark.parametrize("stage", ["scoping", "pre-bundle"])
+async def test_plot_tool_hidden_before_post_oracle(deps: TurnDeps, stage: str) -> None:
+    """Nothing to draw before a submission settled."""
     assert deps.project is not None
-    deps.project.stage = "scoping"
+    deps.project.stage = stage
 
     assert "plot" not in await tool_names(deps)

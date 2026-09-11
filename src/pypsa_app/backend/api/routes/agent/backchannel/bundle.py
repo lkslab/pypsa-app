@@ -3,7 +3,7 @@
 import logging
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.deps import get_db
@@ -12,14 +12,16 @@ from pypsa_app.backend.api.routes.agent.backchannel.auth import (
     get_turn_context,
     session_project,
 )
-from pypsa_app.backend.schemas.agent import AgentBundleSubmitResponse
+from pypsa_app.backend.schemas.agent import (
+    AgentBundleRunSubmitted,
+    AgentBundleSubmitResponse,
+)
 from pypsa_app.backend.services.agent.bundle import (
-    MANIFEST_NAME,
+    bundle_run_key,
+    manifest_relpath,
     read_manifest,
     submit_bundle,
 )
-from pypsa_app.backend.services.project_workdir import SESSION_RUNS_DIR
-from pypsa_app.backend.services.run_dispatch import get_user_backends
 
 logger = logging.getLogger(__name__)
 
@@ -31,40 +33,42 @@ async def create_agent_bundle_submit(
     db: Annotated[Session, Depends(get_db)],
     context: Annotated[TurnContext, Depends(get_turn_context)],
 ) -> AgentBundleSubmitResponse:
-    """Gate the session's bundle.yaml and dispatch it as a bundle run.
+    """Gate the session's bundle.yaml and dispatch one run per scenario.
 
-    No request body. The model, variant, and every input are read off the
-    session's own artifacts, never handed in by the caller.
+    No request body. The model, the frame and every scenario are read off
+    the session's own artifacts, never handed in by the caller.
     """
     user = context.user
     session = context.turn.session
     project = session_project(db, context)
 
-    available = get_user_backends(user, db)
-    if not available:
-        raise HTTPException(503, "No execution backends available")
-    if len(available) > 1:
-        raise HTTPException(
-            400, "backend_id is required when multiple backends are available"
+    runs, index = await submit_bundle(db, user=user, session=session, project=project)
+
+    submitted: list[AgentBundleRunSubmitted] = []
+    model = "pypsa-eur"
+    for run in runs:
+        key = bundle_run_key(run.configfile or "")
+        if key is None:  # pragma: no cover - submit_bundle wrote the path itself
+            continue
+        manifest = read_manifest(project, session.id, key)
+        model = manifest["model"]
+        submitted.append(
+            AgentBundleRunSubmitted(
+                run_id=run.id,
+                name=f"bundle-s{index}-{key.scenario}",
+                status=run.status,
+                scenario=key.scenario,
+                configfile=manifest["configfile"],
+                targets=manifest["targets"],
+                manifest_path=manifest_relpath(key),
+            )
         )
-    backend = available[0]
-
-    run, index = await submit_bundle(
-        db, user=user, session=session, project=project, backend=backend
-    )
-
-    manifest = read_manifest(project, session.id, index)
     logger.info(
         "Agent bundle submitted",
-        extra={"run_id": str(run.id), "created_by": user.username},
+        extra={
+            "run_ids": [str(run.id) for run in runs],
+            "submission": index,
+            "created_by": user.username,
+        },
     )
-    return AgentBundleSubmitResponse(
-        run_id=run.id,
-        name=f"bundle-o{index}",
-        status=run.status,
-        model=manifest["model"],
-        variant=manifest["variant"],
-        configfile=manifest["configfile"],
-        targets=manifest["targets"],
-        manifest_path=f"{SESSION_RUNS_DIR}/{index}/{MANIFEST_NAME}",
-    )
+    return AgentBundleSubmitResponse(submission=index, model=model, runs=submitted)

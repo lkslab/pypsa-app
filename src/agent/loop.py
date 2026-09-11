@@ -39,18 +39,28 @@ from agent.tools import agent
 logger = logging.getLogger(__name__)
 
 # Tool name -> (SSE event name, the result-dict key that must be present to
-# fire it, an optional gate key that must also be truthy). The whole tool
-# result dict rides as the event's data either way, so the model still sees
-# every field regardless of whether the gate suppresses the chip.
-_REF_EVENTS: dict[str, tuple[str, str, str | None]] = {
-    "save_report": ("report-created", "report_id", None),
-    # A reused baseline still returns run_id, but only a freshly dispatched
-    # one should surface a new run chip.
-    "ensure_baseline": ("run-created", "run_id", "created"),
-    "attach_figure": ("figure", "figure_id", None),
-    "plot": ("figure", "figure_id", None),
-    "submit_bundle": ("run-created", "run_id", None),
+# fire it). A list-valued key fans out, one event per item with that item as
+# the event's data (a bundle submission's runs, one chip per scenario);
+# otherwise the whole tool result dict rides as the event's data.
+_REF_EVENTS: dict[str, tuple[str, str]] = {
+    "save_report": ("report-created", "report_id"),
+    "attach_figure": ("figure", "figure_id"),
+    "plot": ("figure", "figure_id"),
+    "submit_bundle": ("run-created", "runs"),
 }
+
+
+def _ref_events(
+    tool_name: str | None, content: Any
+) -> list[tuple[str, dict[str, Any]]]:
+    """The chip events one tool result fires, per `_REF_EVENTS`."""
+    ref = _REF_EVENTS.get(tool_name) if tool_name is not None else None
+    if ref is None or not isinstance(content, dict) or ref[1] not in content:
+        return []
+    payload = content[ref[1]]
+    if isinstance(payload, list):
+        return [(ref[0], item) for item in payload if isinstance(item, dict)]
+    return [(ref[0], content)]
 
 
 __all__ = ["TurnEvent", "turn_events", "turn_sse"]
@@ -179,21 +189,10 @@ async def turn_events(request: TurnRequest) -> AsyncIterator[TurnEvent]:
                                     elif isinstance(event, FunctionToolResultEvent):
                                         result = event.part
                                         yield ("tool-result", tool_result_data(result))
-                                        ref = (
-                                            _REF_EVENTS.get(result.tool_name)
-                                            if result.tool_name is not None
-                                            else None
-                                        )
-                                        if (
-                                            ref is not None
-                                            and isinstance(result.content, dict)
-                                            and ref[1] in result.content
-                                            and (
-                                                ref[2] is None
-                                                or result.content.get(ref[2])
-                                            )
+                                        for chip in _ref_events(
+                                            result.tool_name, result.content
                                         ):
-                                            yield (ref[0], result.content)
+                                            yield chip
                 usage = run.usage
                 yield ("history", {"messages": json.loads(run.new_messages_json())})
                 yield (

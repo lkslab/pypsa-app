@@ -9,7 +9,7 @@ default to lib.default_label's `{stage}-{variant}--{basename}` artifact
 naming, else the file stems.
 
 Ported from zygon's plots/compare_scenarios.py onto lib.parse_multi_args
-(lib.py's module docstring): no --network/--baseline, the --networks set
+(lib.py's module docstring): no --network/--reference, the --networks set
 IS the comparison.
 
     python -m pypsa_app.plots.cards.compare_scenarios \

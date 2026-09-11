@@ -313,7 +313,7 @@ def main() -> None:
     )
     color = house_style.color_for(spec["rep"])
     title = p["title"] or (
-        headline + (" (left: baseline, right: run)" if ref_reading else "")
+        headline + (" (left: reference, right: run)" if ref_reading else "")
     )
     if ref_reading is None:
         extent = extent_of([buses], [regions])
@@ -330,7 +330,7 @@ def main() -> None:
             ref_flows,
             wmax,
             extent,
-            "baseline",
+            "reference",
             spec,
             color,
             ref_regions,
@@ -349,7 +349,7 @@ def main() -> None:
         "arrows per corridor, thickness proportional to flow, an idle "
         "direction draws no arrow"
         + ("; dashed outlines = the model's onshore regions" if regions else "")
-        + ("; baseline left, run right, shared scales" if ref_reading else "")
+        + ("; reference left, run right, shared scales" if ref_reading else "")
         + f". {lib.resolution_note(n)}."
     )
     if note is not None:
@@ -364,7 +364,7 @@ def main() -> None:
         "top_flows": top_flows,
     }
     if ref_reading is not None:
-        numbers["baseline_gross_total"] = round(
+        numbers["reference_gross_total"] = round(
             sum(f + b for f, b in ref_reading[1].values()), 3
         )
 

@@ -35,18 +35,17 @@ def test_list_topics_lists_only_cards_with_a_section_for_the_model():
     earth = list_topics(FIXTURE_ROOT, "pypsa-earth")
 
     assert [t["id"] for t in eur] == ["alpha"]
-    assert list(eur[0]) == ["id", "title", "coverage", "question"]
-    assert eur[0]["coverage"] == "ready"
+    assert list(eur[0]) == ["id", "title", "question"]
     assert eur[0]["question"].startswith("How much onshore wind")
-    assert [(t["id"], t["coverage"]) for t in earth] == [("beta", "partial")]
+    assert [t["id"] for t in earth] == ["beta"]
 
 
-def test_topic_index_lists_every_card_with_coverage_per_model():
+def test_topic_index_lists_every_card_with_its_models():
     rows = topic_index(FIXTURE_ROOT)
 
     assert [r["id"] for r in rows] == ["alpha", "beta"]
-    assert rows[0]["coverage"] == {"pypsa-eur": "ready"}
-    assert rows[1]["coverage"] == {"pypsa-earth": "partial"}
+    assert rows[0]["models"] == ["pypsa-eur"]
+    assert rows[1]["models"] == ["pypsa-earth"]
 
 
 def test_load_topic_resolves_card_with_its_model_sections():

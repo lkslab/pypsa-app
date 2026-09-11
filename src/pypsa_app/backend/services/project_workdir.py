@@ -158,25 +158,52 @@ def ensure_session_dir(project: Project, session_id: uuid.UUID) -> Path:
 
 SESSION_RUNS_DIR = "runs"
 
+# Shaped like referee.bundle.SCENARIO_SLUG_RE, kept as its own copy rather
+# than an import: this module owns workdir path safety on its own terms, not
+# on whatever a caller upstream already checked.
+_SCENARIO_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 
-def bundle_run_reldir(session_id: uuid.UUID, index: int) -> str:
-    """The workdir-relative dir a bundle run's folded config writes to."""
-    return f"{APP_DIR}/sessions/{session_id}/{SESSION_RUNS_DIR}/{index}"
+
+def _validate_scenario_slug(slug: str) -> None:
+    """Refuse a scenario slug that is not a plain path segment."""
+    if not _SCENARIO_SLUG_RE.match(slug):
+        raise InvalidPathError(422, f"invalid scenario name: {slug}")
 
 
-def bundle_run_dir(project: Project, session_id: uuid.UUID, index: int) -> Path:
-    """Create and return one bundle run's dir under its session.
+def submission_reldir(session_id: uuid.UUID, submission: int) -> str:
+    """The workdir-relative dir one bundle submission's runs live under."""
+    return f"{APP_DIR}/sessions/{session_id}/{SESSION_RUNS_DIR}/{submission}"
+
+
+def scenario_run_reldir(session_id: uuid.UUID, submission: int, slug: str) -> str:
+    """The workdir-relative dir one scenario run's config and manifest live in."""
+    _validate_scenario_slug(slug)
+    return f"{submission_reldir(session_id, submission)}/{slug}"
+
+
+def submission_dir(project: Project, session_id: uuid.UUID, submission: int) -> Path:
+    """Create and return one submission's dir under its session.
 
     Gated on the checkout the same way `ensure_session_dir` is.
     """
     sdir = ensure_session_dir(project, session_id)
-    path = sdir / SESSION_RUNS_DIR / str(index)
+    path = sdir / SESSION_RUNS_DIR / str(submission)
     path.mkdir(parents=True, exist_ok=True)
     return path
 
 
-def next_bundle_run_index(project: Project, session_id: uuid.UUID) -> int:
-    """The next free bundle run index for a session, 1 when none exist yet,
+def scenario_run_dir(
+    project: Project, session_id: uuid.UUID, submission: int, slug: str
+) -> Path:
+    """Create and return one scenario run's dir under its submission."""
+    _validate_scenario_slug(slug)
+    path = submission_dir(project, session_id, submission) / slug
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def next_submission_index(project: Project, session_id: uuid.UUID) -> int:
+    """The next free submission index for a session, 1 when none exist yet,
     else the highest existing numeric dir name plus 1.
     """
     runs_dir = session_dir(project, session_id) / SESSION_RUNS_DIR
@@ -186,55 +213,6 @@ def next_bundle_run_index(project: Project, session_id: uuid.UUID) -> int:
         int(p.name) for p in runs_dir.iterdir() if p.is_dir() and p.name.isdigit()
     ]
     return max(indices, default=0) + 1
-
-
-BASELINES_DIR = "baselines"
-
-# Shaped like baseline_profile.VARIANT_RE, kept as its own copy rather than an
-# import: this module owns workdir path safety on its own terms, not on
-# whatever a caller upstream already checked.
-_BASELINE_VARIANT_RE = re.compile(r"^config(\.[a-z0-9]+)?\.yaml$")
-
-
-def baseline_config_relpath(variant: str) -> str:
-    """The workdir-relative path a baseline variant overlay writes to."""
-    return f"{APP_DIR}/{BASELINES_DIR}/{variant}"
-
-
-def _validate_variant_name(variant: str) -> None:
-    """Refuse a variant that isn't a plain config file name.
-
-    No separators, no `..`: a variant rides straight into a path under the
-    app-owned tree, so this is the escape guard for it.
-    """
-    if not _BASELINE_VARIANT_RE.match(variant):
-        raise InvalidPathError(422, f"invalid baseline variant name: {variant}")
-
-
-def write_baseline_config(project: Project, variant: str, text: str) -> str:
-    """Write a baseline config overlay under the app-owned tree.
-
-    Gated on the checkout the same way `ensure_session_dir` is: a provisioned
-    project needs its clone first, a registered directory never does.
-    """
-    _validate_variant_name(variant)
-    if project.path is None and not has_workflow_clone(project):
-        msg = "workspace not ready"
-        raise WorkspaceNotReadyError(msg)
-    path = ensure_app_dir(project) / BASELINES_DIR / variant
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text)
-    return baseline_config_relpath(variant)
-
-
-def read_baseline_config(project: Project, variant: str) -> str:
-    """Read a baseline variant overlay back from the app-owned tree.
-
-    The app dir is dot-hidden from `resolve_workdir_file`, which is for the
-    visible repo tree, so a baseline overlay needs its own read path here.
-    """
-    _validate_variant_name(variant)
-    return (app_dir(project) / BASELINES_DIR / variant).read_text()
 
 
 def delete_project_dir(project: Project) -> None:

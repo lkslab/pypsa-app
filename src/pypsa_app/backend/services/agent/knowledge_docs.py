@@ -27,7 +27,7 @@ from pydantic import BaseModel
 
 from agent import knowledge
 from agent.deps import TurnDeps
-from agent.interview import CONSULTANT, project_instructions_text, study_text
+from agent.interview import CHAT, CONSULTANT, project_instructions_text, study_text
 from agent.inventory import ToolSpec, subagent_tools, visible_tools
 from agent.knowledge import CarrierBook, Model
 from agent.registry import (
@@ -157,13 +157,15 @@ def instructions_text(session: AgentSession, stage: Stage = "scoping") -> str:
     """The instruction text a turn of this session is prompted with.
 
     Assembled the way the agent's instruction hooks do: the consultant
-    identity always, then the project sentence and the interview method at
-    the study's stage for a session with a project, then the session's own
-    instructions.
+    identity always, then the chat block for a session without a project or
+    the project sentence and the interview method at the study's stage for
+    one with a project, then the session's own instructions.
     """
     blocks = [CONSULTANT]
     project = session.project
-    if project is not None:
+    if project is None:
+        blocks.append(CHAT)
+    else:
         try:
             root: Path | None = project_dir(project)
         except WorkspaceNotReadyError:

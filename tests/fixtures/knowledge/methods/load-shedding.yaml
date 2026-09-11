@@ -1,0 +1,29 @@
+id: load-shedding
+title: Load shedding as a price cap
+family: markets-and-prices
+what: >-
+  Adds a load-shedding generator at every bus so scarcity prices are capped
+  at its marginal cost.
+when_to_use:
+- marginal prices spike without bound
+models:
+- model: pypsa-eur
+  version_anchor:
+    ref: abc123
+    date: '2026-01-01'
+  execution:
+  - kind: config
+    key: solving.options.load_shedding
+    value: true
+    note: switch on the load-shedding generators.
+  - kind: invocation
+    note: no target changes needed.
+- model: pypsa-earth
+  version_anchor:
+    ref: def456
+    date: '2026-01-01'
+  execution:
+  - kind: config
+    key: solving.options.load_shedding
+    value: true
+    note: switch on the load-shedding generators.

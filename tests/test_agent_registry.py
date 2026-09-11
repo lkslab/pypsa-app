@@ -14,10 +14,12 @@ import pytest
 from agent.registry import (
     RegistryError,
     coverage,
+    expand_technology,
     query,
     record_ids,
     registry_dir,
     resolve_technology,
+    technologies_present,
 )
 
 FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
@@ -42,7 +44,57 @@ def test_resolve_technology_is_case_insensitive() -> None:
     assert resolve_technology(FIXTURE_ROOT, "OFFSHORE") == "wind_offshore"
 
 
+# --- expand_technology ---------------------------------------------------
+
+
+def test_expand_technology_covers_the_prefixed_family() -> None:
+    assert expand_technology(FIXTURE_ROOT, "wind power") == [
+        "wind",
+        "wind_offshore",
+        "wind_onshore",
+    ]
+
+
+def test_expand_technology_aggregate_covers_its_group() -> None:
+    family = expand_technology(FIXTURE_ROOT, "renewables")
+
+    assert family[0] == "renewables"
+    assert {"solar", "wind_offshore", "wind_onshore", "wind"} <= set(family)
+    assert "coal" not in family
+
+
+def test_expand_technology_leaf_is_itself() -> None:
+    assert expand_technology(FIXTURE_ROOT, "offshore") == ["wind_offshore"]
+
+
+def test_expand_technology_unknown_is_empty() -> None:
+    assert expand_technology(FIXTURE_ROOT, "warp") == []
+
+
+# --- technologies_present ------------------------------------------------
+
+
+def test_technologies_present_lists_the_country_and_bloc_tokens() -> None:
+    assert technologies_present(FIXTURE_ROOT, "DE", "targets") == [
+        "ALL",
+        "wind_offshore",
+        "wind_onshore",
+    ]
+
+
+def test_technologies_present_unknown_country_is_empty() -> None:
+    assert technologies_present(FIXTURE_ROOT, "XX", "targets") == []
+
+
 # --- query: targets, year bracketing ------------------------------------
+
+
+def test_query_accepts_a_collection_of_technologies() -> None:
+    rows = query(
+        FIXTURE_ROOT, "DE", "targets", technology=["wind_offshore", "wind_onshore"]
+    )
+
+    assert {r["technology"] for r in rows} == {"wind_offshore", "wind_onshore"}
 
 
 def test_query_targets_off_milestone_year_brackets_the_nearest_rows() -> None:

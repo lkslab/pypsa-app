@@ -199,11 +199,6 @@ export default function RunsListPage() {
             <>
               <div className="flex min-w-0 max-w-36 items-center gap-2 md:max-w-72">
                 <div className="min-w-0 truncate font-medium">{r.workflow}</div>
-                {r.kind === "baseline" && (
-                  <Badge variant="outline" className="shrink-0">
-                    Baseline
-                  </Badge>
-                )}
                 {r.kind === "bundle" && (
                   <Badge variant="outline" className="shrink-0">
                     Bundle

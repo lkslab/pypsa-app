@@ -4,10 +4,12 @@ Re-expresses zygon's plotter.md for the card route only. This deployment has
 no fork route and no freehand scripts, so the whole surface is two tools:
 list the card index, render one card. A 422 from the render call carries the
 card's legal params and becomes a `ModelRetry`, so the model self-corrects
-once instead of improvising around the schema. The run itself goes through
-`subagent.run_nested`: the outer turn's model and `RunUsage`, so its tokens
-count as part of the turn, and every nested tool call forwarded to the
-outer stream tagged "plotter".
+once instead of improvising around the schema. The dispatch fixes which
+networks the card reads (one source with an optional reference, a pair, or
+a labelled set); the plotter picks the card whose shape matches. The run
+itself goes through `subagent.run_nested`: the outer turn's model and
+`RunUsage`, so its tokens count as part of the turn, and every nested tool
+call forwarded to the outer stream tagged "plotter".
 """
 
 import json
@@ -34,6 +36,14 @@ covers the request, call render_card with its plot_id and the params the
 index describes. If render_card's params are rejected, the error names the
 legal values, self-correct once from that message, do not improvise around
 the schema.
+
+The dispatch fixes which networks the card reads. One source renders a
+single-network card on it, with the reference (when given) as its
+comparison; two sources render compare_runs, the first the reference; two
+or more render compare_scenarios or a comparative-series card, the first
+the reference every delta is measured against. Never pick a card whose
+shape does not match the sources you were given, and never read a network
+the dispatch did not name.
 
 Re-read the index yourself even when the dispatch says no card fits, that
 assertion is not evidence. If a card covers the request as it stands, use it
@@ -76,8 +86,11 @@ class PlotFailure(BaseModel):
 @dataclass
 class PlotterDeps:
     turn: TurnDeps
-    source: dict[str, Any]
-    reference: str
+    # The networks the card reads, `FigureSource` dicts; the first is the
+    # reference of a comparison.
+    sources: list[dict[str, Any]]
+    # A single-network card's comparison network, or None.
+    reference: dict[str, Any] | None = None
 
 
 plotter_agent: Agent[PlotterDeps, PlotOutcome | PlotFailure] = Agent(
@@ -111,14 +124,15 @@ async def render_card_impl(
     deps: TurnDeps,
     plot_id: str,
     params: dict[str, Any],
-    source: dict[str, Any],
-    reference: str,
+    sources: list[dict[str, Any]],
+    reference: dict[str, Any] | None,
     slug: str | None,
 ) -> dict[str, Any]:
     """Render one card over the figures back-channel.
 
-    A 422 carries the card's legal params in its detail and becomes a
-    `ModelRetry`, so the model self-corrects once against that message.
+    A 422 carries the card's legal params (or the shape the card takes) in
+    its detail and becomes a `ModelRetry`, so the model self-corrects once
+    against that message.
     """
     try:
         response = await deps.http.post(
@@ -127,7 +141,7 @@ async def render_card_impl(
             json={
                 "plot_id": plot_id,
                 "params": params,
-                "source": source,
+                "sources": sources,
                 "reference": reference,
                 "slug": slug,
             },
@@ -158,23 +172,26 @@ async def render_card(
     params: dict[str, Any],
     slug: str | None = None,
 ) -> dict[str, Any]:
-    """Render one card against the dispatch's source and reference.
+    """Render one card against the dispatch's sources and reference.
 
     On a params error the message lists the legal values, self-correct once.
     """
     return await render_card_impl(
-        ctx.deps.turn, plot_id, params, ctx.deps.source, ctx.deps.reference, slug
+        ctx.deps.turn, plot_id, params, ctx.deps.sources, ctx.deps.reference, slug
     )
 
 
 def _dispatch_prompt(
-    request: str, source: dict[str, Any], reference: str, nearest_card: str | None
+    request: str,
+    sources: list[dict[str, Any]],
+    reference: dict[str, Any] | None,
+    nearest_card: str | None,
 ) -> str:
     """The nested run's user prompt: the request verbatim plus its framing."""
     lines = [
         f"Request: {request}",
-        f"Source: {json.dumps(source)}",
-        f"Reference: {reference}",
+        f"Sources: {json.dumps(sources)}",
+        f"Reference: {json.dumps(reference) if reference is not None else 'none'}",
     ]
     if nearest_card:
         lines.append(
@@ -188,8 +205,8 @@ async def run_plotter(
     deps: TurnDeps,
     *,
     request: str,
-    source: dict[str, Any],
-    reference: str,
+    sources: list[dict[str, Any]],
+    reference: dict[str, Any] | None,
     nearest_card: str | None,
     usage: RunUsage,
     parent_id: str | None = None,
@@ -200,8 +217,8 @@ async def run_plotter(
     calls show under it. A run that never produces an outcome comes back as
     `PlotFailure` rather than raising into the outer turn.
     """
-    plotter_deps = PlotterDeps(turn=deps, source=source, reference=reference)
-    prompt = _dispatch_prompt(request, source, reference, nearest_card)
+    plotter_deps = PlotterDeps(turn=deps, sources=sources, reference=reference)
+    prompt = _dispatch_prompt(request, sources, reference, nearest_card)
     return await run_nested(
         plotter_agent,
         prompt,

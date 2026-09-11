@@ -183,7 +183,8 @@ async def test_snakemake_dry_run_builds_argv_with_n_first(deps: TurnDeps) -> Non
     )
 
     argv = rec.calls[0]["argv"]
-    assert argv == ["snakemake", "-n", "--configfile", "config.yaml", "-p", "all"]
+    # --configfile last: it takes several files and would swallow the target.
+    assert argv == ["snakemake", "-n", "-p", "all", "--configfile", "config.yaml"]
     assert result["exit_code"] == 0
 
 
@@ -548,7 +549,9 @@ async def test_exec_tools_hidden_without_exec_config(deps: TurnDeps) -> None:
     names = await tool_names(deps)
 
     assert names & EXEC_TOOLS == set()
-    assert {"list_networks", "save_report"} <= names
+    assert "list_networks" in names
+    # A project session's report is report.md, never an app report document.
+    assert "save_report" not in names
 
 
 async def test_exec_tools_hidden_without_project(deps: TurnDeps) -> None:

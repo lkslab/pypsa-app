@@ -5,7 +5,11 @@ from pypsa_app.backend.referee.bundle import (
     Bundle,
     Justification,
     check_bundle,
+    effective_scenarios,
     fold,
+    fold_scenario,
+    is_run_key,
+    scenario_iteration_id,
 )
 
 VALID_BUNDLE = """
@@ -356,3 +360,223 @@ def test_justification_dumps_the_card_key() -> None:
     jb = Justification(book="demand", card="load", rung="L1")
 
     assert jb.model_dump() == {"book": "demand", "card": "load", "rung": "L1"}
+
+
+# --- scenarios, methods, reserved keys ---------------------------------------
+
+_CHANGE = """
+        - kind: config
+          payload:
+            key: "{key}"
+            value: {value}
+          justified_by:
+            book: generation_conversion
+            card: heat-pumps
+            rung: L1
+"""
+
+
+def _scenario_bundle(scenarios: str, *, methods: str = "[]", extra: str = "") -> str:
+    return f"""
+schema_version: "1"
+problem: "p"
+model: pypsa-eur
+version_anchor:
+  ref: "abc123"
+  date: "2026-08-01"
+methods: {methods}
+iterations:
+  - id: 1
+    trigger:
+      kind: initial
+    changes:
+      - kind: config
+        payload:
+          key: "sector.heat_pump_sink_T"
+          value: 55
+        justified_by:
+          book: generation_conversion
+          card: heat-pumps
+          rung: L1
+{extra}
+    scenarios:
+{scenarios}
+"""
+
+
+TWO_SCENARIOS = """
+      - name: reference
+        changes: []
+      - name: tight-cap
+        changes:
+        - kind: config
+          payload:
+            key: "co2_budget.upper.2040"
+            value: 0.2
+          justified_by:
+            book: tracker
+            card: emissions_target
+            rung: L0
+        - kind: config
+          payload:
+            key: "co2_budget.upper.2040"
+            value: 0.1
+          justified_by:
+            book: tracker
+            card: emissions_target
+            rung: L0
+"""
+
+
+def test_scenarios_parse_and_fold_last_write_wins() -> None:
+    bundle, verdict = check_bundle(_scenario_bundle(TWO_SCENARIOS, methods="[pathway]"))
+
+    assert bundle is not None
+    assert not verdict.failed
+    assert bundle.methods == ["pathway"]
+    scenarios = effective_scenarios(bundle)
+    assert [s.name for s in scenarios] == ["reference", "tight-cap"]
+    folded = fold_scenario(1, scenarios[1])
+    assert [addr for addr, _ in folded] == ["1/tight-cap/1"]
+    assert folded[0][1].payload.value == 0.1
+
+
+def test_no_scenarios_is_an_empty_set() -> None:
+    bundle, _ = check_bundle(VALID_BUNDLE)
+    assert bundle is not None
+
+    assert effective_scenarios(bundle) == []
+    assert scenario_iteration_id(bundle) == 2
+    assert bundle.methods == []
+
+
+def test_newest_iteration_declaring_scenarios_wins() -> None:
+    text = (
+        _scenario_bundle(TWO_SCENARIOS).rstrip("\n")
+        + """
+  - id: 2
+    trigger:
+      kind: user-request
+    changes: []
+    scenarios:
+      - name: only
+        changes: []
+  - id: 3
+    trigger:
+      kind: user-request
+    changes: []
+"""
+    )
+    bundle, verdict = check_bundle(text)
+
+    assert bundle is not None
+    assert not verdict.failed
+    assert [s.name for s in effective_scenarios(bundle)] == ["only"]
+    assert scenario_iteration_id(bundle) == 2
+
+
+def test_duplicate_scenario_name_fails() -> None:
+    scenarios = """
+      - name: a
+        changes: []
+      - name: a
+        changes: []
+"""
+    _bundle, verdict = check_bundle(_scenario_bundle(scenarios))
+
+    assert "scenario-duplicate" in [f.code for f in verdict.findings]
+
+
+def test_the_default_run_name_is_reserved_among_several_scenarios() -> None:
+    scenarios = """
+      - name: study
+        changes: []
+      - name: b
+        changes: []
+"""
+    _bundle, verdict = check_bundle(_scenario_bundle(scenarios))
+
+    assert "scenario-name-reserved" in [f.code for f in verdict.findings]
+
+
+def test_a_single_scenario_may_use_the_default_run_name() -> None:
+    scenarios = """
+      - name: study
+        changes: []
+"""
+    _bundle, verdict = check_bundle(_scenario_bundle(scenarios))
+
+    assert "scenario-name-reserved" not in [f.code for f in verdict.findings]
+
+
+def test_a_scenario_name_must_be_a_slug() -> None:
+    scenarios = """
+      - name: "Tight Cap"
+        changes: []
+"""
+    bundle, verdict = check_bundle(_scenario_bundle(scenarios))
+
+    assert bundle is None
+    assert "schema" in [f.code for f in verdict.findings]
+
+
+def test_a_scenario_change_cannot_supersede() -> None:
+    scenarios = """
+      - name: a
+        changes:
+        - kind: config
+          payload:
+            key: "co2_budget.upper.2040"
+            value: 0.2
+          justified_by:
+            book: tracker
+            card: emissions_target
+            rung: L0
+          supersedes: "1/0"
+"""
+    _bundle, verdict = check_bundle(_scenario_bundle(scenarios))
+
+    assert "scenario-supersedes" in [f.code for f in verdict.findings]
+
+
+def test_run_keys_are_reserved_in_common_and_scenario_changes() -> None:
+    text = """
+schema_version: "1"
+problem: "p"
+model: pypsa-eur
+version_anchor:
+  ref: "abc123"
+  date: "2026-08-01"
+iterations:
+  - id: 1
+    trigger:
+      kind: initial
+    changes:
+      - kind: config
+        payload:
+          key: "run.name"
+          value: "mine"
+        justified_by:
+          book: tracker
+          card: question
+          rung: L0
+    scenarios:
+      - name: a
+        changes:
+        - kind: config
+          payload:
+            key: "run.prefix"
+            value: "x"
+          justified_by:
+            book: tracker
+            card: question
+            rung: L0
+"""
+    bundle, verdict = check_bundle(text)
+
+    assert bundle is not None
+    fails = [f for f in verdict.findings if f.code == "run-key-reserved"]
+    assert len(fails) == 2
+    assert is_run_key("run")
+    assert is_run_key("run.name")
+    assert not is_run_key("running.name")

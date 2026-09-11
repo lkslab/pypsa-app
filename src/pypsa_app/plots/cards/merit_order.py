@@ -273,9 +273,9 @@ def main() -> None:  # noqa: PLR0912, PLR0915 (ported verbatim from zygon's meri
     if ref is not None:
         ref_picked = pick_nodes(ref, p["nodes"], strict=False)
         if ref_picked is None or snap not in ref.snapshots:
-            print(  # noqa: T201 (the card contract's stderr note for a downgraded baseline curve)
+            print(  # noqa: T201 (the card contract's stderr note for a downgraded reference curve)
                 "reference: nodes or snapshot not present in the reference "
-                "network -- baseline curve skipped",
+                "network -- reference curve skipped",
                 file=sys.stderr,
             )
         else:
@@ -350,7 +350,7 @@ def main() -> None:  # noqa: PLR0912, PLR0915 (ported verbatim from zygon's meri
     )
     if ref_curve is not None and not ref_curve.empty:
         rcum = ref_curve.cap_gw.cumsum().to_numpy()
-        # the baseline outline follows the same convention: its band tops
+        # the reference outline follows the same convention: its band tops
         # out at the centered band's upper edge
         ref_costs = ref_curve.cost_eur_mwh.to_numpy()
         rcost = np.where(ref_costs < FLOOR, FLOOR / 2, ref_costs)
@@ -358,7 +358,7 @@ def main() -> None:  # noqa: PLR0912, PLR0915 (ported verbatim from zygon's meri
             np.concatenate([[0.0], rcum]),
             np.concatenate([rcost, rcost[-1:]]),
             where="post",
-            color=house_style.THEME["baseline"],
+            color=house_style.THEME["reference"],
             lw=1.3,
             zorder=5,
         )
@@ -370,7 +370,7 @@ def main() -> None:  # noqa: PLR0912, PLR0915 (ported verbatim from zygon's meri
     if ref_curve is not None and not ref_curve.empty:
         handles.append(
             Line2D(
-                [], [], color=house_style.THEME["baseline"], lw=1.3, label="baseline"
+                [], [], color=house_style.THEME["reference"], lw=1.3, label="reference"
             )
         )
     ax.legend(handles=handles, fontsize=9)
@@ -418,11 +418,11 @@ def main() -> None:  # noqa: PLR0912, PLR0915 (ported verbatim from zygon's meri
                     y=np.concatenate([rcost, rcost[-1:]]),
                     mode="lines",
                     line={
-                        "color": house_style.THEME["baseline"],
+                        "color": house_style.THEME["reference"],
                         "width": 1.3,
                         "shape": "hv",
                     },
-                    name="baseline",
+                    name="reference",
                 )
             )
         if floored.any():
@@ -546,11 +546,13 @@ def main() -> None:  # noqa: PLR0912, PLR0915 (ported verbatim from zygon's meri
     if mean_price is not None:
         numbers["mean_nodal_price_eur_mwh"] = round(mean_price, 1)
     if ref_curve is not None:
-        numbers["baseline_load_gw"] = (
+        numbers["reference_load_gw"] = (
             round(ref_load_gw, 2) if ref_load_gw is not None else None
         )
-        numbers["baseline_available_gw_total"] = round(float(ref_curve.cap_gw.sum()), 2)
-        numbers["baseline_clearing"] = clearing_unit(ref_curve, ref_load_gw or 0.0)
+        numbers["reference_available_gw_total"] = round(
+            float(ref_curve.cap_gw.sum()), 2
+        )
+        numbers["reference_clearing"] = clearing_unit(ref_curve, ref_load_gw or 0.0)
 
     lib.finish(args.outdir, PLOT_ID, p, args.source, numbers, caption, fig, pfig)
 

@@ -21,6 +21,12 @@ from pypsa_app.backend.referee.verdict import Verdict
 Rung = Literal["L0", "L1", "L2", "L3", "L4", "L5"]
 ModelName = Literal["pypsa-eur", "pypsa-earth"]
 
+# A scenario name doubles as the run's `run.name` and a path segment under
+# the session's runs directory, so it is a plain slug.
+SCENARIO_SLUG_RE = r"^[a-z0-9][a-z0-9-]{0,39}$"
+# The run name of a study that declares no scenarios.
+DEFAULT_SCENARIO = "study"
+
 # Which boundary-ladder rungs legitimately justify which change kind. Ported
 # verbatim from zygon referee/common.py KIND_RUNGS (there a dict of sets).
 KIND_RUNGS: dict[str, tuple[Rung, ...]] = {
@@ -131,11 +137,11 @@ class VerifyNetwork(BaseModel):
 
 
 class Invocation(BaseModel):
-    """Extra workflow heads a bundle's run must build, beyond the baseline
+    """Extra workflow heads a bundle's run must build, beyond the model
     profile. `targets`/`replace_verify_networks` REPLACE the profile's own
-    lists, for mode flips that make the baseline heads unbuildable.
+    lists, for mode flips that make the profile's heads unbuildable.
     `extra_targets`/`verify_networks` EXTEND them, the default whenever the
-    baseline heads stay buildable. Types zygon's contracts/BUNDLE.schema.yaml
+    profile's heads stay buildable. Types zygon's contracts/BUNDLE.schema.yaml
     `invocation` block verbatim.
     """
 
@@ -177,10 +183,22 @@ class RunRecord(BaseModel):
     note: str | None = None
 
 
+class Scenario(BaseModel):
+    """One case of a study: a name and only the config changes that differ
+    in that case, laid over the iteration's common changes. A study that
+    compares nothing declares none and runs as `DEFAULT_SCENARIO`."""
+
+    name: str = Field(pattern=SCENARIO_SLUG_RE)
+    changes: list[ConfigChange] = Field(default_factory=list)
+
+
 class Iteration(BaseModel):
     id: int
     trigger: Trigger
     changes: list[Change] = Field(default_factory=list)
+    # The scenario set as of this iteration; the newest iteration that
+    # declares any replaces the set wholesale (see `effective_scenarios`).
+    scenarios: list[Scenario] = Field(default_factory=list)
     extraction: list[Extraction] = Field(default_factory=list)
     run: RunRecord | None = None
 
@@ -193,7 +211,16 @@ class Bundle(BaseModel):
     # Optional, additive workflow-head overrides applied at submit time.
     # The referee's own checks never branch on it.
     invocation: Invocation | None = None
+    # Method cards whose own config entries the fold applies underneath the
+    # bundle's changes. Explicit, so the fold is deterministic from the text.
+    methods: list[str] = Field(default_factory=list)
     iterations: list[Iteration] = Field(min_length=1)
+
+
+def is_run_key(key: str) -> bool:
+    """Whether a dotted config key lands in pypsa-eur's `run:` block, which
+    the harness owns (`run.name` is set per scenario)."""
+    return key == "run" or key.startswith("run.")
 
 
 def _loc_path(error: ErrorDetails) -> str:
@@ -252,6 +279,9 @@ def _check_cross_field(bundle: Bundle, verdict: Verdict) -> None:
                     f"{change.justified_by.rung} (allowed: {list(allowed)})",
                 )
 
+            if isinstance(change, ConfigChange) and is_run_key(change.payload.key):
+                verdict.fail("run-key-reserved", _run_key_msg(addr, change))
+
             if isinstance(change, (CodeChange, RuleChange)):
                 touched = change.payload.file
                 prior = file_history.get(touched, [])
@@ -265,6 +295,52 @@ def _check_cross_field(bundle: Bundle, verdict: Verdict) -> None:
                 file_history.setdefault(touched, []).append(addr)
 
             addresses.add(addr)
+
+        _check_scenarios(iteration, verdict)
+
+
+def _run_key_msg(addr: str, change: ConfigChange) -> str:
+    return (
+        f"{addr}: '{change.payload.key}' is set by the harness per scenario, "
+        "never by a bundle"
+    )
+
+
+def _check_scenarios(iteration: Iteration, verdict: Verdict) -> None:
+    """Scenario names are unique per iteration, never the no-scenario run
+    name when there is more than one, and scenario changes are plain config
+    changes: no supersession, no run keys."""
+    seen: set[str] = set()
+    for scenario in iteration.scenarios:
+        if scenario.name in seen:
+            verdict.fail(
+                "scenario-duplicate",
+                f"iteration {iteration.id}: scenario '{scenario.name}' declared twice",
+            )
+        seen.add(scenario.name)
+        if scenario.name == DEFAULT_SCENARIO and len(iteration.scenarios) > 1:
+            verdict.fail(
+                "scenario-name-reserved",
+                f"iteration {iteration.id}: '{DEFAULT_SCENARIO}' is the run name "
+                "of a study without scenarios, name this case after what it is",
+            )
+        for idx, change in enumerate(scenario.changes):
+            addr = f"{iteration.id}/{scenario.name}/{idx}"
+            if change.supersedes is not None:
+                verdict.fail(
+                    "scenario-supersedes",
+                    f"{addr}: a scenario change cannot supersede, a later "
+                    "iteration redeclares the scenario set instead",
+                )
+            if change.justified_by.rung not in KIND_RUNGS["config"]:
+                verdict.fail(
+                    "kind-rung-mismatch",
+                    f"{addr}: a 'config' change cannot be justified by "
+                    f"{change.justified_by.rung} "
+                    f"(allowed: {list(KIND_RUNGS['config'])})",
+                )
+            if is_run_key(change.payload.key):
+                verdict.fail("run-key-reserved", _run_key_msg(addr, change))
 
 
 def check_bundle(text: str) -> tuple[Bundle | None, Verdict]:
@@ -317,3 +393,32 @@ def fold(bundle: Bundle) -> list[tuple[str, Change]]:
             effective.append((addr, change))
     effective.extend(config_last.values())
     return effective
+
+
+def effective_scenarios(bundle: Bundle) -> list[Scenario]:
+    """The study's scenario set: the newest iteration that declares any
+    scenario wins wholesale; empty when no iteration declares one."""
+    for iteration in reversed(bundle.iterations):
+        if iteration.scenarios:
+            return list(iteration.scenarios)
+    return []
+
+
+def fold_scenario(
+    iteration_id: int, scenario: Scenario
+) -> list[tuple[str, ConfigChange]]:
+    """A scenario's effective (address, change) pairs, last-write-wins per
+    key, addressed `"{iteration.id}/{name}/{idx}"`."""
+    last: dict[str, tuple[str, ConfigChange]] = {}
+    for idx, change in enumerate(scenario.changes):
+        last[change.payload.key] = (f"{iteration_id}/{scenario.name}/{idx}", change)
+    return list(last.values())
+
+
+def scenario_iteration_id(bundle: Bundle) -> int:
+    """The id of the iteration whose scenario set is in effect, or the last
+    iteration's when none declares any."""
+    for iteration in reversed(bundle.iterations):
+        if iteration.scenarios:
+            return iteration.id
+    return bundle.iterations[-1].id

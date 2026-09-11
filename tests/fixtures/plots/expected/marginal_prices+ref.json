@@ -1,5 +1,5 @@
 {
- "baseline_mean_price_eur_mwh": {
+ "reference_mean_price_eur_mwh": {
   "AC": 680.82,
   "H2": 618.03,
   "battery": 549.48

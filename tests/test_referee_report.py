@@ -115,36 +115,49 @@ def _pre_bundle_report(tmp_path: Path) -> str:
         "<!-- z:modelling-ansatz -->\n",
         _filled_bullets("<!-- z:modelling-ansatz -->", 4, "ansatz"),
     )
-    text = text.replace(
+    return text.replace(
         "<!-- z:policy-context -->\n",
         _filled_bullets("<!-- z:policy-context -->", 3, "policy"),
     )
-    src = _figure_dir(tmp_path, "1-assumptions", "assumptions")
+
+
+def _with_energy_flows(tmp_path: Path, text: str) -> str:
+    src = _figure_dir(tmp_path, "1-energy_flows", "energy_flows")
     return text.replace(
-        "<!-- z:fig-assumptions -->\n",
-        f"<!-- z:fig-assumptions -->\n![assumptions]({src})\n",
+        "<!-- z:fig-energy-flows -->\n",
+        f"<!-- z:fig-energy-flows -->\n![flows]({src})\n",
     )
 
 
-def test_matching_figure_satisfies_required_figure_at_pre_bundle(
+def test_matching_figure_satisfies_required_figure_at_post_oracle(
     tmp_path: Path,
 ) -> None:
-    text = _pre_bundle_report(tmp_path)
+    text = _with_energy_flows(tmp_path, _pre_bundle_report(tmp_path))
     _write(tmp_path, text)
+
+    verdict = check_report(tmp_path, "post-oracle")
+
+    ok_codes = [f.code for f in verdict.findings if f.level == "pass"]
+    assert "figure-energy-flows" in ok_codes
+    fail_codes = [f.code for f in verdict.findings if f.level == "fail"]
+    assert "figure-energy-flows" not in fail_codes
+
+
+def test_no_figure_is_required_before_post_oracle(tmp_path: Path) -> None:
+    """Nothing runs before the bundle, so no section asks for a figure earlier."""
+    _write(tmp_path, _pre_bundle_report(tmp_path))
 
     verdict = check_report(tmp_path, "pre-bundle")
 
-    ok_codes = [f.code for f in verdict.findings if f.level == "pass"]
-    assert "figure-assumptions" in ok_codes
-    fail_codes = [f.code for f in verdict.findings if f.level == "fail"]
-    assert "figure-assumptions" not in fail_codes
+    assert not verdict.failed
+    assert all(sec.required_from == "post-oracle" for sec in SECTIONS if sec.figures)
 
 
 def test_figure_todo_instructs_embedding_under_the_figures_prefix() -> None:
     """The scaffold's TODO must match how the plot tool's figure_id resolves:
     session-relative under `figures/`, never the bare figure_id."""
     fig = next(
-        fig for sec in SECTIONS for fig in sec.figures if fig.id == "assumptions"
+        fig for sec in SECTIONS for fig in sec.figures if fig.id == "energy-flows"
     )
 
     todo = _figure_todo(fig)
@@ -159,10 +172,10 @@ def test_embed_in_the_todo_instructed_form_satisfies_the_figure_slot(
     `![...](figures/<figure_id>)` with the tool's own figure_id
     (`<index>-<card>/figure.png`). That embed must resolve against the
     rendered triple the plot tool actually writes under the session dir."""
-    figure_id = "1-assumptions/figure.png"
-    fig_dir = tmp_path / "figures" / "1-assumptions"
+    figure_id = "1-energy_flows/figure.png"
+    fig_dir = tmp_path / "figures" / "1-energy_flows"
     fig_dir.mkdir(parents=True)
-    (fig_dir / "meta.json").write_text(json.dumps({"plot_id": "assumptions"}))
+    (fig_dir / "meta.json").write_text(json.dumps({"plot_id": "energy_flows"}))
     (fig_dir / "figure.png").write_bytes(b"")
 
     text = report_scaffold(title="Battery sizing for GB 2035")
@@ -179,42 +192,28 @@ def test_embed_in_the_todo_instructed_form_satisfies_the_figure_slot(
         _filled_bullets("<!-- z:policy-context -->", 3, "policy"),
     )
     text = text.replace(
-        "<!-- z:fig-assumptions -->\n",
-        f"<!-- z:fig-assumptions -->\n![house assumptions](figures/{figure_id})\n",
+        "<!-- z:fig-energy-flows -->\n",
+        f"<!-- z:fig-energy-flows -->\n![flows](figures/{figure_id})\n",
     )
     _write(tmp_path, text)
 
-    verdict = check_report(tmp_path, "pre-bundle")
+    verdict = check_report(tmp_path, "post-oracle")
 
     ok_codes = [f.code for f in verdict.findings if f.level == "pass"]
     fail_codes = [f.code for f in verdict.findings if f.level == "fail"]
-    assert "figure-assumptions" in ok_codes
-    assert "figure-assumptions" not in fail_codes
+    assert "figure-energy-flows" in ok_codes
+    assert "figure-energy-flows" not in fail_codes
 
 
-def test_run_prefix_none_skips_provenance(tmp_path: Path) -> None:
+def test_no_run_prefixes_skips_provenance(tmp_path: Path) -> None:
     text = _pre_bundle_report(tmp_path)
-    # complete Validation's remaining figures so fill-order does not block Results
-    for name, plot_id, params in (
-        ("2-fleet", "network_map", {"layer": "fleet"}),
-        ("3-grid", "network_map", {"layer": "grid"}),
-        ("4-demand", "demand_validation", {}),
-    ):
-        src = _figure_dir(tmp_path, name, plot_id, params)
-        anchor = {
-            "2-fleet": "<!-- z:fig-fleet -->",
-            "3-grid": "<!-- z:fig-grid -->",
-            "4-demand": "<!-- z:fig-demand -->",
-        }[name]
-        text = text.replace(anchor + "\n", f"{anchor}\n![x]({src})\n")
-
     src = _figure_dir(tmp_path, "5-result", "compare_runs")
     text = text.replace(
         "<!-- z:fig-result -->\n", f"<!-- z:fig-result -->\n![x]({src})\n"
     )
     _write(tmp_path, text)
 
-    verdict = check_report(tmp_path, "post-oracle", run_prefix=None)
+    verdict = check_report(tmp_path, "post-oracle", run_prefixes=[])
 
     skip_codes = [f.code for f in verdict.findings if f.level == "skip"]
     assert "figure-result" in skip_codes
@@ -293,15 +292,15 @@ def test_embed_escaping_session_dir_is_unsatisfied_and_leaks_no_path(
         _filled_bullets("<!-- z:policy-context -->", 3, "policy"),
     )
     text = text.replace(
-        "<!-- z:fig-assumptions -->\n",
-        "<!-- z:fig-assumptions -->\n![x](../secret/figure.png)\n",
+        "<!-- z:fig-energy-flows -->\n",
+        "<!-- z:fig-energy-flows -->\n![x](../secret/figure.png)\n",
     )
     _write(sdir, text)
 
-    verdict = check_report(sdir, "pre-bundle")
+    verdict = check_report(sdir, "post-oracle")
 
     ok_codes = [f.code for f in verdict.findings if f.level == "pass"]
-    assert "figure-assumptions" not in ok_codes
+    assert "figure-energy-flows" not in ok_codes
     for finding in verdict.findings:
         assert str(tmp_path) not in finding.msg
         assert str(outside) not in finding.msg
@@ -317,7 +316,7 @@ def test_results_prose_ahead_of_incomplete_earlier_section_fails_fill_order(
     )
     _write(tmp_path, text)
 
-    verdict = check_report(tmp_path, "post-oracle", run_prefix=None)
+    verdict = check_report(tmp_path, "post-oracle", run_prefixes=[])
 
     fail_codes = [f.code for f in verdict.findings if f.level == "fail"]
     assert "fill-order" in fail_codes
@@ -462,3 +461,31 @@ def test_scaffold_still_has_zero_fails_with_knowledge_root(tmp_path: Path) -> No
     verdict = check_report(tmp_path, "scoping", knowledge_root=FIXTURE_ROOT)
 
     assert verdict.failed is False
+
+
+def test_a_run_citing_figure_may_cite_any_run_of_the_set(tmp_path: Path) -> None:
+    """A set card's source lists several run ids; naming any of the settled
+    set's runs satisfies the provenance check, naming none fails it."""
+    text = _pre_bundle_report(tmp_path)
+    fig_dir = tmp_path / "figures" / "5-result"
+    fig_dir.mkdir(parents=True)
+    (fig_dir / "meta.json").write_text(
+        json.dumps(
+            {
+                "plot_id": "compare_scenarios",
+                "source": {"networks": [{"run_id": "run-a"}, {"run_id": "run-b"}]},
+            }
+        )
+    )
+    (fig_dir / "figure.png").write_bytes(b"")
+    text = text.replace(
+        "<!-- z:fig-result -->\n",
+        "<!-- z:fig-result -->\n![x](figures/5-result/figure.png)\n",
+    )
+    _write(tmp_path, text)
+
+    cited = check_report(tmp_path, "post-oracle", run_prefixes=["run-b", "run-c"])
+    uncited = check_report(tmp_path, "post-oracle", run_prefixes=["run-z"])
+
+    assert "figure-result" in [f.code for f in cited.findings if f.level == "pass"]
+    assert "figure-result" in [f.code for f in uncited.findings if f.level == "fail"]

@@ -505,9 +505,9 @@ export interface paths {
          * @description Run the report and tracker checks at stage. Read-only, scaffolds on first read.
          *
          *     Registered ahead of ``/artifacts/{name}`` so "check" is never swallowed as
-         *     an artifact name. ``run_prefix`` is only looked up for stage
-         *     ``post-oracle``, the newest completed bundle run of the session if one
-         *     exists, else None.
+         *     an artifact name. ``run_prefixes`` is only looked up for stage
+         *     ``post-oracle``: the run ids of the session's newest settled bundle
+         *     submission, empty when none has settled.
          */
         get: operations["check_agent_artifacts_api_v1_agent_artifacts_check_get"];
         put?: never;
@@ -564,57 +564,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/agent/baseline": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Agent Baseline
-         * @description The session project's baseline run for ``variant``, or 404 without one.
-         */
-        get: operations["get_agent_baseline_api_v1_agent_baseline_get"];
-        put?: never;
-        /**
-         * Create Agent Baseline
-         * @description Find or dispatch the session project's baseline run.
-         *
-         *     Backend selection mirrors `create_agent_run`: the caller picks one only
-         *     when more than one is available, `ensure_baseline` then refuses anything
-         *     but the local backend.
-         */
-        post: operations["create_agent_baseline_api_v1_agent_baseline_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/agent/baseline/variants": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Agent Baseline Variants
-         * @description The model's config variant names, default variant first.
-         *
-         *     A pure knowledge-base lookup, unscoped to the session's project. Still
-         *     turn-token gated, like every other back-channel route.
-         */
-        get: operations["get_agent_baseline_variants_api_v1_agent_baseline_variants_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/agent/bundle/submit": {
         parameters: {
             query?: never;
@@ -626,10 +575,10 @@ export interface paths {
         put?: never;
         /**
          * Create Agent Bundle Submit
-         * @description Gate the session's bundle.yaml and dispatch it as a bundle run.
+         * @description Gate the session's bundle.yaml and dispatch one run per scenario.
          *
-         *     No request body. The model, variant, and every input are read off the
-         *     session's own artifacts, never handed in by the caller.
+         *     No request body. The model, the frame and every scenario are read off
+         *     the session's own artifacts, never handed in by the caller.
          */
         post: operations["create_agent_bundle_submit_api_v1_agent_bundle_submit_post"];
         delete?: never;
@@ -645,7 +594,15 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * List Agent Figures
+         * @description Every card the session has rendered so far, in index order.
+         *
+         *     What the report writer embeds: each entry carries the figure id its
+         *     markdown embed names, the plot id and params the report contract
+         *     matches, and the source a Results figure must cite.
+         */
+        get: operations["list_agent_figures_api_v1_agent_figures_get"];
         put?: never;
         /**
          * Create Agent Figure
@@ -803,8 +760,8 @@ export interface paths {
          *     The run's own flow keeps the row fresh (with the reconcile loop as crash
          *     net), so the status never calls snakedispatch. A failed run carries its
          *     log tail, the same lines the resume message shows, for the
-         *     diagnostician; a bundle run carries the network it produced and the
-         *     baseline it compares against, for the results analyst. A run not linked
+         *     diagnostician; a bundle run carries the network it produced, its
+         *     scenario and its sibling runs, for the results analyst. A run not linked
          *     to this session is a 404, same as a missing one, to not leak it.
          */
         get: operations["get_agent_run_api_v1_agent_runs__run_id__get"];
@@ -2105,8 +2062,8 @@ export interface components {
             /** Passed */
             passed: boolean;
             report: components["schemas"]["Verdict"];
-            /** Run Prefix */
-            run_prefix: string | null;
+            /** Run Prefixes */
+            run_prefixes: string[];
             /**
              * Stage
              * @enum {string}
@@ -2115,67 +2072,14 @@ export interface components {
             tracker: components["schemas"]["Verdict"];
         };
         /**
-         * AgentBaselineRequest
-         * @description Ensure the session project's baseline run for a model and variant.
+         * AgentBundleRunSubmitted
+         * @description Where one scenario's run landed and what it will build.
          */
-        AgentBaselineRequest: {
-            /** Backend Id */
-            backend_id?: string | null;
-            /**
-             * Model
-             * @default pypsa-eur
-             * @enum {string}
-             */
-            model: "pypsa-eur" | "pypsa-earth";
-            /**
-             * Variant
-             * @default config.yaml
-             */
-            variant: string;
-        };
-        /** AgentBaselineResponse */
-        AgentBaselineResponse: {
-            /** Created */
-            created: boolean;
-            /** Name */
-            name: string;
-            /** Ready */
-            ready: boolean;
-            /**
-             * Run Id
-             * Format: uuid
-             */
-            run_id: string;
-            /** Solved Path */
-            solved_path: string;
-            status: components["schemas"]["RunStatus"];
-            /** Variant */
-            variant: string;
-        };
-        /** AgentBaselineVariants */
-        AgentBaselineVariants: {
-            /**
-             * Model
-             * @enum {string}
-             */
-            model: "pypsa-eur" | "pypsa-earth";
-            /** Variants */
-            variants: string[];
-        };
-        /**
-         * AgentBundleSubmitResponse
-         * @description Where a submitted bundle run landed and what it will build.
-         */
-        AgentBundleSubmitResponse: {
+        AgentBundleRunSubmitted: {
             /** Configfile */
             configfile: string;
             /** Manifest Path */
             manifest_path: string;
-            /**
-             * Model
-             * @enum {string}
-             */
-            model: "pypsa-eur" | "pypsa-earth";
             /** Name */
             name: string;
             /**
@@ -2183,11 +2087,26 @@ export interface components {
              * Format: uuid
              */
             run_id: string;
+            /** Scenario */
+            scenario: string;
             status: components["schemas"]["RunStatus"];
             /** Targets */
             targets: string[];
-            /** Variant */
-            variant: string;
+        };
+        /**
+         * AgentBundleSubmitResponse
+         * @description A submitted bundle: one run per scenario, in scenario order.
+         */
+        AgentBundleSubmitResponse: {
+            /**
+             * Model
+             * @enum {string}
+             */
+            model: "pypsa-eur" | "pypsa-earth";
+            /** Runs */
+            runs: components["schemas"]["AgentBundleRunSubmitted"][];
+            /** Submission */
+            submission: number;
         };
         /** AgentFigureCreatedResponse */
         AgentFigureCreatedResponse: {
@@ -2363,6 +2282,8 @@ export interface components {
         AgentRunStatusResponse: {
             /** Completed At */
             completed_at?: string | null;
+            /** Configfile */
+            configfile?: string | null;
             /** Exit Code */
             exit_code?: number | null;
             /** Jobs Finished */
@@ -2380,12 +2301,16 @@ export interface components {
              * Format: uuid
              */
             run_id: string;
+            /** Scenario */
+            scenario?: string | null;
+            /** Siblings */
+            siblings?: components["schemas"]["AgentSiblingRun"][];
             /** Status */
             status: string;
+            /** Submission */
+            submission?: number | null;
             /** Total Job Count */
             total_job_count?: number | null;
-            /** Variant */
-            variant?: string | null;
         };
         /** AgentSessionCreate */
         AgentSessionCreate: {
@@ -2446,6 +2371,22 @@ export interface components {
             name?: string | null;
             /** Project Id */
             project_id?: string | null;
+        };
+        /**
+         * AgentSiblingRun
+         * @description One run of a bundle submission, as its siblings see it.
+         */
+        AgentSiblingRun: {
+            /** Network Path */
+            network_path?: string | null;
+            /** Run Id */
+            run_id: string;
+            /** Scenario */
+            scenario: string;
+            /** Status */
+            status: string;
+            /** Verdict */
+            verdict?: string | null;
         };
         /**
          * AgentWorkspaceCreate
@@ -2858,41 +2799,29 @@ export interface components {
             };
             /** Plot Id */
             plot_id: string;
-            /**
-             * Reference
-             * @default auto
-             * @enum {string}
-             */
-            reference: "auto" | "none";
+            reference?: components["schemas"]["FigureSource"] | null;
             /** Slug */
             slug?: string | null;
-            source: components["schemas"]["FigureSource"];
+            /** Sources */
+            sources: components["schemas"]["FigureSource"][];
         };
         /**
          * FigureSource
-         * @description What network a card renders, resolved to a workdir path before the shell-out.
+         * @description One network a card reads: a bundle run's picked network or a workdir
+         *     file, resolved to a path before the shell-out.
          */
         FigureSource: {
             /**
              * Kind
              * @enum {string}
              */
-            kind: "baseline" | "network";
-            /**
-             * Model
-             * @default pypsa-eur
-             * @enum {string}
-             */
-            model: "pypsa-eur" | "pypsa-earth";
+            kind: "run" | "network";
+            /** Label */
+            label?: string | null;
             /** Path */
             path?: string | null;
             /** Run Id */
             run_id?: string | null;
-            /**
-             * Variant
-             * @default config.yaml
-             */
-            variant: string;
         };
         /**
          * Finding
@@ -3751,7 +3680,7 @@ export interface components {
              * @default study
              * @enum {string}
              */
-            kind: "study" | "baseline" | "bundle";
+            kind: "study" | "bundle";
             /**
              * Networks
              * @default []
@@ -3828,7 +3757,7 @@ export interface components {
              * @default study
              * @enum {string}
              */
-            kind: "study" | "baseline" | "bundle";
+            kind: "study" | "bundle";
             owner: components["schemas"]["UserPublicResponse"];
             /** Project Id */
             project_id?: string | null;
@@ -5314,108 +5243,6 @@ export interface operations {
             };
         };
     };
-    get_agent_baseline_api_v1_agent_baseline_get: {
-        parameters: {
-            query?: {
-                model?: "pypsa-eur" | "pypsa-earth";
-                variant?: string;
-            };
-            header: {
-                authorization: string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentBaselineResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    create_agent_baseline_api_v1_agent_baseline_post: {
-        parameters: {
-            query?: never;
-            header: {
-                authorization: string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AgentBaselineRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentBaselineResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_agent_baseline_variants_api_v1_agent_baseline_variants_get: {
-        parameters: {
-            query?: {
-                model?: "pypsa-eur" | "pypsa-earth";
-            };
-            header: {
-                authorization: string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentBaselineVariants"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     create_agent_bundle_submit_api_v1_agent_bundle_submit_post: {
         parameters: {
             query?: never;
@@ -5434,6 +5261,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AgentBundleSubmitResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_agent_figures_api_v1_agent_figures_get: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentFigureRenderedResponse"][];
                 };
             };
             /** @description Validation Error */

@@ -13,7 +13,7 @@ on load in every hour. Reading links matters: a system that serves demand
 through conversion links (CSP, battery dischargers, fuel cells) looks
 almost empty in a generators-only stack.
 
-Flexible across one or two networks: plotting a run adds the baseline as
+Flexible across one or two networks: plotting a run adds the reference as
 a second row on top (a network renders against --reference automatically),
 plotting a single network, or --reference none, renders one row. Columns
 are the windows, one shared GW scale everywhere.
@@ -236,7 +236,7 @@ def main() -> None:  # noqa: PLR0912, PLR0915 (ported verbatim from zygon's disp
     if ref is not None:
         ref_bal, ref_load = balance(ref)
         ref_weights = ref.snapshot_weightings.objective
-        rows.insert(0, (ref_bal, ref_load, "baseline", ref_weights))
+        rows.insert(0, (ref_bal, ref_load, "reference", ref_weights))
 
     windows = read_windows(p)
     coarse = False
@@ -270,7 +270,7 @@ def main() -> None:  # noqa: PLR0912, PLR0915 (ported verbatim from zygon's disp
             "error: the chosen windows carry no dispatch -- check the "
             "window starts against the network's snapshot span"
         )
-    # networks may carry different carrier sets (a baseline runs CSP, the
+    # networks may carry different carrier sets (a reference runs CSP, the
     # run does not), align onto the shared order so every panel stacks
     # the same segments in the same sequence
     rows = [
@@ -379,7 +379,7 @@ def main() -> None:  # noqa: PLR0912, PLR0915 (ported verbatim from zygon's disp
     )
     title = p["title"] or (
         "Hourly electricity balance, contrasting windows"
-        + (" -- baseline (top) vs run (bottom)" if nrow > 1 else "")
+        + (" -- reference (top) vs run (bottom)" if nrow > 1 else "")
     )
     fig.suptitle(
         title,
@@ -432,7 +432,7 @@ def main() -> None:  # noqa: PLR0912, PLR0915 (ported verbatim from zygon's disp
     caption = (
         f"Hourly electricity balance at the AC buses over {len(windows)} "
         f"{days}-day window{'s' if len(windows) > 1 else ''} -- {wdesc}"
-        + ("; baseline above, run below, one shared GW scale" if nrow > 1 else "")
+        + ("; reference above, run below, one shared GW scale" if nrow > 1 else "")
         + ". Supply stacks upward (generators, storage discharge and "
         "power-delivering links at their electricity port), withdrawals "
         "downward (battery charging, electrolysis); dashed line = "

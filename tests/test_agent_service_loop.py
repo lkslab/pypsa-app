@@ -302,6 +302,9 @@ async def test_consultant_instructions_reach_every_request() -> None:
     assert len(received) == 2
     for messages in received:
         assert "PyPSA study consultant" in messages[-1].instructions
+    # The chat block, with save_report, reaches only the session without a project.
+    assert "save_report" in received[0][-1].instructions
+    assert "save_report" not in received[1][-1].instructions
 
 
 @respx.mock
@@ -356,7 +359,7 @@ async def test_study_instructions_absent_without_a_project() -> None:
 
     assert received
     instructions = received[0][-1].instructions
-    assert "check_artifacts" not in instructions
+    assert "check_tracker" not in instructions
     assert "submit_bundle" not in instructions
 
 
@@ -395,88 +398,32 @@ async def test_save_report_emits_report_created() -> None:
     assert created["name"] == "R"
 
 
-@respx.mock
-async def test_ensure_baseline_emits_run_created() -> None:
-    run_id = "8a3a2e6e-0000-0000-0000-000000000000"
-    respx.post("http://app:8000/api/v1/agent/baseline").mock(
-        return_value=httpx.Response(
-            201,
-            json={
-                "run_id": run_id,
-                "name": "config.yaml",
-                "status": "queued",
-                "variant": "config.yaml",
-                "solved_path": "results/networks/base.nc",
-                "ready": False,
-                "created": True,
-            },
-        )
-    )
-
-    async def stream_model(messages, info: AgentInfo):
-        if len(messages) == 1:
-            args = json.dumps({"model": "pypsa-eur", "variant": "config.yaml"})
-            yield {0: DeltaToolCall(name="ensure_baseline", json_args=args)}
-        else:
-            yield "Baseline is running."
-
-    with agent.override(model=FunctionModel(stream_function=stream_model)):
-        events = [e async for e in turn_events(_exec_request())]
-
-    created = next(d for n, d in events if n == "run-created")
-    assert created["run_id"] == run_id
-    assert created["name"]
+def _submitted(run_id: str, scenario: str) -> dict:
+    return {
+        "run_id": run_id,
+        "name": f"bundle-s1-{scenario}",
+        "status": "queued",
+        "scenario": scenario,
+        "configfile": f".pypsa-app/sessions/s1/runs/1/{scenario}/config.yaml",
+        "targets": [f"results/{scenario}/networks/solved_2040.nc"],
+        "manifest_path": f"runs/1/{scenario}/manifest.json",
+    }
 
 
 @respx.mock
-async def test_ensure_baseline_reuse_emits_no_run_created() -> None:
-    """A reused baseline (created=False) must not surface a duplicate chip."""
-    run_id = "8a3a2e6e-0000-0000-0000-000000000000"
-    respx.post("http://app:8000/api/v1/agent/baseline").mock(
-        return_value=httpx.Response(
-            201,
-            json={
-                "run_id": run_id,
-                "name": "config.yaml",
-                "status": "completed",
-                "variant": "config.yaml",
-                "solved_path": "results/networks/base.nc",
-                "ready": True,
-                "created": False,
-            },
-        )
-    )
-
-    async def stream_model(messages, info: AgentInfo):
-        if len(messages) == 1:
-            args = json.dumps({"model": "pypsa-eur", "variant": "config.yaml"})
-            yield {0: DeltaToolCall(name="ensure_baseline", json_args=args)}
-        else:
-            yield "The baseline is ready."
-
-    with agent.override(model=FunctionModel(stream_function=stream_model)):
-        events = [e async for e in turn_events(_exec_request())]
-
-    names = [n for n, _ in events]
-    assert "tool-result" in names
-    assert "run-created" not in names
-
-
-@respx.mock
-async def test_submit_bundle_emits_run_created() -> None:
-    run_id = "8a3a2e6e-0000-0000-0000-000000000000"
+async def test_submit_bundle_emits_one_run_created_per_scenario() -> None:
+    ref_id = "8a3a2e6e-0000-0000-0000-000000000000"
+    tight_id = "8a3a2e6e-0000-0000-0000-000000000001"
     respx.post("http://app:8000/api/v1/agent/bundle/submit").mock(
         return_value=httpx.Response(
             201,
             json={
-                "run_id": run_id,
-                "name": "bundle-run-1",
-                "status": "queued",
+                "submission": 1,
                 "model": "pypsa-eur",
-                "variant": "config.yaml",
-                "configfile": ".pypsa-app/sessions/s1/runs/1/config.yaml",
-                "targets": ["results/networks/base_s.nc"],
-                "manifest_path": ".pypsa-app/sessions/s1/runs/1/manifest.json",
+                "runs": [
+                    _submitted(ref_id, "reference"),
+                    _submitted(tight_id, "tight"),
+                ],
             },
         )
     )
@@ -490,9 +437,32 @@ async def test_submit_bundle_emits_run_created() -> None:
     with agent.override(model=FunctionModel(stream_function=stream_model)):
         events = [e async for e in turn_events(_exec_request())]
 
-    created = next(d for n, d in events if n == "run-created")
-    assert created["run_id"] == run_id
-    assert created["name"] == "bundle-run-1"
+    created = [d for n, d in events if n == "run-created"]
+    assert [(d["run_id"], d["name"]) for d in created] == [
+        (ref_id, "bundle-s1-reference"),
+        (tight_id, "bundle-s1-tight"),
+    ]
+    assert created[0]["scenario"] == "reference"
+
+
+@respx.mock
+async def test_submit_bundle_with_no_runs_emits_no_chip() -> None:
+    respx.post("http://app:8000/api/v1/agent/bundle/submit").mock(
+        return_value=httpx.Response(
+            201, json={"submission": 1, "model": "pypsa-eur", "runs": []}
+        )
+    )
+
+    async def stream_model(messages, info: AgentInfo):
+        if len(messages) == 1:
+            yield {0: DeltaToolCall(name="submit_bundle", json_args="{}")}
+        else:
+            yield "Nothing dispatched."
+
+    with agent.override(model=FunctionModel(stream_function=stream_model)):
+        events = [e async for e in turn_events(_exec_request())]
+
+    assert "run-created" not in [n for n, _ in events]
 
 
 @respx.mock
@@ -570,7 +540,7 @@ async def test_plot_result_with_figure_id_emits_figure_event() -> None:
                         "plot_id": "assumptions",
                         "figure_id": "1-assumptions/figure.png",
                         "interactive_id": "1-assumptions/figure.html",
-                        "caption": "House assumptions for the baseline.",
+                        "caption": "House assumptions for the study run.",
                         "params": {},
                         "numbers": {},
                     },
@@ -580,7 +550,12 @@ async def test_plot_result_with_figure_id_emits_figure_event() -> None:
 
     async def stream_model(messages, info: AgentInfo):
         if len(messages) == 1:
-            args = json.dumps({"request": "show the house assumptions"})
+            args = json.dumps(
+                {
+                    "request": "show the house assumptions",
+                    "sources": ["8a3a2e6e-0000-0000-0000-000000000000"],
+                }
+            )
             yield {0: DeltaToolCall(name="plot", json_args=args)}
         else:
             yield "Here is the figure."
@@ -644,7 +619,7 @@ async def test_nested_plotter_calls_stream_tagged_before_the_outer_result() -> N
                         "plot_id": "assumptions",
                         "figure_id": "1-assumptions/figure.png",
                         "interactive_id": "1-assumptions/figure.html",
-                        "caption": "House assumptions for the baseline.",
+                        "caption": "House assumptions for the study run.",
                         "params": {},
                         "numbers": {},
                     },
@@ -654,7 +629,12 @@ async def test_nested_plotter_calls_stream_tagged_before_the_outer_result() -> N
 
     async def stream_model(messages, info: AgentInfo):
         if len(messages) == 1:
-            args = json.dumps({"request": "show the house assumptions"})
+            args = json.dumps(
+                {
+                    "request": "show the house assumptions",
+                    "sources": ["8a3a2e6e-0000-0000-0000-000000000000"],
+                }
+            )
             yield {0: DeltaToolCall(name="plot", json_args=args)}
         else:
             yield "Here is the figure."

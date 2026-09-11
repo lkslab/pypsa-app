@@ -86,7 +86,7 @@ def main() -> None:
     cols["other"] = house_style.color_for("other")
     title = p["title"] or (
         f"System cost -- {total:,.2f} bn EUR/a (objective {obj:,.2f} bn)"
-        + (" vs baseline" if ref_keep is not None else "")
+        + (" vs reference" if ref_keep is not None else "")
     )
     fig, pfig, deltas = lib.barh_vs(
         plt, keep, ref_keep, cols, "bn EUR/a", title, fmt="{:,.2f}", refs=p["refs"]
@@ -95,7 +95,7 @@ def main() -> None:
     caption = (
         f"capex+opex {total:,.2f} bn EUR/a vs objective {obj:,.2f} bn -- the "
         "objective excludes brownfield sunk capex, so a gap is expected"
-        + ("; ticks = baseline, signed labels = delta" if ref_keep is not None else "")
+        + ("; ticks = reference, signed labels = delta" if ref_keep is not None else "")
         + f". {lib.resolution_note(n)}."
     )
     if note is not None:
@@ -109,8 +109,8 @@ def main() -> None:
     if p["refs"]:
         numbers["references"] = p["refs"]
     if ref_keep is not None:
-        numbers["baseline_total_bn"] = {k: round(v, 3) for k, v in ref_keep.items()}
-        numbers["baseline_objective_bn"] = round(ref_obj or 0.0, 3)
+        numbers["reference_total_bn"] = {k: round(v, 3) for k, v in ref_keep.items()}
+        numbers["reference_objective_bn"] = round(ref_obj or 0.0, 3)
         numbers["delta_bn"] = deltas
 
     lib.finish(args.outdir, PLOT_ID, p, args.source, numbers, caption, fig, pfig)

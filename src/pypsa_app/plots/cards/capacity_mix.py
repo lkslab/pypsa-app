@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """capacity_mix: installed capacity by carrier (GW), one network.
 
-The baseline anchor for "here is your system today", or a run's optimized
+The reference anchor for "here is your system today", or a run's optimized
 build-out. Generators + storage units, p_nom_opt when solved. A network
 renders against --reference automatically (grey bars + orange deltas),
 --reference none disables the comparison.
@@ -61,7 +61,7 @@ def main() -> None:
 
     title = p["title"] or (
         f"Installed capacity by technology — {sum(caps.values()):,.1f} GW"
-        + (" vs baseline" if ref_caps is not None else " total")
+        + (" vs reference" if ref_caps is not None else " total")
     )
     cols = lib.carrier_colors(n, list(shown) + list(ref_caps or {}))
     fig, pfig, deltas = lib.barh_vs(
@@ -70,7 +70,7 @@ def main() -> None:
 
     caption = (
         f"{len(shown)} carriers, {sum(caps.values()):,.1f} GW total"
-        + ("; ticks = baseline, signed labels = delta" if ref_caps is not None else "")
+        + ("; ticks = reference, signed labels = delta" if ref_caps is not None else "")
         + f". {lib.resolution_note(n)}."
     )
     if note is not None:
@@ -80,7 +80,7 @@ def main() -> None:
     if p["refs"]:
         numbers["references"] = p["refs"]
     if ref_caps is not None:
-        numbers["baseline_capacity_gw"] = ref_caps
+        numbers["reference_capacity_gw"] = ref_caps
         numbers["delta_gw"] = deltas
 
     lib.finish(args.outdir, PLOT_ID, p, args.source, numbers, caption, fig, pfig)

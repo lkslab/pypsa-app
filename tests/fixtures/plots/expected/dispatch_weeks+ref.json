@@ -1,6 +1,6 @@
 {
  "heaviest_load_2013-01-01": {
-  "baseline": {
+  "reference": {
    "energy_gwh_by_carrier": {
     "CCGT": 15.75,
     "H2 Electrolysis": -0.01,

@@ -9,7 +9,7 @@ number over each bar is the supply side (the stack sums to ~0 by
 construction).
 
 Ported from zygon's plots/compare_energy_balance.py onto
-lib.parse_multi_args (lib.py's module docstring): no --network/--baseline,
+lib.parse_multi_args (lib.py's module docstring): no --network/--reference,
 the --networks set IS the comparison.
 
     python -m pypsa_app.plots.cards.compare_energy_balance \

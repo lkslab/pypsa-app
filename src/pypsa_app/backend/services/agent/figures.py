@@ -33,7 +33,7 @@ _FIGURE_ID_RE = re.compile(
     r"(?:[0-9a-f]{32}\.(?:png|svg|html)|\d+-[a-z0-9_-]+/figure\.(?:png|html))"
 )
 
-_INDEX_DIR_RE = re.compile(r"^(\d+)-")
+INDEX_DIR_RE = re.compile(r"^(\d+)-")
 
 
 class FigureError(DomainError):
@@ -91,6 +91,6 @@ def next_figure_index(project: Project, session_id: uuid.UUID) -> int:
     indices = [
         int(match.group(1))
         for child in figures_dir.iterdir()
-        if child.is_dir() and (match := _INDEX_DIR_RE.match(child.name))
+        if child.is_dir() and (match := INDEX_DIR_RE.match(child.name))
     ]
     return max(indices, default=0) + 1

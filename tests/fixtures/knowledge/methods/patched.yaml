@@ -1,0 +1,19 @@
+id: patched
+title: A method that patches the workflow
+family: tooling-and-reproducibility
+what: >-
+  Needs a new rule in the workflow, which this deployment cannot apply.
+when_to_use:
+- never here
+models:
+- model: pypsa-eur
+  version_anchor:
+    ref: abc123
+    date: '2026-01-01'
+  execution:
+  - kind: config
+    key: solving.options.load_shedding
+    value: true
+    note: also flips a config key.
+  - kind: payload
+    note: rules/patched.smk plus a Snakefile include.

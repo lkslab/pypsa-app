@@ -1,5 +1,5 @@
 {
- "baseline_capacity_gw": {
+ "reference_capacity_gw": {
   "CCGT": 0.1,
   "OCGT": 0.06,
   "nuclear": 0.12,

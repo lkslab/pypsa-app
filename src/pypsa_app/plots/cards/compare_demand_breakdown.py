@@ -8,7 +8,7 @@ changed the ask by exactly as much as it promised, across every variant
 at once.
 
 Ported from zygon's plots/compare_demand_breakdown.py onto
-lib.parse_multi_args (lib.py's module docstring): no --network/--baseline,
+lib.parse_multi_args (lib.py's module docstring): no --network/--reference,
 the --networks set IS the comparison.
 
     python -m pypsa_app.plots.cards.compare_demand_breakdown \

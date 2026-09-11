@@ -512,9 +512,9 @@ class Run(Base, ProjectScoped):
     agent_resumed: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=false(), nullable=False
     )
-    # What kind of run this is, a plain study, a project's baseline reference
-    # run, or a bundle's run onto its folded config. See schemas/run.py's
-    # RunKind for the closed set of values.
+    # What kind of run this is, a plain study or one scenario of a bundle
+    # submission onto its folded config. See schemas/run.py's RunKind for
+    # the closed set of values.
     kind: Mapped[str] = mapped_column(
         String(16), default="study", server_default="study", nullable=False, index=True
     )

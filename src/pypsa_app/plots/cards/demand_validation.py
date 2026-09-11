@@ -161,10 +161,10 @@ def main() -> None:  # noqa: PLR0912, PLR0915 (ported verbatim from zygon's dema
         ax.plot(
             r.index,
             r,
-            color=house_style.THEME["baseline"],
+            color=house_style.THEME["reference"],
             lw=1.3,
             ls=":",
-            label=f"baseline ({ref_annual:,.0f} TWh/yr)",
+            label=f"reference ({ref_annual:,.0f} TWh/yr)",
         )
     ax.set_ylabel("GW")
     ax.set_title(title, fontsize=16, wrap=True)  # dynamic title runs long
@@ -194,10 +194,10 @@ def main() -> None:  # noqa: PLR0912, PLR0915 (ported verbatim from zygon's dema
         "scaled_annual_twh": round(annual * p["scale"], 1),
     }
     if ref_annual is not None:
-        numbers["baseline_annual_twh"] = round(ref_annual, 1)
+        numbers["reference_annual_twh"] = round(ref_annual, 1)
         numbers["delta_annual_twh"] = round(annual - ref_annual, 1)
         caption += (
-            f" Baseline demand {ref_annual:,.0f} TWh/yr (dotted) — intended "
+            f" Reference demand {ref_annual:,.0f} TWh/yr (dotted) — intended "
             "vs realized."
         )
     if note is not None:

@@ -278,7 +278,7 @@ def main() -> None:  # noqa: PLR0912, PLR0915 (ported verbatim from zygon's regi
         f"{min(values.values()):,.1f} to {max(values.values()):,.1f} {unit}"
     )
     title = p["title"] or (
-        headline + (" (left: baseline, right: run)" if ref_reading else "")
+        headline + (" (left: reference, right: run)" if ref_reading else "")
     )
 
     sm = cm.ScalarMappable(norm=norm, cmap=cmap)
@@ -297,7 +297,7 @@ def main() -> None:  # noqa: PLR0912, PLR0915 (ported verbatim from zygon's regi
             ref_buses,
             ref_values,
             extent,
-            "baseline",
+            "reference",
             ref_regions or {},
             cmap,
             norm,
@@ -320,7 +320,7 @@ def main() -> None:  # noqa: PLR0912, PLR0915 (ported verbatim from zygon's regi
             else ""
         )
         + "; cells are the regions the model actually sees"
-        + ("; baseline left, run right, shared color scale" if ref_reading else "")
+        + ("; reference left, run right, shared color scale" if ref_reading else "")
         + f". {lib.resolution_note(n)}."
     )
     if note is not None:
@@ -335,7 +335,7 @@ def main() -> None:  # noqa: PLR0912, PLR0915 (ported verbatim from zygon's regi
     if p["quantity"] == "price":
         numbers["bus_carrier"] = p["bus_carrier"]
     if ref_reading is not None:
-        numbers["baseline_by_node"] = {
+        numbers["reference_by_node"] = {
             k: round(v, 3) for k, v in sorted(ref_reading[1].items())
         }
 

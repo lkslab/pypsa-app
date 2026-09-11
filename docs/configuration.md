@@ -14,6 +14,7 @@ Environment variables for PyPSA App.
 | `MAP_STYLE_URL` | MapLibre style URL used for the map lens in light mode | `https://tiles.openfreemap.org/styles/positron` | both |
 | `MAP_STYLE_URL_DARK` | MapLibre style URL used for the map lens in dark mode | `https://tiles.openfreemap.org/styles/dark` | both |
 | `DEFAULT_WORKFLOW_REPO` | Default workflow repo checked out for a new project workspace. | `https://github.com/PyPSA/pypsa-eur` | both |
+| `DEFAULT_WORKFLOW_REF` | Commit checked out when a workspace falls back to the default workflow repo and the request names no ref. Empty disables the pin. | `a6c45e5a2d926ba9a5566cba24d905cff9f89939` | both |
 | `CORS_ORIGINS` | Comma-separated list of allowed CORS origins for the separate frontend | `http://localhost:5173,http://localhost:5174` | server |
 
 ## Observability

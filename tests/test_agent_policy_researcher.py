@@ -1,26 +1,61 @@
-"""The policy researcher: coverage first, then the rows that bear on a question."""
+"""The policy researcher: one registry read up front, judgement in the model.
+
+The dispatch prefetches the registry and the tracker into the prompt, so the
+common brief costs no nested tool call; `query_policy` is the one follow-up.
+"""
 
 import asyncio
 from pathlib import Path
 
 import httpx
 import pytest
-from pydantic_ai.messages import ModelResponse, ToolCallPart, ToolReturnPart
+from pydantic_ai import ModelRetry
+from pydantic_ai.messages import (
+    ModelResponse,
+    ToolCallPart,
+    ToolReturnPart,
+    UserPromptPart,
+)
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.usage import RunUsage
 
 from agent.deps import TurnDeps
 from agent.policy_researcher import (
+    POLICY_REQUEST_LIMIT,
     PolicyBrief,
     PolicyFailure,
     policy_agent,
+    render_tracker,
     run_policy_researcher,
 )
 from agent.registry import record_ids
-from agent.schemas import KnowledgeConfig
+from agent.schemas import KnowledgeConfig, ProjectDirInfo
 from agent.subagents import SUBAGENTS
 
 FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
+PROJECT = ProjectDirInfo(
+    project_id="11111111-1111-1111-1111-111111111111",
+    workdir="/nonexistent",
+    stage="scoping",
+)
+TRACKER = """\
+schema_version: "1"
+keys:
+  question: {value: "What does offshore wind cost by 2030?", why: user's words}
+  planning_horizons: {value: [2030], why: single year}
+  emissions_target: {value: null, why: none agreed yet}
+"""
+
+
+def _tracker_transport(status: int = 200) -> httpx.MockTransport:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/api/v1/agent/artifacts/tracker.yaml"
+        assert request.headers["Authorization"] == "Bearer tok"
+        if status != 200:
+            return httpx.Response(status, json={"detail": "no session dir"})
+        return httpx.Response(200, json={"name": "tracker.yaml", "content": TRACKER})
+
+    return httpx.MockTransport(handler)
 
 
 @pytest.fixture
@@ -33,6 +68,12 @@ async def deps():
             knowledge=KnowledgeConfig(root=str(FIXTURE_ROOT)),
             events=asyncio.Queue(),
         )
+
+
+def _prompt(messages) -> str:
+    part = next(p for p in messages[0].parts if isinstance(p, UserPromptPart))
+    assert isinstance(part.content, str)
+    return part.content
 
 
 def _last_part(messages, tool_name: str, part_type: type):
@@ -52,44 +93,54 @@ def _call(name: str, **args: object) -> ModelResponse:
     return ModelResponse(parts=[ToolCallPart(tool_name=name, args=args)])
 
 
-async def test_checks_coverage_then_queries_and_returns_cited_items(
+def _events(deps: TurnDeps) -> list[tuple[str, dict]]:
+    assert deps.events is not None
+    out = []
+    while not deps.events.empty():
+        out.append(deps.events.get_nowait())
+    return out
+
+
+def _brief(info: AgentInfo, coal_id: str) -> ModelResponse:
+    return _final(
+        info,
+        "PolicyBrief",
+        {
+            "country": "DE",
+            "coverage": {"regulation": "complete"},
+            "items": [
+                {
+                    "table": "regulation",
+                    "record_id": coal_id,
+                    "name": "Kohleausstiegsgesetz (KVBG)",
+                    "summary": "Coal generation exits under a statutory date.",
+                    "source_url": "https://www.gesetze-im-internet.de/kvbg",
+                    "relevance": "removes coal before the 2040 horizon",
+                }
+            ],
+            "background": [
+                {
+                    "table": "regulation",
+                    "record_id": "DE-R-KSG",
+                    "name": "Bundes-Klimaschutzgesetz",
+                    "source_url": "https://www.bundesregierung.de/",
+                    "note": "economy-wide framework, not a coal constraint",
+                }
+            ],
+            "gaps": [],
+            "plain_summary": "Germany has a statutory coal exit.",
+        },
+    )
+
+
+async def test_the_brief_comes_from_the_prefetched_prompt_without_a_tool_call(
     deps: TurnDeps,
 ) -> None:
-    calls = {"n": 0}
-    seen: dict[str, object] = {}
+    seen: dict[str, str] = {}
 
     def model_fn(messages, info: AgentInfo) -> ModelResponse:
-        calls["n"] += 1
-        if calls["n"] == 1:
-            return _call("get_policy_coverage", country="DE")
-        if calls["n"] == 2:
-            seen["coverage"] = _last_part(
-                messages, "get_policy_coverage", ToolReturnPart
-            ).content
-            return _call("query_policy", country="DE", table="regulation")
-        rows = _last_part(messages, "query_policy", ToolReturnPart).content["rows"]
-        seen["rows"] = rows
-        row = rows[0]
-        return _final(
-            info,
-            "PolicyBrief",
-            {
-                "country": "DE",
-                "coverage": seen["coverage"]["coverage"],
-                "items": [
-                    {
-                        "table": "regulation",
-                        "record_id": row["record_id"],
-                        "name": row.get("instrument_name") or row.get("source", ""),
-                        "summary": "Coal generation exits under a statutory date.",
-                        "source_url": row.get("source_url", ""),
-                        "relevance": "the exit date binds the study",
-                    }
-                ],
-                "gaps": [],
-                "plain_summary": "Germany has a statutory coal exit.",
-            },
-        )
+        seen["prompt"] = _prompt(messages)
+        return _brief(info, "DE-coal-phaseout-2038-kvbg")
 
     with policy_agent.override(model=FunctionModel(model_fn)):
         outcome = await run_policy_researcher(
@@ -102,24 +153,130 @@ async def test_checks_coverage_then_queries_and_returns_cited_items(
         )
 
     assert isinstance(outcome, PolicyBrief)
-    assert seen["coverage"]["country"] == "DE"
     assert outcome.items[0].record_id in record_ids(FIXTURE_ROOT, "regulation")
-    assert deps.events is not None
-    events = []
-    while not deps.events.empty():
-        events.append(deps.events.get_nowait())
-    assert [d["name"] for n, d in events if n == "tool-call"] == [
-        "get_policy_coverage",
-        "query_policy",
-    ]
+    assert outcome.background[0].record_id == "DE-R-KSG"
+    prompt = seen["prompt"]
+    assert prompt.startswith(
+        "Question: What does the coal phase-out cost?\nCountry: DE"
+    )
+    assert "Technologies: coal" in prompt
+    assert "no tracker (no project in this session)" in prompt
+    assert "Registry coverage for DE:" in prompt
+    assert "- regulation: complete," in prompt
+    assert "record_id: DE-coal-phaseout-2038-kvbg" in prompt
+    assert "- assets: missing, not collected" in prompt
+    assert _events(deps) == []
+
+
+async def test_a_follow_up_query_is_the_only_nested_call(deps: TurnDeps) -> None:
+    calls = {"n": 0}
+    seen: dict[str, object] = {}
+
+    def model_fn(messages, info: AgentInfo) -> ModelResponse:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return _call(
+                "query_policy",
+                country="DE",
+                tables=["assets"],
+                technologies=["offshore"],
+            )
+        seen["assets"] = _last_part(messages, "query_policy", ToolReturnPart).content
+        return _brief(info, "DE-coal-phaseout-2038-kvbg")
+
+    with policy_agent.override(model=FunctionModel(model_fn)):
+        outcome = await run_policy_researcher(
+            deps,
+            question="What offshore fleet exists?",
+            country="DE",
+            technologies=["offshore"],
+            usage=RunUsage(),
+            parent_id="policy-2",
+        )
+
+    assert isinstance(outcome, PolicyBrief)
+    rows = seen["assets"]["tables"]["assets"]["rows"]
+    assert [r["record_id"] for r in rows] == ["DE-wind_offshore-borkum3-2025"]
+    events = _events(deps)
+    assert [d["name"] for n, d in events if n == "tool-call"] == ["query_policy"]
     assert all(d["agent"] == "policy_researcher" for _, d in events)
-    assert all(d["parent_id"] == "policy-1" for _, d in events)
+    assert all(d["parent_id"] == "policy-2" for _, d in events)
+
+
+async def test_the_tracker_is_read_over_the_back_channel_into_the_prompt(
+    deps: TurnDeps,
+) -> None:
+    seen: dict[str, str] = {}
+
+    def model_fn(messages, info: AgentInfo) -> ModelResponse:
+        seen["prompt"] = _prompt(messages)
+        return _brief(info, "DE-coal-phaseout-2038-kvbg")
+
+    async with httpx.AsyncClient(transport=_tracker_transport()) as http:
+        deps.http = http
+        deps.project = PROJECT
+        with policy_agent.override(model=FunctionModel(model_fn)):
+            outcome = await run_policy_researcher(
+                deps, question="offshore?", country="DE", usage=RunUsage()
+            )
+
+    assert isinstance(outcome, PolicyBrief)
+    prompt = seen["prompt"]
+    assert "Study framing (tracker.yaml):" in prompt
+    assert "planning_horizons: [2030] (single year)" in prompt
+    assert "emissions_target: None (none agreed yet)" in prompt
+    assert "no tracker" not in prompt
+
+
+async def test_an_unreadable_tracker_leaves_the_prompt_without_one(
+    deps: TurnDeps,
+) -> None:
+    seen: dict[str, str] = {}
+
+    def model_fn(messages, info: AgentInfo) -> ModelResponse:
+        seen["prompt"] = _prompt(messages)
+        return _brief(info, "DE-coal-phaseout-2038-kvbg")
+
+    async with httpx.AsyncClient(transport=_tracker_transport(404)) as http:
+        deps.http = http
+        deps.project = PROJECT
+        with policy_agent.override(model=FunctionModel(model_fn)):
+            outcome = await run_policy_researcher(
+                deps, question="offshore?", country="DE", usage=RunUsage()
+            )
+
+    assert isinstance(outcome, PolicyBrief)
+    assert "no tracker" in seen["prompt"]
+
+
+def test_render_tracker_handles_the_scaffold_and_bad_yaml() -> None:
+    assert render_tracker('schema_version: "1"\nkeys: {}\n') == "no keys settled yet"
+    assert render_tracker("keys: [\n") == "tracker.yaml could not be parsed"
+    assert render_tracker("keys:\n  country: {value: DE}\n") == "country: DE"
+
+
+async def test_a_missing_registry_fails_without_a_model_request(
+    deps: TurnDeps, tmp_path: Path
+) -> None:
+    (tmp_path / "policy").mkdir()
+    deps.knowledge = KnowledgeConfig(root=str(tmp_path))
+
+    def model_fn(messages, info: AgentInfo) -> ModelResponse:
+        msg = "the model must not run"
+        raise AssertionError(msg)
+
+    with policy_agent.override(model=FunctionModel(model_fn)):
+        outcome = await run_policy_researcher(
+            deps, question="targets?", country="DE", usage=RunUsage()
+        )
+
+    assert isinstance(outcome, PolicyFailure)
+    assert "coverage" in outcome.error
+    assert str(tmp_path) not in outcome.error
 
 
 async def test_nothing_usable_comes_back_as_a_failure(deps: TurnDeps) -> None:
     def model_fn(messages, info: AgentInfo) -> ModelResponse:
-        if len(messages) == 1:
-            return _call("get_policy_coverage", country="ZZ")
         return _final(info, "PolicyFailure", {"error": "no rows for ZZ"})
 
     with policy_agent.override(model=FunctionModel(model_fn)):
@@ -131,9 +288,36 @@ async def test_nothing_usable_comes_back_as_a_failure(deps: TurnDeps) -> None:
     assert outcome.error == "no rows for ZZ"
 
 
+async def test_the_request_cap_is_tight(deps: TurnDeps) -> None:
+    """A looping researcher hits the cap after a few follow-ups, never eight."""
+    assert POLICY_REQUEST_LIMIT <= 4
+
+    def model_fn(messages, info: AgentInfo) -> ModelResponse:
+        return _call("query_policy", country="DE", tables=["assets"])
+
+    with policy_agent.override(model=FunctionModel(model_fn)):
+        outcome = await run_policy_researcher(
+            deps, question="loop", country="DE", usage=RunUsage()
+        )
+
+    assert isinstance(outcome, PolicyFailure)
+    calls = [d for n, d in _events(deps) if n == "tool-call"]
+    assert len(calls) == POLICY_REQUEST_LIMIT
+
+
+async def test_query_policy_retries_on_an_unknown_technology(deps: TurnDeps) -> None:
+    from agent.policy_tools import query_policy_impl
+
+    with pytest.raises(ModelRetry, match="warp"):
+        await query_policy_impl(
+            deps, "DE", tables=None, technologies=["warp"], year=None, scenario=None
+        )
+
+
 def test_the_researcher_is_registered_for_the_context_tab() -> None:
     spec = SUBAGENTS["policy_researcher"]
 
     assert spec.agent is policy_agent
     assert spec.source == "src/agent/policy_researcher.py"
-    assert "Coverage first" in spec.instructions
+    assert "directly relevant" in spec.instructions
+    assert "background" in spec.instructions

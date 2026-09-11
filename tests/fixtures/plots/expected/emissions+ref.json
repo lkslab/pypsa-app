@@ -1,9 +1,9 @@
 {
- "baseline_by_carrier_mt": {
+ "reference_by_carrier_mt": {
   "CCGT": 0.0063,
   "OCGT": 0.0009
  },
- "baseline_emitted_mt": 0.0072,
+ "reference_emitted_mt": 0.0072,
  "binding": true,
  "by_carrier_mt": {
   "CCGT": 0.0063,

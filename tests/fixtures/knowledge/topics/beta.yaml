@@ -5,7 +5,6 @@ when_to_use:
 - The user asks about hydrogen pipelines or pipeline retrofits.
 models:
 - model: pypsa-earth
-  coverage: partial
   approach: >-
     Only the pipeline retrofit assumptions are written up.
   pitfalls:

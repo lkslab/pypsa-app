@@ -62,7 +62,7 @@ def main() -> None:
 
     title = p["title"] or (
         f"Annual demand by carrier — {total:,.1f} TWh/a"
-        + (" vs baseline" if ref_shown is not None else " total")
+        + (" vs reference" if ref_shown is not None else " total")
     )
     cols = lib.carrier_colors(n, list(shown) + list(ref_shown or {}))
     fig, pfig, deltas = lib.barh_vs(
@@ -71,7 +71,11 @@ def main() -> None:
 
     caption = (
         f"{len(shown)} demand groups, {total:,.1f} TWh/a total"
-        + ("; ticks = baseline, signed labels = delta" if ref_shown is not None else "")
+        + (
+            "; ticks = reference, signed labels = delta"
+            if ref_shown is not None
+            else ""
+        )
         + f". {lib.resolution_note(n)}."
     )
     if note is not None:
@@ -84,7 +88,7 @@ def main() -> None:
     if p["refs"]:
         numbers["references"] = p["refs"]
     if ref_shown is not None:
-        numbers["baseline_demand_twh"] = {k: round(v, 2) for k, v in ref_shown.items()}
+        numbers["reference_demand_twh"] = {k: round(v, 2) for k, v in ref_shown.items()}
         numbers["delta_twh"] = deltas
 
     lib.finish(args.outdir, PLOT_ID, p, args.source, numbers, caption, fig, pfig)

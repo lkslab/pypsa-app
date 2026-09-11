@@ -2,7 +2,7 @@
 
 The tools are thin over the resolver, so these tests run against the same
 fixture knowledge tree. What is worth pinning here is the shape the model
-sees, coverage before carriers, one model section instead of a whole card, and
+sees, pitfalls before wiring, one model section instead of a whole card, and
 the retry that stops the assistant from carrying a card over to a model it has
 no section for.
 """
@@ -35,7 +35,7 @@ async def test_list_topics_returns_summary_rows(deps: TurnDeps) -> None:
     rows = await knowledge_tools.list_topics_impl(deps, "pypsa-eur")
 
     assert [row["id"] for row in rows] == ["alpha"]
-    assert rows[0]["coverage"] == "ready"
+    assert "coverage" not in rows[0]
 
 
 async def test_list_topics_omits_topics_without_a_section_for_the_model(
@@ -43,15 +43,14 @@ async def test_list_topics_omits_topics_without_a_section_for_the_model(
 ) -> None:
     rows = await knowledge_tools.list_topics_impl(deps, "pypsa-earth")
 
-    assert [(row["id"], row["coverage"]) for row in rows] == [("beta", "partial")]
+    assert [row["id"] for row in rows] == ["beta"]
 
 
-async def test_topic_card_leads_with_the_coverage_gates(deps: TurnDeps) -> None:
+async def test_topic_card_leads_with_approach_and_pitfalls(deps: TurnDeps) -> None:
     card = await knowledge_tools.get_topic_card_impl(deps, "pypsa-eur", "alpha")
 
-    assert list(card)[:3] == ["coverage", "approach", "pitfalls"]
+    assert list(card)[:2] == ["approach", "pitfalls"]
     assert set(card) == {
-        "coverage",
         "approach",
         "pitfalls",
         "id",

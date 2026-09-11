@@ -11,7 +11,7 @@ import re
 import pytest
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
-from agent.interview import CONSULTANT, STUDY, STUDY_CORE, STUDY_STAGES
+from agent.interview import CHAT, CONSULTANT, STUDY, STUDY_CORE, STUDY_STAGES
 from agent.loop import turn_events
 from agent.schemas import (
     AppConfig,
@@ -69,7 +69,12 @@ def _full_request(stage: Stage) -> TurnRequest:
     )
 
 
-async def _registered_tool_names(stage: Stage) -> set[str]:
+def _chat_request() -> TurnRequest:
+    """A turn without a project or exec: the chat session's toolset."""
+    return _full_request("scoping").model_copy(update={"project": None, "exec": None})
+
+
+async def _tool_names_of(request: TurnRequest) -> set[str]:
     captured: list[AgentInfo] = []
 
     async def stream_model(messages, info: AgentInfo):
@@ -77,10 +82,14 @@ async def _registered_tool_names(stage: Stage) -> set[str]:
         yield "ok"
 
     with agent.override(model=FunctionModel(stream_function=stream_model)):
-        [e async for e in turn_events(_full_request(stage))]
+        [e async for e in turn_events(request)]
 
     assert captured, "the model was never called"
     return {tool.name for tool in captured[0].function_tools}
+
+
+async def _registered_tool_names(stage: Stage) -> set[str]:
+    return await _tool_names_of(_full_request(stage))
 
 
 def test_the_full_method_is_the_core_and_every_stage_block() -> None:
@@ -102,6 +111,40 @@ def test_a_turns_instruction_text_is_under_the_line_budget(stage: Stage) -> None
 @pytest.mark.parametrize("stage", STAGES)
 def test_each_stage_block_names_its_stage(stage: Stage) -> None:
     assert STUDY_STAGES[stage].startswith(f"Stage: {stage}.")
+
+
+@pytest.mark.parametrize("stage", STAGES)
+def test_the_interview_carries_no_report_contract(stage: Stage) -> None:
+    """The consultant settles tracker.yaml; the report writer owns report.md."""
+    text = STUDY_CORE + STUDY_STAGES[stage]
+    for phrase in (
+        "Problem Statement",
+        "Modelling Ansatz",
+        "Policy Context",
+        "z:",
+        "anchor",
+        "refs:",
+        "Embed",
+    ):
+        assert phrase not in text, (stage, phrase)
+    assert "report.md" not in STUDY_STAGES[stage]
+    assert "`compile_report`" in STUDY_CORE
+
+
+def test_the_consultant_carries_no_coverage_verdict() -> None:
+    """Every topic can be modelled; the text speaks of limitations, not verdicts."""
+    text = CONSULTANT + STUDY
+    for phrase in ("coverage", "can_scope", "coverage verdict", "save_report"):
+        assert phrase not in text, phrase
+    assert "limitations" in CONSULTANT
+
+
+async def test_the_chat_block_mentions_only_tools_a_chat_session_sees() -> None:
+    """CHAT is the one place save_report shows, and only without a project."""
+    mentioned = _backticked_tool_mentions(CHAT)
+    assert "save_report" in mentioned
+    assert mentioned <= await _tool_names_of(_chat_request())
+    assert "save_report" not in await _registered_tool_names("scoping")
 
 
 async def test_every_tool_mention_is_a_registered_tool_name() -> None:

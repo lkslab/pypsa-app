@@ -44,9 +44,9 @@ from pypsa_app.backend.schemas.artifacts import ArtifactContent
 from pypsa_app.backend.services.agent.artifacts import (
     ArtifactError,
     check_artifacts,
-    latest_bundle_run_id,
     peek_artifact,
 )
+from pypsa_app.backend.services.agent.bundle import oracle_run_ids
 from pypsa_app.backend.services.agent.capability import agent_capability
 from pypsa_app.backend.services.agent.figures import FIGURE_MEDIA, figure_path
 from pypsa_app.backend.services.agent.knowledge_docs import (
@@ -265,11 +265,9 @@ def check_session_artifacts(
     project = session.project
     if project is None:
         raise HTTPException(409, "Session has no project")
-    run_prefix = (
-        latest_bundle_run_id(db, session.id) if stage == "post-oracle" else None
-    )
+    run_prefixes = oracle_run_ids(db, session.id) if stage == "post-oracle" else []
     try:
-        verdicts = check_artifacts(project, session.id, stage, run_prefix)
+        verdicts = check_artifacts(project, session.id, stage, run_prefixes)
     except ArtifactError as exc:
         raise HTTPException(422, str(exc)) from exc
     except WorkspaceNotReadyError as exc:
@@ -278,7 +276,7 @@ def check_session_artifacts(
     tracker = verdicts["tracker.yaml"]
     return AgentArtifactCheckResponse(
         stage=stage,
-        run_prefix=run_prefix,
+        run_prefixes=run_prefixes,
         report=report,
         tracker=tracker,
         passed=not report.failed and not tracker.failed,

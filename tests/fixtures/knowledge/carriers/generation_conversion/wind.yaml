@@ -8,6 +8,9 @@ when_to_use: >-
   network.
 models:
 - model: pypsa-eur
+  version_anchor:
+    ref: abc123
+    date: '2026-01-01'
   component: Generator
   carriers:
   - onwind

@@ -35,9 +35,9 @@ _TITLE_PLACEHOLDER = "<what the study is about>"
 _TITLE_SCAFFOLD = f"# {_TITLE_PLACEHOLDER}"
 _SCAFFOLD_NOTE = (
     "the five sections below are the report contract. Bullets only; "
-    "confirmed content lands in its section the turn it is confirmed "
-    "(Results alone waits for the run). Write around the z: anchors, never "
-    "delete one, and delete a slot's TODO comment once the slot is written."
+    "only what the session has settled lands in its section (Results "
+    "alone waits for a run). Write around the z: anchors, never delete "
+    "one, and delete a slot's TODO comment once the slot is written."
 )
 _EXTRA_MARKER = '<!-- z:extra reason="..." -->'
 
@@ -104,8 +104,8 @@ class FigureSpec(BaseModel):
 class SectionSpec(BaseModel):
     """One H2 section of report.md: id, heading, and when it becomes due.
 
-    `anchor` is "" for a section with no prose of its own (Validation,
-    Results carry only figures/paragraphs, each with their own anchor).
+    `anchor` is "" for a section with no prose of its own (Results carries
+    only figures and paragraphs, each with their own anchor).
     """
 
     id: str
@@ -146,10 +146,11 @@ SECTIONS: tuple[SectionSpec, ...] = (
             todo=(
                 "TODO(modelling ansatz): bullets ONLY, every modelling "
                 "agreement: the model (named plainly), country, topic, "
-                "foresight mode and planning horizon(s), spatial/temporal "
-                "resolution or named variant, the emissions cap or its "
-                "explicit absence, signed-off techno-economic assumptions, "
-                "methods cited. One confirmed agreement per bullet."
+                "foresight mode and planning horizon(s), spatial and temporal "
+                "resolution, the scenarios compared and what each changes, "
+                "the emissions cap or its explicit absence, signed-off "
+                "techno-economic assumptions, methods cited. One confirmed "
+                "agreement per bullet."
             ),
         ),
     ),
@@ -171,39 +172,6 @@ SECTIONS: tuple[SectionSpec, ...] = (
         ),
     ),
     SectionSpec(
-        id="validation",
-        heading="## Validation",
-        required_from="pre-bundle",
-        figures=[
-            FigureSpec(
-                id="assumptions",
-                anchor="<!-- z:fig-assumptions -->",
-                plot_id="assumptions",
-                shows="the techno-economics the optimiser actually sees",
-            ),
-            FigureSpec(
-                id="fleet",
-                anchor="<!-- z:fig-fleet -->",
-                plot_id="network_map",
-                params={"layer": "fleet"},
-                shows="the brownfield fleet on the map, what is already built, where",
-            ),
-            FigureSpec(
-                id="grid",
-                anchor="<!-- z:fig-grid -->",
-                plot_id="network_map",
-                params={"layer": "grid"},
-                shows="the network the study runs on, nodes and corridors",
-            ),
-            FigureSpec(
-                id="demand",
-                anchor="<!-- z:fig-demand -->",
-                plot_id="demand_validation",
-                shows="the demand time series the study will optimize against",
-            ),
-        ],
-    ),
-    SectionSpec(
         id="results",
         heading="## Results",
         required_from="post-oracle",
@@ -214,7 +182,10 @@ SECTIONS: tuple[SectionSpec, ...] = (
                 anchor="<!-- z:fig-result -->",
                 plot_id="*",
                 source_cites_run=True,
-                shows="the run's own solved network, compared against the baseline",
+                shows=(
+                    "the scenario comparison across the set, or the card that "
+                    "answers the question on the primary run"
+                ),
             ),
             FigureSpec(
                 id="capacity-map",
@@ -449,9 +420,13 @@ def _embeds_in(lines: list[str], sdir: Path) -> list[tuple[str, dict[str, Any] |
 
 
 def _figure_matches(
-    meta: dict[str, Any], fig: FigureSpec, run_prefix: str | None
+    meta: dict[str, Any], fig: FigureSpec, run_prefixes: list[str]
 ) -> str | None:
-    """Why this embed does NOT satisfy the required figure, or None if it does."""
+    """Why this embed does NOT satisfy the required figure, or None if it does.
+
+    A run-citing figure's source must name one of `run_prefixes`, the run
+    ids of the study's settled scenario set (a set card's source lists
+    several)."""
     got = meta.get("plot_id")
     if fig.plot_id not in ("*", got):
         return f"plot_id {got!r}"
@@ -460,12 +435,10 @@ def _figure_matches(
         if actual != value:
             shown = "absent" if actual is _MISSING else repr(actual)
             return f"{got}: params.{key} is {shown}, want {value!r}"
-    if (
-        fig.source_cites_run
-        and run_prefix is not None
-        and run_prefix not in json.dumps(meta.get("source"))
-    ):
-        return f"{got}: source does not cite {run_prefix}"
+    if fig.source_cites_run and run_prefixes:
+        source = json.dumps(meta.get("source"))
+        if not any(prefix in source for prefix in run_prefixes):
+            return f"{got}: source does not cite a run of the set"
     return None
 
 
@@ -528,7 +501,7 @@ def _survey_sections(
     heads: list[tuple[int, int, str]],
     anchor_idx: dict[str, int],
     sdir: Path,
-    run_prefix: str | None,
+    run_prefixes: list[str],
 ) -> list[_SectionEntry]:
     """Per-section facts: each text slot's bullets, each figure's match."""
     out: list[_SectionEntry] = []
@@ -562,7 +535,7 @@ def _survey_sections(
             )
         found = _embeds_in(body, sdir)
         for fig in sec.figures:
-            if fig.source_cites_run and run_prefix is None:
+            if fig.source_cites_run and not run_prefixes:
                 entry.figs.append(
                     _FigureResult(fig=fig, hit=None, reasons=[], skip_provenance=True)
                 )
@@ -573,7 +546,7 @@ def _survey_sections(
                 if meta is None:
                     reasons.append(f"{src} has no readable sibling meta.json")
                     continue
-                why = _figure_matches(meta, fig, run_prefix)
+                why = _figure_matches(meta, fig, run_prefixes)
                 if why is None:
                     hit = src
                     break
@@ -976,13 +949,13 @@ def _check_refs(text: str, knowledge_root: Path | None, verdict: Verdict) -> Non
 def check_report(
     sdir: Path,
     stage: Stage,
-    run_prefix: str | None = None,
+    run_prefixes: list[str] | None = None,
     knowledge_root: Path | None = None,
 ) -> Verdict:
     """Validate sdir/report.md against SECTIONS for the given stage.
 
-    run_prefix=None (the phase-2 default, before runspaces exist) turns
-    every source_cites_run figure's check into a SKIP finding.
+    An empty `run_prefixes` (no settled scenario set yet) turns every
+    source_cites_run figure's check into a SKIP finding.
     knowledge_root=None turns the refs-unresolvable check into a SKIP.
     """
     verdict = Verdict(checker="report")
@@ -1005,7 +978,9 @@ def check_report(
     _check_stray_headings(lines, heads, contract, verdict)
 
     anchor_idx = _anchor_index(lines, verdict)
-    survey = _survey_sections(lines, spans, heads, anchor_idx, sdir, run_prefix)
+    survey = _survey_sections(
+        lines, spans, heads, anchor_idx, sdir, list(run_prefixes or [])
+    )
 
     _check_format(survey, verdict)
     _check_fill_order(survey, verdict)

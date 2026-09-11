@@ -22,6 +22,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, Literal
 
+from agent.knowledge import CARRIER_BOOKS
 from pypsa_app.backend.referee.bundle import Bundle, Change, ModelName, Rung, fold
 from pypsa_app.backend.referee.citations import (
     knowledge_available,
@@ -175,10 +176,19 @@ def check_network_asserts(
         scope={"n": n, "np": np, "pd": pd},
     )
 
-    # One asserts run per distinct citation, not per change.
+    # One asserts run per distinct carrier citation, not per change. Only
+    # carrier cards carry asserts: a study-frame change cites the tracker and
+    # a method-driven change cites a method card, neither of which asserts
+    # anything about the network.
     cited: dict[CitationKey, tuple[str, Change]] = {}
     for addr, change in changes:
         jb = change.justified_by
+        if jb.book not in CARRIER_BOOKS:
+            verdict.skip(
+                "not-a-carrier-citation",
+                f"{addr}: {jb.book}/{jb.card} carries no network asserts",
+            )
+            continue
         cited.setdefault((jb.book, jb.card, jb.rung), (addr, change))
 
     for (book, card, rung), (addr, change) in sorted(

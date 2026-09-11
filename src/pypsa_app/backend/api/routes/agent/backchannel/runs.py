@@ -17,6 +17,7 @@ from pypsa_app.backend.schemas.agent import (
     AgentRunCreate,
     AgentRunCreatedResponse,
     AgentRunStatusResponse,
+    AgentSiblingRun,
 )
 from pypsa_app.backend.services.agent.bundle import bundle_run_network
 from pypsa_app.backend.services.agent.resume import FAILURE_STATUSES, log_tail
@@ -91,8 +92,8 @@ def get_agent_run(
     The run's own flow keeps the row fresh (with the reconcile loop as crash
     net), so the status never calls snakedispatch. A failed run carries its
     log tail, the same lines the resume message shows, for the
-    diagnostician; a bundle run carries the network it produced and the
-    baseline it compares against, for the results analyst. A run not linked
+    diagnostician; a bundle run carries the network it produced, its
+    scenario and its sibling runs, for the results analyst. A run not linked
     to this session is a 404, same as a missing one, to not leak it.
     """
     run = db.get(Run, run_id)
@@ -110,5 +111,17 @@ def get_agent_run(
         log_tail=log_tail(run, registry) if run.status in FAILURE_STATUSES else None,
         network_path=network.network_path if network else None,
         model=network.model if network else None,
-        variant=network.variant if network else None,
+        scenario=network.scenario if network else None,
+        submission=network.submission if network else None,
+        configfile=run.configfile,
+        siblings=[
+            AgentSiblingRun(
+                run_id=sibling.run_id,
+                scenario=sibling.scenario,
+                status=sibling.status,
+                verdict=sibling.verdict,
+                network_path=sibling.network_path,
+            )
+            for sibling in (network.siblings if network else [])
+        ],
     )

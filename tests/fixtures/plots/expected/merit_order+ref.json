@@ -10,9 +10,9 @@
   "solar": 0.15
  },
  "available_gw_total": 0.51,
- "baseline_available_gw_total": 0.51,
- "baseline_clearing": null,
- "baseline_load_gw": 0.53,
+ "reference_available_gw_total": 0.51,
+ "reference_clearing": null,
+ "reference_load_gw": 0.53,
  "clearing": null,
  "load_gw": 0.53,
  "marginal_cost_eur_mwh_by_carrier": {

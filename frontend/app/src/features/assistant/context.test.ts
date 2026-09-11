@@ -195,10 +195,12 @@ describe("sessionContext with subagents", () => {
     expect(subagentLabel("policy_researcher")).toBe("Policy researcher")
     expect(subagentLabel("diagnostician")).toBe("Run diagnostician")
     expect(subagentLabel("results_analyst")).toBe("Results analyst")
+    expect(subagentLabel("report_writer")).toBe("Report writer")
     expect(subagentLabel("plotter")).toBe("Plotter")
     expect(subagentLabel("newcomer")).toBe("newcomer")
     expect(dispatchedAgent("scope_question")).toBe("scoper")
     expect(dispatchedAgent("analyse_results")).toBe("results_analyst")
+    expect(dispatchedAgent("compile_report")).toBe("report_writer")
     expect(dispatchedAgent("read_file")).toBeUndefined()
   })
 

@@ -1,9 +1,8 @@
 """Render-service HTTP seam: a real card render from a project workdir.
 
-Mirrors test_agent_baseline.py's fixture knowledge base and minted-turn-token
-pattern. The QA plot fixture network stands in for a baseline's solved
-network, copied to the path the fixture's GB overlay renders to (per
-SOLVED_PATH below, matching test_agent_baseline.py).
+Uses the fixture knowledge base and the minted-turn-token pattern. The QA
+plot fixture network stands in for a scenario run's solved network, copied
+to the path that run's manifest names.
 """
 
 import json
@@ -32,12 +31,11 @@ from pypsa_app.backend.models import (
     UserRole,
     Visibility,
 )
-from pypsa_app.backend.services.agent.baseline_profile import read_variant
 from pypsa_app.backend.services.project_workdir import (
-    app_dir,
     project_dir,
+    scenario_run_dir,
+    scenario_run_reldir,
     session_dir,
-    write_baseline_config,
 )
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.utils.agent_token import mint_turn_token
@@ -54,9 +52,6 @@ QA_NETWORK = (
     / "eur_mini.nc"
 )
 MODEL = "pypsa-eur"
-DEFAULT_VARIANT = "config.yaml"
-# What the fixture's GB baseline overlay renders to, per test_agent_baseline.py.
-SOLVED_PATH = "results/baseline/networks/base_s_5__168H_2050.nc"
 
 
 @pytest.fixture
@@ -85,12 +80,12 @@ def add_user(db: Session, role: UserRole = UserRole.USER) -> User:
 def _materialize_config_default(root: Path) -> None:
     (root / "config").mkdir(parents=True, exist_ok=True)
     (root / "config" / "config.default.yaml").write_text(
-        yaml.safe_dump({"scenario": {"opts": [""]}})
+        yaml.safe_dump({"run": {"name": ""}})
     )
 
 
 def _new_project(db: Session, user: User) -> Project:
-    """A provisioned project with a materialized workdir, ready for overlays."""
+    """A provisioned project with a materialized workdir."""
     project = Project(user_id=user.id, name="p", visibility=Visibility.PRIVATE)
     db.add(project)
     db.commit()
@@ -99,34 +94,6 @@ def _new_project(db: Session, user: User) -> Project:
     (root / ".git").mkdir(parents=True)
     _materialize_config_default(root)
     return project
-
-
-def _baseline_run(
-    db: Session,
-    project: Project,
-    status: RunStatus,
-    *,
-    place_solved: bool = True,
-) -> Run:
-    overlay = read_variant(KNOWLEDGE_ROOT, MODEL, DEFAULT_VARIANT)
-    relpath = write_baseline_config(project, DEFAULT_VARIANT, overlay)
-    run = Run(
-        id=uuid.uuid4(),
-        user_id=project.user_id,
-        project_id=project.id,
-        workflow="https://example.invalid/wf",
-        configfile=relpath,
-        kind="baseline",
-        status=status,
-    )
-    db.add(run)
-    db.commit()
-    db.refresh(run)
-    if place_solved:
-        solved = project_dir(project) / SOLVED_PATH
-        solved.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy(QA_NETWORK, solved)
-    return run
 
 
 def _mint_turn(db: Session, user: User, project: Project) -> tuple[str, AgentSession]:
@@ -139,9 +106,65 @@ def _mint_turn(db: Session, user: User, project: Project) -> tuple[str, AgentSes
     return mint_turn_token(user.id, turn.id), session
 
 
+def _solved_path(scenario: str) -> str:
+    return f"results/{scenario}/networks/solved_2050.nc"
+
+
+def _bundle_run(
+    db: Session,
+    project: Project,
+    session: AgentSession,
+    *,
+    scenario: str = "study",
+    submission: int = 1,
+    status: RunStatus = RunStatus.COMPLETED,
+    place_network: bool = True,
+) -> Run:
+    """One scenario run of the session with its manifest, and its network on
+    disk unless `place_network` is False."""
+    configfile = f"{scenario_run_reldir(session.id, submission, scenario)}/config.yaml"
+    run = Run(
+        id=uuid.uuid4(),
+        user_id=project.user_id,
+        project_id=project.id,
+        agent_session_id=session.id,
+        workflow="https://example.invalid/wf",
+        configfile=configfile,
+        kind="bundle",
+        status=status,
+    )
+    db.add(run)
+    db.commit()
+    db.refresh(run)
+    manifest = {
+        "version": 2,
+        "run_id": str(run.id),
+        "submission": submission,
+        "scenario": scenario,
+        "scenarios": [scenario],
+        "model": MODEL,
+        "methods": [],
+        "bundle_sha256": "test",
+        "configfile": configfile,
+        "targets": [_solved_path(scenario)],
+        "verify": [{"stage": "solved", "path": _solved_path(scenario)}],
+        "created": "2026-01-01T00:00:00+00:00",
+    }
+    run_dir = scenario_run_dir(project, session.id, submission, scenario)
+    (run_dir / "manifest.json").write_text(json.dumps(manifest))
+    if place_network:
+        solved = project_dir(project) / _solved_path(scenario)
+        solved.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(QA_NETWORK, solved)
+    return run
+
+
+def _run_source(run: Run) -> dict[str, Any]:
+    return {"kind": "run", "run_id": str(run.id)}
+
+
 def _render(client: TestClient, token: str, **body: object) -> httpx.Response:
     body.setdefault("plot_id", "capacity_mix")
-    body.setdefault("source", {"kind": "baseline"})
     return client.post(
         f"{AGENT_PREFIX}/figures/render",
         json=body,
@@ -157,15 +180,13 @@ def _meta(project: Project, session: AgentSession, dirname: str) -> dict[str, An
 # --- rendering ----------------------------------------------------------
 
 
-def test_render_capacity_mix_from_baseline_source(
-    client: TestClient, db: Session
-) -> None:
+def test_render_capacity_mix_from_a_run_source(client: TestClient, db: Session) -> None:
     user = add_user(db, UserRole.ADMIN)
     project = _new_project(db, user)
-    run = _baseline_run(db, project, RunStatus.COMPLETED)
     token, session = _mint_turn(db, user, project)
+    run = _bundle_run(db, project, session)
 
-    r = _render(client, token)
+    r = _render(client, token, sources=[_run_source(run)])
 
     assert r.status_code == 201, r.text
     body = r.json()
@@ -174,10 +195,14 @@ def test_render_capacity_mix_from_baseline_source(
     assert body["plot_id"] == "capacity_mix"
 
     meta = _meta(project, session, "1-capacity_mix")
-    assert meta["source"]["path"] == SOLVED_PATH
-    assert meta["source"]["run_id"] == str(run.id)
-    assert meta["source"]["kind"] == "baseline"
+    assert meta["source"] == {
+        "kind": "run",
+        "run_id": str(run.id),
+        "scenario": "study",
+        "path": _solved_path("study"),
+    }
     assert str(project_dir(project)) not in json.dumps(meta["source"])
+    assert "solve different planning horizons" not in meta["caption"]
 
     png_url = f"{AGENT_PREFIX}/sessions/{session.id}/figures/{body['figure_id']}"
     png = client.get(png_url)
@@ -192,23 +217,24 @@ def test_render_capacity_mix_from_baseline_source(
     assert html.headers["content-security-policy"] == "sandbox allow-scripts"
 
 
-def test_render_network_source_with_baseline_auto_reference(
+def test_render_network_source_with_a_run_reference(
     client: TestClient, db: Session
 ) -> None:
     user = add_user(db, UserRole.ADMIN)
     project = _new_project(db, user)
-    _baseline_run(db, project, RunStatus.COMPLETED)
-    # A second copy elsewhere in the workdir stands in for a run's own output,
-    # identical content to the baseline so the house comparison is not skipped.
+    token, session = _mint_turn(db, user, project)
+    reference = _bundle_run(db, project, session, scenario="reference")
+    # A second copy elsewhere in the workdir stands in for another network,
+    # identical content to the reference so the house comparison is not skipped.
     other = project_dir(project) / "results" / "run" / "networks" / "net.nc"
     other.parent.mkdir(parents=True)
     shutil.copy(QA_NETWORK, other)
-    token, session = _mint_turn(db, user, project)
 
     r = _render(
         client,
         token,
-        source={"kind": "network", "path": "results/run/networks/net.nc"},
+        sources=[{"kind": "network", "path": "results/run/networks/net.nc"}],
+        reference=_run_source(reference),
     )
 
     assert r.status_code == 201, r.text
@@ -217,72 +243,70 @@ def test_render_network_source_with_baseline_auto_reference(
     assert "solve different planning horizons" not in meta["caption"]
 
 
-def test_render_network_source_with_run_id_stamps_it_into_meta_source(
+def test_render_compare_scenarios_across_two_runs(
     client: TestClient, db: Session
 ) -> None:
-    """A bundle run's figures pass their run id through so the post-oracle's
-    `run_prefix` match (phase 5) can find the run that produced the network."""
+    """A set card takes the runs as its labelled set, reference first, and
+    its meta source lists every run id."""
     user = add_user(db, UserRole.ADMIN)
     project = _new_project(db, user)
-    other = project_dir(project) / "results" / "run" / "networks" / "net.nc"
-    other.parent.mkdir(parents=True)
-    shutil.copy(QA_NETWORK, other)
     token, session = _mint_turn(db, user, project)
-    run_id = str(uuid.uuid4())
+    reference = _bundle_run(db, project, session, scenario="reference")
+    tight = _bundle_run(db, project, session, scenario="tight-cap")
 
     r = _render(
         client,
         token,
-        source={
-            "kind": "network",
-            "path": "results/run/networks/net.nc",
-            "run_id": run_id,
-        },
-        reference="none",
+        plot_id="compare_scenarios",
+        sources=[_run_source(reference), _run_source(tight)],
     )
 
     assert r.status_code == 201, r.text
-    meta = _meta(project, session, "1-capacity_mix")
-    assert meta["source"] == {
-        "kind": "network",
-        "path": "results/run/networks/net.nc",
-        "run_id": run_id,
-    }
+    meta = _meta(project, session, "1-compare_scenarios")
+    source_text = json.dumps(meta["source"])
+    assert str(reference.id) in source_text
+    assert str(tight.id) in source_text
+    assert "reference" in source_text
+    assert "tight-cap" in source_text
 
 
-def test_deleted_baseline_overlay_skips_the_reference_instead_of_500(
+def test_set_card_with_one_source_is_422_naming_the_shape(
     client: TestClient, db: Session
 ) -> None:
-    """A COMPLETED baseline row whose overlay config was since deleted must
-    not 500 an auto-reference network render. The reference is just skipped."""
     user = add_user(db, UserRole.ADMIN)
     project = _new_project(db, user)
-    _baseline_run(db, project, RunStatus.COMPLETED)
-    other = project_dir(project) / "results" / "run" / "networks" / "net.nc"
-    other.parent.mkdir(parents=True)
-    shutil.copy(QA_NETWORK, other)
-    (app_dir(project) / "baselines" / DEFAULT_VARIANT).unlink()
     token, session = _mint_turn(db, user, project)
+    run = _bundle_run(db, project, session)
 
-    r = _render(
-        client,
-        token,
-        source={"kind": "network", "path": "results/run/networks/net.nc"},
-    )
+    r = _render(client, token, plot_id="compare_scenarios", sources=[_run_source(run)])
 
-    assert r.status_code == 201, r.text
-    meta = _meta(project, session, "1-capacity_mix")
-    assert "solve different planning horizons" not in meta["caption"]
+    assert r.status_code == 422, r.text
+    assert "two or more sources" in r.json()["detail"]
+
+
+def test_single_card_with_two_sources_is_422_naming_the_shape(
+    client: TestClient, db: Session
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    project = _new_project(db, user)
+    token, session = _mint_turn(db, user, project)
+    a = _bundle_run(db, project, session, scenario="a")
+    b = _bundle_run(db, project, session, scenario="b")
+
+    r = _render(client, token, sources=[_run_source(a), _run_source(b)])
+
+    assert r.status_code == 422, r.text
+    assert "exactly one source" in r.json()["detail"]
 
 
 def test_second_render_gets_index_two(client: TestClient, db: Session) -> None:
     user = add_user(db, UserRole.ADMIN)
     project = _new_project(db, user)
-    _baseline_run(db, project, RunStatus.COMPLETED)
-    token, _session = _mint_turn(db, user, project)
+    token, session = _mint_turn(db, user, project)
+    run = _bundle_run(db, project, session)
 
-    first = _render(client, token)
-    second = _render(client, token)
+    first = _render(client, token, sources=[_run_source(run)])
+    second = _render(client, token, sources=[_run_source(run)])
 
     assert first.status_code == 201, first.text
     assert second.status_code == 201, second.text
@@ -298,13 +322,13 @@ def test_render_retries_the_index_when_its_dir_is_already_claimed(
     the render must claim the next free index instead of overwriting it."""
     user = add_user(db, UserRole.ADMIN)
     project = _new_project(db, user)
-    _baseline_run(db, project, RunStatus.COMPLETED)
     token, session = _mint_turn(db, user, project)
+    run = _bundle_run(db, project, session)
 
     contested = session_dir(project, session.id) / "figures" / "1-capacity_mix"
     contested.mkdir(parents=True)
 
-    r = _render(client, token)
+    r = _render(client, token, sources=[_run_source(run)])
 
     assert r.status_code == 201, r.text
     assert r.json()["figure_id"] == "2-capacity_mix/figure.png"
@@ -316,10 +340,10 @@ def test_render_retries_the_index_when_its_dir_is_already_claimed(
 def test_unknown_card_is_422_listing_cards(client: TestClient, db: Session) -> None:
     user = add_user(db, UserRole.ADMIN)
     project = _new_project(db, user)
-    _baseline_run(db, project, RunStatus.COMPLETED)
-    token, _session = _mint_turn(db, user, project)
+    token, session = _mint_turn(db, user, project)
+    run = _bundle_run(db, project, session)
 
-    r = _render(client, token, plot_id="not_a_card")
+    r = _render(client, token, plot_id="not_a_card", sources=[_run_source(run)])
 
     assert r.status_code == 422, r.text
     assert "capacity_mix" in r.json()["detail"]
@@ -328,27 +352,42 @@ def test_unknown_card_is_422_listing_cards(client: TestClient, db: Session) -> N
 def test_bad_params_is_422_with_legal_values(client: TestClient, db: Session) -> None:
     user = add_user(db, UserRole.ADMIN)
     project = _new_project(db, user)
-    _baseline_run(db, project, RunStatus.COMPLETED)
-    token, _session = _mint_turn(db, user, project)
+    token, session = _mint_turn(db, user, project)
+    run = _bundle_run(db, project, session)
 
-    r = _render(client, token, params={"not_a_param": 1})
+    r = _render(client, token, params={"not_a_param": 1}, sources=[_run_source(run)])
 
     assert r.status_code == 422, r.text
     assert "Legal params" in r.json()["detail"]
 
 
-def test_baseline_not_completed_is_422_naming_status(
+def test_run_without_a_network_is_422_naming_status(
     client: TestClient, db: Session
 ) -> None:
     user = add_user(db, UserRole.ADMIN)
     project = _new_project(db, user)
-    _baseline_run(db, project, RunStatus.RUNNING, place_solved=False)
-    token, _session = _mint_turn(db, user, project)
+    token, session = _mint_turn(db, user, project)
+    run = _bundle_run(
+        db, project, session, status=RunStatus.RUNNING, place_network=False
+    )
 
-    r = _render(client, token)
+    r = _render(client, token, sources=[_run_source(run)])
 
     assert r.status_code == 422, r.text
     assert "RUNNING" in r.json()["detail"]
+
+
+def test_another_sessions_run_is_422(client: TestClient, db: Session) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    project = _new_project(db, user)
+    _token, other_session = _mint_turn(db, user, project)
+    run = _bundle_run(db, project, other_session)
+    token, _session = _mint_turn(db, user, project)
+
+    r = _render(client, token, sources=[_run_source(run)])
+
+    assert r.status_code == 422, r.text
+    assert "not one of this session's runs" in r.json()["detail"]
 
 
 def test_corrupt_meta_json_is_422_and_does_not_consume_the_index(
@@ -358,8 +397,8 @@ def test_corrupt_meta_json_is_422_and_does_not_consume_the_index(
     leak a 500, and its half-written outdir must not squat on the index."""
     user = add_user(db, UserRole.ADMIN)
     project = _new_project(db, user)
-    _baseline_run(db, project, RunStatus.COMPLETED)
     token, session = _mint_turn(db, user, project)
+    run = _bundle_run(db, project, session)
 
     real_run = subprocess.run
 
@@ -371,7 +410,7 @@ def test_corrupt_meta_json_is_422_and_does_not_consume_the_index(
 
     monkeypatch.setattr(process_command.subprocess, "run", fake_run)
 
-    r = _render(client, token)
+    r = _render(client, token, sources=[_run_source(run)])
 
     assert r.status_code == 422, r.text
     assert "meta.json" in r.json()["detail"]
@@ -379,7 +418,7 @@ def test_corrupt_meta_json_is_422_and_does_not_consume_the_index(
     assert not outdir.exists()
 
     monkeypatch.setattr(process_command.subprocess, "run", real_run)
-    second = _render(client, token)
+    second = _render(client, token, sources=[_run_source(run)])
     assert second.status_code == 201, second.text
     assert second.json()["figure_id"] == "1-capacity_mix/figure.png"
 
@@ -394,7 +433,7 @@ def test_render_without_project_is_409(client: TestClient, db: Session) -> None:
     db.commit()
     token = mint_turn_token(user.id, turn.id)
 
-    r = _render(client, token)
+    r = _render(client, token, sources=[{"kind": "network", "path": "x.nc"}])
 
     assert r.status_code == 409
 

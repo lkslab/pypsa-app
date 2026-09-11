@@ -7,9 +7,9 @@ never accept freehand code.
 
 Ported from zygon's plots/_lib.py verbatim in computation and look. Not
 ported: the sys.path insert and the common/workspace imports, REPO and
-MODELS_DIR, baseline_solved, the --baseline/--variant flags, the
+MODELS_DIR, baseline_solved, zygon's --baseline/--variant flags, the
 `baseline:` token in resolve_network, the git rev-parse template SHA, and
-resolve_reference's manifest walk plus _cross_horizon. --source (a JSON
+resolve_baseline's manifest walk plus _cross_horizon. --source (a JSON
 object the caller composes) replaces every place the original inferred
 provenance from a model/workspace tree, the card never adds an absolute
 path to it. --reference is now explicit: a path or 'none'. reference_note
@@ -434,7 +434,7 @@ def reference_note(n: pypsa.Network, ref: pypsa.Network) -> str | None:
     if not skip:
         return None
     note = (
-        "reference: run and baseline solve different planning horizons "
+        "reference: run and reference solve different planning horizons "
         "/ snapshot spans — house comparison skipped (--reference "
         "<path> to force one)"
     )
@@ -615,12 +615,12 @@ def barh_vs(  # noqa: PLR0912, PLR0913, PLR0915, PLR0917 (matches the documented
     xlabel: str,
     title: str,
     run_label: str = "run",
-    ref_label: str = "baseline",
+    ref_label: str = "reference",
     fmt: str = "{:,.1f}",
     refs: list[dict[str, Any]] | None = None,
 ) -> tuple[Figure, Any | None, dict[str, float] | None]:
     """The house bar figure. With ref_vals it renders the bullet mark:
-    filled bar = run, vertical tick = baseline, signed deltas labelled in
+    filled bar = run, vertical tick = reference, signed deltas labelled in
     the delta color. Without ref_vals: plain bars with value labels at the
     tips. refs (see check_refs) overlays validation references: dashed
     tick on the named carrier's row, axis-wide dashed line when unscoped.
@@ -675,7 +675,7 @@ def barh_vs(  # noqa: PLR0912, PLR0913, PLR0915, PLR0917 (matches the documented
                     ls="none",
                     markersize=11,
                     markeredgewidth=2.2,
-                    color=house_style.THEME["baseline"],
+                    color=house_style.THEME["reference"],
                     label=ref_label,
                 ),
             ],
@@ -712,7 +712,7 @@ def barh_vs(  # noqa: PLR0912, PLR0913, PLR0915, PLR0917 (matches the documented
                     y=disp,
                     x=[ref_vals.get(c, 0.0) for c in names],
                     orientation="h",
-                    marker_color=house_style.THEME["baseline"],
+                    marker_color=house_style.THEME["reference"],
                     opacity=0.55,
                 )
             )

@@ -59,6 +59,14 @@ class TestBuildWrapperScript:
         script = self._build(configfile="config/test/config.yaml")
         assert "--configfile config/test/config.yaml" in script
 
+    def test_configfile_follows_the_snakemake_args(self):
+        """--configfile takes several files, so a target after it would be
+        read as a config file; the args go first."""
+        script = self._build(
+            configfile="config/test/config.yaml", snakemake_args=["results/x.nc"]
+        )
+        assert "results/x.nc --configfile config/test/config.yaml" in script
+
     def test_snakemake_args_are_quoted(self):
         script = self._build(snakemake_args=["--cores", "4", "an arg with spaces"])
         assert "--cores 4 'an arg with spaces'" in script

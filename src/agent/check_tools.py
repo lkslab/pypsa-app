@@ -1,9 +1,11 @@
-"""The check_artifacts tool, a read-only self-check over report.md and tracker.yaml.
+"""The check_tracker tool, a read-only self-check over tracker.yaml.
 
-Thin wrapper over the artifacts/check back-channel. Visibility is gated on
-the session having a project, the same gate as the artifact and bundle
-tools. Returns a flat fix list built from both verdicts' FAIL findings, so
-there is one list to work down instead of two verdict shapes.
+Thin wrapper over the artifacts/check back-channel, which judges both
+report.md and tracker.yaml; `check_artifacts_impl` returns both verdicts
+with one flat fix list, `check_tracker` hands the consultant the tracker's
+share alone, since report.md is the report writer's and its findings are
+not the consultant's to fix. Visibility is gated on the session having a
+project, the same gate as the artifact and bundle tools.
 """
 
 from typing import Any
@@ -53,18 +55,26 @@ async def check_artifacts_impl(deps: TurnDeps, stage: Stage) -> dict[str, Any]:
     return body
 
 
+async def check_tracker_impl(deps: TurnDeps, stage: Stage) -> dict[str, Any]:
+    """The tracker's verdict at stage, with its own fix list."""
+    body = await check_artifacts_impl(deps, stage)
+    if "error" in body:
+        return body
+    tracker = body["tracker"]
+    return {"stage": body["stage"], "tracker": tracker, "fix": _fail_lines(tracker)}
+
+
 @check_toolset.tool(prepare=_check_enabled)
-async def check_artifacts(
+async def check_tracker(
     ctx: RunContext[TurnDeps], stage: Stage | None = None
 ) -> dict[str, Any]:
-    """Check report.md and tracker.yaml against the referee's contract. Read-only.
+    """Check tracker.yaml against the referee's contract. Read-only.
 
-    Defaults to the session's current stage; pass one to look ahead (at
-    post-oracle it also checks that a Results figure cites the run). Returns
-    both verdicts plus a fix list of every '[FAIL] code: msg' line from
-    either one. Work down that list before moving on.
+    Defaults to the session's current stage; pass one to look ahead. Returns
+    the verdict plus a fix list of every '[FAIL] code: msg' line. Work down
+    that list before moving on.
     """
     if stage is None:
         project = ctx.deps.project
         stage = project.stage if project is not None else "scoping"
-    return await check_artifacts_impl(ctx.deps, stage)
+    return await check_tracker_impl(ctx.deps, stage)

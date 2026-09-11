@@ -100,6 +100,15 @@ class Settings(BaseSettings):
         description="Default workflow repo checked out for a new project workspace.",
         json_schema_extra={"category": "Application"},
     )
+    # The knowledge base's pypsa-eur anchor: bump it with the knowledge gitlink.
+    default_workflow_ref: str | None = Field(
+        default="a6c45e5a2d926ba9a5566cba24d905cff9f89939",
+        description=(
+            "Commit checked out when a workspace falls back to the default "
+            "workflow repo and the request names no ref. Empty disables the pin."
+        ),
+        json_schema_extra={"category": "Application"},
+    )
 
     @property
     def data_dir_path(self) -> Path:

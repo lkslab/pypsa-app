@@ -3,7 +3,7 @@
 The knowledge base is the zygon-knowledge tree, shipped inside the `pypsa_app`
 package as the `knowledge` submodule, so the gitlink is its version pin.
 `topics/`, `carriers/<book>/`, `methods/` and `data_quality/<model>/` hold the
-YAML cards this module reads, next to the `baselines/`, `policy/` and
+YAML cards this module reads, next to the `policy/` and
 `basemaps/` trees other modules read. This module turns a slug into one parsed
 card.
 
@@ -58,7 +58,7 @@ def topics_dir(root: Path) -> Path:
 
 
 def topic_index(root: Path) -> list[dict[str, Any]]:
-    """Every topic card as a row, sorted by id, with its coverage per model."""
+    """Every topic card as a row, sorted by id, with the models it has a section for."""
     rows = []
     for path in topics_dir(root).glob("*.yaml"):
         doc = _read(path)
@@ -69,11 +69,11 @@ def topic_index(root: Path) -> list[dict[str, Any]]:
                 "id": doc.get("id", path.stem),
                 "title": doc.get("title", ""),
                 "question": doc.get("question", ""),
-                "coverage": {
-                    entry["model"]: entry.get("coverage", "")
+                "models": [
+                    entry["model"]
                     for entry in doc.get("models") or []
                     if isinstance(entry, dict) and entry.get("model")
-                },
+                ],
             }
         )
     return sorted(rows, key=lambda row: row["id"])
@@ -85,11 +85,10 @@ def list_topics(root: Path, model: Model) -> list[dict[str, Any]]:
         {
             "id": row["id"],
             "title": row["title"],
-            "coverage": row["coverage"][model],
             "question": row["question"],
         }
         for row in topic_index(root)
-        if model in row["coverage"]
+        if model in row["models"]
     ]
 
 

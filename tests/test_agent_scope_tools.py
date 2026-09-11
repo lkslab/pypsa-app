@@ -24,7 +24,6 @@ RAW_TOOLS = {
     "get_carrier",
     "get_method",
     "get_data_quality",
-    "get_policy_coverage",
     "query_policy",
 }
 
@@ -98,8 +97,8 @@ async def test_scope_question_returns_the_brief_as_a_dict(deps: TurnDeps) -> Non
     with scoper_agent.override(model=FunctionModel(model_fn)):
         result = await scope_question(_Ctx(deps), "wind?", "DE")
 
-    assert result["topic"]["coverage"] == "ready"
-    assert result["can_scope"] is True
+    assert result["topic"]["approach"] == "Covered end to end."
+    assert "can_scope" not in result
     assert result["plain_summary"]
 
 

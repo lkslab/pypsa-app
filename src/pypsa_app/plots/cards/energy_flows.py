@@ -16,7 +16,7 @@ work.
 
 Ported from zygon's plots/energy_flows.py onto the --source/--reference
 CLI contract (lib.py's module docstring). --reference is accepted:
-baseline totals and signed deltas land in meta.numbers and the caption
+reference totals and signed deltas land in meta.numbers and the caption
 only, there is no Sankey-shaped comparison mark, use compare_runs for a
 delta figure.
 
@@ -865,13 +865,13 @@ def main() -> None:
             for k in ("total_supply_twh", "total_demand_twh", "losses_twh")
         }
         numbers.update(
-            baseline_total_supply_twh=ref_numbers["total_supply_twh"],
-            baseline_total_demand_twh=ref_numbers["total_demand_twh"],
-            baseline_losses_twh=ref_numbers["losses_twh"],
-            delta_vs_baseline_twh=deltas,
+            reference_total_supply_twh=ref_numbers["total_supply_twh"],
+            reference_total_demand_twh=ref_numbers["total_demand_twh"],
+            reference_losses_twh=ref_numbers["losses_twh"],
+            delta_vs_reference_twh=deltas,
         )
         caption += (
-            f" Vs baseline: supply {deltas['total_supply_twh']:+,.1f}, demand "
+            f" Vs reference: supply {deltas['total_supply_twh']:+,.1f}, demand "
             f"{deltas['total_demand_twh']:+,.1f}, losses "
             f"{deltas['losses_twh']:+,.1f} TWh/a (numbers only — use "
             "compare_runs for a delta figure)."

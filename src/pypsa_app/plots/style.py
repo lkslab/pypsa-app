@@ -49,7 +49,7 @@ THEME: dict[str, Any] = {
     "faint": "#9aa0a4",
     "grid": "#e9ebed",
     "zero": "#3a3e41",
-    "baseline": "#54595d",  # baseline marker color (bullet tick)
+    "reference": "#54595d",  # reference marker color (bullet tick)
     "delta": "#a3542f",  # color for signed delta labels
     "ref": "#c1272d",  # validation reference overlay (dashed line +
     # source text): a clear red, unmissable over any carrier fill
@@ -162,7 +162,7 @@ FAM: dict[str, tuple[str, int]] = {
     "biogas": ("bio", 1),
     "NH3": ("other", 2),
     "other": ("other", 0),
-    # pypsa-earth nice names + further carriers seen in the settled baselines
+    # pypsa-earth nice names + further carriers seen in the settled references
     "Onshore Wind": ("wind", 0),
     "Offshore Wind (AC)": ("wind", 1),
     "Offshore Wind (DC)": ("wind", 2),
@@ -396,7 +396,7 @@ def apply() -> None:
     )
 
 
-# ── house comparison mark: filled run bar + baseline tick ("bullet") ─────────
+# ── house comparison mark: filled run bar + reference tick ("bullet") ─────────
 def bullet_barh(
     ax: Axes,
     labels: Sequence[str],
@@ -406,7 +406,7 @@ def bullet_barh(
     unit: str = "",
     delta_min_frac: float = 0.0075,
 ) -> None:
-    """Horizontal bars for run values with a baseline tick marker per row,
+    """Horizontal bars for run values with a reference tick marker per row,
     value + signed-delta labels at bar tips. labels top-to-bottom."""
     t = THEME
     n = len(labels)
@@ -414,7 +414,7 @@ def bullet_barh(
     run_a, base_a = np.asarray(run, float), np.asarray(base, float)
     ax.barh(ys, run_a, height=0.52, color=colors, zorder=3)
     ax.scatter(
-        base_a, ys, marker="|", s=260, color=t["baseline"], linewidth=2.2, zorder=4
+        base_a, ys, marker="|", s=260, color=t["reference"], linewidth=2.2, zorder=4
     )
     ax.set_yticks(ys, labels)
     ax.axvline(0, color=t["zero"], lw=1.4, zorder=5)
@@ -489,7 +489,7 @@ def stacked_bars(  # noqa: PLR0913, PLR0917 (matches the interface's fixed stack
     totals  headline number annotated over each bar (default: the stack sum),
             the signed delta vs the FIRST label is labelled from these.
     marks   per-bar reference level (a CO2 cap, a target) drawn in the
-            baseline color across the bar, the bullet tick's sibling. None
+            reference color across the bar, the bullet tick's sibling. None
             entries are skipped.
 
     Positive segments stack up from zero, negative segments down, so an
@@ -549,7 +549,7 @@ def stacked_bars(  # noqa: PLR0913, PLR0917 (matches the interface's fixed stack
             m,
             xs[i] - 0.34,
             xs[i] + 0.34,
-            color=t["baseline"],
+            color=t["reference"],
             lw=2.2,
             zorder=6,
             **label_kw,
@@ -749,7 +749,7 @@ def node_blocks(  # noqa: PLR0913, PLR0917 (matches the interface's fixed node_b
                     (cx - hw, cy - hh),
                     2 * hw * s,
                     2 * hh * s,
-                    facecolor=THEME["baseline"],
+                    facecolor=THEME["reference"],
                     alpha=0.35,
                     edgecolor="none",
                     transform=tr,

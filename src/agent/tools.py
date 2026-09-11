@@ -4,6 +4,7 @@ Most tools call the pypsa-app API or dispatch a nested agent. The workspace
 tools reach the session's project directory through `agent.workdir` and
 are hidden unless the turn carries both an exec config and a project; the
 two that hand a run's outputs to the app wait for post-oracle.
+`save_report` shows only without a project; a project's report is report.md.
 """
 
 import logging
@@ -13,13 +14,18 @@ from pydantic_ai import Agent, RunContext
 from pydantic_ai.tools import ToolDefinition
 
 from agent.artifact_tools import artifact_toolset
-from agent.baseline_tools import baseline_toolset
 from agent.bundle_tools import bundle_toolset
 from agent.check_tools import check_toolset
 from agent.deps import TurnDeps, json_dict, json_list
 from agent.deps import headers as _headers
-from agent.interview import CONSULTANT, project_instructions_text, study_instructions
+from agent.interview import (
+    CONSULTANT,
+    chat_instructions,
+    project_instructions_text,
+    study_instructions,
+)
 from agent.plot_tools import plot_toolset
+from agent.report_tools import report_toolset
 from agent.run_tools import run_toolset
 from agent.scope_tools import scope_toolset
 from agent.workdir import (
@@ -42,10 +48,10 @@ agent: Agent[TurnDeps, str] = Agent(
         scope_toolset,
         run_toolset,
         artifact_toolset,
-        baseline_toolset,
         plot_toolset,
         bundle_toolset,
         check_toolset,
+        report_toolset,
     ],
 )
 
@@ -58,6 +64,13 @@ async def list_networks(ctx: RunContext[TurnDeps]) -> list[dict[str, Any]]:
     )
     response.raise_for_status()
     return json_list(response)
+
+
+async def _chat_only(
+    ctx: RunContext[TurnDeps], tool_def: ToolDefinition
+) -> ToolDefinition | None:
+    """Hide `save_report` in a project session, where report.md is the report."""
+    return tool_def if ctx.deps.project is None else None
 
 
 async def _workspace_enabled(
@@ -102,6 +115,7 @@ def project_instructions(ctx: RunContext[TurnDeps]) -> str:
 
 
 agent.instructions(study_instructions)
+agent.instructions(chat_instructions)
 
 
 @agent.instructions
@@ -110,7 +124,7 @@ def session_instructions(ctx: RunContext[TurnDeps]) -> str:
     return ctx.deps.instructions or ""
 
 
-@agent.tool
+@agent.tool(prepare=_chat_only)
 async def save_report(
     ctx: RunContext[TurnDeps], name: str, markdown: str
 ) -> dict[str, Any]:

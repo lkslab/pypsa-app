@@ -1270,7 +1270,10 @@ def test_agent_run_status_reads_the_row(agent_client: TestClient, db: Session) -
         "log_tail": None,
         "network_path": None,
         "model": None,
-        "variant": None,
+        "scenario": None,
+        "submission": None,
+        "configfile": None,
+        "siblings": [],
     }
 
 
@@ -1309,10 +1312,11 @@ def test_agent_run_status_of_a_failed_run_carries_the_log_tail(
 def test_agent_run_status_of_a_bundle_run_names_its_network(
     agent_client: TestClient, db: Session
 ) -> None:
-    """The results analyst plots the network the run's manifest declares."""
+    """The results analyst plots the network the run's manifest declares and
+    finds its sibling scenario runs."""
     from pypsa_app.backend.services.project_workdir import (
-        bundle_run_dir,
-        bundle_run_reldir,
+        scenario_run_dir,
+        scenario_run_reldir,
     )
 
     user = add_user(db, UserRole.ADMIN)
@@ -1321,31 +1325,39 @@ def test_agent_run_status_of_a_bundle_run_names_its_network(
     backend = _add_backend(db)
     (project_dir(project) / "results").mkdir(parents=True, exist_ok=True)
     (project_dir(project) / "results" / "solved.nc").write_bytes(b"nc")
-    bundle_run_dir(project, session.id, 1).joinpath("manifest.json").write_text(
-        json.dumps(
-            {
-                "model": "pypsa-eur",
-                "variant": "config.de.yaml",
-                "verify": [{"stage": "solved", "path": "results/solved.nc"}],
-            }
+    runs = []
+    for scenario, status in (
+        ("reference", RunStatus.COMPLETED),
+        ("tight", RunStatus.RUNNING),
+    ):
+        scenario_run_dir(project, session.id, 1, scenario).joinpath(
+            "manifest.json"
+        ).write_text(
+            json.dumps(
+                {
+                    "model": "pypsa-eur",
+                    "scenario": scenario,
+                    "verify": [{"stage": "solved", "path": "results/solved.nc"}],
+                }
+            )
         )
-    )
-    run = Run(
-        id=uuid.uuid4(),
-        user_id=user.id,
-        backend_id=backend.id,
-        project_id=project.id,
-        agent_session_id=session.id,
-        workflow="x",
-        kind="bundle",
-        configfile=f"{bundle_run_reldir(session.id, 1)}/config.yaml",
-        status=RunStatus.COMPLETED,
-    )
-    db.add(run)
-    db.commit()
+        run = Run(
+            id=uuid.uuid4(),
+            user_id=user.id,
+            backend_id=backend.id,
+            project_id=project.id,
+            agent_session_id=session.id,
+            workflow="x",
+            kind="bundle",
+            configfile=f"{scenario_run_reldir(session.id, 1, scenario)}/config.yaml",
+            status=status,
+        )
+        db.add(run)
+        db.commit()
+        runs.append(run)
 
     r = agent_client.get(
-        f"{AGENT_PREFIX}/runs/{run.id}",
+        f"{AGENT_PREFIX}/runs/{runs[0].id}",
         headers={"Authorization": f"Bearer {token}"},
     )
 
@@ -1354,7 +1366,13 @@ def test_agent_run_status_of_a_bundle_run_names_its_network(
     assert body["kind"] == "bundle"
     assert body["network_path"] == "results/solved.nc"
     assert body["model"] == "pypsa-eur"
-    assert body["variant"] == "config.de.yaml"
+    assert body["scenario"] == "reference"
+    assert body["submission"] == 1
+    assert body["configfile"] == runs[0].configfile
+    assert [(s["scenario"], s["status"]) for s in body["siblings"]] == [
+        ("reference", "COMPLETED"),
+        ("tight", "RUNNING"),
+    ]
     assert body["log_tail"] is None
 
 
@@ -1535,7 +1553,7 @@ def test_owner_artifact_check_reports_two_verdicts_and_passed(
     assert r.status_code == 200
     body = r.json()
     assert body["stage"] == "scoping"
-    assert body["run_prefix"] is None
+    assert body["run_prefixes"] == []
     assert isinstance(body["passed"], bool)
     assert set(body) >= {"report", "tracker", "passed"}
 
@@ -1735,7 +1753,7 @@ def test_agent_workspace_without_workflow_falls_back_to_the_default_workflow(
         {
             "project_id": str(project.id),
             "workflow_url": settings.default_workflow_repo,
-            "ref": None,
+            "ref": settings.default_workflow_ref,
         }
     ]
     # Recorded at request time, not once the (never-run, here) clone
@@ -1743,6 +1761,37 @@ def test_agent_workspace_without_workflow_falls_back_to_the_default_workflow(
     # materializing window.
     db.refresh(project)
     assert project.workflow_url == settings.default_workflow_repo
+
+
+def test_agent_workspace_request_ref_wins_over_the_default_pin(
+    agent_client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, _, project = _mint_turn_with_project(db, user, workflow_url=None)
+
+    calls: list[dict] = []
+
+    async def fake_queue_task(flow, *, owner, db, **kwargs):
+        calls.append(kwargs)
+        return TaskQueuedResponse(task_id="fake-task-id", status_url="/fake")
+
+    monkeypatch.setattr(agent_workspace_module, "queue_task", fake_queue_task)
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/workspace",
+        json={"ref": "feature-branch"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "pending"
+    assert calls == [
+        {
+            "project_id": str(project.id),
+            "workflow_url": settings.default_workflow_repo,
+            "ref": "feature-branch",
+        }
+    ]
 
 
 def test_agent_workspace_second_post_with_a_different_url_is_a_pin_conflict(
@@ -1870,7 +1919,7 @@ def test_owner_reads_a_knowledge_card_the_session_consulted(
     body = r.json()
     assert body["kind"] == "knowledge"
     assert body["title"] == "Onshore wind expansion"
-    assert "coverage: ready" in body["content"]
+    assert "Land eligibility is a documented assumption" in body["content"]
 
 
 def test_policy_filters_travel_as_query_parameters(
@@ -1936,9 +1985,15 @@ def test_a_fresh_project_session_hands_the_model_the_scoping_toolset(
         "scope_question",
         "research_policy",
         "read_artifact",
-        "check_artifacts",
+        "check_tracker",
+        "compile_report",
     } <= names
-    assert {"plot", "submit_bundle", "ensure_baseline", "run_shell"}.isdisjoint(names)
+    assert {
+        "plot",
+        "submit_bundle",
+        "run_shell",
+        "save_report",
+    }.isdisjoint(names)
     assert all(isinstance(t["parameters"], dict) for t in r.json())
 
 
@@ -1958,7 +2013,8 @@ def test_a_settled_tracker_moves_the_session_to_the_pre_bundle_toolset(
     )
 
     names = {t["name"] for t in r.json()}
-    assert {"plot", "submit_bundle", "ensure_baseline"} <= names
+    assert "submit_bundle" in names
+    assert "plot" not in names
     assert "run_shell" not in names
     assert "Stage: pre-bundle." in doc.json()["content"]
 
@@ -1976,6 +2032,7 @@ def test_a_session_lists_its_subagents_with_their_tools(
         "policy_researcher",
         "diagnostician",
         "results_analyst",
+        "report_writer",
         "plotter",
     ]
     assert [t["name"] for t in r.json()[-1]["tools"]] == ["list_cards", "render_card"]

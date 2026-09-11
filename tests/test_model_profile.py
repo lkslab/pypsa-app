@@ -1,4 +1,4 @@
-"""baseline_profile: pure port of zygon's workspace.py profile/render helpers."""
+"""model_profile: the app-owned execution profile and zygon's render helpers."""
 
 from pathlib import Path
 
@@ -6,67 +6,48 @@ import pytest
 import yaml
 
 from pypsa_app.backend.referee.bundle import Invocation, VerifyNetwork
-from pypsa_app.backend.services.agent.baseline_profile import (
-    DEFAULT_VARIANT,
-    BaselineProfile,
+from pypsa_app.backend.services.agent.model_profile import (
+    ModelProfile,
     ProfileError,
     deep_merge,
     deep_set,
     effective_config,
-    list_variants,
     load_profile,
-    read_variant,
     render_templates,
     run_targets,
-    solved_network_path,
     verify_pairs,
 )
 
-KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
 MODEL = "pypsa-eur"
 
 
-def test_load_profile_reads_manifest() -> None:
-    profile = load_profile(KNOWLEDGE_ROOT, MODEL)
+def test_load_profile_names_the_network_heads() -> None:
+    profile = load_profile(MODEL)
 
     assert profile.model == MODEL
     assert len(profile.targets) == 2
-    assert profile.verify["prepared"].startswith("resources/")
-    assert profile.verify["solved"].startswith("results/")
+    assert profile.verify["prepared"].startswith("resources/{run.name}/")
+    assert profile.verify["solved"].startswith("results/{run.name}/")
+    assert "{planning_horizons}" in profile.verify["solved"]
 
 
-def test_load_profile_missing_manifest_raises() -> None:
+def test_load_profile_seeds_the_solver_only() -> None:
+    profile = load_profile(MODEL)
+
+    assert profile.base_config == {
+        "solving": {"solver": {"name": "highs", "options": "highs-default"}}
+    }
+
+
+def test_load_profile_carries_the_run_flags() -> None:
+    profile = load_profile(MODEL)
+
+    assert profile.flags == ["--workflow-profile", "none", "--cores", "all"]
+
+
+def test_load_profile_unknown_model_raises() -> None:
     with pytest.raises(ProfileError, match="pypsa-earth"):
-        load_profile(KNOWLEDGE_ROOT, "pypsa-earth")
-
-
-def test_load_profile_missing_knowledge_root_raises(tmp_path: Path) -> None:
-    with pytest.raises(ProfileError, match=MODEL):
-        load_profile(tmp_path, MODEL)
-
-
-def test_list_variants_default_first_and_de_present() -> None:
-    variants = list_variants(KNOWLEDGE_ROOT, MODEL)
-
-    assert variants[0] == DEFAULT_VARIANT
-    assert "config.de.yaml" in variants
-    assert variants[1:] == sorted(variants[1:])
-
-
-def test_read_variant_unknown_name_raises() -> None:
-    with pytest.raises(ProfileError):
-        read_variant(KNOWLEDGE_ROOT, MODEL, "config.zz.yaml")
-
-
-def test_read_variant_rejects_path_traversal() -> None:
-    with pytest.raises(ProfileError):
-        read_variant(KNOWLEDGE_ROOT, MODEL, "../x.yaml")
-
-
-def test_read_variant_reads_default() -> None:
-    text = read_variant(KNOWLEDGE_ROOT, MODEL, DEFAULT_VARIANT)
-
-    assert "run:" in text
+        load_profile("pypsa-earth")
 
 
 def test_deep_merge_overlays_nested_dicts_and_replaces_lists() -> None:
@@ -81,7 +62,7 @@ def test_deep_merge_overlays_nested_dicts_and_replaces_lists() -> None:
 def test_effective_config_layers_default_installed_and_overlay(tmp_path: Path) -> None:
     (tmp_path / "config").mkdir()
     (tmp_path / "config" / "config.default.yaml").write_text(
-        yaml.safe_dump({"run": {"name": "default"}, "scenario": {"opts": [""]}})
+        yaml.safe_dump({"run": {"name": "default"}, "planning_horizons": [2050]})
     )
     (tmp_path / "config" / "config.yaml").write_text(
         yaml.safe_dump({"run": {"name": "installed"}, "countries": ["GB"]})
@@ -92,45 +73,44 @@ def test_effective_config_layers_default_installed_and_overlay(tmp_path: Path) -
 
     assert cfg["run"]["name"] == "overlay"
     assert cfg["countries"] == ["GB"]
-    assert cfg["scenario"]["opts"] == [""]
+    assert cfg["planning_horizons"] == [2050]
+
+
+def test_effective_config_without_an_installed_config(tmp_path: Path) -> None:
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "config.default.yaml").write_text(
+        yaml.safe_dump({"run": {"name": ""}, "planning_horizons": [2050]})
+    )
+
+    cfg = effective_config(tmp_path, yaml.safe_dump({"run": {"name": "study"}}))
+
+    assert cfg == {"run": {"name": "study"}, "planning_horizons": [2050]}
 
 
 def test_render_templates_collapses_single_element_list() -> None:
-    cfg = {"scenario": {"clusters": [5]}}
+    cfg = {"run": {"name": "study"}, "planning_horizons": [2040]}
 
-    rendered = render_templates(["base_s_{scenario.clusters}.nc"], cfg)
+    rendered = render_templates(
+        ["results/{run.name}/networks/solved_{planning_horizons}.nc"], cfg
+    )
 
-    assert rendered == ["base_s_5.nc"]
+    assert rendered == ["results/study/networks/solved_2040.nc"]
 
 
 def test_render_templates_fans_out_multi_element_list() -> None:
-    cfg = {"scenario": {"planning_horizons": [2030, 2050]}}
+    cfg = {"planning_horizons": [2030, 2050]}
 
-    rendered = render_templates(["networks/base_{scenario.planning_horizons}.nc"], cfg)
+    rendered = render_templates(["networks/solved_{planning_horizons}.nc"], cfg)
 
     assert rendered == [
-        "networks/base_2030.nc",
-        "networks/base_2050.nc",
+        "networks/solved_2030.nc",
+        "networks/solved_2050.nc",
     ]
 
 
 def test_render_templates_missing_key_raises() -> None:
-    with pytest.raises(ProfileError, match=r"scenario\.missing"):
-        render_templates(["base_{scenario.missing}.nc"], {"scenario": {}})
-
-
-def test_solved_network_path_for_fixture_config(tmp_path: Path) -> None:
-    (tmp_path / "config").mkdir()
-    (tmp_path / "config" / "config.default.yaml").write_text(
-        yaml.safe_dump({"scenario": {"opts": [""]}})
-    )
-    overlay_text = read_variant(KNOWLEDGE_ROOT, MODEL, DEFAULT_VARIANT)
-    cfg = effective_config(tmp_path, overlay_text)
-    profile = load_profile(KNOWLEDGE_ROOT, MODEL)
-
-    path = solved_network_path(profile, cfg)
-
-    assert path == "results/baseline/networks/base_s_5__168H_2050.nc"
+    with pytest.raises(ProfileError, match=r"run\.missing"):
+        render_templates(["base_{run.missing}.nc"], {"run": {}})
 
 
 # --- deep_set ----------------------------------------------------------------
@@ -139,38 +119,39 @@ def test_solved_network_path_for_fixture_config(tmp_path: Path) -> None:
 def test_deep_set_creates_nested_keys() -> None:
     cfg: dict = {}
 
-    deep_set(cfg, "scenario.clusters", 5)
+    deep_set(cfg, "clustering.cluster_network.n_clusters", 5)
 
-    assert cfg == {"scenario": {"clusters": 5}}
+    assert cfg == {"clustering": {"cluster_network": {"n_clusters": 5}}}
 
 
 def test_deep_set_overwrites_a_scalar_intermediate() -> None:
-    cfg = {"scenario": "flat"}
+    cfg = {"clustering": "flat"}
 
-    deep_set(cfg, "scenario.clusters", 5)
+    deep_set(cfg, "clustering.n_clusters", 5)
 
-    assert cfg == {"scenario": {"clusters": 5}}
+    assert cfg == {"clustering": {"n_clusters": 5}}
 
 
 def test_deep_set_replaces_an_existing_leaf() -> None:
-    cfg = {"scenario": {"clusters": 3, "opts": [""]}}
+    cfg = {"clustering": {"n_clusters": 3, "mode": "busmap"}}
 
-    deep_set(cfg, "scenario.clusters", 5)
+    deep_set(cfg, "clustering.n_clusters", 5)
 
-    assert cfg == {"scenario": {"clusters": 5, "opts": [""]}}
+    assert cfg == {"clustering": {"n_clusters": 5, "mode": "busmap"}}
 
 
 # --- run_targets / verify_pairs ----------------------------------------------
 
 
-def _profile(**overrides: object) -> BaselineProfile:
+def _profile(**overrides: object) -> ModelProfile:
     defaults: dict = {
         "model": MODEL,
         "targets": ["all"],
         "verify": {"prepared": "resources/base.nc", "solved": "results/base.nc"},
+        "base_config": {},
     }
     defaults.update(overrides)
-    return BaselineProfile(**defaults)
+    return ModelProfile(**defaults)
 
 
 def test_run_targets_extends_by_default_with_no_invocation() -> None:

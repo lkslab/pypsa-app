@@ -136,26 +136,33 @@ def ensure_ground_truth(db: Session, project: Project) -> str | None:
     return sha
 
 
-def resolve_workspace_workflow(project: Project, workflow: str | None) -> str:
-    """The workflow url to clone, validated. 409 on a pin conflict, 422 on a bad url.
+def resolve_workspace_workflow(
+    project: Project, workflow: str | None, ref: str | None = None
+) -> tuple[str, str | None]:
+    """The workflow url to clone and the ref to check out, validated. 409 on
+    a pin conflict, 422 on a bad url.
 
     Shared with the agent back-channel so both surfaces validate identically. A
     pinned project accepts a matching url and rejects a different one. An
     unpinned project falls back to the app's default workflow, trusted and
     skipping the url check, when none is passed, otherwise requires an http(s)
-    url.
+    url. The ref is the request's own; only the default-repo fallback with no
+    ref takes `default_workflow_ref`, the commit the knowledge base describes.
     """
     if project.workflow_url is not None:
         if workflow and workflow != project.workflow_url:
             raise WorkspaceRequestError(
                 409, "project is already pinned to a different workflow"
             )
-        return project.workflow_url
+        return project.workflow_url, ref
     if not workflow:
-        return settings.default_workflow_repo
+        return (
+            settings.default_workflow_repo,
+            ref or settings.default_workflow_ref or None,
+        )
     if not is_http_git_url(workflow):
         raise WorkspaceRequestError(422, "workflow must be an http(s) git URL")
-    return workflow
+    return workflow, ref
 
 
 def pin_workspace_workflow(
@@ -176,10 +183,10 @@ def pin_workspace_workflow(
     already on the row — so a caller queues the clone for exactly that pin
     rather than the request's own (possibly stale or absent) ref.
     """
-    workflow_url = resolve_workspace_workflow(project, workflow)
+    workflow_url, effective_ref = resolve_workspace_workflow(project, workflow, ref)
     if project.workflow_url is None:
         project.workflow_url = workflow_url
-        project.workflow_ref = ref
+        project.workflow_ref = effective_ref
         db.commit()
     return workflow_url, project.workflow_ref
 

@@ -13,7 +13,7 @@
   "Run of River": 0.003,
   "Solar": 0.017
  },
- "baseline_balance_twh": {
+ "reference_balance_twh": {
   "Battery Charging": -0.002,
   "Battery Discharging": 0.001,
   "Combined-Cycle Gas": 0.016,

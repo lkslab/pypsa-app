@@ -102,9 +102,9 @@ def main() -> None:
                     np.linspace(0, 100, len(rp)),
                     rp,
                     lw=1.3,
-                    color=house_style.THEME["baseline"],
+                    color=house_style.THEME["reference"],
                     ls=STYLES.get(carrier, "-"),
-                    label=f"{house_style.label_for(carrier)} baseline",
+                    label=f"{house_style.label_for(carrier)} reference",
                 )
     if not curves:
         sys.exit(
@@ -138,9 +138,9 @@ def main() -> None:
                 go.Scatter(
                     x=np.linspace(0, 100, len(rp)),
                     y=rp,
-                    name=f"{house_style.label_for(carrier)} baseline",
+                    name=f"{house_style.label_for(carrier)} reference",
                     line={
-                        "color": house_style.THEME["baseline"],
+                        "color": house_style.THEME["reference"],
                         "width": 1.3,
                         "dash": "dash" if STYLES.get(carrier) == "--" else "solid",
                     },
@@ -181,7 +181,7 @@ def main() -> None:
         },
     }
     if ref is not None and ref_curves:
-        numbers["baseline_price_max_eur_mwh"] = {
+        numbers["reference_price_max_eur_mwh"] = {
             c: round(float(v[0]), 1) for c, v in ref_curves.items()
         }
 

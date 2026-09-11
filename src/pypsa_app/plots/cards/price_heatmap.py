@@ -116,7 +116,7 @@ def main() -> None:  # noqa: PLR0915 (ported verbatim from zygon's price_heatmap
     ref_series = carrier_series(ref, carrier) if ref is not None else None
     rg = grid(ref_series, p["agg"]) if ref_series is not None else None
 
-    panels = ([(rg, "baseline")] if rg is not None else []) + [
+    panels = ([(rg, "reference")] if rg is not None else []) + [
         (g, "run" if rg is not None else None)
     ]
     vmin = min(float(x.to_numpy().min()) for x, _ in panels)
@@ -154,7 +154,7 @@ def main() -> None:  # noqa: PLR0915 (ported verbatim from zygon's price_heatmap
         cb = fig.colorbar(im, ax=ax, shrink=0.85, pad=0.02)
     else:
         fig, (axl, axr) = plt.subplots(1, 2, sharey=True, figsize=(12.6, 4.8))
-        draw(axl, rg, "baseline")
+        draw(axl, rg, "reference")
         im = draw(axr, g, "run")
         axl.set_ylabel("hour of day")
         # colorbar AFTER suptitle's one-shot tight_layout: it steals its
@@ -215,7 +215,7 @@ def main() -> None:  # noqa: PLR0915 (ported verbatim from zygon's price_heatmap
         "zero_price_share_pct": round(zero_share, 1),
     }
     if rg is not None:
-        numbers["baseline_peak_cell_eur_mwh"] = round(float(rg.to_numpy().max()), 1)
+        numbers["reference_peak_cell_eur_mwh"] = round(float(rg.to_numpy().max()), 1)
 
     lib.finish(args.outdir, PLOT_ID, p, args.source, numbers, caption, fig, pfig)
 

@@ -22,10 +22,10 @@ from pypsa_app.backend.schemas.artifacts import (
 from pypsa_app.backend.services.agent.artifacts import (
     check_artifacts,
     edit_artifact,
-    latest_bundle_run_id,
     read_artifact,
     write_artifact,
 )
+from pypsa_app.backend.services.agent.bundle import oracle_run_ids
 from pypsa_app.backend.services.agent.stage import study_stage
 
 router = APIRouter()
@@ -40,21 +40,19 @@ def check_agent_artifacts(
     """Run the report and tracker checks at stage. Read-only, scaffolds on first read.
 
     Registered ahead of ``/artifacts/{name}`` so "check" is never swallowed as
-    an artifact name. ``run_prefix`` is only looked up for stage
-    ``post-oracle``, the newest completed bundle run of the session if one
-    exists, else None.
+    an artifact name. ``run_prefixes`` is only looked up for stage
+    ``post-oracle``: the run ids of the session's newest settled bundle
+    submission, empty when none has settled.
     """
     project = session_project(db, context)
     session = context.turn.session
-    run_prefix = (
-        latest_bundle_run_id(db, session.id) if stage == "post-oracle" else None
-    )
-    verdicts = check_artifacts(project, session.id, stage, run_prefix)
+    run_prefixes = oracle_run_ids(db, session.id) if stage == "post-oracle" else []
+    verdicts = check_artifacts(project, session.id, stage, run_prefixes)
     report = verdicts["report.md"]
     tracker = verdicts["tracker.yaml"]
     return AgentArtifactCheckResponse(
         stage=stage,
-        run_prefix=run_prefix,
+        run_prefixes=run_prefixes,
         report=report,
         tracker=tracker,
         passed=not report.failed and not tracker.failed,

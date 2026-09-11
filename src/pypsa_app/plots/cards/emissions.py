@@ -131,7 +131,7 @@ def main() -> None:
     if mu is not None and abs(mu) > _MU_EPSILON:
         head += f" · shadow price {abs(mu):,.1f} EUR/t"
     if ref_shown is not None:
-        head += " · vs baseline"
+        head += " · vs reference"
     fig, pfig, deltas = lib.barh_vs(
         plt,
         shown,
@@ -145,7 +145,11 @@ def main() -> None:
 
     caption = (
         f"By-carrier split via {method}"
-        + ("; ticks = baseline, signed labels = delta" if ref_shown is not None else "")
+        + (
+            "; ticks = reference, signed labels = delta"
+            if ref_shown is not None
+            else ""
+        )
         + ". "
         + (
             "Cap units follow the network's constraint (weekly-window runs "
@@ -168,10 +172,10 @@ def main() -> None:
     if p["refs"]:
         numbers["references"] = p["refs"]
     if ref_shown is not None:
-        numbers["baseline_by_carrier_mt"] = {
+        numbers["reference_by_carrier_mt"] = {
             k: round(v, 4) for k, v in ref_shown.items()
         }
-        numbers["baseline_emitted_mt"] = round(sum(ref_shown.values()), 4)
+        numbers["reference_emitted_mt"] = round(sum(ref_shown.values()), 4)
         numbers["delta_mt"] = deltas
 
     lib.finish(args.outdir, PLOT_ID, p, args.source, numbers, caption, fig, pfig)

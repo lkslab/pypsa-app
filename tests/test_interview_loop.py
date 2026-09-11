@@ -3,9 +3,9 @@
 Policy query, artifacts, pre-bundle check, bundle submit, run settle, resume,
 results, post-oracle check. Drives the tool impls directly, the way the model
 would call them turn by turn, over the in-process HTTP API (ASGI transport).
-No LLM anywhere. Reuses the run harness established in test_agent_baseline.py
-and test_agent_bundle.py: app_factory, the autouse eager-flow seam, a fake
-pixi shim, and a registered project's local git repo.
+No LLM anywhere. Reuses the run harness established in test_agent_bundle.py:
+app_factory, the autouse eager-flow seam, a fake pixi shim, and a registered
+project's local git repo.
 
 The fake pixi shim writes the fixture network to the run's PREPARED target
 only, never the solved one. wind.yaml's L1 boundary carries a solved-stage
@@ -16,7 +16,6 @@ settle "pass" when the picked network is the prepared one.
 
 import json
 import os
-import subprocess
 import time
 import uuid
 from pathlib import Path
@@ -33,8 +32,9 @@ from agent.artifact_tools import read_artifact_impl, write_artifact_impl
 from agent.bundle_tools import submit_bundle_impl
 from agent.check_tools import check_artifacts_impl
 from agent.deps import TurnDeps
-from agent.policy_tools import get_policy_coverage_impl, query_policy_impl
+from agent.policy_tools import prefetch_policy
 from agent.schemas import KnowledgeConfig, ProjectDirInfo
+from agent.workdir import get_run_status_impl
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
@@ -53,88 +53,28 @@ from pypsa_app.backend.services.project_workdir import ensure_session_dir
 from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.utils.agent_token import mint_turn_token
+from tests.test_agent_bundle import (
+    FIXTURE_NETWORK,
+    GOOD_TRACKER,
+    KNOWLEDGE_ROOT,
+    _bundle_doc,
+    _local_git_repo,
+)
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
-KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
-FIXTURE_NETWORK = (
-    Path(__file__).parent
-    / "fixtures"
-    / "plots"
-    / "results"
-    / "baseline"
-    / "networks"
-    / "eur_mini.nc"
-)
-# The default variant's rendered targets, run.name "baseline" per the
-# fixture's config.yaml, clusters 5, opts empty, sector_opts 168H, horizon
-# 2050. The solved half matches RENDERED_TARGET in test_agent_bundle.py.
-PREPARED_PATH = "resources/baseline/networks/base_s_5__168H_2050.nc"
+# The profile's prepared target for the study's single scenario: run.name
+# "study", planning horizon 2040 from the tracker. The solved half matches
+# RENDERED_TARGET in test_agent_bundle.py.
+PREPARED_PATH = "resources/study/networks/composed_2040.nc"
 COAL_RECORD_ID = "DE-coal-phaseout-2038-kvbg"
 
-BUNDLE_TEXT = yaml.safe_dump(
-    {
-        "schema_version": "1",
-        "problem": "cheapest way to decarbonize heat in DE by 2040",
-        "model": "pypsa-eur",
-        "version_anchor": {"ref": "abc123", "date": "2026-01-01"},
-        "iterations": [
-            {
-                "id": 1,
-                "trigger": {"kind": "initial"},
-                "changes": [
-                    {
-                        "kind": "config",
-                        "payload": {
-                            "key": "renewable.onwind.capacity_per_sqkm",
-                            "value": 4.0,
-                        },
-                        "justified_by": {
-                            "book": "generation_conversion",
-                            # The pre-rename key: a stored bundle must still submit.
-                            "recipe": "wind",
-                            "rung": "L1",
-                        },
-                    }
-                ],
-                "extraction": [],
-                "run": None,
-            }
-        ],
-    },
-    sort_keys=False,
-)
 
-GOOD_TRACKER = """
-schema_version: "1"
-keys:
-  question:
-    value: "What is the cheapest way to decarbonize heat in DE by 2040?"
-    why: "the user's framing, kept verbatim"
-  model:
-    value: pypsa-eur
-    why: "geography is Germany, in scope for eur"
-  country:
-    value: DE
-    why: "study country confirmed by the user"
-  topic_card:
-    value: heat-decarbonisation
-    why: "the one topic card the study runs on"
-  foresight:
-    value: overnight
-    why: "single-year is the default, no pathway cited"
-  planning_horizons:
-    value: [2040]
-    why: "single target year, matches overnight foresight"
-  resolution_variant:
-    value: default
-    why: "no named variant agreed, baseline resolution"
-  emissions_target:
-    value: null
-    why: "no target agreed yet, explicit absence"
-  extraction:
-    value: "system cost"
-    why: "the number that answers the question"
-"""
+def _bundle_text() -> str:
+    doc = _bundle_doc()
+    lever = doc["iterations"][0]["changes"][-1]
+    # The pre-rename key: a stored bundle must still submit.
+    lever["justified_by"]["recipe"] = lever["justified_by"].pop("card")
+    return yaml.safe_dump(doc, sort_keys=False)
 
 
 @pytest.fixture
@@ -146,37 +86,6 @@ def app(app_factory) -> FastAPI:
         agent_service_secret="test-secret",
         knowledge_root=KNOWLEDGE_ROOT,
     )
-
-
-def _local_git_repo(tmp_path: Path) -> Path:
-    """A registered project's workdir, a real git checkout the run executes in place."""
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    for args in (
-        ["git", "init", "-b", "main"],
-        ["git", "config", "user.email", "t@example.invalid"],
-        ["git", "config", "user.name", "t"],
-    ):
-        subprocess.run(args, cwd=repo, check=True, capture_output=True)
-    (repo / "Snakefile").write_text("rule all:\n    shell: 'true'\n")
-    (repo / "config").mkdir()
-    (repo / "config" / "config.default.yaml").write_text(
-        yaml.safe_dump(
-            {
-                "scenario": {"opts": [""]},
-                "renewable": {"onwind": {"capacity_per_sqkm": 3.0}},
-            }
-        )
-    )
-    (repo / "scripts").mkdir()
-    (repo / "scripts" / "build_renewable_profiles.py").write_text(
-        "cap = cfg['renewable']['onwind']['capacity_per_sqkm']\n"
-    )
-    subprocess.run(["git", "add", "-A"], cwd=repo, check=True, capture_output=True)
-    subprocess.run(
-        ["git", "commit", "-m", "init"], cwd=repo, check=True, capture_output=True
-    )
-    return repo
 
 
 _PIXI_SHIM = f"""#!/bin/bash
@@ -296,17 +205,18 @@ async def test_interview_loop_walks_policy_to_post_oracle(
             knowledge=KnowledgeConfig(root=str(KNOWLEDGE_ROOT)),
         )
 
-        # 1. policy coverage, then one DE regulation query for the coal row.
-        coverage = await get_policy_coverage_impl(deps, "DE")
-        assert coverage["coverage"]["regulation"] != "missing"
-
-        queried = await query_policy_impl(
-            deps, "DE", "regulation", year=None, technology="coal", scenario=None
+        # 1. the one registry read a policy dispatch makes, for the coal row.
+        prefetch = await prefetch_policy(deps, "DE", ["coal"])
+        assert prefetch.coverage["regulation"] != "missing"
+        coal_row = next(
+            r
+            for r in prefetch.tables["regulation"].rows
+            if r["record_id"] == COAL_RECORD_ID
         )
-        coal_row = next(r for r in queried["rows"] if r["record_id"] == COAL_RECORD_ID)
         assert coal_row["source_url"]
 
-        # 2. report.md and tracker.yaml, filled to pre-bundle content.
+        # 2. report.md and tracker.yaml, filled to pre-bundle content. No
+        # figure exists before the run: the report's prose sections only.
         report_text = await read_artifact_impl(deps, "report.md")
         report_text = report_text.replace(
             "# <what the study is about>",
@@ -329,16 +239,6 @@ async def test_interview_loop_walks_policy_to_post_oracle(
             "- The exit date, not a carbon price, is the binding constraint\n"
         )
         report_text = report_text.replace("<!-- z:policy-context -->\n", policy_block)
-        for name, plot_id, params, anchor in (
-            ("1-assumptions", "assumptions", {}, "<!-- z:fig-assumptions -->"),
-            ("2-fleet", "network_map", {"layer": "fleet"}, "<!-- z:fig-fleet -->"),
-            ("3-grid", "network_map", {"layer": "grid"}, "<!-- z:fig-grid -->"),
-            ("4-demand", "demand_validation", {}, "<!-- z:fig-demand -->"),
-        ):
-            src = _figure(sdir, name, plot_id, params)
-            report_text = report_text.replace(
-                f"{anchor}\n", f"{anchor}\n![fig]({src})\n*validation figure*\n"
-            )
         write_result = await write_artifact_impl(deps, "report.md", report_text)
         assert not any(
             f["level"] == "fail" for f in write_result["verdict"]["findings"]
@@ -353,26 +253,42 @@ async def test_interview_loop_walks_policy_to_post_oracle(
         pre_bundle = await check_artifacts_impl(deps, "pre-bundle")
         assert pre_bundle["passed"] is True, pre_bundle["fix"]
 
-        # 4. a config-only bundle citing the fixture wind carrier card at L1.
-        bundle_write = await write_artifact_impl(deps, "bundle.yaml", BUNDLE_TEXT)
-        assert not any(
-            f["level"] == "fail" for f in bundle_write["verdict"]["findings"]
-        )
+        # 4. a config-only bundle: the frame cited to the tracker plus one
+        # lever citing the fixture wind carrier card at L1. The write's
+        # verdict already carries the frame check.
+        bundle_write = await write_artifact_impl(deps, "bundle.yaml", _bundle_text())
+        bundle_findings = bundle_write["verdict"]["findings"]
+        assert not any(f["level"] == "fail" for f in bundle_findings)
+        assert any(f["code"] == "frame-ok" for f in bundle_findings)
         submitted = await submit_bundle_impl(deps)
         assert "error" not in submitted, submitted
-        run_id = uuid.UUID(submitted["run_id"])
+        assert submitted["submission"] == 1
+        assert [r["scenario"] for r in submitted["runs"]] == ["study"]
+        run_id = uuid.UUID(submitted["runs"][0]["run_id"])
 
         # 5. the eager flow runs the fake pixi shim, which drops the fixture
         # network at the run's prepared target.
         settled = _wait_for_terminal(run_id)
         assert settled.status is RunStatus.COMPLETED
 
-        # 6. _prepare_resume settles the bundle and reports the verdict.
+        # 6. _prepare_resume settles the bundle and reports the verdict with
+        # the run's place in its submission.
         resume_payload = resume_module._prepare_resume(
             run_id, app.state.backend_registry
         )
         assert resume_payload is not None
         assert "Bundle verdict: pass" in resume_payload["prompt"]
+        assert (
+            "Scenario: study (submission 1, scenario 1 of 1)"
+            in (resume_payload["prompt"])
+        )
+        assert "Submission complete: yes" in resume_payload["prompt"]
+
+        # The run status the analyst reads names the network and the set.
+        status = await get_run_status_impl(deps, str(run_id))
+        assert status["network_path"] == PREPARED_PATH
+        assert status["scenario"] == "study"
+        assert [s["scenario"] for s in status["siblings"]] == ["study"]
 
         # negative branch: Results has no content yet, so post-oracle fails
         # on the missing result figure. The tracker's absent "runs" key is

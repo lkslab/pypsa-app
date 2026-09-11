@@ -1,6 +1,6 @@
 {
- "baseline_objective_bn": 0.017,
- "baseline_total_bn": {
+ "reference_objective_bn": 0.017,
+ "reference_total_bn": {
   "Combined-Cycle Gas": 0.001,
   "Electrolysis": 0.001,
   "Hydrogen Fuel Cell": 0.002,

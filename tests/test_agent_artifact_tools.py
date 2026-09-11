@@ -13,6 +13,7 @@ import pytest
 import respx
 from pydantic_ai import ModelRetry
 from pydantic_ai.models.function import AgentInfo, FunctionModel
+from pydantic_ai.models.test import TestModel
 
 from agent import artifact_tools, tools
 from agent.deps import TurnDeps
@@ -64,6 +65,21 @@ async def test_artifact_tools_exposed_without_exec_config(deps: TurnDeps) -> Non
     assert deps.exec_config is None
 
     assert ARTIFACT_TOOLS <= await tool_names(deps)
+
+
+async def test_the_consultant_writes_tracker_and_bundle_only(deps: TurnDeps) -> None:
+    """report.md is the report writer's: the write tools' schema refuses it."""
+    model = TestModel(call_tools=[], custom_output_text="ok")
+    await tools.agent.run("hi", deps=deps, model=model)
+    by_name = {t.name: t for t in model.last_model_request_parameters.function_tools}
+
+    for name in ("write_artifact", "edit_artifact"):
+        schema = by_name[name].parameters_json_schema["properties"]["name"]
+        assert schema["enum"] == ["tracker.yaml", "bundle.yaml"], name
+    assert (
+        "enum"
+        not in by_name["read_artifact"].parameters_json_schema["properties"]["name"]
+    )
 
 
 async def test_artifact_tools_hidden_without_a_project(deps: TurnDeps) -> None:

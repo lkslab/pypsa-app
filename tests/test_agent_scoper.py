@@ -76,7 +76,6 @@ BRIEF = {
     "topic": {
         "id": "alpha",
         "title": "Onshore wind expansion",
-        "coverage": "ready",
         "approach": "Covered end to end.",
         "pitfalls": ["Land eligibility is a documented assumption, not data."],
         "version_anchor": "308c7397",
@@ -96,7 +95,6 @@ BRIEF = {
     "methods": [{"id": "flat", "family": "capacity", "what": "Sum capacity."}],
     "policy_relevant": False,
     "policy_why": "A modelling question, no instrument at stake.",
-    "can_scope": True,
     "plain_summary": "The model builds onshore wind where land allows it.",
     "alternatives": ["beta"],
 }
@@ -158,12 +156,14 @@ async def test_works_the_discipline_and_returns_the_brief(deps: TurnDeps) -> Non
         )
 
     assert isinstance(outcome, ScopingBrief)
-    assert outcome.topic.coverage == "ready"
+    assert outcome.topic.pitfalls == [
+        "Land eligibility is a documented assumption, not data."
+    ]
     assert outcome.carriers[0].executable is True
     assert outcome.carriers_needed is False
     assert seen["quality"]["iso2"] == "DE"
     assert [row["id"] for row in seen["topics"]] == ["alpha"]
-    assert seen["card"]["coverage"] == "ready"
+    assert list(seen["card"])[:2] == ["approach", "pitfalls"]
     assert "recipes" not in seen["card"]
     assert seen["carriers"]["demand"] == [{"id": "load", "title": "Electricity load"}]
     assert seen["carrier"]["book"] == "generation_conversion"
@@ -220,36 +220,6 @@ async def test_a_card_without_a_section_for_the_model_retries_the_scoper(
     assert "pypsa-earth" in retry["text"]
 
 
-async def test_a_gap_verdict_comes_back_as_a_brief_that_cannot_scope(
-    deps: TurnDeps,
-) -> None:
-    def model_fn(messages, info: AgentInfo) -> ModelResponse:
-        return _final(
-            info,
-            "ScopingBrief",
-            BRIEF
-            | {
-                "topic": BRIEF["topic"] | {"coverage": "gap"},
-                "carriers": [],
-                "can_scope": False,
-                "plain_summary": "No executable method is wired for this yet.",
-            },
-        )
-
-    with scoper_agent.override(model=FunctionModel(model_fn)):
-        outcome = await run_scoper(
-            deps,
-            question="storage",
-            country="DE",
-            model="pypsa-eur",
-            usage=RunUsage(),
-        )
-
-    assert isinstance(outcome, ScopingBrief)
-    assert outcome.can_scope is False
-    assert outcome.topic.coverage == "gap"
-
-
 async def test_a_run_that_never_produces_a_brief_is_a_failure(
     deps: TurnDeps,
 ) -> None:
@@ -281,8 +251,8 @@ def test_the_scoper_is_registered_for_the_context_tab() -> None:
 async def test_a_brief_that_names_no_carrier_asks_for_one_and_still_scopes(
     deps: TurnDeps,
 ) -> None:
-    """Executability is a per-carrier note, never the scoping gate: a brief
-    with no carrier opened keeps can_scope and flags the ask."""
+    """Executability is a per-carrier note, never a refusal: a brief with no
+    carrier opened still scopes and flags the ask."""
 
     def model_fn(messages, info: AgentInfo) -> ModelResponse:
         return _final(
@@ -308,7 +278,7 @@ async def test_a_brief_that_names_no_carrier_asks_for_one_and_still_scopes(
     assert isinstance(outcome, ScopingBrief)
     assert outcome.carriers_needed is True
     assert outcome.carrier_options == ["Onshore and offshore wind generators"]
-    assert outcome.can_scope is True
+    assert outcome.topic.approach == "Covered end to end."
 
 
 async def test_named_carriers_reach_the_dispatch_prompt(deps: TurnDeps) -> None:

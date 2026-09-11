@@ -1,5 +1,5 @@
 {
- "baseline": {
+ "reference": {
   "CCGT": 0.1,
   "OCGT": 0.06,
   "nuclear": 0.12,

@@ -9,7 +9,7 @@ reported alongside (it excludes brownfield sunk capex, so total !=
 objective by construction).
 
 Ported from zygon's plots/compare_system_cost.py onto lib.parse_multi_args
-(lib.py's module docstring): no --network/--baseline, the --networks set
+(lib.py's module docstring): no --network/--reference, the --networks set
 IS the comparison.
 
     python -m pypsa_app.plots.cards.compare_system_cost \

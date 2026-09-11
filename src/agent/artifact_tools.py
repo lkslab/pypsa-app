@@ -1,16 +1,19 @@
-"""Tools over the artifact back-channel: report.md, tracker.yaml, bundle.yaml.
+"""Tools over the artifact back-channel: tracker.yaml and bundle.yaml.
 
-Thin wrappers over the three artifact routes (task 5). A write or edit call
-returns the referee's verdict for the file the model just changed, a list of
+Thin wrappers over the three artifact routes. A write or edit call returns
+the referee's verdict for the file the model just changed, a list of
 pass/warn/fail/skip findings. Any finding at level fail ([FAIL]) must be
 fixed before the artifact is considered done. Warn findings are advisory.
 
-Visible whenever the turn has a project, independent of exec being enabled,
-so artifacts work in server mode with code execution off.
+The consultant reads all three artifacts but writes only tracker.yaml and
+bundle.yaml: report.md belongs to the report writer (`agent.report_writer`),
+which reuses the `*_impl` functions here on that one file. Visible whenever
+the turn has a project, independent of exec being enabled, so artifacts
+work in server mode with code execution off.
 """
 
 from http import HTTPStatus
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 from pydantic_ai import ModelRetry, RunContext
@@ -21,6 +24,9 @@ from agent.deps import TurnDeps, json_dict
 from agent.deps import headers as _headers
 
 artifact_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
+
+# The artifacts the consultant writes; report.md is the report writer's.
+WritableArtifact = Literal["tracker.yaml", "bundle.yaml"]
 
 
 async def _artifacts_enabled(
@@ -96,9 +102,9 @@ async def edit_artifact_impl(
 
 @artifact_toolset.tool(prepare=_artifacts_enabled)
 async def read_artifact(ctx: RunContext[TurnDeps], name: str) -> str:
-    """Read a tracked artifact: report.md, tracker.yaml or bundle.yaml.
+    """Read a tracked artifact: tracker.yaml, bundle.yaml or report.md.
 
-    report.md and tracker.yaml scaffold themselves on first read. bundle.yaml
+    tracker.yaml and report.md scaffold themselves on first read. bundle.yaml
     does not exist until the first write_artifact call.
     """
     return await read_artifact_impl(ctx.deps, name)
@@ -106,22 +112,26 @@ async def read_artifact(ctx: RunContext[TurnDeps], name: str) -> str:
 
 @artifact_toolset.tool(prepare=_artifacts_enabled)
 async def write_artifact(
-    ctx: RunContext[TurnDeps], name: str, content: str
+    ctx: RunContext[TurnDeps], name: WritableArtifact, content: str
 ) -> dict[str, Any]:
-    """Write one of the session's tracked artifacts and run its referee check.
+    """Write tracker.yaml or bundle.yaml and run its referee check.
 
     Returns a verdict of pass/warn/fail/skip findings. Any finding at level
     fail ([FAIL]) must be fixed before moving on. The write persists even
     when the verdict fails, so fix it with a follow-up edit_artifact call.
+    report.md is written by compile_report, never here.
     """
     return await write_artifact_impl(ctx.deps, name, content)
 
 
 @artifact_toolset.tool(prepare=_artifacts_enabled)
 async def edit_artifact(
-    ctx: RunContext[TurnDeps], name: str, old_string: str, new_string: str
+    ctx: RunContext[TurnDeps],
+    name: WritableArtifact,
+    old_string: str,
+    new_string: str,
 ) -> dict[str, Any]:
-    """Replace the single occurrence of old_string in a tracked artifact.
+    """Replace the single occurrence of old_string in tracker.yaml or bundle.yaml.
 
     Runs the same referee check as write_artifact. Any finding at level fail
     ([FAIL]) in the returned verdict must be fixed before moving on.

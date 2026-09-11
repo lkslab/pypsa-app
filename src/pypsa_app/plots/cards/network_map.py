@@ -333,7 +333,7 @@ def main() -> None:  # noqa: PLR0912, PLR0915 (ported verbatim from zygon's netw
         if insets_on or ref_insets_on:
             handles.append(
                 house_style.Patch(
-                    facecolor=house_style.THEME["baseline"],
+                    facecolor=house_style.THEME["reference"],
                     alpha=0.35,
                     edgecolor="none",
                     label="already built (p_nom)",
@@ -348,7 +348,7 @@ def main() -> None:  # noqa: PLR0912, PLR0915 (ported verbatim from zygon's netw
         )
 
     title = p["title"] or (
-        headline + (" (left: baseline, right: run)" if ref_readings else "")
+        headline + (" (left: reference, right: run)" if ref_readings else "")
     )
     if ref_readings is None:
         extent = extent_of([buses], [regions])
@@ -381,7 +381,7 @@ def main() -> None:  # noqa: PLR0912, PLR0915 (ported verbatim from zygon's netw
             wmax,
             smax,
             extent,
-            "baseline",
+            "reference",
             ref_regions,
             brown=ref_brown if ref_insets_on else None,
         )
@@ -434,7 +434,7 @@ def main() -> None:  # noqa: PLR0912, PLR0915 (ported verbatim from zygon's netw
         "rolled up); "
         + marks
         + ("; dashed outlines = the model's onshore regions" if regions else "")
-        + ("; baseline left, run right, shared scales" if ref_readings else "")
+        + ("; reference left, run right, shared scales" if ref_readings else "")
         + f". {lib.resolution_note(n)}."
     )
     if note is not None:
@@ -464,7 +464,7 @@ def main() -> None:  # noqa: PLR0912, PLR0915 (ported verbatim from zygon's netw
         numbers["fleet_gw_brownfield_total"] = round(sum(brown_raw.values()), 2)
         numbers["fleet_gw_expanded_total"] = round(sum(expanded.values()), 2)
     if ref_readings is not None:
-        numbers["baseline_fleet_gw_total"] = round(sum(ref_readings[2].values()), 2)
+        numbers["reference_fleet_gw_total"] = round(sum(ref_readings[2].values()), 2)
 
     lib.finish(args.outdir, PLOT_ID, p, args.source, numbers, caption, fig, None)
 

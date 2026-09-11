@@ -147,7 +147,7 @@ def main() -> None:
     peak = float(lseries.max())
     title = p["title"] or (
         f"Dispatch -- peak electricity load {peak:,.1f} GW"
-        + (" (top: baseline, bottom: run)" if ref_stack else "")
+        + (" (top: reference, bottom: run)" if ref_stack else "")
     )
     if ref_stack is None:
         fig, ax = plt.subplots(figsize=(11, 4.8))
@@ -157,7 +157,7 @@ def main() -> None:
     elif ref is not None:
         rstack, rkeep, _rorder, rload = ref_stack
         fig, (ax0, ax1) = plt.subplots(2, 1, figsize=(11, 8), sharey=True)
-        draw_panel(ax0, ref, rstack, rkeep, rload, cols, "baseline")
+        draw_panel(ax0, ref, rstack, rkeep, rload, cols, "reference")
         draw_panel(ax1, n, stack, keep, lseries, cols, "run")
         ax0.legend(loc="upper left", bbox_to_anchor=(1.005, 1), fontsize=9)
         ax0.set_title(title, fontsize=16, wrap=True)
@@ -165,7 +165,7 @@ def main() -> None:
     caption = (
         "Stacked generation (generators + storage discharge) on electricity "
         "buses; dashed line = electricity load"
-        + ("; baseline panel above the run" if ref_stack else "")
+        + ("; reference panel above the run" if ref_stack else "")
         + f". {lib.resolution_note(n)}."
     )
     if note is not None:
@@ -175,7 +175,7 @@ def main() -> None:
         "peak_load_gw": round(peak, 2),
     }
     if ref_stack is not None:
-        numbers["baseline_generation_twh"] = {
+        numbers["reference_generation_twh"] = {
             k: round(float(v), 2) for k, v in ref_stack[2].items()
         }
 

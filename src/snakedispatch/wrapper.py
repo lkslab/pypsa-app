@@ -35,6 +35,8 @@ def build_wrapper_script(
 
     `control_dir` and `pixi_path` are expected absolute. Every interpolated
     value is `shlex.quote`d, including each entry of `snakemake_args`.
+    `--configfile` takes one or more files, so it follows the args: a target
+    placed after it would be read as another config file.
     """
     pixi = shlex.quote(pixi_path)
     ctl = shlex.quote(control_dir)
@@ -51,7 +53,7 @@ if {pixi} run python -c "import {PLUGIN_MODULE}" >/dev/null 2>&1; then
         --logger {PLUGIN_NAME} --logger-{PLUGIN_NAME}-events "$CTL/{EVENTS_LOG}"
     )
 fi
-{pixi} run snakemake "${{LOGGER_ARGS[@]}}"{configfile_arg}{args_part} \\
+{pixi} run snakemake "${{LOGGER_ARGS[@]}}"{args_part}{configfile_arg} \\
     > "$CTL/{CONSOLE_LOG}" 2>&1
 echo $? > "$CTL/{EXIT_FILE}"
 """

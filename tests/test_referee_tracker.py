@@ -4,6 +4,7 @@ from pathlib import Path
 
 from pypsa_app.backend.referee.tracker import (
     check_tracker,
+    settled_entries,
     settled_value,
     tracker_scaffold,
 )
@@ -30,9 +31,12 @@ keys:
   planning_horizons:
     value: [2040]
     why: "single target year, matches overnight foresight"
-  resolution_variant:
-    value: default
-    why: "no named variant agreed, baseline resolution"
+  spatial_resolution:
+    value: 5
+    why: "five nodes keep the solve laptop-sized"
+  temporal_resolution:
+    value: 168h
+    why: "weekly averaging, the question is not about time"
   emissions_target:
     value: null
     why: "no target agreed yet, explicit absence"
@@ -66,7 +70,7 @@ def test_good_tracker_has_zero_fails_at_pre_bundle(tmp_path: Path) -> None:
     assert verdict.failed is False
 
 
-def test_nine_required_keys_empty_fails_at_pre_bundle_not_scoping(
+def test_ten_required_keys_empty_fails_at_pre_bundle_not_scoping(
     tmp_path: Path,
 ) -> None:
     _write(tmp_path, tracker_scaffold())
@@ -76,7 +80,7 @@ def test_nine_required_keys_empty_fails_at_pre_bundle_not_scoping(
 
     assert scoping.failed is False
     assert pre_bundle.failed is True
-    assert _fail_codes(pre_bundle).count("key-missing") == 9
+    assert _fail_codes(pre_bundle).count("key-missing") == 10
 
 
 def test_wrong_enum_value_for_foresight_fails(tmp_path: Path) -> None:
@@ -113,33 +117,37 @@ def test_extra_top_level_field_fails(tmp_path: Path) -> None:
     assert "tracker-shape" in _fail_codes(verdict)
 
 
-def test_baseline_disagreeing_with_resolution_variant_fails(tmp_path: Path) -> None:
-    _write(tmp_path, GOOD_TRACKER)
-    (tmp_path / "baseline.txt").write_text("config.somevariant.yaml\n")
+def test_spatial_resolution_must_be_an_integer(tmp_path: Path) -> None:
+    text = GOOD_TRACKER.replace("value: 5\n", "value: five\n")
+    _write(tmp_path, text)
 
     verdict = check_tracker(tmp_path, "pre-bundle")
 
-    assert verdict.failed is True
-    assert "baseline-mismatch" in _fail_codes(verdict)
+    assert "key-shape" in _fail_codes(verdict)
 
 
-def test_missing_baseline_file_is_fine(tmp_path: Path) -> None:
-    _write(tmp_path, GOOD_TRACKER)
+def test_temporal_resolution_is_hourly_or_an_offset(tmp_path: Path) -> None:
+    good = GOOD_TRACKER.replace("value: 168h", "value: hourly")
+    bad = GOOD_TRACKER.replace("value: 168h", "value: weekly")
+    _write(tmp_path, good)
+    assert "key-shape" not in _fail_codes(check_tracker(tmp_path, "pre-bundle"))
+    _write(tmp_path, bad)
+    assert "key-shape" in _fail_codes(check_tracker(tmp_path, "pre-bundle"))
 
-    verdict = check_tracker(tmp_path, "pre-bundle")
 
-    assert "baseline-mismatch" not in _fail_codes(verdict)
-
-
-def test_empty_baseline_line_with_default_variant_is_consistent(
-    tmp_path: Path,
-) -> None:
-    _write(tmp_path, GOOD_TRACKER)
-    (tmp_path / "baseline.txt").write_text("\n")
-
-    verdict = check_tracker(tmp_path, "pre-bundle")
-
-    assert "baseline-mismatch" not in _fail_codes(verdict)
+def test_scenarios_are_slugs(tmp_path: Path) -> None:
+    good = (
+        GOOD_TRACKER
+        + '  scenarios:\n    value: [reference, tight-cap]\n    why: "two cases"\n'
+    )
+    bad = (
+        GOOD_TRACKER
+        + '  scenarios:\n    value: [Reference Case]\n    why: "two cases"\n'
+    )
+    _write(tmp_path, good)
+    assert check_tracker(tmp_path, "pre-bundle").failed is False
+    _write(tmp_path, bad)
+    assert "key-shape" in _fail_codes(check_tracker(tmp_path, "pre-bundle"))
 
 
 def test_non_mapping_keys_fails_tracker_shape(tmp_path: Path) -> None:
@@ -149,17 +157,6 @@ def test_non_mapping_keys_fails_tracker_shape(tmp_path: Path) -> None:
 
     assert verdict.failed is True
     assert "tracker-shape" in _fail_codes(verdict)
-
-
-def test_baseline_content_without_variant_warns(tmp_path: Path) -> None:
-    _write(tmp_path, tracker_scaffold())
-    (tmp_path / "baseline.txt").write_text("config.somevariant.yaml\n")
-
-    verdict = check_tracker(tmp_path, "scoping")
-
-    warn_codes = [f.code for f in verdict.findings if f.level == "warn"]
-    assert "baseline-mismatch" in warn_codes
-    assert "baseline-mismatch" not in _fail_codes(verdict)
 
 
 # --- settled_value ------------------------------------------------------------
@@ -183,3 +180,15 @@ def test_settled_value_returns_none_when_top_level_is_not_a_mapping() -> None:
 
 def test_settled_value_returns_none_when_keys_is_not_a_mapping() -> None:
     assert settled_value('schema_version: "1"\nkeys: []\n', "model") is None
+
+
+def test_settled_entries_maps_every_settled_key() -> None:
+    entries = settled_entries(GOOD_TRACKER)
+
+    assert entries["spatial_resolution"] == 5
+    assert entries["emissions_target"] is None
+    assert "assumptions" not in entries
+
+
+def test_settled_entries_is_empty_on_garbage() -> None:
+    assert settled_entries("- a\n") == {}

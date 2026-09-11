@@ -9,6 +9,7 @@ boundary ladder at all (an incomplete real-world card). flat.yaml is a
 a method with sections for both models.
 """
 
+import json
 from pathlib import Path
 
 import pytest
@@ -22,6 +23,7 @@ from pypsa_app.backend.referee.bundle import (
     Justification,
     MethodPayloadChange,
     MethodPayloadPayload,
+    Scenario,
     Trigger,
     VersionAnchor,
 )
@@ -32,13 +34,26 @@ KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
 CONSUMED_KEY = "renewable.onwind.capacity_per_sqkm"
 
 
-def _bundle(changes: list[Change]) -> Bundle:
+def _bundle(
+    changes: list[Change],
+    *,
+    scenarios: list[Scenario] | None = None,
+    methods: list[str] | None = None,
+) -> Bundle:
     return Bundle(
         schema_version="1",
         problem="test",
         model="pypsa-eur",
         version_anchor=VersionAnchor(ref="abc123", date="2026-01-01"),
-        iterations=[Iteration(id=1, trigger=Trigger(kind="initial"), changes=changes)],
+        methods=methods or [],
+        iterations=[
+            Iteration(
+                id=1,
+                trigger=Trigger(kind="initial"),
+                changes=changes,
+                scenarios=scenarios or [],
+            )
+        ],
     )
 
 
@@ -62,11 +77,40 @@ def model_root(tmp_path: Path) -> Path:
     root = tmp_path / "model"
     (root / "config").mkdir(parents=True)
     (root / "config" / "config.default.yaml").write_text(
+        "run:\n  name: ''\n"
+        "countries: [AT, DE]\n"
+        "clustering:\n  temporal:\n    averaging: false\n"
         "renewable:\n  onwind:\n    capacity_per_sqkm: 3.0\n"
+        "solving:\n  options:\n    load_shedding: false\n"
+    )
+    (root / "config" / "schema.default.json").write_text(
+        json.dumps(
+            {
+                "properties": {
+                    "clustering": {
+                        "properties": {
+                            "temporal": {
+                                "properties": {
+                                    "averaging": {
+                                        "anyOf": [
+                                            {"const": False, "type": "boolean"},
+                                            {"type": "string"},
+                                        ]
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        )
     )
     (root / "scripts").mkdir()
     (root / "scripts" / "build_renewable_profiles.py").write_text(
         "cap = cfg['renewable']['onwind']['capacity_per_sqkm']\n"
+        "countries = cfg['countries']\n"
+        "avg = cfg['clustering']['temporal']['averaging']\n"
+        "shed = cfg['solving']['options']['load_shedding']\n"
     )
     return root
 
@@ -290,3 +334,136 @@ def test_no_config_or_method_changes_is_a_skip(model_root: Path) -> None:
     assert verdict.failed is False
     skip_codes = [f.code for f in verdict.findings if f.level == "skip"]
     assert "no-config-changes" in skip_codes
+
+
+# --- scenarios, methods, the tracker book, the schema -----------------------
+
+
+def test_scenario_changes_are_checked_too(model_root: Path) -> None:
+    scenario = Scenario(
+        name="a", changes=[_config_change("renewable.onwind.nope", 1.0)]
+    )
+    bundle = _bundle([_config_change(CONSUMED_KEY, 4.0)], scenarios=[scenario])
+
+    verdict = check_config_static(bundle, model_root, KNOWLEDGE_ROOT)
+
+    fails = [f for f in verdict.findings if f.code == "key-not-in-schema"]
+    assert len(fails) == 1
+    assert fails[0].msg.startswith("1/a/0:")
+
+
+def test_a_schema_branch_admits_a_string_over_a_false_default(
+    model_root: Path,
+) -> None:
+    change = _config_change(
+        "clustering.temporal.averaging",
+        "24h",
+        book="tracker",
+        card="temporal_resolution",
+        rung="L0",
+    )
+
+    verdict = check_config_static(_bundle([change]), model_root, KNOWLEDGE_ROOT)
+
+    assert "type-mismatch" not in _fail_codes(verdict)
+
+
+def test_without_a_schema_the_false_default_rejects_a_string(
+    model_root: Path,
+) -> None:
+    (model_root / "config" / "schema.default.json").unlink()
+    change = _config_change(
+        "clustering.temporal.averaging",
+        "24h",
+        book="tracker",
+        card="temporal_resolution",
+        rung="L0",
+    )
+
+    verdict = check_config_static(_bundle([change]), model_root, KNOWLEDGE_ROOT)
+
+    assert "type-mismatch" in _fail_codes(verdict)
+
+
+def test_a_tracker_citation_is_not_resolved_against_a_card(model_root: Path) -> None:
+    change = _config_change(
+        "countries", ["DE"], book="tracker", card="country", rung="L0"
+    )
+
+    verdict = check_config_static(_bundle([change]), model_root, KNOWLEDGE_ROOT)
+
+    assert not verdict.failed
+    assert "frame-citation" in [f.code for f in verdict.findings if f.level == "pass"]
+
+
+def test_a_method_citation_must_be_declared_in_methods(model_root: Path) -> None:
+    change = _config_change(
+        "solving.options.load_shedding",
+        True,  # noqa: FBT003 (the change's value)
+        book="methods",
+        card="load-shedding",
+    )
+
+    undeclared = check_config_static(_bundle([change]), model_root, KNOWLEDGE_ROOT)
+    declared = check_config_static(
+        _bundle([change], methods=["load-shedding"]), model_root, KNOWLEDGE_ROOT
+    )
+
+    assert "method-not-declared" in _fail_codes(undeclared)
+    assert "method-not-declared" not in _fail_codes(declared)
+
+
+def test_method_entries_are_checked_against_the_default_config(
+    model_root: Path,
+) -> None:
+    verdict = check_config_static(
+        _bundle([_config_change(CONSUMED_KEY, 4.0)], methods=["load-shedding"]),
+        model_root,
+        KNOWLEDGE_ROOT,
+    )
+
+    passes = [f.msg for f in verdict.findings if f.code == "key-exists"]
+    assert any(m.startswith("methods/load-shedding/0:") for m in passes)
+    assert not verdict.failed
+
+
+def test_a_method_key_the_bundle_also_sets_warns(model_root: Path) -> None:
+    change = _config_change(
+        "solving.options.load_shedding",
+        False,  # noqa: FBT003 (the change's value)
+        book="methods",
+        card="load-shedding",
+    )
+
+    verdict = check_config_static(
+        _bundle([change], methods=["load-shedding"]), model_root, KNOWLEDGE_ROOT
+    )
+
+    warns = [f.code for f in verdict.findings if f.level == "warn"]
+    assert "method-key-overridden" in warns
+
+
+def test_a_non_executable_method_fails_the_static_check(model_root: Path) -> None:
+    verdict = check_config_static(
+        _bundle([_config_change(CONSUMED_KEY, 4.0)], methods=["patched"]),
+        model_root,
+        KNOWLEDGE_ROOT,
+    )
+
+    assert "method-not-executable" in _fail_codes(verdict)
+
+
+def test_anchor_mismatch_warns_when_the_checkout_differs(model_root: Path) -> None:
+    bundle = _bundle([_config_change(CONSUMED_KEY, 4.0)])
+
+    drifted = check_config_static(
+        bundle, model_root, KNOWLEDGE_ROOT, workflow_sha="ffffffffffffffff"
+    )
+    matching = check_config_static(
+        bundle, model_root, KNOWLEDGE_ROOT, workflow_sha="abc123"
+    )
+
+    assert "anchor-mismatch" in [f.code for f in drifted.findings if f.level == "warn"]
+    assert "anchor-mismatch" not in [
+        f.code for f in matching.findings if f.level == "warn"
+    ]

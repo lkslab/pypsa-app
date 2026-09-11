@@ -1,0 +1,264 @@
+"""check_frame: a bundle's study-frame changes held to the tracker."""
+
+from typing import Any
+
+from pypsa_app.backend.referee.bundle import Bundle
+from pypsa_app.backend.referee.frame import check_frame, governing_spec
+from pypsa_app.backend.referee.verdict import Verdict
+
+TRACKER: dict[str, Any] = {
+    "question": "q",
+    "model": "pypsa-eur",
+    "country": "DE",
+    "foresight": "overnight",
+    "planning_horizons": [2040],
+    "spatial_resolution": 5,
+    "temporal_resolution": "168h",
+    "emissions_target": None,
+    "extraction": "system cost",
+}
+
+
+def _change(key: str, value: Any, book: str, card: str, rung: str = "L1") -> dict:
+    return {
+        "kind": "config",
+        "payload": {"key": key, "value": value},
+        "justified_by": {"book": book, "card": card, "rung": rung},
+    }
+
+
+def _frame(key: str, value: Any, tracker_key: str) -> dict:
+    return _change(key, value, "tracker", tracker_key, "L0")
+
+
+FRAME = [
+    _frame("countries", ["DE", "AT"], "country"),
+    _frame("foresight", "overnight", "foresight"),
+    _frame("planning_horizons", [2040], "planning_horizons"),
+    _frame("clustering.cluster_network.n_clusters", 5, "spatial_resolution"),
+    _frame("clustering.temporal.averaging", "168h", "temporal_resolution"),
+]
+LEVER = _change(
+    "renewable.onwind.capacity_per_sqkm", 4.0, "generation_conversion", "wind"
+)
+
+
+def _bundle(
+    changes: list[dict],
+    *,
+    scenarios: list[dict] | None = None,
+    methods: list[str] | None = None,
+) -> Bundle:
+    return Bundle.model_validate(
+        {
+            "schema_version": "1",
+            "problem": "p",
+            "model": "pypsa-eur",
+            "version_anchor": {"ref": "abc", "date": "2026-01-01"},
+            "methods": methods or [],
+            "iterations": [
+                {
+                    "id": 1,
+                    "trigger": {"kind": "initial"},
+                    "changes": changes,
+                    "scenarios": scenarios or [],
+                }
+            ],
+        }
+    )
+
+
+def _codes(verdict: Verdict, level: str = "fail") -> list[str]:
+    return [f.code for f in verdict.findings if f.level == level]
+
+
+def test_a_complete_frame_passes() -> None:
+    verdict = check_frame(_bundle([*FRAME, LEVER]), TRACKER)
+
+    assert not verdict.failed
+    assert _codes(verdict, "pass").count("frame-ok") == 5
+
+
+def test_frame_missing_names_the_tracker_key() -> None:
+    verdict = check_frame(_bundle([LEVER]), TRACKER)
+
+    fails = [f for f in verdict.findings if f.code == "frame-missing"]
+    assert len(fails) == 5
+    assert any("spatial_resolution = 5" in f.msg for f in fails)
+
+
+def test_a_null_emissions_target_needs_no_change_and_forbids_one() -> None:
+    assert not check_frame(_bundle(FRAME), TRACKER).failed
+
+    with_cap = [*FRAME, _frame("co2_budget.upper.2040", 0.2, "emissions_target")]
+    verdict = check_frame(_bundle(with_cap), TRACKER)
+
+    assert "frame-mismatch" in _codes(verdict)
+
+
+def test_a_settled_emissions_target_needs_a_co2_change() -> None:
+    tracker = {**TRACKER, "emissions_target": "80% below 1990 by 2040"}
+
+    missing = check_frame(_bundle(FRAME), tracker)
+    with_cap = check_frame(
+        _bundle([*FRAME, _frame("co2_budget.upper.2040", 0.2, "emissions_target")]),
+        tracker,
+    )
+
+    assert "frame-missing" in _codes(missing)
+    assert not with_cap.failed
+
+
+def test_frame_mismatch_names_both_values() -> None:
+    changes = [
+        c
+        if c["payload"]["key"] != "clustering.cluster_network.n_clusters"
+        else _frame("clustering.cluster_network.n_clusters", 10, "spatial_resolution")
+        for c in FRAME
+    ]
+
+    verdict = check_frame(_bundle(changes), TRACKER)
+
+    fails = [f for f in verdict.findings if f.code == "frame-mismatch"]
+    assert len(fails) == 1
+    assert "is 10 but the tracker settles spatial_resolution = 5" in fails[0].msg
+
+
+def test_countries_must_contain_the_study_country() -> None:
+    changes = [
+        c
+        if c["payload"]["key"] != "countries"
+        else _frame("countries", ["FR"], "country")
+        for c in FRAME
+    ]
+
+    verdict = check_frame(_bundle(changes), TRACKER)
+
+    assert "frame-mismatch" in _codes(verdict)
+
+
+def test_hourly_means_averaging_false() -> None:
+    tracker = {**TRACKER, "temporal_resolution": "hourly"}
+    ok = [
+        c
+        if c["payload"]["key"] != "clustering.temporal.averaging"
+        else _frame("clustering.temporal.averaging", False, "temporal_resolution")  # noqa: FBT003
+        for c in FRAME
+    ]
+
+    assert not check_frame(_bundle(ok), tracker).failed
+    assert "frame-mismatch" in _codes(check_frame(_bundle(FRAME), tracker))
+
+
+def test_a_scalar_horizon_agrees_with_a_one_element_list() -> None:
+    changes = [
+        c
+        if c["payload"]["key"] != "planning_horizons"
+        else _frame("planning_horizons", 2040, "planning_horizons")
+        for c in FRAME
+    ]
+
+    assert not check_frame(_bundle(changes), TRACKER).failed
+
+
+def test_a_frame_key_cited_to_a_card_fails() -> None:
+    changes = [
+        c
+        if c["payload"]["key"] != "countries"
+        else _change("countries", ["DE"], "generation_conversion", "wind")
+        for c in FRAME
+    ]
+
+    verdict = check_frame(_bundle(changes), TRACKER)
+
+    fails = [f for f in verdict.findings if f.code == "frame-not-tracker"]
+    assert len(fails) == 1
+    assert "card: country" in fails[0].msg
+
+
+def test_a_tracker_citation_must_govern_the_key() -> None:
+    changes = [
+        *FRAME,
+        _frame("renewable.onwind.capacity_per_sqkm", 4.0, "spatial_resolution"),
+    ]
+
+    verdict = check_frame(_bundle(changes), TRACKER)
+
+    assert "frame-key-mismatch" in _codes(verdict)
+
+
+def test_an_unknown_tracker_key_is_a_frame_key_mismatch() -> None:
+    changes = [*FRAME, _frame("renewable.onwind.capacity_per_sqkm", 4.0, "question")]
+
+    verdict = check_frame(_bundle(changes), TRACKER)
+
+    assert "frame-key-mismatch" in _codes(verdict)
+
+
+def test_an_unsettled_tracker_key_fails() -> None:
+    tracker = {k: v for k, v in TRACKER.items() if k != "spatial_resolution"}
+
+    verdict = check_frame(_bundle(FRAME), tracker)
+
+    assert "tracker-key-unsettled" in _codes(verdict)
+
+
+def test_scenario_changes_may_vary_a_frame_value() -> None:
+    scenarios = [
+        {"name": "reference", "changes": []},
+        {
+            "name": "coarse",
+            "changes": [
+                _frame("clustering.cluster_network.n_clusters", 2, "spatial_resolution")
+            ],
+        },
+    ]
+    tracker = {**TRACKER, "scenarios": ["reference", "coarse"]}
+
+    verdict = check_frame(_bundle(FRAME, scenarios=scenarios), tracker)
+
+    assert not verdict.failed
+    assert any("varies in this scenario" in f.msg for f in verdict.findings)
+
+
+def test_scenario_changes_still_need_a_governing_citation() -> None:
+    scenarios = [
+        {"name": "a", "changes": [_change("countries", ["FR"], "demand", "load")]},
+    ]
+    tracker = {**TRACKER, "scenarios": ["a"]}
+
+    verdict = check_frame(_bundle(FRAME, scenarios=scenarios), tracker)
+
+    assert "frame-not-tracker" in _codes(verdict)
+
+
+def test_scenarios_must_match_the_tracker_in_order() -> None:
+    scenarios = [{"name": "a", "changes": []}, {"name": "b", "changes": []}]
+
+    reversed_order = check_frame(
+        _bundle(FRAME, scenarios=scenarios), {**TRACKER, "scenarios": ["b", "a"]}
+    )
+    undeclared = check_frame(_bundle(FRAME, scenarios=scenarios), TRACKER)
+    matching = check_frame(
+        _bundle(FRAME, scenarios=scenarios), {**TRACKER, "scenarios": ["a", "b"]}
+    )
+
+    assert "scenarios-mismatch" in _codes(reversed_order)
+    assert "scenarios-mismatch" in _codes(undeclared)
+    assert "scenarios-ok" in _codes(matching, "pass")
+
+
+def test_methods_must_match_the_tracker() -> None:
+    undeclared = check_frame(_bundle(FRAME, methods=["pathway"]), TRACKER)
+    matching = check_frame(
+        _bundle(FRAME, methods=["pathway"]), {**TRACKER, "methods": ["pathway"]}
+    )
+
+    assert "methods-mismatch" in _codes(undeclared)
+    assert "methods-ok" in _codes(matching, "pass")
+
+
+def test_governing_spec_covers_prefixes_and_exact_keys() -> None:
+    assert governing_spec("co2_budget.upper.2040").tracker_key == "emissions_target"
+    assert governing_spec("countries").tracker_key == "country"
+    assert governing_spec("renewable.onwind.capacity_per_sqkm") is None

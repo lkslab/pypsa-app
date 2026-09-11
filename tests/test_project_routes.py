@@ -513,7 +513,7 @@ def test_create_workspace_with_empty_body_falls_back_to_the_default_workflow(
         {
             "project_id": str(project.id),
             "workflow_url": settings.default_workflow_repo,
-            "ref": None,
+            "ref": settings.default_workflow_ref,
         }
     ]
     # The pin lands at request time, not once the (never-run, here) clone

@@ -321,9 +321,11 @@ def _execute(spec: RunSpec, workdir: Path, db_path: Path) -> int:
         "snakemake",
         *_snkmt_logger_args(workdir, env, db_path),
     ]
+    # `--configfile` takes one or more files, so it goes last: anything after
+    # it (a target, most likely) would be read as another config file.
+    args += spec.snakemake_args
     if spec.configfile:
         args += ["--configfile", spec.configfile]
-    args += spec.snakemake_args
 
     run_logger = get_run_logger()
     return supervise(args, cwd=workdir, on_line=run_logger.info, env=env)

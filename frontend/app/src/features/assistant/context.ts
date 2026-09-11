@@ -73,6 +73,7 @@ const SUBAGENT_LABEL: Record<string, string> = {
   policy_researcher: "Policy researcher",
   diagnostician: "Run diagnostician",
   results_analyst: "Results analyst",
+  report_writer: "Report writer",
   plotter: "Plotter",
 }
 
@@ -85,6 +86,7 @@ const DISPATCHES: Record<string, string> = {
   research_policy: "policy_researcher",
   diagnose_run: "diagnostician",
   analyse_results: "results_analyst",
+  compile_report: "report_writer",
   plot: "plotter",
 }
 
@@ -138,6 +140,7 @@ const TONES: Record<string, Tone> = {
   snakemake: "chart-3",
   create_workspace: "chart-3",
   get_run_status: "chart-3",
+  get_runs: "chart-3",
   get_policy_coverage: "chart-5",
   query_policy: "chart-5",
   // The plotter's own tools, next to the plot call that dispatches it.
@@ -149,6 +152,11 @@ const TONES: Record<string, Tone> = {
   // The post-oracle dispatches: the diagnostician runs commands, the analyst plots.
   diagnose_run: "chart-3",
   analyse_results: "chart-4",
+  // The report writer and its own tools, next to the artifact calls they are.
+  compile_report: "chart-2",
+  write_report: "chart-2",
+  edit_report: "chart-2",
+  list_figures: "chart-2",
 }
 
 export const toolTone = (name: string): Tone => TONES[name] ?? "chart-4"

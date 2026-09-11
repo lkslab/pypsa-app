@@ -242,11 +242,6 @@ export default function RunDetailPage() {
         <div className="flex min-w-0 items-center gap-2 overflow-hidden">
           <span className="min-w-24 truncate text-sm font-medium">{run.workflow}</span>
           <RunStatusBadge status={run.status} />
-          {run.kind === "baseline" && (
-            <Badge variant="outline" className="shrink-0 whitespace-nowrap">
-              Baseline
-            </Badge>
-          )}
           {run.kind === "bundle" && (
             <Badge variant="outline" className="shrink-0 whitespace-nowrap">
               Bundle

@@ -30,6 +30,9 @@ from pypsa_app.backend.referee.bundle import Justification, ModelName
 from pypsa_app.backend.referee.verdict import Verdict
 
 METHODS_BOOK = "methods"
+# The book a study-frame change cites; the card is a tracker key. Resolved
+# by referee.frame, never through a knowledge card.
+TRACKER_BOOK = "tracker"
 
 REFS_RE = re.compile(r"<!--\s*refs:\s*(.*?)-->", re.S)
 # The policy registry's tables, as report.md refs comments name them.
@@ -43,12 +46,39 @@ def knowledge_available(knowledge_root: Path | None) -> bool:
     return knowledge_root is not None and is_checkout(knowledge_root)
 
 
+def check_anchor(
+    addr: str,
+    label: str,
+    section: dict[str, Any],
+    workflow_sha: str | None,
+    verdict: Verdict,
+) -> None:
+    """WARN when a card's model section was written against another commit
+    than the project's checkout. Skipped when either side is unknown."""
+    anchor = section.get("version_anchor") or {}
+    ref = str(anchor.get("ref") or "") if isinstance(anchor, dict) else ""
+    if not ref or not workflow_sha:
+        return
+    if (
+        ref == workflow_sha
+        or ref.startswith(workflow_sha)
+        or workflow_sha.startswith(ref)
+    ):
+        return
+    verdict.warn(
+        "anchor-mismatch",
+        f"{addr}: {label} is anchored at {ref[:8]} but the project checkout "
+        f"is {workflow_sha[:8]} -- the card may not describe this workflow",
+    )
+
+
 def resolve_carrier_section(
     addr: str,
     jb: Justification,
     model: ModelName,
     knowledge_root: Path,
     verdict: Verdict,
+    workflow_sha: str | None = None,
 ) -> dict[str, Any] | None:
     """find_carrier, a thin wrapper over load_carrier + model_section, plus the
     boundary-ladder half of zygon's citation_check (the kind-rung matrix half
@@ -58,7 +88,9 @@ def resolve_carrier_section(
         verdict.fail(
             "book-not-citable",
             f"{addr}: book {jb.book!r} is not a carrier book (citable: "
-            f"{list(CARRIER_BOOKS)}) -- cite a carrier card by its book and id",
+            f"{list(CARRIER_BOOKS)}, plus {METHODS_BOOK!r} for a method card "
+            f"and {TRACKER_BOOK!r} for a study-frame key) -- cite a carrier "
+            "card by its book and id",
         )
         return None
     try:
@@ -67,6 +99,7 @@ def resolve_carrier_section(
     except KnowledgeError as e:
         verdict.fail("citation-unresolvable", f"{addr}: {e}")
         return None
+    check_anchor(addr, f"carrier card '{jb.card}'", section, workflow_sha, verdict)
 
     ladder = {entry.get("rung") for entry in section.get("boundary") or []}
     if not ladder:
@@ -90,21 +123,24 @@ def resolve_method_section(
     model: ModelName,
     knowledge_root: Path,
     verdict: Verdict,
+    workflow_sha: str | None = None,
 ) -> dict[str, Any] | None:
-    """A method_payload's citation, resolved via load_method + model_section."""
+    """A method citation, resolved via load_method + model_section."""
     if jb.book != METHODS_BOOK:
         verdict.fail(
             "book-not-citable",
-            f"{addr}: a method_payload change must cite the "
-            f"{METHODS_BOOK!r} book, got {jb.book!r}",
+            f"{addr}: a method citation must name the {METHODS_BOOK!r} book, "
+            f"got {jb.book!r}",
         )
         return None
     try:
         method = load_method(knowledge_root, jb.card)
-        return model_section(method, model)
+        section = model_section(method, model)
     except KnowledgeError as e:
         verdict.fail("citation-unresolvable", f"{addr}: {e}")
         return None
+    check_anchor(addr, f"method '{jb.card}'", section, workflow_sha, verdict)
+    return section
 
 
 def parse_refs(text: str) -> list[tuple[str, str]]:

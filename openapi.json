@@ -11,16 +11,12 @@
      "report": {
       "$ref": "#/components/schemas/Verdict"
      },
-     "run_prefix": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Run Prefix"
+     "run_prefixes": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Run Prefixes",
+      "type": "array"
      },
      "stage": {
       "enum": [
@@ -37,7 +33,7 @@
     },
     "required": [
      "stage",
-     "run_prefix",
+     "run_prefixes",
      "report",
      "tracker",
      "passed"
@@ -45,109 +41,8 @@
     "title": "AgentArtifactCheckResponse",
     "type": "object"
    },
-   "AgentBaselineRequest": {
-    "description": "Ensure the session project's baseline run for a model and variant.",
-    "properties": {
-     "backend_id": {
-      "anyOf": [
-       {
-        "format": "uuid",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Backend Id"
-     },
-     "model": {
-      "default": "pypsa-eur",
-      "enum": [
-       "pypsa-eur",
-       "pypsa-earth"
-      ],
-      "title": "Model",
-      "type": "string"
-     },
-     "variant": {
-      "default": "config.yaml",
-      "title": "Variant",
-      "type": "string"
-     }
-    },
-    "title": "AgentBaselineRequest",
-    "type": "object"
-   },
-   "AgentBaselineResponse": {
-    "properties": {
-     "created": {
-      "title": "Created",
-      "type": "boolean"
-     },
-     "name": {
-      "title": "Name",
-      "type": "string"
-     },
-     "ready": {
-      "title": "Ready",
-      "type": "boolean"
-     },
-     "run_id": {
-      "format": "uuid",
-      "title": "Run Id",
-      "type": "string"
-     },
-     "solved_path": {
-      "title": "Solved Path",
-      "type": "string"
-     },
-     "status": {
-      "$ref": "#/components/schemas/RunStatus"
-     },
-     "variant": {
-      "title": "Variant",
-      "type": "string"
-     }
-    },
-    "required": [
-     "run_id",
-     "name",
-     "status",
-     "variant",
-     "solved_path",
-     "ready",
-     "created"
-    ],
-    "title": "AgentBaselineResponse",
-    "type": "object"
-   },
-   "AgentBaselineVariants": {
-    "properties": {
-     "model": {
-      "enum": [
-       "pypsa-eur",
-       "pypsa-earth"
-      ],
-      "title": "Model",
-      "type": "string"
-     },
-     "variants": {
-      "items": {
-       "type": "string"
-      },
-      "title": "Variants",
-      "type": "array"
-     }
-    },
-    "required": [
-     "model",
-     "variants"
-    ],
-    "title": "AgentBaselineVariants",
-    "type": "object"
-   },
-   "AgentBundleSubmitResponse": {
-    "description": "Where a submitted bundle run landed and what it will build.",
+   "AgentBundleRunSubmitted": {
+    "description": "Where one scenario's run landed and what it will build.",
     "properties": {
      "configfile": {
       "title": "Configfile",
@@ -157,14 +52,6 @@
       "title": "Manifest Path",
       "type": "string"
      },
-     "model": {
-      "enum": [
-       "pypsa-eur",
-       "pypsa-earth"
-      ],
-      "title": "Model",
-      "type": "string"
-     },
      "name": {
       "title": "Name",
       "type": "string"
@@ -172,6 +59,10 @@
      "run_id": {
       "format": "uuid",
       "title": "Run Id",
+      "type": "string"
+     },
+     "scenario": {
+      "title": "Scenario",
       "type": "string"
      },
      "status": {
@@ -183,21 +74,47 @@
       },
       "title": "Targets",
       "type": "array"
-     },
-     "variant": {
-      "title": "Variant",
-      "type": "string"
      }
     },
     "required": [
      "run_id",
      "name",
      "status",
-     "model",
-     "variant",
+     "scenario",
      "configfile",
      "targets",
      "manifest_path"
+    ],
+    "title": "AgentBundleRunSubmitted",
+    "type": "object"
+   },
+   "AgentBundleSubmitResponse": {
+    "description": "A submitted bundle: one run per scenario, in scenario order.",
+    "properties": {
+     "model": {
+      "enum": [
+       "pypsa-eur",
+       "pypsa-earth"
+      ],
+      "title": "Model",
+      "type": "string"
+     },
+     "runs": {
+      "items": {
+       "$ref": "#/components/schemas/AgentBundleRunSubmitted"
+      },
+      "title": "Runs",
+      "type": "array"
+     },
+     "submission": {
+      "title": "Submission",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "submission",
+     "model",
+     "runs"
     ],
     "title": "AgentBundleSubmitResponse",
     "type": "object"
@@ -679,6 +596,17 @@
       ],
       "title": "Completed At"
      },
+     "configfile": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Configfile"
+     },
      "exit_code": {
       "anyOf": [
        {
@@ -743,9 +671,38 @@
       "title": "Run Id",
       "type": "string"
      },
+     "scenario": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Scenario"
+     },
+     "siblings": {
+      "items": {
+       "$ref": "#/components/schemas/AgentSiblingRun"
+      },
+      "title": "Siblings",
+      "type": "array"
+     },
      "status": {
       "title": "Status",
       "type": "string"
+     },
+     "submission": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Submission"
      },
      "total_job_count": {
       "anyOf": [
@@ -757,17 +714,6 @@
        }
       ],
       "title": "Total Job Count"
-     },
-     "variant": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Variant"
      }
     },
     "required": [
@@ -956,6 +902,52 @@
      }
     },
     "title": "AgentSessionUpdate",
+    "type": "object"
+   },
+   "AgentSiblingRun": {
+    "description": "One run of a bundle submission, as its siblings see it.",
+    "properties": {
+     "network_path": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Network Path"
+     },
+     "run_id": {
+      "title": "Run Id",
+      "type": "string"
+     },
+     "scenario": {
+      "title": "Scenario",
+      "type": "string"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     },
+     "verdict": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Verdict"
+     }
+    },
+    "required": [
+     "run_id",
+     "scenario",
+     "status"
+    ],
+    "title": "AgentSiblingRun",
     "type": "object"
    },
    "AgentWorkspaceCreate": {
@@ -1909,13 +1901,14 @@
       "type": "string"
      },
      "reference": {
-      "default": "auto",
-      "enum": [
-       "auto",
-       "none"
-      ],
-      "title": "Reference",
-      "type": "string"
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/FigureSource"
+       },
+       {
+        "type": "null"
+       }
+      ]
      },
      "slug": {
       "anyOf": [
@@ -1929,36 +1922,43 @@
       ],
       "title": "Slug"
      },
-     "source": {
-      "$ref": "#/components/schemas/FigureSource"
+     "sources": {
+      "items": {
+       "$ref": "#/components/schemas/FigureSource"
+      },
+      "minItems": 1,
+      "title": "Sources",
+      "type": "array"
      }
     },
     "required": [
      "plot_id",
-     "source"
+     "sources"
     ],
     "title": "FigureRenderRequest",
     "type": "object"
    },
    "FigureSource": {
-    "description": "What network a card renders, resolved to a workdir path before the shell-out.",
+    "description": "One network a card reads: a bundle run's picked network or a workdir\nfile, resolved to a path before the shell-out.",
     "properties": {
      "kind": {
       "enum": [
-       "baseline",
+       "run",
        "network"
       ],
       "title": "Kind",
       "type": "string"
      },
-     "model": {
-      "default": "pypsa-eur",
-      "enum": [
-       "pypsa-eur",
-       "pypsa-earth"
+     "label": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
       ],
-      "title": "Model",
-      "type": "string"
+      "title": "Label"
      },
      "path": {
       "anyOf": [
@@ -1974,6 +1974,7 @@
      "run_id": {
       "anyOf": [
        {
+        "format": "uuid",
         "type": "string"
        },
        {
@@ -1981,11 +1982,6 @@
        }
       ],
       "title": "Run Id"
-     },
-     "variant": {
-      "default": "config.yaml",
-      "title": "Variant",
-      "type": "string"
      }
     },
     "required": [
@@ -4271,7 +4267,6 @@
       "default": "study",
       "enum": [
        "study",
-       "baseline",
        "bundle"
       ],
       "title": "Kind",
@@ -4503,7 +4498,6 @@
       "default": "study",
       "enum": [
        "study",
-       "baseline",
        "bundle"
       ],
       "title": "Kind",
@@ -7025,7 +7019,7 @@
   },
   "/api/v1/agent/artifacts/check": {
    "get": {
-    "description": "Run the report and tracker checks at stage. Read-only, scaffolds on first read.\n\nRegistered ahead of ``/artifacts/{name}`` so \"check\" is never swallowed as\nan artifact name. ``run_prefix`` is only looked up for stage\n``post-oracle``, the newest completed bundle run of the session if one\nexists, else None.",
+    "description": "Run the report and tracker checks at stage. Read-only, scaffolds on first read.\n\nRegistered ahead of ``/artifacts/{name}`` so \"check\" is never swallowed as\nan artifact name. ``run_prefixes`` is only looked up for stage\n``post-oracle``: the run ids of the session's newest settled bundle\nsubmission, empty when none has settled.",
     "operationId": "check_agent_artifacts_api_v1_agent_artifacts_check_get",
     "parameters": [
      {
@@ -7255,184 +7249,9 @@
     ]
    }
   },
-  "/api/v1/agent/baseline": {
-   "get": {
-    "description": "The session project's baseline run for ``variant``, or 404 without one.",
-    "operationId": "get_agent_baseline_api_v1_agent_baseline_get",
-    "parameters": [
-     {
-      "in": "query",
-      "name": "model",
-      "required": false,
-      "schema": {
-       "default": "pypsa-eur",
-       "enum": [
-        "pypsa-eur",
-        "pypsa-earth"
-       ],
-       "title": "Model",
-       "type": "string"
-      }
-     },
-     {
-      "in": "query",
-      "name": "variant",
-      "required": false,
-      "schema": {
-       "default": "config.yaml",
-       "title": "Variant",
-       "type": "string"
-      }
-     },
-     {
-      "in": "header",
-      "name": "authorization",
-      "required": true,
-      "schema": {
-       "title": "Authorization",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/AgentBaselineResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Get Agent Baseline",
-    "tags": [
-     "agent"
-    ]
-   },
-   "post": {
-    "description": "Find or dispatch the session project's baseline run.\n\nBackend selection mirrors `create_agent_run`: the caller picks one only\nwhen more than one is available, `ensure_baseline` then refuses anything\nbut the local backend.",
-    "operationId": "create_agent_baseline_api_v1_agent_baseline_post",
-    "parameters": [
-     {
-      "in": "header",
-      "name": "authorization",
-      "required": true,
-      "schema": {
-       "title": "Authorization",
-       "type": "string"
-      }
-     }
-    ],
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/AgentBaselineRequest"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/AgentBaselineResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Create Agent Baseline",
-    "tags": [
-     "agent"
-    ]
-   }
-  },
-  "/api/v1/agent/baseline/variants": {
-   "get": {
-    "description": "The model's config variant names, default variant first.\n\nA pure knowledge-base lookup, unscoped to the session's project. Still\nturn-token gated, like every other back-channel route.",
-    "operationId": "get_agent_baseline_variants_api_v1_agent_baseline_variants_get",
-    "parameters": [
-     {
-      "in": "query",
-      "name": "model",
-      "required": false,
-      "schema": {
-       "default": "pypsa-eur",
-       "enum": [
-        "pypsa-eur",
-        "pypsa-earth"
-       ],
-       "title": "Model",
-       "type": "string"
-      }
-     },
-     {
-      "in": "header",
-      "name": "authorization",
-      "required": true,
-      "schema": {
-       "title": "Authorization",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/AgentBaselineVariants"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Get Agent Baseline Variants",
-    "tags": [
-     "agent"
-    ]
-   }
-  },
   "/api/v1/agent/bundle/submit": {
    "post": {
-    "description": "Gate the session's bundle.yaml and dispatch it as a bundle run.\n\nNo request body. The model, variant, and every input are read off the\nsession's own artifacts, never handed in by the caller.",
+    "description": "Gate the session's bundle.yaml and dispatch one run per scenario.\n\nNo request body. The model, the frame and every scenario are read off\nthe session's own artifacts, never handed in by the caller.",
     "operationId": "create_agent_bundle_submit_api_v1_agent_bundle_submit_post",
     "parameters": [
      {
@@ -7474,6 +7293,51 @@
    }
   },
   "/api/v1/agent/figures": {
+   "get": {
+    "description": "Every card the session has rendered so far, in index order.\n\nWhat the report writer embeds: each entry carries the figure id its\nmarkdown embed names, the plot id and params the report contract\nmatches, and the source a Results figure must cite.",
+    "operationId": "list_agent_figures_api_v1_agent_figures_get",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/AgentFigureRenderedResponse"
+         },
+         "title": "Response List Agent Figures Api V1 Agent Figures Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "List Agent Figures",
+    "tags": [
+     "agent"
+    ]
+   },
    "post": {
     "description": "Store a figure a turn produced, under the session's app-owned dir.",
     "operationId": "create_agent_figure_api_v1_agent_figures_post",
@@ -7835,7 +7699,7 @@
   },
   "/api/v1/agent/runs/{run_id}": {
    "get": {
-    "description": "Status of a run linked to this turn's session, read from the DB.\n\nThe run's own flow keeps the row fresh (with the reconcile loop as crash\nnet), so the status never calls snakedispatch. A failed run carries its\nlog tail, the same lines the resume message shows, for the\ndiagnostician; a bundle run carries the network it produced and the\nbaseline it compares against, for the results analyst. A run not linked\nto this session is a 404, same as a missing one, to not leak it.",
+    "description": "Status of a run linked to this turn's session, read from the DB.\n\nThe run's own flow keeps the row fresh (with the reconcile loop as crash\nnet), so the status never calls snakedispatch. A failed run carries its\nlog tail, the same lines the resume message shows, for the\ndiagnostician; a bundle run carries the network it produced, its\nscenario and its sibling runs, for the results analyst. A run not linked\nto this session is a 404, same as a missing one, to not leak it.",
     "operationId": "get_agent_run_api_v1_agent_runs__run_id__get",
     "parameters": [
      {

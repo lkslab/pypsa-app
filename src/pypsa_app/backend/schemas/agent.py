@@ -182,6 +182,16 @@ class AgentRunCreatedResponse(BaseModel):
     name: str
 
 
+class AgentSiblingRun(BaseModel):
+    """One run of a bundle submission, as its siblings see it."""
+
+    run_id: str
+    scenario: str
+    status: str
+    verdict: str | None = None
+    network_path: str | None = None
+
+
 class AgentRunStatusResponse(BaseModel):
     run_id: UUID
     status: str
@@ -192,11 +202,16 @@ class AgentRunStatusResponse(BaseModel):
     completed_at: datetime | None = None
     # The last log lines of a failed run, for the diagnostician; null otherwise.
     log_tail: str | None = None
-    # A settled bundle run's network, workdir-relative, and the baseline it
-    # compares against, for the results analyst; null for any other run.
+    # A bundle run's network, workdir-relative, once it exists, with the
+    # run's scenario, its submission and every sibling run of that
+    # submission, for the results analyst; null / empty for any other run.
     network_path: str | None = None
     model: str | None = None
-    variant: str | None = None
+    scenario: str | None = None
+    submission: int | None = None
+    # The run's configfile, workdir-relative, for a dry run of the same config.
+    configfile: str | None = None
+    siblings: list[AgentSiblingRun] = Field(default_factory=list)
 
 
 class AgentNetworkPromotedResponse(BaseModel):
@@ -229,16 +244,17 @@ class AgentFigureCreatedResponse(BaseModel):
 
 
 class FigureSource(BaseModel):
-    """What network a card renders, resolved to a workdir path before the shell-out."""
+    """One network a card reads: a bundle run's picked network or a workdir
+    file, resolved to a path before the shell-out."""
 
-    kind: Literal["baseline", "network"]
-    model: ModelName = "pypsa-eur"
-    variant: str = "config.yaml"
-    # workdir-relative, kind == "network" only
+    kind: Literal["run", "network"]
+    # kind == "run": one of the session's bundle runs
+    run_id: UUID | None = None
+    # kind == "network": workdir-relative
     path: str | None = None
-    # kind == "network" only, the id of the run that produced it, needed for
-    # the post-oracle's run_prefix match
-    run_id: str | None = None
+    # A set card's label for this network; defaults to the run's scenario or
+    # the file's stem.
+    label: str | None = None
 
 
 class RenderedFigure(BaseModel):
@@ -260,8 +276,11 @@ class FigureRenderRequest(BaseModel):
 
     plot_id: str
     params: dict[str, Any] = Field(default_factory=dict)
-    source: FigureSource
-    reference: Literal["auto", "none"] = "auto"
+    # One source for a single-network card, two for a pair card, two or
+    # more for a set card; the first is the reference.
+    sources: list[FigureSource] = Field(min_length=1)
+    # Single-network cards only: the network the figure compares against.
+    reference: FigureSource | None = None
     slug: str | None = Field(None, pattern=r"^[a-z0-9_-]{1,40}$")
 
 
@@ -269,47 +288,31 @@ class AgentFigureRenderedResponse(RenderedFigure):
     """A rendered card's result, returned to the agent."""
 
 
-class AgentBaselineRequest(BaseModel):
-    """Ensure the session project's baseline run for a model and variant."""
-
-    model: ModelName = "pypsa-eur"
-    variant: str = "config.yaml"
-    backend_id: UUID | None = None
-
-
-class AgentBaselineResponse(BaseModel):
-    run_id: UUID
-    name: str
-    status: RunStatus
-    variant: str
-    solved_path: str
-    ready: bool
-    created: bool
-
-
-class AgentBaselineVariants(BaseModel):
-    model: ModelName
-    variants: list[str]
-
-
 class AgentArtifactCheckResponse(BaseModel):
     """The report and tracker checks' verdicts at one stage of the harness."""
 
     stage: Stage
-    run_prefix: str | None
+    run_prefixes: list[str]
     report: Verdict
     tracker: Verdict
     passed: bool
 
 
-class AgentBundleSubmitResponse(BaseModel):
-    """Where a submitted bundle run landed and what it will build."""
+class AgentBundleRunSubmitted(BaseModel):
+    """Where one scenario's run landed and what it will build."""
 
     run_id: UUID
     name: str
     status: RunStatus
-    model: ModelName
-    variant: str
+    scenario: str
     configfile: str
     targets: list[str]
     manifest_path: str
+
+
+class AgentBundleSubmitResponse(BaseModel):
+    """A submitted bundle: one run per scenario, in scenario order."""
+
+    submission: int
+    model: ModelName
+    runs: list[AgentBundleRunSubmitted]

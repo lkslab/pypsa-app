@@ -8,7 +8,6 @@ from fastapi import APIRouter
 
 from pypsa_app.backend.api.routes.agent.backchannel import (
     artifacts,
-    baseline,
     bundle,
     figures,
     networks,
@@ -24,7 +23,6 @@ router.include_router(networks.router)
 router.include_router(workspace.router)
 router.include_router(runs.router)
 router.include_router(artifacts.router)
-router.include_router(baseline.router)
 router.include_router(bundle.router)
 
 __all__ = ["router"]

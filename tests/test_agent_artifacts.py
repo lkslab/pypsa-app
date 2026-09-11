@@ -20,6 +20,7 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.services.project_workdir import (
     ensure_session_dir,
     project_dir,
+    scenario_run_reldir,
     session_dir,
 )
 from pypsa_app.backend.settings import API_V1_PREFIX
@@ -330,7 +331,7 @@ def test_check_at_scoping_scaffolds_both_files_and_passes(
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["stage"] == "scoping"
-    assert body["run_prefix"] is None
+    assert body["run_prefixes"] == []
     assert body["passed"] is True
     assert not any(f["level"] == "fail" for f in body["report"]["findings"])
     assert not any(f["level"] == "fail" for f in body["tracker"]["findings"])
@@ -361,7 +362,7 @@ def test_check_at_pre_bundle_on_scaffold_fails_missing_slots(
     assert "key-missing" in tracker_fail_codes
 
 
-def test_check_post_oracle_uses_bundle_run_prefix_and_fails_uncited_figure(
+def test_check_post_oracle_uses_the_settled_runs_and_fails_uncited_figure(
     agent_client: TestClient, db: Session
 ) -> None:
     user = add_user(db)
@@ -374,7 +375,7 @@ def test_check_post_oracle_uses_bundle_run_prefix_and_fails_uncited_figure(
         project_id=project.id,
         agent_session_id=session.id,
         workflow="https://example.invalid/wf",
-        configfile="config.yaml",
+        configfile=f"{scenario_run_reldir(session.id, 1, 'study')}/config.yaml",
         kind="bundle",
         status=RunStatus.COMPLETED,
     )
@@ -397,7 +398,7 @@ def test_check_post_oracle_uses_bundle_run_prefix_and_fails_uncited_figure(
 
     assert r.status_code == 200, r.text
     body = r.json()
-    assert body["run_prefix"] == str(run.id)
+    assert body["run_prefixes"] == [str(run.id)]
     report_fail_codes = {
         f["code"] for f in body["report"]["findings"] if f["level"] == "fail"
     }
@@ -405,7 +406,7 @@ def test_check_post_oracle_uses_bundle_run_prefix_and_fails_uncited_figure(
     assert body["passed"] is False
 
 
-def test_check_post_oracle_without_bundle_run_has_null_run_prefix(
+def test_check_post_oracle_without_bundle_run_has_no_run_prefixes(
     agent_client: TestClient, db: Session
 ) -> None:
     user = add_user(db)
@@ -416,7 +417,7 @@ def test_check_post_oracle_without_bundle_run_has_null_run_prefix(
     r = _check(agent_client, token, "post-oracle")
 
     assert r.status_code == 200, r.text
-    assert r.json()["run_prefix"] is None
+    assert r.json()["run_prefixes"] == []
 
 
 def test_check_invalid_stage_is_422(agent_client: TestClient, db: Session) -> None:

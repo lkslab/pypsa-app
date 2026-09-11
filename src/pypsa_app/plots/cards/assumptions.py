@@ -205,7 +205,7 @@ def _panel(  # noqa: PLR0913 (ported verbatim from zygon's assumptions panel hel
             y,
             marker="|",
             s=180,
-            color=house_style.THEME["baseline"],
+            color=house_style.THEME["reference"],
             linewidth=2.0,
             zorder=4,
         )
@@ -340,7 +340,7 @@ def main() -> None:  # noqa: PLR0915 (ported verbatim from zygon's assumptions m
 
     title = p["title"] or (
         "Techno-economic assumptions as the optimiser sees them"
-        + (" — ticks = baseline" if ref_rows is not None else "")
+        + (" — ticks = reference" if ref_rows is not None else "")
     )
     lib.suptitle(fig, title)
 
@@ -360,7 +360,7 @@ def main() -> None:  # noqa: PLR0915 (ported verbatim from zygon's assumptions m
         )
         + "; storage efficiency is round-trip; load shedding excluded"
         + (
-            "; ticks = baseline values, signed labels = delta (a delta here "
+            "; ticks = reference values, signed labels = delta (a delta here "
             "means the bundle changed signed-off economics)"
             if ref_rows is not None
             else ""
@@ -373,7 +373,7 @@ def main() -> None:  # noqa: PLR0915 (ported verbatim from zygon's assumptions m
         "assumptions": {"renewables": ren, "plants": plants, "fuels": fuels}
     }
     if ref_rows is not None:
-        numbers["baseline_assumptions"] = ref_rows
+        numbers["reference_assumptions"] = ref_rows
 
     lib.finish(args.outdir, PLOT_ID, p, args.source, numbers, caption, fig, None)
 

@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from agent.interview import CONSULTANT, STUDY, STUDY_CORE, STUDY_STAGES
+from agent.interview import CHAT, CONSULTANT, STUDY, STUDY_CORE, STUDY_STAGES
 from agent.plotter import PLOTTER_INSTRUCTIONS
 from pypsa_app.backend import settings as settings_module
 from pypsa_app.backend.models import AgentSession
@@ -50,7 +50,7 @@ def test_topic_index_lists_every_card_with_its_models() -> None:
 
     rows = yaml.safe_load(doc.content)
     assert [row["id"] for row in rows] == ["alpha", "beta"]
-    assert rows[0]["coverage"] == {"pypsa-eur": "ready"}
+    assert rows[0]["models"] == ["pypsa-eur"]
     assert doc.title == "Topics"
     assert doc.source == "topics"
 
@@ -145,12 +145,13 @@ def test_policy_table_carries_the_filters_it_was_narrowed_with() -> None:
     assert all(row["technology"] == "wind_offshore" for row in body["rows"])
 
 
-def test_instructions_without_a_project_are_the_consultant_text_alone() -> None:
+def test_instructions_without_a_project_are_the_consultant_and_chat_text() -> None:
     doc = _doc("instructions")
 
     assert doc.kind == "instructions"
     assert doc.source == "src/agent/interview.py"
     assert doc.content.startswith(CONSULTANT.strip("\n"))
+    assert CHAT.strip("\n") in doc.content
     assert STUDY.strip("\n") not in doc.content
 
 
@@ -206,6 +207,7 @@ def test_subagents_index_names_each_with_its_tools() -> None:
         "policy_researcher",
         "diagnostician",
         "results_analyst",
+        "report_writer",
         "plotter",
     ]
     assert rows[-1] == {"name": "plotter", "tools": ["list_cards", "render_card"]}
@@ -264,6 +266,7 @@ def test_session_subagents_list_the_plotter_with_its_tools() -> None:
         "policy_researcher",
         "diagnostician",
         "results_analyst",
+        "report_writer",
         "plotter",
     ]
     assert summaries[-1].source == "src/agent/plotter.py"
@@ -284,6 +287,7 @@ def test_instructions_of_a_project_session_follow_its_stage(
     )
 
     assert STUDY_CORE.strip("\n") in doc.content
+    assert CHAT.strip("\n") not in doc.content
     assert STUDY_STAGES["pre-bundle"].strip("\n") in doc.content
     assert STUDY_STAGES["scoping"].strip("\n") not in doc.content
     assert STUDY_STAGES["post-oracle"].strip("\n") not in doc.content
@@ -297,7 +301,11 @@ def test_tools_of_a_project_session_follow_its_stage(tmp_path: Path) -> None:
 
     scoping = {t.name for t in asyncio.run(session_tools(session, "scoping"))}
     pre_bundle = {t.name for t in asyncio.run(session_tools(session, "pre-bundle"))}
+    post_oracle = {t.name for t in asyncio.run(session_tools(session, "post-oracle"))}
 
     assert "plot" not in scoping
-    assert {"read_artifact", "list_baseline_variants", "scope_question"} <= scoping
-    assert {"plot", "submit_bundle", "ensure_baseline"} <= pre_bundle
+    assert "save_report" not in scoping
+    assert {"read_artifact", "scope_question"} <= scoping
+    assert "submit_bundle" in pre_bundle
+    assert "plot" not in pre_bundle
+    assert {"plot", "submit_bundle", "analyse_results"} <= post_oracle

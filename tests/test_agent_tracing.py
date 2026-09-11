@@ -154,7 +154,7 @@ async def test_plot_turn_nests_plotter_under_execute_tool_under_turn() -> None:
                         "plot_id": "assumptions",
                         "figure_id": "1-assumptions/figure.png",
                         "interactive_id": "1-assumptions/figure.html",
-                        "caption": "House assumptions for the baseline.",
+                        "caption": "House assumptions for the study run.",
                         "params": {},
                         "numbers": {},
                     },
@@ -164,7 +164,12 @@ async def test_plot_turn_nests_plotter_under_execute_tool_under_turn() -> None:
 
     async def stream_model(messages, info: AgentInfo) -> AsyncIterator:
         if len(messages) == 1:
-            args = json.dumps({"request": "show the house assumptions"})
+            args = json.dumps(
+                {
+                    "request": "show the house assumptions",
+                    "sources": ["8a3a2e6e-0000-0000-0000-000000000000"],
+                }
+            )
             yield {0: DeltaToolCall(name="plot", json_args=args)}
         else:
             yield "Here is the figure."

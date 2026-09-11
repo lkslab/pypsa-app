@@ -4,12 +4,12 @@ The resolver in `agent.knowledge` hands back whole cards. These tools decide
 what of a card the model is allowed to see, under two rules. One card per
 call, never a top-k dump, so the model reads what it retrieved instead of
 skimming ten near-matches. And the honest part of a card comes first, a topic
-leads with `coverage`, `approach` and `pitfalls`. A model that never sees the
-caveats writes confident nonsense about them.
+leads with `approach` and `pitfalls`. A model that never sees the limitations
+writes confident nonsense about them.
 
 Topics, carrier cards and methods are written for several models at once. A tool
 returns only the section for the model in front of the user, so a topic's
-coverage verdict is the verdict for that model and never a neighbour's, and an
+pitfalls are the pitfalls for that model and never a neighbour's, and an
 earth-only carrier list can never be read as advice about a eur network.
 
 These are the implementations behind the scoper's tools (`agent.scoper`);
@@ -81,15 +81,14 @@ async def list_topics_impl(deps: TurnDeps, model: Model) -> list[dict[str, Any]]
 async def get_topic_card_impl(
     deps: TurnDeps, model: Model, topic_id: str
 ) -> dict[str, Any]:
-    """One topic card reduced to the model's section, coverage first."""
+    """One topic card reduced to the model's section, approach and pitfalls first."""
     root = knowledge_root(deps)
     with _model_facing():
         doc = knowledge.load_topic(root, topic_id)
     section = _section(doc, model)
-    # coverage, approach and pitfalls come first on purpose, since the model
-    # reads the mapping in order and the caveats have to land before the wiring.
+    # approach and pitfalls come first on purpose, since the model reads the
+    # mapping in order and the limitations have to land before the wiring.
     return {
-        "coverage": section.get("coverage", "unknown"),
         "approach": section.get("approach", ""),
         "pitfalls": section.get("pitfalls") or [],
         "id": doc.get("id", topic_id),

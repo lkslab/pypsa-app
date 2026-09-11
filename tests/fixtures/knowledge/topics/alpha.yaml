@@ -5,7 +5,6 @@ when_to_use:
 - The user asks about onshore wind capacity, its siting, or why a region builds none.
 models:
 - model: pypsa-eur
-  coverage: ready
   approach: >-
     Covered end to end. The model sites onshore wind from land eligibility
     and the wind carrier card's capacity density.

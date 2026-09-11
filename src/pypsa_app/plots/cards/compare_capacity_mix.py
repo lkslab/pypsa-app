@@ -6,7 +6,7 @@ carriers as the segments, so total build-out and its composition are
 read off the same panel. Deltas are measured against the FIRST network.
 
 Ported from zygon's plots/compare_capacity_mix.py onto lib.parse_multi_args
-(lib.py's module docstring): no --network/--baseline, the --networks set
+(lib.py's module docstring): no --network/--reference, the --networks set
 IS the comparison.
 
     python -m pypsa_app.plots.cards.compare_capacity_mix \

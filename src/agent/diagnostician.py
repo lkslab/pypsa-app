@@ -2,7 +2,7 @@
 
 The consultant never opens the checkout to debug. It hands the failed run's
 id to the diagnostician, which reads the run's status and log tail, inspects
-the tree, proposes the smallest config change a cited carrier card supports,
+the tree, proposes the smallest config change a cited card supports,
 applies it and dry-run-validates it, and returns a typed diagnosis. The
 user's confirmation and the resubmission stay with the consultant: the
 diagnostician cannot dispatch, its snakemake is a dry run only.
@@ -42,9 +42,11 @@ Procedure:
    grep) to see what the run used: the config the bundle wrote, the rule's
    inputs. Never touch .pypsa-app/, it is app state.
 3. Propose the smallest config change that removes the cause and that a
-   carrier card the study cites actually supports; only config changes execute
-   in this deployment. Apply it with edit_file, then validate it with
-   dry_run, and report whether the dry run passed with its last lines.
+   carrier or method card the study cites actually supports; only config
+   changes execute in this deployment. Apply it with edit_file, then
+   validate it with dry_run, passing the run's own configfile from
+   get_run_status so the dry run sees that scenario's folded config, and
+   report whether the dry run passed with its last lines.
    When the cause is not a config matter (a missing dependency, a broken
    input, a solver crash), leave fix empty and say so in cause.
 4. plain_summary is two to four sentences for a lay reader: what broke,

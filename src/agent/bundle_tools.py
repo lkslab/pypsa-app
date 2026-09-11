@@ -1,11 +1,9 @@
 """The submit_bundle tool, the turn's only way to run a verified bundle.
 
-The tool takes no parameters. Model, variant and every input the run needs
-come from the session's own `bundle.yaml` and `tracker.yaml`. Visible
-whenever the turn has a project, the same gate as the other project-scoped
-toolsets. When the turn also carries a knowledge config, the call fetches
-the knowledge checkout first, because the gate resolves the bundle's cited
-carrier cards off the same shared volume.
+The tool takes no parameters. The model, the study frame and every scenario
+the runs need come from the session's own `bundle.yaml` and `tracker.yaml`.
+Visible once the study is past scoping, the same gate as the other
+project-scoped toolsets.
 """
 
 from http import HTTPStatus
@@ -31,7 +29,7 @@ async def _bundle_enabled(
 
 
 async def submit_bundle_impl(deps: TurnDeps) -> dict[str, Any]:
-    """POST the session's bundle for execution, returning the created run."""
+    """POST the session's bundle for execution, returning the created runs."""
     try:
         response = await deps.http.post(
             f"{deps.app_base_url}/api/v1/agent/bundle/submit",
@@ -49,14 +47,14 @@ async def submit_bundle_impl(deps: TurnDeps) -> dict[str, Any]:
 
 @bundle_toolset.tool(prepare=_bundle_enabled)
 async def submit_bundle(ctx: RunContext[TurnDeps]) -> dict[str, Any]:
-    """Submit the session's bundle.yaml for execution as a run.
+    """Submit the session's bundle.yaml for execution, one run per scenario.
 
-    No parameters: the model and variant come from the bundle and the
-    tracker's settled baseline, nothing to pass. The bundle must already pass
-    the report, tracker and bundle checks, or this call fails. A 422 lists
+    No parameters: the model, the frame and every scenario come from
+    bundle.yaml and tracker.yaml, nothing to pass. The bundle must already
+    pass the tracker and bundle checks, or this call fails. A 422 lists
     exactly what the referee still rejects, fix the named artifacts and call
-    again. On success, report the run to the user and end the turn. The
-    session resumes automatically once the run settles, with the verdict
-    already applied, so never poll it.
+    again. On success, report every run to the user, one per scenario, and
+    end the turn. The session resumes automatically as each run settles,
+    with its verdict already applied, so never poll them.
     """
     return await submit_bundle_impl(ctx.deps)

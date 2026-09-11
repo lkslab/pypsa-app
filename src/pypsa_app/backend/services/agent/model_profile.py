@@ -1,15 +1,18 @@
-"""Baseline execution profiles: what a baseline run and its plot cards need
-to invoke a model the same way its Snakefile does.
+"""Model execution profiles: what a bundle's run needs to invoke a model the
+way its Snakefile does, and the config layering the fold reproduces.
 
-Ported from zygon's `referee/workspace.py` (`load_profile`, `deep_merge`,
-`effective_config`, `render_templates`, `_render_one`, `render_targets`) as a
-pure function seam over an explicit knowledge root and workdir. Zygon's
-snakemake-binary resolution and per-model env knobs are not ported: this app
-always invokes the standard toolchain, never a machine-local override.
+A profile is app-owned: the target templates the run builds, the verify
+templates the post-run checks read, and the one deployment overlay every
+study starts from (the solver, a fact of this installation rather than of
+any study, so no card or tracker key could honestly justify it). Templates
+render against the effective config (`config.default.yaml` <- the workdir's
+own `config.yaml` when present <- the study's overlay), so a study that
+moves `run.name` or `planning_horizons` retargets correctly.
 
-A model's profile lives at `baselines/<model>/manifest.yaml`
-under the knowledge root, alongside its `config[.<variant>].yaml` overlays,
-the reference GB config plus per-country variants.
+Ported from zygon's `referee/workspace.py` (`deep_merge`, `effective_config`,
+`render_templates`, `_render_one`, `render_targets`) as pure functions over
+an explicit workdir. Zygon's snakemake-binary resolution and per-model env
+knobs are not ported: this app always invokes the standard toolchain.
 """
 
 import re
@@ -21,76 +24,61 @@ import yaml
 from pydantic import BaseModel
 
 from pypsa_app.backend.errors import DomainError
-from pypsa_app.backend.referee.bundle import Invocation, ModelName
-
-VARIANT_RE = re.compile(r"^config(\.[a-z0-9]+)?\.yaml$")
-DEFAULT_VARIANT = "config.yaml"
+from pypsa_app.backend.referee.bundle import Invocation, ModelName, VerifyStage
 
 _PLACEHOLDER = re.compile(r"\{([A-Za-z0-9_.]+)\}")
 _MISSING = object()
 
 
 class ProfileError(DomainError):
-    """A baseline profile could not be loaded or rendered."""
+    """A model profile could not be loaded or rendered."""
 
     status_code = 422
 
 
-class BaselineProfile(BaseModel):
-    """One model's baseline execution profile."""
+class ModelProfile(BaseModel):
+    """One model's execution profile."""
 
     model: ModelName
     targets: list[str]
-    verify: dict[str, str]
+    verify: dict[VerifyStage, str]
+    # Layer zero of every fold: deployment facts, never study decisions.
+    base_config: dict[str, Any]
+    # Snakemake flags every run of this model needs besides its targets.
+    flags: list[str] = []
 
 
-def _baseline_dir(knowledge_root: Path, model: ModelName) -> Path:
-    return knowledge_root / "baselines" / model
+_EUR_COMPOSED = "resources/{run.name}/networks/composed_{planning_horizons}.nc"
+_EUR_SOLVED = "results/{run.name}/networks/solved_{planning_horizons}.nc"
+
+PROFILES: dict[ModelName, ModelProfile] = {
+    "pypsa-eur": ModelProfile(
+        model="pypsa-eur",
+        # The network heads only, never `all`: the default target drags the
+        # summary and plot tail into execution, and a cosmetic plot rule
+        # failing would fail an otherwise good solve.
+        targets=[_EUR_COMPOSED, _EUR_SOLVED],
+        verify={"prepared": _EUR_COMPOSED, "solved": _EUR_SOLVED},
+        # The default solver is gurobi, which needs a license this
+        # deployment does not assume.
+        base_config={
+            "solving": {"solver": {"name": "highs", "options": "highs-default"}}
+        },
+        # Local execution refuses to start without a core count, and the
+        # checkout's default workflow profile only selects a logger the app
+        # replaces with its own, so it is switched off.
+        flags=["--workflow-profile", "none", "--cores", "all"],
+    ),
+}
 
 
-def load_profile(knowledge_root: Path, model: ModelName) -> BaselineProfile:
-    """The model's baseline profile, read from the knowledge base's manifest."""
-    path = _baseline_dir(knowledge_root, model) / "manifest.yaml"
-    if not path.is_file():
-        msg = f"knowledge base has no baseline profile for {model}"
+def load_profile(model: ModelName) -> ModelProfile:
+    """The model's execution profile."""
+    profile = PROFILES.get(model)
+    if profile is None:
+        msg = f"no execution profile for {model}"
         raise ProfileError(msg)
-    manifest = yaml.safe_load(path.read_text()) or {}
-    invocation = manifest.get("invocation") or {}
-    verify = {
-        entry["stage"]: entry["path"]
-        for entry in (manifest.get("verify") or {}).get("networks") or []
-        if entry.get("stage") and entry.get("path")
-    }
-    return BaselineProfile(
-        model=model,
-        targets=list(invocation.get("targets") or []),
-        verify=verify,
-    )
-
-
-def list_variants(knowledge_root: Path, model: ModelName) -> list[str]:
-    """The model's config variant file names, `DEFAULT_VARIANT` first, rest sorted."""
-    baseline_dir = _baseline_dir(knowledge_root, model)
-    if not baseline_dir.is_dir():
-        msg = f"knowledge base has no baseline profile for {model}"
-        raise ProfileError(msg)
-    names = [
-        p.name for p in baseline_dir.glob("config*.yaml") if VARIANT_RE.match(p.name)
-    ]
-    rest = sorted(name for name in names if name != DEFAULT_VARIANT)
-    return ([DEFAULT_VARIANT] if DEFAULT_VARIANT in names else []) + rest
-
-
-def read_variant(knowledge_root: Path, model: ModelName, variant: str) -> str:
-    """The raw YAML text of one config variant."""
-    if not VARIANT_RE.match(variant):
-        msg = f"'{variant}' is not a valid baseline config variant name"
-        raise ProfileError(msg)
-    path = _baseline_dir(knowledge_root, model) / variant
-    if not path.is_file():
-        msg = f"no such baseline config variant: {variant}"
-        raise ProfileError(msg)
-    return path.read_text()
+    return profile
 
 
 def deep_merge(base: Mapping[str, Any], overlay: Mapping[str, Any]) -> dict[str, Any]:
@@ -191,13 +179,13 @@ def deep_set(mapping: dict[str, Any], dotted_key: str, value: Any) -> None:
     node[parts[-1]] = value
 
 
-_VERIFY_STAGE_ORDER: tuple[str, ...] = ("prepared", "solved")
+_VERIFY_STAGE_ORDER: tuple[VerifyStage, ...] = ("prepared", "solved")
 
 
-def run_targets(profile: BaselineProfile, invocation: Invocation | None) -> list[str]:
+def run_targets(profile: ModelProfile, invocation: Invocation | None) -> list[str]:
     """Target templates, the invocation's when it overrides them, else the
     profile's own extended by `extra_targets`. Extending is the default,
-    used as long as the baseline heads stay buildable.
+    used as long as the profile's heads stay buildable.
     """
     if invocation is not None and invocation.targets is not None:
         return list(invocation.targets)
@@ -206,7 +194,7 @@ def run_targets(profile: BaselineProfile, invocation: Invocation | None) -> list
 
 
 def verify_pairs(
-    profile: BaselineProfile, invocation: Invocation | None
+    profile: ModelProfile, invocation: Invocation | None
 ) -> list[tuple[str, str]]:
     """(stage, template) pairs to verify, the profile's verify networks in
     `("prepared", "solved")` order by default, replaced wholesale by the
@@ -229,16 +217,3 @@ def verify_pairs(
         else []
     )
     return base + extra
-
-
-def solved_network_path(profile: BaselineProfile, cfg: Mapping[str, Any]) -> str:
-    """The one path the profile's solved-network verify entry renders to."""
-    template = profile.verify.get("solved")
-    if template is None:
-        msg = f"baseline profile for {profile.model} names no solved network"
-        raise ProfileError(msg)
-    rendered = render_templates([template], cfg)
-    if len(rendered) != 1:
-        msg = "solved network path is not unique for this config"
-        raise ProfileError(msg)
-    return rendered[0]

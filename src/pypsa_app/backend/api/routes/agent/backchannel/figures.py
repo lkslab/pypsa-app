@@ -20,7 +20,12 @@ from pypsa_app.backend.schemas.agent import (
     FigureRenderRequest,
 )
 from pypsa_app.backend.services.agent.figures import FIGURE_MEDIA, store_figure
-from pypsa_app.backend.services.agent.plots import CARD_IDS, cards_index, render_figure
+from pypsa_app.backend.services.agent.plots import (
+    CARD_IDS,
+    cards_index,
+    list_rendered_figures,
+    render_figure,
+)
 from pypsa_app.backend.settings import settings
 
 router = APIRouter()
@@ -55,6 +60,24 @@ def create_agent_figure(
     )
 
 
+@router.get("/figures")
+def list_agent_figures(
+    db: Annotated[Session, Depends(get_db)],
+    context: Annotated[TurnContext, Depends(get_turn_context)],
+) -> list[AgentFigureRenderedResponse]:
+    """Every card the session has rendered so far, in index order.
+
+    What the report writer embeds: each entry carries the figure id its
+    markdown embed names, the plot id and params the report contract
+    matches, and the source a Results figure must cite.
+    """
+    project = session_project(db, context)
+    return [
+        AgentFigureRenderedResponse(**figure.model_dump())
+        for figure in list_rendered_figures(project, context.turn.session.id)
+    ]
+
+
 @router.get("/figures/cards")
 def list_agent_figure_cards(
     _context: Annotated[TurnContext, Depends(get_turn_context)],
@@ -77,7 +100,7 @@ def render_agent_figure(
         context.turn.session.id,
         plot_id=body.plot_id,
         params=body.params,
-        source=body.source,
+        sources=body.sources,
         reference=body.reference,
         slug=body.slug,
     )

@@ -65,29 +65,34 @@ async def diagnose_run(ctx: RunContext[TurnDeps], run_id: str) -> dict[str, Any]
 @run_toolset.tool(prepare=_analyse_enabled)
 async def analyse_results(
     ctx: RunContext[TurnDeps],
-    run_id: str,
-    question_is_delta: bool = True,  # noqa: FBT001, FBT002 pydantic-ai tool schema, exposed to the model
+    run_ids: list[str],
+    primary: str | None = None,
 ) -> dict[str, Any]:
-    """Render a settled run's results series and read its headline numbers.
+    """Render a settled scenario set's results series and read its headline
+    numbers.
 
-    A nested analyst renders the four Results figures on the run's network
-    (the result figure, the energy flows, the optimised fleet map, the
-    dispatch weeks), each citing the run. Returns figures with their report
-    anchors, figure ids and captions, headline_numbers, draft_bullets for
-    Results, gaps, and a plain_summary. Embed each figure at its anchor with
-    its caption as the italic line, then write Results from the numbers.
+    A nested analyst renders the four results figures (the result figure,
+    which is the scenario comparison across the set when there is more than
+    one run, the energy flows, the optimised fleet map, the dispatch weeks),
+    each citing a run of the set. Returns the figures with their ids and
+    captions, headline_numbers, draft_bullets, gaps, and a plain_summary.
+    The figures show in the chat as they render; tell the user the headline
+    numbers plainly, scenario against scenario. The report writer picks them
+    up when the user asks for the report.
 
     Args:
-        run_id: The settled run's id from the resume message.
-        question_is_delta: Whether the question asks what a change does,
-            which makes the result figure a comparison against the baseline.
+        run_ids: Every run id of the settled set, in scenario order, the
+            reference first, from the resume messages.
+        primary: The run the question is about when it is not the
+            reference; the single-run figures render on it. Defaults to
+            the first.
     """
     if ctx.deps.model is None:
         return {"error": _NO_MODEL}
     outcome = await run_results_analyst(
         ctx.deps,
-        run_id=run_id,
-        question_is_delta=question_is_delta,
+        run_ids=run_ids,
+        primary=primary,
         usage=ctx.usage,
         parent_id=ctx.tool_call_id,
     )
