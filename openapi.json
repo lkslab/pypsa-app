@@ -11036,7 +11036,7 @@
     ]
    },
    "post": {
-    "description": "Submit a new run inside its project's workdir.\n\nA provisioned project runs its pinned workflow, a registered one the\nuser's own checkout in place. One creation path for every backend:\n``dispatch_run`` picks the flow that executes it (in-process for local,\nthrough Snakedispatch for anything else).",
+    "description": "Submit a new run inside its project's workdir.\n\nA provisioned project runs its pinned workflow, a registered one the\nuser's own checkout in place. One creation path for every backend:\nevery run is the same Prefect flow (``tasks/run_flow.py``) over the\n``ComputeBackend`` resolved for it, in-process for local, over\nSnakedispatch's HTTP routes for anything else.",
     "operationId": "create_run_api_v1_runs__post",
     "requestBody": {
      "content": {
