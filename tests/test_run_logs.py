@@ -107,6 +107,38 @@ async def test_console_sse_delivers_a_line_written_after_the_first_empty_read(
     ]
 
 
+async def test_console_text_drains_a_multi_chunk_backlog_found_at_the_terminal_check(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The production race this guards: the flow's last append and its
+    terminal commit can land in the gap between an empty read and the
+    terminal check that follows it. However large that trailing backlog
+    turns out to be once discovered, every byte of it must still reach the
+    caller before the stream ends — not just one chunk's worth."""
+    run = _run(db, status=RunStatus.RUNNING)
+    monkeypatch.setattr(run_logs, "_CHUNK_SIZE", 8)
+    backlog = b"0123456789ABCDEFGHIJ"  # 20 bytes: more than two 8-byte chunks
+    real_row_terminal = run_logs._row_terminal
+    appended = False
+
+    def _row_terminal_with_late_backlog(run_id: uuid.UUID) -> bool:
+        # Simulates the flow appending its final output and committing the
+        # terminal status in the narrow window between the tail loop's empty
+        # read and this very status check.
+        nonlocal appended
+        if not appended:
+            appended = True
+            run_storage.append_console(run_id, backlog.decode())
+            _flip_terminal(run_id, RunStatus.COMPLETED)
+        return real_row_terminal(run_id)
+
+    monkeypatch.setattr(run_logs, "_row_terminal", _row_terminal_with_late_backlog)
+
+    chunks = [chunk async for chunk in run_logs.console_text(run.id)]
+
+    assert b"".join(chunks) == backlog
+
+
 async def test_console_text_streams_bytes_incrementally_and_stops_on_terminal(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:

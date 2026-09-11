@@ -60,10 +60,10 @@ async def _tail_chunks(run_id: uuid.UUID) -> AsyncIterator[bytes]:
     """Yield the console log's bytes as they land, by offset.
 
     Keeps reading (and yielding) while a chunk comes back non-empty. On an
-    empty read, checks the row: terminal allows exactly one further read (to
-    catch a line that landed in the gap between the empty read and the
-    status check) before stopping for good; not yet terminal sleeps for
-    ``LOG_POLL_INTERVAL`` and tries again.
+    empty read, checks the row: terminal drains every remaining chunk (to
+    catch a backlog, however large, that landed in the gap between the
+    empty read and the status check) before stopping for good; not yet
+    terminal sleeps for ``LOG_POLL_INTERVAL`` and tries again.
     """
     offset = 0
     while True:
@@ -75,10 +75,10 @@ async def _tail_chunks(run_id: uuid.UUID) -> AsyncIterator[bytes]:
             yield chunk
             continue
         if await asyncio.to_thread(_row_terminal, run_id):
-            chunk = await asyncio.to_thread(
+            while chunk := await asyncio.to_thread(
                 run_storage.read_console, run_id, offset, _CHUNK_SIZE
-            )
-            if chunk:
+            ):
+                offset += len(chunk)
                 yield chunk
             return
         await asyncio.sleep(LOG_POLL_INTERVAL)
