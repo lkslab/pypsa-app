@@ -98,10 +98,10 @@ def delete_run_and_remote(run: Run, db: Session, registry: BackendRegistry) -> s
             logger.warning("Prefect cancel failed for run %s", run.id, exc_info=True)
 
     if run.snakedispatch_job_id is not None and run.project is not None:
-        client = registry.get_client(run.backend_id)
-        if client:
+        backend = registry.get_backend(run.backend_id)
+        if backend:
             try:
-                client.delete_job(
+                backend.delete(
                     str(run.snakedispatch_job_id), str(project_dir(run.project))
                 )
             except Exception:

@@ -39,6 +39,7 @@ from pypsa_app.backend.services.project_workdir import project_dir, session_dir
 from pypsa_app.backend.settings import API_V1_PREFIX, settings
 from pypsa_app.backend.tasks import run_hpc
 from pypsa_app.backend.utils.agent_token import mint_turn_token
+from snakedispatch.models import JobStatusResponse
 from tests.helpers.flows import local_git_origin
 
 pytestmark = pytest.mark.prefect
@@ -960,21 +961,20 @@ def _mark_workflow_cloned(project: Project) -> None:
 def _mock_client(
     monkeypatch, *, state: str = "exited", exit_code: int | None = 0
 ) -> Mock:
-    """A Snakedispatch client for the wrapper flow to submit a run through.
+    """A compute backend for the wrapper flow to submit a run through.
 
-    The wrapper flow resolves its client from ``client_for_backend``, so that
-    is what this patches rather than the registry. Defaults to a terminal
-    status so the flow returns as soon as it submits instead of entering its
-    poll loop with an unconfigured ``get_job``. The launcher is keyed by
-    whatever job id the caller picks, so the response just echoes it back.
+    The wrapper flow resolves its backend from ``compute_backend_for``, so
+    that is what this patches rather than the registry. Defaults to a
+    terminal status so the flow returns as soon as it submits instead of
+    entering its poll loop with an unconfigured ``status``. The launcher is
+    keyed by whatever job id the caller picks, so the response just echoes
+    it back.
     """
     client = Mock()
-    client.create_job.side_effect = lambda job_id, _payload: {
-        "job_id": job_id,
-        "state": state,
-        "exit_code": exit_code,
-    }
-    monkeypatch.setattr(run_hpc, "client_for_backend", lambda _backend: client)
+    client.create.side_effect = lambda job_id, _spec: JobStatusResponse(
+        job_id=job_id, state=state, exit_code=exit_code
+    )
+    monkeypatch.setattr(run_hpc, "compute_backend_for", lambda _backend: client)
     return client
 
 
@@ -1029,20 +1029,19 @@ def test_agent_run_happy_path(
     assert run.snakemake_args == ["--cores", "4", "results/net.nc", "logs/run.log"]
     assert run.workflow == _WORKFLOW
 
-    # The payload carries the project's resolved workdir (the launcher
-    # executes the checkout already there, so no workflow URL is sent).
-    payload = client.create_job.call_args.args[1]
-    assert payload["workdir_path"] == str(project_dir(project))
-    assert payload["configfile"] == "config/test.yaml"
-    # Targets fold into the tail of snakemake_args, no targets field on the payload.
-    assert payload["snakemake_args"] == [
+    # The spec carries the project's resolved workdir (the launcher executes
+    # the checkout already there, so no workflow URL is sent).
+    spec = client.create.call_args.args[1]
+    assert spec.workdir_path == str(project_dir(project))
+    assert spec.configfile == "config/test.yaml"
+    # Targets fold into the tail of snakemake_args; JobCreate has no targets
+    # or local_path field for them to leak onto in the first place.
+    assert spec.snakemake_args == [
         "--cores",
         "4",
         "results/net.nc",
         "logs/run.log",
     ]
-    assert "targets" not in payload
-    assert "local_path" not in payload
 
 
 def test_agent_run_local_backend_dispatches_the_flow(
@@ -1050,7 +1049,7 @@ def test_agent_run_local_backend_dispatches_the_flow(
 ) -> None:
     """The local branch maps targets and links the session same as the HPC
     branch, but dispatches through run_dispatch onto the run-workflow-local
-    flow instead of a SnakedispatchClient."""
+    flow instead of a ComputeBackend."""
     user = add_user(db, UserRole.ADMIN)
     origin = local_git_origin()
     token, session, project = _mint_turn_with_project(db, user, workflow_url=origin)

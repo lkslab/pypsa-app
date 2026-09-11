@@ -134,8 +134,8 @@ def _log_tail(run: Run, registry: BackendRegistry) -> str:
             return _LOGS_UNAVAILABLE
         return _truncate_tail(text) or _LOGS_UNAVAILABLE
 
-    client = registry.get_client(run.backend_id)
-    if client is None or run.project is None:
+    backend = registry.get_backend(run.backend_id)
+    if backend is None or run.project is None:
         return _LOGS_UNAVAILABLE
     try:
         window: deque[str] = deque()
@@ -144,11 +144,11 @@ def _log_tail(run: Run, registry: BackendRegistry) -> str:
         workdir = str(project_dir(run.project))
         offset = 0
         while True:
-            chunk = client.tail(job_id, workdir, "console", offset)
-            data = chunk["data"]
+            chunk = backend.tail(job_id, workdir, "console", offset)
+            data = chunk.data
             if not data:
                 break
-            offset = chunk["next_offset"]
+            offset = chunk.next_offset
             for line in data.splitlines():
                 window.append(line)
                 size += len(line) + 1

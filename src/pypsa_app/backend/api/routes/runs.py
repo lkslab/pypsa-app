@@ -256,13 +256,13 @@ async def stream_run_logs(
     # not this same (possibly stale) ORM instance. ``run_remote`` reads it
     # straight off the row, so sync it here.
     run.snakedispatch_job_id = job_id
-    sd_client = registry.require_client(run.backend_id)
+    compute_backend = registry.require_backend(run.backend_id)
     if output_format == "text":
         return StreamingResponse(
-            run_remote.console_text(run, sd_client), media_type="text/plain"
+            run_remote.console_text(run, compute_backend), media_type="text/plain"
         )
     return StreamingResponse(
-        run_remote.console_sse(run, sd_client), media_type="text/event-stream"
+        run_remote.console_sse(run, compute_backend), media_type="text/event-stream"
     )
 
 

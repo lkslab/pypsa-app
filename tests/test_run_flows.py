@@ -3,7 +3,7 @@
 Mirrors ``test_local_runs.py``'s harness: a flow run is registered up front so
 its id can be the ``Run.id``, then driven directly through Prefect's flow
 engine (``run_flow``) rather than through a live Snakedispatch server. The
-only external dependency, ``client_for_backend``, is monkeypatched to hand
+only external dependency, ``compute_backend_for``, is monkeypatched to hand
 back a scripted stub that walks a status sequence, so the whole submit/poll
 loop runs in-process and fast.
 """
@@ -29,6 +29,7 @@ from pypsa_app.backend.models import (
     utcnow,
 )
 from pypsa_app.backend.services import run_status
+from pypsa_app.backend.services.compute import ComputeError
 from pypsa_app.backend.services.project_workdir import project_dir
 from pypsa_app.backend.services.run_status import (
     REASON_BACKEND_UNREACHABLE,
@@ -37,8 +38,8 @@ from pypsa_app.backend.services.run_status import (
     REASON_TIMED_OUT,
     TERMINAL_STATUSES,
 )
-from pypsa_app.backend.services.snakedispatch import SnakedispatchError
 from pypsa_app.backend.tasks import run_hpc
+from snakedispatch.models import JobCreate, JobStatusResponse, TailResponse
 from tests.helpers.flows import new_flow_run
 
 if TYPE_CHECKING:
@@ -109,11 +110,11 @@ def _execute(run: Run):
 class _StubClient:
     """Walks a scripted sequence of launcher job-status responses.
 
-    ``create_job`` returns the first entry. Each subsequent ``get_job`` call
+    ``create`` returns the first entry. Each subsequent ``status`` call
     advances one step further, holding on the last entry once exhausted. Each
     entry is a bare state string (``"queued"``/``"running"``), a full status
     dict (for tests that also assert synced fields like ``git_sha`` or
-    ``exit_code``), or an ``Exception`` instance to raise from ``get_job`` for
+    ``exit_code``), or an ``Exception`` instance to raise from ``status`` for
     that call instead of returning anything (never used as the first/submit
     entry).
     """
@@ -133,15 +134,16 @@ class _StubClient:
         self.tail_offsets: list[int] = []
 
     @staticmethod
-    def _as_status(job_id: str, entry: Any) -> dict[str, Any]:
+    def _as_status(job_id: str, entry: Any) -> JobStatusResponse:
         body = entry if isinstance(entry, dict) else {"state": entry}
-        return {"job_id": job_id, "exit_code": None, "git_sha": None, **body}
+        defaults = {"exit_code": None, "git_sha": None}
+        return JobStatusResponse(job_id=job_id, **{**defaults, **body})
 
-    def create_job(self, job_id: str, payload: dict[str, Any]) -> dict[str, Any]:
-        self.submitted = payload
+    def create(self, job_id: str, spec: JobCreate) -> JobStatusResponse:
+        self.submitted = spec.model_dump(exclude_none=True)
         return self._as_status(job_id, self._statuses[0])
 
-    def get_job(self, job_id: str, workdir: str) -> dict[str, Any]:
+    def status(self, job_id: str, workdir: str) -> JobStatusResponse:
         self.get_job_calls += 1
         index = min(self.get_job_calls, len(self._statuses) - 1)
         entry = self._statuses[index]
@@ -150,21 +152,29 @@ class _StubClient:
         return self._as_status(job_id, entry)
 
     def tail(
-        self, job_id: str, workdir: str, stream: str, offset: int
-    ) -> dict[str, Any]:
+        self, job_id: str, workdir: str, stream: str, offset: int, limit: int = 65536
+    ) -> TailResponse:
         assert stream == "events"
         self.tail_offsets.append(offset)
         if self._events is None:
-            return {"data": "", "next_offset": offset, "exited": False}
+            return TailResponse(
+                stream=stream, offset=offset, next_offset=offset, data="", exited=False
+            )
         index = min(self.get_job_calls, len(self._events) - 1)
         entry = self._events[index]
         if isinstance(entry, Exception):
             raise entry
-        return {"data": entry, "next_offset": offset + len(entry), "exited": False}
+        return TailResponse(
+            stream=stream,
+            offset=offset,
+            next_offset=offset + len(entry),
+            data=entry,
+            exited=False,
+        )
 
-    def cancel_job(self, job_id: str, workdir: str) -> dict[str, Any]:
+    def cancel(self, job_id: str, workdir: str) -> JobStatusResponse:
         self.cancelled_job_id = job_id
-        return {"job_id": job_id, "state": "exited", "exit_code": None}
+        return JobStatusResponse(job_id=job_id, state="exited", exit_code=None)
 
 
 class _SubmitFailingClient:
@@ -175,20 +185,20 @@ class _SubmitFailingClient:
         self.get_job_calls = 0
         self.cancelled_job_id: str | None = None
 
-    def create_job(self, job_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+    def create(self, job_id: str, spec: JobCreate) -> JobStatusResponse:
         raise self._error
 
-    def get_job(self, job_id: str, workdir: str) -> dict[str, Any]:
+    def status(self, job_id: str, workdir: str) -> JobStatusResponse:
         self.get_job_calls += 1
-        raise AssertionError("get_job must never be called: submission never succeeded")
+        raise AssertionError("status must never be called: submission never succeeded")
 
-    def cancel_job(self, job_id: str, workdir: str) -> dict[str, Any]:
+    def cancel(self, job_id: str, workdir: str) -> JobStatusResponse:
         self.cancelled_job_id = job_id
-        return {"job_id": job_id, "state": "exited", "exit_code": None}
+        return JobStatusResponse(job_id=job_id, state="exited", exit_code=None)
 
 
 class _CancellingClient(_StubClient):
-    """Delivers a real SIGTERM to this process on the Nth ``get_job`` call.
+    """Delivers a real SIGTERM to this process on the Nth ``status`` call.
 
     A genuine OS signal, not a directly-raised ``TerminationSignal``: Prefect's
     own SIGTERM handler does bookkeeping before raising that a bare ``raise``
@@ -201,7 +211,7 @@ class _CancellingClient(_StubClient):
         super().__init__(statuses=["queued"])
         self._cancel_after = cancel_after
 
-    def get_job(self, job_id: str, workdir: str) -> dict[str, Any]:
+    def status(self, job_id: str, workdir: str) -> JobStatusResponse:
         self.get_job_calls += 1
         if self.get_job_calls >= self._cancel_after:
             os.kill(os.getpid(), signal.SIGTERM)
@@ -223,7 +233,7 @@ class _ForcedTimeoutThenCancellingClient(_CancellingClient):
         super().__init__(cancel_after)
         self._run_id = run_id
 
-    def get_job(self, job_id: str, workdir: str) -> dict[str, Any]:
+    def status(self, job_id: str, workdir: str) -> JobStatusResponse:
         self.get_job_calls += 1
         if self.get_job_calls >= self._cancel_after:
             with new_session() as db:
@@ -237,7 +247,7 @@ class _ForcedTimeoutThenCancellingClient(_CancellingClient):
 
 
 def _stub(monkeypatch: pytest.MonkeyPatch, client: _StubClient) -> None:
-    monkeypatch.setattr(run_hpc, "client_for_backend", lambda _backend: client)
+    monkeypatch.setattr(run_hpc, "compute_backend_for", lambda _backend: client)
 
 
 def test_walks_pending_running_completed_and_the_row_follows(
@@ -416,10 +426,10 @@ def test_submit_time_exception_marks_the_row_failed_not_queued(
     project = _project(db)
     backend = _backend(db)
     run = _queued_run(db, project, backend)
-    client = _SubmitFailingClient(SnakedispatchError(503, "backend unreachable"))
+    client = _SubmitFailingClient(ComputeError(503, "backend unreachable"))
     _stub(monkeypatch, client)
 
-    with pytest.raises(SnakedispatchError):
+    with pytest.raises(ComputeError):
         _execute(run)
 
     assert client.get_job_calls == 0
@@ -441,7 +451,7 @@ def test_transient_poll_error_retries_without_cancelling(
     client = _StubClient(
         [
             "queued",
-            SnakedispatchError(503, "backend restarting"),
+            ComputeError(503, "backend restarting"),
             "running",
             {"state": "exited", "exit_code": 0},
         ]
@@ -463,7 +473,7 @@ def test_job_not_found_mid_poll_marks_row_crashed(
     project = _project(db)
     backend = _backend(db)
     run = _queued_run(db, project, backend)
-    client = _StubClient(["queued", SnakedispatchError(404, "gone")])
+    client = _StubClient(["queued", ComputeError(404, "gone")])
     _stub(monkeypatch, client)
 
     with pytest.raises(run_hpc.WorkflowFailedError):
@@ -484,7 +494,7 @@ def test_consecutive_transient_errors_past_the_threshold_mark_row_crashed(
     project = _project(db)
     backend = _backend(db)
     run = _queued_run(db, project, backend)
-    client = _StubClient(["queued", *([SnakedispatchError(503, "still down")] * 10)])
+    client = _StubClient(["queued", *([ComputeError(503, "still down")] * 10)])
     _stub(monkeypatch, client)
 
     with pytest.raises(run_hpc.WorkflowFailedError):
@@ -535,7 +545,7 @@ def test_tail_failure_is_logged_and_skipped_not_fatal(
     run = _queued_run(db, project, backend)
     client = _StubClient(
         ["queued", "running", {"state": "exited", "exit_code": 0}],
-        events=["", SnakedispatchError(503, "tail backend down"), ""],
+        events=["", ComputeError(503, "tail backend down"), ""],
     )
     _stub(monkeypatch, client)
 
@@ -587,14 +597,14 @@ def test_cancelled_via_route_does_not_double_fire_from_the_flow(
     run.status = RunStatus.CANCELLED
     run.status_reason = "already settled"
     db.commit()
-    client = _SubmitFailingClient(SnakedispatchError(503, "backend unreachable"))
+    client = _SubmitFailingClient(ComputeError(503, "backend unreachable"))
     _stub(monkeypatch, client)
     calls: list[str] = []
     monkeypatch.setattr(
         run_hpc, "send_pending", lambda p: calls.append(p.payload["run_id"])
     )
 
-    with pytest.raises(SnakedispatchError):
+    with pytest.raises(ComputeError):
         _execute(run)
 
     assert calls == []
@@ -644,7 +654,7 @@ def test_poll_job_bumps_heartbeat_even_on_a_transient_error(db: Session) -> None
     db.commit()
     spec = run_hpc._hpc_spec_from(run)
     job_id = uuid.uuid4()
-    client = _StubClient(["queued", SnakedispatchError(503, "down")])
+    client = _StubClient(["queued", ComputeError(503, "down")])
 
     polled, _next_offset = run_hpc._poll_job(spec, client, job_id, 0)
 

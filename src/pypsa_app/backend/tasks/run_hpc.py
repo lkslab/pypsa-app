@@ -20,12 +20,12 @@ from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Run, RunStatus, SnakedispatchBackend, utcnow
 from pypsa_app.backend.observability.correlation import bound
 from pypsa_app.backend.observability.logging import configure_logging
-from pypsa_app.backend.services.backend_registry import client_for_backend
 from pypsa_app.backend.services.callback import (
     PendingCallback,
     pending_callback,
     send_pending,
 )
+from pypsa_app.backend.services.compute import ComputeError, compute_backend_for
 from pypsa_app.backend.services.project_workdir import project_dir
 from pypsa_app.backend.services.run_status import (
     REASON_BACKEND_UNREACHABLE,
@@ -36,7 +36,6 @@ from pypsa_app.backend.services.run_status import (
     apply_progress,
     bump_heartbeat,
 )
-from pypsa_app.backend.services.snakedispatch import SnakedispatchError
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.tasks.run_flows import (
     _LOAD_ATTEMPTS,
@@ -46,12 +45,13 @@ from pypsa_app.backend.tasks.run_flows import (
     _flow_run_id,
 )
 from snakedispatch.events import latest_progress, parse_events
+from snakedispatch.models import JobCreate
 
 if TYPE_CHECKING:
     import uuid
     from pathlib import Path
 
-    from pypsa_app.backend.services.snakedispatch import SnakedispatchClient
+    from pypsa_app.backend.services.compute import ComputeBackend
 
 logger = logging.getLogger(__name__)
 
@@ -77,8 +77,8 @@ class HpcRunSpec:
     workflow: str
     configfile: str | None
     # None (rather than an empty container), same as the Run columns
-    # themselves: _submit_payload drops absent keys, and coercing an unset
-    # field to `[]`/`{}` here would defeat that.
+    # themselves: JobCreate's own fields default to None, and coercing an
+    # unset field to `[]`/`{}` here would defeat that.
     snakemake_args: list[str] | None
     extra_files: dict[str, str] | None
 
@@ -112,39 +112,34 @@ def _load_hpc_spec(run_id: uuid.UUID) -> HpcRunSpec:
     raise RunNotFoundError(msg)
 
 
-def _resolve_client(backend_id: uuid.UUID) -> SnakedispatchClient:
-    """The Snakedispatch client for a run's backend, built straight from its row.
+def _resolve_client(backend_id: uuid.UUID) -> ComputeBackend:
+    """The compute backend for a run's backend row, built straight from it.
 
     A task worker has no populated ``backend_registry`` (that is filled by the
     API's lifespan), so this loads the row itself and goes through
-    ``client_for_backend`` rather than the registry.
+    ``compute_backend_for`` rather than the registry.
     """
     with new_session() as db:
         backend = db.get(SnakedispatchBackend, backend_id)
     if backend is None:
         msg = f"backend {backend_id} no longer exists"
         raise RunNotFoundError(msg)
-    client = client_for_backend(backend)
-    if client is None:
-        msg = f"backend {backend_id} has no Snakedispatch client"
-        raise RunNotFoundError(msg)
-    return client
+    return compute_backend_for(backend)
 
 
-def _submit_payload(spec: HpcRunSpec) -> dict[str, Any]:
+def _submit_spec(spec: HpcRunSpec) -> JobCreate:
     """The launcher's ``JobCreate`` payload, built from the row.
 
-    No ``workflow`` key. The launcher executes an existing git checkout in
+    No ``workflow`` field. The launcher executes an existing git checkout in
     place (``spec.workdir``) rather than cloning one, so the workflow URL
     never leaves the app.
     """
-    payload: dict[str, Any] = {
-        "workdir_path": str(spec.workdir),
-        "configfile": spec.configfile,
-        "snakemake_args": spec.snakemake_args,
-        "extra_files": spec.extra_files,
-    }
-    return {k: v for k, v in payload.items() if v is not None}
+    return JobCreate(
+        workdir_path=str(spec.workdir),
+        configfile=spec.configfile,
+        snakemake_args=spec.snakemake_args,
+        extra_files=spec.extra_files,
+    )
 
 
 def _mark_submitted(
@@ -205,11 +200,11 @@ def _mark_crashed(spec: HpcRunSpec, reason: str, *, status_reason: str) -> RunSt
 
 
 def _tail_progress_once(
-    spec: HpcRunSpec, client: SnakedispatchClient, job_id: uuid.UUID
+    spec: HpcRunSpec, client: ComputeBackend, job_id: uuid.UUID
 ) -> None:
     """Tail the job's events stream once and fold any progress into the row.
 
-    Only for the terminal-at-submit path: when ``create_job`` itself reports
+    Only for the terminal-at-submit path: when ``create`` itself reports
     a terminal status, the poll loop never runs, so nothing else ever tails
     the events stream, and ``total_job_count``/``jobs_finished`` would
     otherwise stay unset even for a run that fully executed before the
@@ -218,8 +213,8 @@ def _tail_progress_once(
     """
     try:
         chunk = client.tail(str(job_id), str(spec.workdir), "events", 0)
-        progress = latest_progress(parse_events(chunk["data"]))
-    except SnakedispatchError:
+        progress = latest_progress(parse_events(chunk.data))
+    except ComputeError:
         logger.warning(
             "Tail failed for run %s; skipping terminal-at-submit progress",
             spec.run_id,
@@ -237,7 +232,7 @@ def _tail_progress_once(
 
 def _poll_job(
     spec: HpcRunSpec,
-    client: SnakedispatchClient,
+    client: ComputeBackend,
     job_id: uuid.UUID,
     events_offset: int,
 ) -> tuple[RunStatus | None, int]:
@@ -265,8 +260,8 @@ def _poll_job(
     itself failed transiently and nothing else changed.
     """
     try:
-        job = client.get_job(str(job_id), str(spec.workdir))
-    except SnakedispatchError as exc:
+        job = client.status(str(job_id), str(spec.workdir))
+    except ComputeError as exc:
         if exc.status_code == 404:  # noqa: PLR2004
             status = _mark_crashed(
                 spec,
@@ -286,9 +281,9 @@ def _poll_job(
     progress: tuple[int, int] | None = None
     try:
         chunk = client.tail(str(job_id), str(spec.workdir), "events", events_offset)
-        next_offset = chunk["next_offset"]
-        progress = latest_progress(parse_events(chunk["data"]))
-    except SnakedispatchError:
+        next_offset = chunk.next_offset
+        progress = latest_progress(parse_events(chunk.data))
+    except ComputeError:
         logger.warning(
             "Tail failed for run %s; skipping progress this tick",
             spec.run_id,
@@ -302,7 +297,7 @@ def _poll_job(
             msg = f"run {spec.run_id} vanished mid-poll"
             raise RunNotFoundError(msg)
         run.heartbeat_at = utcnow()
-        fresh_terminal = apply_launcher_status(run, job)
+        fresh_terminal = apply_launcher_status(run, job.model_dump())
         if progress is not None:
             apply_progress(run, *progress)
         db.commit()
@@ -316,7 +311,7 @@ def _poll_job(
 
 def _finalize_non_terminal_row(
     spec: HpcRunSpec,
-    client: SnakedispatchClient | None,
+    client: ComputeBackend | None,
     job_id: uuid.UUID | None,
     status: RunStatus,
     *,
@@ -329,9 +324,9 @@ def _finalize_non_terminal_row(
     then), or Prefect's own cancellation (``status`` is whatever the last
     poll saw, which is why it is re-checked here rather than trusted as-is).
     ``client``/``job_id`` are still None when the exception struck before
-    ``create_job`` ever ran, in which case there is no remote job to cancel.
-    A Snakedispatch error cancelling here must never mask whatever exception
-    is already propagating out of the flow.
+    ``create`` ever ran, in which case there is no remote job to cancel.
+    A compute-backend error cancelling here must never mask whatever
+    exception is already propagating out of the flow.
 
     ``status_reason`` is the client-facing ``REASON_*`` string for a
     submit-time exception, or None for Prefect's own cancellation. Never
@@ -344,8 +339,8 @@ def _finalize_non_terminal_row(
     """
     final_status = status if status in TERMINAL_STATUSES else RunStatus.CANCELLED
     if client is not None and job_id is not None:
-        with contextlib.suppress(SnakedispatchError):
-            client.cancel_job(str(job_id), str(spec.workdir))
+        with contextlib.suppress(ComputeError):
+            client.cancel(str(job_id), str(spec.workdir))
     pending: PendingCallback | None = None
     with new_session() as db:
         run = db.get(Run, spec.run_id)
@@ -386,7 +381,7 @@ def run_workflow_snakedispatch_flow() -> None:
         # heartbeat-less gap the local flow closes above.
         bump_heartbeat(spec.run_id)
 
-        client: SnakedispatchClient | None = None
+        client: ComputeBackend | None = None
         job_id: uuid.UUID | None = None
         # The default a cancellation mid-flight leaves behind. The paths that
         # know better overwrite it (mirrors run_workflow_local_flow).
@@ -407,12 +402,12 @@ def run_workflow_snakedispatch_flow() -> None:
             # caller picks (idempotent PUT), so the run's own id doubles as
             # its job id rather than one minted by the launcher. A retried
             # submit call for the same run always lands on the same job.
-            # Only assigned once ``create_job`` itself succeeds, so a
+            # Only assigned once ``create`` itself succeeds, so a
             # submit-time exception leaves ``job_id`` None and the ``finally``
             # below knows there is no remote job to cancel.
-            result = client.create_job(str(spec.run_id), _submit_payload(spec))
+            result = client.create(str(spec.run_id), _submit_spec(spec))
             job_id = spec.run_id
-            status = _mark_submitted(spec, job_id, result)
+            status = _mark_submitted(spec, job_id, result.model_dump())
             terminal = status in TERMINAL_STATUSES
             if terminal:
                 _tail_progress_once(spec, client, job_id)

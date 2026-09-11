@@ -27,9 +27,10 @@ from pypsa_app.backend.models import (
     UserRole,
     Visibility,
 )
+from pypsa_app.backend.services.compute import ComputeError
 from pypsa_app.backend.services.project_workdir import project_dir
-from pypsa_app.backend.services.snakedispatch import SnakedispatchError
 from pypsa_app.backend.tasks import run_hpc
+from snakedispatch.models import JobStatusResponse
 
 
 @pytest.fixture
@@ -152,18 +153,16 @@ def test_create_submits_through_the_mocked_client(
 ) -> None:
     """The row's id is the wrapper flow's own run id, not the Snakedispatch job
     id: that only lands on the row once the flow itself submits, in the
-    background, through ``client_for_backend`` rather than the route."""
+    background, through ``compute_backend_for`` rather than the route."""
     backend = add_backend(db)
     project = add_pinned_project(
         db, admin_user(db), "https://github.com/PyPSA/pypsa-eur"
     )
     client = Mock()
-    client.create_job.return_value = {
-        "job_id": "ignored",
-        "state": "exited",
-        "exit_code": 0,
-    }
-    monkeypatch.setattr(run_hpc, "client_for_backend", lambda _backend: client)
+    client.create.return_value = JobStatusResponse(
+        job_id="ignored", state="exited", exit_code=0
+    )
+    monkeypatch.setattr(run_hpc, "compute_backend_for", lambda _backend: client)
 
     res = TestClient(app).post(
         "/runs/",
@@ -191,7 +190,7 @@ def test_create_submits_through_the_mocked_client(
     # wrapper flow submits under the run's own id rather than one the
     # (mocked) launcher hands back.
     assert row.snakedispatch_job_id == run_id
-    client.create_job.assert_called_once()
+    client.create.assert_called_once()
 
 
 # --- cancel ---------------------------------------------------------------
@@ -203,9 +202,9 @@ def test_cancel_marks_cancelled_when_backend_reports_conflict(
     """A 404/409 from the backend still settles the record locally."""
     run = add_run(db, admin_user(db), status=RunStatus.RUNNING)
     client = Mock()
-    client.cancel_job.side_effect = SnakedispatchError(409, "already gone")
+    client.cancel.side_effect = ComputeError(409, "already gone")
     monkeypatch.setattr(
-        app.state.backend_registry, "require_client", lambda _bid: client
+        app.state.backend_registry, "require_backend", lambda _bid: client
     )
 
     res = TestClient(app).post(f"/runs/{run.id}/cancel")

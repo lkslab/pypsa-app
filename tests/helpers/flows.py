@@ -12,6 +12,7 @@ from unittest.mock import Mock
 from prefect.client.orchestration import get_client
 
 from pypsa_app.backend.tasks import run_hpc
+from snakedispatch.models import JobStatusResponse
 
 if TYPE_CHECKING:
     import pytest
@@ -38,20 +39,18 @@ def local_git_origin() -> str:
 
 
 def mock_snakedispatch_client(monkeypatch: pytest.MonkeyPatch) -> Mock:
-    """A Snakedispatch client for the wrapper flow to submit through.
+    """A compute backend for the wrapper flow to submit through.
 
     Submission now happens inside the flow (in the background), not on the
-    route, so this patches ``client_for_backend`` rather than the registry.
+    route, so this patches ``compute_backend_for`` rather than the registry.
     A terminal status lets each submission return without entering the flow's
     poll loop.
     """
     client = Mock()
-    client.create_job.side_effect = lambda job_id, _p: {
-        "job_id": job_id,
-        "state": "exited",
-        "exit_code": 0,
-    }
-    monkeypatch.setattr(run_hpc, "client_for_backend", lambda _backend: client)
+    client.create.side_effect = lambda job_id, _spec: JobStatusResponse(
+        job_id=job_id, state="exited", exit_code=0
+    )
+    monkeypatch.setattr(run_hpc, "compute_backend_for", lambda _backend: client)
     return client
 
 
@@ -74,12 +73,9 @@ def create_project_full(client: TestClient) -> str:
 def wait_for_submit_calls(mock: Mock, count: int, timeout: float = 5.0) -> None:
     """Block until the flow's background submission has run ``count`` times."""
     deadline = time.monotonic() + timeout
-    while mock.create_job.call_count < count:
+    while mock.create.call_count < count:
         if time.monotonic() > deadline:
-            msg = (
-                f"create_job was called {mock.create_job.call_count} times, "
-                f"expected {count}"
-            )
+            msg = f"create was called {mock.create.call_count} times, expected {count}"
             raise AssertionError(msg)
         time.sleep(0.02)
 

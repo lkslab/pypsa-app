@@ -135,11 +135,12 @@ def test_pinned_project_with_a_clone_dispatches_the_pinned_workflow(
     assert res.status_code == 201, res.text
     # Submission happens inside the flow, in the background.
     wait_for_submit_calls(mock, 1)
-    payload = mock.create_job.call_args[0][1]
-    assert payload["workdir_path"] == str(provisioned_dir(project_id))
-    # No trace of the retired cache/import machinery.
+    spec = mock.create.call_args[0][1]
+    assert spec.workdir_path == str(provisioned_dir(project_id))
+    # No trace of the retired cache/import machinery: JobCreate has no such
+    # fields for them to leak onto in the first place.
     for gone in ("cache", "cache_key", "cache_dirs", "import_networks", "local_path"):
-        assert gone not in payload
+        assert not hasattr(spec, gone)
 
 
 def test_a_body_still_carrying_workflow_or_git_ref_changes_nothing(
@@ -165,9 +166,7 @@ def test_a_body_still_carrying_workflow_or_git_ref_changes_nothing(
 
     assert res.status_code == 201, res.text
     wait_for_submit_calls(mock, 1)
-    assert mock.create_job.call_args[0][1]["workdir_path"] == str(
-        provisioned_dir(project_id)
-    )
+    assert mock.create.call_args[0][1].workdir_path == str(provisioned_dir(project_id))
 
 
 # --- full lifecycle, against a real run-workflow-local flow ---------------

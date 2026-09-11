@@ -39,6 +39,7 @@ from pypsa_app.backend.services.project_workdir import project_dir, snkmt_db_pat
 from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
 from pypsa_app.backend.tasks import run_hpc
 from pypsa_app.backend.tasks.run_local import run_workflow_local_flow
+from snakedispatch.models import JobCreate, JobStatusResponse, TailResponse
 from tests.helpers.git import git
 
 pytestmark = pytest.mark.prefect
@@ -279,8 +280,8 @@ def test_get_run_for_an_inflight_hpc_run_returns_the_row_without_touching_the_cl
         msg = "get_run must not touch the Snakedispatch client for an HPC run"
         raise AssertionError(msg)
 
-    monkeypatch.setattr(app.state.backend_registry, "get_client", _boom)
-    monkeypatch.setattr(app.state.backend_registry, "require_client", _boom)
+    monkeypatch.setattr(app.state.backend_registry, "get_backend", _boom)
+    monkeypatch.setattr(app.state.backend_registry, "require_backend", _boom)
 
     res = TestClient(app).get(f"/runs/{run.id}")
 
@@ -576,7 +577,7 @@ def test_hpc_run_creation_returns_queued_with_the_flow_run_id(
 ) -> None:
     """The row's id is the wrapper flow's own run id, same shape as the local
     path; only the flow itself later fills in the Snakedispatch job id, once it
-    submits. Blocks the stub client inside ``create_job`` so the assertion
+    submits. Blocks the stub client inside ``create`` so the assertion
     on the freshly created row cannot race the flow's own background thread.
     """
     owner = admin_user(db)
@@ -587,12 +588,12 @@ def test_hpc_run_creation_returns_queued_with_the_flow_run_id(
     release = threading.Event()
 
     class _BlockingClient:
-        def create_job(self, job_id: str, payload: dict) -> dict:
+        def create(self, job_id: str, spec: JobCreate) -> JobStatusResponse:
             submitted.set()
             release.wait(timeout=5)
-            return {"job_id": job_id, "state": "exited", "exit_code": 0}
+            return JobStatusResponse(job_id=job_id, state="exited", exit_code=0)
 
-    monkeypatch.setattr(run_hpc, "client_for_backend", lambda _b: _BlockingClient())
+    monkeypatch.setattr(run_hpc, "compute_backend_for", lambda _b: _BlockingClient())
 
     res = TestClient(app).post(
         "/runs/",
@@ -850,13 +851,30 @@ def test_hpc_pre_submit_logs_wait_for_the_job_id_then_proxy_snakedispatch(
     job_id = uuid.uuid4()
 
     class _StubClient:
-        def iter_console_lines(self, jid: str, workdir: str):
+        def tail(
+            self, jid: str, workdir: str, stream: str, offset: int, limit: int = 65536
+        ) -> TailResponse:
             assert jid == str(job_id)
             assert workdir == str(project_dir(project))
-            yield "hpc log line"
+            assert stream == "console"
+            if offset == 0:
+                return TailResponse(
+                    stream="console",
+                    offset=0,
+                    next_offset=13,
+                    data="hpc log line\n",
+                    exited=False,
+                )
+            return TailResponse(
+                stream="console",
+                offset=offset,
+                next_offset=offset,
+                data="",
+                exited=True,
+            )
 
     monkeypatch.setattr(
-        app.state.backend_registry, "require_client", lambda _bid: _StubClient()
+        app.state.backend_registry, "require_backend", lambda _bid: _StubClient()
     )
 
     def _set_job_id_soon() -> None:
@@ -896,14 +914,34 @@ def test_hpc_logs_sse_yields_the_tailed_lines_and_a_done_event(
     db.commit()
 
     class _StubClient:
-        def iter_console_lines(self, jid: str, workdir: str):
+        def __init__(self) -> None:
+            self._calls = 0
+
+        def tail(
+            self, jid: str, workdir: str, stream: str, offset: int, limit: int = 65536
+        ) -> TailResponse:
             assert jid == str(job_id)
             assert workdir == str(project_dir(project))
-            yield "hpc line one"
-            yield "hpc line two"
+            assert stream == "console"
+            self._calls += 1
+            if self._calls == 1:
+                return TailResponse(
+                    stream="console",
+                    offset=offset,
+                    next_offset=offset + 25,
+                    data="hpc line one\nhpc line two\n",
+                    exited=False,
+                )
+            return TailResponse(
+                stream="console",
+                offset=offset,
+                next_offset=offset,
+                data="",
+                exited=True,
+            )
 
     monkeypatch.setattr(
-        app.state.backend_registry, "require_client", lambda _bid: _StubClient()
+        app.state.backend_registry, "require_backend", lambda _bid: _StubClient()
     )
 
     res = TestClient(app).get(f"/runs/{run.id}/logs")

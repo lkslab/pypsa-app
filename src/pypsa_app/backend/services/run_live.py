@@ -238,7 +238,7 @@ async def prefect_log_sse(flow_run_id: uuid.UUID) -> AsyncIterator[bytes]:
 async def prefect_log_text_stream(flow_run_id: uuid.UUID) -> AsyncIterator[bytes]:
     """Plain-text log stream for a local run's flow run, sent as it lands.
 
-    The HPC branch (``SnakedispatchClient.iter_console_lines``) streams
+    The HPC branch (``run_remote._iter_console_lines``) streams
     progressively rather than waiting for the job to finish; this mirrors
     that rather than buffering a live run's whole log before responding.
     """

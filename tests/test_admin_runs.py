@@ -178,11 +178,11 @@ def test_admin_delete_of_an_hpc_run_calls_delete_job_once(
     calls: list[str] = []
 
     class _StubClient:
-        def delete_job(self, jid: str, workdir: str) -> None:
+        def delete(self, jid: str, workdir: str) -> None:
             calls.append(jid)
 
     monkeypatch.setattr(
-        app.state.backend_registry, "get_client", lambda _backend_id: _StubClient()
+        app.state.backend_registry, "get_backend", lambda _backend_id: _StubClient()
     )
 
     res = TestClient(app).delete(f"/admin/runs/{run.id}")
@@ -204,12 +204,12 @@ def test_admin_delete_removes_the_row_even_when_delete_job_raises(
     run_id = run.id
 
     class _RaisingClient:
-        def delete_job(self, jid: str, workdir: str) -> None:
+        def delete(self, jid: str, workdir: str) -> None:
             msg = "backend unreachable"
             raise RuntimeError(msg)
 
     monkeypatch.setattr(
-        app.state.backend_registry, "get_client", lambda _backend_id: _RaisingClient()
+        app.state.backend_registry, "get_backend", lambda _backend_id: _RaisingClient()
     )
 
     res = TestClient(app).delete(f"/admin/runs/{run_id}")

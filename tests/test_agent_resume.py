@@ -25,6 +25,7 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.services.agent import history as build_history_module
 from pypsa_app.backend.services.agent import resume as resume_module
+from snakedispatch.models import TailResponse
 
 pytestmark = pytest.mark.prefect
 
@@ -343,18 +344,28 @@ def test_resume_failed_run_includes_log_tail(
     )
 
     class _Client:
-        def tail(self, job_id: str, workdir: str, stream: str, offset: int):
+        def tail(
+            self, job_id: str, workdir: str, stream: str, offset: int
+        ) -> TailResponse:
             assert stream == "console"
             if offset == 0:
-                return {
-                    "data": "line one\nboom: it failed\n",
-                    "next_offset": 24,
-                    "exited": False,
-                }
-            return {"data": "", "next_offset": offset, "exited": False}
+                return TailResponse(
+                    stream="console",
+                    offset=0,
+                    next_offset=24,
+                    data="line one\nboom: it failed\n",
+                    exited=False,
+                )
+            return TailResponse(
+                stream="console",
+                offset=offset,
+                next_offset=offset,
+                data="",
+                exited=False,
+            )
 
     monkeypatch.setattr(
-        app.state.backend_registry, "get_client", lambda _bid: _Client()
+        app.state.backend_registry, "get_backend", lambda _bid: _Client()
     )
 
     asyncio.run(
@@ -398,18 +409,28 @@ def test_resume_failed_run_log_tail_does_not_follow_a_still_running_job(
         def __init__(self) -> None:
             self.calls = 0
 
-        def tail(self, job_id: str, workdir: str, stream: str, offset: int):
+        def tail(
+            self, job_id: str, workdir: str, stream: str, offset: int
+        ) -> TailResponse:
             self.calls += 1
             if self.calls > 2:
                 msg = "must not keep polling a still-running job"
                 raise AssertionError(msg)
             if self.calls == 1:
-                return {"data": "still going\n", "next_offset": 12, "exited": False}
-            return {"data": "", "next_offset": 12, "exited": False}
+                return TailResponse(
+                    stream="console",
+                    offset=offset,
+                    next_offset=12,
+                    data="still going\n",
+                    exited=False,
+                )
+            return TailResponse(
+                stream="console", offset=offset, next_offset=12, data="", exited=False
+            )
 
     monkeypatch.setattr(
         app.state.backend_registry,
-        "get_client",
+        "get_backend",
         lambda _bid: _StillRunningClient(),
     )
 
@@ -441,7 +462,7 @@ def test_resume_failed_run_log_fetch_failure_degrades(
         exit_code=1,
     )
 
-    monkeypatch.setattr(app.state.backend_registry, "get_client", lambda _bid: None)
+    monkeypatch.setattr(app.state.backend_registry, "get_backend", lambda _bid: None)
 
     asyncio.run(
         resume_module.start_resume_turn(
