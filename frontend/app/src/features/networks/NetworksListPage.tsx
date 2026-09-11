@@ -202,7 +202,7 @@ export default function NetworksListPage() {
         title="Networks"
         description="Browse, inspect and solve energy system networks."
         actions={
-          <Button variant="outline" onClick={openAddNetwork}>
+          <Button onClick={openAddNetwork}>
             <Plus className="size-4" />
             Import network
           </Button>

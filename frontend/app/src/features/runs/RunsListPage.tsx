@@ -266,8 +266,8 @@ export default function RunsListPage() {
               <EmptyHeader>
                 <EmptyTitle>No runs yet</EmptyTitle>
                 <EmptyDescription>
-                  Ask the assistant to start a run. It builds and solves networks on a backend for
-                  you.
+                  Ask the assistant to start a run, and it builds and solves networks on a backend
+                  for you.
                 </EmptyDescription>
               </EmptyHeader>
             </Empty>
