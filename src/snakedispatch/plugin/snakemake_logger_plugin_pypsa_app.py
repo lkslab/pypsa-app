@@ -33,6 +33,15 @@ def _to_jsonsafe(value: object) -> object:
     """Coerce one attribute value into something `json.dumps` can render."""
     if isinstance(value, dict):
         return {str(key): _to_jsonsafe(item) for key, item in value.items()}
+    # Snakemake's `resources` (unlike `wildcards`, already unwrapped to a plain
+    # dict by the time it reaches this plugin) is handed over as a `Namedlist`,
+    # a list subclass that also exposes named access through `.items()`. Check
+    # for that dict-like shape before the list branch below, or every name is
+    # lost and a resource dict like `{"tmpdir": "/tmp", "mem_mb": 1}` collapses
+    # into the plain array `["/tmp", 1]`.
+    items = getattr(value, "items", None)
+    if callable(items):
+        return {str(key): _to_jsonsafe(item) for key, item in items()}
     if isinstance(value, (list, tuple, set)):
         return [_to_jsonsafe(item) for item in value]
     if isinstance(value, (str, int, float, bool)) or value is None:

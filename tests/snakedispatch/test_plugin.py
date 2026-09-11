@@ -302,6 +302,34 @@ class TestEmit:
         handler.close()
         assert path.read_text() == ""
 
+    def test_namedlist_shaped_resources_keep_their_names(self, tmp_path):
+        """Snakemake hands `resources` over as a `Namedlist`: a `list` subclass
+
+        that also supports named, dict-like access through `.items()`/`.keys()`
+        (unlike `wildcards`, which Snakemake already unwraps to a plain dict
+        before logging). The plain-list branch would otherwise flatten it to
+        `["/tmp", 1000]` and lose which value is which.
+        """
+
+        class FakeNamedlist(list):
+            def __init__(self, mapping: dict[str, object]) -> None:
+                super().__init__(mapping.values())
+                self._mapping = mapping
+
+            def items(self):
+                return self._mapping.items()
+
+            def keys(self):
+                return self._mapping.keys()
+
+        resources = FakeNamedlist({"tmpdir": "/tmp", "mem_mb": 1000})
+        path = tmp_path / "events.jsonl"
+        handler = _handler(path)
+        handler.emit(_record("job_info", resources=resources))
+        handler.close()
+        (line,) = _lines(path)
+        assert line["resources"] == {"tmpdir": "/tmp", "mem_mb": 1000}
+
     def test_non_json_resource_value_is_stringified(self, tmp_path):
         class Weird:
             def __str__(self) -> str:
