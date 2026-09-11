@@ -155,7 +155,7 @@ def get_run(
     touches the Snakedispatch client.
     """
     run = auth.model
-    if run.status not in TERMINAL_STATUSES and run.snakedispatch_job_id is None:
+    if run.status not in TERMINAL_STATUSES and is_local_backend(run.backend):
         refresh_local_run(run, db)
     return RunResponse.model_validate(run)
 
@@ -230,18 +230,19 @@ async def stream_run_logs(
 ) -> StreamingResponse:
     """Stream live logs via SSE, or plain text with ?format=text.
 
-    A local run has no Snakedispatch client to ask. Its logs live in Prefect,
-    keyed by the run's own id. An HPC run with no job id yet is mid-dispatch,
-    so this waits for the id rather than falling into the Prefect branch,
-    where it would stay for the run's whole life since callers open this
-    stream once on mount and never re-branch.
+    A local run has no launcher job to ask. Its logs live in Prefect, keyed
+    by the run's own id. An HPC run with no job submitted yet is mid-dispatch,
+    so this waits for the submission rather than falling into the Prefect
+    branch, where it would stay for the run's whole life since callers open
+    this stream once on mount and never re-branch.
     """
     run = auth.model
-    job_id = run.snakedispatch_job_id
-    if not is_local_backend(run.backend) and job_id is None:
-        job_id = await await_hpc_job_id(run.id)
+    local = is_local_backend(run.backend)
+    submitted = not local and run.git_sha is not None
+    if not local and not submitted:
+        submitted = await await_hpc_job_id(run.id) is not None
 
-    if job_id is None:
+    if not submitted:
         if output_format == "text":
             return StreamingResponse(
                 prefect_log_text_stream(run.id), media_type="text/plain"
@@ -252,10 +253,6 @@ async def stream_run_logs(
 
     if run.project is None:
         raise HTTPException(404, "Run has no workdir to read logs from")
-    # ``await_hpc_job_id`` above may have resolved the id off a fresh read,
-    # not this same (possibly stale) ORM instance. ``run_remote`` reads it
-    # straight off the row, so sync it here.
-    run.snakedispatch_job_id = job_id
     compute_backend = registry.require_backend(run.backend_id)
     if output_format == "text":
         return StreamingResponse(

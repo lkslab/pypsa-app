@@ -3838,6 +3838,70 @@
     "title": "RunCreate",
     "type": "object"
    },
+   "RunJobFailure": {
+    "description": "Summary of a run's earliest failed job, surfaced on ``RunResponse``.",
+    "properties": {
+     "log_path": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Log Path"
+     },
+     "message": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Message"
+     },
+     "rule": {
+      "title": "Rule",
+      "type": "string"
+     },
+     "snakemake_job_id": {
+      "title": "Snakemake Job Id",
+      "type": "integer"
+     },
+     "traceback": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Traceback"
+     },
+     "wildcards": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Wildcards"
+     }
+    },
+    "required": [
+     "snakemake_job_id",
+     "rule"
+    ],
+    "title": "RunJobFailure",
+    "type": "object"
+   },
    "RunListMeta": {
     "description": "Extended pagination meta with run-specific filter options.",
     "properties": {
@@ -4099,6 +4163,17 @@
       "$ref": "#/components/schemas/Visibility",
       "default": "private"
      },
+     "error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Error"
+     },
      "exit_code": {
       "anyOf": [
        {
@@ -4123,6 +4198,16 @@
        }
       ],
       "title": "Extra Files"
+     },
+     "failed_job": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/RunJobFailure"
+       },
+       {
+        "type": "null"
+       }
+      ]
      },
      "git_dirty": {
       "anyOf": [
@@ -4283,7 +4368,7 @@
     "type": "object"
    },
    "RunStatus": {
-    "description": "Coarse run status, shared by every execution backend.\n\nSnakedispatch's JobStatus and Prefect's StateType each collapse onto these\nsix members through the mapping tables in ``services/run_status.py``,\nrather than the app tracking either vocabulary's finer-grained states.",
+    "description": "Coarse run status, shared by every execution backend.\n\nThe launcher's job state and Prefect's StateType each collapse onto these\nsix members through the mapping tables in ``services/run_status.py``,\nrather than the app tracking either vocabulary's finer-grained states.",
     "enum": [
      "QUEUED",
      "RUNNING",
@@ -10948,7 +11033,7 @@
   },
   "/api/v1/runs/{run_id}/logs": {
    "get": {
-    "description": "Stream live logs via SSE, or plain text with ?format=text.\n\nA local run has no Snakedispatch client to ask. Its logs live in Prefect,\nkeyed by the run's own id. An HPC run with no job id yet is mid-dispatch,\nso this waits for the id rather than falling into the Prefect branch,\nwhere it would stay for the run's whole life since callers open this\nstream once on mount and never re-branch.",
+    "description": "Stream live logs via SSE, or plain text with ?format=text.\n\nA local run has no launcher job to ask. Its logs live in Prefect, keyed\nby the run's own id. An HPC run with no job submitted yet is mid-dispatch,\nso this waits for the submission rather than falling into the Prefect\nbranch, where it would stay for the run's whole life since callers open\nthis stream once on mount and never re-branch.",
     "operationId": "stream_run_logs_api_v1_runs__run_id__logs_get",
     "parameters": [
      {

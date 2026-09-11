@@ -271,7 +271,6 @@ def test_walks_pending_running_completed_and_the_row_follows(
     db.expire_all()
     row = db.get(Run, run.id)
     assert row.status is RunStatus.COMPLETED
-    assert row.snakedispatch_job_id == run.id
 
 
 def test_failed_status_raises_and_marks_the_row(
@@ -437,7 +436,7 @@ def test_submit_time_exception_marks_the_row_failed_not_queued(
     db.expire_all()
     row = db.get(Run, run.id)
     assert row.status is RunStatus.FAILED
-    assert row.snakedispatch_job_id is None
+    assert row.git_sha is None
     assert row.status_reason == REASON_SUBMIT_FAILED
 
 

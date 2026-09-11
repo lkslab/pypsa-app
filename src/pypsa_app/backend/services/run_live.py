@@ -29,11 +29,11 @@ from prefect.states import Cancelling
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import Project, Run, RunStatus
+from pypsa_app.backend.services import local_workflow_db
 from pypsa_app.backend.services.project_workdir import (
     snkmt_db_path as _project_snkmt_db_path,
 )
 from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
-from snakedispatch import snkmt
 
 if TYPE_CHECKING:
     import uuid
@@ -103,7 +103,7 @@ def refresh_local_run(run: Run, db: Session) -> None:
     if not db_path.is_file():
         return
     try:
-        counts = snkmt.fetch_workflow_counts(db_path)
+        counts = local_workflow_db.fetch_workflow_counts(db_path)
     except (sqlite3.Error, OSError):
         logger.warning("Could not read snkmt counts for run %s", run.id, exc_info=True)
         return
@@ -257,20 +257,24 @@ async def prefect_log_text(flow_run_id: uuid.UUID) -> str:
 
 
 async def await_hpc_job_id(run_id: uuid.UUID) -> uuid.UUID | None:
-    """Poll until the row gets a Snakedispatch job id, or settles terminal.
+    """Poll until the row's remote job is submitted, or it settles terminal.
 
-    None means the row went terminal without ever getting one — a submit
-    failure — so the caller falls back to the wrapper flow's own Prefect
-    logs, which carry that failure's context. Each tick opens its own short
-    session rather than holding one across the sleep.
+    The launcher is keyed by the run's own id, so a submitted job's id is
+    always ``run_id`` itself; ``run.git_sha`` is what the wrapper flow's
+    first status write always carries, well before the job starts running,
+    so its presence is the "a job exists" signal. None means the row went
+    terminal without ever getting one — a submit failure — so the caller
+    falls back to the wrapper flow's own Prefect logs, which carry that
+    failure's context. Each tick opens its own short session rather than
+    holding one across the sleep.
     """
     while True:
         with new_session() as db:
             row = db.get(Run, run_id)
             if row is None:
                 return None
-            if row.snakedispatch_job_id is not None:
-                return row.snakedispatch_job_id
+            if row.git_sha is not None:
+                return run_id
             if row.status in TERMINAL_STATUSES:
                 return None
         await asyncio.sleep(HPC_SUBMIT_POLL_INTERVAL)
@@ -300,7 +304,7 @@ def local_run_workflow(project: Project) -> dict[str, Any]:
     db_path = snkmt_db_path(project)
     if not db_path.is_file():
         raise NoWorkflowDataError(_NO_WORKFLOW_DATA_MSG)
-    data = snkmt.fetch_workflow_data(db_path)
+    data = local_workflow_db.fetch_workflow_data(db_path)
     if data.workflow is None or data.workflow_id is None:
         raise NoWorkflowDataError(_NO_WORKFLOW_DATA_MSG)
 
@@ -311,8 +315,8 @@ def local_run_workflow(project: Project) -> dict[str, Any]:
                 "snakemake_id": j["snakemake_id"],
                 "rule": j["rule_name"] or "",
                 "status": j["status"] or "",
-                "wildcards": snkmt.safe_json_loads(j["wildcards"]),
-                "resources": snkmt.safe_json_loads(j["resources"]),
+                "wildcards": local_workflow_db.safe_json_loads(j["wildcards"]),
+                "resources": local_workflow_db.safe_json_loads(j["resources"]),
                 "shellcmd": j["shellcmd"],
                 "threads": j["threads"],
                 "started_at": j["started_at"],

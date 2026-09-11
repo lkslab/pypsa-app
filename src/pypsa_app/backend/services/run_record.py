@@ -1,0 +1,278 @@
+"""Projects the launcher's event stream onto ``run_jobs`` rows.
+
+``apply_events`` is the one place that turns the JSONL events
+``snakedispatch.events.parse_events`` returns into ``RunJob`` row mutations,
+called by the run flow's monitor tick (``tasks/run_flow.py``) on every drain
+of a run's events tail. Rows are keyed by ``(run_id, snakemake_job_id)`` and
+every field write is a plain assignment, so replaying the same events twice
+(the offset-based tail can re-deliver a chunk it already applied) leaves the
+rows exactly as a single application would.
+
+The rest of the module reads those rows back: ``job_rows`` and
+``rule_aggregates`` back the jobs API route, ``failed_job_of`` backs
+``RunResponse.failed_job`` (Task 5), each over the same ``Run.jobs``
+relationship ``apply_events`` writes through.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING
+
+from sqlalchemy import select
+
+from pypsa_app.backend.models import Run, RunJob, RunJobStatus
+from pypsa_app.backend.schemas.run import RuleAggregate, RunJobResponse, RunJobsResponse
+
+if TYPE_CHECKING:
+    import uuid
+    from collections.abc import Iterable, Sequence
+
+    from sqlalchemy.orm import Session
+
+    from snakedispatch.events import RunEvent
+
+# A timestamp that never wins a "latest" comparison, for a job with no
+# `finished_at` yet (should not happen for a FAILED job, but never raise
+# over it).
+_EPOCH = datetime(1970, 1, 1)  # noqa: DTZ001 naive, matching the TIMESTAMP columns
+
+
+def _parse_ts(value: object) -> datetime | None:
+    """ISO 8601 UTC (as the plugin writes it) -> naive UTC datetime.
+
+    None for anything not a well-formed timestamp string, so a malformed or
+    missing ``ts`` degrades to "unknown time" rather than raising.
+    """
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    if parsed.tzinfo is not None:
+        parsed = parsed.astimezone(UTC).replace(tzinfo=None)
+    return parsed
+
+
+def _first_log_path(value: object) -> str | None:
+    if isinstance(value, list) and value:
+        first = value[0]
+        return first if isinstance(first, str) else None
+    return None
+
+
+class _EventProjector:
+    """One `apply_events` call's worth of state: the job-row cache, and which
+    jobs a `benchmark` event has already refined this batch (see
+    `_apply_job_finished`).
+    """
+
+    def __init__(self, db: Session, run: Run) -> None:
+        self._db = db
+        self._run = run
+        self._rows: dict[int, RunJob] = {
+            job.snakemake_job_id: job
+            for job in db.scalars(select(RunJob).where(RunJob.run_id == run.id))
+        }
+        self._benchmarked: set[int] = set()
+
+    def apply(self, events: Iterable[RunEvent]) -> None:
+        handlers = {
+            "rulegraph": self._apply_rulegraph,
+            "progress": self._apply_progress,
+            "job_info": self._apply_job_info,
+            "job_started": self._apply_job_started,
+            "job_finished": self._apply_job_finished,
+            "job_error": self._apply_job_error,
+            "benchmark": self._apply_benchmark,
+            "error": self._apply_error,
+        }
+        for event in events:
+            name = event.get("event")
+            handler = handlers.get(name) if isinstance(name, str) else None
+            if handler is not None:
+                handler(event)
+
+    def _row(self, jobid: int) -> RunJob:
+        row = self._rows.get(jobid)
+        if row is None:
+            row = RunJob(run_id=self._run.id, snakemake_job_id=jobid, rule="")
+            self._db.add(row)
+            self._rows[jobid] = row
+        return row
+
+    def _apply_rulegraph(self, event: RunEvent) -> None:
+        self._run.rulegraph = event.get("rulegraph")
+
+    def _apply_progress(self, event: RunEvent) -> None:
+        self._run.jobs_finished = event.get("done")
+        self._run.total_job_count = event.get("total")
+
+    def _apply_job_info(self, event: RunEvent) -> None:
+        jobid = event.get("jobid")
+        if not isinstance(jobid, int):
+            return
+        row = self._row(jobid)
+        row.rule = event.get("rule") or ""
+        row.wildcards = event.get("wildcards")
+        row.resources = event.get("resources")
+        row.threads = event.get("threads")
+        row.shellcmd = event.get("shellcmd")
+        row.log_path = _first_log_path(event.get("log"))
+        row.benchmark_path = event.get("benchmark")
+
+    def _apply_job_started(self, event: RunEvent) -> None:
+        ts = _parse_ts(event.get("ts"))
+        for jobid in event.get("jobs") or []:
+            if not isinstance(jobid, int):
+                continue
+            row = self._row(jobid)
+            row.status = RunJobStatus.RUNNING
+            row.started_at = ts
+
+    def _apply_job_finished(self, event: RunEvent) -> None:
+        jobid = event.get("jobid")
+        if not isinstance(jobid, int):
+            return
+        ts = _parse_ts(event.get("ts"))
+        row = self._row(jobid)
+        row.status = RunJobStatus.COMPLETED
+        row.finished_at = ts
+        # Only computed from the started/finished delta when a `benchmark`
+        # for this job has not already set a more precise value this batch
+        # (the plugin always emits `benchmark`, when it emits one at all,
+        # right after `job_finished` for the same job, but never trust that
+        # ordering over what this batch has actually seen).
+        if jobid not in self._benchmarked and row.started_at is not None and ts:
+            row.wall_seconds = (ts - row.started_at).total_seconds()
+
+    def _apply_job_error(self, event: RunEvent) -> None:
+        jobid = event.get("jobid")
+        if not isinstance(jobid, int):
+            return
+        row = self._row(jobid)
+        row.status = RunJobStatus.FAILED
+        row.finished_at = _parse_ts(event.get("ts"))
+        row.error_message = event.get("message")
+
+    def _apply_benchmark(self, event: RunEvent) -> None:
+        jobid = event.get("jobid")
+        if not isinstance(jobid, int):
+            return
+        row = self._row(jobid)
+        row.wall_seconds = event.get("s")
+        row.max_rss_mb = event.get("max_rss")
+        row.cpu_seconds = event.get("cpu_time")
+        row.io_in_mb = event.get("io_in")
+        row.io_out_mb = event.get("io_out")
+        self._benchmarked.add(jobid)
+
+    def _apply_error(self, event: RunEvent) -> None:
+        exception = event.get("exception")
+        message = event.get("message")
+        self._run.error = exception or message
+        target = _failed_job_for_error(self._rows.values(), event.get("rule"))
+        if target is not None:
+            target.traceback = event.get("traceback")
+
+
+def apply_events(db: Session, run: Run, events: Iterable[RunEvent]) -> None:
+    """Fold a batch of run events into `run`'s job rows and progress fields.
+
+    Mutates rows reached through a direct query (not `run.jobs`, which may
+    already be loaded and stale) and the caller commits. A job id a row does
+    not exist for yet is created on the spot (rule ``""`` until a `job_info`
+    for it arrives), so `job_started` racing ahead of `job_info` never loses
+    events.
+    """
+    _EventProjector(db, run).apply(events)
+
+
+def _failed_job_for_error(jobs: Iterable[RunJob], rule: object) -> RunJob | None:
+    """Which FAILED job an `error` event's traceback attaches to, if any.
+
+    A rule that matches a FAILED job picks the latest such job by
+    `finished_at`. Otherwise, a single FAILED job overall is an unambiguous
+    target; more than one, or none, attaches nowhere.
+    """
+    failed = [job for job in jobs if job.status == RunJobStatus.FAILED]
+    if isinstance(rule, str) and rule:
+        matching = [job for job in failed if job.rule == rule]
+        if matching:
+            return max(matching, key=lambda job: job.finished_at or _EPOCH)
+    if len(failed) == 1:
+        return failed[0]
+    return None
+
+
+def failed_job_of(run: Run) -> RunJob | None:
+    """The run's earliest failed job: first by `finished_at`, then by job id."""
+    failed = [job for job in run.jobs if job.status == RunJobStatus.FAILED]
+    if not failed:
+        return None
+    return min(
+        failed, key=lambda job: (job.finished_at or _EPOCH, job.snakemake_job_id)
+    )
+
+
+def job_rows(db: Session, run_id: uuid.UUID) -> list[RunJob]:
+    """Every job row for a run, in the same order as `Run.jobs`."""
+    stmt = (
+        select(RunJob).where(RunJob.run_id == run_id).order_by(RunJob.snakemake_job_id)
+    )
+    return list(db.scalars(stmt))
+
+
+def rule_aggregates(jobs: Sequence[RunJob]) -> list[RuleAggregate]:
+    """Per-rule roll-up over a run's job rows, in first-seen rule order."""
+    by_rule: dict[str, list[RunJob]] = {}
+    for job in jobs:
+        by_rule.setdefault(job.rule, []).append(job)
+
+    aggregates: list[RuleAggregate] = []
+    for rule, rule_jobs in by_rule.items():
+        wall = [job.wall_seconds for job in rule_jobs if job.wall_seconds is not None]
+        rss = [job.max_rss_mb for job in rule_jobs if job.max_rss_mb is not None]
+        cpu = [job.cpu_seconds for job in rule_jobs if job.cpu_seconds is not None]
+        mem_requested = [
+            job.resources["mem_mb"]
+            for job in rule_jobs
+            if isinstance(job.resources, dict)
+            and isinstance(job.resources.get("mem_mb"), (int, float))
+        ]
+        aggregates.append(
+            RuleAggregate(
+                rule=rule,
+                jobs=len(rule_jobs),
+                completed=sum(
+                    1 for job in rule_jobs if job.status == RunJobStatus.COMPLETED
+                ),
+                failed=sum(1 for job in rule_jobs if job.status == RunJobStatus.FAILED),
+                wall_max_seconds=max(wall) if wall else None,
+                wall_total_seconds=sum(wall) if wall else None,
+                peak_rss_mb=max(rss) if rss else None,
+                cpu_seconds=sum(cpu) if cpu else None,
+                mem_mb_requested_max=max(mem_requested) if mem_requested else None,
+            )
+        )
+    return aggregates
+
+
+def jobs_response(db: Session, run: Run) -> RunJobsResponse:
+    """The `GET /runs/{run_id}/jobs` payload: rows, per-rule aggregates, DAG."""
+    jobs = job_rows(db, run.id)
+    return RunJobsResponse(
+        jobs=[RunJobResponse.model_validate(job) for job in jobs],
+        rules=rule_aggregates(jobs),
+        rulegraph=run.rulegraph,
+    )
+
+
+__all__ = [
+    "apply_events",
+    "failed_job_of",
+    "job_rows",
+    "jobs_response",
+    "rule_aggregates",
+]

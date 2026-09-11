@@ -13,6 +13,7 @@ import logging
 import time
 from typing import TYPE_CHECKING
 
+from pypsa_app.backend.services.backend_registry import is_local_backend
 from pypsa_app.backend.services.compute import ComputeError
 from pypsa_app.backend.services.project_workdir import project_dir
 from pypsa_app.backend.services.run_live import sse_frame
@@ -34,16 +35,18 @@ _POLL_INTERVAL = 0.5
 def cancel_remote_job(run: Run, registry: BackendRegistry) -> None:
     """Best-effort cancel of an HPC run's remote Snakedispatch job.
 
-    A no-op before the wrapper flow ever submitted one, or once the run's
-    project is gone (nothing left to compute the workdir from). Any compute
-    backend error is logged, not raised. The route's own Prefect cancel is
-    what actually settles the row, this is a courtesy on top.
+    A no-op for a local run (nothing remote to cancel), before the wrapper
+    flow ever submitted a job (``run.git_sha`` unset — the launcher reports
+    it as soon as a job exists, well before it starts running), or once the
+    run's project is gone (nothing left to compute the workdir from). Any
+    compute backend error is logged, not raised. The route's own Prefect
+    cancel is what actually settles the row, this is a courtesy on top.
     """
-    if run.snakedispatch_job_id is None or run.project is None:
+    if is_local_backend(run.backend) or run.git_sha is None or run.project is None:
         return
     backend = registry.require_backend(run.backend_id)
     try:
-        backend.cancel(str(run.snakedispatch_job_id), str(project_dir(run.project)))
+        backend.cancel(str(run.id), str(project_dir(run.project)))
     except ComputeError:
         logger.warning("Snakedispatch cancel failed for run %s", run.id, exc_info=True)
 
@@ -79,7 +82,7 @@ def console_sse(run: Run, client: ComputeBackend) -> Iterator[bytes]:
     Callers only reach this once ``run.project`` is already known non-None.
     """
     assert run.project is not None  # noqa: S101
-    job_id = str(run.snakedispatch_job_id)
+    job_id = str(run.id)
     workdir = str(project_dir(run.project))
     for line in _iter_console_lines(client, job_id, workdir):
         yield sse_frame(line)
@@ -92,7 +95,7 @@ def console_text(run: Run, client: ComputeBackend) -> Iterator[bytes]:
     Same non-None-project precondition as ``console_sse``.
     """
     assert run.project is not None  # noqa: S101
-    job_id = str(run.snakedispatch_job_id)
+    job_id = str(run.id)
     workdir = str(project_dir(run.project))
     for line in _iter_console_lines(client, job_id, workdir):
         yield f"{line}\n".encode()

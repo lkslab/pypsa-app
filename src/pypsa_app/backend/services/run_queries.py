@@ -52,6 +52,7 @@ from pypsa_app.backend.schemas.run import (
     RunListResponse,
     RunSummary,
 )
+from pypsa_app.backend.services.backend_registry import is_local_backend
 from pypsa_app.backend.services.project_workdir import project_dir
 from pypsa_app.backend.services.run_live import cancel_prefect_run
 from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
@@ -86,8 +87,9 @@ def delete_run_and_remote(run: Run, db: Session, registry: BackendRegistry) -> s
     flow run's own id): a still-non-terminal row always gets a best-effort
     ``cancel_prefect_run`` first, since deleting the row without cancelling it
     would orphan that execution regardless of backend. An HPC run additionally
-    has a Snakedispatch job once its wrapper flow submitted one, cleaned up
-    here independently of whether the cancel above succeeded. Remote cleanup
+    has a launcher job once its wrapper flow submitted one (``git_sha`` set,
+    the launcher's own signal that a job exists), cleaned up here
+    independently of whether the cancel above succeeded. Remote cleanup
     failures are logged, not raised, so the row always goes away. Never
     touches the workdir either way — the row is bookkeeping, the files are not.
     """
@@ -97,13 +99,15 @@ def delete_run_and_remote(run: Run, db: Session, registry: BackendRegistry) -> s
         except Exception:
             logger.warning("Prefect cancel failed for run %s", run.id, exc_info=True)
 
-    if run.snakedispatch_job_id is not None and run.project is not None:
+    if (
+        not is_local_backend(run.backend)
+        and run.git_sha is not None
+        and run.project is not None
+    ):
         backend = registry.get_backend(run.backend_id)
         if backend:
             try:
-                backend.delete(
-                    str(run.snakedispatch_job_id), str(project_dir(run.project))
-                )
+                backend.delete(str(run.id), str(project_dir(run.project)))
             except Exception:
                 logger.warning(
                     "Remote cleanup failed for run %s", run.id, exc_info=True

@@ -142,14 +142,14 @@ def _submit_spec(spec: HpcRunSpec) -> JobCreate:
     )
 
 
-def _mark_submitted(
-    spec: HpcRunSpec, job_id: uuid.UUID, result: dict[str, Any]
-) -> RunStatus:
-    """Record the freshly submitted job id and its first status.
+def _mark_submitted(spec: HpcRunSpec, result: dict[str, Any]) -> RunStatus:
+    """Record the freshly submitted job's first status.
 
-    The launcher can report a job already terminal on submission (see
-    ``test_completed_at_submit_skips_the_poll_loop``), so this is a real fresh-
-    terminal site, not just the poll loop.
+    The job id itself is not persisted: the launcher is keyed by the run's
+    own id (a submitted job's id is always ``spec.run_id``), so nothing here
+    needs a separate column for it. The launcher can report a job already
+    terminal on submission (see ``test_completed_at_submit_skips_the_poll_loop``),
+    so this is a real fresh-terminal site, not just the poll loop.
     """
     pending: PendingCallback | None = None
     with new_session() as db:
@@ -157,7 +157,6 @@ def _mark_submitted(
         if run is None:
             msg = f"run {spec.run_id} vanished before it could record its job id"
             raise RunNotFoundError(msg)
-        run.snakedispatch_job_id = job_id
         fresh_terminal = apply_launcher_status(run, result)
         db.commit()
         if fresh_terminal:
@@ -407,7 +406,7 @@ def run_workflow_snakedispatch_flow() -> None:
             # below knows there is no remote job to cancel.
             result = client.create(str(spec.run_id), _submit_spec(spec))
             job_id = spec.run_id
-            status = _mark_submitted(spec, job_id, result.model_dump())
+            status = _mark_submitted(spec, result.model_dump())
             terminal = status in TERMINAL_STATUSES
             if terminal:
                 _tail_progress_once(spec, client, job_id)

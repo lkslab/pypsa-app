@@ -161,13 +161,11 @@ def _insert_run(
 ) -> Run:
     """Blocking insert of the row the flow will load by its own id.
 
-    Pinned at creation: ``QUEUED`` and no Snakedispatch job id yet, whichever
-    backend this runs on. The flow writes everything else, including the job
-    id once (and if) it submits one.
+    Pinned at creation: ``QUEUED``, whichever backend this runs on. The flow
+    writes everything else.
     """
     run = Run(
         id=flow_run_id,
-        snakedispatch_job_id=None,
         user_id=user.id,
         backend_id=backend.id,
         project_id=project.id,

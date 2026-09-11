@@ -269,7 +269,6 @@ def test_get_run_for_an_inflight_hpc_run_returns_the_row_without_touching_the_cl
         project_id=project.id,
         workflow="pypsa-eur",
         status=RunStatus.RUNNING,
-        snakedispatch_job_id=uuid.uuid4(),
         total_job_count=9,
         jobs_finished=4,
     )
@@ -517,7 +516,6 @@ def test_local_run_creation_returns_queued_with_the_flow_run_id(
 
     assert row is not None
     assert row.status == RunStatus.FAILED
-    assert row.snakedispatch_job_id is None
 
 
 def test_local_run_creation_is_503_when_the_deployment_is_not_registered_yet(
@@ -576,9 +574,10 @@ def test_hpc_run_creation_returns_queued_with_the_flow_run_id(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The row's id is the wrapper flow's own run id, same shape as the local
-    path; only the flow itself later fills in the Snakedispatch job id, once it
-    submits. Blocks the stub client inside ``create`` so the assertion
-    on the freshly created row cannot race the flow's own background thread.
+    path; only the flow itself later fills in ``git_sha``, the launcher's own
+    "a job exists" signal, once it submits. Blocks the stub client inside
+    ``create`` so the assertion on the freshly created row cannot race the
+    flow's own background thread.
     """
     owner = admin_user(db)
     workflow = "https://example.invalid/wf.git"
@@ -591,7 +590,9 @@ def test_hpc_run_creation_returns_queued_with_the_flow_run_id(
         def create(self, job_id: str, spec: JobCreate) -> JobStatusResponse:
             submitted.set()
             release.wait(timeout=5)
-            return JobStatusResponse(job_id=job_id, state="exited", exit_code=0)
+            return JobStatusResponse(
+                job_id=job_id, state="exited", exit_code=0, git_sha="a" * 40
+            )
 
     monkeypatch.setattr(run_hpc, "compute_backend_for", lambda _b: _BlockingClient())
 
@@ -615,21 +616,21 @@ def test_hpc_run_creation_returns_queued_with_the_flow_run_id(
         row = session.get(Run, run_id)
         assert row is not None
         assert row.status == RunStatus.QUEUED
-        assert row.snakedispatch_job_id is None
+        assert row.git_sha is None
 
     release.set()
     row = None
     for _ in range(100):
         with new_session() as session:
             row = session.get(Run, run_id)
-        if row is not None and row.snakedispatch_job_id is not None:
+        if row is not None and row.git_sha is not None:
             break
         time.sleep(0.05)
 
     assert row is not None
     # The launcher is keyed by whatever job id the caller picks, so the
     # wrapper flow submits under the run's own id.
-    assert row.snakedispatch_job_id == run_id
+    assert row.git_sha == "a" * 40
 
 
 # --- local-backend live surfaces: logs, cancel, delete, workflow tab ------
@@ -665,7 +666,6 @@ def _run_log_emitting_flow(messages: list[str] | None = None) -> uuid.UUID:
 def _add_local_run_for_flow(db: Session, owner: User, flow_run_id: uuid.UUID) -> Run:
     run = Run(
         id=flow_run_id,
-        snakedispatch_job_id=None,
         user_id=owner.id,
         workflow="local-log-test",
         status=RunStatus.COMPLETED,
@@ -848,7 +848,9 @@ def test_hpc_pre_submit_logs_wait_for_the_job_id_then_proxy_snakedispatch(
     db.add(run)
     db.commit()
     run_id = run.id
-    job_id = uuid.uuid4()
+    # The launcher is keyed by the run's own id, so a submitted job's id is
+    # always ``run_id``.
+    job_id = run_id
 
     class _StubClient:
         def tail(
@@ -877,14 +879,14 @@ def test_hpc_pre_submit_logs_wait_for_the_job_id_then_proxy_snakedispatch(
         app.state.backend_registry, "require_backend", lambda _bid: _StubClient()
     )
 
-    def _set_job_id_soon() -> None:
+    def _mark_submitted_soon() -> None:
         time.sleep(0.1)
         with new_session() as s:
             row = s.get(Run, run_id)
-            row.snakedispatch_job_id = job_id
+            row.git_sha = "a" * 40
             s.commit()
 
-    threading.Thread(target=_set_job_id_soon, daemon=True).start()
+    threading.Thread(target=_mark_submitted_soon, daemon=True).start()
 
     res = TestClient(app).get(f"/runs/{run_id}/logs", params={"format": "text"})
 
@@ -900,7 +902,6 @@ def test_hpc_logs_sse_yields_the_tailed_lines_and_a_done_event(
     owner = admin_user(db)
     hpc_backend = _add_hpc_backend(db)
     project = add_pinned_project(db, owner, "https://example.invalid/wf.git")
-    job_id = uuid.uuid4()
     run = Run(
         id=uuid.uuid4(),
         user_id=owner.id,
@@ -908,10 +909,13 @@ def test_hpc_logs_sse_yields_the_tailed_lines_and_a_done_event(
         project_id=project.id,
         workflow="pypsa-eur",
         status=RunStatus.RUNNING,
-        snakedispatch_job_id=job_id,
+        git_sha="a" * 40,
     )
     db.add(run)
     db.commit()
+    # The launcher is keyed by the run's own id, so a submitted job's id is
+    # always ``run.id``.
+    job_id = run.id
 
     class _StubClient:
         def __init__(self) -> None:
@@ -972,7 +976,6 @@ def test_hpc_submit_failure_falls_back_to_the_wrapper_flows_own_logs(
         backend_id=hpc_backend.id,
         workflow="pypsa-eur",
         status=RunStatus.FAILED,
-        snakedispatch_job_id=None,
     )
     db.add(run)
     db.commit()
@@ -996,7 +999,6 @@ def add_non_terminal_local_run(db: Session, owner: User, project: Project) -> Ru
     """A RUNNING run backed by a real, never-executed flow run."""
     run = Run(
         id=_new_local_flow_run_id(),
-        snakedispatch_job_id=None,
         user_id=owner.id,
         backend_id=add_local_backend(db).id,
         project_id=project.id,
@@ -1199,7 +1201,6 @@ def test_hpc_run_workflow_tab_404s_always(app: FastAPI, db: Session) -> None:
         project_id=project.id,
         workflow="pypsa-eur",
         status=RunStatus.COMPLETED,
-        snakedispatch_job_id=uuid.uuid4(),
     )
     db.add(run)
     db.commit()
@@ -1214,6 +1215,7 @@ def test_get_run_refreshes_job_counts_for_a_running_local_run(
     app: FastAPI, db: Session
 ) -> None:
     owner = admin_user(db)
+    add_local_backend(db)
     project = add_project(db, owner, Visibility.PRIVATE)
     run = add_run(db, owner, workflow="local-run")
     run.project_id = project.id

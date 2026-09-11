@@ -1,8 +1,15 @@
-"""Query layer for the snkmt SQLite database.
+"""Query layer for a local run's snkmt-logger sqlite database.
 
 Schema defined by snakemake-logger-plugin-snkmt (pinned in the workflow's own
 pixi environment, e.g. `workflows/pypsa-eur/pixi.toml`):
 https://github.com/cademirch/snakemake-logger-plugin-snkmt
+
+Carried over from the deleted ``snakedispatch.snkmt`` (trimmed to the reads
+``tasks/run_local.py`` and ``services/run_live.py`` still need): the
+launcher's own event stream and ``run_jobs`` table (``services/run_record.py``)
+are the new job-data source for a compute-backend-driven run, but the local
+flow still logs into and reads this database directly until it is rebuilt
+onto the same event stream.
 """
 
 from __future__ import annotations
@@ -23,12 +30,8 @@ logger = logging.getLogger(__name__)
 class WorkflowRow(TypedDict):
     id: str
     snakefile: str | None
-    started_at: (
-        str | None
-    )  # e.g. "2025-01-01T12:00:00+00:00", coerced to datetime by Pydantic
-    completed_at: (
-        str | None
-    )  # e.g. "2025-01-01T12:00:00+00:00", coerced to datetime by Pydantic
+    started_at: str | None
+    completed_at: str | None
     status: str | None
     command_line: str | None
     dryrun: int
@@ -50,18 +53,14 @@ class JobRow(TypedDict):
     snakemake_id: int
     workflow_id: str
     rule_id: int | None
-    wildcards: str | None  # JSON-encoded dict, callers call json.loads()
-    resources: str | None  # JSON-encoded dict, callers call json.loads()
+    wildcards: str | None
+    resources: str | None
     shellcmd: str | None
     threads: int | None
     priority: float
     status: str | None
-    started_at: (
-        str | None
-    )  # e.g. "2025-01-01T12:00:00+00:00"; coerced to datetime by Pydantic
-    completed_at: (
-        str | None
-    )  # e.g. "2025-01-01T12:00:00+00:00"; coerced to datetime by Pydantic
+    started_at: str | None
+    completed_at: str | None
     group_id: str | None
     rule_name: str | None
 
@@ -87,10 +86,7 @@ class ErrorRow(TypedDict):
 
 
 def _rename_end_time_column(row: sqlite3.Row) -> dict[str, Any]:
-    """Rename DB column ``end_time`` → ``completed_at`` to match our TypedDicts.
-
-    Callers cast the result to the appropriate TypedDict (WorkflowRow or JobRow).
-    """
+    """Rename DB column ``end_time`` -> ``completed_at`` to match our TypedDicts."""
     out = dict(row)
     out["completed_at"] = out.pop("end_time", None)
     return out
@@ -161,19 +157,6 @@ def get_jobs(conn: sqlite3.Connection, workflow_id: str) -> list[JobRow]:
     return [cast("JobRow", _rename_end_time_column(r)) for r in rows]
 
 
-def get_job_files_by_snakemake_id(
-    conn: sqlite3.Connection, snakemake_id: int
-) -> list[FileRow]:
-    """Return all files for the job identified by its Snakemake integer ID."""
-    rows = conn.execute(
-        "SELECT f.* FROM files f "
-        "JOIN jobs j ON f.job_id = j.id "
-        "WHERE j.snakemake_id = ?",
-        (snakemake_id,),
-    ).fetchall()
-    return [cast("FileRow", dict(r)) for r in rows]
-
-
 def get_errors(conn: sqlite3.Connection, workflow_id: str) -> list[ErrorRow]:
     """Return all errors for a workflow, with rule name joined."""
     rows = conn.execute(
@@ -227,55 +210,6 @@ def get_all_files(
     return grouped
 
 
-def get_files_for_jobs(
-    conn: sqlite3.Connection,
-    job_ids: set[int],
-) -> dict[int, list[FileRow]]:
-    """Return files grouped by job_id for a specific set of job IDs."""
-    if not job_ids:
-        return {}
-    placeholders = ",".join("?" for _ in job_ids)
-    rows = conn.execute(
-        f"SELECT * FROM files WHERE job_id IN ({placeholders})",  # noqa: S608
-        list(job_ids),
-    ).fetchall()
-    grouped: dict[int, list[FileRow]] = {}
-    for r in rows:
-        d = cast("FileRow", dict(r))
-        grouped.setdefault(d["job_id"], []).append(d)
-    return grouped
-
-
-def get_jobs_by_rule(
-    conn: sqlite3.Connection,
-    workflow_id: str,
-    rule_name: str,
-) -> list[JobRow]:
-    """Return jobs for a specific rule in a workflow, with rule name joined."""
-    rows = conn.execute(
-        "SELECT j.*, r.name AS rule_name "
-        "FROM jobs j LEFT JOIN rules r ON j.rule_id = r.id "
-        "WHERE j.workflow_id = ? AND r.name = ?",
-        (workflow_id, rule_name),
-    ).fetchall()
-    return [cast("JobRow", _rename_end_time_column(r)) for r in rows]
-
-
-def get_rule_by_name(
-    conn: sqlite3.Connection,
-    workflow_id: str,
-    rule_name: str,
-) -> RuleRow | None:
-    """Return the rule row for rule_name in a workflow, or None if not found."""
-    row = conn.execute(
-        "SELECT * FROM rules WHERE workflow_id = ? AND name = ?",
-        (workflow_id, rule_name),
-    ).fetchone()
-    if row is None:
-        return None
-    return cast("RuleRow", dict(row))
-
-
 def get_workflow_counts(
     conn: sqlite3.Connection, workflow_id: str
 ) -> tuple[int, int] | None:
@@ -307,21 +241,6 @@ class WorkflowData(NamedTuple):
     files_by_job: dict[int, list[FileRow]]
     errors: list[ErrorRow]
     rulegraph: dict[str, Any] | None
-
-
-class WorkflowJobsData(NamedTuple):
-    """Jobs and their file mappings for a workflow."""
-
-    jobs: list[JobRow]
-    files_by_job: dict[int, list[FileRow]]
-
-
-class RuleData(NamedTuple):
-    """A rule with its jobs and file mappings."""
-
-    rule: RuleRow | None
-    jobs: list[JobRow]
-    files_by_job: dict[int, list[FileRow]]
 
 
 _EMPTY_WORKFLOW_DATA = WorkflowData(
@@ -360,41 +279,6 @@ def fetch_workflow_data(db_path: Path) -> WorkflowData:
     )
 
 
-def fetch_workflow_jobs(db_path: Path) -> WorkflowJobsData:
-    """Fetch all snakemake jobs and their files for the single workflow in db_path."""
-    with connect(db_path) as conn:
-        workflow_id = get_single_workflow_id(conn)
-        if workflow_id is None:
-            return WorkflowJobsData(jobs=[], files_by_job={})
-        jobs_raw = get_jobs(conn, workflow_id)
-        files_by_job = get_all_files(conn, workflow_id)
-    return WorkflowJobsData(jobs=jobs_raw, files_by_job=files_by_job)
-
-
-def fetch_rule_jobs(db_path: Path, rule_name: str) -> RuleData:
-    """Fetch a rule and its jobs/files for the single workflow in db_path."""
-    with connect(db_path) as conn:
-        workflow_id = get_single_workflow_id(conn)
-        if workflow_id is None:
-            return RuleData(rule=None, jobs=[], files_by_job={})
-        rule_raw = get_rule_by_name(conn, workflow_id, rule_name)
-        if rule_raw is None:
-            return RuleData(rule=None, jobs=[], files_by_job={})
-        jobs_raw = get_jobs_by_rule(conn, workflow_id, rule_name)
-        job_ids = {j["id"] for j in jobs_raw}
-        files_by_job = get_files_for_jobs(conn, job_ids)
-    return RuleData(rule=rule_raw, jobs=jobs_raw, files_by_job=files_by_job)
-
-
-def fetch_rulegraph(db_path: Path) -> dict[str, Any] | None:
-    """Fetch the rulegraph for the single workflow in db_path."""
-    with connect(db_path) as conn:
-        workflow_id = get_single_workflow_id(conn)
-        if workflow_id is None:
-            return None
-        return get_rulegraph(conn, workflow_id)
-
-
 def fetch_workflow_counts(db_path: Path) -> tuple[int, int] | None:
     """Fetch (total_job_count, jobs_finished) for the single workflow in db_path.
 
@@ -407,7 +291,23 @@ def fetch_workflow_counts(db_path: Path) -> tuple[int, int] | None:
         return get_workflow_counts(conn, workflow_id)
 
 
-def fetch_job_files(db_path: Path, snakemake_job_id: int) -> list[FileRow]:
-    """Fetch all files for a specific snakemake job in db_path."""
-    with connect(db_path) as conn:
-        return get_job_files_by_snakemake_id(conn, snakemake_job_id)
+__all__ = [
+    "ErrorRow",
+    "FileRow",
+    "JobRow",
+    "RuleRow",
+    "WorkflowData",
+    "WorkflowRow",
+    "connect",
+    "fetch_workflow_counts",
+    "fetch_workflow_data",
+    "get_all_files",
+    "get_errors",
+    "get_jobs",
+    "get_rulegraph",
+    "get_rules",
+    "get_single_workflow_id",
+    "get_workflow",
+    "get_workflow_counts",
+    "safe_json_loads",
+]

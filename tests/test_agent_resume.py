@@ -79,7 +79,10 @@ def add_run(
     run_id = uuid.uuid4()
     run = Run(
         id=run_id,
-        snakedispatch_job_id=run_id if backend_id else None,
+        # A non-None git_sha is the launcher's own "a job exists" signal
+        # (``_log_tail`` reads it the same way ``run_queries`` does), standing
+        # in for the old ``snakedispatch_job_id is not None`` check.
+        git_sha=("a" * 40) if backend_id else None,
         user_id=user.id,
         backend_id=backend_id,
         project_id=project_id,
@@ -503,7 +506,6 @@ def test_resume_failed_local_run_reads_the_log_tail_from_prefect(
     run_id = flow_run.id
     run = Run(
         id=run_id,
-        snakedispatch_job_id=None,
         user_id=user.id,
         backend_id=None,
         workflow="pypsa-eur",

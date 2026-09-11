@@ -990,8 +990,8 @@ def test_agent_run_happy_path(
     agent_client: TestClient, db: Session, monkeypatch
 ) -> None:
     """The row's id is the wrapper flow's own run id at response time; the
-    Snakedispatch job id and the submitted payload only land once the flow
-    itself submits, in the background."""
+    submitted payload only lands once the flow itself submits, in the
+    background."""
     user = add_user(db, UserRole.ADMIN)
     token, session, project = _mint_turn_with_project(db, user)
     _mark_workflow_cloned(project)
@@ -1016,14 +1016,15 @@ def test_agent_run_happy_path(
     for _ in range(100):
         with new_session() as session_:
             run = session_.get(Run, run_id)
-        if run is not None and run.snakedispatch_job_id is not None:
+        if run is not None and run.status is RunStatus.COMPLETED:
             break
         time.sleep(0.05)
 
     assert run is not None
+    assert run.status is RunStatus.COMPLETED
     # The launcher is keyed by whatever job id the caller picks, so the
     # wrapper flow submits under the run's own id.
-    assert run.snakedispatch_job_id == run_id
+    assert client.create.call_args.args[0] == str(run_id)
     assert run.agent_session_id == session.id
     assert run.project_id == project.id
     assert run.snakemake_args == ["--cores", "4", "results/net.nc", "logs/run.log"]
@@ -1072,7 +1073,6 @@ def test_agent_run_local_backend_dispatches_the_flow(
     run_id = uuid.UUID(body["run_id"])
 
     run = db.get(Run, run_id)
-    assert run.snakedispatch_job_id is None
     assert run.agent_session_id == session.id
     assert run.project_id == project.id
     assert run.workflow == origin
@@ -1141,7 +1141,6 @@ def test_agent_run_on_a_registered_project_runs_the_directory_in_place(
     assert r.status_code == 201, r.text
     run = db.get(Run, uuid.UUID(r.json()["run_id"]))
     assert run.workflow == repo
-    assert run.snakedispatch_job_id is None
 
 
 def test_agent_run_on_a_registered_project_rejects_a_remote_backend(

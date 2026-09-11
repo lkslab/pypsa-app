@@ -32,6 +32,7 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.services.agent.bundle import settle_bundle_run
 from pypsa_app.backend.services.agent.history import build_history
+from pypsa_app.backend.services.backend_registry import is_local_backend
 from pypsa_app.backend.services.project_workdir import project_dir
 from pypsa_app.backend.services.run_live import prefect_log_text
 
@@ -126,7 +127,11 @@ def _log_tail(run: Run, registry: BackendRegistry) -> str:
     forever in that case, hanging this resume turn. This wants only the log
     so far, so it stops at the first empty chunk instead of live-following.
     """
-    if run.snakedispatch_job_id is None:
+    # A local run has no launcher job to read from, its log lives in Prefect.
+    # Same for an HPC run whose job was never actually submitted (`git_sha`
+    # unset): the wrapper flow's own Prefect log carries that failure's
+    # context instead.
+    if is_local_backend(run.backend) or run.git_sha is None:
         try:
             text = asyncio.run(prefect_log_text(run.id))
         except Exception:
@@ -140,7 +145,8 @@ def _log_tail(run: Run, registry: BackendRegistry) -> str:
     try:
         window: deque[str] = deque()
         size = 0
-        job_id = str(run.snakedispatch_job_id)
+        # The launcher is keyed by the run's own id.
+        job_id = str(run.id)
         workdir = str(project_dir(run.project))
         offset = 0
         while True:

@@ -37,6 +37,7 @@ from pypsa_app.backend.services.callback import (
     pending_callback,
     send_pending,
 )
+from pypsa_app.backend.services.local_workflow_db import fetch_workflow_counts
 from pypsa_app.backend.services.project_workdir import (
     exclude_app_dir,
     project_dir,
@@ -56,10 +57,6 @@ from pypsa_app.backend.tasks.run_flows import (
     WorkflowFailedError,
     _flow_run_id,
 )
-
-# snkmt is a pure-stdlib query layer, so importing it costs nothing and needs
-# none of the runs extra's dependencies.
-from snakedispatch.snkmt import fetch_workflow_counts
 
 if TYPE_CHECKING:
     import uuid
