@@ -6,7 +6,6 @@ import {
   FileText,
   Folder,
   FolderOpen,
-  FolderPlus,
   GitCompareArrows,
   Map as MapIcon,
   Monitor,
@@ -103,16 +102,6 @@ export const commands: Command[] = [
     icon: Play,
     enabled: (c) => !!c.runsEnabled,
     run: () => showDialog({ kind: "newRun" }),
-  },
-
-  {
-    id: "create.project",
-    label: "New project in custom folder…",
-    group: "Create",
-    icon: FolderPlus,
-    // Browses the local filesystem, so local mode only.
-    enabled: (c) => !!c.isLocal,
-    run: () => showDialog({ kind: "new-project" }),
   },
 
   {

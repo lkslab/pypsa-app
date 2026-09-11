@@ -174,27 +174,29 @@ describe("ProjectsListPage in local mode", () => {
     expect(screen.queryByText(/share them as one/i)).not.toBeInTheDocument()
   })
 
-  it("offers a New project split button whose caret opens the clone dialog", async () => {
+  it("offers a plain New project button with no split-button caret or clone dialog", async () => {
     setup({ mode: "local", projects: [registered] })
     await screen.findByText("wf")
 
     expect(screen.getByRole("button", { name: /^new project$/i })).toBeInTheDocument()
-    await userEvent.click(screen.getByRole("button", { name: /more ways to create a project/i }))
-    await userEvent.click(await screen.findByRole("menuitem", { name: /new project in custom folder/i }))
-
-    // The clone dialog, not a name/visibility form.
-    expect(await screen.findByLabelText(/workflow repository/i)).toBeInTheDocument()
-    expect(screen.queryByLabelText(/^name$/i)).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: /more ways to create a project/i }),
+    ).not.toBeInTheDocument()
   })
 })
 
 /**
- * The one-click way into a project. It has to leave behind a project, its
- * workspace clone, a session inside it, and a record of that session, or the
- * workspace it opens comes up bare.
+ * The one-click way into a project. It leaves behind a project and a session
+ * inside it, then lands on the chat. The workspace stays empty — no workflow is
+ * cloned at creation, the assistant does that later on request.
  */
 describe("ProjectsListPage new project launcher", () => {
   const NEW_ID = "44444444-4444-4444-4444-444444444444"
+
+  const workspacePosts = () =>
+    http.requests.filter(
+      (r) => r.method === "POST" && r.path === `/api/v1/projects/${NEW_ID}/workspace`,
+    )
 
   it("names the project with the lowest free \"Untitled project N\"", async () => {
     setup({
@@ -205,7 +207,6 @@ describe("ProjectsListPage new project launcher", () => {
     })
     await screen.findByText("Untitled project 1")
 
-    http.route(`/api/v1/projects/${NEW_ID}/workspace`, { task_id: "t1", status_url: "/x" }, 202)
     http.route("/api/v1/agent/sessions/", { id: "s9", name: "New session", project_id: NEW_ID }, 200)
     http.reply({ ...project, id: NEW_ID, name: "Untitled project 2" })
 
@@ -221,7 +222,6 @@ describe("ProjectsListPage new project launcher", () => {
     // The header action and the empty state's own call to action share a name.
     const [launcher] = await screen.findAllByRole("button", { name: /^new project$/i })
 
-    http.route(`/api/v1/projects/${NEW_ID}/workspace`, { task_id: "t1", status_url: "/x" }, 202)
     http.route("/api/v1/agent/sessions/", { id: "s9", name: "New session", project_id: NEW_ID }, 200)
     http.reply({ ...project, id: NEW_ID, name: "Untitled project 1" })
 
@@ -232,31 +232,29 @@ describe("ProjectsListPage new project launcher", () => {
     expect(post?.body).toEqual({ name: "Untitled project 1", visibility: "private" })
   })
 
-  it("fires the empty-body workspace clone right after the project is created", async () => {
+  it("creates the project and its session but never clones a workspace", async () => {
     setup({ agent: "ready" })
     await screen.findByText("Nordics 2040")
 
-    http.route(`/api/v1/projects/${NEW_ID}/workspace`, { task_id: "t1", status_url: "/x" }, 202)
     http.route("/api/v1/agent/sessions/", { id: "s9", name: "New session", project_id: NEW_ID }, 200)
     http.reply({ ...project, id: NEW_ID, name: "Untitled project 1" })
 
     await userEvent.click(screen.getByRole("button", { name: /^new project$/i }))
 
-    await waitFor(() =>
-      expect(
-        http.requests.find(
-          (r) => r.method === "POST" && r.path === `/api/v1/projects/${NEW_ID}/workspace`,
-        )?.body,
-      ).toEqual({}),
-    )
+    await waitFor(() => expect(location()).toBe(`/projects/${NEW_ID}`))
     expect(useWorkspaceLayout.getState().activeSessions[NEW_ID]).toBe("s9")
+    // No workflow is cloned at creation: the workspace endpoint is never hit.
+    expect(workspacePosts()).toHaveLength(0)
+    // Exactly one project is created for the click.
+    expect(
+      http.requests.filter((r) => r.method === "POST" && r.path === "/api/v1/projects/"),
+    ).toHaveLength(1)
   })
 
   it("still navigates to the project when the session create fails", async () => {
     setup()
     await screen.findByText("Nordics 2040")
 
-    http.route(`/api/v1/projects/${NEW_ID}/workspace`, { task_id: "t1", status_url: "/x" }, 202)
     http.route("/api/v1/agent/sessions/", { detail: "no assistant" }, 500)
     http.reply({ ...project, id: NEW_ID, name: "Untitled project 1" })
 
@@ -264,5 +262,6 @@ describe("ProjectsListPage new project launcher", () => {
 
     await waitFor(() => expect(location()).toBe(`/projects/${NEW_ID}`))
     expect(useWorkspaceLayout.getState().activeSessions[NEW_ID]).toBeUndefined()
+    expect(workspacePosts()).toHaveLength(0)
   })
 })
