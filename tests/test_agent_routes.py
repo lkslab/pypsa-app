@@ -37,7 +37,7 @@ from pypsa_app.backend.services import backend_registry as registry_module
 from pypsa_app.backend.services.agent.artifacts import peek_artifact, write_artifact
 from pypsa_app.backend.services.project_workdir import project_dir, session_dir
 from pypsa_app.backend.settings import API_V1_PREFIX, settings
-from pypsa_app.backend.tasks import run_hpc
+from pypsa_app.backend.tasks import run_flow
 from pypsa_app.backend.utils.agent_token import mint_turn_token
 from snakedispatch.models import JobStatusResponse
 from tests.helpers.flows import local_git_origin
@@ -974,7 +974,7 @@ def _mock_client(
     client.create.side_effect = lambda job_id, _spec: JobStatusResponse(
         job_id=job_id, state=state, exit_code=exit_code
     )
-    monkeypatch.setattr(run_hpc, "compute_backend_for", lambda _backend: client)
+    monkeypatch.setattr(run_flow, "compute_backend_for", lambda _backend: client)
     return client
 
 

@@ -1,16 +1,15 @@
-"""Dispatching a new run onto its Prefect run flow, local or HPC.
+"""Dispatching a new run onto the one run flow, local or HPC alike.
 
 Mirrors ``tasks/dispatch.py``'s ``queue_task``: submit, then insert a row keyed
 on the flow run's own id rather than waiting on it to report back. The flow
-loads its row itself (see ``tasks/run_flows.py``), so the API never races the
+loads its row itself (see ``tasks/run_flow.py``), so the API never races the
 flow for who creates the row first.
 
-Both backends go through here: a local backend runs the workflow in-process
-(``run-workflow-local``), any other backend submits to and polls Snakedispatch
-from inside the wrapper flow (``run-workflow-snakedispatch``) instead of the
-route calling Snakedispatch itself. That is why a Snakedispatch submission
-failure is never raised here — it surfaces as a FAILED/CRASHED run once the
-flow gets to it.
+Every backend goes through the same deployment: the flow resolves its own
+``ComputeBackend`` from the row (in-process for local, over HTTP otherwise)
+and does the create/monitor/finalize itself, instead of the route talking to
+a compute backend directly. That is why a submission failure is never raised
+here — it surfaces as a FAILED/CRASHED run once the flow gets to it.
 """
 
 from __future__ import annotations
@@ -38,6 +37,7 @@ from pypsa_app.backend.permissions import has_permission
 from pypsa_app.backend.services.backend_registry import is_local_backend
 from pypsa_app.backend.services.config_snapshot import run_config_snapshot
 from pypsa_app.backend.services.project_workdir import has_workflow_clone
+from pypsa_app.backend.tasks.run_flow import RUN_FLOW_NAME
 from pypsa_app.backend.tasks.serving import RUN_DEPLOYMENT_NAME
 
 if TYPE_CHECKING:
@@ -50,10 +50,6 @@ if TYPE_CHECKING:
     from pypsa_app.backend.schemas.run import RunKind
 
 logger = logging.getLogger(__name__)
-
-# Flow names, matching the ``@flow(name=...)`` decorators in tasks/run_flows.py.
-_LOCAL_FLOW_NAME = "run-workflow-local"
-_SNAKEDISPATCH_FLOW_NAME = "run-workflow-snakedispatch"
 
 
 class RunRequestError(DomainError):
@@ -195,10 +191,6 @@ async def dispatch_run(
     params: RunCreateParams,
 ) -> Run:
     """Submit the run flow for ``backend`` and insert the row it will load by its id."""
-    flow_name = (
-        _LOCAL_FLOW_NAME if is_local_backend(backend) else _SNAKEDISPATCH_FLOW_NAME
-    )
-
     # Captured before submission: the flow's own _load_spec retries for the
     # committed row for only ~5s, and the snapshot fetch can itself take up to
     # 5s, so fetching it after the flow is already running risks losing that
@@ -214,7 +206,7 @@ async def dispatch_run(
 
     try:
         flow_run = await arun_deployment(
-            f"{flow_name}/{RUN_DEPLOYMENT_NAME}", timeout=0
+            f"{RUN_FLOW_NAME}/{RUN_DEPLOYMENT_NAME}", timeout=0
         )
     except (ObjectNotFound, httpx.ConnectError) as e:
         # Two startup windows, both retryable rather than a 500: the serve loop
@@ -236,8 +228,7 @@ async def dispatch_run(
     )
 
     logger.info(
-        "Run dispatched to %s flow",
-        flow_name,
+        "Run dispatched",
         extra={"run_id": str(run.id), "user": user.username},
     )
     return run

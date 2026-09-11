@@ -35,10 +35,10 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.services import run_dispatch
 from pypsa_app.backend.services.backend_registry import LOCAL_BACKEND_URL
-from pypsa_app.backend.services.project_workdir import project_dir, snkmt_db_path
+from pypsa_app.backend.services.project_workdir import project_dir
+from pypsa_app.backend.services.run_live import snkmt_db_path
 from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
-from pypsa_app.backend.tasks import run_hpc
-from pypsa_app.backend.tasks.run_local import run_workflow_local_flow
+from pypsa_app.backend.tasks import run_flow
 from snakedispatch.models import JobCreate, JobStatusResponse, TailResponse
 from tests.helpers.git import git
 
@@ -257,7 +257,7 @@ def test_get_run_for_an_inflight_hpc_run_returns_the_row_without_touching_the_cl
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Status is the wrapper flow's/poller's job, and progress now comes off
-    that same flow's own poll tick (``tasks/run_hpc.py``), not a live read
+    that same flow's own monitor tick (``tasks/run_flow.py``), not a live read
     here. GET must never touch the Snakedispatch client for an HPC run."""
     owner = admin_user(db)
     hpc_backend = _add_hpc_backend(db)
@@ -594,7 +594,7 @@ def test_hpc_run_creation_returns_queued_with_the_flow_run_id(
                 job_id=job_id, state="exited", exit_code=0, git_sha="a" * 40
             )
 
-    monkeypatch.setattr(run_hpc, "compute_backend_for", lambda _b: _BlockingClient())
+    monkeypatch.setattr(run_flow, "compute_backend_for", lambda _b: _BlockingClient())
 
     res = TestClient(app).post(
         "/runs/",
@@ -991,7 +991,7 @@ def _new_local_flow_run_id() -> uuid.UUID:
     from prefect.client.orchestration import get_client
 
     with get_client(sync_client=True) as client:
-        flow_run = client.create_flow_run(run_workflow_local_flow)
+        flow_run = client.create_flow_run(run_flow.run_workflow_flow)
     return flow_run.id
 
 

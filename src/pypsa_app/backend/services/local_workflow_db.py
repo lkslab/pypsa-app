@@ -5,11 +5,11 @@ pixi environment, e.g. `workflows/pypsa-eur/pixi.toml`):
 https://github.com/cademirch/snakemake-logger-plugin-snkmt
 
 Carried over from the deleted ``snakedispatch.snkmt`` (trimmed to the reads
-``tasks/run_local.py`` and ``services/run_live.py`` still need): the
-launcher's own event stream and ``run_jobs`` table (``services/run_record.py``)
-are the new job-data source for a compute-backend-driven run, but the local
-flow still logs into and reads this database directly until it is rebuilt
-onto the same event stream.
+``services/run_live.py`` still needs): the launcher's own event stream and
+``run_jobs`` table (``services/run_record.py``) are the job-data source for
+every run the current flow (``tasks/run_flow.py``) executes, but nothing
+writes into this database any more — ``run_live.py``'s own readers of it are
+a holdover pending their rewire onto that same event stream.
 """
 
 from __future__ import annotations

@@ -1,21 +1,15 @@
-"""Shared fixtures for the flow-level run tests: origins, projects, submission mocks."""
+"""Shared fixtures for the flow-level run tests: origins, projects, flow runs."""
 
 from __future__ import annotations
 
 import subprocess
 import tempfile
-import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
-from unittest.mock import Mock
 
 from prefect.client.orchestration import get_client
 
-from pypsa_app.backend.tasks import run_hpc
-from snakedispatch.models import JobStatusResponse
-
 if TYPE_CHECKING:
-    import pytest
     from fastapi.testclient import TestClient
     from prefect import Flow
     from prefect.client.schemas.objects import FlowRun
@@ -38,22 +32,6 @@ def local_git_origin() -> str:
     return str(repo)
 
 
-def mock_snakedispatch_client(monkeypatch: pytest.MonkeyPatch) -> Mock:
-    """A compute backend for the wrapper flow to submit through.
-
-    Submission now happens inside the flow (in the background), not on the
-    route, so this patches ``compute_backend_for`` rather than the registry.
-    A terminal status lets each submission return without entering the flow's
-    poll loop.
-    """
-    client = Mock()
-    client.create.side_effect = lambda job_id, _spec: JobStatusResponse(
-        job_id=job_id, state="exited", exit_code=0
-    )
-    monkeypatch.setattr(run_hpc, "compute_backend_for", lambda _backend: client)
-    return client
-
-
 def create_project(client: TestClient) -> str:
     res = client.post("/projects/", json={"name": "p"})
     assert res.status_code == 201, res.text
@@ -68,16 +46,6 @@ def create_project_full(client: TestClient) -> str:
     )
     assert res.status_code == 201, res.text
     return res.json()["id"]
-
-
-def wait_for_submit_calls(mock: Mock, count: int, timeout: float = 5.0) -> None:
-    """Block until the flow's background submission has run ``count`` times."""
-    deadline = time.monotonic() + timeout
-    while mock.create.call_count < count:
-        if time.monotonic() > deadline:
-            msg = f"create was called {mock.create.call_count} times, expected {count}"
-            raise AssertionError(msg)
-        time.sleep(0.02)
 
 
 def new_flow_run(flow: Flow[..., Any]) -> FlowRun:

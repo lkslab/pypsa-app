@@ -20,9 +20,9 @@ from pypsa_app.backend.services.compute import (
 logger = logging.getLogger(__name__)
 
 # Local mode's single backend row. The sentinel URL never resolves to a real
-# HTTP backend: local runs execute as a Prefect flow (tasks/run_flows.py),
-# submitted straight from the flow-run id, over the in-process
-# LocalComputeBackend that compute_backend_for builds for this URL.
+# HTTP backend: local runs execute through the same run flow (tasks/run_flow.py)
+# as every other backend, over the in-process LocalComputeBackend that
+# compute_backend_for builds for this URL.
 LOCAL_BACKEND_NAME = "local"
 LOCAL_BACKEND_URL = "prefect-local://runs"
 
@@ -182,13 +182,12 @@ def probe_backends(registry: BackendRegistry) -> None:
 def is_local_backend(backend: SnakedispatchBackend | None) -> bool:
     """True when ``backend`` is the local Prefect sentinel backend.
 
-    Distinct from a null Snakedispatch job id on a run: an HPC run has no job
-    id yet either, for the brief window between dispatch and its wrapper
-    flow's submit call actually landing (``tasks/run_flows.py``'s
-    ``_mark_submitted``). ``backend`` is None when a run's backend row was
-    since deleted (SET NULL), which has no way left to tell, so it resolves
-    to False here — never local — and callers fall through to whichever
-    check they already apply for that case.
+    Distinct from a null git_sha on a run: an HPC run has none set either,
+    for the brief window between dispatch and the run flow's own ``launch``
+    task actually landing (``tasks/run_flow.py``). ``backend`` is None when
+    a run's backend row was since deleted (SET NULL), which has no way left
+    to tell, so it resolves to False here — never local — and callers fall
+    through to whichever check they already apply for that case.
     """
     return backend is not None and backend.url == LOCAL_BACKEND_URL
 

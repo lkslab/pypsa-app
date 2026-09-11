@@ -4,8 +4,7 @@ The pin fills from the first run's git_sha and never moves, a run always
 executes whatever the project is pinned to (per-run ref switching was
 removed along with ``git_ref`` on ``RunCreate``), and ensure_ground_truth
 repairs a missing pin off the clone HEAD. The full lifecycle runs through the
-ASGI-mounted snakedispatch with the ComputeBackend stubbed so no real
-snakemake executes.
+real run flow with the ComputeBackend faked so no real snakemake executes.
 """
 
 from __future__ import annotations
@@ -36,13 +35,13 @@ from pypsa_app.backend.services.workspace import (
     clone_workspace,
     ensure_ground_truth,
 )
-from tests.helpers.flows import (
-    create_project,
-    create_project_full,
-    local_git_origin,
-    mock_snakedispatch_client,
-    wait_for_submit_calls,
+from snakedispatch.models import JobStatusResponse
+from tests.helpers.compute import (
+    FakeComputeBackend,
+    install_fake_backend,
+    wait_for_create_calls,
 )
+from tests.helpers.flows import create_project, create_project_full, local_git_origin
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -62,7 +61,7 @@ JSON = {"Accept": "application/json"}
 WORKFLOW = "https://github.com/PyPSA/pypsa-eur"
 
 
-# --- workspace requirement and payload, against a mocked client ----------
+# --- workspace requirement and payload, against a fake compute backend ----
 
 
 @pytest.fixture
@@ -75,6 +74,22 @@ def add_backend(db) -> SnakedispatchBackend:
     db.add(b)
     db.commit()
     return b
+
+
+def _terminal_backend(monkeypatch: pytest.MonkeyPatch) -> FakeComputeBackend:
+    """A fake compute backend for the flow to submit through.
+
+    Submission happens inside the flow (in the background), not on the
+    route, so this patches ``compute_backend_for`` rather than the registry.
+    A terminal status lets each submission return without entering the
+    flow's monitor loop.
+    """
+    return install_fake_backend(
+        monkeypatch,
+        FakeComputeBackend(
+            [JobStatusResponse(job_id="x", state="exited", exit_code=0)]
+        ),
+    )
 
 
 def _pin_project(project_id: str, sha: str, ref: str | None = None) -> None:
@@ -94,7 +109,7 @@ def test_a_ground_truth_pin_without_a_workflow_url_still_needs_a_workspace(
     shape a repaired-but-never-cloned project can be in) still fails the
     resolver's workspace check, same as an entirely unpinned project."""
     add_backend(db)
-    mock_snakedispatch_client(monkeypatch)
+    _terminal_backend(monkeypatch)
     client = TestClient(app)
     project_id = create_project(client)
     _pin_project(project_id, "abc123", ref="main")
@@ -112,7 +127,7 @@ def test_run_ignores_a_git_ref_in_the_body_and_dispatches_the_pin(
     older client, or one naming a ref that would have conflicted with the
     pin under the old guard) is ignored outright."""
     add_backend(db)
-    mock = mock_snakedispatch_client(monkeypatch)
+    fake = _terminal_backend(monkeypatch)
     client = TestClient(app)
     project_id = create_project(client)
     _pin_project(project_id, "abc123", ref="main")
@@ -128,8 +143,8 @@ def test_run_ignores_a_git_ref_in_the_body_and_dispatches_the_pin(
     )
 
     assert res.status_code == 201, res.text
-    wait_for_submit_calls(mock, 1)
-    assert mock.create.call_args[0][1].workdir_path == str(provisioned_dir(project_id))
+    wait_for_create_calls(fake, 1)
+    assert fake.created[0][1].workdir_path == str(provisioned_dir(project_id))
 
 
 # --- ensure_ground_truth, against a stubbed clone ------------------------
@@ -487,7 +502,7 @@ def test_run_creation_succeeds_after_workspace_created(
 ) -> None:
     """Agent-first flow. Materialize the workspace, then a run needs no workflow."""
     add_backend(db)
-    mock = mock_snakedispatch_client(monkeypatch)
+    fake = _terminal_backend(monkeypatch)
     client = TestClient(app)
     project_id = create_project(client)
     client.post(f"/projects/{project_id}/workspace", json={"workflow": WORKFLOW})
@@ -496,8 +511,8 @@ def test_run_creation_succeeds_after_workspace_created(
     # No workflow in the body. The earlier workspace pin is the only source.
     res = client.post("/runs/", json={"project_id": project_id})
     assert res.status_code == 201, res.text
-    wait_for_submit_calls(mock, 1)
-    assert mock.create.call_args[0][1].workdir_path == str(provisioned_dir(project_id))
+    wait_for_create_calls(fake, 1)
+    assert fake.created[0][1].workdir_path == str(provisioned_dir(project_id))
 
 
 # --- diff endpoints, against a real clone -------------------------------

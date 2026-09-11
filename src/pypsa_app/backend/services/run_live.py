@@ -30,9 +30,7 @@ from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import Project, Run, RunStatus
 from pypsa_app.backend.services import local_workflow_db
-from pypsa_app.backend.services.project_workdir import (
-    snkmt_db_path as _project_snkmt_db_path,
-)
+from pypsa_app.backend.services.project_workdir import app_dir
 from pypsa_app.backend.services.run_logs import sse_frame
 from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
 
@@ -77,24 +75,18 @@ class NoWorkflowDataError(DomainError):
 
 def snkmt_db_path(project: Project) -> Path:
     """The snkmt database this project's latest local run logs into."""
-    return _project_snkmt_db_path(project)
+    return app_dir(project) / "snkmt.db"
 
 
 def refresh_local_run(run: Run, db: Session) -> None:
     """Pull job counts for a live local run from its snkmt database.
 
-    A local run's row is only ever pushed to by the flow itself, at start and
-    at completion (``tasks/run_flows.py``); the counts a caller sees while it
-    is still running come from reading the database the flow is writing into,
-    same as ``_read_counts`` there. Silently a no-op before the database
-    exists or while it is unreadable — a run with no counts yet is still a
-    perfectly good QUEUED or RUNNING row.
-
-    A run that has not started yet has nothing to read: the project's snkmt
-    database still belongs to whatever ran there last, and the flow does not
-    reset it until it marks the row RUNNING (``_mark_running``, then
-    ``_reset_snkmt_db``). Reading it any earlier would paint a QUEUED row
-    with its predecessor's counts.
+    A holdover from the pre-``run_flow.py`` snkmt-logger pipeline: nothing
+    in the current run flow writes into this database any more (job counts
+    now come off the launcher's own event stream, ``services/run_record.py``),
+    so this is a silent no-op for every run created since. Left in place
+    rather than rewired here since routes/runs.py's own switch onto the new
+    source is out of this module's scope.
     """
     if run.project is None:
         return
@@ -187,7 +179,7 @@ async def _collect_logs(flow_run_id: uuid.UUID) -> AsyncIterator[str]:
                 return
             flow_final = flow_run.state is not None and flow_run.state.is_final()
             # The flow run id and the app row's id are the same value for
-            # every run (``tasks/run_flows.py``'s whole premise), so this
+            # every run (``tasks/run_flow.py``'s whole premise), so this
             # reads the row this call is already about.
             if flow_final or await asyncio.to_thread(_row_terminal, flow_run_id):
                 break

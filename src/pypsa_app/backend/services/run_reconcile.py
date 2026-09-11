@@ -1,10 +1,10 @@
 """Prefect-state reconciliation: the crash net for non-terminal runs.
 
-Every run executes as a Prefect flow run whose id is ``Run.id`` (local
-in-process, HPC through the Snakedispatch wrapper flow), and both flows write
-their own terminal snapshot and fire their own callback on a fresh terminal
-transition (``tasks/run_local.py``, ``tasks/run_hpc.py``). So on a healthy
-day this poller finds nothing to do: its job is the failure a flow cannot
+Every run executes as one Prefect flow run whose id is ``Run.id`` (local
+in-process, HPC through the same flow's compute-backend seam), and that flow
+writes its own terminal snapshot and fires its own callback on a fresh
+terminal transition (``tasks/run_flow.py``). So on a healthy day this poller
+finds nothing to do: its job is the failure a flow cannot
 report about itself — the worker got SIGKILLed, the flow died between the
 row's insert and its own first write, Prefect lost the flow run outright, or
 a run got stuck queued past ``settings.run_max_queue_age`` with no worker in
@@ -106,8 +106,8 @@ _RANK = {RunStatus.QUEUED: 0, RunStatus.RUNNING: 1}
 # presumed dead. Prefect itself has no idea: a SIGKILLed worker leaves its
 # flow run RUNNING forever (Prefect 3 runners heartbeat nothing back by
 # default), so this app-level signal is the only thing that ever catches it.
-# Comfortably above both wrapper flows' bump intervals (~5s HPC poll tick,
-# ~15s local helper thread) so a couple of missed ticks are not a false alarm.
+# Comfortably above the run flow's own bump interval (its MONITOR_INTERVAL,
+# ~2s) so a couple of missed ticks are not a false alarm.
 _HEARTBEAT_STALE = timedelta(seconds=120)
 
 

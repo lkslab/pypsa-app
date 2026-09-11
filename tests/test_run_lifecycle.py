@@ -29,7 +29,7 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.services.compute import ComputeError
 from pypsa_app.backend.services.project_workdir import project_dir
-from pypsa_app.backend.tasks import run_hpc
+from pypsa_app.backend.tasks import run_flow
 from snakedispatch.models import JobStatusResponse
 
 
@@ -161,7 +161,7 @@ def test_create_submits_through_the_mocked_client(
     client.create.return_value = JobStatusResponse(
         job_id="ignored", state="exited", exit_code=0
     )
-    monkeypatch.setattr(run_hpc, "compute_backend_for", lambda _backend: client)
+    monkeypatch.setattr(run_flow, "compute_backend_for", lambda _backend: client)
 
     res = TestClient(app).post(
         "/runs/",

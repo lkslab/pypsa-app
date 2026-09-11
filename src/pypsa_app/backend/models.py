@@ -531,8 +531,7 @@ class Run(Base, ProjectScoped):
     __tablename__ = "runs"
 
     # The app's own identity for the run, used in URLs and callback payloads.
-    # Also the id of the Prefect flow run executing it (tasks/run_local.py,
-    # tasks/run_hpc.py):
+    # Also the id of the Prefect flow run executing it (tasks/run_flow.py):
     # one flow run is one run, local or HPC, so the row and its flow run
     # always share an id rather than the row tracking one separately.
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True)

@@ -3,37 +3,35 @@
 Two systems report status in their own terms, both collapsed onto the six
 RunStatus members here rather than in the callers that read them:
 
-- The launcher's job state (``queued``/``running``/``exited``), for the HPC
-  wrapper flow's own submit/poll loop (``tasks/run_hpc.py``) and the status a
-  run starts in on submission.
+- The launcher's job state (``queued``/``running``/``exited``), read by the
+  one run flow (``tasks/run_flow.py``) at launch and on every monitor tick.
 - Prefect's StateType, for ``services/run_reconcile.py``'s crash-net poller,
-  which reads every run — local and HPC — as a Prefect flow run. Forward-only:
-  a terminal row is never re-derived from a state read after the fact.
+  which reads every run as a Prefect flow run. Forward-only: a terminal row
+  is never re-derived from a state read after the fact.
 
 The Prefect table is exhaustive over its source enum. An unmapped Prefect
 state cannot happen since ``StateType`` is a closed enum, covered member for
 member below.
 
-``apply_launcher_status`` lives here too. It is the one place that turns a raw
-launcher ``JobStatusResponse`` dict into row mutations, used by the HPC
-wrapper flow (``tasks/run_hpc.py::run_workflow_snakedispatch_flow``) at submit
-and on each poll. ``apply_progress`` is the separate, narrower sibling for the
-job counts a live read gets off the events tail, which the launcher's status
-response does not carry.
+``apply_launcher_status`` lives here too. It is the one place that turns the
+launcher's ``JobStatusResponse`` into row mutations, used by the run flow
+(``tasks/run_flow.py``) at launch and on each monitor tick. Job counts
+(``total_job_count``/``jobs_finished``) come from ``apply_events`` instead
+(``services/run_record.py``), projected off the same events tail the flow
+already drains, so there is no separate progress-application entry point here.
 
-``bump_heartbeat`` is the liveness signal both execution flows
-(``tasks/run_local.py``, ``tasks/run_hpc.py``) write while they run, for the
-reconcile poller's dead-worker check.
+``bump_heartbeat`` is the liveness signal the run flow (``tasks/run_flow.py``)
+writes while it runs, for the reconcile poller's dead-worker check.
 """
 
 import logging
 import uuid
-from typing import Any
 
 from prefect.client.schemas.objects import StateType
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Run, RunStatus, utcnow
+from snakedispatch.models import JobStatusResponse
 
 logger = logging.getLogger(__name__)
 
@@ -119,23 +117,22 @@ _STATE_TO_NON_TERMINAL = {
 }
 
 
-def _coarse_from_launcher_state(status: dict[str, Any]) -> RunStatus | None:
-    """Map one launcher ``JobStatusResponse`` dict to a coarse RunStatus.
+def _coarse_from_launcher_state(status: JobStatusResponse) -> RunStatus | None:
+    """Map one launcher ``JobStatusResponse`` to a coarse RunStatus.
 
     ``exited`` needs the exit code alongside the state to tell COMPLETED from
-    FAILED, so this reads the whole dict rather than just the ``state`` key.
-    None means an unrecognized state, a launcher-side bug rather than
-    something worth crashing the caller over.
+    FAILED. None means an unrecognized state, a launcher-side bug rather than
+    something worth crashing the caller over — unreachable today since
+    ``JobState`` is a closed Literal, but kept as a defensive fallback.
     """
-    state = status.get("state")
-    if state in _STATE_TO_NON_TERMINAL:
-        return _STATE_TO_NON_TERMINAL[state]
-    if state == "exited":
-        return RunStatus.COMPLETED if status.get("exit_code") == 0 else RunStatus.FAILED
+    if status.state in _STATE_TO_NON_TERMINAL:
+        return _STATE_TO_NON_TERMINAL[status.state]
+    if status.state == "exited":
+        return RunStatus.COMPLETED if status.exit_code == 0 else RunStatus.FAILED
     return None
 
 
-def _apply_status_transition(run: Run, status: dict[str, Any]) -> bool:
+def _apply_status_transition(run: Run, status: JobStatusResponse) -> bool:
     """Move ``run.status`` towards what the launcher reports, forward-only.
 
     A terminal row never moves again, whether the new report is non-terminal
@@ -180,7 +177,7 @@ def _apply_status_transition(run: Run, status: dict[str, Any]) -> bool:
         if run.started_at is None:
             run.started_at = utcnow()
         run.completed_at = utcnow()
-        exit_code = status.get("exit_code")
+        exit_code = status.exit_code
         run.exit_code = exit_code
         if new_status is RunStatus.FAILED:
             run.status_reason = (
@@ -191,47 +188,34 @@ def _apply_status_transition(run: Run, status: dict[str, Any]) -> bool:
     return fresh_terminal
 
 
-def apply_launcher_status(run: Run, status: dict[str, Any]) -> bool:
-    """Apply a launcher ``JobStatusResponse`` dict onto a Run row.
+def apply_launcher_status(run: Run, status: JobStatusResponse) -> bool:
+    """Apply a launcher ``JobStatusResponse`` onto a Run row.
 
     Only mutates the row and leaves flushing or committing to the caller
-    (``tasks/run_hpc.py``'s HPC wrapper flow, at submit and on each poll).
+    (``tasks/run_flow.py``, at launch and on each monitor tick).
 
     Returns True exactly when the run freshly entered a terminal status on
     this call, so the caller fires a callback exactly once.
     """
     fresh_terminal = _apply_status_transition(run, status)
 
-    git_sha = status.get("git_sha")
-    if git_sha is not None:
-        run.git_sha = git_sha
-    git_dirty = status.get("git_dirty")
-    if git_dirty is not None:
-        run.git_dirty = git_dirty
+    if status.git_sha is not None:
+        run.git_sha = status.git_sha
+    if status.git_dirty is not None:
+        run.git_dirty = status.git_dirty
 
     # The earliest run to report a git_sha sets the project's ground truth.
     # Once pinned it never moves, so guard on the pin being unset. A registered
     # project's HEAD tracks the user's own commits, so it never writes the pin.
     if (
-        git_sha
+        status.git_sha
         and run.project is not None
         and run.project.path is None
         and run.project.workflow_sha is None
     ):
-        run.project.workflow_sha = git_sha
+        run.project.workflow_sha = status.git_sha
 
     return fresh_terminal
-
-
-def apply_progress(run: Run, done: int, total: int) -> None:
-    """Sync job counts read off a run's events tail.
-
-    Used by the HPC wrapper flow's own poll tick (``tasks/run_hpc.py``).
-    Writing status is that same tick's job via ``apply_launcher_status``,
-    this only refreshes the job counters the UI polls in the meantime.
-    """
-    run.jobs_finished = done
-    run.total_job_count = total
 
 
 __all__ = [
@@ -247,7 +231,6 @@ __all__ = [
     "REASON_WORKER_LOST",
     "TERMINAL_STATUSES",
     "apply_launcher_status",
-    "apply_progress",
     "bump_heartbeat",
     "coarse_from_prefect_state",
 ]
