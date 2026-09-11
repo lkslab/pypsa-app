@@ -64,10 +64,12 @@ PROFILES: dict[ModelName, ModelProfile] = {
         base_config={
             "solving": {"solver": {"name": "highs", "options": "highs-default"}}
         },
-        # Local execution refuses to start without a core count, and the
-        # checkout's default workflow profile only selects a logger the app
-        # replaces with its own, so it is switched off.
-        flags=["--workflow-profile", "none", "--cores", "all"],
+        # Local execution refuses to start without a core count. One core
+        # runs the jobs in sequence: pypsa-eur's build jobs are memory-heavy
+        # and running them side by side exhausts a laptop. The checkout's
+        # default workflow profile only selects a logger the app replaces
+        # with its own, so it is switched off.
+        flags=["--workflow-profile", "none", "--cores", "1"],
     ),
 }
 

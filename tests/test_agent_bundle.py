@@ -680,7 +680,7 @@ async def test_submit_bundle_dispatches_one_run_per_scenario(
         "--workflow-profile",
         "none",
         "--cores",
-        "all",
+        "1",
     ]
     cfg = yaml.safe_load((project_dir(project) / reference.configfile).read_text())
     assert cfg["run"]["name"] == "reference"

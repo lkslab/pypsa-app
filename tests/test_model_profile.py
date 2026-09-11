@@ -42,7 +42,7 @@ def test_load_profile_seeds_the_solver_only() -> None:
 def test_load_profile_carries_the_run_flags() -> None:
     profile = load_profile(MODEL)
 
-    assert profile.flags == ["--workflow-profile", "none", "--cores", "all"]
+    assert profile.flags == ["--workflow-profile", "none", "--cores", "1"]
 
 
 def test_load_profile_unknown_model_raises() -> None:
