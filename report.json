@@ -1,0 +1,58 @@
+[
+ {
+  "route": "/sessions/11111111-2222-3333-4444-555555555555",
+  "viewport": 1280,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://127.0.0.1:43190/sessions/11111111-2222-3333-4444-555555555555",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "sessions_11111111_2222_3333_4444_555555555555-1280-light.png"
+ },
+ {
+  "route": "/sessions/11111111-2222-3333-4444-555555555555",
+  "viewport": 1280,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://127.0.0.1:43190/sessions/11111111-2222-3333-4444-555555555555",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "sessions_11111111_2222_3333_4444_555555555555-1280-dark.png"
+ },
+ {
+  "route": "/sessions/11111111-2222-3333-4444-555555555555",
+  "viewport": 375,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://127.0.0.1:43190/sessions/11111111-2222-3333-4444-555555555555",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "sessions_11111111_2222_3333_4444_555555555555-375-light.png"
+ },
+ {
+  "route": "/sessions/11111111-2222-3333-4444-555555555555",
+  "viewport": 375,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://127.0.0.1:43190/sessions/11111111-2222-3333-4444-555555555555",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "sessions_11111111_2222_3333_4444_555555555555-375-dark.png"
+ }
+]
