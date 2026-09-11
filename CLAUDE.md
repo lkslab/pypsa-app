@@ -155,8 +155,11 @@ private members.
 
 The assistant's knowledge base is the `src/pypsa_app/knowledge` submodule (private
 `lkslab/zygon-knowledge`), shipped as `pypsa_app` package data and read in place at
-`settings.knowledge_path` — bump the gitlink to ship new knowledge content, and edit cards in that
-checkout to try content in place. `src/agent/knowledge.py` resolves cards under that root and the
+`settings.knowledge_path` — bump the gitlink to ship new knowledge content. Every container
+bind-mounts `src/`, so card edits under that path are live; a gitignored
+`compose/compose.local.yaml` (layered onto `make dev` only when present) can bind-mount a sibling
+`../zygon-knowledge` checkout over the submodule path for local work, the gitlink still being
+what ships. `src/agent/knowledge.py` resolves cards under that root and the
 two research dispatches (`src/agent/scope_tools.py`) are hidden when the turn carries no knowledge
 config. The Docker image and the wheel refuse to build without the tree (`make knowledge`
 initialises it; CI uses the `KNOWLEDGE_REPO_TOKEN` Actions secret), so unit tests never need it and

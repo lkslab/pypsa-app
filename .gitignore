@@ -124,3 +124,5 @@ scorecard.png
 
 # untracked local clones
 /external/
+# Machine-local compose override layered onto `make dev` when present.
+compose/compose.local.yaml

@@ -1,4 +1,6 @@
-COMPOSE := docker compose -f compose/compose.yaml --env-file compose/.env.local
+# A gitignored compose/compose.local.yaml, when present, is layered onto the dev
+# stack only (e.g. to bind-mount a sibling knowledge checkout over the submodule).
+COMPOSE := docker compose -f compose/compose.yaml $(if $(wildcard compose/compose.local.yaml),-f compose/compose.local.yaml) --env-file compose/.env.local
 
 # The same stack plus the fixture git server and the test-only env overrides.
 COMPOSE_TEST := docker compose -f compose/compose.yaml -f compose/compose.test.yaml --env-file compose/.env.local
