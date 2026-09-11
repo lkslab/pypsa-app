@@ -20,7 +20,7 @@ import { tmpdir } from "node:os"
 import path from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 
-import { API, SignatureKind, TypeFlags } from "typescript/unstable/sync"
+import { API, SignatureKind, SymbolFlags, TypeFlags } from "typescript/unstable/sync"
 
 const require = createRequire(import.meta.url)
 
@@ -71,20 +71,49 @@ function definedConstituents(type) {
   return parts.filter((part) => (part.flags & TypeFlags.Undefined) === 0)
 }
 
-// Only recurse into types `echarts.d.ts` itself declares. Chart option
-// properties reach out to ambient lib types too (`ImageLike` resolves to
-// `HTMLImageElement | HTMLCanvasElement | HTMLVideoElement`, style tuples are
-// plain arrays), and those bring their own huge, unrelated method surfaces
+// Only recurse into types `echarts.d.ts` itself declares, and only into
+// their own, locally-declared members. Chart option properties reach out to
+// ambient lib types too (`ImageLike` resolves to `HTMLImageElement |
+// HTMLCanvasElement | HTMLVideoElement`, style tuples are plain arrays), and
+// those bring their own huge, unrelated method surfaces
 // (`HTMLImageElement.addEventListener`, `Array.prototype.forEach`, ...) that
 // are never reachable through an authored chart option and would otherwise
-// dominate the output. Series option types (e.g. `BarSeriesOption`) are
-// intersections of several mixins and so carry no `.getSymbol()` of their
-// own — only an alias symbol for the `type X = A & B` declaration — so both
-// are checked. A type with neither counts as non-local too.
-function isLocalToEcharts(type, echartsPath) {
+// dominate the output.
+//
+// Series option types (e.g. `BarSeriesOption`) are intersections of several
+// mixins and so carry no `.getSymbol()` of their own — only an alias symbol
+// for the `type X = A & B` declaration. Distributing a union over an
+// intersection (as `graphic`'s `(GraphicComponentOption | ...) & { mainType?:
+// 'graphic' }` does) produces per-branch intersections with neither. Some of
+// those mix in an ambient type too (`formatter?: string |
+// TimeAxisLabelFormatterDictionaryOption` resolves one branch to `string &
+// TimeAxisLabelFormatterDictionaryOption`) — calling `getPropertiesOfType` on
+// the intersection *as a whole* would merge in `String.prototype` right
+// alongside the real, local members, re-opening the same hole. So a
+// symbol-less intersection is decomposed into its own members instead of
+// being treated as one local-or-not type: each member is resolved
+// (recursively, since a member can itself be such an anonymous intersection)
+// to the locally-declared types nested inside it, and only those are walked
+// for properties — never the merged intersection itself.
+//
+// A local member is further excluded when its symbol carries
+// `SymbolFlags.Class`: `graphic`'s element options accept the *runtime*
+// zrender objects too (`clipPath?: ... | Path`, `enterFrom?: GroupProps`
+// referencing `Displayable`/`Element`), and those `declare class` types
+// bundle in dozens of real methods (`getBoundingRect`, `attr`, `dirty`, ...)
+// from an internal rendering API no authored chart option ever sets —
+// unlike the plain option interfaces (`SymbolFlags.Interface`) the rest of
+// the option graph is built from.
+function localEchartsMembers(type, echartsPath) {
   const symbol = type.getSymbol() ?? type.getAliasSymbol()
-  if (!symbol) return false
-  return symbol.declarations.some((declaration) => declaration.path === echartsPath)
+  if (symbol) {
+    if ((symbol.flags & SymbolFlags.Class) !== 0) return []
+    return symbol.declarations.some((declaration) => declaration.path === echartsPath) ? [type] : []
+  }
+  if (type.isIntersectionType()) {
+    return type.getTypes().flatMap((member) => localEchartsMembers(member, echartsPath))
+  }
+  return []
 }
 
 function typeOfProperty(checker, propertySymbol) {
@@ -95,6 +124,10 @@ function typeOfProperty(checker, propertySymbol) {
 }
 
 const EMPTY_SUFFIXES = new Set()
+
+// `EChartsOption` properties that hold another full `EChartsOption` — see
+// the skip in `generateKeys` below.
+const SELF_REFERENTIAL_PROPERTIES = new Set(["baseOption", "options"])
 
 // The option graph reuses the same handful of interfaces enormously (style,
 // label, emphasis/blur/select states, ...) across dozens of series and
@@ -149,12 +182,13 @@ function suffixesFor(ctx, type, depth) {
     if (isFunctionLike(checker, constituent)) continue
     if ((constituent.flags & NON_STRUCTURAL_FLAGS) !== 0) continue
     if ((constituent.flags & (TypeFlags.Object | TypeFlags.Intersection)) === 0) continue
-    if (!isLocalToEcharts(constituent, echartsPath)) continue
 
-    for (const propertySymbol of checker.getPropertiesOfType(constituent)) {
-      const propertyType = typeOfProperty(checker, propertySymbol)
-      for (const suffix of suffixesFor(ctx, propertyType, depth + 1)) {
-        result.add(`.${propertySymbol.name}${suffix}`)
+    for (const member of localEchartsMembers(constituent, echartsPath)) {
+      for (const propertySymbol of checker.getPropertiesOfType(member)) {
+        const propertyType = typeOfProperty(checker, propertySymbol)
+        for (const suffix of suffixesFor(ctx, propertyType, depth + 1)) {
+          result.add(`.${propertySymbol.name}${suffix}`)
+        }
       }
     }
   }
@@ -210,6 +244,13 @@ export function generateKeys() {
     const ctx = { checker, memo: new Map(), echartsPath: sourceFile.path }
     const keys = new Set()
     for (const propertySymbol of checker.getPropertiesOfType(optionType)) {
+      // `baseOption` and `options` both hold another full `EChartsOption`
+      // (theme/media-query alternates), so walking into them re-derives
+      // every other key under a `baseOption.` / `options[].` prefix, over
+      // and over up to the depth cap — no new key *shape*, just noise. The
+      // validator strips those prefixes before matching, so the committed
+      // list stays root-relative and skips both.
+      if (SELF_REFERENTIAL_PROPERTIES.has(propertySymbol.name)) continue
       const propertyType = typeOfProperty(checker, propertySymbol)
       for (const suffix of suffixesFor(ctx, propertyType, 1)) {
         keys.add(`${propertySymbol.name}${suffix}`)
