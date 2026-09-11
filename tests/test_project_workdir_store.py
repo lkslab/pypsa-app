@@ -99,6 +99,22 @@ def put_file(project: Project, rel_path: str, data: bytes = b"x") -> Path:
     return path
 
 
+def put_cache_file(rel_path: str, data: bytes = b"cached bytes") -> Path:
+    """A file under the shared snakemake cache, as if snakemake had moved it there."""
+    path = snakemake_cache_dir() / rel_path
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    return path
+
+
+def link_cached_output(project: Project, rel_path: str, cache_file: Path) -> Path:
+    """A symlink in the workdir at rel_path, as snakemake leaves behind a cache hit."""
+    link = project_dir(project) / rel_path
+    link.parent.mkdir(parents=True, exist_ok=True)
+    link.symlink_to(cache_file)
+    return link
+
+
 def _detached(**kwargs) -> Project:
     """A Project that was never persisted, enough for pure path math."""
     return Project(id=uuid.uuid4(), name="p", **kwargs)
@@ -277,6 +293,43 @@ def test_resolve_rejects_dot_prefixed_segments(store_env) -> None:
 
     with pytest.raises(InvalidPathError):
         resolve_workdir_file(project, ".git/config")
+
+
+def test_resolve_follows_a_cached_output_symlink(store_env) -> None:
+    """A cache hit resolves and reads the cached bytes, and lists as a file
+    with the cached size.
+    """
+    _db, _user, project = store_env
+    cache_file = put_cache_file("output-cache/abc123")
+    link_cached_output(project, "results/shared.txt", cache_file)
+
+    resolved = resolve_workdir_file(project, "results/shared.txt")
+
+    assert resolved.read_bytes() == b"cached bytes"
+    assert list_workdir(project, "results") == [
+        WorkdirEntry("shared.txt", "results/shared.txt", "file", len(b"cached bytes"))
+    ]
+
+
+def test_resolve_follows_a_cached_output_symlink_in_a_registered_directory(
+    registered_env,
+) -> None:
+    _db, _user, project = registered_env
+    cache_file = put_cache_file("output-cache/abc123")
+    link_cached_output(project, "results/shared.txt", cache_file)
+
+    resolved = resolve_workdir_file(project, "results/shared.txt")
+
+    assert resolved.read_bytes() == b"cached bytes"
+
+
+def test_resolve_rejects_a_dot_prefixed_key_even_into_the_cache(store_env) -> None:
+    _db, _user, project = store_env
+    cache_file = put_cache_file("output-cache/abc123")
+    link_cached_output(project, ".pypsa-app/x", cache_file)
+
+    with pytest.raises(InvalidPathError):
+        resolve_workdir_file(project, ".pypsa-app/x")
 
 
 def test_resolve_missing_file_raises(store_env) -> None:
@@ -596,6 +649,25 @@ def test_write_refuses_escapes(store_env) -> None:
 
     with pytest.raises(InvalidPathError):
         write_workdir_file(project, "../evil.txt", [b"x"], max_bytes=100)
+
+
+def test_write_to_a_cache_symlink_replaces_it_without_touching_the_cache(
+    store_env,
+) -> None:
+    _db, _user, project = store_env
+    cache_file = put_cache_file("output-cache/abc123")
+    link = link_cached_output(project, "results/shared.txt", cache_file)
+    assert link.is_symlink()
+
+    entry = write_workdir_file(
+        project, "results/shared.txt", [b"new bytes"], max_bytes=100
+    )
+
+    assert entry == WorkdirEntry("shared.txt", "results/shared.txt", "file", 9)
+    assert cache_file.read_bytes() == b"cached bytes"
+    written = project_dir(project) / "results" / "shared.txt"
+    assert not written.is_symlink()
+    assert written.read_bytes() == b"new bytes"
 
 
 def test_write_over_the_limit_raises_and_leaves_no_file(store_env) -> None:

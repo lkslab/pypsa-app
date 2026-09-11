@@ -264,14 +264,38 @@ def delete_project_dir(project: Project) -> None:
 def _resolve_visible(root: Path, rel_path: str, *, must_exist: bool) -> Path:
     """Resolve a key inside root, refusing escapes and dot-prefixed segments.
 
-    Dot-prefixed segments are checked on the resolved path, so traversal
-    tricks like data/../.git cannot sneak past the listing's hiding rule.
+    Validates the key lexically first: the parent directory resolved must sit
+    inside the resolved root, and no segment of the given key (not of a
+    resolved target) may be ".." or dot-prefixed. Checking the key rather than
+    the resolved path matters for the one sanctioned symlink target, the
+    snakemake cache: its resolved target sits under a dot-prefixed directory,
+    which would otherwise 404 every cache hit. A leaf that is a symlink whose
+    target resolves under `snakemake_cache_dir()` is returned unresolved, so
+    callers read straight through the link into the cache. Every other
+    symlink escape is refused like any other path outside root; a symlink
+    whose target lies inside root keeps today's behaviour of resolving
+    straight through.
     """
-    path = validate_path(root / rel_path, base_dir=root, must_exist=must_exist)
-    rel = path.relative_to(root.resolve())
-    if any(part.startswith(".") for part in rel.parts):
-        raise InvalidPathError(404, f"File not found: {path.name}")
-    return path
+    candidate = root / rel_path
+    if rel_path in ("", "."):
+        return validate_path(candidate, base_dir=root, must_exist=must_exist)
+
+    parts = Path(rel_path).parts
+    if any(part == ".." for part in parts):
+        raise InvalidPathError(403, "Access denied: Path outside allowed directory")
+    validate_path(candidate.parent, base_dir=root, must_exist=False)
+    if any(part.startswith(".") for part in parts):
+        raise InvalidPathError(404, f"File not found: {candidate.name}")
+
+    leaf = candidate.parent.resolve() / candidate.name
+    if leaf.is_symlink():
+        target = leaf.resolve()
+        if target.is_relative_to(snakemake_cache_dir().resolve()):
+            if must_exist and not leaf.exists():
+                raise InvalidPathError(404, f"File not found: {leaf.name}")
+            return leaf
+
+    return validate_path(candidate, base_dir=root, must_exist=must_exist)
 
 
 def list_workdir(project: Project, rel_path: str = "") -> list[WorkdirEntry]:
@@ -319,16 +343,22 @@ def write_workdir_file(
 
     Needs the checkout to exist, since a write into an empty project dir would
     leave `workspace.clone_workspace` with a non-empty target it refuses to
-    clone into.
+    clone into. A key that already exists as a symlink - into the cache or
+    anywhere else inside the workdir - is unlinked first, so the upload always
+    lands in a fresh regular file at the key instead of writing through the
+    link.
     """
     root = project_dir(project)
     # Key first, so an escape is refused as one whether or not a clone exists.
-    path = _resolve_visible(root, rel_path, must_exist=False)
-    rel = path.relative_to(root.resolve())
+    _resolve_visible(root, rel_path, must_exist=False)
     if not has_workflow_clone(project):
         msg = "workspace not ready"
         raise WorkspaceNotReadyError(msg)
+    rel = Path(rel_path)
+    path = root.resolve() / rel
     path.parent.mkdir(parents=True, exist_ok=True)
+    if path.is_symlink():
+        path.unlink()
     try:
         size = stream_to_file_with_limit(chunks, path, max_bytes)
     except Exception:
