@@ -13,8 +13,10 @@ exception, writing only to a fresh checkout of its own.
 
 from __future__ import annotations
 
+import base64
 import shutil
 import tempfile
+import urllib.parse
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
@@ -23,6 +25,7 @@ from pypsa_app.backend.services.project_workdir import (
     has_workflow_clone,
     project_dir,
 )
+from pypsa_app.backend.settings import settings
 
 if TYPE_CHECKING:
     from pypsa_app.backend.models import Project
@@ -158,6 +161,36 @@ def origin_url(path: Path) -> str | None:
     return result.stdout.strip() or None
 
 
+def clone_auth_env(url: str) -> dict[str, str]:
+    """Git env carrying a read token for `url`, scoped to the default repo alone.
+
+    Empty unless workflow_repo_token is set and url matches default_workflow_repo
+    exactly (scheme, netloc, path; a trailing ".git" ignored), never just the
+    same host: the workflow url is user input, so a host-only match would let any
+    user borrow the token for a different private repo on that host. The token
+    never reaches argv, .git/config, or a log; it rides the process env as an
+    http.<url>/.extraheader override (GIT_CONFIG_*) with a Basic auth header from
+    "x-access-token:<token>".
+    """
+    token = settings.workflow_repo_token
+    if not token:
+        return {}
+    parsed = urllib.parse.urlparse(url)
+    default_parsed = urllib.parse.urlparse(settings.default_workflow_repo)
+    if (parsed.scheme, parsed.netloc, parsed.path.removesuffix(".git")) != (
+        default_parsed.scheme,
+        default_parsed.netloc,
+        default_parsed.path.removesuffix(".git"),
+    ):
+        return {}
+    basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
+    return {
+        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_KEY_0": f"http.{parsed.scheme}://{parsed.netloc}/.extraheader",
+        "GIT_CONFIG_VALUE_0": f"Authorization: Basic {basic}",
+    }
+
+
 def clone_repo(url: str, dest: Path, ref: str | None = None) -> None:
     """Clone url into dest, at ref when given, creating the parent directory.
 
@@ -165,12 +198,14 @@ def clone_repo(url: str, dest: Path, ref: str | None = None) -> None:
     then fetched and checked out detached, since a plain `--branch` clone only
     accepts a branch or tag, never a sha. Terminal prompts are disabled
     (`run_git`'s standing behavior), so a private url fails instead of hanging a
-    background flow on a credential prompt.
+    background flow on a credential prompt. A configured default-repo token rides
+    the clone and fetch in the env (`clone_auth_env`), never in argv or on disk.
     """
     dest.parent.mkdir(parents=True, exist_ok=True)
-    run_git(["clone", url, str(dest)], cwd=dest.parent, timeout=CLONE_TIMEOUT)
+    env = clone_auth_env(url)
+    run_git(["clone", url, str(dest)], cwd=dest.parent, timeout=CLONE_TIMEOUT, env=env)
     if ref is not None:
-        run_git(["fetch", "origin", ref], cwd=dest, timeout=CLONE_TIMEOUT)
+        run_git(["fetch", "origin", ref], cwd=dest, timeout=CLONE_TIMEOUT, env=env)
         run_git(["checkout", "--detach", "FETCH_HEAD"], cwd=dest, timeout=CLONE_TIMEOUT)
 
 

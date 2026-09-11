@@ -21,6 +21,7 @@ import signal as signal_module
 import subprocess
 import time
 import uuid
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
@@ -38,7 +39,11 @@ from pypsa_app.backend.models import (
     User,
 )
 from pypsa_app.backend.services.backend_registry import LOCAL_BACKEND_URL
-from pypsa_app.backend.services.project_workdir import project_dir, snkmt_db_path
+from pypsa_app.backend.services.project_workdir import (
+    project_dir,
+    snakemake_cache_dir,
+    snkmt_db_path,
+)
 from pypsa_app.backend.services.run_status import (
     REASON_NONZERO_EXIT,
     REASON_PREPARATION_FAILED,
@@ -46,13 +51,12 @@ from pypsa_app.backend.services.run_status import (
 )
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.tasks import run_local
+from snakedispatch.caching import output_cache_path, storage_prefix_path
 from tests.helpers.flows import new_flow_run
 from tests.helpers.git import git
 from tests.helpers.waiting import wait_for
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from fastapi import FastAPI
     from sqlalchemy.orm import Session
 
@@ -208,6 +212,9 @@ if [ "$2" = "python" ]; then
   exit "${SHIM_PROBE_EXIT:-0}"
 fi
 printf '%s\\n' "$@" > "$SHIM_ARGV_LOG"
+if [ -n "$SHIM_ENV_LOG" ]; then
+  printf '%s' "$SNAKEMAKE_OUTPUT_CACHE" > "$SHIM_ENV_LOG"
+fi
 echo "snakemake starting"
 db=""
 prev=""
@@ -235,11 +242,16 @@ exit "${SHIM_EXIT:-0}"
 class _Pixi:
     """The fake pixi on PATH, plus what the last invocation was given."""
 
-    def __init__(self, argv_log: Path) -> None:
+    def __init__(self, argv_log: Path, env_log: Path) -> None:
         self.argv_log = argv_log
+        self.env_log = env_log
 
     def argv(self) -> list[str]:
         return self.argv_log.read_text().splitlines()
+
+    def env(self) -> str:
+        """The value $SNAKEMAKE_OUTPUT_CACHE held in the last invocation."""
+        return self.env_log.read_text()
 
 
 @pytest.fixture
@@ -252,7 +264,9 @@ def pixi(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _Pixi:
     monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}{os.environ['PATH']}")
     argv_log = tmp_path / "pixi-argv.log"
     monkeypatch.setenv("SHIM_ARGV_LOG", str(argv_log))
-    return _Pixi(argv_log)
+    env_log = tmp_path / "pixi-env.log"
+    monkeypatch.setenv("SHIM_ENV_LOG", str(env_log))
+    return _Pixi(argv_log, env_log)
 
 
 def _canned_snkmt_db(path: Path, total: int, finished: int) -> Path:
@@ -322,6 +336,43 @@ def test_completed_run_records_exit_code_counts_and_pin(
     assert argv[:3] == ["run", "snakemake", "--logger"]
     assert "--logger-snkmt-db" in argv
     assert argv[argv.index("--configfile") + 1] == "config/test.yaml"
+
+
+def test_provisioned_run_gets_cache_flags_and_env_before_configfile(
+    db: Session, origin_repo: Path, pixi: _Pixi
+) -> None:
+    project = _project(db)
+    _materialize_clone(project, origin_repo)
+    run = _queued_run(db, project, str(origin_repo), configfile="config/test.yaml")
+
+    _execute(run)
+
+    argv = pixi.argv()
+    cache_dir = str(snakemake_cache_dir())
+    cache_index = argv.index("--cache")
+    assert argv[cache_index : cache_index + 3] == [
+        "--cache",
+        "--local-storage-prefix",
+        storage_prefix_path(cache_dir),
+    ]
+    assert cache_index < argv.index("--configfile")
+    assert pixi.env() == output_cache_path(cache_dir)
+    assert Path(output_cache_path(cache_dir)).is_dir()
+    assert Path(storage_prefix_path(cache_dir)).is_dir()
+
+
+def test_registered_project_run_gets_no_cache_flags_or_env(
+    db: Session, origin_repo: Path, pixi: _Pixi
+) -> None:
+    project = _project(db, path=str(origin_repo))
+    run = _queued_run(db, project, str(origin_repo))
+
+    _execute(run)
+
+    argv = pixi.argv()
+    assert "--cache" not in argv
+    assert "--local-storage-prefix" not in argv
+    assert pixi.env() == ""
 
 
 def test_flow_entry_configures_logging(

@@ -87,3 +87,36 @@ class TestLauncherConfigSSHRequirement:
 
         assert config.transport == "local"
         assert config.ssh is None
+
+
+class TestCacheDir:
+    def test_from_yaml(self, tmp_path, monkeypatch):
+        config_path = tmp_path / "config.yaml"
+        config_path.write_text("cache_dir: /data/cache\n")
+        monkeypatch.delenv("SNAKEDISPATCH_CACHE_DIR", raising=False)
+
+        config = load_config(str(config_path))
+
+        assert config.cache_dir == "/data/cache"
+
+    def test_env_overrides_yaml(self, tmp_path, monkeypatch):
+        config_path = tmp_path / "config.yaml"
+        config_path.write_text("cache_dir: /data/cache\n")
+        monkeypatch.setenv("SNAKEDISPATCH_CACHE_DIR", "/other/cache")
+
+        config = load_config(str(config_path))
+
+        assert config.cache_dir == "/other/cache"
+
+    def test_unset_stays_none(self, tmp_path, monkeypatch):
+        monkeypatch.delenv("SNAKEDISPATCH_CACHE_DIR", raising=False)
+
+        config = load_config(str(tmp_path / "does-not-exist.yaml"))
+
+        assert config.cache_dir is None
+
+    def test_relative_value_fails_validation(self, monkeypatch):
+        monkeypatch.setenv("SNAKEDISPATCH_CACHE_DIR", "relative/cache")
+
+        with pytest.raises(ValidationError):
+            LauncherConfig()
