@@ -15,6 +15,12 @@ from snakedispatch.transport import CommandResult, Transport, TransportError
 class LocalTransport(Transport):
     """Executes everything as a subprocess of the current machine."""
 
+    def __init__(self) -> None:
+        # Detached runs we spawned, kept so we can reap them. An unreaped
+        # child lingers as a zombie whose group leader still answers
+        # `killpg(.., 0)`, masking a killed run as alive (see kill_group).
+        self._spawned: dict[int, subprocess.Popen[bytes]] = {}
+
     async def run(
         self,
         cmd: str,
@@ -48,7 +54,11 @@ class LocalTransport(Transport):
     async def spawn_detached(self, script: str, *, cwd: str) -> None:
         # Own session instead of nohup, macOS nohup dies with "can't detach
         # from console" under launchd services such as the CI runner.
-        await asyncio.to_thread(
+        # Drop any that have since finished so the map stays bounded and
+        # their zombies get reaped (poll()) rather than masking a run's group.
+        for done in [p for p, proc in self._spawned.items() if proc.poll() is not None]:
+            del self._spawned[done]
+        proc = await asyncio.to_thread(
             subprocess.Popen,
             ["bash", script],
             cwd=cwd,
@@ -57,6 +67,7 @@ class LocalTransport(Transport):
             stderr=subprocess.DEVNULL,
             start_new_session=True,
         )
+        self._spawned[proc.pid] = proc
 
     async def write_file(
         self, path: str, content: str, *, executable: bool = False
@@ -92,6 +103,11 @@ class LocalTransport(Transport):
 
     async def kill_group(self, pid: int, signal: int) -> bool:
         def _kill() -> bool:
+            # Reap first if this is one of ours and it has exited, else its
+            # zombie leader would still answer killpg and read as alive.
+            proc = self._spawned.get(pid)
+            if proc is not None and proc.poll() is not None:
+                del self._spawned[pid]
             try:
                 os.killpg(os.getpgid(pid), signal)
             except ProcessLookupError:
