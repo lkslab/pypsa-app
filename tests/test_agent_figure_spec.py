@@ -1,0 +1,379 @@
+"""figure_spec: the pure validator for the assistant's figure.json artifact.
+
+One case per rule in the artifact contract (.docs/assistant-chart-figures/spec.md),
+plus the multiple-findings and render_findings behaviors. `validate_figure` never
+stops at the first finding, so most cases assert a specific finding is present in
+an otherwise-minimal artifact rather than that it is the only one.
+"""
+
+import json
+from typing import Any
+
+import pytest
+
+from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.services.agent.figure_spec import (
+    SERIES_TYPES,
+    FigureSpecError,
+    Finding,
+    render_findings,
+    validate_figure,
+)
+
+MAX_BYTES = 10 * 1024 * 1024
+
+
+def _minimal_option() -> dict[str, Any]:
+    return {
+        "dataset": [{"id": "ldc"}],
+        "xAxis": {"type": "value"},
+        "yAxis": {"type": "value"},
+        "series": [
+            {"type": "line", "datasetId": "ldc", "encode": {"x": "hour", "y": "v"}}
+        ],
+        "tooltip": {"trigger": "axis", "formatter": "{b}: {c} GW"},
+    }
+
+
+def _minimal_datasets() -> dict[str, Any]:
+    return {"ldc": {"columns": ["hour", "v"], "rows": [[1, 98.2], [2, 97.9]]}}
+
+
+def _figure(**overrides: Any) -> dict[str, Any]:
+    payload: dict[str, Any] = {
+        "version": 1,
+        "option": _minimal_option(),
+        "datasets": _minimal_datasets(),
+    }
+    payload.update(overrides)
+    return payload
+
+
+def _encode(payload: dict[str, Any]) -> bytes:
+    return json.dumps(payload).encode()
+
+
+def _findings(payload: dict[str, Any], max_bytes: int = MAX_BYTES) -> list[Finding]:
+    with pytest.raises(FigureSpecError) as exc_info:
+        validate_figure(_encode(payload), max_bytes=max_bytes)
+    return exc_info.value.findings
+
+
+def _by_path(findings: list[Finding], path: str) -> Finding:
+    matches = [f for f in findings if f.path == path]
+    assert matches, f"no finding at {path!r}, got {[f.path for f in findings]}"
+    return matches[0]
+
+
+def test_minimal_valid_artifact_passes() -> None:
+    spec = validate_figure(_encode(_figure()), max_bytes=MAX_BYTES)
+    assert spec.option["series"][0]["type"] == "line"
+    assert spec.datasets["ldc"].columns == ["hour", "v"]
+    assert spec.datasets["ldc"].rows == [[1, 98.2], [2, 97.9]]
+
+
+def test_figure_spec_error_is_domain_error_with_422() -> None:
+    with pytest.raises(FigureSpecError) as exc_info:
+        validate_figure(b"not json", max_bytes=MAX_BYTES)
+    err = exc_info.value
+    assert isinstance(err, DomainError)
+    assert err.status_code == 422
+    assert err.detail == f"figure.json rejected: {len(err.findings)} findings"
+
+
+def test_rejects_invalid_json() -> None:
+    findings = []
+    with pytest.raises(FigureSpecError) as exc_info:
+        validate_figure(b"{not valid json", max_bytes=MAX_BYTES)
+    findings = exc_info.value.findings
+    assert len(findings) == 1
+    assert findings[0].path == ""
+
+
+def test_rejects_non_object_root() -> None:
+    with pytest.raises(FigureSpecError) as exc_info:
+        validate_figure(b"[1, 2, 3]", max_bytes=MAX_BYTES)
+    findings = exc_info.value.findings
+    assert _by_path(findings, "").message
+
+
+def test_rejects_version_not_1() -> None:
+    findings = _findings(_figure(version=2))
+    assert _by_path(findings, "version")
+
+
+def test_rejects_missing_version() -> None:
+    payload = _figure()
+    del payload["version"]
+    findings = _findings(payload)
+    assert _by_path(findings, "version")
+
+
+def test_rejects_option_not_object() -> None:
+    findings = _findings(_figure(option="not an object"))
+    assert _by_path(findings, "option")
+
+
+def test_rejects_datasets_not_object() -> None:
+    findings = _findings(_figure(datasets=["not", "a", "dict"]))
+    assert _by_path(findings, "datasets")
+
+
+def test_rejects_string_at_function_only_path() -> None:
+    option = _minimal_option()
+    option["tooltip"]["valueFormatter"] = "{value} GW"
+    findings = _findings(_figure(option=option))
+    finding = _by_path(findings, "option.tooltip.valueFormatter")
+    assert "formatter" in finding.fix
+
+
+def test_function_only_path_strips_base_option_prefix() -> None:
+    option = _minimal_option()
+    option["baseOption"] = {"tooltip": {"valueFormatter": "{value} GW"}}
+    findings = _findings(_figure(option=option))
+    assert _by_path(findings, "option.baseOption.tooltip.valueFormatter")
+
+
+def test_function_only_path_ignores_non_string_value() -> None:
+    # A dict (the JSON encoding closest to "not a plain string") at a
+    # function-only path is not flagged -- only a *string* triggers the rule,
+    # since that's the observed failure class (a template written where a
+    # function is required).
+    option = _minimal_option()
+    option["series"][0]["renderItem"] = {"not": "a string"}
+    spec = validate_figure(_encode(_figure(option=option)), max_bytes=MAX_BYTES)
+    assert spec.option["series"][0]["renderItem"] == {"not": "a string"}
+
+
+def test_rejects_less_than_in_formatter() -> None:
+    option = _minimal_option()
+    option["tooltip"]["formatter"] = "<b>{b}</b>: {c}"
+    findings = _findings(_figure(option=option))
+    assert _by_path(findings, "option.tooltip.formatter")
+
+
+def test_allows_formatter_without_less_than() -> None:
+    spec = validate_figure(_encode(_figure()), max_bytes=MAX_BYTES)
+    assert spec.option["tooltip"]["formatter"] == "{b}: {c} GW"
+
+
+@pytest.mark.parametrize(
+    "key",
+    ["link", "sublink"],
+)
+def test_rejects_blocked_title_keys(key: str) -> None:
+    option = _minimal_option()
+    option["title"] = {"text": "Chart", key: "https://example.com"}
+    findings = _findings(_figure(option=option))
+    assert _by_path(findings, f"option.title.{key}")
+
+
+def test_rejects_blocked_toolbox_key() -> None:
+    option = _minimal_option()
+    option["toolbox"] = {"show": True}
+    findings = _findings(_figure(option=option))
+    assert _by_path(findings, "option.toolbox")
+
+
+def test_rejects_blocked_graphic_key() -> None:
+    option = _minimal_option()
+    option["graphic"] = {"type": "text"}
+    findings = _findings(_figure(option=option))
+    assert _by_path(findings, "option.graphic")
+
+
+def test_rejects_blocked_dataset_transform_array_form() -> None:
+    option = _minimal_option()
+    option["dataset"] = [{"id": "ldc"}, {"transform": {"type": "sort"}}]
+    findings = _findings(_figure(option=option))
+    assert _by_path(findings, "option.dataset[1].transform")
+
+
+def test_rejects_blocked_dataset_transform_object_form() -> None:
+    option = _minimal_option()
+    option["dataset"] = {"id": "ldc", "transform": {"type": "sort"}}
+    findings = _findings(_figure(option=option))
+    assert _by_path(findings, "option.dataset.transform")
+
+
+def test_rejects_image_url_string() -> None:
+    option = _minimal_option()
+    option["series"][0]["symbol"] = "image://https://example.com/x.png"
+    findings = _findings(_figure(option=option))
+    assert _by_path(findings, "option.series[0].symbol")
+
+
+def test_rejects_background_color() -> None:
+    option = _minimal_option()
+    option["backgroundColor"] = "#fff"
+    findings = _findings(_figure(option=option))
+    assert _by_path(findings, "option.backgroundColor")
+
+
+def test_rejects_background_color_nested() -> None:
+    option = _minimal_option()
+    option["title"] = {"textStyle": {"backgroundColor": "#fff"}}
+    findings = _findings(_figure(option=option))
+    assert _by_path(findings, "option.title.textStyle.backgroundColor")
+
+
+def test_rejects_series_missing_type() -> None:
+    option = _minimal_option()
+    del option["series"][0]["type"]
+    findings = _findings(_figure(option=option))
+    assert _by_path(findings, "option.series[0].type")
+
+
+def test_rejects_series_unknown_type() -> None:
+    option = _minimal_option()
+    option["series"][0]["type"] = "not-a-real-type"
+    findings = _findings(_figure(option=option))
+    assert _by_path(findings, "option.series[0].type")
+
+
+def test_rejects_series_count_over_50() -> None:
+    option = _minimal_option()
+    option["series"] = [
+        {"type": "line", "datasetId": "ldc", "encode": {"x": "hour", "y": "v"}}
+        for _ in range(51)
+    ]
+    findings = _findings(_figure(option=option))
+    assert _by_path(findings, "option.series")
+
+
+def test_allows_series_count_at_50() -> None:
+    option = _minimal_option()
+    option["series"] = [
+        {"type": "line", "datasetId": "ldc", "encode": {"x": "hour", "y": "v"}}
+        for _ in range(50)
+    ]
+    spec = validate_figure(_encode(_figure(option=option)), max_bytes=MAX_BYTES)
+    assert len(spec.option["series"]) == 50
+
+
+def test_rejects_dataset_entry_id_without_source_missing_from_datasets() -> None:
+    option = _minimal_option()
+    option["dataset"] = [{"id": "unknown-id"}]
+    del option["series"][0]["datasetId"]
+    findings = _findings(_figure(option=option))
+    assert _by_path(findings, "option.dataset[0].id")
+
+
+def test_dataset_entry_with_source_does_not_require_datasets_entry() -> None:
+    option = _minimal_option()
+    option["dataset"] = [{"source": [["hour", "v"], [1, 2]]}]
+    del option["series"][0]["datasetId"]
+    option["series"][0]["type"] = "line"
+    spec = validate_figure(_encode(_figure(option=option)), max_bytes=MAX_BYTES)
+    assert spec.option["dataset"] == [{"source": [["hour", "v"], [1, 2]]}]
+
+
+def test_rejects_unresolved_series_dataset_id() -> None:
+    option = _minimal_option()
+    option["series"][0]["datasetId"] = "does-not-exist"
+    findings = _findings(_figure(option=option))
+    assert _by_path(findings, "option.series[0].datasetId")
+
+
+def test_series_dataset_id_resolves_against_top_level_datasets_map() -> None:
+    # datasetId can resolve via the `datasets` map alone, without a matching
+    # option.dataset entry -- the client fills option.dataset from datasets.
+    option = _minimal_option()
+    option["dataset"] = [{"id": "other"}]
+    option["series"][0]["datasetId"] = "ldc"
+    payload = _figure(
+        option=option,
+        datasets={"other": {"columns": ["a"], "rows": [[1]]}, **_minimal_datasets()},
+    )
+    spec = validate_figure(_encode(payload), max_bytes=MAX_BYTES)
+    assert spec.option["series"][0]["datasetId"] == "ldc"
+
+
+def test_rejects_dataset_rows_not_matching_columns_length() -> None:
+    payload = _figure(
+        datasets={"ldc": {"columns": ["hour", "v"], "rows": [[1, 2], [1, 2, 3]]}}
+    )
+    findings = _findings(payload)
+    assert _by_path(findings, "datasets.ldc.rows[1]")
+
+
+def test_rejects_total_cells_over_200000() -> None:
+    columns = ["a", "b"]
+    rows = [[i, i] for i in range(100_001)]  # 200_002 cells
+    payload = _figure(datasets={"ldc": {"columns": columns, "rows": rows}})
+    findings = _findings(payload)
+    assert _by_path(findings, "datasets")
+
+
+def test_rejects_option_over_256kb() -> None:
+    option = _minimal_option()
+    option["series"][0]["data"] = ["x" * 1000 for _ in range(300)]
+    findings = _findings(_figure(option=option))
+    assert _by_path(findings, "option")
+
+
+def test_rejects_input_over_max_bytes() -> None:
+    payload = _encode(_figure())
+    with pytest.raises(FigureSpecError) as exc_info:
+        validate_figure(payload, max_bytes=len(payload) - 1)
+    assert _by_path(exc_info.value.findings, "")
+
+
+def test_multiple_findings_are_all_reported() -> None:
+    option = _minimal_option()
+    option["toolbox"] = {"show": True}
+    option["backgroundColor"] = "#fff"
+    del option["series"][0]["type"]
+    findings = _findings(_figure(option=option, version=2))
+    paths = {f.path for f in findings}
+    assert paths == {
+        "version",
+        "option.toolbox",
+        "option.backgroundColor",
+        "option.series[0].type",
+    }
+
+
+def test_render_findings_one_line_per_finding() -> None:
+    findings = [
+        Finding(
+            path="option.toolbox",
+            message="toolbox is not allowed",
+            fix="remove toolbox",
+        ),
+        Finding(path="version", message="version must be 1", fix="set version to 1"),
+    ]
+    rendered = render_findings(findings)
+    lines = rendered.splitlines()
+    assert lines == [
+        "option.toolbox: toolbox is not allowed. remove toolbox",
+        "version: version must be 1. set version to 1",
+    ]
+
+
+def test_series_types_cover_expected_names() -> None:
+    expected = {
+        "line",
+        "bar",
+        "pie",
+        "scatter",
+        "effectScatter",
+        "radar",
+        "tree",
+        "treemap",
+        "sunburst",
+        "boxplot",
+        "candlestick",
+        "heatmap",
+        "map",
+        "parallel",
+        "lines",
+        "graph",
+        "sankey",
+        "funnel",
+        "gauge",
+        "pictorialBar",
+        "themeRiver",
+        "custom",
+    }
+    assert expected <= SERIES_TYPES
