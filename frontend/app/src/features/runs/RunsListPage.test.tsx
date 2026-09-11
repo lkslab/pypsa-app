@@ -101,9 +101,9 @@ describe("RunsListPage dirty marker", () => {
 })
 
 /**
- * Runs are the assistant's to start now, so the page offers no way to launch or
- * repeat one. What stays is viewing and the lifecycle actions the assistant has
- * no tool for: cancel, delete, publish.
+ * Runs are the assistant's to start now, so the page offers no launch or rerun.
+ * Viewing stays, and so do the lifecycle actions the assistant has no tool for
+ * (cancel, delete, publish).
  */
 describe("RunsListPage without manual run creation", () => {
   const setupRows = (rows: (typeof RUN)[]) => {

@@ -92,7 +92,7 @@ function untitledName(projects: ProjectResponse[]): string {
 
 /**
  * Names a project, opens a chat inside it, then navigates there. The workspace
- * stays empty — the assistant clones a workflow into it on request. Only the
+ * stays empty, the assistant clones a workflow into it on request. Only the
  * create step blocks the click.
  */
 function NewProjectLauncher({

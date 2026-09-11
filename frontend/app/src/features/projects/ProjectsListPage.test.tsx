@@ -186,9 +186,8 @@ describe("ProjectsListPage in local mode", () => {
 })
 
 /**
- * The one-click way into a project. It leaves behind a project and a session
- * inside it, then lands on the chat. The workspace stays empty — no workflow is
- * cloned at creation, the assistant does that later on request.
+ * The one-click way into a project. It leaves a project and a session behind and
+ * lands on the chat, cloning no workflow. The assistant clones one later.
  */
 describe("ProjectsListPage new project launcher", () => {
   const NEW_ID = "44444444-4444-4444-4444-444444444444"
@@ -243,9 +242,8 @@ describe("ProjectsListPage new project launcher", () => {
 
     await waitFor(() => expect(location()).toBe(`/projects/${NEW_ID}`))
     expect(useWorkspaceLayout.getState().activeSessions[NEW_ID]).toBe("s9")
-    // No workflow is cloned at creation: the workspace endpoint is never hit.
+    // No workflow is cloned at creation, so the workspace endpoint is never hit.
     expect(workspacePosts()).toHaveLength(0)
-    // Exactly one project is created for the click.
     expect(
       http.requests.filter((r) => r.method === "POST" && r.path === "/api/v1/projects/"),
     ).toHaveLength(1)

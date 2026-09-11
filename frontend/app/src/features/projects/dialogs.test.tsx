@@ -187,8 +187,8 @@ describe("OpenLocalDialog", () => {
   })
 })
 
-// The height-constraint chain (issue #155) and the row-render shielding are the
-// FileChooser's own concern, exercised through OpenLocalDialog which still mounts it.
+// The height-constraint chain (issue #155) is the FileChooser's own concern,
+// exercised through OpenLocalDialog which still mounts it.
 it("keeps the height constraint chain from the dialog down to the file list", async () => {
   const http = localSetup()
   http.route("/api/v1/projects/browse", () => ({
