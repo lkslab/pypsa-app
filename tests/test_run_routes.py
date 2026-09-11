@@ -4,9 +4,7 @@ Runs are seeded in a terminal status so the detail route does not try to sync
 from a Snakedispatch backend that does not exist in a test.
 """
 
-import json
 import shutil
-import sqlite3
 import threading
 import time
 import uuid
@@ -27,19 +25,21 @@ from pypsa_app.backend.models import (
     AgentSession,
     Project,
     Run,
+    RunJob,
+    RunJobStatus,
     RunStatus,
     SnakedispatchBackend,
     User,
     UserRole,
     Visibility,
 )
-from pypsa_app.backend.services import run_dispatch
+from pypsa_app.backend.services import run_dispatch, run_logs, run_storage
 from pypsa_app.backend.services.backend_registry import LOCAL_BACKEND_URL
 from pypsa_app.backend.services.project_workdir import project_dir
-from pypsa_app.backend.services.run_live import snkmt_db_path
 from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
 from pypsa_app.backend.tasks import run_flow
-from snakedispatch.models import JobCreate, JobStatusResponse, TailResponse
+from snakedispatch.models import JobCreate, JobStatusResponse
+from tests.helpers.compute import FakeComputeBackend, install_fake_backend
 from tests.helpers.git import git
 
 pytestmark = pytest.mark.prefect
@@ -633,184 +633,7 @@ def test_hpc_run_creation_returns_queued_with_the_flow_run_id(
     assert row.git_sha == "a" * 40
 
 
-# --- local-backend live surfaces: logs, cancel, delete, workflow tab ------
-
-
-def _run_log_emitting_flow(messages: list[str] | None = None) -> uuid.UUID:
-    """Drive a tiny flow that logs the given messages to completion, return its id.
-
-    run_live.prefect_log_sse/prefect_log_text only key off the flow run's id,
-    not what flow produced it, so a small ad-hoc flow (the same pattern
-    test_agent_resume.py uses for its own local-run log-tail test) is exactly
-    as valid a fixture as driving the real run-workflow-local flow through a
-    git clone and a pixi shim, without that flow's own startup cost.
-    """
-    from prefect import flow, get_run_logger
-    from prefect.client.orchestration import get_client
-    from prefect.flow_engine import run_flow
-
-    lines = messages if messages is not None else ["line one", "line two"]
-
-    @flow(name="test-run-routes-log-flow")
-    def _log_flow() -> None:
-        logger = get_run_logger()
-        for line in lines:
-            logger.info(line)
-
-    with get_client(sync_client=True) as client:
-        flow_run = client.create_flow_run(_log_flow)
-    run_flow(_log_flow, flow_run=flow_run)
-    return flow_run.id
-
-
-def _add_local_run_for_flow(db: Session, owner: User, flow_run_id: uuid.UUID) -> Run:
-    run = Run(
-        id=flow_run_id,
-        user_id=owner.id,
-        workflow="local-log-test",
-        status=RunStatus.COMPLETED,
-        visibility=Visibility.PRIVATE,
-    )
-    db.add(run)
-    db.commit()
-    return run
-
-
-def test_local_run_logs_sse_stream_yields_lines_and_terminates(
-    app: FastAPI, db: Session
-) -> None:
-    run = _add_local_run_for_flow(db, admin_user(db), _run_log_emitting_flow())
-
-    res = TestClient(app).get(f"/runs/{run.id}/logs")
-
-    assert res.status_code == 200
-    assert res.headers["content-type"].startswith("text/event-stream")
-    body = res.text
-    assert "data: line one\n\n" in body
-    assert "data: line two\n\n" in body
-    assert body.endswith("event: done\ndata: \n\n")
-
-
-def test_local_run_logs_text_format_returns_plain_text(
-    app: FastAPI, db: Session
-) -> None:
-    run = _add_local_run_for_flow(db, admin_user(db), _run_log_emitting_flow())
-
-    res = TestClient(app).get(f"/runs/{run.id}/logs", params={"format": "text"})
-
-    assert res.status_code == 200
-    assert res.headers["content-type"].startswith("text/plain")
-    assert "line one" in res.text
-    assert "line two" in res.text
-    assert "data:" not in res.text
-    assert "event:" not in res.text
-
-
-def test_local_run_logs_paginate_past_the_servers_page_cap(
-    app: FastAPI, db: Session
-) -> None:
-    """More lines than the server's single-page read_logs limit must not be
-    silently truncated at that cap."""
-    lines = [f"pageline-{i}" for i in range(250)]
-    run = _add_local_run_for_flow(db, admin_user(db), _run_log_emitting_flow(lines))
-
-    res = TestClient(app).get(f"/runs/{run.id}/logs", params={"format": "text"})
-
-    assert res.status_code == 200
-    # Prefect's own flow-lifecycle lines ("Beginning flow run...", "Finished
-    # in state...") share the stream; filter down to this test's own content.
-    body_lines = [
-        line for line in res.text.splitlines() if line.startswith("pageline-")
-    ]
-    assert body_lines == lines
-
-
-def test_local_run_logs_settle_quickly_once_drained(app: FastAPI, db: Session) -> None:
-    """A finished flow with nothing left to drain must not burn the full
-    absolute drain ceiling on every read."""
-    run = _add_local_run_for_flow(db, admin_user(db), _run_log_emitting_flow())
-
-    start = time.monotonic()
-    res = TestClient(app).get(f"/runs/{run.id}/logs", params={"format": "text"})
-    elapsed = time.monotonic() - start
-
-    assert res.status_code == 200
-    assert elapsed < 5.0
-
-
-async def test_local_run_logs_text_stream_yields_incrementally() -> None:
-    """The text branch reads as a real stream of chunks, not one joined string
-    computed to completion before the first byte goes out."""
-    from pypsa_app.backend.services import run_live
-
-    flow_run_id = _run_log_emitting_flow(["chunk-one", "chunk-two", "chunk-three"])
-
-    chunks = [chunk async for chunk in run_live.prefect_log_text_stream(flow_run_id)]
-    # Prefect's own flow-lifecycle lines share the stream; filter down to
-    # this test's own content, which must still arrive as separate chunks.
-    own_chunks = [c for c in chunks if c.startswith(b"chunk-")]
-
-    assert own_chunks == [b"chunk-one\n", b"chunk-two\n", b"chunk-three\n"]
-
-
-def test_local_run_logs_sse_splits_multiline_messages(
-    app: FastAPI, db: Session
-) -> None:
-    """A message with embedded newlines (a traceback) must not read as bare
-    SSE control lines, and must not truncate at the first embedded newline."""
-    message = "boom\nevent: pwned\nsecond line survives"
-    run = _add_local_run_for_flow(db, admin_user(db), _run_log_emitting_flow([message]))
-
-    res = TestClient(app).get(f"/runs/{run.id}/logs")
-
-    assert res.status_code == 200
-    body = res.text
-    # Every physical line of the message is its own prefixed `data:` line.
-    assert "data: boom\n" in body
-    assert "data: event: pwned\n" in body
-    assert "data: second line survives\n" in body
-    # Never a bare, unprefixed "event:" line — that would read as real SSE
-    # control syntax and could terminate or corrupt the stream.
-    assert "\nevent: pwned\n" not in body
-
-
-async def test_local_run_logs_stop_on_terminal_app_row_even_if_flow_run_never_settles(
-    db: Session,
-) -> None:
-    """The zombie scenario the heartbeat work catches: a SIGKILLed worker
-    leaves its flow run RUNNING in Prefect forever, but the reconcile poller
-    still marks the app row terminal off the stale heartbeat. The log
-    collector must stop on that alone — agent_resume's log tail blocks a
-    resume thread on exactly this call, so a stuck poll here is a
-    permanently lost resume."""
-    from prefect import flow
-    from prefect.client.orchestration import get_client
-    from prefect.client.schemas.objects import StateType
-    from prefect.states import State
-
-    from pypsa_app.backend.services import run_live
-
-    @flow(name="test-zombie-flow")
-    def _zombie_flow() -> None:
-        pass
-
-    with get_client(sync_client=True) as client:
-        flow_run = client.create_flow_run(_zombie_flow)
-    async with get_client() as client:
-        await client.set_flow_run_state(
-            flow_run.id, State(type=StateType.RUNNING), force=True
-        )
-
-    run = _add_local_run_for_flow(db, admin_user(db), flow_run.id)
-    run.status = RunStatus.CRASHED
-    db.commit()
-
-    start = time.monotonic()
-    text = await run_live.prefect_log_text(flow_run.id)
-    elapsed = time.monotonic() - start
-
-    assert elapsed < 5.0
-    assert text == ""
+# --- error/failed_job, app-side logs, jobs, cancel, delete ---------------
 
 
 def _add_hpc_backend(db: Session) -> SnakedispatchBackend:
@@ -822,168 +645,151 @@ def _add_hpc_backend(db: Session) -> SnakedispatchBackend:
     return b
 
 
-def test_hpc_pre_submit_logs_wait_for_the_job_id_then_proxy_snakedispatch(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+def test_get_run_carries_error_and_failed_job_for_a_run_with_a_failed_job_row(
+    app: FastAPI, db: Session
 ) -> None:
-    """An HPC run with no job id yet is mid-dispatch, not local: the route
-    must not fall into the Prefect-log branch and stay there for the run's
-    whole life (the frontend opens this stream once on mount). It waits for
-    the wrapper flow's submit call to land, then proxies the real
-    Snakedispatch job logs."""
-    from pypsa_app.backend.services import run_live
-
-    monkeypatch.setattr(run_live, "HPC_SUBMIT_POLL_INTERVAL", 0.02)
-
-    owner = admin_user(db)
-    hpc_backend = _add_hpc_backend(db)
-    project = add_pinned_project(db, owner, "https://example.invalid/wf.git")
-    run = Run(
-        id=uuid.uuid4(),
-        user_id=owner.id,
-        backend_id=hpc_backend.id,
-        project_id=project.id,
-        workflow="pypsa-eur",
-        status=RunStatus.QUEUED,
-    )
-    db.add(run)
+    run = add_run(db, admin_user(db))
+    run.error = "solve_network failed"
     db.commit()
-    run_id = run.id
-    # The launcher is keyed by the run's own id, so a submitted job's id is
-    # always ``run_id``.
-    job_id = run_id
-
-    class _StubClient:
-        def tail(
-            self, jid: str, workdir: str, stream: str, offset: int, limit: int = 65536
-        ) -> TailResponse:
-            assert jid == str(job_id)
-            assert workdir == str(project_dir(project))
-            assert stream == "console"
-            if offset == 0:
-                return TailResponse(
-                    stream="console",
-                    offset=0,
-                    next_offset=13,
-                    data="hpc log line\n",
-                    exited=False,
-                )
-            return TailResponse(
-                stream="console",
-                offset=offset,
-                next_offset=offset,
-                data="",
-                exited=True,
-            )
-
-    monkeypatch.setattr(
-        app.state.backend_registry, "require_backend", lambda _bid: _StubClient()
+    db.add(
+        RunJob(
+            run_id=run.id,
+            snakemake_job_id=1,
+            rule="solve_network",
+            status=RunJobStatus.FAILED,
+            error_message="it broke",
+        )
     )
+    db.commit()
 
-    def _mark_submitted_soon() -> None:
-        time.sleep(0.1)
-        with new_session() as s:
-            row = s.get(Run, run_id)
-            row.git_sha = "a" * 40
-            s.commit()
-
-    threading.Thread(target=_mark_submitted_soon, daemon=True).start()
-
-    res = TestClient(app).get(f"/runs/{run_id}/logs", params={"format": "text"})
+    res = TestClient(app).get(f"/runs/{run.id}")
 
     assert res.status_code == 200
-    assert "hpc log line" in res.text
+    body = res.json()
+    assert body["error"] == "solve_network failed"
+    assert body["failed_job"]["snakemake_job_id"] == 1
+    assert body["failed_job"]["rule"] == "solve_network"
+    assert body["failed_job"]["error_message"] == "it broke"
 
 
-def test_hpc_logs_sse_yields_the_tailed_lines_and_a_done_event(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+def test_get_run_error_and_failed_job_are_null_by_default(
+    app: FastAPI, db: Session
 ) -> None:
-    """The SSE branch wraps ``iter_console_lines`` in the same SSE framing as
-    a local run's Prefect logs, and still ends with ``event: done``."""
-    owner = admin_user(db)
-    hpc_backend = _add_hpc_backend(db)
-    project = add_pinned_project(db, owner, "https://example.invalid/wf.git")
-    run = Run(
-        id=uuid.uuid4(),
-        user_id=owner.id,
-        backend_id=hpc_backend.id,
-        project_id=project.id,
-        workflow="pypsa-eur",
-        status=RunStatus.RUNNING,
-        git_sha="a" * 40,
-    )
-    db.add(run)
+    run = add_run(db, admin_user(db))
+
+    res = TestClient(app).get(f"/runs/{run.id}")
+
+    assert res.status_code == 200
+    body = res.json()
+    assert body["error"] is None
+    assert body["failed_job"] is None
+
+
+def test_get_run_jobs_returns_rows_aggregates_and_rulegraph(
+    app: FastAPI, db: Session
+) -> None:
+    run = add_run(db, admin_user(db))
+    run.rulegraph = {"nodes": ["solve_network"]}
     db.commit()
-    # The launcher is keyed by the run's own id, so a submitted job's id is
-    # always ``run.id``.
-    job_id = run.id
-
-    class _StubClient:
-        def __init__(self) -> None:
-            self._calls = 0
-
-        def tail(
-            self, jid: str, workdir: str, stream: str, offset: int, limit: int = 65536
-        ) -> TailResponse:
-            assert jid == str(job_id)
-            assert workdir == str(project_dir(project))
-            assert stream == "console"
-            self._calls += 1
-            if self._calls == 1:
-                return TailResponse(
-                    stream="console",
-                    offset=offset,
-                    next_offset=offset + 25,
-                    data="hpc line one\nhpc line two\n",
-                    exited=False,
-                )
-            return TailResponse(
-                stream="console",
-                offset=offset,
-                next_offset=offset,
-                data="",
-                exited=True,
-            )
-
-    monkeypatch.setattr(
-        app.state.backend_registry, "require_backend", lambda _bid: _StubClient()
+    db.add(
+        RunJob(
+            run_id=run.id,
+            snakemake_job_id=1,
+            rule="solve_network",
+            status=RunJobStatus.COMPLETED,
+            wall_seconds=1.5,
+        )
     )
+    db.add(
+        RunJob(
+            run_id=run.id,
+            snakemake_job_id=2,
+            rule="solve_network",
+            status=RunJobStatus.FAILED,
+        )
+    )
+    db.commit()
+
+    res = TestClient(app).get(f"/runs/{run.id}/jobs")
+
+    assert res.status_code == 200
+    body = res.json()
+    assert [j["snakemake_job_id"] for j in body["jobs"]] == [1, 2]
+    assert len(body["rules"]) == 1
+    assert body["rules"][0]["rule"] == "solve_network"
+    assert body["rules"][0]["jobs"] == 2
+    assert body["rules"][0]["completed"] == 1
+    assert body["rules"][0]["failed"] == 1
+    assert body["rulegraph"] == {"nodes": ["solve_network"]}
+
+
+def test_get_run_jobs_404s_for_a_strangers_private_run(
+    app: FastAPI, db: Session
+) -> None:
+    run = add_run(db, add_user(db), Visibility.PRIVATE)
+    authenticate_as(app, add_user(db))
+
+    res = TestClient(app).get(f"/runs/{run.id}/jobs")
+
+    assert res.status_code == 404
+
+
+def test_run_logs_sse_yields_one_frame_per_line_and_ends_done_on_terminal_row(
+    app: FastAPI, db: Session
+) -> None:
+    """No backend, no Prefect, no job id: only the app-side console log and
+    the row's own (already-terminal) status."""
+    run = add_run(db, admin_user(db))
+    run_storage.append_console(run.id, "line one\nline two\n")
 
     res = TestClient(app).get(f"/runs/{run.id}/logs")
 
     assert res.status_code == 200
     assert res.headers["content-type"].startswith("text/event-stream")
     body = res.text
-    assert "data: hpc line one\n\n" in body
-    assert "data: hpc line two\n\n" in body
+    assert "data: line one\n\n" in body
+    assert "data: line two\n\n" in body
     assert body.endswith("event: done\ndata: \n\n")
 
 
-def test_hpc_submit_failure_falls_back_to_the_wrapper_flows_own_logs(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+def test_run_logs_text_format_returns_the_file_content(
+    app: FastAPI, db: Session
 ) -> None:
-    """A submit-time failure settles the row terminal without ever getting a
-    job id. The route must serve the wrapper flow's own Prefect logs (which
-    carry the failure) rather than waiting on a job id that will never come."""
-    from pypsa_app.backend.services import run_live
-
-    monkeypatch.setattr(run_live, "HPC_SUBMIT_POLL_INTERVAL", 0.02)
-    owner = admin_user(db)
-    hpc_backend = _add_hpc_backend(db)
-    flow_run_id = _run_log_emitting_flow(["submit failed: backend unreachable"])
-    run = Run(
-        id=flow_run_id,
-        user_id=owner.id,
-        backend_id=hpc_backend.id,
-        workflow="pypsa-eur",
-        status=RunStatus.FAILED,
-    )
-    db.add(run)
-    db.commit()
+    run = add_run(db, admin_user(db))
+    run_storage.append_console(run.id, "line one\nline two\n")
 
     res = TestClient(app).get(f"/runs/{run.id}/logs", params={"format": "text"})
 
     assert res.status_code == 200
-    assert "submit failed: backend unreachable" in res.text
+    assert res.headers["content-type"].startswith("text/plain")
+    assert res.text == "line one\nline two\n"
+
+
+def test_run_logs_on_a_running_row_with_an_empty_file_ends_once_flipped_terminal(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A run that has not launched yet (nothing in its log) streams nothing
+    until its row turns terminal, then ends — proof the log route needs no
+    job id at all to know when to stop."""
+    monkeypatch.setattr(run_logs, "LOG_POLL_INTERVAL", 0.01)
+    run = add_run(db, admin_user(db))
+    run.status = RunStatus.RUNNING
+    db.commit()
+    run_id = run.id
+
+    def _flip() -> None:
+        time.sleep(0.05)
+        with new_session() as s:
+            row = s.get(Run, run_id)
+            row.status = RunStatus.COMPLETED
+            s.commit()
+
+    threading.Thread(target=_flip, daemon=True).start()
+
+    res = TestClient(app).get(f"/runs/{run_id}/logs")
+
+    assert res.status_code == 200
+    assert res.text == "event: done\ndata: \n\n"
 
 
 def _new_local_flow_run_id() -> uuid.UUID:
@@ -1048,212 +854,110 @@ def test_local_run_delete_of_a_non_terminal_run_cancels_the_flow(
     assert flow_run.state.type.value == "CANCELLING"
 
 
-_SNKMT_SCHEMA = """
-CREATE TABLE workflows (
-    id TEXT PRIMARY KEY, snakefile TEXT, started_at TEXT, end_time TEXT,
-    status TEXT, command_line TEXT, dryrun INTEGER, rulegraph_data TEXT,
-    total_job_count INTEGER, jobs_finished INTEGER
-);
-CREATE TABLE rules (
-    id INTEGER PRIMARY KEY, name TEXT, workflow_id TEXT,
-    total_job_count INTEGER, jobs_finished INTEGER
-);
-CREATE TABLE jobs (
-    id INTEGER PRIMARY KEY, snakemake_id INTEGER, workflow_id TEXT,
-    rule_id INTEGER, wildcards TEXT, resources TEXT, shellcmd TEXT,
-    threads INTEGER, priority REAL, status TEXT, started_at TEXT,
-    end_time TEXT, group_id TEXT
-);
-CREATE TABLE files (
-    id INTEGER PRIMARY KEY, path TEXT, file_type TEXT, job_id INTEGER
-);
-CREATE TABLE errors (
-    id INTEGER PRIMARY KEY, timestamp TEXT, exception TEXT, location TEXT,
-    traceback TEXT, file TEXT, line INTEGER, rule_id INTEGER, workflow_id TEXT
-);
-"""
-_SNKMT_WORKFLOW_ID = "wf-test"
-
-
-def _write_snkmt_fixture_db(
-    project: Project, total: int = 1, finished: int = 1
+def test_cancel_calls_the_compute_backend_and_fires_the_callback_once(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Drop a small snkmt.db, matching the schema snakemake-logger-plugin-snkmt
-    writes, with one rule, one job, one file, and one error."""
-    db_path = snkmt_db_path(project)
-    db_path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(db_path))
-    conn.executescript(_SNKMT_SCHEMA)
-    rulegraph = json.dumps({"nodes": ["rule_a"], "edges": []})
-    conn.execute(
-        "INSERT INTO workflows VALUES (?,?,?,?,?,?,?,?,?,?)",
-        (
-            _SNKMT_WORKFLOW_ID,
-            "Snakefile",
-            "2025-06-01T10:00:00",
-            None,
-            "running",
-            "snakemake",
-            0,
-            rulegraph,
-            total,
-            finished,
-        ),
-    )
-    conn.execute(
-        "INSERT INTO rules VALUES (?,?,?,?,?)",
-        (1, "rule_a", _SNKMT_WORKFLOW_ID, 1, 1),
-    )
-    conn.execute(
-        "INSERT INTO jobs VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
-        (
-            1,
-            0,
-            _SNKMT_WORKFLOW_ID,
-            1,
-            None,
-            None,
-            "echo hello",
-            1,
-            0.0,
-            "finished",
-            "2025-06-01T10:00:05",
-            "2025-06-01T10:05:00",
-            None,
-        ),
-    )
-    conn.execute(
-        "INSERT INTO files VALUES (?,?,?,?)",
-        (1, "results/out.txt", "OUTPUT", 1),
-    )
-    conn.execute(
-        "INSERT INTO errors VALUES (?,?,?,?,?,?,?,?,?)",
-        (
-            1,
-            "2025-06-01T10:04:00",
-            "boom",
-            None,
-            "Traceback ...",
-            "Snakefile",
-            10,
-            1,
-            _SNKMT_WORKFLOW_ID,
-        ),
-    )
-    conn.commit()
-    conn.close()
+    from pypsa_app.backend.services import callback as callback_module
 
-
-def test_local_run_workflow_tab_returns_dag_and_rules_from_fixture_db(
-    app: FastAPI, db: Session
-) -> None:
+    calls: list[tuple[str, dict]] = []
+    monkeypatch.setattr(
+        callback_module, "_post", lambda url, payload: calls.append((url, payload))
+    )
     owner = admin_user(db)
     project = add_project(db, owner, Visibility.PRIVATE)
+    b = _add_hpc_backend(db)
+    fake = install_fake_backend(
+        monkeypatch,
+        FakeComputeBackend(statuses=[JobStatusResponse(job_id="x", state="running")]),
+    )
+    app.state.backend_registry.register(b.id, b.name, b.url)
     run = Run(
         id=uuid.uuid4(),
         user_id=owner.id,
-        backend_id=add_local_backend(db).id,
+        backend_id=b.id,
         project_id=project.id,
-        workflow="local-run",
-        status=RunStatus.COMPLETED,
+        workflow="pypsa-eur",
+        status=RunStatus.RUNNING,
+        callback_url="https://example.invalid/hook",
     )
     db.add(run)
     db.commit()
-    _write_snkmt_fixture_db(project)
 
-    res = TestClient(app).get(f"/runs/{run.id}/workflow")
+    res = TestClient(app).post(f"/runs/{run.id}/cancel")
 
     assert res.status_code == 200
-    body = res.json()
-    assert body["workflow_id"] == _SNKMT_WORKFLOW_ID
-    assert [r["name"] for r in body["rules"]] == ["rule_a"]
-    assert body["rules"][0]["jobs"][0]["shellcmd"] == "echo hello"
-    assert body["rules"][0]["jobs"][0]["files"] == [
-        {"path": "results/out.txt", "file_type": "OUTPUT"}
-    ]
-    assert body["rulegraph"]["nodes"] == ["rule_a"]
-    assert body["errors"][0]["exception"] == "boom"
+    db.refresh(run)
+    assert run.status == RunStatus.CANCELLED
+    assert run.completed_at is not None
+    assert fake.cancelled == [str(run.id)]
+    assert len(calls) == 1
+    assert calls[0][1]["status"] == "CANCELLED"
 
 
-def test_local_run_workflow_tab_404_without_a_db(app: FastAPI, db: Session) -> None:
+def test_delete_calls_the_backend_removes_job_rows_and_storage(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
     owner = admin_user(db)
     project = add_project(db, owner, Visibility.PRIVATE)
-    run = add_run(db, owner)
-    run.project_id = project.id
-    db.commit()
-
-    res = TestClient(app).get(f"/runs/{run.id}/workflow")
-
-    assert res.status_code == 404
-    assert res.json()["detail"] == "Workflow data not available for this run"
-
-
-def test_hpc_run_workflow_tab_404s_always(app: FastAPI, db: Session) -> None:
-    """The stateless launcher carries no DAG/rules data, so an HPC run's
-    workflow tab 404s unconditionally, no snkmt substitute to fall back to."""
-    owner = admin_user(db)
-    hpc_backend = _add_hpc_backend(db)
-    project = add_pinned_project(db, owner, "https://example.invalid/wf.git")
+    b = _add_hpc_backend(db)
+    fake = install_fake_backend(
+        monkeypatch,
+        FakeComputeBackend(
+            statuses=[JobStatusResponse(job_id="x", state="exited", exit_code=0)]
+        ),
+    )
+    app.state.backend_registry.register(b.id, b.name, b.url)
     run = Run(
         id=uuid.uuid4(),
         user_id=owner.id,
-        backend_id=hpc_backend.id,
+        backend_id=b.id,
         project_id=project.id,
         workflow="pypsa-eur",
         status=RunStatus.COMPLETED,
     )
     db.add(run)
     db.commit()
-
-    res = TestClient(app).get(f"/runs/{run.id}/workflow")
-
-    assert res.status_code == 404
-    assert res.json()["detail"] == "Workflow data not available for this run"
-
-
-def test_get_run_refreshes_job_counts_for_a_running_local_run(
-    app: FastAPI, db: Session
-) -> None:
-    owner = admin_user(db)
-    add_local_backend(db)
-    project = add_project(db, owner, Visibility.PRIVATE)
-    run = add_run(db, owner, workflow="local-run")
-    run.project_id = project.id
-    run.status = RunStatus.RUNNING
+    run_id = run.id
+    db.add(
+        RunJob(
+            run_id=run_id,
+            snakemake_job_id=1,
+            rule="solve",
+            status=RunJobStatus.COMPLETED,
+        )
+    )
     db.commit()
-    _write_snkmt_fixture_db(project, total=5, finished=2)
+    run_storage.append_console(run_id, "hello\n")
+    storage_dir = run_storage.run_dir(run_id)
+    assert storage_dir.is_dir()
 
-    res = TestClient(app).get(f"/runs/{run.id}")
+    res = TestClient(app).delete(f"/runs/{run_id}")
 
     assert res.status_code == 200
-    body = res.json()
-    assert body["total_job_count"] == 5
-    assert body["jobs_finished"] == 2
+    assert fake.deleted == [str(run_id)]
+    with new_session() as s:
+        assert s.get(Run, run_id) is None
+        assert s.scalars(select(RunJob).where(RunJob.run_id == run_id)).all() == []
+    assert not storage_dir.exists()
 
 
-def test_get_run_does_not_paint_a_queued_row_with_a_previous_runs_counts(
-    app: FastAPI, db: Session
+def test_delete_of_a_terminal_run_does_not_ask_prefect(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A project's snkmt db belongs to whichever run wrote it last.
+    from pypsa_app.backend.services import run_control
 
-    A freshly QUEUED run (no started_at yet) hasn't reset that db, so a
-    concurrent read must not attribute its predecessor's counts to it.
-    """
-    owner = admin_user(db)
-    project = add_project(db, owner, Visibility.PRIVATE)
-    run = add_run(db, owner, workflow="local-run")
-    run.project_id = project.id
-    run.status = RunStatus.QUEUED
-    db.commit()
-    # Left behind by a previous run on the same project.
-    _write_snkmt_fixture_db(project, total=5, finished=2)
+    calls: list[uuid.UUID] = []
 
-    res = TestClient(app).get(f"/runs/{run.id}")
+    async def _fake_cancel(run_id: uuid.UUID) -> None:
+        calls.append(run_id)
+
+    monkeypatch.setattr(run_control, "cancel_prefect_run", _fake_cancel)
+    run = add_run(db, admin_user(db))  # COMPLETED by default: terminal
+
+    res = TestClient(app).delete(f"/runs/{run.id}")
 
     assert res.status_code == 200
-    body = res.json()
-    assert body["total_job_count"] is None
-    assert body["jobs_finished"] is None
+    assert calls == []
 
 
 # --- registered projects run the working tree as-is ----------------------

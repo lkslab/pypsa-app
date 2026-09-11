@@ -1,7 +1,7 @@
 """HTTP-seam tests for the admin run endpoints, PATCH (owner/visibility) and
-DELETE (delete_run_and_remote).
+DELETE (``run_control.delete_run``).
 
-Runs are seeded terminal throughout, so delete_run_and_remote's Prefect-cancel
+Runs are seeded terminal throughout, so ``delete_run``'s Prefect-cancel
 branch (already covered under the ``prefect`` marker in test_run_routes.py)
 never fires here and this module needs no Prefect harness.
 """
@@ -53,9 +53,6 @@ def add_run(
     db: Session,
     owner: User,
     status: RunStatus = RunStatus.COMPLETED,
-    # A non-None git_sha is the launcher's own "a job exists" signal (see
-    # ``run_queries.delete_run_and_remote``), standing in for the old
-    # ``snakedispatch_job_id is not None`` check.
     git_sha: str | None = None,
     project_id: uuid.UUID | None = None,
 ) -> Run:

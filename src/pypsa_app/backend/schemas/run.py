@@ -129,12 +129,19 @@ class RunSummary(BaseModel):
 
 
 class RunJobFailure(BaseModel):
-    """Summary of a run's earliest failed job, surfaced on ``RunResponse``."""
+    """Summary of a run's earliest failed job, surfaced on ``RunResponse``.
+
+    ``from_attributes`` so it validates straight off a ``RunJob`` ORM row
+    (``Run.failed_job``'s return type), field-for-field the same names as
+    ``RunJobResponse``.
+    """
+
+    model_config = ConfigDict(from_attributes=True)
 
     snakemake_job_id: int
     rule: str
     wildcards: dict[str, Any] | None = None
-    message: str | None = None
+    error_message: str | None = None
     traceback: str | None = None
     log_path: str | None = None
 

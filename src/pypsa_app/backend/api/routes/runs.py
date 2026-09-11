@@ -1,9 +1,8 @@
 """Workflow run routes."""
 
-import asyncio
 import logging
 from collections.abc import Sequence
-from typing import Annotated, Any, Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from fastapi import Path as PathParam
@@ -24,10 +23,8 @@ from pypsa_app.backend.api.utils.streaming import file_download_response
 from pypsa_app.backend.models import (
     Permission,
     Run,
-    RunStatus,
     SnakedispatchBackend,
     User,
-    utcnow,
 )
 from pypsa_app.backend.pagination import FilteredListParams
 from pypsa_app.backend.permissions import can_modify
@@ -36,16 +33,14 @@ from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.schemas.run import (
     ConfigDeviationsResponse,
     RunCreate,
+    RunJobsResponse,
     RunListResponse,
     RunResponse,
     RunUpdate,
 )
-from pypsa_app.backend.services import run_remote
-from pypsa_app.backend.services.backend_registry import (
-    BackendRegistry,
-    is_local_backend,
-)
-from pypsa_app.backend.services.callback import send_after_response
+from pypsa_app.backend.services import run_control
+from pypsa_app.backend.services.backend_registry import BackendRegistry
+from pypsa_app.backend.services.callback import send_pending
 from pypsa_app.backend.services.config_deviations import compute_deviations
 from pypsa_app.backend.services.project_workdir import (
     has_workflow_clone,
@@ -57,17 +52,9 @@ from pypsa_app.backend.services.run_dispatch import (
     get_user_backends,
     resolve_run_target,
 )
-from pypsa_app.backend.services.run_live import (
-    NoWorkflowDataError,
-    await_hpc_job_id,
-    cancel_prefect_run,
-    local_run_workflow,
-    prefect_log_sse,
-    prefect_log_text_stream,
-    refresh_local_run,
-)
-from pypsa_app.backend.services.run_queries import delete_run_and_remote, list_runs_page
-from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
+from pypsa_app.backend.services.run_logs import console_sse, console_text
+from pypsa_app.backend.services.run_queries import list_runs_page
+from pypsa_app.backend.services.run_record import jobs_response
 from pypsa_app.backend.services.workdir_git import show_file
 from pypsa_app.backend.services.workspace import ensure_ground_truth
 from pypsa_app.backend.settings import settings
@@ -146,18 +133,27 @@ def list_runs(
 @router.get("/{run_id}")
 def get_run(
     auth: Annotated[Authorized[Run], Depends(require_run("read"))],
-    db: Annotated[Session, Depends(get_db)],
 ) -> RunResponse:
-    """Get run detail.
+    """Get run detail, read straight off the row.
 
-    Only a local run refreshes its job counts here. An HPC run's counts come
-    from the wrapper flow's own poll tick instead, so this route never
-    touches the Snakedispatch client.
+    Progress, job counts and status all come off the run's own flow
+    (``tasks/run_flow.py``, with the reconcile poller as crash net), so this
+    never refreshes anything live.
     """
-    run = auth.model
-    if run.status not in TERMINAL_STATUSES and is_local_backend(run.backend):
-        refresh_local_run(run, db)
-    return RunResponse.model_validate(run)
+    return RunResponse.model_validate(auth.model)
+
+
+@router.get("/{run_id}/jobs")
+def get_run_jobs(
+    auth: Annotated[Authorized[Run], Depends(require_run("read"))],
+    db: Annotated[Session, Depends(get_db)],
+) -> RunJobsResponse:
+    """Every ``run_jobs`` row for this run, plus per-rule aggregates and the DAG.
+
+    One query over the projected rows (``services/run_record.py``), identical
+    for a live and a finished run.
+    """
+    return jobs_response(db, auth.model)
 
 
 @router.get("/{run_id}/config", response_class=PlainTextResponse)
@@ -222,72 +218,23 @@ def update_run(
 @router.get("/{run_id}/logs")
 async def stream_run_logs(
     auth: Annotated[Authorized[Run], Depends(require_run("read"))],
-    registry: Annotated[BackendRegistry, Depends(get_backend_registry)],
     output_format: Annotated[
         Literal["text"] | None,
         Query(alias="format", description="'text' for plain text logs"),
     ] = None,
 ) -> StreamingResponse:
-    """Stream live logs via SSE, or plain text with ?format=text.
+    """Stream the run's app-side console log via SSE, or plain text with
+    ?format=text.
 
-    A local run has no launcher job to ask. Its logs live in Prefect, keyed
-    by the run's own id. An HPC run with no job submitted yet is mid-dispatch,
-    so this waits for the submission rather than falling into the Prefect
-    branch, where it would stay for the run's whole life since callers open
-    this stream once on mount and never re-branch.
+    Reads only ``services/run_logs.py``'s tail over the log file the flow
+    itself appended to (``services/run_storage.py``) plus the row's own
+    status; no backend and no Prefect involved. A run that has not launched
+    yet streams an empty file until its row turns terminal or lines land.
     """
-    run = auth.model
-    local = is_local_backend(run.backend)
-    submitted = not local and run.git_sha is not None
-    if not local and not submitted:
-        submitted = await await_hpc_job_id(run.id) is not None
-
-    if not submitted:
-        if output_format == "text":
-            return StreamingResponse(
-                prefect_log_text_stream(run.id), media_type="text/plain"
-            )
-        return StreamingResponse(
-            prefect_log_sse(run.id), media_type="text/event-stream"
-        )
-
-    if run.project is None:
-        raise HTTPException(404, "Run has no workdir to read logs from")
-    compute_backend = registry.require_backend(run.backend_id)
+    run_id = auth.model.id
     if output_format == "text":
-        return StreamingResponse(
-            run_remote.console_text(run, compute_backend), media_type="text/plain"
-        )
-    return StreamingResponse(
-        run_remote.console_sse(run, compute_backend), media_type="text/event-stream"
-    )
-
-
-@router.get("/{run_id}/workflow")
-def get_run_workflow(
-    auth: Annotated[Authorized[Run], Depends(require_run("read"))],
-) -> dict[str, Any]:
-    """Get workflow metadata (DAG, rules, jobs, errors) for a run.
-
-    Branches on the run's backend, not job-id presence. An HPC run with no
-    job id yet is mid-dispatch, not local, and must not read whatever the
-    project's local snkmt database happens to hold from an unrelated local
-    run. A single GET, polled by the frontend, so a pre-submit HPC run simply
-    404s until the wrapper flow's submit call lands rather than waiting here.
-
-    The stateless launcher carries no DAG/rules data of its own (it only
-    tracks one job's console and events streams), so an HPC run has no
-    substitute for this yet, 404 same as a run with no data at all.
-    """
-    run = auth.model
-    if is_local_backend(run.backend):
-        if run.project is None:
-            msg = "Workflow data not available for this run"
-            raise NoWorkflowDataError(msg)
-        return local_run_workflow(run.project)
-
-    msg = "Workflow data not available for this run"
-    raise NoWorkflowDataError(msg)
+        return StreamingResponse(console_text(run_id), media_type="text/plain")
+    return StreamingResponse(console_sse(run_id), media_type="text/event-stream")
 
 
 @router.get("/{run_id}/outputs/{path:path}")
@@ -318,31 +265,14 @@ def cancel_run(
 
     Every run, local or HPC, executes as a Prefect flow now, so stopping that
     flow is what actually tears down execution either way — the flow's own
-    teardown does the process killing (local) or the remote cancel (HPC's
-    ``finally``). The Snakedispatch cancel below is a courtesy on top of that
-    for an HPC run, best-effort: the flow's own poll loop would eventually
-    give up on a 404'd job regardless.
+    ``finally`` does the process killing (local) or the remote cancel (HPC).
+    ``run_control.cancel_run`` settles the row and hands back its callback,
+    sent here once the response itself has gone out.
     """
     run = auth.model
-
-    run_remote.cancel_remote_job(run, registry)
-
-    # Best-effort: Prefect orchestrates the actual transition. The row
-    # settles here regardless, so a UI waiting on this response sees
-    # CANCELLED even if the flow takes a moment to catch up, or if Prefect
-    # itself is unreachable right now — an outage here must not 500 the
-    # route after the Snakedispatch cancel above already went through, nor
-    # skip marking the row and firing its callback.
-    try:
-        asyncio.run(cancel_prefect_run(run.id))
-    except Exception:
-        logger.warning("Prefect cancel failed for run %s", run.id, exc_info=True)
-    if run.status not in TERMINAL_STATUSES:
-        run.status = RunStatus.CANCELLED
-        if run.completed_at is None:
-            run.completed_at = utcnow()
-        db.commit()
-        send_after_response(background_tasks, run)
+    pending = run_control.cancel_run(db, run, registry)
+    if pending is not None:
+        background_tasks.add_task(send_pending, pending)
 
     logger.info(
         "Run cancelled",
@@ -364,7 +294,7 @@ def delete_run(
     """Delete a run, cancel if still active, and delete the DB row."""
     run = auth.model
     run_id = str(run.id)
-    message = delete_run_and_remote(run, db, registry)
+    run_control.delete_run(db, run, registry)
 
     logger.info(
         "Run removed",
@@ -374,4 +304,4 @@ def delete_run(
         },
     )
 
-    return MessageResponse(message=message)
+    return MessageResponse(message="Run removed")

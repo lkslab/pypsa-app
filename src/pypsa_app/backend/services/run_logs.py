@@ -36,14 +36,13 @@ _CHUNK_SIZE = 65536
 def sse_frame(message: str) -> bytes:
     """Frame one log message as a single SSE event.
 
-    Shared by every console/log stream in the app (a local run's Prefect
-    lines in ``run_live.py``, an HPC run's Snakedispatch lines in
-    ``run_remote.py``, and this module's own console tail). A message with
-    embedded newlines (a traceback) needs one ``data:`` line per physical
-    line, mirroring sse-starlette's own framing, since a bare line that
-    happened to start with ``event:`` would otherwise read as SSE control
-    syntax instead of log content, and everything past the first embedded
-    blank line would silently vanish rather than continuing the same event.
+    Shared by this module's two tail generators, the one place any run's
+    console log gets SSE-framed. A message with embedded newlines (a
+    traceback) needs one ``data:`` line per physical line, mirroring
+    sse-starlette's own framing, since a bare line that happened to start
+    with ``event:`` would otherwise read as SSE control syntax instead of
+    log content, and everything past the first embedded blank line would
+    silently vanish rather than continuing the same event.
     """
     body = "".join(f"data: {part}\n" for part in message.split("\n"))
     return (body + "\n").encode()

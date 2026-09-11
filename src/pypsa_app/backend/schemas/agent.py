@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from pypsa_app.backend.models import DEFAULT_SESSION_NAME, RunStatus
 from pypsa_app.backend.referee.bundle import ModelName
 from pypsa_app.backend.referee.verdict import Stage, Verdict
+from pypsa_app.backend.schemas.run import RunJobFailure
 
 
 class TextPart(BaseModel):
@@ -185,6 +186,13 @@ class AgentRunStatusResponse(BaseModel):
     jobs_finished: int | None = None
     total_job_count: int | None = None
     completed_at: datetime | None = None
+    # Set only when a forced terminal fires, null for a run that ended
+    # through its own natural report.
+    status_reason: str | None = None
+    # The workflow-level failure message, null unless the run's `error` event fired.
+    error: str | None = None
+    # The run's earliest failed job, null for a run with no FAILED job row.
+    failed_job: RunJobFailure | None = None
 
 
 class AgentNetworkPromotedResponse(BaseModel):

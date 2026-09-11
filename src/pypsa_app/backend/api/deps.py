@@ -130,6 +130,7 @@ def load_run(db: Session, run_id: UUID) -> Run | None:
                 joinedload(Run.backend),
                 joinedload(Run.networks),
                 joinedload(Run.project),
+                joinedload(Run.jobs),
             )
             .where(Run.id == run_id)
         )

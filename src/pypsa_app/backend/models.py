@@ -627,6 +627,19 @@ class Run(Base, ProjectScoped):
         cascade="all, delete-orphan", order_by="RunJob.snakemake_job_id"
     )
 
+    @property
+    def failed_job(self) -> "RunJob | None":
+        """The run's earliest failed job, over the already-loaded ``jobs``.
+
+        Delegates to ``run_record.failed_job_of`` rather than duplicating its
+        tie-break rule. Imported lazily: ``services/run_record.py`` imports
+        this module at its own top level, so a top-level import back the
+        other way would be a cycle.
+        """
+        from pypsa_app.backend.services import run_record  # noqa: PLC0415
+
+        return run_record.failed_job_of(self)
+
 
 class TaskOwner(Base):
     """Who queued a background task, so its result is only served back to them.

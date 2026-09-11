@@ -49,7 +49,7 @@ from pypsa_app.backend.services.callback import (
     pending_callback,
     send_async,
 )
-from pypsa_app.backend.services.run_live import cancel_prefect_run
+from pypsa_app.backend.services.run_control import cancel_prefect_run
 from pypsa_app.backend.services.run_status import (
     REASON_NO_WORKER,
     REASON_RECORD_LOST,

@@ -16,7 +16,7 @@ from sqlalchemy import select
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Run, RunStatus, User
-from pypsa_app.backend.services import run_live, run_logs, run_storage
+from pypsa_app.backend.services import run_logs, run_storage
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -49,9 +49,8 @@ def _flip_terminal(run_id: uuid.UUID, status: RunStatus) -> None:
         db.commit()
 
 
-def test_sse_frame_moved_to_run_logs_and_reused_by_run_live() -> None:
+def test_sse_frame_formats_one_data_line_per_message() -> None:
     assert run_logs.sse_frame("hello") == b"data: hello\n\n"
-    assert run_live.sse_frame is run_logs.sse_frame
 
 
 async def test_console_sse_yields_one_frame_per_line_and_ends_with_done(

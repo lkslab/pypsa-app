@@ -26,6 +26,8 @@ from pypsa_app.backend.models import (
     Project,
     Report,
     Run,
+    RunJob,
+    RunJobStatus,
     RunStatus,
     SnakedispatchBackend,
     User,
@@ -1262,7 +1264,55 @@ def test_agent_run_status_reads_the_row(agent_client: TestClient, db: Session) -
         "jobs_finished": 3,
         "total_job_count": 10,
         "completed_at": None,
+        "status_reason": None,
+        "error": None,
+        "failed_job": None,
     }
+
+
+def test_agent_run_status_carries_status_reason_error_and_failed_job(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, session, _ = _mint_turn_with_project(db, user)
+    backend = _add_backend(db)
+    run = Run(
+        id=uuid.uuid4(),
+        user_id=user.id,
+        backend_id=backend.id,
+        agent_session_id=session.id,
+        workflow="x",
+        status=RunStatus.FAILED,
+        error="solve_network failed",
+        status_reason="The run exceeded the maximum allowed duration and was stopped",
+    )
+    db.add(run)
+    db.commit()
+    db.add(
+        RunJob(
+            run_id=run.id,
+            snakemake_job_id=1,
+            rule="solve_network",
+            status=RunJobStatus.FAILED,
+            error_message="boom",
+        )
+    )
+    db.commit()
+
+    r = agent_client.get(
+        f"{AGENT_PREFIX}/runs/{run.id}",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 200
+    body = r.json()
+    assert body["status_reason"] == (
+        "The run exceeded the maximum allowed duration and was stopped"
+    )
+    assert body["error"] == "solve_network failed"
+    assert body["failed_job"]["snakemake_job_id"] == 1
+    assert body["failed_job"]["rule"] == "solve_network"
+    assert body["failed_job"]["error_message"] == "boom"
 
 
 def test_agent_run_status_of_another_session_is_404(
