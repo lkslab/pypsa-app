@@ -1,19 +1,17 @@
 """The one Prefect flow every run executes as, local or HPC alike.
 
 One flow run is one app run: the flow-run id *is* ``Run.id``, so the flow
-takes no parameters and loads its own row instead of being handed one, the
-same convention the retired ``run_local.py``/``run_hpc.py`` each followed on
-their own. What used to be two flows (a local snakemake subprocess wrapper
-and a Snakedispatch submit/poll wrapper) is now one, because both now execute
-through the same synchronous ``ComputeBackend`` seam (``services/compute/``):
-``prepare`` validates the workdir, ``launch`` creates the job, ``monitor``
-polls its status and tails its console/events streams onto ``run_jobs`` rows
-(``services/run_record.py``) and the app-side console log
-(``services/run_storage.py``). Both fire the run's callback themselves on a
-fresh terminal transition, per ``apply_launcher_status``'s own contract
-(``services/run_status.py``); ``finalize`` is the catch-all for every other
-way the flow ends — a forced crash, a preparation failure, a submit-time
-exception, Prefect's own cancellation — and a guarded no-op otherwise.
+takes no parameters and loads its own row instead of being handed one. Local
+and HPC runs alike execute through the same synchronous ``ComputeBackend``
+seam (``services/compute/``): ``prepare`` validates the workdir, ``launch``
+creates the job, ``monitor`` polls its status and tails its console/events
+streams onto ``run_jobs`` rows (``services/run_record.py``) and the app-side
+console log (``services/run_storage.py``). Both fire the run's callback
+themselves on a fresh terminal transition, per ``apply_launcher_status``'s
+own contract (``services/run_status.py``); ``finalize`` is the catch-all for
+every other way the flow ends — a forced crash, a preparation failure, a
+submit-time exception, Prefect's own cancellation — and a guarded no-op
+otherwise.
 """
 
 from __future__ import annotations

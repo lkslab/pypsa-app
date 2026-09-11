@@ -153,8 +153,7 @@ def test_pinned_project_with_a_clone_dispatches_the_pinned_workflow(
     wait_for_create_calls(fake, 1)
     spec = fake.created[0][1]
     assert spec.workdir_path == str(provisioned_dir(project_id))
-    # No trace of the retired cache/import machinery: JobCreate has no such
-    # fields for them to leak onto in the first place.
+    # JobCreate has no cache/import fields for them to leak onto.
     for gone in ("cache", "cache_key", "cache_dirs", "import_networks", "local_path"):
         assert not hasattr(spec, gone)
 

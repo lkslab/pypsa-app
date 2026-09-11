@@ -326,9 +326,9 @@ def test_resume_passes_prompt_and_history_built_by_build_history(
 def test_resume_failed_run_includes_log_tail(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The log tail now comes from the app-side console log
+    """The log tail comes from the app-side console log
     (``services/run_storage.py``), the same file the flow appended to while
-    it ran, local or HPC alike — no backend or Prefect read left in this path.
+    it ran, local or HPC alike.
     """
     calls = _capture_start_turn(app, monkeypatch)
     user = add_user(db)
