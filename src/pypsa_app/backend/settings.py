@@ -113,6 +113,11 @@ class Settings(BaseSettings):
         """Root of the bundled knowledge base."""
         return KNOWLEDGE_ROOT
 
+    @property
+    def runs_path(self) -> Path:
+        """Root of the app-side per-run console log storage."""
+        return self.data_dir_path / "runs"
+
     # Observability
     log_format: Literal["text", "json"] | None = Field(
         default=None,
@@ -297,9 +302,9 @@ class Settings(BaseSettings):
         default=1,
         ge=1,
         description=(
-            "How many workflow runs execute at once. The HPC wrapper flow "
-            "only submits and polls, so a server worker can afford far more "
-            "than one."
+            "How many workflow runs execute at once. Every run, local or "
+            "HPC, only launches and polls a compute backend job, so a "
+            "server worker can afford far more than one."
         ),
         json_schema_extra={"category": "Runs"},
     )
@@ -315,8 +320,9 @@ class Settings(BaseSettings):
     pixi_path: str = Field(
         default="pixi",
         description=(
-            "Pixi executable a local-mode run uses to execute snakemake. "
-            "A bare name is resolved via PATH; a full path bypasses PATH lookup."
+            "Pixi executable the local compute backend uses to run snakemake "
+            "in-process. A bare name is resolved via PATH; a full path "
+            "bypasses PATH lookup."
         ),
         json_schema_extra={"category": "Runs"},
     )

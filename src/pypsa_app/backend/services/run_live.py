@@ -33,6 +33,7 @@ from pypsa_app.backend.services import local_workflow_db
 from pypsa_app.backend.services.project_workdir import (
     snkmt_db_path as _project_snkmt_db_path,
 )
+from pypsa_app.backend.services.run_logs import sse_frame
 from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
 
 if TYPE_CHECKING:
@@ -205,22 +206,6 @@ async def _collect_logs(flow_run_id: uuid.UUID) -> AsyncIterator[str]:
                 return
             if not new and elapsed >= _DRAIN_MIN_WAIT:
                 return
-
-
-def sse_frame(message: str) -> bytes:
-    """Frame one log message as a single SSE event.
-
-    Shared with ``services/run_remote.py``'s HPC console stream, both a local
-    run's Prefect log lines and an HPC run's Snakedispatch console lines need
-    the same framing. A message with embedded newlines (a traceback) needs
-    one ``data:`` line per physical line, mirroring sse-starlette's own
-    framing, since a bare line that happened to start with ``event:`` would
-    otherwise read as SSE control syntax instead of log content, and
-    everything past the first embedded blank line would silently vanish
-    rather than continuing the same event.
-    """
-    body = "".join(f"data: {part}\n" for part in message.split("\n"))
-    return (body + "\n").encode()
 
 
 async def prefect_log_sse(flow_run_id: uuid.UUID) -> AsyncIterator[bytes]:

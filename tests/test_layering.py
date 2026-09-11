@@ -135,6 +135,29 @@ _WORKDIR_ROOT_ALLOWED_FILES = frozenset(
 )
 
 
+_RUNS_PATH_NAME = frozenset({"runs_path"})
+_RUNS_PATH_ALLOWED_FILES = frozenset(
+    {
+        "pypsa_app/backend/settings.py",
+        "pypsa_app/backend/services/run_storage.py",
+    }
+)
+
+
+def test_runs_path_is_confined_to_settings_and_run_storage() -> None:
+    """`runs_path` never appears outside the two modules allowed to read it:
+    `run_storage.py` is the only reader, every caller goes through a run id
+    instead (`run_dir`, `console_log_path`, ...)."""
+    offenders = {
+        str(path.relative_to(SRC_ROOT)): hits
+        for path in sorted(PYPSA_APP_ROOT.rglob("*.py"))
+        if str(path.relative_to(SRC_ROOT)) not in _RUNS_PATH_ALLOWED_FILES
+        for hits in [names_and_attrs_of(path) & _RUNS_PATH_NAME]
+        if hits
+    }
+    assert not offenders, offenders
+
+
 def test_workdir_root_names_are_confined_to_settings_and_project_workdir() -> None:
     """`projects_path`/`projects_root`/`workdir_root` never appear outside the
     two modules allowed to read them, across the whole backend, the agent
