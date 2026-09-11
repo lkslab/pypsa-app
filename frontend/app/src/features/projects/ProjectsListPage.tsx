@@ -170,7 +170,7 @@ export default function ProjectsListPage() {
           {isLocal && (
             <Button variant="outline" onClick={() => showDialog({ kind: "open-local" })}>
               <FolderOpen className="size-4" />
-              Open from disk
+              Import project
             </Button>
           )}
           <NewProjectLauncher projects={data?.data ?? []} />

@@ -144,15 +144,15 @@ describe("ProjectsListPage", () => {
 describe("ProjectsListPage in local mode", () => {
   const registered = { ...project, name: "wf", path: "/home/ada/wf", path_missing: false }
 
-  it("offers Open from disk, which server mode has no filesystem for", async () => {
+  it("offers Import project, which server mode has no filesystem for", async () => {
     setup({ mode: "local" })
-    expect(await screen.findByRole("button", { name: /^open from disk$/i })).toBeInTheDocument()
+    expect(await screen.findByRole("button", { name: /^import project$/i })).toBeInTheDocument()
   })
 
-  it("keeps Open from disk off a server", async () => {
+  it("keeps Import project off a server", async () => {
     setup()
     await screen.findByText("Nordics 2040")
-    expect(screen.queryByRole("button", { name: /^open from disk$/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /^import project$/i })).not.toBeInTheDocument()
   })
 
   it("names the directory a registered project runs in", async () => {

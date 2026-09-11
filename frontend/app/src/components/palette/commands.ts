@@ -48,7 +48,7 @@ export interface CommandCtx {
   canAdminister?: boolean
   /** Whether the workspace route is on screen — gates the Editor and View commands. */
   inWorkspace?: boolean
-  /** True in local mode, gates commands that need a real filesystem (e.g. Open from disk). */
+  /** True in local mode, gates commands that need a real filesystem (e.g. Import project). */
   isLocal?: boolean
   /** Route navigation, supplied by the palette (commands have no hook scope). */
   navigate: (to: string) => void
@@ -106,7 +106,7 @@ export const commands: Command[] = [
 
   {
     id: "create.open",
-    label: "Open from disk",
+    label: "Import project",
     group: "Create",
     icon: FolderOpen,
     // The register endpoint only exists in local mode.

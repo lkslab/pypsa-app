@@ -60,9 +60,9 @@ export function OpenLocalDialog({ open, onOpenChange }: DialogProps) {
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="md:max-w-2xl h-[85vh] md:h-[80vh] flex flex-col">
         <DialogHeader>
-          <DialogTitle>Open</DialogTitle>
+          <DialogTitle>Import project</DialogTitle>
           <DialogDescription>
-            Open a workflow checkout as a project, or a NetCDF file as a network. Nothing is
+            Import a workflow checkout as a project, or a NetCDF file as a network. Nothing is
             copied or changed.
           </DialogDescription>
         </DialogHeader>
