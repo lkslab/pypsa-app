@@ -40,9 +40,6 @@ const DeleteReportConfirm = lazy(() =>
 const DiscardEditsConfirm = lazy(() =>
   import("@/features/reports/confirms").then((m) => ({ default: m.DiscardEditsConfirm })),
 )
-const NewProjectDialog = lazy(() =>
-  import("@/features/projects/dialogs").then((m) => ({ default: m.NewProjectDialog })),
-)
 const OpenLocalDialog = lazy(() =>
   import("@/features/projects/dialogs").then((m) => ({ default: m.OpenLocalDialog })),
 )
@@ -102,7 +99,6 @@ export function AppDialogs() {
       {open?.kind === "resetPassword" && (
         <ResetPasswordDialog request={open} open onOpenChange={onOpenChange} />
       )}
-      {open?.kind === "new-project" && <NewProjectDialog open onOpenChange={onOpenChange} />}
       {open?.kind === "open-local" && <OpenLocalDialog open onOpenChange={onOpenChange} />}
       {open?.kind === "edit-project" && (
         <EditProjectDialog projectId={open.projectId} open onOpenChange={onOpenChange} />

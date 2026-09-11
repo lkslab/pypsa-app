@@ -27,7 +27,6 @@ export type DialogRequest =
   | { kind: "deleteUser"; id: string; label: string }
   | { kind: "createUser" }
   | { kind: "resetPassword"; id: string; label: string }
-  | { kind: "new-project" }
   /** Adopt a checkout or a `.nc` file on this machine. Local mode only. */
   | { kind: "open-local" }
   /** The project is read by id, so a rename elsewhere cannot leave stale words here. */

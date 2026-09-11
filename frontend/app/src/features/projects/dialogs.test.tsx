@@ -12,27 +12,11 @@ import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { AuthProvider } from "@/stores/auth-provider"
 import { useFileChooserStore } from "@/stores/file-chooser"
-import { LIST_META, ME, VERSION, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
-import { DeleteProjectDialog, EditProjectDialog, NewProjectDialog, OpenLocalDialog } from "./dialogs"
+import { LIST_META, VERSION, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import { DeleteProjectDialog, EditProjectDialog, OpenLocalDialog } from "./dialogs"
 
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
-}))
-
-// Counts Row renders for the churn test.
-const rowRenders = vi.hoisted(() => ({ count: 0 }))
-vi.mock("@/components/list-rows", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/components/list-rows")>()
-  const CountingRow = (props: Parameters<typeof actual.Row>[0]) => {
-    rowRenders.count++
-    return <actual.Row {...props} />
-  }
-  return { ...actual, Row: CountingRow }
-})
-
-// Runs the queue call straight through, so the POST stays observable without a poll loop.
-vi.mock("@/lib/api/tasks", () => ({
-  runTask: vi.fn(async (_label: string, queue: () => Promise<unknown>) => queue()),
 }))
 
 const PROJECT_ID = "22222222-2222-2222-2222-222222222222"
@@ -43,7 +27,6 @@ const stallFetch = () => vi.stubGlobal("fetch", vi.fn(() => new Promise<Response
 beforeEach(() => {
   stallFetch()
   useFileChooserStore.setState({ lastDir: undefined })
-  rowRenders.count = 0
 })
 
 const renderDialog = (ui: React.ReactNode) => {
@@ -204,125 +187,26 @@ describe("OpenLocalDialog", () => {
   })
 })
 
-describe("NewProjectDialog", () => {
-  it("confirming a folder fills the target with <folder>/<repo-name> and does not submit", async () => {
-    const http = localSetup()
-    const onOpenChange = vi.fn()
-    http.route("/api/v1/projects/register", { task_id: "t1", status_url: "/x" }, 202)
-    renderDialog(<NewProjectDialog open onOpenChange={onOpenChange} />)
+// The height-constraint chain (issue #155) and the row-render shielding are the
+// FileChooser's own concern, exercised through OpenLocalDialog which still mounts it.
+it("keeps the height constraint chain from the dialog down to the file list", async () => {
+  const http = localSetup()
+  http.route("/api/v1/projects/browse", () => ({
+    path: HOME,
+    parent: "/home",
+    entries: manyDirs(300),
+  }))
+  renderDialog(<OpenLocalDialog open onOpenChange={vi.fn()} />)
 
-    // PyPSA-Eur is filled in already, so the target follows without any typing.
-    expect(await screen.findByLabelText(/workflow repository/i)).toHaveValue(
-      "https://github.com/PyPSA/pypsa-eur",
-    )
-    await userEvent.click(await screen.findByRole("option", { name: /wf/ }))
-    await userEvent.click(screen.getByRole("button", { name: /use this folder/i }))
-
-    await waitFor(() =>
-      expect(screen.getByLabelText(/target folder/i)).toHaveValue(`${HOME}/wf/pypsa-eur`),
-    )
-    expect(registerPost(http)).toBeUndefined()
-    expect(onOpenChange).not.toHaveBeenCalled()
-  })
-
-  it("clones a workflow into a path in local mode", async () => {
-    const http = localSetup()
-    const onOpenChange = vi.fn()
-    http.route("/api/v1/projects/register", { task_id: "t1", status_url: "/x" }, 202)
-    renderDialog(<NewProjectDialog open onOpenChange={onOpenChange} />)
-
-    const workflow = await screen.findByLabelText(/workflow repository/i)
-    await userEvent.clear(workflow)
-    await userEvent.type(workflow, "https://github.com/PyPSA/pypsa-eur.git")
-    await userEvent.click(await screen.findByRole("option", { name: /wf/ }))
-    await userEvent.click(screen.getByRole("button", { name: /use this folder/i }))
-    await waitFor(() =>
-      expect(screen.getByLabelText(/target folder/i)).toHaveValue(`${HOME}/wf/pypsa-eur`),
-    )
-    await userEvent.click(screen.getByRole("button", { name: /clone and register/i }))
-
-    await waitFor(() =>
-      expect(registerPost(http)?.body).toEqual({
-        path: `${HOME}/wf/pypsa-eur`,
-        workflow: "https://github.com/PyPSA/pypsa-eur.git",
-        ref: null,
-      }),
-    )
-    // A clone runs for minutes, so the dialog is gone before it finishes.
-    expect(onOpenChange).toHaveBeenCalledWith(false)
-  })
-
-  it("clones into a target the user typed over the suggestion", async () => {
-    const http = localSetup()
-    http.route("/api/v1/projects/register", { task_id: "t1", status_url: "/x" }, 202)
-    renderDialog(<NewProjectDialog open onOpenChange={vi.fn()} />)
-
-    await screen.findByLabelText(/workflow repository/i)
-    await userEvent.click(await screen.findByRole("option", { name: /wf/ }))
-    await userEvent.click(screen.getByRole("button", { name: /use this folder/i }))
-    const target = screen.getByLabelText(/target folder/i)
-    await waitFor(() => expect(target).toHaveValue(`${HOME}/wf/pypsa-eur`))
-
-    // The edit has to survive the picker, which reports the folder it is showing.
-    await userEvent.clear(target)
-    await userEvent.type(target, "/tmp/eur-2040")
-    expect(target).toHaveValue("/tmp/eur-2040")
-
-    await userEvent.click(screen.getByRole("button", { name: /clone and register/i }))
-    await waitFor(() => expect(registerPost(http)?.body).toMatchObject({ path: "/tmp/eur-2040" }))
-  })
-
-  it("is the clone dialog even under a server-mode auth context, not a name/visibility form", async () => {
-    const http = stubFetch()
-    http.route("/api/v1/version/", VERSION)
-    http.route("/api/v1/auth/me", { ...ME, username: "ada" })
-    http.route("/api/v1/projects/browse", { path: "/home", parent: null, entries: [] })
-    renderDialog(<NewProjectDialog open onOpenChange={vi.fn()} />)
-
-    expect(await screen.findByLabelText(/workflow repository/i)).toBeInTheDocument()
-    expect(screen.queryByLabelText(/^name$/i)).not.toBeInTheDocument()
-    expect(screen.queryByRole("switch")).not.toBeInTheDocument()
-  })
-
-  // The dialog's height cap reaches the scrollable list only through an unbroken
-  // chain of flex parents, and a break lets the rows paint over the fields below (issue #155).
-  it("keeps the height constraint chain from the dialog down to the file list", async () => {
-    const http = localSetup()
-    http.route("/api/v1/projects/browse", () => ({
-      path: HOME,
-      parent: "/home",
-      entries: manyDirs(300),
-    }))
-    renderDialog(<NewProjectDialog open onOpenChange={vi.fn()} />)
-
-    const list = await screen.findByRole("listbox", { name: "Files" })
-    const dialog = screen.getByRole("dialog")
-    for (let el: HTMLElement | null = list; el && el !== dialog; el = el.parentElement) {
-      if (!el.classList.contains("flex-1")) continue
-      expect(
-        el.parentElement?.classList.contains("flex"),
-        `flex-1 element (class="${el.className}") sits in a non-flex parent, breaking the height chain`,
-      ).toBe(true)
-    }
-  })
-
-  it("does not re-render the directory rows on every keystroke in the inputs", async () => {
-    const http = localSetup()
-    http.route("/api/v1/projects/browse", () => ({
-      path: HOME,
-      parent: "/home",
-      entries: manyDirs(300),
-    }))
-    renderDialog(<NewProjectDialog open onOpenChange={vi.fn()} />)
-    await screen.findByRole("listbox", { name: "Files" })
-    await waitFor(() => expect(rowRenders.count).toBeGreaterThanOrEqual(300))
-
-    const before = rowRenders.count
-    await userEvent.type(screen.getByLabelText(/workflow repository/i), "abcde")
-
-    // Unshielded, 5 keystrokes repaint all 300 rows (1500 renders).
-    expect(rowRenders.count - before).toBeLessThan(300)
-  })
+  const list = await screen.findByRole("listbox", { name: "Files" })
+  const dialog = screen.getByRole("dialog")
+  for (let el: HTMLElement | null = list; el && el !== dialog; el = el.parentElement) {
+    if (!el.classList.contains("flex-1")) continue
+    expect(
+      el.parentElement?.classList.contains("flex"),
+      `flex-1 element (class="${el.className}") sits in a non-flex parent, breaking the height chain`,
+    ).toBe(true)
+  }
 })
 
 /** A registered project's directory belongs to the user, so the confirm must promise it forgets the project and leaves the directory untouched. */
