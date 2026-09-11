@@ -302,6 +302,13 @@ def _drain(
 ) -> tuple[str, int]:
     """Tail `stream` from `offset` until a chunk comes back short of the
     limit, so a backlog larger than one chunk still drains within one tick.
+
+    "Short of the limit" is measured in the *bytes* a chunk consumed
+    (`next_offset - offset`), never in `len(chunk.data)`: the launcher
+    decodes up to `TAIL_LIMIT` bytes with `errors="replace"`, so a chunk
+    built from multi-byte UTF-8 can consume the full byte limit while
+    decoding to fewer characters, and comparing characters against a byte
+    limit would stop the drain early and lose the remainder.
     """
     parts: list[str] = []
     while True:
@@ -310,8 +317,9 @@ def _drain(
         )
         if chunk.data:
             parts.append(chunk.data)
+        consumed = chunk.next_offset - offset
         offset = chunk.next_offset
-        if len(chunk.data) < TAIL_LIMIT:
+        if consumed < TAIL_LIMIT:
             return "".join(parts), offset
 
 
@@ -321,10 +329,20 @@ def monitor(spec: RunSpec, backend: ComputeBackend) -> JobStatusResponse:
 
     A `JobNotFoundError` means the job is genuinely gone (never cancelled by
     this flow), so it propagates to the caller as-is. A transient
-    `ComputeError` bumps the heartbeat and is retried in place; past
-    `_MAX_CONSECUTIVE_MONITOR_ERRORS` in a row, the backend is presumed lost
-    for good and this raises `_BackendUnreachableError` instead of polling
-    forever. Any other `ComputeError` propagates.
+    `ComputeError` — from the status call or from either tail, the whole
+    tick shares one retry budget — bumps the heartbeat and is retried in
+    place, including a tick where the job has already exited: abandoning
+    that one instead would drop the final drain and misreport an otherwise
+    healthy completion as a failure. Past `_MAX_CONSECUTIVE_MONITOR_ERRORS`
+    in a row, the backend is presumed lost for good and this raises
+    `_BackendUnreachableError` instead of polling forever. Any other
+    `ComputeError` propagates.
+
+    The console drain is persisted immediately after it succeeds, before
+    the events drain runs: if the events drain is what hits a transient
+    error, the console text already landed and its offset already advanced
+    for real, so retrying the tick (which re-reads console from that new
+    offset) never re-fetches or loses it.
     """
     console_offset = 0
     events_offset = 0
@@ -332,6 +350,12 @@ def monitor(spec: RunSpec, backend: ComputeBackend) -> JobStatusResponse:
     while True:
         try:
             status = backend.status(str(spec.run_id), str(spec.workdir))
+            console_text, console_offset = _drain(
+                backend, spec, "console", console_offset
+            )
+            if console_text:
+                run_storage.append_console(spec.run_id, console_text)
+            events_text, events_offset = _drain(backend, spec, "events", events_offset)
         except ComputeError as exc:
             # A JobNotFoundError (never transient, always 404) and any other
             # permanent ComputeError propagate as-is; only a transient one
@@ -346,10 +370,6 @@ def monitor(spec: RunSpec, backend: ComputeBackend) -> JobStatusResponse:
             continue
 
         consecutive_errors = 0
-        console_text, console_offset = _drain(backend, spec, "console", console_offset)
-        events_text, events_offset = _drain(backend, spec, "events", events_offset)
-        if console_text:
-            run_storage.append_console(spec.run_id, console_text)
         pending: PendingCallback | None = None
         with new_session() as db:
             run = db.get(Run, spec.run_id)

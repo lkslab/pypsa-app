@@ -15,6 +15,7 @@ from __future__ import annotations
 import os
 import signal
 import uuid
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
@@ -44,13 +45,11 @@ from pypsa_app.backend.services.run_status import (
     REASON_SUBMIT_FAILED,
 )
 from pypsa_app.backend.tasks import run_flow
-from snakedispatch.models import JobStatusResponse
+from snakedispatch.models import JobStatusResponse, TailResponse
 from tests.helpers.compute import FakeComputeBackend, install_fake_backend
 from tests.helpers.flows import new_flow_run
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from sqlalchemy.orm import Session
 
 pytestmark = pytest.mark.prefect
@@ -584,3 +583,119 @@ def test_earliest_run_pins_workflow_sha_once_and_never_for_registered_project(
     _execute(reg_run)
     db.expire_all()
     assert db.get(Project, reg_project.id).workflow_sha == "pinned"
+
+
+# --- _drain: byte-limit vs character-limit -----------------------------------
+
+
+class _ByteMismatchTailBackend:
+    """A `.tail`-only stub whose chunks are scripted by encoded byte length,
+    not by ``len(data)``, so a full-byte-limit chunk built from multi-byte
+    UTF-8 characters has fewer *characters* than `TAIL_LIMIT` even though it
+    consumed exactly `TAIL_LIMIT` bytes.
+    """
+
+    def __init__(self, chunks: list[str]) -> None:
+        self._chunks = chunks
+        self.calls = 0
+
+    def tail(
+        self, job_id: str, workdir: str, stream: str, offset: int, limit: int = 65536
+    ) -> TailResponse:
+        text = self._chunks[self.calls]
+        self.calls += 1
+        consumed = len(text.encode("utf-8"))
+        return TailResponse(
+            stream=stream,
+            offset=offset,
+            next_offset=offset + consumed,
+            data=text,
+            exited=False,
+        )
+
+
+def test_drain_measures_consumed_bytes_not_characters() -> None:
+    """A chunk that consumed exactly `TAIL_LIMIT` *bytes* (via multi-byte
+    UTF-8) must not be mistaken for a short, final chunk: `_drain` has to
+    keep reading, or a backlog spanning multiple chunks loses its remainder.
+    """
+    # Each "é" is 2 UTF-8 bytes, so this is exactly TAIL_LIMIT bytes but only
+    # half as many characters.
+    first = "é" * (run_flow.TAIL_LIMIT // 2)
+    second = "tail-remainder"
+    backend = _ByteMismatchTailBackend([first, second])
+    spec = run_flow.RunSpec(
+        run_id=uuid.uuid4(),
+        project_id=uuid.uuid4(),
+        backend_id=uuid.uuid4(),
+        workdir=Path("/tmp/does-not-matter"),
+        in_place=False,
+        workflow_url="https://example.invalid/wf.git",
+        git_ref=None,
+        configfile=None,
+        snakemake_args=None,
+        extra_files=None,
+    )
+
+    text, offset = run_flow._drain(backend, spec, "console", 0)
+
+    assert text == first + second
+    assert backend.calls == 2
+    assert offset == len(first.encode("utf-8")) + len(second.encode("utf-8"))
+
+
+# --- transient tail errors mid-monitor -----------------------------------
+
+
+def test_transient_tail_error_mid_monitor_keeps_polling_no_fail_no_cancel(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A transient error tailing console must not fail the run or cancel a
+    healthy job: it counts toward the same threshold as a status blip, bumps
+    the heartbeat, and the tick is retried."""
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _queued_run(db, project, backend_row)
+    fake = FakeComputeBackend(
+        statuses=[JobStatusResponse(job_id="x", state="running")] * 5
+        + [JobStatusResponse(job_id="x", state="exited", exit_code=0)],
+        console=[ComputeError(503, "tail backend down"), "after-retry\n"],
+    )
+    install_fake_backend(monkeypatch, fake)
+
+    _execute(run)
+
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.COMPLETED
+    assert row.heartbeat_at is not None
+    assert fake.cancelled == []
+    log_text = run_storage.read_console_tail(run.id, 1 << 20)
+    assert "after-retry\n" in log_text
+
+
+def test_transient_tail_error_on_the_exited_tick_retries_not_abandons(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A transient error draining the *final* (already-exited) tick must be
+    retried rather than treated as a failure: the row still ends COMPLETED
+    with the whole log, not a truncated one."""
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _queued_run(db, project, backend_row)
+    fake = FakeComputeBackend(
+        statuses=[JobStatusResponse(job_id="x", state="exited", exit_code=0)],
+        console=[ComputeError(503, "tail backend down"), "the-full-line\n"],
+    )
+    install_fake_backend(monkeypatch, fake)
+
+    _execute(run)
+
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.COMPLETED
+    assert fake.cancelled == []
+    log_text = run_storage.read_console_tail(run.id, 1 << 20)
+    assert log_text == "the-full-line\n"

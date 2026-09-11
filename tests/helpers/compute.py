@@ -42,14 +42,16 @@ class FakeComputeBackend:
     stream keeping its own position, holding on the last entry once
     exhausted; empty string once a stream's list is exhausted with none
     given), and reports ``exited`` off the current status rather than
-    advancing anything itself.
+    advancing anything itself. An entry that is an ``Exception`` instance is
+    raised instead of returned, same as a ``statuses`` entry, so a test can
+    script a transient tail failure on a specific call.
     """
 
     def __init__(
         self,
         statuses: list[JobStatusResponse | Exception],
-        console: list[str] = (),  # type: ignore[assignment]
-        events: list[str] = (),  # type: ignore[assignment]
+        console: list[str | Exception] = (),  # type: ignore[assignment]
+        events: list[str | Exception] = (),  # type: ignore[assignment]
     ) -> None:
         self._statuses = statuses
         self._console = list(console)
@@ -93,12 +95,15 @@ class FakeComputeBackend:
         self.tail_calls.append((stream, offset))
         if stream == "console":
             index = min(self._console_calls, max(len(self._console) - 1, 0))
-            data = self._console[index] if self._console else ""
+            entry = self._console[index] if self._console else ""
             self._console_calls += 1
         else:
             index = min(self._events_calls, max(len(self._events) - 1, 0))
-            data = self._events[index] if self._events else ""
+            entry = self._events[index] if self._events else ""
             self._events_calls += 1
+        if isinstance(entry, Exception):
+            raise entry
+        data = entry
         exited = self._current is not None and self._current.state == "exited"
         return TailResponse(
             stream=stream,
