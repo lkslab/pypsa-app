@@ -216,11 +216,11 @@ describe("RunDetailPage", () => {
     expect(await screen.findByRole("menuitem", { name: /delete/i })).toBeInTheDocument()
   })
 
-  it("shows Run again instead of Cancel once the run is terminal", async () => {
+  it("drops Cancel once the run is terminal and offers no rerun", async () => {
     setup({ runOverrides: { status: "COMPLETED" } })
     await screen.findByText("pypsa-eur")
-    expect(await screen.findByRole("button", { name: /run again/i })).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /^cancel$/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /run again/i })).not.toBeInTheDocument()
   })
 
   it("Delete run reachable via the header overflow menu", async () => {

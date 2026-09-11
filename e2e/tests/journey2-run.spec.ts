@@ -2,19 +2,15 @@
  * Journey 2: make a project, launch a run in it, and watch it reach completed.
  *
  * The one journey that drives the whole execution chain from the browser: the
- * one-click project launcher, the run form, then snakedispatch, pixi and
- * snakemake underneath. Authenticated by the `setup` project's storageState,
- * which the `chromium` project applies by default, so there is no sign-in step.
+ * one-click project launcher, then snakedispatch, pixi and snakemake underneath,
+ * watched as it reaches Completed on the run page. Provisioning the workspace
+ * and submitting the run are agent-driven in the app now (no manual run form),
+ * so the test drives those two through the API and keeps the browser for what it
+ * uniquely proves — a live run reaching Completed on screen. Authenticated by the
+ * `setup` project's storageState, which the `chromium` project applies by
+ * default, so there is no sign-in step.
  */
 import { expect, test } from "@playwright/test"
-
-/**
- * The fixture workflow the git server in `compose/compose.test.yaml` publishes,
- * addressed by its compose service name so the API and the snakedispatch
- * container can both clone it. Mirrors `FIXTURE_WORKFLOW_URL` in
- * `tests/integration/conftest.py`.
- */
-const FIXTURE_WORKFLOW_URL = "http://gitserver/workflow.git"
 
 /** The fixture workflow's happy-path config. `config/fail.yaml` is the other one. */
 const CONFIGFILE = "config/config.yaml"
@@ -46,8 +42,7 @@ test.setTimeout(WORKSPACE_TIMEOUT_MS + RUN_TIMEOUT_MS + 2 * 60_000)
 
 test("a run launched from a new project reaches completed", async ({ page }) => {
   await page.goto("/projects")
-  // The one-click launcher makes a project (auto-named), provisions its workspace
-  // from DEFAULT_WORKFLOW_REPO (the fixture, set in compose/compose.test.yaml),
+  // The one-click launcher makes a project (auto-named) with an empty workspace
   // and drops us in it. Two New project buttons exist while the list is empty
   // (the header one and the one in the empty state).
   await page.getByRole("button", { name: "New project" }).first().click()
@@ -56,9 +51,23 @@ test("a run launched from a new project reaches completed", async ({ page }) => 
   const projectId = page.url().match(/\/projects\/([0-9a-f-]{36})/)?.[1]
   expect(projectId).toBeTruthy()
 
+  // The launcher leaves the workspace empty; in the app the assistant clones a
+  // workflow into it on request. There is no manual run form to drive from the
+  // browser anymore, so provision the workspace and submit the run through the
+  // API (the storageState cookie authorizes both), then hand back to the browser
+  // to watch the run itself. The Accept header keeps the SPA catch-all from
+  // answering these API calls with HTML. An empty body clones DEFAULT_WORKFLOW_REPO
+  // (the fixture, set in compose/compose.test.yaml).
+  const json = { Accept: "application/json", "Content-Type": "application/json" }
+  const provision = await page.request.post(`/api/v1/projects/${projectId}/workspace`, {
+    headers: json,
+    data: {},
+  })
+  expect(provision.ok(), await provision.text()).toBeTruthy()
+
   // A provisioned project's clone is made by the workspace task, never by a run:
   // a run started before it lands fails with "no workflow clone". Poll the
-  // workspace endpoint (the storageState cookie authorizes it) until it is ready.
+  // workspace endpoint until it is ready.
   await expect
     .poll(
       async () => {
@@ -69,36 +78,26 @@ test("a run launched from a new project reaches completed", async ({ page }) => 
     )
     .toBe("ready")
 
-  // A fresh load, not an in-app click: it clears the query cache so the run
-  // dialog reads the now-pinned project rather than the unpinned copy the
-  // projects page fetched before the workspace landed. The current project id
-  // survives the reload in persisted local storage, so the just-made project is
-  // the dialog's default and the run is scoped to it without picking from a list
-  // a warm stack fills with other projects.
-  await page.goto("/runs")
-  await page.getByRole("button", { name: "Launch run" }).first().click()
-
-  // The trigger button behind the dialog shares its "Launch run" title and
-  // submit label, so the submit click is scoped to the dialog itself.
-  const launchRunDialog = page.getByRole("dialog")
-  await expect(launchRunDialog.getByRole("heading", { name: "Launch run" })).toBeVisible()
-
-  // The workflow is already pinned to the fixture (the launcher pinned it while
-  // provisioning), so the field is read-only and the run needs only its config.
-  await expect(launchRunDialog.getByLabel(/^Workflow repository/)).toHaveValue(FIXTURE_WORKFLOW_URL)
-  await launchRunDialog.getByLabel("Config file", { exact: true }).fill(CONFIGFILE)
-
   // The test stack registers exactly one backend (SNAKEDISPATCH_BACKENDS in
-  // compose/compose.test.yaml), so the form states which one it will use instead
-  // of offering a picker, and the API resolves the sole backend itself. A stack
-  // with more than one would render a Backend select here instead.
-  await expect(page.getByText("Runs on local.")).toBeVisible()
+  // compose/compose.test.yaml). Resolve its id so the run names the backend the
+  // way the API expects.
+  const backendsRes = await page.request.get("/api/v1/runs/backends")
+  expect(backendsRes.ok(), await backendsRes.text()).toBeTruthy()
+  const backends = (await backendsRes.json()) as { id: string; name: string }[]
+  const localBackend = backends.find((b) => b.name === "local")
+  expect(localBackend, `no 'local' backend among ${backends.map((b) => b.name).join(", ")}`).toBeTruthy()
 
-  await launchRunDialog.getByRole("button", { name: "Launch run" }).click()
+  // The workspace pins the workflow, so the run needs only its config and backend.
+  const runRes = await page.request.post("/api/v1/runs/", {
+    headers: json,
+    data: { project_id: projectId, configfile: CONFIGFILE, backend_id: localBackend!.id },
+  })
+  expect(runRes.ok(), await runRes.text()).toBeTruthy()
+  const runId = (await runRes.json()).id as string
+  expect(runId).toBeTruthy()
 
-  // Submitting waits on snakedispatch accepting the job, which is slower than a
-  // plain write, so this gets more than the default assertion budget.
-  await expect(page).toHaveURL(/\/runs\/[0-9a-f-]{36}/, { timeout: 60_000 })
+  // Hand back to the browser: open the just-submitted run and watch it there.
+  await page.goto(`/runs/${runId}`)
 
   // A live run opens on Logs. Overview is the section that stays quiet, which
   // keeps the status badge below the only thing on screen reading as a status.

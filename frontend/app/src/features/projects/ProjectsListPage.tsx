@@ -1,6 +1,5 @@
 import { useState } from "react"
 import {
-  ChevronDown,
   Eye,
   FolderOpen,
   FolderPlus,
@@ -33,7 +32,6 @@ import { IconButton } from "@/components/icon-button"
 import type { ProjectResponse } from "@/lib/api/client"
 import {
   createAgentSession,
-  createProjectWorkspace,
   showApiError,
   useCreateProject,
   useProjects,
@@ -93,8 +91,9 @@ function untitledName(projects: ProjectResponse[]): string {
 }
 
 /**
- * Names a project, provisions its workspace and a chat in the background,
- * then navigates there. Only the create step blocks the click.
+ * Names a project, opens a chat inside it, then navigates there. The workspace
+ * stays empty, the assistant clones a workflow into it on request. Only the
+ * create step blocks the click.
  */
 function NewProjectLauncher({
   projects,
@@ -119,9 +118,6 @@ function NewProjectLauncher({
       setStarting(false)
       return
     }
-    // Fire and forget, the project stands either way, and a clone failure here
-    // would only repeat what the workspace status already tells the reader.
-    createProjectWorkspace(project.id).catch(showApiError)
     try {
       const session = await createAgentSession(project.id)
       setActiveSession(project.id, session.id)
@@ -174,35 +170,10 @@ export default function ProjectsListPage() {
           {isLocal && (
             <Button variant="outline" onClick={() => showDialog({ kind: "open-local" })}>
               <FolderOpen className="size-4" />
-              Open from disk
+              Import project
             </Button>
           )}
-          {isLocal ? (
-            <div className="flex">
-              <NewProjectLauncher projects={data?.data ?? []} className="rounded-r-none" />
-              <DropdownMenu>
-                <DropdownMenuTrigger
-                  render={
-                    <Button
-                      variant="default"
-                      aria-label="More ways to create a project"
-                      className="rounded-l-none border-l border-l-primary-foreground/20 px-2"
-                    />
-                  }
-                >
-                  <ChevronDown className="size-4" />
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuItem onClick={() => showDialog({ kind: "new-project" })}>
-                    <FolderPlus className="size-4" />
-                    New project in custom folder…
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
-          ) : (
-            <NewProjectLauncher projects={data?.data ?? []} />
-          )}
+          <NewProjectLauncher projects={data?.data ?? []} />
         </>
       }
     >

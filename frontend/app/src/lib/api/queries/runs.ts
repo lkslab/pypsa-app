@@ -2,13 +2,10 @@
  * Runs: their lifecycle, config snapshot and workflow diff, and the shell's
  * shared view of what is active.
  */
-import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query"
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
-import { useNavigate } from "react-router"
-import { revealTasks } from "@/stores/shell"
-import { api, ApiError, unwrap, type RunCreate, type RunListResponse, type RunResponse } from "../client"
-import { runTask } from "../tasks"
-import { invalidateProjectLists, invalidateRunLists, keys } from "./keys"
+import { api, ApiError, unwrap, type RunListResponse } from "../client"
+import { invalidateRunLists, keys } from "./keys"
 import { showApiError, visibilityMessage } from "./shared"
 
 export interface RunListParams {
@@ -140,49 +137,6 @@ export function useSetRunVisibility() {
       invalidateRunLists(qc)
     },
     onError: showApiError,
-  })
-}
-
-export function useCreateRun() {
-  const qc = useQueryClient()
-  const navigate = useNavigate()
-  return useMutation({
-    mutationFn: async ({ body, workflow }: { body: RunCreate; workflow: string | null }) => {
-      if (workflow) {
-        revealTasks()
-        await runTask<unknown>(`Clone ${workflow}`, async () =>
-          unwrap(
-            await api.POST("/api/v1/projects/{project_id}/workspace", {
-              params: { path: { project_id: body.project_id } },
-              body: { workflow },
-            }),
-          ),
-        )
-        // Invalidates project lists so a dialog still open on this project
-        // refetches the now-pinned project before it could retry the clone.
-        invalidateProjectLists(qc)
-      }
-      return unwrap(await api.POST("/api/v1/runs/", { body }))
-    },
-    onSuccess: (run) => {
-      invalidateRunLists(qc)
-      navigate(`/runs/${run.id}`)
-      toast.success("Run launched")
-    },
-    onError: showApiError,
-  })
-}
-
-/**
- * Fetch a run's full record outside the hook lifecycle, for callers (the
- * rerun form) that need it once rather than subscribed. Seeded under the
- * same cache key as useRun, so a rerun and an open detail view share data.
- */
-export function fetchRun(qc: QueryClient, runId: string): Promise<RunResponse> {
-  return qc.fetchQuery({
-    queryKey: keys.run(runId),
-    queryFn: async () =>
-      unwrap(await api.GET("/api/v1/runs/{run_id}", { params: { path: { run_id: runId } } })),
   })
 }
 

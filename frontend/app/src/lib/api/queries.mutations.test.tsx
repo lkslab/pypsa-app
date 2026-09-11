@@ -18,7 +18,6 @@ import { ApiError } from "./client"
 import {
   showApiError,
   useCancelRun,
-  useCreateRun,
   useDeleteNetwork,
   useDeleteProject,
   useDeleteRun,
@@ -198,21 +197,6 @@ describe("useSetRunVisibility", () => {
       body: { visibility: "public" },
     })
     expect(keys(invalidated)).toEqual([`["run","r1"]`, `["runs"]`, `["admin","runs"]`])
-  })
-})
-
-describe("useCreateRun", () => {
-  it("navigates to the new run's page so the launch is visible", async () => {
-    http.reply({ id: "r9", status: "QUEUED" })
-    const { result, invalidated } = setupWithLocation(() => useCreateRun())
-    result.current.hook.mutate({
-      body: { project_id: "p1", visibility: "private" },
-      workflow: null,
-    })
-
-    await waitFor(() => expect(result.current.hook.isSuccess).toBe(true))
-    expect(keys(invalidated)).toEqual([`["runs"]`, `["admin","runs"]`])
-    await waitFor(() => expect(result.current.location.pathname).toBe("/runs/r9"))
   })
 })
 

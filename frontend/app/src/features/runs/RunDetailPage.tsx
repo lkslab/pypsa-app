@@ -6,7 +6,6 @@ import {
   GitBranch,
   MessageSquare,
   MoreHorizontal,
-  RotateCcw,
   Server,
   Trash2,
 } from "lucide-react"
@@ -29,7 +28,6 @@ import { DetailSkeleton } from "@/components/skeletons"
 import { useBreadcrumb } from "@/stores/breadcrumb"
 import { showDialog } from "@/stores/dialogs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
-import { runToForm } from "./run-form"
 import { AssignProjectItems, useProjectLookup, reachLabel } from "@/features/projects"
 import { RunStatusBadge } from "@/components/run-status"
 import {
@@ -187,16 +185,6 @@ export default function RunDetailPage() {
                   {humanize(run.visibility)}
                 </span>
               ))}
-            {writable && terminal && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => showDialog({ kind: "newRun", initial: runToForm(run) })}
-              >
-                <RotateCcw className="size-4" />
-                <span className="hidden md:inline">Run again</span>
-              </Button>
-            )}
             {writable && !terminal && (
               <Button
                 variant="outline"

@@ -1,4 +1,4 @@
-import { Activity, Ban, Folder, Loader2, MoreHorizontal, Play, RotateCcw, Server, Trash2 } from "lucide-react"
+import { Activity, Ban, Folder, Loader2, MoreHorizontal, Server, Trash2 } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -27,7 +27,6 @@ import { useListState, useOffsetGuard } from "@/stores/use-list-state"
 import { showDialog } from "@/stores/dialogs"
 import { RunProgress, RunStatusBadge } from "@/components/run-status"
 import { RUN_STATUS_LABEL } from "@/lib/run-status"
-import { useRerun } from "./use-rerun"
 import { AssignProjectItems, ProjectCell, useProjectFacetOptions } from "@/features/projects"
 
 const COLUMNS: ListColumn<RunSummary>[] = [
@@ -71,15 +70,6 @@ const COLUMNS: ListColumn<RunSummary>[] = [
   },
 ]
 
-const openNewRun = () => showDialog({ kind: "newRun" })
-
-const newRunButtonContent = (
-  <>
-    <Play className="size-4" />
-    Launch run
-  </>
-)
-
 /** The runs manager. Every run, with everything you can do to one. */
 export default function RunsListPage() {
   const { runsEnabled, mode, deploymentMode } = useAuth()
@@ -87,7 +77,6 @@ export default function RunsListPage() {
   const mayWrite = useMayWrite()
   // Filing under a project is the owner's alone, admin or not.
   const isOwner = useIsOwner()
-  const { rerun } = useRerun()
 
   const { list, setList, params, visibleColumns, toggleSort, filtered, clearFilters } = useListState(
     "list",
@@ -132,11 +121,7 @@ export default function RunsListPage() {
     )
 
   return (
-    <ListShell
-      title="Runs"
-      description="Workflow runs executed on a compute backend."
-      actions={<Button onClick={openNewRun}>{newRunButtonContent}</Button>}
-    >
+    <ListShell title="Runs" description="Workflow runs executed on a compute backend.">
       <ListBody
         list={list}
         setList={setList}
@@ -232,12 +217,6 @@ export default function RunsListPage() {
                   <MoreHorizontal className="size-4" />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
-                  {isTerminalRun(r.status) && (
-                    <DropdownMenuItem onClick={() => rerun(r.id)}>
-                      <RotateCcw className="size-4" />
-                      Run again
-                    </DropdownMenuItem>
-                  )}
                   {!isTerminalRun(r.status) && (
                     <DropdownMenuItem
                       onClick={() => showDialog({ kind: "cancelRun", id: r.id, label: r.workflow })}
@@ -287,14 +266,10 @@ export default function RunsListPage() {
               <EmptyHeader>
                 <EmptyTitle>No runs yet</EmptyTitle>
                 <EmptyDescription>
-                  Launch a workflow to build and solve networks on a backend.
+                  Ask the assistant to start a run, and it builds and solves networks on a backend
+                  for you.
                 </EmptyDescription>
               </EmptyHeader>
-              <EmptyContent>
-                <Button variant="outline" onClick={openNewRun}>
-                  {newRunButtonContent}
-                </Button>
-              </EmptyContent>
             </Empty>
           }
         />

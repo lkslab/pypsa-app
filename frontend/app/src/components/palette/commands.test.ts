@@ -53,8 +53,12 @@ describe("groupedCommands", () => {
     expect(ids(groupedCommands(FULL))).toContain("create.network")
   })
 
-  it("hides run commands where runs are not enabled", () => {
-    expect(ids(groupedCommands({ ...FULL, runsEnabled: false }))).not.toContain("create.run")
+  it("hides run navigation where runs are not enabled", () => {
+    expect(ids(groupedCommands({ ...FULL, runsEnabled: false }))).not.toContain("nav.runs")
+  })
+
+  it("offers no manual run creation — the assistant starts runs", () => {
+    expect(ids(groupedCommands(FULL))).not.toContain("create.run")
   })
 
   it("offers no navigation to the withdrawn reports and assistant pages", () => {
@@ -67,7 +71,7 @@ describe("groupedCommands", () => {
     expect(ids(groupedCommands({ navigate }))).toContain("nav.networks")
   })
 
-  it("offers Open from disk only in local mode, where the register endpoint exists", () => {
+  it("offers Import project only in local mode, where the register endpoint exists", () => {
     expect(ids(groupedCommands(FULL))).toContain("create.open")
     expect(ids(groupedCommands({ ...FULL, isLocal: false }))).not.toContain("create.open")
   })
@@ -75,8 +79,11 @@ describe("groupedCommands", () => {
   it("navigates to projects instead of a bare workspace", () => {
     const all = ids(groupedCommands(FULL))
     expect(all).toContain("nav.projects")
-    expect(all).toContain("create.project")
     expect(all).not.toContain("nav.workspace")
+  })
+
+  it("no longer offers a custom-folder project create in the palette", () => {
+    expect(ids(groupedCommands(FULL))).not.toContain("create.project")
   })
 
   it("disables editor and view commands outside a project workspace", () => {
