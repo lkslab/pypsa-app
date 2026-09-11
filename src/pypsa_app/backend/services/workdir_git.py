@@ -162,13 +162,17 @@ def origin_url(path: Path) -> str | None:
 
 
 def clone_auth_env(url: str) -> dict[str, str]:
-    """Git env carrying a read token for `url`, scoped to that origin alone.
+    """Git env carrying a read token for `url`, scoped to the default repo alone.
 
-    Empty unless settings.workflow_repo_token is set and url's scheme and
-    netloc match settings.default_workflow_repo's - so a workflow hosted
-    anywhere else never sees the token. The token itself never appears in
-    argv, in .git/config, or in a log line. It travels only in the process
-    env, as an http.<url>/.extraheader git config override
+    Empty unless settings.workflow_repo_token is set and url matches
+    settings.default_workflow_repo exactly (scheme, netloc and path, a
+    trailing ".git" ignored on either side) - never merely the same host. The
+    workflow url is user input in server mode, so a host-only match would let
+    any user clone a different private repo on that host and have the app
+    authenticate it with the same token; the token is only ever needed for
+    the default-repo fallback. The token itself never appears in argv, in
+    .git/config, or in a log line. It travels only in the process env, as an
+    http.<url>/.extraheader git config override
     (GIT_CONFIG_COUNT/GIT_CONFIG_KEY_0/GIT_CONFIG_VALUE_0), carrying a Basic
     Authorization header built from "x-access-token:<token>".
     """
@@ -177,7 +181,11 @@ def clone_auth_env(url: str) -> dict[str, str]:
         return {}
     parsed = urllib.parse.urlparse(url)
     default_parsed = urllib.parse.urlparse(settings.default_workflow_repo)
-    if (parsed.scheme, parsed.netloc) != (default_parsed.scheme, default_parsed.netloc):
+    if (parsed.scheme, parsed.netloc, parsed.path.removesuffix(".git")) != (
+        default_parsed.scheme,
+        default_parsed.netloc,
+        default_parsed.path.removesuffix(".git"),
+    ):
         return {}
     basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
     return {
@@ -195,8 +203,8 @@ def clone_repo(url: str, dest: Path, ref: str | None = None) -> None:
     accepts a branch or tag, never a sha. Terminal prompts are disabled
     (`run_git`'s standing behavior), so a private url fails instead of hanging a
     background flow on a credential prompt. A read token for the default
-    workflow repo's host, if configured, rides along in the env for the clone
-    and fetch (`clone_auth_env`), never in argv or on disk.
+    workflow repo, if configured, rides along in the env for the clone and
+    fetch (`clone_auth_env`), never in argv or on disk.
     """
     dest.parent.mkdir(parents=True, exist_ok=True)
     env = clone_auth_env(url)

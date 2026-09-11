@@ -414,6 +414,21 @@ def test_clone_auth_env_is_empty_for_a_url_on_another_host(
     assert clone_auth_env("https://example.com/other/repo") == {}
 
 
+def test_clone_auth_env_is_empty_for_a_different_repo_on_the_same_host(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A same-host repo other than the default one must never see the token:
+    the workflow url is user input in server mode, so a host-only match would
+    let any user clone a different private repo with the app's own token."""
+    monkeypatch.setattr(
+        settings, "default_workflow_repo", "https://github.com/lkslab/pypsa-eur"
+    )
+    monkeypatch.setattr(settings, "workflow_repo_token", "secret-token")
+
+    assert clone_auth_env("https://github.com/lkslab/other-repo") == {}
+    assert clone_auth_env("https://github.com/someone-else/pypsa-eur") == {}
+
+
 def test_clone_auth_env_is_scoped_to_the_default_repos_origin(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -434,3 +449,22 @@ def test_clone_auth_env_is_scoped_to_the_default_repos_origin(
     }
     header_value = env["GIT_CONFIG_VALUE_0"].removeprefix("Authorization: Basic ")
     assert base64.b64decode(header_value).decode() == "x-access-token:secret-token"
+
+
+def test_clone_auth_env_ignores_a_trailing_dot_git_on_either_side(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        settings, "default_workflow_repo", "https://github.com/lkslab/pypsa-eur"
+    )
+    monkeypatch.setattr(settings, "workflow_repo_token", "secret-token")
+
+    with_suffix = clone_auth_env("https://github.com/lkslab/pypsa-eur.git")
+    assert with_suffix
+    assert with_suffix["GIT_CONFIG_KEY_0"] == "http.https://github.com/.extraheader"
+
+    monkeypatch.setattr(
+        settings, "default_workflow_repo", "https://github.com/lkslab/pypsa-eur.git"
+    )
+    without_suffix = clone_auth_env("https://github.com/lkslab/pypsa-eur")
+    assert without_suffix

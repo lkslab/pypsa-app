@@ -101,8 +101,8 @@ class Settings(BaseSettings):
     workflow_repo_token: str | None = Field(
         default=None,
         description=(
-            "Read token for the default workflow repo's host, never sent to "
-            "any other host."
+            "Read token for the default workflow repo only, never sent to "
+            "any other repo."
         ),
         json_schema_extra={"category": "Application"},
     )
