@@ -10,7 +10,7 @@ same key in YAML.
 from __future__ import annotations
 
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 import yaml
@@ -73,6 +73,7 @@ class LauncherConfig(BaseSettings):
     default_snakemake_args: list[str] = []
     launch_timeout: float = 10.0
     ssh: SSHSettings | None = None
+    cache_dir: str | None = None
 
     # Set for the duration of one `load_config` call, so
     # `settings_customise_sources` (a classmethod, with no instance to read
@@ -84,6 +85,16 @@ class LauncherConfig(BaseSettings):
     def _require_ssh_for_ssh_transport(self) -> LauncherConfig:
         if self.transport == "ssh" and self.ssh is None:
             msg = "ssh settings are required when transport is 'ssh'"
+            raise ValueError(msg)
+        return self
+
+    @model_validator(mode="after")
+    def _require_cache_dir_absolute(self) -> LauncherConfig:
+        if (
+            self.cache_dir is not None
+            and not PurePosixPath(self.cache_dir).is_absolute()
+        ):
+            msg = "cache_dir must be an absolute path"
             raise ValueError(msg)
         return self
 

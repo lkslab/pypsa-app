@@ -86,3 +86,67 @@ class TestBuildWrapperScript:
     def test_starts_with_shebang(self):
         script = self._build()
         assert script.startswith("#!/bin/bash\n")
+
+    def test_output_identical_to_the_pre_cache_script_when_cache_dir_unset(self):
+        script = self._build()
+        assert script == (
+            "#!/bin/bash\n"
+            "CTL=/work/project/.pypsa-app/runs/job-1\n"
+            'echo $$ > "$CTL/pid"\n'
+            'export PYTHONPATH="$CTL/plugin${PYTHONPATH:+:$PYTHONPATH}"\n'
+            "LOGGER_ARGS=()\n"
+            'if /opt/pixi run python -c "import snakemake_logger_plugin_pypsa_app" '
+            ">/dev/null 2>&1; then\n"
+            "    LOGGER_ARGS=(\n"
+            '        --logger pypsa-app --logger-pypsa-app-events "$CTL/events.jsonl"\n'
+            "    )\n"
+            "fi\n"
+            '/opt/pixi run snakemake "${LOGGER_ARGS[@]}" \\\n'
+            '    > "$CTL/stdout.log" 2>&1\n'
+            'echo $? > "$CTL/exitcode"\n'
+        )
+
+    def test_no_cache_flags_or_env_when_cache_dir_unset(self):
+        script = self._build()
+        assert "--cache" not in script
+        assert "SNAKEMAKE_OUTPUT_CACHE" not in script
+
+
+class TestBuildWrapperScriptWithCache:
+    def _build(self, **overrides):
+        kwargs = {
+            "pixi_path": "/opt/pixi",
+            "control_dir": "/work/project/.pypsa-app/runs/job-1",
+            "configfile": None,
+            "snakemake_args": [],
+            "cache_dir": "/data/cache",
+        }
+        kwargs.update(overrides)
+        return build_wrapper_script(**kwargs)
+
+    def test_mkdir_creates_both_cache_subdirectories(self):
+        script = self._build()
+        assert "mkdir -p /data/cache/output-cache /data/cache/storage" in script
+
+    def test_exports_the_output_cache_env_var(self):
+        script = self._build()
+        assert "export SNAKEMAKE_OUTPUT_CACHE=/data/cache/output-cache" in script
+
+    def test_cache_flags_sit_directly_after_logger_args_and_before_configfile(self):
+        script = self._build(configfile="config/test/config.yaml")
+        assert (
+            '"${LOGGER_ARGS[@]}" --cache --local-storage-prefix '
+            "/data/cache/storage --configfile config/test/config.yaml" in script
+        )
+
+    def test_cache_dir_with_a_space_is_quoted_everywhere_it_appears(self):
+        script = self._build(cache_dir="/data/with space/cache")
+        assert (
+            "mkdir -p '/data/with space/cache/output-cache' "
+            "'/data/with space/cache/storage'" in script
+        )
+        assert (
+            "export SNAKEMAKE_OUTPUT_CACHE="
+            "'/data/with space/cache/output-cache'" in script
+        )
+        assert "--local-storage-prefix '/data/with space/cache/storage'" in script
