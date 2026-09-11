@@ -156,9 +156,11 @@ async def test_local_turn_payload_carries_the_request_url(
             f"{AGENT_PREFIX}/sessions/{session_id}/messages", json={"content": "hi"}
         )
         assert r.status_code == 200
+        # The turn may already have finished and popped itself, so await it
+        # only if it is still registered; either way fake_stream has captured.
         task = local_app.state.turns.task(uuid.UUID(r.json()["message_id"]))
-        assert task is not None
-        await asyncio.wait_for(task, 5)
+        if task is not None:
+            await asyncio.wait_for(task, 5)
 
     assert captured["app"]["base_url"] == "http://testserver"
 
