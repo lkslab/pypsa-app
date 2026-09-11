@@ -228,6 +228,60 @@ class TestApplyEventsBenchmark:
         assert job.io_in_mb == 1.5
         assert job.io_out_mb is None
 
+    def test_replayed_job_finished_does_not_clobber_earlier_benchmark(
+        self, db: Session
+    ) -> None:
+        """A `job_finished` re-applied in a later batch (offset-tail replay)
+        must not overwrite a `wall_seconds` a `benchmark` already refined in
+        an earlier batch.
+        """
+        run = _run(db)
+        apply_events(
+            db,
+            run,
+            [
+                {"event": "job_info", "jobid": 1, "rule": "solve"},
+                {
+                    "event": "job_started",
+                    "jobs": [1],
+                    "ts": "2025-01-01T10:00:00+00:00",
+                },
+                {
+                    "event": "job_finished",
+                    "jobid": 1,
+                    "ts": "2025-01-01T10:05:00+00:00",
+                },
+                {
+                    "event": "benchmark",
+                    "jobid": 1,
+                    "s": 12.5,
+                    "max_rss": 100.0,
+                    "cpu_time": 10.0,
+                    "io_in": None,
+                    "io_out": None,
+                },
+            ],
+        )
+        db.commit()
+
+        # A second, separate `apply_events` call replays just `job_finished`
+        # (e.g. the tail chunk containing it was re-delivered).
+        apply_events(
+            db,
+            run,
+            [
+                {
+                    "event": "job_finished",
+                    "jobid": 1,
+                    "ts": "2025-01-01T10:05:00+00:00",
+                },
+            ],
+        )
+        db.commit()
+
+        (job,) = job_rows(db, run.id)
+        assert job.wall_seconds == 12.5
+
 
 class TestRuleAggregates:
     def test_counts_max_sums_and_requested_memory(self, db: Session) -> None:

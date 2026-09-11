@@ -140,11 +140,18 @@ class _EventProjector:
         row.status = RunJobStatus.COMPLETED
         row.finished_at = ts
         # Only computed from the started/finished delta when a `benchmark`
-        # for this job has not already set a more precise value this batch
-        # (the plugin always emits `benchmark`, when it emits one at all,
-        # right after `job_finished` for the same job, but never trust that
-        # ordering over what this batch has actually seen).
-        if jobid not in self._benchmarked and row.started_at is not None and ts:
+        # for this job has not already set a more precise value, this batch
+        # or an earlier one (the plugin always emits `benchmark`, when it
+        # emits one at all, right after `job_finished` for the same job, but
+        # never trust that ordering over what has actually been seen, and a
+        # replayed `job_finished` must not clobber a benchmark applied in a
+        # prior `apply_events` call).
+        if (
+            jobid not in self._benchmarked
+            and row.wall_seconds is None
+            and row.started_at is not None
+            and ts
+        ):
             row.wall_seconds = (ts - row.started_at).total_seconds()
 
     def _apply_job_error(self, event: RunEvent) -> None:
