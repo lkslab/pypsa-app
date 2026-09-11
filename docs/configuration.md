@@ -10,6 +10,7 @@ Environment variables for PyPSA App.
 | `BASE_URL` | Publicly accessible URL of the application | `http://localhost:5173` | server |
 | `DATA_DIR` | File storage directory to store application data and network files | - | both |
 | `PROJECTS_ROOT` | Root directory for project workdirs. Defaults to a directory inside data_dir. | - | server |
+| `KNOWLEDGE_DIR` | Directory to read the assistant's knowledge base from instead of the bundled tree, e.g. a local zygon-knowledge checkout. Read in place, cards are re-read on every call. | - | both |
 | `MAP_STYLE_URL` | MapLibre style URL used for the map lens in light mode | `https://tiles.openfreemap.org/styles/positron` | both |
 | `MAP_STYLE_URL_DARK` | MapLibre style URL used for the map lens in dark mode | `https://tiles.openfreemap.org/styles/dark` | both |
 | `DEFAULT_WORKFLOW_REPO` | Default workflow repo checked out for a new project workspace. | `https://github.com/PyPSA/pypsa-eur` | both |

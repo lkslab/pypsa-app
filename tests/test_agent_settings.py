@@ -56,11 +56,17 @@ def test_agent_app_url_overrides_base_url() -> None:
     assert (s.agent_app_url or s.base_url) == "http://api:8000"
 
 
-def test_knowledge_path_is_the_bundled_tree() -> None:
+def test_knowledge_path_is_the_bundled_tree(monkeypatch: pytest.MonkeyPatch) -> None:
     import pypsa_app
 
-    s = Settings(data_dir="/data")
+    monkeypatch.delenv("KNOWLEDGE_DIR", raising=False)
+    s = Settings(data_dir="/data", _env_file=None)
     assert s.knowledge_path == Path(pypsa_app.__file__).parent / "knowledge"
+
+
+def test_knowledge_dir_overrides_the_bundled_tree(tmp_path: Path) -> None:
+    s = Settings(data_dir="/data", knowledge_dir=str(tmp_path), _env_file=None)
+    assert s.knowledge_path == tmp_path.resolve()
 
 
 def test_empty_agent_llm_models_env_falls_back_to_default(

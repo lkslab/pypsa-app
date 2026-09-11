@@ -75,6 +75,16 @@ class Settings(BaseSettings):
         json_schema_extra={"server_only": True, "category": "Application"},
     )
 
+    knowledge_dir: str | None = Field(
+        default=None,
+        description=(
+            "Directory to read the assistant's knowledge base from instead of the "
+            "bundled tree, e.g. a local zygon-knowledge checkout. Read in place, "
+            "cards are re-read on every call."
+        ),
+        json_schema_extra={"category": "Application"},
+    )
+
     map_style_url: str = Field(
         default="https://tiles.openfreemap.org/styles/positron",
         description="MapLibre style URL used for the map lens in light mode",
@@ -110,7 +120,9 @@ class Settings(BaseSettings):
 
     @property
     def knowledge_path(self) -> Path:
-        """Root of the bundled knowledge base."""
+        """Root of the knowledge base: `knowledge_dir` if set, else the bundled tree."""
+        if self.knowledge_dir:
+            return Path(self.knowledge_dir).expanduser().resolve()
         return KNOWLEDGE_ROOT
 
     # Observability
