@@ -311,7 +311,10 @@ def list_workdir(project: Project, rel_path: str = "") -> list[WorkdirEntry]:
 
     Dot-prefixed names stay hidden, which keeps .git, .snakemake and .pypsa-app
     out of the listing. Escapes and dot segments 404 exactly like file
-    resolution, and symlinks are reported by what they point at.
+    resolution, and symlinks are reported by what they point at. Children are
+    keyed on the request path, not on the resolved target: a `directory()`
+    cache hit resolves outside root entirely, so relative-to-root math on the
+    target itself would raise instead of listing.
     """
     root = project_dir(project)
     if rel_path == "" and not root.is_dir():
@@ -319,7 +322,7 @@ def list_workdir(project: Project, rel_path: str = "") -> list[WorkdirEntry]:
     target = _resolve_visible(root, rel_path, must_exist=True)
     if not target.is_dir():
         raise InvalidPathError(404, f"Not a directory: {target.name}")
-    rel = target.relative_to(root.resolve())
+    rel = Path(rel_path)
     entries = []
     with os.scandir(target) as children:
         for child in children:

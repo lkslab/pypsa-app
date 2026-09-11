@@ -332,6 +332,22 @@ def test_resolve_rejects_a_dot_prefixed_key_even_into_the_cache(store_env) -> No
         resolve_workdir_file(project, ".pypsa-app/x")
 
 
+def test_list_of_a_cache_directory_symlink_lists_its_children(store_env) -> None:
+    """A `directory()` cache hit restores as a symlink whose resolved target
+    is a directory; listing it must key children on the request path, not
+    the resolved (out-of-root) target, and never raise a bare ValueError.
+    """
+    _db, _user, project = store_env
+    cache_dir = snakemake_cache_dir() / "output-cache" / "bundle-hash"
+    cache_dir.mkdir(parents=True)
+    (cache_dir / "part1.csv").write_bytes(b"ab")
+    link_cached_output(project, "results/bundle", cache_dir)
+
+    entries = list_workdir(project, "results/bundle")
+
+    assert entries == [WorkdirEntry("part1.csv", "results/bundle/part1.csv", "file", 2)]
+
+
 def test_resolve_returns_the_resolved_cache_target_not_the_link(store_env) -> None:
     """TOCTOU guard: the returned path is the cache target itself, not the
     still-live symlink, so a later open cannot be retargeted by flipping the
