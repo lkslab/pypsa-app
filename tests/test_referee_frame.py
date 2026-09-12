@@ -10,6 +10,7 @@ TRACKER: dict[str, Any] = {
     "question": "q",
     "model": "pypsa-eur",
     "countries": ["DE", "AT"],
+    "sectors": "all",
     "foresight": "overnight",
     "planning_horizons": [2040],
     "spatial_resolution": 5,
@@ -150,6 +151,62 @@ def test_all_countries_needs_no_change_and_forbids_one() -> None:
     assert "model default" in fails[0].msg
 
 
+def _toggles(**flags: bool) -> list[dict]:
+    return [_frame(f"sector.{name}", on, "sectors") for name, on in flags.items()]
+
+
+def test_electricity_only_needs_sector_enabled_off() -> None:
+    tracker = {**TRACKER, "sectors": ["electricity"]}
+
+    missing = check_frame(_bundle(FRAME), tracker)
+    off = check_frame(_bundle([*FRAME, *_toggles(enabled=False)]), tracker)
+    on = check_frame(_bundle([*FRAME, *_toggles(enabled=True)]), tracker)
+
+    fails = [f for f in missing.findings if f.code == "frame-missing"]
+    assert [f for f in fails if "sector.enabled" in f.msg]
+    assert not off.failed
+    assert "frame-mismatch" in _codes(on)
+
+
+def test_a_sector_subset_sets_every_toggle() -> None:
+    tracker = {**TRACKER, "sectors": ["heating"]}
+    toggles = _toggles(
+        enabled=True,
+        transport=False,
+        heating=True,
+        biomass=False,
+        industry=False,
+        shipping=False,
+        aviation=False,
+        agriculture=False,
+        fossil_fuels=False,
+    )
+
+    full = check_frame(_bundle([*FRAME, *toggles]), tracker)
+    partial = check_frame(_bundle([*FRAME, *toggles[:-1]]), tracker)
+    wrong = check_frame(
+        _bundle([*FRAME, *toggles[:1], *_toggles(transport=True), *toggles[2:]]),
+        tracker,
+    )
+
+    assert not full.failed
+    assert _codes(full, "pass").count("frame-ok") == 5 + len(toggles)
+    fails = [f for f in partial.findings if f.code == "frame-missing"]
+    assert len(fails) == 1
+    assert "sector.fossil_fuels" in fails[0].msg
+    assert "frame-mismatch" in _codes(wrong)
+
+
+def test_all_sectors_needs_no_toggle_and_forbids_one() -> None:
+    assert not check_frame(_bundle(FRAME), TRACKER).failed
+
+    verdict = check_frame(_bundle([*FRAME, *_toggles(heating=False)]), TRACKER)
+
+    fails = [f for f in verdict.findings if f.code == "frame-mismatch"]
+    assert len(fails) == 1
+    assert "model default" in fails[0].msg
+
+
 def test_hourly_means_averaging_false() -> None:
     tracker = {**TRACKER, "temporal_resolution": "hourly"}
     ok = [
@@ -274,4 +331,6 @@ def test_methods_must_match_the_tracker() -> None:
 def test_governing_spec_covers_prefixes_and_exact_keys() -> None:
     assert governing_spec("co2_budget.upper.2040").tracker_key == "emissions_target"
     assert governing_spec("countries").tracker_key == "countries"
+    assert governing_spec("sector.heating").tracker_key == "sectors"
+    assert governing_spec("sector.district_heating.potential") is None
     assert governing_spec("renewable.onwind.capacity_per_sqkm") is None

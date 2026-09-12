@@ -49,6 +49,21 @@ _EUR_ALL_COUNTRIES_MIN_CLUSTERS = 40
 _ISO2_RE = r"^[A-Z]{2}$"
 
 
+# pypsa-eur's `sector.<toggle>` switches, the sectors a study can couple; the
+# shipped default has every one on. Power only is spelled ["electricity"].
+SECTORS: tuple[str, ...] = (
+    "transport",
+    "heating",
+    "biomass",
+    "industry",
+    "shipping",
+    "aviation",
+    "agriculture",
+    "fossil_fuels",
+)
+ELECTRICITY_ONLY = "electricity"
+
+
 def is_all(value: Any) -> bool:
     """True when a frame key is settled to the model's whole default set."""
     return bool(value == ALL)
@@ -114,6 +129,16 @@ KEYS: tuple[KeySpec, ...] = (
         required_from="pre-bundle",
         type="str",
         desc="the ONE topic card slug the study runs on",
+    ),
+    KeySpec(
+        id="sectors",
+        required_from="pre-bundle",
+        type="all-or-list-str",
+        values=(ELECTRICITY_ONLY, *SECTORS),
+        desc=(
+            '"all" = every sector the model couples (the default), '
+            '["electricity"] = power only, or the coupled sectors'
+        ),
     ),
     KeySpec(
         id="carriers",

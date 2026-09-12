@@ -22,7 +22,7 @@ from pydantic_ai import Agent, RunContext
 from pydantic_ai.usage import RunUsage
 
 from agent.deps import TurnDeps
-from agent.knowledge import CarrierBook, Countries, Model
+from agent.knowledge import ALL_SECTORS, CarrierBook, Countries, Model, Sectors
 from agent.knowledge_tools import (
     get_carrier_impl,
     get_data_quality_impl,
@@ -65,7 +65,9 @@ what it is designed around. Retrieval discipline:
    note, never a refusal. When neither the dispatch nor the question names a
    carrier, open none: set carriers_needed true and put up to five titles
    from list_carriers that fit the topic into carrier_options, for the
-   consultant to offer the user.
+   consultant to offer the user. The options span the sectors the dispatch
+   names under Sectors: (the demand book too, heat and transport included
+   when they are in), never five power technologies by default.
 4. Fetch a method with get_method only when the card names it for this
    model. A method exists only once get_method returned it.
 5. Never open a method the topic does not name, never carry a section over
@@ -162,6 +164,8 @@ class ScoperDeps:
     model: Model
     # Carrier ids or names the consultant passed on, from the user or the question.
     carriers: list[str] = field(default_factory=list)
+    # The sectors the study couples: "all" (the model default), or a list.
+    sectors: Sectors = ALL_SECTORS
 
 
 scoper_agent: Agent[ScoperDeps, ScopingBrief | ScopingFailure] = Agent(
@@ -248,18 +252,35 @@ def _dispatch_prompt(deps: ScoperDeps) -> str:
         f"Countries: {render_countries(deps.countries)}",
         f"Model: {deps.model}",
     ]
+    lines.append(f"Sectors: {render_sectors(deps.sectors)}")
     if deps.carriers:
         lines.append(f"Carriers: {', '.join(deps.carriers)}")
     return "\n".join(lines)
 
 
-async def run_scoper(
+def render_sectors(sectors: Sectors) -> str:
+    """The sectors line of a dispatch prompt."""
+    if sectors == ALL_SECTORS:
+        return "all (every sector the model couples)"
+    return ", ".join(sectors)
+
+
+def normalize_sectors(sectors: Sectors) -> Sectors:
+    """`all`, or the sector names lower-cased; the tracker holds the vocabulary."""
+    if isinstance(sectors, str):
+        return ALL_SECTORS
+    names = [name.strip().lower() for name in sectors if name.strip()]
+    return names or ALL_SECTORS
+
+
+async def run_scoper(  # noqa: PLR0913 the dispatch's full framing, keyword-only
     deps: TurnDeps,
     *,
     question: str,
     countries: Countries,
     model: Model,
     carriers: list[str] | None = None,
+    sectors: Sectors = ALL_SECTORS,
     usage: RunUsage,
     parent_id: str | None = None,
 ) -> ScopingBrief | ScopingFailure:
@@ -270,6 +291,7 @@ async def run_scoper(
         countries=normalize_countries(countries),
         model=model,
         carriers=[c.strip() for c in carriers or [] if c.strip()],
+        sectors=normalize_sectors(sectors),
     )
     return await run_nested(
         scoper_agent,

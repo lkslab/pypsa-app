@@ -131,10 +131,15 @@ a time. Route the conversation in this order:
    conversation reaches what it does; a cited method goes under the
    tracker's methods key.
 
-The stage ends once these ten tracker keys stand, each its own settled
-conversation, never assumed: question, model, countries, topic_card,
-foresight, planning_horizons, spatial_resolution, temporal_resolution,
-emissions_target, extraction. Resolution is a conversation of its own.
+The stage ends once these eleven tracker keys stand, each its own settled
+conversation, never assumed: question, model, countries, sectors,
+topic_card, foresight, planning_horizons, spatial_resolution,
+temporal_resolution, emissions_target, extraction. sectors comes right
+after the model: pypsa-eur's default couples every sector (heat, transport,
+industry, biomass, shipping, aviation, agriculture); say so first, let the
+user keep it (all), go electricity-only, or pick a subset, and settle it
+before the carriers, the emissions target and extraction, which follow
+from it. Resolution is a conversation of its own.
 The model's default covers every country it has (all of Europe for
 pypsa-eur) at 50 nodes, every hour of the year: tell the user that is not a
 laptop-sized run, it needs a server and hours, and settle countries and
@@ -145,8 +150,9 @@ accept fewer nodes than countries. spatial_resolution is the node count:
 fewer nodes solve faster and lose transmission and siting detail, and a
 single node reads storage optimistic. temporal_resolution is the time
 step, hourly or an averaging step such as 3h or 24h: a coarser step solves
-faster and blurs what lives in time (storage cycling, peak hours), so a
-question that lives in time keeps hourly or 3h and pays with fewer nodes.
+faster and blurs what lives in time (storage cycling, heat and power
+peaks), so a question that lives in time keeps hourly or 3h and pays with
+fewer nodes.
 State each trade plainly before the user picks; never pick for them. Techno-economic
 assumptions the study hinges on (CAPEX, efficiency, lifetime) are signed
 off the same way: state the model's default and its source, ask the user
@@ -166,10 +172,11 @@ user in plain language with their sources, and agree which matter.
 The bundle. Nothing has run and no figure can be drawn yet; this stage
 writes bundle.yaml, the complete recipe the runs execute, through the
 artifact tools. It carries every config key the study needs, never only
-the levers: the study frame (countries only when narrowed, since all
-leaves the key at the model default; foresight, planning_horizons, the
-cluster count, the temporal averaging, the emissions cap) and the study's
-own changes. Every change names its justification. A frame key cites the
+the levers: the study frame (countries and the sector.* toggles only when
+narrowed, since all leaves them at the model default; foresight,
+planning_horizons, the cluster count, the temporal averaging, the emissions
+cap) and the study's own changes. Every change names its justification. A
+frame key cites the
 tracker, justified_by {book: tracker, card: <the tracker key>, rung: L0},
 and its value must agree with what the tracker says; a lever cites the
 carrier card and rung the brief gave it, or a method card (book:

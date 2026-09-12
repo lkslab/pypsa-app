@@ -305,8 +305,29 @@ async def test_named_carriers_reach_the_dispatch_prompt(deps: TurnDeps) -> None:
         )
 
     assert "Countries: DE\n" in prompts[0]
+    assert "Sectors: all (every sector the model couples)" in prompts[0]
     assert "Carriers: wind, load" in prompts[0]
     assert "Carriers:" not in prompts[1]
+
+
+async def test_narrowed_sectors_reach_the_dispatch_prompt(deps: TurnDeps) -> None:
+    prompts: list[str] = []
+
+    def model_fn(messages, info: AgentInfo) -> ModelResponse:
+        prompts.append(_prompt(messages))
+        return _final(info, "ScopingBrief", BRIEF)
+
+    with scoper_agent.override(model=FunctionModel(model_fn)):
+        await run_scoper(
+            deps,
+            question="heat?",
+            countries=["DE"],
+            model="pypsa-eur",
+            sectors=["Heating", " transport"],
+            usage=RunUsage(),
+        )
+
+    assert prompts[0].endswith("Sectors: heating, transport")
 
 
 async def test_all_countries_reach_the_prompt_and_the_brief(deps: TurnDeps) -> None:

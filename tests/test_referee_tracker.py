@@ -27,6 +27,9 @@ keys:
   topic_card:
     value: heat-decarbonisation
     why: "the one topic card the study runs on"
+  sectors:
+    value: all
+    why: "the model's default coupling, kept"
   foresight:
     value: overnight
     why: "single-year is the default, no pathway cited"
@@ -72,7 +75,7 @@ def test_good_tracker_has_zero_fails_at_pre_bundle(tmp_path: Path) -> None:
     assert verdict.failed is False
 
 
-def test_ten_required_keys_empty_fails_at_pre_bundle_not_scoping(
+def test_eleven_required_keys_empty_fails_at_pre_bundle_not_scoping(
     tmp_path: Path,
 ) -> None:
     _write(tmp_path, tracker_scaffold())
@@ -82,7 +85,27 @@ def test_ten_required_keys_empty_fails_at_pre_bundle_not_scoping(
 
     assert scoping.failed is False
     assert pre_bundle.failed is True
-    assert _fail_codes(pre_bundle).count("key-missing") == 10
+    assert _fail_codes(pre_bundle).count("key-missing") == 11
+
+
+@pytest.mark.parametrize(
+    "good", ["value: [electricity]", "value: [heating, transport]", "value: all"]
+)
+def test_sectors_are_all_electricity_or_the_coupled_sectors(
+    tmp_path: Path, good: str
+) -> None:
+    _write(tmp_path, GOOD_TRACKER.replace("value: all", good))
+
+    assert check_tracker(tmp_path, "pre-bundle").failed is False
+
+
+@pytest.mark.parametrize("bad", ["value: [heat]", "value: electricity", "value: []"])
+def test_sectors_outside_the_vocabulary_fail(tmp_path: Path, bad: str) -> None:
+    _write(tmp_path, GOOD_TRACKER.replace("value: all", bad))
+
+    codes = _fail_codes(check_tracker(tmp_path, "pre-bundle"))
+
+    assert "key-shape" in codes or "value-empty" in codes
 
 
 def test_countries_all_is_the_model_default(tmp_path: Path) -> None:

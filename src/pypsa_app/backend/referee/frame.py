@@ -30,18 +30,18 @@ from pypsa_app.backend.referee.bundle import (
     scenario_iteration_id,
 )
 from pypsa_app.backend.referee.citations import TRACKER_BOOK
-from pypsa_app.backend.referee.tracker import is_all
+from pypsa_app.backend.referee.tracker import ELECTRICITY_ONLY, SECTORS, is_all
 from pypsa_app.backend.referee.verdict import Verdict
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
 
-def _eq(settled: Any, value: Any) -> bool:
+def _eq(_key: str, settled: Any, value: Any) -> bool:
     return bool(settled == value)
 
 
-def _same_countries(settled: Any, value: Any) -> bool:
+def _same_countries(_key: str, settled: Any, value: Any) -> bool:
     """The bundle's country list is the settled list, as a set.
 
     A settled "all" is the model default and takes no change at all, so any
@@ -56,18 +56,47 @@ def _same_countries(settled: Any, value: Any) -> bool:
     )
 
 
-def _horizons(settled: Any, value: Any) -> bool:
+def _horizons(_key: str, settled: Any, value: Any) -> bool:
     """pypsa-eur accepts a scalar year where the tracker holds a list."""
     if isinstance(value, int) and not isinstance(value, bool):
         value = [value]
     return bool(settled == value)
 
 
-def _averaging(settled: Any, value: Any) -> bool:
+def _averaging(_key: str, settled: Any, value: Any) -> bool:
     """`hourly` is the model's native resolution, `averaging: false`."""
     if settled == "hourly":
         return value is False
     return isinstance(value, str) and value.strip().lower() == str(settled).lower()
+
+
+# pypsa-eur's sector switches: the master `sector.enabled` plus one per sector.
+_SECTOR_KEYS: tuple[str, ...] = tuple(f"sector.{t}" for t in ("enabled", *SECTORS))
+
+
+def _sector_toggle(key: str, settled: Any, value: Any) -> bool:
+    """Each `sector.<toggle>` follows the settled list.
+
+    Power only (["electricity"]) switches `sector.enabled` off and every other
+    toggle may only be off too; a list of sectors keeps `enabled` on and sets
+    each toggle to whether its sector is in the list. A settled "all" is the
+    model default and takes no change.
+    """
+    if is_all(settled) or not isinstance(settled, list):
+        return False
+    toggle = key.removeprefix("sector.")
+    if settled == [ELECTRICITY_ONLY]:
+        expected = False
+    else:
+        expected = toggle == "enabled" or toggle in settled
+    return value is expected
+
+
+def _sectors_needed(settled: Any) -> tuple[str, ...]:
+    """The toggles a narrowed sector list has to set explicitly."""
+    if settled == [ELECTRICITY_ONLY]:
+        return ("sector.enabled",)
+    return _SECTOR_KEYS
 
 
 @dataclass(frozen=True)
@@ -75,18 +104,22 @@ class FrameSpec:
     """One tracker key and the config keys it governs.
 
     A `config_keys` entry ending in "." governs every key under that prefix.
-    `agree` compares the settled value with a change's value; None means the
-    key is settled-only (its presence is checked, its value is not
-    comparable). `required` says a settled tracker key must appear as a
-    change in the bundle, except when `required_unless` holds for the
-    settled value: that value is the model default and the key stays unset.
+    `agree(key, settled, value)` compares the settled value with a change's
+    value for one governed config key; None means the key is settled-only
+    (its presence is checked, its value is not comparable). `required` says
+    a settled tracker key must appear as a change in the bundle, except
+    when `required_unless` holds for the settled value: that value is the
+    model default and the key stays unset. `needed`, when set, names the
+    config keys a settled value has to set one by one (every sector toggle),
+    instead of any one governed key satisfying the requirement.
     """
 
     tracker_key: str
     config_keys: tuple[str, ...]
-    agree: Callable[[Any, Any], bool] | None
+    agree: Callable[[str, Any, Any], bool] | None
     required: bool
     required_unless: Callable[[Any], bool] | None = None
+    needed: Callable[[Any], tuple[str, ...]] | None = None
 
     def is_default(self, settled: Any) -> bool:
         """True when the settled value means "leave the config at its default"."""
@@ -122,6 +155,14 @@ FRAME_KEYS: tuple[FrameSpec, ...] = (
         required=True,
     ),
     FrameSpec("emissions_target", ("co2_budget.",), None, required=True),
+    FrameSpec(
+        "sectors",
+        _SECTOR_KEYS,
+        _sector_toggle,
+        required=True,
+        required_unless=is_all,
+        needed=_sectors_needed,
+    ),
 )
 
 _BY_TRACKER_KEY: dict[str, FrameSpec] = {spec.tracker_key: spec for spec in FRAME_KEYS}
@@ -192,7 +233,7 @@ def _check_change(
     if not compare:
         verdict.ok("frame-ok", f"{addr}: '{key}' varies in this scenario")
         return
-    if spec.agree(settled, change.payload.value):
+    if spec.agree(key, settled, change.payload.value):
         verdict.ok("frame-ok", f"{addr}: '{key}' agrees with {spec.tracker_key}")
     elif spec.is_default(settled):
         verdict.fail(
@@ -220,6 +261,17 @@ def _check_missing(
             continue  # an explicit absence needs no change
         if spec.is_default(settled):
             continue  # the model default needs no change
+        if spec.needed is not None:
+            set_keys = {change.payload.key for _addr, change in common}
+            for key in spec.needed(settled):
+                if key not in set_keys:
+                    verdict.fail(
+                        "frame-missing",
+                        f"tracker settles {spec.tracker_key} = {settled!r} but no "
+                        f"config change sets {key} -- every toggle the "
+                        f"{spec.tracker_key} imply goes through the bundle",
+                    )
+            continue
         if any(spec.governs(change.payload.key) for _addr, change in common):
             continue
         verdict.fail(

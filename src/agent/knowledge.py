@@ -30,6 +30,10 @@ CarrierBook = Literal["generation_conversion", "demand"]
 # The countries a study covers: every one the model has, or an ISO-2 list.
 ALL_COUNTRIES: Final = "all"
 Countries = list[str] | Literal["all"]
+# The sectors a study couples: every one the model has, or a list of pypsa-eur
+# sector toggles, ["electricity"] for power only.
+ALL_SECTORS: Final = "all"
+Sectors = list[str] | Literal["all"]
 # The two books, in the order list_carriers groups them and locate_carrier
 # searches them. Shared with the referee's citation check and the Context tab.
 CARRIER_BOOKS: tuple[CarrierBook, ...] = get_args(CarrierBook)

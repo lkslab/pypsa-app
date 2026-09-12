@@ -86,6 +86,9 @@ keys:
   topic_card:
     value: heat-decarbonisation
     why: "the one topic card the study runs on"
+  sectors:
+    value: all
+    why: "the model's default coupling, kept"
   foresight:
     value: overnight
     why: "single-year is the default, no pathway cited"

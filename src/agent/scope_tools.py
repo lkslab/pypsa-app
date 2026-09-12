@@ -13,7 +13,7 @@ from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import FunctionToolset
 
 from agent.deps import TurnDeps
-from agent.knowledge import Countries, Model
+from agent.knowledge import ALL_SECTORS, Countries, Model, Sectors
 from agent.knowledge_tools import DEFAULT_MODEL
 from agent.policy_researcher import run_policy_researcher
 from agent.scoper import run_scoper
@@ -37,6 +37,7 @@ async def scope_question(
     countries: Countries,
     model: Model = DEFAULT_MODEL,
     carriers: list[str] | None = None,
+    sectors: Sectors = ALL_SECTORS,
 ) -> dict[str, Any]:
     """Scope an energy question against the knowledge base.
 
@@ -61,6 +62,10 @@ async def scope_question(
         model: pypsa-eur for Europe (the default), pypsa-earth elsewhere.
         carriers: The carriers the user named, as list_carriers ids or plain
             technology names; omit on the first call when the question names none.
+        sectors: The sectors the study couples once settled: "all" (the model
+            default, every sector on), ["electricity"] for power only, or the
+            coupled sectors (transport, heating, biomass, industry, shipping,
+            aviation, agriculture, fossil_fuels); the carrier options follow it.
     """
     if ctx.deps.model is None:
         return {"error": _NO_MODEL}
@@ -70,6 +75,7 @@ async def scope_question(
         countries=countries,
         model=model,
         carriers=carriers,
+        sectors=sectors,
         usage=ctx.usage,
         parent_id=ctx.tool_call_id,
     )
