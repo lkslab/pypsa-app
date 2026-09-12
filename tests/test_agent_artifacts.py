@@ -385,8 +385,8 @@ def test_check_post_oracle_populates_run_prefix_when_a_bundle_run_completed(
     figdir = sdir / "figures" / "1-result"
     figdir.mkdir(parents=True)
     (figdir / "figure.png").write_bytes(b"fake")
-    # a full scaffold keeps every other figure's anchor in place, so only
-    # "result" (embedded below) is anchored to a real file; the other three
+    # A full scaffold keeps every other figure's anchor in place, so only
+    # "result" (embedded below) is anchored to a real file. The other three
     # required figures stay unanchored and fail on their own.
     report_text = report_scaffold(title="Study").replace(
         "<!-- z:fig-result -->\n",
@@ -402,7 +402,7 @@ def test_check_post_oracle_populates_run_prefix_when_a_bundle_run_completed(
     report_fail_codes = {
         f["code"] for f in body["report"]["findings"] if f["level"] == "fail"
     }
-    # the embedded file exists, so "result" itself passes; Results still
+    # The embedded file exists, so "result" itself passes. Results still
     # fails overall because its other three required figures are missing.
     assert "figure-result" not in report_fail_codes
     assert "figure-capacity-map" in report_fail_codes

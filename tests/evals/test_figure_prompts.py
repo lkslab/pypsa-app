@@ -43,8 +43,8 @@ from pypsa_app.backend.settings import API_V1_PREFIX
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 MAX_ATTACH_ATTEMPTS = 2
 # A family whose prompt does not pin one chart form (see the "vague" case in
-# prompts.json) uses this sentinel instead of a specific ECharts series type:
-# the assertion loosens to "any real series type", not a coin flip on taste.
+# prompts.json) uses this sentinel instead of a specific ECharts series type.
+# The assertion loosens to "any real series type", not a coin flip on taste.
 ANY_SERIES_TYPE = "any"
 
 FAMILIES: list[dict[str, Any]] = json.loads(

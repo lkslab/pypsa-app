@@ -240,7 +240,7 @@ function PartView({
 }
 
 /** A figure a tool attached to the turn. A `figure.json` chart artifact renders
- * live through FigureCard; a static image renders inline and HTML runs
+ * live through FigureCard, a static image renders inline, and HTML runs
  * sandboxed in an iframe so an agent-authored script cannot read the app's
  * cookies or DOM. A chat bubble can render an image too narrow to read, so
  * both of those kinds link out to the full-size figure in a new tab. */

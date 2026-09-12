@@ -1,16 +1,15 @@
 #!/usr/bin/env node
 // Generates the ECharts function-only key list the figure validator (a later
-// backend task) uses as a blocklist: every `EChartsOption` path whose value
-// type is a function (or a method signature) on every non-undefined
-// constituent, across the union of all series kinds. A JSON string sitting at
-// one of these paths is never valid ECharts option data (e.g. a template
-// string written where `tooltip.valueFormatter` wants a callback), so the
-// validator rejects it with a named fix instead of forwarding it to ECharts.
+// backend task) uses as a blocklist. Every `EChartsOption` path whose value
+// type is a function on every non-undefined constituent, across all series
+// kinds, is never valid ECharts option data (e.g. a template string written
+// where `tooltip.valueFormatter` wants a callback), so the validator rejects
+// it with a named fix instead of forwarding it to ECharts.
 //
 // Walks the `echarts` package's own bundled `.d.ts` via the TypeScript
 // compiler API (`typescript/unstable/sync`, the native "tsgo" port shipped by
-// the `typescript` devDependency), rather than hand-maintaining the list:
-// re-running this script after an `echarts` bump picks up new/renamed
+// the `typescript` devDependency) rather than hand-maintaining the list, so
+// re-running this script after an `echarts` bump picks up new or renamed
 // function-only keys for free. `--check` (used by `make check`) fails instead
 // of overwriting when the committed JSON has drifted from the types.
 
@@ -34,12 +33,12 @@ const OUTPUT_PATH = path.resolve(
 
 // How many `.prop` / `[]` steps to follow from `EChartsOption` itself. Bounds
 // the walk against the option graph's self-references (e.g. `baseOption?:
-// EChartsOption`, `options?: EChartsOption[]`) — depth strictly decreases on
+// EChartsOption`, `options?: EChartsOption[]`). Depth strictly decreases on
 // every recursive step, so this alone guarantees termination.
 const DEPTH_CAP = 8
 
 // Flags that mark a type as never carrying properties worth walking into
-// (primitives, type-system machinery) — as opposed to TypeFlags.Object /
+// (primitives, type-system machinery), as opposed to TypeFlags.Object /
 // Intersection, which cover interfaces, object literals and arrays.
 const NON_STRUCTURAL_FLAGS =
   TypeFlags.StringLike |
@@ -81,29 +80,29 @@ function definedConstituents(type) {
 // dominate the output.
 //
 // Series option types (e.g. `BarSeriesOption`) are intersections of several
-// mixins and so carry no `.getSymbol()` of their own — only an alias symbol
+// mixins and so carry no `.getSymbol()` of their own, only an alias symbol
 // for the `type X = A & B` declaration. Distributing a union over an
 // intersection (as `graphic`'s `(GraphicComponentOption | ...) & { mainType?:
 // 'graphic' }` does) produces per-branch intersections with neither. Some of
 // those mix in an ambient type too (`formatter?: string |
 // TimeAxisLabelFormatterDictionaryOption` resolves one branch to `string &
-// TimeAxisLabelFormatterDictionaryOption`) — calling `getPropertiesOfType` on
-// the intersection *as a whole* would merge in `String.prototype` right
+// TimeAxisLabelFormatterDictionaryOption`), and calling `getPropertiesOfType`
+// on the intersection *as a whole* would merge in `String.prototype` right
 // alongside the real, local members, re-opening the same hole. So a
 // symbol-less intersection is decomposed into its own members instead of
-// being treated as one local-or-not type: each member is resolved
+// being treated as one local-or-not type. Each member is resolved
 // (recursively, since a member can itself be such an anonymous intersection)
 // to the locally-declared types nested inside it, and only those are walked
-// for properties — never the merged intersection itself.
+// for properties, never the merged intersection itself.
 //
 // A local member is further excluded when its symbol carries
-// `SymbolFlags.Class`: `graphic`'s element options accept the *runtime*
+// `SymbolFlags.Class`. `graphic`'s element options accept the *runtime*
 // zrender objects too (`clipPath?: ... | Path`, `enterFrom?: GroupProps`
 // referencing `Displayable`/`Element`), and those `declare class` types
 // bundle in dozens of real methods (`getBoundingRect`, `attr`, `dirty`, ...)
-// from an internal rendering API no authored chart option ever sets —
-// unlike the plain option interfaces (`SymbolFlags.Interface`) the rest of
-// the option graph is built from.
+// from an internal rendering API no authored chart option ever sets, unlike
+// the plain option interfaces (`SymbolFlags.Interface`) the rest of the
+// option graph is built from.
 function localEchartsMembers(type, echartsPath) {
   const symbol = type.getSymbol() ?? type.getAliasSymbol()
   if (symbol) {
@@ -125,17 +124,17 @@ function typeOfProperty(checker, propertySymbol) {
 
 const EMPTY_SUFFIXES = new Set()
 
-// `EChartsOption` properties that hold another full `EChartsOption` — see
+// `EChartsOption` properties that hold another full `EChartsOption`. See
 // the skip in `generateKeys` below.
 const SELF_REFERENTIAL_PROPERTIES = new Set(["baseOption", "options"])
 
 // The option graph reuses the same handful of interfaces enormously (style,
 // label, emphasis/blur/select states, ...) across dozens of series and
-// component kinds, so walking it naively — re-deriving each shared type's
-// contribution to the key list separately under every path that reaches it —
+// component kinds, so walking it naively (re-deriving each shared type's
+// contribution to the key list separately under every path that reaches it)
 // blows up combinatorially well before the depth cap stops it. `suffixesFor`
 // instead computes, once per (type-shape, remaining-depth) pair, the set of
-// *relative* path suffixes rooted at that type that are function-only; a
+// *relative* path suffixes rooted at that type that are function-only. A
 // result of `""` means the type itself is function-only at this depth.
 // Callers prepend their own path prefix, so the same cached computation
 // serves every place the type is reachable from. `memo` is created fresh per
@@ -152,8 +151,8 @@ function memoKey(constituents, depth) {
 // steps from the root (the root's own top-level properties are depth 1).
 // Each union constituent is walked separately rather than through the
 // union's own (intersection-only) property list, which is what lets a
-// property present on only one series kind — e.g. `renderItem`, only on the
-// custom series — still surface as `series[].renderItem`.
+// property present on only one series kind (e.g. `renderItem`, only on the
+// custom series) still surface as `series[].renderItem`.
 function suffixesFor(ctx, type, depth) {
   const { checker, memo, echartsPath } = ctx
   if (depth > DEPTH_CAP) return EMPTY_SUFFIXES
@@ -197,10 +196,11 @@ function suffixesFor(ctx, type, depth) {
 }
 
 /**
- * Generates the function-only key list. Synchronous: the compiler API spawns
- * and blocks on a native `tsgo` subprocess per call, so callers that need the
- * result more than once (e.g. the byte-stability check) should call this
- * again rather than trying to reuse a checker across calls.
+ * Generates the function-only key list. Runs synchronously, since the
+ * compiler API spawns and blocks on a native `tsgo` subprocess per call, so
+ * callers that need the result more than once (e.g. the byte-stability
+ * check) should call this again rather than trying to reuse a checker
+ * across calls.
  *
  * @returns {{ echarts: string, keys: string[] }}
  */
@@ -247,7 +247,7 @@ export function generateKeys() {
       // `baseOption` and `options` both hold another full `EChartsOption`
       // (theme/media-query alternates), so walking into them re-derives
       // every other key under a `baseOption.` / `options[].` prefix, over
-      // and over up to the depth cap — no new key *shape*, just noise. The
+      // and over up to the depth cap, no new key *shape*, just noise. The
       // validator strips those prefixes before matching, so the committed
       // list stays root-relative and skips both.
       if (SELF_REFERENTIAL_PROPERTIES.has(propertySymbol.name)) continue
@@ -264,7 +264,7 @@ export function generateKeys() {
   }
 }
 
-/** Stable JSON rendering shared by the write and `--check` paths: 2-space indent, one trailing newline. */
+/** Stable JSON rendering shared by the write and `--check` paths (2-space indent, one trailing newline). */
 export function formatOutput(data) {
   return `${JSON.stringify(data, null, 2)}\n`
 }

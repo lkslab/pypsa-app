@@ -1,7 +1,7 @@
 /**
  * Binds an assistant-authored figure.json (option plus data kept beside it,
  * never inline) into a concrete ECharts option. The stored option is the
- * agent's words; this is the one place that turns a dataset id into rows.
+ * agent's words. This is the one place that turns a dataset id into rows.
  */
 import type { ECharts, EChartsOption } from "echarts"
 
@@ -59,7 +59,7 @@ export function bindFigure(spec: FigureSpec, colorFor: (name: string) => string 
 /**
  * Probes that the chart can actually respond to a hover, the one interaction
  * every figure needs. Returns null on a healthy chart, the error message
- * otherwise — the caller posts that message back to the session as an event.
+ * otherwise. The caller posts that message back to the session as an event.
  */
 export function probeTooltip(chart: ECharts): string | null {
   try {

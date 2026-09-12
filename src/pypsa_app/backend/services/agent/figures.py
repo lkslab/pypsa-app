@@ -3,7 +3,7 @@
 A tool call uploads bytes over the back-channel into the session's app-owned
 figures dir and gets an opaque id back; a session-scoped route later serves
 the file to the browser. A `.json` upload is a chart artifact (the ECharts
-`figure.json` contract), validated before it ever touches disk; the other
+`figure.json` contract), validated before it ever touches disk. The other
 media types are opaque static files.
 """
 
@@ -41,8 +41,8 @@ FIGURE_MEDIA: dict[str, str] = {
 }
 
 # A chart spec's own cap, independent of the network-upload limit
-# (max_upload_size_mb defaults to 2000 MB, sized for streamed network files):
-# a figure.json is buffered in memory and json.loads'ed, which can expand
+# (max_upload_size_mb defaults to 2000 MB, sized for streamed network files).
+# A figure.json is buffered in memory and json.loads'ed, which can expand
 # several-fold, so it gets a small cap of its own. 8 MiB comfortably covers
 # the spec's 200k-cell dataset cap (a few MB of JSON) with headroom.
 FIGURE_JSON_MAX_BYTES = 8 * 1024 * 1024
@@ -66,7 +66,7 @@ def _read_bounded(chunks: Iterable[bytes], max_bytes: int) -> bytes:
 
     Kept in memory (not written to disk first) since a `.json` upload must be
     validated before anything lands on disk. The stop-early cap bounds memory
-    for an oversized upload; `validate_figure`'s own length check turns that
+    for an oversized upload, and `validate_figure`'s own length check turns that
     into the client-facing finding.
     """
     buf = bytearray()
@@ -84,7 +84,7 @@ def _write_json_figure(dest: Path, data: bytes, max_bytes: int) -> None:
     """Validate then write atomically, so a rejected upload never lands on disk.
 
     The temp name carries a random suffix so two concurrent replaces of the
-    same figure never share (and corrupt) one temp file; `finally` unlinks it
+    same figure never share (and corrupt) one temp file. `finally` unlinks it
     whether the write or the rename is what failed, so a crash never leaves a
     stale `.tmp` behind.
     """
@@ -119,11 +119,11 @@ def store_figure(
     partial file behind. A `.json` upload is buffered in memory (bounded by
     the lesser of `max_bytes` and `FIGURE_JSON_MAX_BYTES`, its own cap
     independent of the network-upload limit) and passed through
-    `validate_figure` before anything is written; a `FigureSpecError`
+    `validate_figure` before anything is written. A `FigureSpecError`
     propagates with its findings as the detail.
 
     `replace` names an existing `.json` figure of this session to overwrite
-    in place, keeping its id; anything else (unknown id, wrong session, a
+    in place, keeping its id. Anything else (unknown id, wrong session, a
     non-`.json` id) is a 404, the same refusal as a lookup of an unknown
     figure. A `replace` also requires the upload itself to be `.json`,
     rejected up front rather than as a confusing validation failure.
@@ -184,8 +184,8 @@ def _is_same_render_failure(message: AgentMessage, text: str) -> bool:
     """Whether `message` already reports this exact render failure.
 
     Compared in full (figure_id and error both), not just the figure_id
-    prefix: a changed error after a re-attach -- the model's fix didn't work,
-    or failed differently -- must still reach the model as a new event.
+    prefix. A changed error after a re-attach (the model's fix didn't work,
+    or failed differently) must still reach the model as a new event.
     """
     parts = message.parts.get("parts", []) if isinstance(message.parts, dict) else []
     if not parts:
@@ -203,7 +203,7 @@ def record_render_failure(
     a turn of its own -- it just gives the next one something to react to.
 
     404s like any other figure lookup when `figure_id` is malformed or names
-    nothing in this session's figures dir; an exact repeat of the latest
+    nothing in this session's figures dir. An exact repeat of the latest
     event (same figure_id *and* the same error) is a no-op, so a client that
     retries the probe cannot flood the history with duplicates -- but a
     changed error (a re-attach's fix didn't work, or failed differently)

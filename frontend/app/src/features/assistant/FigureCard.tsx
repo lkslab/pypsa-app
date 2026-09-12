@@ -27,8 +27,8 @@ import { useFocusedNetworkId } from "@/stores/tabs"
 /**
  * Every `${figure_id}:${error}` already reported this page load. Module-level
  * so a remount (a tab switch, a scroll virtualiser) doesn't re-post the same
- * failure — the session's event history already carries it once that
- * happens — while a *different* error on the same id (a replace that traded
+ * failure (the session's event history already carries it once that
+ * happens), while a *different* error on the same id (a replace that traded
  * one failure for another) still goes through, matching the server's own
  * dedup of exact repeats.
  */
@@ -45,11 +45,11 @@ export function FigureCard({ sessionId, part }: { sessionId: string; part: Figur
   const [showSource, setShowSource] = useState(false)
   const chartRef = useRef<ECharts | null>(null)
 
-  // Streaming re-renders useAgentTurn every ~100ms; without this, a fresh
+  // Streaming re-renders useAgentTurn every ~100ms. Without this, a fresh
   // `bindFigure` object (structuredClone) on every one of those would give
   // EChart a new `option` identity and full-replace the chart each tick.
   // bindFigure also throws on a validator/client contract mismatch (an
-  // unknown dataset id) — no error boundary covers the chat pane, so that
+  // unknown dataset id), and no error boundary covers the chat pane, so that
   // renders through the same "could not load" slot instead of white-screening it.
   const { option, bindError } = useMemo<{ option: EChartsOption | null; bindError: string | null }>(() => {
     if (!spec) return { option: null, bindError: null }
@@ -67,7 +67,7 @@ export function FigureCard({ sessionId, part }: { sessionId: string; part: Figur
   }
 
   /**
-   * Fires after each `setOption` actually applies — never from `onInit`,
+   * Fires after each `setOption` actually applies, never from `onInit`,
    * before which ECharts' own `dispatchAction` silently no-ops, which would
    * make every probe read as healthy. `option` only changes identity when a
    * new spec binds (initial load or a stream replace under the same
@@ -126,7 +126,7 @@ export function FigureCard({ sessionId, part }: { sessionId: string; part: Figur
         </div>
       </CardFooter>
 
-      {/* One chart instance at a time: the card's own slot stays mounted so
+      {/* One chart instance at a time. The card's own slot stays mounted so
           fullscreen's dialog holds the second, viewport-height instance. */}
       <Dialog open={fullscreen} onOpenChange={setFullscreen}>
         <DialogContent className="flex h-[85vh] flex-col md:max-w-[85vw]">

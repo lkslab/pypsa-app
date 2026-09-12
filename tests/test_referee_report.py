@@ -250,7 +250,7 @@ def test_embed_pointing_outside_figures_dir_fails_even_if_the_file_exists(
 def test_missing_anchor_figures_fail_even_with_an_unrelated_embed_present(
     tmp_path: Path,
 ) -> None:
-    """The anchor is a figure's identity now that plot_id is gone: deleting
+    """The anchor is a figure's identity now that plot_id is gone. Deleting
     two figures' anchors must not let one embed elsewhere in the section
     satisfy either of them."""
     text = _pre_bundle_report(tmp_path)  # embeds "assumptions" at its anchor

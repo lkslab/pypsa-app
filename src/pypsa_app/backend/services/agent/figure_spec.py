@@ -9,7 +9,7 @@ one finding per retry. Two things short-circuit instead: a payload over
 raise immediately, since there is no structure left to usefully inspect.
 
 The function-only key list it checks strings against (`echarts_function_keys.json`,
-produced by Task 1's generator) is root-relative: a real option can nest a full
+generated from the echarts types) is root-relative. A real option can nest a full
 option under `baseOption`, `options[]` (ECharts' timeline feature) or
 `media[].option` (media queries), so a matched path has that prefix stripped
 before the lookup. The series/dataset structural checks (type whitelist,
@@ -142,7 +142,7 @@ def _strip_root(path: str) -> str:
     """Drop a leading nested-option-root prefix so the list stays root-relative.
 
     Real options nest a full option under `baseOption` (timeline), `options[]`
-    (media queries) or `media[].option` (media queries, the other form); the
+    (media queries) or `media[].option` (media queries, the other form). The
     key list itself never carries these prefixes.
     """
     while True:
@@ -299,7 +299,7 @@ def _check_dataset_ids(
     datasets: dict[str, Dataset],
     findings: list[Finding],
 ) -> set[str]:
-    """Flags malformed dataset entries/ids; returns the ids this root declares."""
+    """Flags malformed dataset entries/ids and returns the ids this root declares."""
     dataset_ids: set[str] = set()
     for path, entry in _dataset_entries(root_option, root_path):
         if not isinstance(entry, dict):
@@ -369,7 +369,7 @@ def _check_series(
         )
 
     for index, item in enumerate(series_list):
-        # A single-object `series` reports at `<root>.series`; an array
+        # A single-object `series` reports at `<root>.series`, an array
         # reports at `<root>.series[<index>]`.
         path = (
             f"{root_path}.series"
@@ -514,7 +514,7 @@ def _check_version(root: dict[str, Any], findings: list[Finding]) -> None:
 def _check_option_size(
     option: dict[str, Any], findings: list[Finding], *, depth_exceeded: bool
 ) -> None:
-    # A payload already flagged as too deeply nested is rejected regardless;
+    # A payload already flagged as too deeply nested is rejected regardless, so
     # skip re-serializing it here too, since json.dumps recurses the same way
     # the walker does. The RecursionError guard is a second line of defense
     # for structures deep enough to trip the encoder without tripping the

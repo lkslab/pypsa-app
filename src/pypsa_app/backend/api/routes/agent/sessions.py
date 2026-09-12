@@ -254,7 +254,7 @@ def report_figure_render_failure(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
 ) -> None:
-    """The browser couldn't render a `figure.json`; post an event so the next
+    """The browser couldn't render a `figure.json`. Post an event so the next
     turn's history carries the failure. Owner only, like every other write here."""
     session = _owned_session(db, user, session_id)
     record_render_failure(db, session, figure_id, body.error)

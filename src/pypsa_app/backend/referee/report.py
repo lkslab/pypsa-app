@@ -401,9 +401,9 @@ def _figure_matches(lines: list[str], sdir: Path) -> tuple[str | None, list[str]
 
     Returns (src, []) on a hit, or (None, reasons) with why every embed found
     fell short. A src that resolves outside sdir/figures (`../` traversal, an
-    absolute path, or simply another session file such as report.md) is
+    absolute path, or another session file such as report.md) is
     never treated as a hit -- only an attached figure counts. Reasons may
-    echo the model-authored src verbatim; no server-side path is ever
+    echo the model-authored src verbatim, and no server-side path is ever
     included.
     """
     figures_root = (sdir / "figures").resolve()
@@ -514,7 +514,7 @@ def _survey_sections(
             else:
                 # the anchor is this figure's only identity now that cards
                 # are gone -- without it, no embed in the section can be
-                # attributed to this figure, so it is simply unsatisfied.
+                # attributed to this figure, so it is unsatisfied.
                 hit, reasons = None, [f"{fig.anchor} is missing from this section"]
             entry.figs.append(_FigureResult(fig=fig, hit=hit, reasons=reasons))
     return out

@@ -1,10 +1,10 @@
 /**
- * The FigureCard chart: fetches its spec by id, binds it through EChart, and
+ * The FigureCard chart. Fetches its spec by id, binds it through EChart, and
  * offers fullscreen/PNG/Source actions. echarts itself is mocked the same way
  * EChart.test.tsx does it, since jsdom cannot render a real chart.
  *
  * The probe tests gate `dispatchAction` on `setOptionCalls` rather than just
- * throwing unconditionally: real ECharts silently no-ops `dispatchAction`
+ * throwing unconditionally, since real ECharts silently no-ops `dispatchAction`
  * until `setOption` has applied at least once, so a probe wired to fire
  * before that (the bug this guards against) would see every figure as
  * healthy. Throwing unconditionally would pass either way and prove nothing.
@@ -46,7 +46,7 @@ const SPEC = {
   datasets: { ldc: { columns: ["hour", "load"], rows: [[1, 98.2], [2, 97.9]] } },
 }
 
-/** Same shape, a different series name — enough to give bindFigure a new
+/** Same shape, a different series name, enough to give bindFigure a new
  * option identity so a `qc.setQueryData` stands in for a stream replace. */
 function replacementSpec(seriesName: string) {
   return {
@@ -106,9 +106,9 @@ describe("FigureCard", () => {
   })
 
   it("probes only after the option has actually applied, not from onInit", async () => {
-    // Mirrors real ECharts: dispatchAction no-ops before any setOption call.
+    // Mirrors real ECharts, where dispatchAction no-ops before any setOption call.
     // A probe still wired to onInit would run first, see setOptionCalls at 0,
-    // and never throw — this is the test that catches that regression.
+    // and never throw. This is the test that catches that regression.
     dispatchAction.mockImplementation(() => {
       if (setOptionCalls < 1) return
       throw new Error("showTip crashed")
@@ -145,7 +145,7 @@ describe("FigureCard", () => {
 
   it("re-probes a replaced figure and reports a tooltip failure the initial spec didn't have", async () => {
     // Healthy for the first setOption (the initial spec), broken from the second on
-    // (the replacement) — proves the replace path re-probes instead of trusting the
+    // (the replacement), proving the replace path re-probes instead of trusting the
     // first result forever.
     dispatchAction.mockImplementation(() => {
       if (setOptionCalls < 2) return
@@ -170,7 +170,7 @@ describe("FigureCard", () => {
   })
 
   it("clears the broken badge when a replacement fixes a previously broken tooltip", async () => {
-    // Inverse of the above: broken for the first setOption, healthy from the second on.
+    // Inverse of the above, broken for the first setOption, healthy from the second on.
     dispatchAction.mockImplementation(() => {
       if (setOptionCalls < 2) throw new Error("first boom")
     })

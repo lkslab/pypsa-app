@@ -33,12 +33,12 @@ describe("generateKeys", () => {
   it("includes graphic.onclick, a function-only key behind a symbol-less intersection", () => {
     // `graphic` distributes over `(GraphicComponentOption | ...) & { mainType?: 'graphic' }`,
     // producing per-branch intersections with neither a `.getSymbol()` nor an
-    // alias symbol; `onclick` must still surface through the member decomposition.
+    // alias symbol. `onclick` must still surface through the member decomposition.
     expect(result.keys).toContain("graphic.onclick")
   })
 
   it("holds only root-relative keys (no baseOption./options[]. self-recursion)", () => {
-    // `baseOption` and `options` both embed another full `EChartsOption`; walking
+    // `baseOption` and `options` both embed another full `EChartsOption`. Walking
     // into them would just re-derive every other key under those prefixes.
     expect(result.keys.some((key) => key.startsWith("baseOption") || key.startsWith("options"))).toBe(false)
   })

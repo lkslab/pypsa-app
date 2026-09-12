@@ -687,9 +687,9 @@ def test_upload_json_over_the_figure_cap_is_422_naming_the_cap(
 def test_a_failed_json_write_leaves_no_stale_tmp_file(
     agent_client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The rename, not the write, fails here: the tmp file exists on disk at
+    """The rename, not the write, fails here. The tmp file exists on disk at
     the point of failure, so this only passes if `finally` actually unlinks
-    it rather than the tmp file simply never having been created."""
+    it rather than the tmp file never having been created."""
     original_replace = Path.replace
 
     def failing_replace(self: Path, target: str | Path) -> Path:
@@ -706,7 +706,7 @@ def test_a_failed_json_write_leaves_no_stale_tmp_file(
     token, session = mint_turn(db, user, project)
 
     # An uncaught OSError isn't a DomainError, so it hits the bare-Exception
-    # handler; the TestClient re-raises server errors like that one by
+    # handler. The TestClient re-raises server errors like that one by
     # default rather than handing back the 500 response it also sent.
     with pytest.raises(OSError, match="simulated rename failure"):
         _upload(agent_client, token, filename="figure.json", content=VALID_FIGURE_JSON)

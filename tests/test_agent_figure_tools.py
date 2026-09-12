@@ -137,7 +137,7 @@ async def test_instructions_contain_the_figure_guide() -> None:
 
 
 def test_figure_guide_carves_sankey_out_of_the_dataset_recommendation() -> None:
-    """Sankey's series reads nodes/links directly, not a dataset: the guide
+    """Sankey's series reads nodes/links directly, not a dataset. The guide
     must not lump it in with the dataset-plus-encode shapes, and the no-row-
     data rule must be scoped to dataset-driven charts so it doesn't contradict
     the sankey exception."""

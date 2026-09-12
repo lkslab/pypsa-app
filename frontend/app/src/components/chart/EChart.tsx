@@ -1,9 +1,9 @@
 /**
- * The one ECharts instance every chart in the app mounts through — reports'
+ * The one ECharts instance every chart in the app mounts through, reports'
  * built statistics today, assistant-authored figure.json options once the
  * chat renders them. Assistant figures can ask for any series or component
  * ECharts ships, so this loads the full build rather than a curated core
- * bundle; the lazy `import("echarts")` keeps that weight out of the initial
+ * bundle. The lazy `import("echarts")` keeps that weight out of the initial
  * page and off any route that never draws a chart.
  */
 import { useEffect, useRef, useState } from "react"
@@ -36,8 +36,8 @@ export function EChart({
   /**
    * Fired after each `setOption` call actually applies, i.e. once the chart's
    * internal model reflects `option`. Before that, ECharts' own actions
-   * (`dispatchAction`) silently no-op — a tooltip probe or anything else that
-   * needs a rendered chart belongs here, never in `onInit`.
+   * (`dispatchAction`) silently no-op, so a tooltip probe or anything else
+   * that needs a rendered chart belongs here, never in `onInit`.
    */
   onOptionSet?: (chart: ECharts) => void
 }) {
@@ -76,7 +76,7 @@ export function EChart({
   }, [echarts, isDark])
 
   useEffect(() => {
-    // `echarts` is a dependency too: the chart is created asynchronously (the
+    // `echarts` is a dependency too. The chart is created asynchronously (the
     // module loads after mount), so this must also fire the moment it exists,
     // not just when `option`/`isDark` themselves change afterwards.
     const chart = chartRef.current

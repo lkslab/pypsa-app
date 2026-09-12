@@ -10,7 +10,7 @@ import { LIST_META, RUN, stubFetch, testQueryClient, wrapper } from "@/test/quer
 import { ChatMessage } from "./ChatMessage"
 import type { TurnView } from "./turn"
 
-// A json figure part renders FigureCard, which mounts an EChart; stand in for
+// A json figure part renders FigureCard, which mounts an EChart. Stand in for
 // the real module the same way EChart.test.tsx does, since jsdom cannot render one.
 vi.mock("echarts", () => ({
   init: vi.fn(() => ({ setOption: vi.fn(), dispose: vi.fn(), resize: vi.fn(), dispatchAction: vi.fn() })),

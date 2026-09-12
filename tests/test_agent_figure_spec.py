@@ -428,7 +428,7 @@ def test_series_list_flags_non_dict_entries() -> None:
 def test_rejects_deeply_nested_json_without_crashing() -> None:
     # A ~100k-level nested empty-array chain is syntactically valid JSON, but
     # both CPython's decoder and a naive recursive walker blow their stack on
-    # it; validate_figure must turn that into a finding, not a 500.
+    # it. validate_figure must turn that into a finding, not a 500.
     payload = b"[" * 100_000 + b"]" * 100_000
     with pytest.raises(FigureSpecError) as exc_info:
         validate_figure(payload, max_bytes=MAX_BYTES)
