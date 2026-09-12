@@ -125,13 +125,19 @@ async def live_base_url(app: "FastAPI") -> AsyncIterator[str]:
     thread.start()
     try:
         if not await asyncio.to_thread(ready.wait, 10):
-            msg = "the eval's live server did not start within 10s"
+            msg = (
+                "the eval's live server did not start within 10s "
+                f"(server thread alive={thread.is_alive()})"
+            )
             raise RuntimeError(msg)
         port = server.servers[0].sockets[0].getsockname()[1]
         yield f"http://127.0.0.1:{port}"
     finally:
         server.should_exit = True
         thread.join(timeout=10)
+        if thread.is_alive():
+            msg = "the eval's live server thread did not stop within 10s of shutdown"
+            raise RuntimeError(msg)
 
 
 @pytest.fixture
@@ -177,12 +183,26 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
         "needs EVAL_MODEL_URL, EVAL_MODEL_KEY and EVAL_MODEL; missing: "
         + ", ".join(missing)
     )
+    saw_any = False
+    saw_gate_test = False
     for item in items:
         path = getattr(item, "path", None)
         if path is None or not Path(path).is_relative_to(here):
             continue
+        saw_any = True
         if item.name == _GATE_TEST_NAME:
+            saw_gate_test = True
             continue
         item.add_marker(pytest.mark.eval)
         if missing:
             item.add_marker(pytest.mark.skip(reason=reason))
+    # A rename of the gate test would silently fold it into the `eval` mark
+    # below and drop it from the default suite -- the one test whose entire
+    # job is proving the other nine stay out. Fail collection loudly instead
+    # of losing that guarantee quietly.
+    if saw_any and not saw_gate_test:
+        msg = (
+            f"{_GATE_TEST_NAME!r} was not collected under {here}; "
+            "update _GATE_TEST_NAME here if the gate test was renamed"
+        )
+        raise RuntimeError(msg)

@@ -36,12 +36,16 @@ import httpx
 import pytest
 
 from pypsa_app.backend.models import Project
-from pypsa_app.backend.services.agent.figure_spec import validate_figure
+from pypsa_app.backend.services.agent.figure_spec import SERIES_TYPES, validate_figure
 from pypsa_app.backend.services.agent.figures import FIGURE_JSON_MAX_BYTES
 from pypsa_app.backend.settings import API_V1_PREFIX
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 MAX_ATTACH_ATTEMPTS = 2
+# A family whose prompt does not pin one chart form (see the "vague" case in
+# prompts.json) uses this sentinel instead of a specific ECharts series type:
+# the assertion loosens to "any real series type", not a coin flip on taste.
+ANY_SERIES_TYPE = "any"
 
 FAMILIES: list[dict[str, Any]] = json.loads(
     (Path(__file__).parent / "prompts.json").read_text()
@@ -148,7 +152,12 @@ async def test_family_produces_a_valid_figure(
         f"[eval] {family['name']}: attach_figure attempts={attempts}, "
         f"series[0].type={actual_type!r} (expected {family['expected_series_type']!r})"
     )
-    assert actual_type == family["expected_series_type"]
+    if family["expected_series_type"] == ANY_SERIES_TYPE:
+        assert actual_type in SERIES_TYPES, (
+            f"series[0].type={actual_type!r} is not a real ECharts series type"
+        )
+    else:
+        assert actual_type == family["expected_series_type"]
 
 
 async def test_stacked_area_edit_keeps_the_figure_id(
@@ -194,8 +203,8 @@ def test_eval_suite_is_skipped_without_credentials(
     `tests/evals` the default `uv run pytest` still collects and runs. It
     proves the skip end to end -- a real nested run, not just an inspection
     of the marker wiring -- by clearing the three env vars and running
-    `pytest tests/evals -m eval` in a subprocess, then reading "9 skipped"
-    back from its own output.
+    `pytest tests/evals -m eval` in a subprocess, then reading the expected
+    skip count back from its own output.
     """
     monkeypatch.delenv("EVAL_MODEL_URL", raising=False)
     monkeypatch.delenv("EVAL_MODEL_KEY", raising=False)
@@ -211,5 +220,6 @@ def test_eval_suite_is_skipped_without_credentials(
         check=False,
     )
 
+    expected_skips = len(FAMILIES) + 1  # one case per family, plus the edit case
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "9 skipped" in result.stdout, result.stdout
+    assert f"{expected_skips} skipped" in result.stdout, result.stdout
