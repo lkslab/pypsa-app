@@ -144,7 +144,11 @@ async def test_family_produces_a_valid_figure(
     )
 
     spec = await _fetch_and_validate(http, session_id, figures[0]["figure_id"])
-    series = spec.option.get("series") or []
+    raw_series = spec.option.get("series")
+    # `series` may be a single object rather than an array (both are valid
+    # ECharts shapes, and validate_figure accepts either) -- wrap it so
+    # series[0] below reads the object itself instead of raising KeyError.
+    series = [raw_series] if isinstance(raw_series, dict) else list(raw_series or [])
     assert series, "figure.json option has no series"
     actual_type = series[0].get("type")
 
