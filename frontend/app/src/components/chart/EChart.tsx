@@ -27,11 +27,19 @@ export function EChart({
   option,
   className,
   onInit,
+  onOptionSet,
 }: {
   option: EChartsOption
   className?: string
-  /** The live instance, for callers that need to reach past the option (PNG export, tooltip probe). */
+  /** The live instance, for callers that need to reach past the option (PNG export). */
   onInit?: (chart: ECharts | null) => void
+  /**
+   * Fired after each `setOption` call actually applies, i.e. once the chart's
+   * internal model reflects `option`. Before that, ECharts' own actions
+   * (`dispatchAction`) silently no-op — a tooltip probe or anything else that
+   * needs a rendered chart belongs here, never in `onInit`.
+   */
+  onOptionSet?: (chart: ECharts) => void
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const chartRef = useRef<ECharts | null>(null)
@@ -39,6 +47,8 @@ export function EChart({
   const [echarts, setEcharts] = useState<EchartsModule | null>(null)
   const onInitRef = useRef(onInit)
   onInitRef.current = onInit
+  const onOptionSetRef = useRef(onOptionSet)
+  onOptionSetRef.current = onOptionSet
 
   useEffect(() => {
     let cancelled = false
@@ -69,7 +79,10 @@ export function EChart({
     // `echarts` is a dependency too: the chart is created asynchronously (the
     // module loads after mount), so this must also fire the moment it exists,
     // not just when `option`/`isDark` themselves change afterwards.
-    chartRef.current?.setOption({ backgroundColor: "transparent", ...option }, true)
+    const chart = chartRef.current
+    if (!chart) return
+    chart.setOption({ backgroundColor: "transparent", ...option }, true)
+    onOptionSetRef.current?.(chart)
   }, [option, isDark, echarts])
 
   // Nothing to draw into until the module has loaded and the init effect above has run.

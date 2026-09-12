@@ -3,7 +3,7 @@
  * option plus its data, bound with the app's theme and carrier colours. Fixed
  * to a chat-bubble size; fullscreen and Source reuse the same bound option.
  */
-import { useRef, useState } from "react"
+import { useMemo, useRef, useState } from "react"
 import { Code2, Download, Maximize2 } from "lucide-react"
 import type { ECharts } from "echarts"
 import { Badge } from "@/components/ui/badge"
@@ -11,21 +11,31 @@ import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/componen
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { Spinner } from "@/components/ui/spinner"
 import { IconButton } from "@/components/icon-button"
-import { bindFigure, downloadEChartPng, EChart, probeTooltip, type FigureSpec } from "@/components/chart"
+import {
+  bindFigure,
+  downloadEChartPng,
+  EChart,
+  probeTooltip,
+  type EChartsOption,
+  type FigureSpec,
+} from "@/components/chart"
 import type { FigurePart } from "@/lib/api/client"
 import { useFigureSpec, useReportFigureRenderFailure } from "@/lib/api/queries"
 import { useCarrierColors } from "@/lib/registry/carriers"
 import { useFocusedNetworkId } from "@/stores/tabs"
 
 /**
- * Every figure id already reported this page load. Module-level so a remount
- * (a tab switch, a scroll virtualiser) doesn't re-post the same failure — the
- * session's event history already carries it once that happens.
+ * Every `${figure_id}:${error}` already reported this page load. Module-level
+ * so a remount (a tab switch, a scroll virtualiser) doesn't re-post the same
+ * failure — the session's event history already carries it once that
+ * happens — while a *different* error on the same id (a replace that traded
+ * one failure for another) still goes through, matching the server's own
+ * dedup of exact repeats.
  */
 const reportedFailures = new Set<string>()
 
 export function FigureCard({ sessionId, part }: { sessionId: string; part: FigurePart }) {
-  const { data, isLoading, error } = useFigureSpec(sessionId, part.figure_id)
+  const { data, isLoading, error: loadError } = useFigureSpec(sessionId, part.figure_id)
   const spec = data as FigureSpec | undefined
   const networkId = useFocusedNetworkId()
   const { colorFor } = useCarrierColors(networkId)
@@ -35,16 +45,43 @@ export function FigureCard({ sessionId, part }: { sessionId: string; part: Figur
   const [showSource, setShowSource] = useState(false)
   const chartRef = useRef<ECharts | null>(null)
 
-  const option = spec ? bindFigure(spec, colorFor) : null
+  // Streaming re-renders useAgentTurn every ~100ms; without this, a fresh
+  // `bindFigure` object (structuredClone) on every one of those would give
+  // EChart a new `option` identity and full-replace the chart each tick.
+  // bindFigure also throws on a validator/client contract mismatch (an
+  // unknown dataset id) — no error boundary covers the chat pane, so that
+  // renders through the same "could not load" slot instead of white-screening it.
+  const { option, bindError } = useMemo<{ option: EChartsOption | null; bindError: string | null }>(() => {
+    if (!spec) return { option: null, bindError: null }
+    try {
+      return { option: bindFigure(spec, colorFor), bindError: null }
+    } catch (err) {
+      return { option: null, bindError: err instanceof Error ? err.message : String(err) }
+    }
+  }, [spec, colorFor])
+
+  const failedToLoad = !!loadError || !!bindError
 
   const handleInit = (chart: ECharts | null) => {
     chartRef.current = chart
-    if (!chart) return
+  }
+
+  /**
+   * Fires after each `setOption` actually applies — never from `onInit`,
+   * before which ECharts' own `dispatchAction` silently no-ops, which would
+   * make every probe read as healthy. `option` only changes identity when a
+   * new spec binds (initial load or a stream replace under the same
+   * figure_id), so this also re-probes on replace and clears a stale badge
+   * before checking the new option, rather than carrying "broken" forever.
+   */
+  const handleOptionSet = (chart: ECharts) => {
+    setBroken(false)
     const failure = probeTooltip(chart)
     if (!failure) return
     setBroken(true)
-    if (!reportedFailures.has(part.figure_id)) {
-      reportedFailures.add(part.figure_id)
+    const key = `${part.figure_id}:${failure}`
+    if (!reportedFailures.has(key)) {
+      reportedFailures.add(key)
       reportFailure.mutate({ figureId: part.figure_id, error: failure })
     }
   }
@@ -65,10 +102,10 @@ export function FigureCard({ sessionId, part }: { sessionId: string; part: Figur
         <div className="flex h-80 w-80 items-center justify-center">
           {isLoading ? (
             <Spinner />
-          ) : error ? (
+          ) : failedToLoad ? (
             <span className="text-xs text-destructive">Could not load this figure.</span>
           ) : option ? (
-            <EChart option={option} onInit={handleInit} />
+            <EChart option={option} onInit={handleInit} onOptionSet={handleOptionSet} />
           ) : null}
         </div>
       </CardContent>

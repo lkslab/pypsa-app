@@ -34,4 +34,24 @@ describe("EChart", () => {
     expect(dispose).toHaveBeenCalled()
     expect(onInit).toHaveBeenLastCalledWith(null)
   })
+
+  it("fires onOptionSet only after setOption has applied the option", async () => {
+    const calls: string[] = []
+    setOption.mockImplementation(() => calls.push("setOption"))
+    const onOptionSet = vi.fn(() => calls.push("onOptionSet"))
+    render(<EChart option={{ series: [] }} onOptionSet={onOptionSet} />)
+
+    await waitFor(() => expect(onOptionSet).toHaveBeenCalledWith(expect.objectContaining({ setOption })))
+    expect(calls).toEqual(["setOption", "onOptionSet"])
+  })
+
+  it("fires onOptionSet again when the option changes", async () => {
+    const onOptionSet = vi.fn()
+    const { rerender } = render(<EChart option={{ series: [] }} onOptionSet={onOptionSet} />)
+    await waitFor(() => expect(onOptionSet).toHaveBeenCalledTimes(1))
+
+    rerender(<EChart option={{ series: [{ type: "line" }] }} onOptionSet={onOptionSet} />)
+
+    await waitFor(() => expect(onOptionSet).toHaveBeenCalledTimes(2))
+  })
 })

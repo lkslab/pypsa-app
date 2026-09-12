@@ -1,21 +1,30 @@
 /**
  * The FigureCard chart: fetches its spec by id, binds it through EChart, and
  * offers fullscreen/PNG/Source actions. echarts itself is mocked the same way
- * EChart.test.tsx does it, since jsdom cannot render a real chart; the probe
- * tests drive that mock's `dispatchAction` to simulate a broken tooltip.
+ * EChart.test.tsx does it, since jsdom cannot render a real chart.
+ *
+ * The probe tests gate `dispatchAction` on `setOptionCalls` rather than just
+ * throwing unconditionally: real ECharts silently no-ops `dispatchAction`
+ * until `setOption` has applied at least once, so a probe wired to fire
+ * before that (the bug this guards against) would see every figure as
+ * healthy. Throwing unconditionally would pass either way and prove nothing.
  */
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { FigurePart } from "@/lib/api/client"
+import { keys } from "@/lib/api/queries"
 import { stubFetch, testQueryClient, wrapper } from "@/test/query-harness"
 import { FigureCard } from "./FigureCard"
 
-const setOption = vi.fn()
 const dispose = vi.fn()
 const resize = vi.fn()
-const dispatchAction = vi.fn()
 const getDataURL = vi.fn(() => "data:image/png;base64,xxx")
+const dispatchAction = vi.fn()
+let setOptionCalls = 0
+const setOption = vi.fn(() => {
+  setOptionCalls += 1
+})
 const init = vi.fn(() => ({ setOption, dispose, resize, dispatchAction, getDataURL }))
 
 vi.mock("echarts", () => ({ init }))
@@ -23,6 +32,7 @@ vi.mock("echarts/theme/dark", () => ({}))
 
 afterEach(() => {
   vi.clearAllMocks()
+  setOptionCalls = 0
 })
 
 const SPEC = {
@@ -34,6 +44,21 @@ const SPEC = {
     series: [{ type: "line", name: "2023", datasetId: "ldc", encode: { x: "hour", y: "load" } }],
   },
   datasets: { ldc: { columns: ["hour", "load"], rows: [[1, 98.2], [2, 97.9]] } },
+}
+
+/** Same shape, a different series name — enough to give bindFigure a new
+ * option identity so a `qc.setQueryData` stands in for a stream replace. */
+function replacementSpec(seriesName: string) {
+  return {
+    ...SPEC,
+    option: { ...SPEC.option, series: [{ ...SPEC.option.series[0], name: seriesName }] },
+  }
+}
+
+const BAD_SPEC = {
+  version: 1,
+  option: { dataset: [{ id: "missing" }], series: [] },
+  datasets: {},
 }
 
 function part(overrides: Partial<FigurePart> = {}): FigurePart {
@@ -50,6 +75,10 @@ function part(overrides: Partial<FigurePart> = {}): FigurePart {
 
 function renderCard(p: FigurePart) {
   return render(<FigureCard sessionId="s1" part={p} />, { wrapper: wrapper(testQueryClient()) })
+}
+
+function renderFailureRequests(fetch: ReturnType<typeof stubFetch>) {
+  return fetch.requests.filter((r) => r.path.endsWith("render-failure"))
 }
 
 describe("FigureCard", () => {
@@ -73,11 +102,15 @@ describe("FigureCard", () => {
 
     await waitFor(() => expect(dispatchAction).toHaveBeenCalled())
     expect(screen.queryByText("Tooltip broken")).not.toBeInTheDocument()
-    expect(fetch.requests.some((r) => r.path.endsWith("render-failure"))).toBe(false)
+    expect(renderFailureRequests(fetch)).toHaveLength(0)
   })
 
-  it("shows a broken-tooltip badge and reports the failure once when the probe throws", async () => {
-    dispatchAction.mockImplementationOnce(() => {
+  it("probes only after the option has actually applied, not from onInit", async () => {
+    // Mirrors real ECharts: dispatchAction no-ops before any setOption call.
+    // A probe still wired to onInit would run first, see setOptionCalls at 0,
+    // and never throw — this is the test that catches that regression.
+    dispatchAction.mockImplementation(() => {
+      if (setOptionCalls < 1) return
       throw new Error("showTip crashed")
     })
     const fetch = stubFetch()
@@ -87,15 +120,13 @@ describe("FigureCard", () => {
     renderCard(part({ figure_id: "fig-broken" }))
 
     expect(await screen.findByText("Tooltip broken")).toBeInTheDocument()
-    await waitFor(() =>
-      expect(fetch.requests.filter((r) => r.path.endsWith("render-failure"))).toHaveLength(1),
-    )
-    const report = fetch.requests.find((r) => r.path.endsWith("render-failure"))
-    expect(report?.body).toEqual({ error: "showTip crashed" })
+    await waitFor(() => expect(renderFailureRequests(fetch)).toHaveLength(1))
+    expect(renderFailureRequests(fetch)[0]?.body).toEqual({ error: "showTip crashed" })
   })
 
-  it("does not double-report a probe failure for the same figure id on a remount", async () => {
+  it("does not double-report the same figure id and error on a remount", async () => {
     dispatchAction.mockImplementation(() => {
+      if (setOptionCalls < 1) return
       throw new Error("showTip crashed")
     })
     const fetch = stubFetch()
@@ -109,9 +140,84 @@ describe("FigureCard", () => {
     renderCard(part({ figure_id: "fig-remount" }))
     await screen.findByText("Tooltip broken")
 
-    await waitFor(() =>
-      expect(fetch.requests.filter((r) => r.path.endsWith("render-failure"))).toHaveLength(1),
-    )
+    await waitFor(() => expect(renderFailureRequests(fetch)).toHaveLength(1))
+  })
+
+  it("re-probes a replaced figure and reports a tooltip failure the initial spec didn't have", async () => {
+    // Healthy for the first setOption (the initial spec), broken from the second on
+    // (the replacement) — proves the replace path re-probes instead of trusting the
+    // first result forever.
+    dispatchAction.mockImplementation(() => {
+      if (setOptionCalls < 2) return
+      throw new Error("second boom")
+    })
+    const fetch = stubFetch()
+    fetch.route("/api/v1/agent/sessions/s1/figures/fig-replace", SPEC)
+    fetch.route("/api/v1/agent/sessions/s1/figures/fig-replace/render-failure", {}, 204)
+    const qc = testQueryClient()
+
+    render(<FigureCard sessionId="s1" part={part({ figure_id: "fig-replace" })} />, {
+      wrapper: wrapper(qc),
+    })
+    await waitFor(() => expect(setOption).toHaveBeenCalledTimes(1))
+    expect(screen.queryByText("Tooltip broken")).not.toBeInTheDocument()
+
+    qc.setQueryData(keys.agentFigure("s1", "fig-replace"), replacementSpec("2024"))
+
+    expect(await screen.findByText("Tooltip broken")).toBeInTheDocument()
+    await waitFor(() => expect(renderFailureRequests(fetch)).toHaveLength(1))
+    expect(renderFailureRequests(fetch)[0]?.body).toEqual({ error: "second boom" })
+  })
+
+  it("clears the broken badge when a replacement fixes a previously broken tooltip", async () => {
+    // Inverse of the above: broken for the first setOption, healthy from the second on.
+    dispatchAction.mockImplementation(() => {
+      if (setOptionCalls < 2) throw new Error("first boom")
+    })
+    const fetch = stubFetch()
+    fetch.route("/api/v1/agent/sessions/s1/figures/fig-fixed", SPEC)
+    fetch.route("/api/v1/agent/sessions/s1/figures/fig-fixed/render-failure", {}, 204)
+    const qc = testQueryClient()
+
+    render(<FigureCard sessionId="s1" part={part({ figure_id: "fig-fixed" })} />, { wrapper: wrapper(qc) })
+    expect(await screen.findByText("Tooltip broken")).toBeInTheDocument()
+
+    qc.setQueryData(keys.agentFigure("s1", "fig-fixed"), replacementSpec("2024"))
+
+    await waitFor(() => expect(screen.queryByText("Tooltip broken")).not.toBeInTheDocument())
+  })
+
+  it("reports a changed error on a replace even though the figure id already reported once", async () => {
+    dispatchAction.mockImplementation(() => {
+      throw new Error(setOptionCalls < 2 ? "boom A" : "boom B")
+    })
+    const fetch = stubFetch()
+    fetch.route("/api/v1/agent/sessions/s1/figures/fig-changed", SPEC)
+    fetch.route("/api/v1/agent/sessions/s1/figures/fig-changed/render-failure", {}, 204)
+    const qc = testQueryClient()
+
+    render(<FigureCard sessionId="s1" part={part({ figure_id: "fig-changed" })} />, {
+      wrapper: wrapper(qc),
+    })
+    await screen.findByText("Tooltip broken")
+
+    qc.setQueryData(keys.agentFigure("s1", "fig-changed"), replacementSpec("2024"))
+
+    await waitFor(() => expect(renderFailureRequests(fetch)).toHaveLength(2))
+    expect(renderFailureRequests(fetch).map((r) => r.body)).toEqual([
+      { error: "boom A" },
+      { error: "boom B" },
+    ])
+  })
+
+  it("renders the could-not-load slot when bindFigure throws on a bad dataset reference", async () => {
+    const fetch = stubFetch()
+    fetch.route("/api/v1/agent/sessions/s1/figures/fig-bad", BAD_SPEC)
+
+    renderCard(part({ figure_id: "fig-bad" }))
+
+    expect(await screen.findByText("Could not load this figure.")).toBeInTheDocument()
+    expect(init).not.toHaveBeenCalled()
   })
 
   it("opens a fullscreen dialog with a second chart at viewport height", async () => {
