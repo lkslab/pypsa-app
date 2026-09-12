@@ -251,10 +251,9 @@ def test_registered_project_run_shares_the_app_wide_cache(
     pixi_bin: Path,
     tmp_path: Path,
 ) -> None:
-    """The cache is launcher-wide: a registered directory's run gets the same
-    cache flags as a provisioned project's, so its results may hold symlinks
-    into the app-wide cache (the per-run in-place opt-out did not survive the
-    move to the ``ComputeBackend`` seam)."""
+    """The cache is launcher-wide, so a registered directory's run gets the
+    same cache flags as a provisioned project's (the per-run in-place opt-out
+    did not survive the move to the ``ComputeBackend`` seam)."""
     argv_log = tmp_path / "argv.log"
     write_fake_pixi(pixi_bin, argv_log=argv_log)
     project = _project(db, path=str(origin_repo))

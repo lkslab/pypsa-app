@@ -107,8 +107,8 @@ class LocalComputeBackend:
     def from_settings(cls) -> LocalComputeBackend:
         """Build over a `LocalTransport`, configured from the app's own settings.
 
-        `cache_dir` is launcher-wide, so every local run — a registered
-        directory's included — shares the app-wide between-workflow cache.
+        `cache_dir` is launcher-wide, so every local run, a registered
+        directory's included, shares the app-wide between-workflow cache.
         """
         config = LauncherConfig(
             pixi_path=settings.pixi_path,
