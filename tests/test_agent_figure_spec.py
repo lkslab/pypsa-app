@@ -275,9 +275,12 @@ def test_rejects_unresolved_series_dataset_id() -> None:
     assert _by_path(findings, "option.series[0].datasetId")
 
 
-def test_series_dataset_id_resolves_against_top_level_datasets_map() -> None:
-    # datasetId can resolve via the `datasets` map alone, without a matching
-    # option.dataset entry -- the client fills option.dataset from datasets.
+def test_datasets_map_key_alone_does_not_resolve_a_series_dataset_id() -> None:
+    # A `datasets` map entry alone no longer satisfies a series' datasetId --
+    # bindFigure (the client) only fills dataset entries that already exist
+    # under option.dataset, so a datasetId with no matching option.dataset
+    # entry would bind to nothing and render an empty chart even though the
+    # row data is present in datasets.
     option = _minimal_option()
     option["dataset"] = [{"id": "other"}]
     option["series"][0]["datasetId"] = "ldc"
@@ -285,8 +288,27 @@ def test_series_dataset_id_resolves_against_top_level_datasets_map() -> None:
         option=option,
         datasets={"other": {"columns": ["a"], "rows": [[1]]}, **_minimal_datasets()},
     )
-    spec = validate_figure(_encode(payload), max_bytes=MAX_BYTES)
-    assert spec.option["series"][0]["datasetId"] == "ldc"
+    findings = _findings(payload)
+    finding = _by_path(findings, "option.series[0].datasetId")
+    assert "ldc" in finding.message
+    assert "option.dataset" in finding.fix
+
+
+def test_dataset_id_under_base_option_resolves_for_series_under_options_array() -> None:
+    # ECharts merges options[] onto baseOption at runtime, so a series under
+    # one option root may legitimately reference a dataset id declared under
+    # a *different* root -- valid_ids must be the union across every root,
+    # not just the root the series happens to live in.
+    option = {
+        "baseOption": {"dataset": [{"id": "ldc", "source": [["hour", "v"], [1, 2]]}]},
+        "xAxis": {"type": "value"},
+        "yAxis": {"type": "value"},
+        "options": [{"series": [{"type": "line", "datasetId": "ldc"}]}],
+    }
+    spec = validate_figure(
+        _encode(_figure(option=option, datasets={})), max_bytes=MAX_BYTES
+    )
+    assert spec.option["options"][0]["series"][0]["datasetId"] == "ldc"
 
 
 def test_rejects_dataset_rows_not_matching_columns_length() -> None:
@@ -397,6 +419,27 @@ def test_series_checks_apply_under_options_array() -> None:
     findings = _findings(_figure(option=option))
     assert _by_path(findings, "option.options[0].series.type")
     assert _by_path(findings, "option.options[0].series.datasetId")
+
+
+def test_flags_non_dict_options_array_entry() -> None:
+    option = _minimal_option()
+    option["options"] = [{"series": []}, "not-a-dict"]
+    findings = _findings(_figure(option=option))
+    assert _by_path(findings, "option.options[1]")
+
+
+def test_flags_non_dict_media_option_value() -> None:
+    option = _minimal_option()
+    option["media"] = [{"query": {"maxWidth": 400}, "option": "not-a-dict"}]
+    findings = _findings(_figure(option=option))
+    assert _by_path(findings, "option.media[0].option")
+
+
+def test_flags_media_entry_missing_option_key() -> None:
+    option = _minimal_option()
+    option["media"] = [{"query": {"maxWidth": 400}}]
+    findings = _findings(_figure(option=option))
+    assert _by_path(findings, "option.media[0].option")
 
 
 def test_dataset_id_resolution_applies_under_media_option() -> None:

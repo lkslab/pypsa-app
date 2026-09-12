@@ -60,7 +60,6 @@ SERIES_TYPES: frozenset[str] = frozenset(
 _MAX_OPTION_BYTES = 256 * 1024
 _MAX_TOTAL_CELLS = 200_000
 _MAX_SERIES = 50
-_MAX_ROW_MISMATCH_FINDINGS = 1
 # Well below Python's default recursion limit, so the walker's own recursive
 # descent never risks a RecursionError -- it just stops descending and files
 # one finding instead.
@@ -142,7 +141,7 @@ def _strip_root(path: str) -> str:
     """Drop a leading nested-option-root prefix so the list stays root-relative.
 
     Real options nest a full option under `baseOption` (timeline), `options[]`
-    (media queries) or `media[].option` (media queries, the other form). The
+    (timeline, one entry per frame) or `media[].option` (media queries). The
     key list itself never carries these prefixes.
     """
     while True:
@@ -248,14 +247,18 @@ def _walk_option(option: dict[str, Any], findings: list[Finding]) -> bool:
     return depth_exceeded
 
 
-def _option_roots(option: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+def _option_roots(
+    option: dict[str, Any], findings: list[Finding]
+) -> list[tuple[str, dict[str, Any]]]:
     """Every full-option subtree a model might have written.
 
     Besides the top-level option itself, ECharts nests a complete second (or
     more) option under `baseOption` (timeline), each entry of `options[]`
     (timeline, one per frame) and each `media[].option` (media queries) --
     the series/dataset structural checks need to run against all of them, not
-    just the top level.
+    just the top level. A malformed entry (not an object where one is
+    required) is reported as a finding rather than silently dropped, so a
+    typo'd `options`/`media` array doesn't just vanish from validation.
     """
     roots: list[tuple[str, dict[str, Any]]] = [("option", option)]
 
@@ -265,18 +268,34 @@ def _option_roots(option: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
 
     options_list = option.get("options")
     if isinstance(options_list, list):
-        roots.extend(
-            (f"option.options[{i}]", item)
-            for i, item in enumerate(options_list)
-            if isinstance(item, dict)
-        )
+        for i, item in enumerate(options_list):
+            path = f"option.options[{i}]"
+            if isinstance(item, dict):
+                roots.append((path, item))
+            else:
+                findings.append(
+                    Finding(
+                        path,
+                        "options[] entry must be an object",
+                        "provide an option object",
+                    )
+                )
 
     media_list = option.get("media")
     if isinstance(media_list, list):
         for i, item in enumerate(media_list):
+            path = f"option.media[{i}].option"
             nested = item.get("option") if isinstance(item, dict) else None
             if isinstance(nested, dict):
-                roots.append((f"option.media[{i}].option", nested))
+                roots.append((path, nested))
+            else:
+                findings.append(
+                    Finding(
+                        path,
+                        "media[].option must be an object",
+                        "provide option as a JSON object",
+                    )
+                )
 
     return roots
 
@@ -405,8 +424,9 @@ def _check_series(
                 Finding(
                     f"{path}.datasetId",
                     f"datasetId {dataset_id!r} does not resolve to any "
-                    "option.dataset entry or datasets key",
-                    "define a dataset with this id in option.dataset or in datasets",
+                    "option.dataset entry",
+                    f'add {{"id": {dataset_id!r}}} to option.dataset (in any '
+                    "option root) -- a datasets map entry alone is not enough",
                 )
             )
 
@@ -414,11 +434,25 @@ def _check_series(
 def _check_series_and_datasets(
     option: dict[str, Any], datasets: dict[str, Dataset], findings: list[Finding]
 ) -> None:
-    """Runs the series/dataset structural checks against every option root."""
-    for root_path, root_option in _option_roots(option):
-        dataset_ids = _check_dataset_ids(root_option, root_path, datasets, findings)
-        valid_ids = dataset_ids | set(datasets.keys())
-        _check_series(root_option, root_path, valid_ids, findings)
+    """Runs the series/dataset structural checks against every option root.
+
+    A series' `datasetId` must resolve to an id declared under some root's
+    `option.dataset` -- the union across ALL roots, not just its own, since
+    ECharts merges `options[]`/`media[].option` onto `baseOption` at runtime
+    and a series in one root can legitimately bind to a dataset entry written
+    in another. A `datasets` map key alone does not count: the client
+    (bindFigure) only fills rows into dataset entries that already exist
+    under `option.dataset`, so a `datasetId` with no matching entry there
+    binds to nothing.
+    """
+    roots = _option_roots(option, findings)
+    all_dataset_ids: set[str] = set()
+    for root_path, root_option in roots:
+        all_dataset_ids |= _check_dataset_ids(
+            root_option, root_path, datasets, findings
+        )
+    for root_path, root_option in roots:
+        _check_series(root_option, root_path, all_dataset_ids, findings)
 
 
 def _validate_datasets(
@@ -471,7 +505,7 @@ def _validate_datasets(
                 mismatched.append(row_index)
             total_cells += len(row)
         if mismatched:
-            # Capped per dataset: the first mismatch plus a count, not one
+            # Capped per dataset at one specific finding plus a count, not one
             # finding per row -- a wide dataset can otherwise flood a
             # retrying model with thousands of near-identical findings.
             first = mismatched[0]
@@ -483,7 +517,7 @@ def _validate_datasets(
                     "make every row's length equal the number of columns",
                 )
             )
-            if len(mismatched) > _MAX_ROW_MISMATCH_FINDINGS:
+            if len(mismatched) > 1:
                 findings.append(
                     Finding(
                         f"{base}.rows",
