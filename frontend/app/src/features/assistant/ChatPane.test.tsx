@@ -461,7 +461,6 @@ describe("ChatPane figures", () => {
               {
                 type: "figure",
                 figure_id: "abc123.png",
-                interactive_id: "",
                 name: "Capacity chart",
                 caption: "Installed capacity by carrier",
                 media_type: "image/png",

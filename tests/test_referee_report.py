@@ -1,6 +1,5 @@
 """check_report: the report.md contract, five sections filled as bullets."""
 
-import json
 from pathlib import Path
 
 from pypsa_app.backend.referee.report import (
@@ -42,10 +41,10 @@ def test_scaffold_has_all_contract_headings_and_anchors() -> None:
             assert para.anchor in text
 
 
-def test_scaffold_directs_figures_to_the_plot_tool_not_a_plots_path() -> None:
+def test_scaffold_directs_figures_to_attach_figure_not_a_plots_path() -> None:
     text = report_scaffold()
 
-    assert "plot tool" in text
+    assert "attach_figure" in text
     assert "plots/" not in text
 
 
@@ -91,11 +90,10 @@ def test_deleted_anchor_over_kept_prose_warns_not_fails(tmp_path: Path) -> None:
     assert "prose-missing" not in fail_codes
 
 
-def _figure_dir(sdir: Path, name: str, plot_id: str, params: dict | None = None) -> str:
+def _figure_file(sdir: Path, name: str) -> str:
+    """Write an empty figure file under sdir/figures/<name>/figure.png."""
     fig_dir = sdir / "figures" / name
     fig_dir.mkdir(parents=True)
-    meta = {"plot_id": plot_id, "params": params or {}}
-    (fig_dir / "meta.json").write_text(json.dumps(meta))
     (fig_dir / "figure.png").write_bytes(b"")
     return f"figures/{name}/figure.png"
 
@@ -119,7 +117,7 @@ def _pre_bundle_report(tmp_path: Path) -> str:
         "<!-- z:policy-context -->\n",
         _filled_bullets("<!-- z:policy-context -->", 3, "policy"),
     )
-    src = _figure_dir(tmp_path, "1-assumptions", "assumptions")
+    src = _figure_file(tmp_path, "1-assumptions")
     return text.replace(
         "<!-- z:fig-assumptions -->\n",
         f"<!-- z:fig-assumptions -->\n![assumptions]({src})\n",
@@ -141,7 +139,7 @@ def test_matching_figure_satisfies_required_figure_at_pre_bundle(
 
 
 def test_figure_todo_instructs_embedding_under_the_figures_prefix() -> None:
-    """The scaffold's TODO must match how the plot tool's figure_id resolves:
+    """The scaffold's TODO must match how attach_figure's figure_id resolves:
     session-relative under `figures/`, never the bare figure_id."""
     fig = next(
         fig for sec in SECTIONS for fig in sec.figures if fig.id == "assumptions"
@@ -156,13 +154,11 @@ def test_embed_in_the_todo_instructed_form_satisfies_the_figure_slot(
     tmp_path: Path,
 ) -> None:
     """A model that follows the TODO literally embeds
-    `![...](figures/<figure_id>)` with the tool's own figure_id
-    (`<index>-<card>/figure.png`). That embed must resolve against the
-    rendered triple the plot tool actually writes under the session dir."""
+    `![...](figures/<figure_id>)` with attach_figure's own figure_id. That
+    embed must resolve against a real file under the session dir."""
     figure_id = "1-assumptions/figure.png"
     fig_dir = tmp_path / "figures" / "1-assumptions"
     fig_dir.mkdir(parents=True)
-    (fig_dir / "meta.json").write_text(json.dumps({"plot_id": "assumptions"}))
     (fig_dir / "figure.png").write_bytes(b"")
 
     text = report_scaffold(title="Battery sizing for GB 2035")
@@ -192,38 +188,81 @@ def test_embed_in_the_todo_instructed_form_satisfies_the_figure_slot(
     assert "figure-assumptions" not in fail_codes
 
 
-def test_run_prefix_none_skips_provenance(tmp_path: Path) -> None:
-    text = _pre_bundle_report(tmp_path)
-    # complete Validation's remaining figures so fill-order does not block Results
-    for name, plot_id, params in (
-        ("2-fleet", "network_map", {"layer": "fleet"}),
-        ("3-grid", "network_map", {"layer": "grid"}),
-        ("4-demand", "demand_validation", {}),
-    ):
-        src = _figure_dir(tmp_path, name, plot_id, params)
-        anchor = {
-            "2-fleet": "<!-- z:fig-fleet -->",
-            "3-grid": "<!-- z:fig-grid -->",
-            "4-demand": "<!-- z:fig-demand -->",
-        }[name]
-        text = text.replace(anchor + "\n", f"{anchor}\n![x]({src})\n")
-
-    src = _figure_dir(tmp_path, "5-result", "compare_runs")
+def test_missing_figure_embed_fails_figure_id(tmp_path: Path) -> None:
+    """A required figure with no embed at all fails `figure-<id>`."""
+    text = report_scaffold(title="Battery sizing for GB 2035")
     text = text.replace(
-        "<!-- z:fig-result -->\n", f"<!-- z:fig-result -->\n![x]({src})\n"
+        "<!-- z:problem-statement -->\n",
+        _filled_bullets("<!-- z:problem-statement -->", 3, "problem"),
+    )
+    text = text.replace(
+        "<!-- z:modelling-ansatz -->\n",
+        _filled_bullets("<!-- z:modelling-ansatz -->", 4, "ansatz"),
+    )
+    text = text.replace(
+        "<!-- z:policy-context -->\n",
+        _filled_bullets("<!-- z:policy-context -->", 3, "policy"),
     )
     _write(tmp_path, text)
 
-    verdict = check_report(tmp_path, "post-oracle", run_prefix=None)
+    verdict = check_report(tmp_path, "pre-bundle")
 
-    skip_codes = [f.code for f in verdict.findings if f.level == "skip"]
-    assert "figure-result" in skip_codes
-    assert "figure-capacity-map" in skip_codes
-    assert "figure-dispatch-weeks" in skip_codes
     fail_codes = [f.code for f in verdict.findings if f.level == "fail"]
-    assert "figure-result" not in fail_codes
-    assert "figure-capacity-map" not in fail_codes
-    assert "figure-dispatch-weeks" not in fail_codes
+    assert "figure-assumptions" in fail_codes
+
+
+def test_embed_pointing_at_a_nonexistent_file_fails(tmp_path: Path) -> None:
+    text = _pre_bundle_report(tmp_path)
+    # point the assumptions embed at a file that was never written
+    text = text.replace(
+        "![assumptions](figures/1-assumptions/figure.png)",
+        "![assumptions](figures/1-assumptions/does-not-exist.png)",
+    )
+    _write(tmp_path, text)
+
+    verdict = check_report(tmp_path, "pre-bundle")
+
+    fail_codes = [f.code for f in verdict.findings if f.level == "fail"]
+    assert "figure-assumptions" in fail_codes
+    ok_codes = [f.code for f in verdict.findings if f.level == "pass"]
+    assert "figure-assumptions" not in ok_codes
+
+
+def test_embed_pointing_outside_figures_dir_fails_even_if_the_file_exists(
+    tmp_path: Path,
+) -> None:
+    """A figure gate only counts an attached figure, not any session file."""
+    text = _pre_bundle_report(tmp_path)
+    text = text.replace(
+        "![assumptions](figures/1-assumptions/figure.png)",
+        "![assumptions](report.md)",
+    )
+    _write(tmp_path, text)
+
+    verdict = check_report(tmp_path, "pre-bundle")
+
+    fail_codes = [f.code for f in verdict.findings if f.level == "fail"]
+    assert "figure-assumptions" in fail_codes
+    ok_codes = [f.code for f in verdict.findings if f.level == "pass"]
+    assert "figure-assumptions" not in ok_codes
+
+
+def test_missing_anchor_figures_fail_even_with_an_unrelated_embed_present(
+    tmp_path: Path,
+) -> None:
+    """The anchor is a figure's identity now that plot_id is gone. Deleting
+    two figures' anchors must not let one embed elsewhere in the section
+    satisfy either of them."""
+    text = _pre_bundle_report(tmp_path)  # embeds "assumptions" at its anchor
+    text = text.replace("<!-- z:fig-fleet -->\n", "")
+    text = text.replace("<!-- z:fig-grid -->\n", "")
+    _write(tmp_path, text)
+
+    verdict = check_report(tmp_path, "pre-bundle")
+
+    fail_codes = [f.code for f in verdict.findings if f.level == "fail"]
+    assert "figure-fleet" in fail_codes
+    assert "figure-grid" in fail_codes
 
 
 def test_repair_restores_deleted_anchor_and_leaves_prose_intact(
@@ -274,9 +313,6 @@ def test_embed_escaping_session_dir_is_unsatisfied_and_leaks_no_path(
     sdir.mkdir()
     outside = tmp_path / "secret"
     outside.mkdir()
-    (outside / "meta.json").write_text(
-        json.dumps({"plot_id": "assumptions", "params": {}})
-    )
     (outside / "figure.png").write_bytes(b"")
 
     text = report_scaffold(title="Battery sizing for GB 2035")
@@ -317,7 +353,7 @@ def test_results_prose_ahead_of_incomplete_earlier_section_fails_fill_order(
     )
     _write(tmp_path, text)
 
-    verdict = check_report(tmp_path, "post-oracle", run_prefix=None)
+    verdict = check_report(tmp_path, "post-oracle")
 
     fail_codes = [f.code for f in verdict.findings if f.level == "fail"]
     assert "fill-order" in fail_codes

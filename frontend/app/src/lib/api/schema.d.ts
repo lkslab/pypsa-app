@@ -648,48 +648,11 @@ export interface paths {
         /**
          * Create Agent Figure
          * @description Store a figure a turn produced, under the session's app-owned dir.
+         *
+         *     `figure_id` replaces that chart artifact in place instead of minting a
+         *     new id, the edit path for a `figure.json` re-attach.
          */
         post: operations["create_agent_figure_api_v1_agent_figures_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/agent/figures/cards": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Agent Figure Cards
-         * @description The plot library's card ids and its README, the plotter tool's routing table.
-         */
-        get: operations["list_agent_figure_cards_api_v1_agent_figures_cards_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/agent/figures/render": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Render Agent Figure
-         * @description Render a plot card into the session's figures dir.
-         */
-        post: operations["render_agent_figure_api_v1_agent_figures_render_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -958,6 +921,27 @@ export interface paths {
         get: operations["get_agent_figure_api_v1_agent_sessions__session_id__figures__figure_id__get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/sessions/{session_id}/figures/{figure_id}/render-failure": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Report Figure Render Failure
+         * @description The browser couldn't render a `figure.json`. Post an event so the next
+         *     turn's history carries the failure. Owner only, like every other write here.
+         */
+        post: operations["report_figure_render_failure_api_v1_agent_sessions__session_id__figures__figure_id__render_failure_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2125,48 +2109,10 @@ export interface components {
             caption: string;
             /** Figure Id */
             figure_id: string;
-            /**
-             * Interactive Id
-             * @default
-             */
-            interactive_id: string;
             /** Media Type */
             media_type: string;
             /** Name */
             name: string;
-        };
-        /**
-         * AgentFigureRenderedResponse
-         * @description A rendered card's result, returned to the agent.
-         */
-        AgentFigureRenderedResponse: {
-            /** Caption */
-            caption: string;
-            /** Figure Id */
-            figure_id: string;
-            /** Interactive Id */
-            interactive_id: string;
-            /**
-             * Media Type
-             * @default image/png
-             */
-            media_type: string;
-            /** Name */
-            name: string;
-            /** Numbers */
-            numbers: {
-                [key: string]: unknown;
-            };
-            /** Params */
-            params: {
-                [key: string]: unknown;
-            };
-            /** Plot Id */
-            plot_id: string;
-            /** Source */
-            source: {
-                [key: string]: unknown;
-            };
         };
         /** AgentLLMSettingsResponse */
         AgentLLMSettingsResponse: {
@@ -2501,6 +2447,8 @@ export interface components {
              * @default
              */
             caption: string;
+            /** Figure Id */
+            figure_id?: string | null;
             /** File */
             file: string;
             /** Name */
@@ -2752,11 +2700,6 @@ export interface components {
             caption: string;
             /** Figure Id */
             figure_id: string;
-            /**
-             * Interactive Id
-             * @default
-             */
-            interactive_id: string;
             /** Media Type */
             media_type: string;
             /** Name */
@@ -2768,51 +2711,13 @@ export interface components {
             type: "figure";
         };
         /**
-         * FigureRenderRequest
-         * @description Render a plot card into the session's figures dir.
+         * FigureRenderFailure
+         * @description The browser's report that a `figure.json` failed to render, e.g. a
+         *     `showTip` probe throwing. Posted back so the next turn's history carries it.
          */
-        FigureRenderRequest: {
-            /** Params */
-            params?: {
-                [key: string]: unknown;
-            };
-            /** Plot Id */
-            plot_id: string;
-            /**
-             * Reference
-             * @default auto
-             * @enum {string}
-             */
-            reference: "auto" | "none";
-            /** Slug */
-            slug?: string | null;
-            source: components["schemas"]["FigureSource"];
-        };
-        /**
-         * FigureSource
-         * @description What network a card renders, resolved to a workdir path before the shell-out.
-         */
-        FigureSource: {
-            /**
-             * Kind
-             * @enum {string}
-             */
-            kind: "baseline" | "network";
-            /**
-             * Model
-             * @default pypsa-eur
-             * @enum {string}
-             */
-            model: "pypsa-eur" | "pypsa-earth";
-            /** Path */
-            path?: string | null;
-            /** Run Id */
-            run_id?: string | null;
-            /**
-             * Variant
-             * @default config.yaml
-             */
-            variant: string;
+        FigureRenderFailure: {
+            /** Error */
+            error: string;
         };
         /**
          * Finding
@@ -5349,74 +5254,6 @@ export interface operations {
             };
         };
     };
-    list_agent_figure_cards_api_v1_agent_figures_cards_get: {
-        parameters: {
-            query?: never;
-            header: {
-                authorization: string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    render_agent_figure_api_v1_agent_figures_render_post: {
-        parameters: {
-            query?: never;
-            header: {
-                authorization: string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["FigureRenderRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentFigureRenderedResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     list_agent_networks_api_v1_agent_networks_get: {
         parameters: {
             query?: never;
@@ -5868,6 +5705,40 @@ export interface operations {
                 content: {
                     "application/json": unknown;
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    report_figure_render_failure_api_v1_agent_sessions__session_id__figures__figure_id__render_failure_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+                figure_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FigureRenderFailure"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

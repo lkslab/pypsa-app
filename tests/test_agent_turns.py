@@ -345,7 +345,6 @@ def test_accumulator_folds_figure_event_into_figure_part() -> None:
                 "name": "Chart",
                 "caption": "a caption",
                 "media_type": "image/png",
-                "interactive_id": "1-capacity_mix/figure.html",
             },
         )
     )
@@ -356,7 +355,46 @@ def test_accumulator_folds_figure_event_into_figure_part() -> None:
             "name": "Chart",
             "caption": "a caption",
             "media_type": "image/png",
-            "interactive_id": "1-capacity_mix/figure.html",
+        }
+    ]
+
+
+def test_accumulator_replaces_figure_part_with_same_figure_id() -> None:
+    """Re-attaching a chart under the same figure_id updates the part in
+    place instead of appending a second figure chip for the same edit."""
+    acc = turns._PartsAccumulator()
+    acc.take(TurnEvent("text-delta", {"delta": "before"}))
+    acc.take(
+        TurnEvent(
+            "figure",
+            {
+                "figure_id": "1-chart.json",
+                "name": "Chart",
+                "caption": "v1",
+                "media_type": "application/json",
+            },
+        )
+    )
+    acc.take(
+        TurnEvent(
+            "figure",
+            {
+                "figure_id": "1-chart.json",
+                "name": "Chart",
+                "caption": "v2",
+                "media_type": "application/json",
+            },
+        )
+    )
+
+    figure_parts = [p for p in acc.parts if p["type"] == "figure"]
+    assert figure_parts == [
+        {
+            "type": "figure",
+            "figure_id": "1-chart.json",
+            "name": "Chart",
+            "caption": "v2",
+            "media_type": "application/json",
         }
     ]
 
@@ -519,7 +557,6 @@ async def test_run_turn_persists_figure_part(
                 "name": "Chart",
                 "caption": "",
                 "media_type": "image/png",
-                "interactive_id": "1-capacity_mix/figure.html",
             },
         )
         yield TurnEvent("done", {})
@@ -548,7 +585,6 @@ async def test_run_turn_persists_figure_part(
             "name": "Chart",
             "caption": "",
             "media_type": "image/png",
-            "interactive_id": "1-capacity_mix/figure.html",
         }
     ]
 

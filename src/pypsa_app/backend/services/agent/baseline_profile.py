@@ -1,5 +1,5 @@
-"""Baseline execution profiles: what a baseline run and its plot cards need
-to invoke a model the same way its Snakefile does.
+"""Baseline execution profiles: what a baseline run needs to invoke a model
+the same way its Snakefile does.
 
 Ported from zygon's `referee/workspace.py` (`load_profile`, `deep_merge`,
 `effective_config`, `render_templates`, `_render_one`, `render_targets`) as a

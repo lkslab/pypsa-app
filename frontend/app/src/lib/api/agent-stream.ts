@@ -12,6 +12,8 @@ import type {
   RunRefPart,
   ToolCallPart,
 } from "./client"
+import { keys } from "./queries/keys"
+import { queryClient } from "./query-client"
 
 const MAX_RECONNECTS = 5
 
@@ -154,7 +156,17 @@ export function useAgentTurn(sessionId: string | null, messageId: string | null)
     source.addEventListener("figure", (e) => {
       const data = parse<Omit<FigurePart, "type">>(e, "figure")
       if (!data) return
-      partsRef.current = [...partsRef.current, { type: "figure", ...data }]
+      const part: FigurePart = { type: "figure", ...data }
+      // An edit re-attaches under the same figure_id: replace that chip in
+      // place instead of appending a second one, and drop the cached spec so
+      // FigureCard re-fetches the new option rather than showing the old one.
+      const replaces = partsRef.current.some((p) => p.type === "figure" && p.figure_id === data.figure_id)
+      partsRef.current = replaces
+        ? partsRef.current.map((p) => (p.type === "figure" && p.figure_id === data.figure_id ? part : p))
+        : [...partsRef.current, part]
+      if (replaces) {
+        void queryClient.invalidateQueries({ queryKey: keys.agentFigure(sessionId, data.figure_id) })
+      }
       dirty = true
     })
     source.addEventListener("usage", (e) => {

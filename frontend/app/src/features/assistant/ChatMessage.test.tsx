@@ -2,13 +2,20 @@
  * How a single turn renders each part kind. The chip's own status logic lives
  * in RunChip.test; here we only assert the parts reach the right renderer.
  */
-import { render, screen } from "@testing-library/react"
+import { render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { MessagePart } from "@/lib/api/client"
 import { useTabStore } from "@/stores/tabs"
 import { LIST_META, RUN, stubFetch, testQueryClient, wrapper } from "@/test/query-harness"
 import { ChatMessage } from "./ChatMessage"
 import type { TurnView } from "./turn"
+
+// A json figure part renders FigureCard, which mounts an EChart. Stand in for
+// the real module the same way EChart.test.tsx does, since jsdom cannot render one.
+vi.mock("echarts", () => ({
+  init: vi.fn(() => ({ setOption: vi.fn(), dispose: vi.fn(), resize: vi.fn(), dispatchAction: vi.fn() })),
+}))
+vi.mock("echarts/theme/dark", () => ({}))
 
 const RUN_ID = "33333333-3333-3333-3333-333333333333"
 
@@ -81,7 +88,6 @@ describe("ChatMessage parts", () => {
         {
           type: "figure",
           figure_id: "abc123.png",
-          interactive_id: "",
           name: "Capacity chart",
           caption: "Installed capacity by carrier",
           media_type: "image/png",
@@ -101,7 +107,6 @@ describe("ChatMessage parts", () => {
         {
           type: "figure",
           figure_id: "abc123.png",
-          interactive_id: "",
           name: "Capacity chart",
           caption: "Installed capacity by carrier",
           media_type: "image/png",
@@ -124,7 +129,6 @@ describe("ChatMessage parts", () => {
         {
           type: "figure",
           figure_id: "abc123.png",
-          interactive_id: "",
           name: "Capacity chart",
           caption: "",
           media_type: "image/png",
@@ -145,7 +149,6 @@ describe("ChatMessage parts", () => {
         {
           type: "figure",
           figure_id: "def456.html",
-          interactive_id: "",
           name: "Interactive map",
           caption: "",
           media_type: "text/html",
@@ -166,7 +169,6 @@ describe("ChatMessage parts", () => {
         {
           type: "figure",
           figure_id: "def456.html",
-          interactive_id: "",
           name: "Interactive map",
           caption: "",
           media_type: "text/html",
@@ -179,42 +181,34 @@ describe("ChatMessage parts", () => {
     expect(open).toHaveAttribute("target", "_blank")
   })
 
-  it("targets the Open link at the interactive html when a figure part carries an interactive_id", () => {
-    stubFetch()
+  it("routes a json figure part to FigureCard instead of the image/iframe path", async () => {
+    const fetch = stubFetch()
+    fetch.route("/api/v1/agent/sessions/s1/figures/fig1", {
+      version: 1,
+      option: { series: [] },
+      datasets: {},
+    })
     renderTurn(
       assistantTurn([
         {
           type: "figure",
-          figure_id: "abc123.png",
-          interactive_id: "abc123.html",
-          name: "Capacity chart",
-          caption: "",
-          media_type: "image/png",
+          figure_id: "fig1",
+          name: "Load duration curve",
+          caption: "2023 vs 2024",
+          media_type: "application/json",
         },
       ]),
     )
 
-    const open = screen.getByRole("link", { name: "Open" })
-    expect(open).toHaveAttribute("href", "/api/v1/agent/sessions/s1/figures/abc123.html")
-  })
-
-  it("targets the Open link at the png itself when a figure part has no interactive_id", () => {
-    stubFetch()
-    renderTurn(
-      assistantTurn([
-        {
-          type: "figure",
-          figure_id: "abc123.png",
-          interactive_id: "",
-          name: "Capacity chart",
-          caption: "",
-          media_type: "image/png",
-        },
-      ]),
+    expect(screen.getByText("Load duration curve")).toBeInTheDocument()
+    expect(screen.getByText("2023 vs 2024")).toBeInTheDocument()
+    expect(document.querySelector("iframe")).toBeNull()
+    expect(screen.queryByRole("img")).not.toBeInTheDocument()
+    await waitFor(() =>
+      expect(fetch.requests.some((r) => r.path === "/api/v1/agent/sessions/s1/figures/fig1")).toBe(
+        true,
+      ),
     )
-
-    const open = screen.getByRole("link", { name: "Open" })
-    expect(open).toHaveAttribute("href", FIGURE_SRC)
   })
 
   it("renders a change-card part as plain text without an active project", () => {

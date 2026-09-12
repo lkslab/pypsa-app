@@ -3,8 +3,8 @@
 One process-wide, decide-once tracer provider owns a batch processor and the
 OTLP/HTTP protobuf exporter, and turns on pydantic-ai's built-in
 instrumentation. `turn_events` opens one `turn` span per assistant reply,
-carrying the session and message id, so the agent, model request, tool and
-nested plotter spans hang beneath it.
+carrying the session and message id, so the agent, model request and tool
+spans hang beneath it.
 
 The gate is the standard `OTEL_EXPORTER_OTLP_ENDPOINT` (or the traces-specific
 `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`): unset or empty means nothing is
