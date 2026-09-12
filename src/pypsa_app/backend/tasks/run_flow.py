@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import logging
 import time
+import uuid  # noqa: TC003 Prefect resolves adopt_run_flow's parameter hint at runtime
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -50,6 +51,7 @@ from pypsa_app.backend.services.compute import (
 from pypsa_app.backend.services.project_workdir import exclude_app_dir, project_dir
 from pypsa_app.backend.services.run_record import apply_events
 from pypsa_app.backend.services.run_status import (
+    REASON_ADOPTION_FAILED,
     REASON_BACKEND_UNREACHABLE,
     REASON_JOB_UNKNOWN,
     REASON_NONZERO_EXIT,
@@ -65,7 +67,6 @@ from snakedispatch.events import parse_events
 from snakedispatch.models import JobCreate
 
 if TYPE_CHECKING:
-    import uuid
     from pathlib import Path
 
     from prefect.client.schemas import TaskRun
@@ -79,6 +80,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 RUN_FLOW_NAME = "run-workflow"
+ADOPT_FLOW_NAME = "adopt-run"
 
 # How often `monitor` polls the compute backend and tails its streams.
 MONITOR_INTERVAL = 2.0
@@ -322,8 +324,18 @@ def _drain(
 
 
 @task(cache_policy=NO_CACHE)
-def monitor(spec: RunSpec, backend: ComputeBackend) -> JobStatusResponse:
+def monitor(
+    spec: RunSpec,
+    backend: ComputeBackend,
+    console_offset: int = 0,
+    events_offset: int = 0,
+) -> JobStatusResponse:
     """Poll the job to completion, tailing its console and events streams.
+
+    The offsets are where each launcher-side stream is read from: 0 for a
+    fresh launch, and for an adopted run the app-side log's size (console)
+    plus 0 (events), so the console copy resumes where the file ends and the
+    event log replays in full onto ``apply_events``' idempotent upserts.
 
     A `JobNotFoundError` means the job is genuinely gone (never cancelled by
     this flow), so it propagates to the caller as-is. A transient
@@ -342,8 +354,6 @@ def monitor(spec: RunSpec, backend: ComputeBackend) -> JobStatusResponse:
     for real, so retrying the tick (which re-reads console from that new
     offset) never re-fetches or loses it.
     """
-    console_offset = 0
-    events_offset = 0
     consecutive_errors = 0
     while True:
         try:
@@ -568,7 +578,84 @@ def run_workflow_flow() -> None:
             raise WorkflowFailedError(msg)
 
 
+@flow(name=ADOPT_FLOW_NAME)
+def adopt_run_flow(run_id: uuid.UUID) -> None:
+    """Resume monitoring a run whose own flow died but whose job may live.
+
+    ``run_workflow_flow`` minus prepare and launch: the job was already
+    created by the flow that died, so this only monitors it to completion,
+    resuming the console copy from the app-side log's size and replaying the
+    event log in full onto ``apply_events``' idempotent upserts. Parameterized
+    (unlike the primary flow, whose flow-run id *is* the run id) because the
+    run's own flow-run id is taken — Prefect will not mint it twice.
+
+    Never calls ``prepare``: it truncates the console log this flow is
+    resuming.
+
+    Raises when the run ends FAILED or CRASHED, so the flow run's state and
+    the row's status tell the same story.
+    """
+    with bound(run_id=run_id):
+        configure_logging(settings.resolved_log_format)
+        spec = _load_spec(run_id)
+        logger.info(
+            "Run adoption flow started",
+            extra={"workflow": spec.workflow_url, "configfile": spec.configfile},
+        )
+        # First write after the row loads, so the reconcile poller's stale
+        # rule stays quiet while the backend resolves.
+        bump_heartbeat(spec.run_id)
+        backend = _resolve_backend(spec.backend_id)
+
+        # Same terminal bookkeeping as the primary flow: CANCELLED is what
+        # Prefect's own cancellation (a BaseException) leaves behind, and the
+        # paths that know better overwrite it.
+        status = RunStatus.CANCELLED
+        exit_code: int | None = None
+        reason: str | None = None
+        may_still_be_running = True
+
+        try:
+            job_status = monitor(
+                spec,
+                backend,
+                console_offset=run_storage.console_size(spec.run_id),
+                events_offset=0,
+            )
+            may_still_be_running = False
+            status, exit_code, reason = _coarse_outcome(job_status)
+            if status is RunStatus.COMPLETED:
+                logger.info(
+                    "Run adoption flow completed",
+                    extra={
+                        "workflow": spec.workflow_url,
+                        "configfile": spec.configfile,
+                    },
+                )
+        except JobNotFoundError:
+            # Confirmed gone (a 404): nothing left to try stopping.
+            may_still_be_running = False
+            status, reason = RunStatus.CRASHED, REASON_JOB_UNKNOWN
+        except _BackendUnreachableError:
+            # Given up on as unreachable, not confirmed gone; same reasoning
+            # as the primary flow — no cancel on top of giving up.
+            may_still_be_running = False
+            status, reason = RunStatus.CRASHED, REASON_BACKEND_UNREACHABLE
+        except Exception:
+            status, reason = RunStatus.FAILED, REASON_ADOPTION_FAILED
+            raise
+        finally:
+            if may_still_be_running or status is RunStatus.CANCELLED:
+                _best_effort_cancel(spec, backend)
+            finalize(spec, backend, status, exit_code, reason)
+
+        if status in (RunStatus.FAILED, RunStatus.CRASHED):
+            msg = f"run {spec.run_id} ended {status.value}"
+            raise WorkflowFailedError(msg)
+
+
 __all__ = [
+    "ADOPT_FLOW_NAME",
     "MONITOR_INTERVAL",
     "RUN_FLOW_NAME",
     "TAIL_LIMIT",
@@ -576,6 +663,7 @@ __all__ = [
     "RunNotFoundError",
     "RunSpec",
     "WorkflowFailedError",
+    "adopt_run_flow",
     "finalize",
     "launch",
     "monitor",

@@ -57,6 +57,7 @@ REASON_PREPARATION_FAILED = "The workflow directory could not be prepared"
 REASON_NONZERO_EXIT = "snakemake exited with code {code}"
 REASON_PROCESS_DIED = "The snakemake process ended without reporting an exit code"
 REASON_JOB_UNKNOWN = "The execution backend no longer knows the job"
+REASON_ADOPTION_FAILED = "Monitoring could not be resumed after the run was re-adopted"
 REASON_BACKEND_UNREACHABLE = "The execution backend stopped answering status polls"
 REASON_SUBMIT_FAILED = "Submitting the job to the execution backend failed"
 
@@ -219,6 +220,7 @@ def apply_launcher_status(run: Run, status: JobStatusResponse) -> bool:
 
 
 __all__ = [
+    "REASON_ADOPTION_FAILED",
     "REASON_BACKEND_UNREACHABLE",
     "REASON_JOB_UNKNOWN",
     "REASON_NONZERO_EXIT",

@@ -48,7 +48,9 @@ def create_project_full(client: TestClient) -> str:
     return res.json()["id"]
 
 
-def new_flow_run(flow: Flow[..., Any]) -> FlowRun:
+def new_flow_run(
+    flow: Flow[..., Any], parameters: dict[str, Any] | None = None
+) -> FlowRun:
     """Register a flow run up front, so its id can be a Run's id."""
     with get_client(sync_client=True) as client:
-        return client.create_flow_run(flow)
+        return client.create_flow_run(flow, parameters=parameters)
