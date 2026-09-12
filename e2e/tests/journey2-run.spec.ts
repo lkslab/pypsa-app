@@ -172,7 +172,7 @@ test("a failing run names the failing rule on the Overview", async ({ page }) =>
   // The Overview's failure banner names the rule and quotes the fixture's
   // own error text, and offers a way into the job that failed. The Jobs tab
   // is not opened here - the component tests already prove that tab.
-  await expect(runPage.getByText("write_output")).toBeVisible()
+  await expect(runPage.getByText("write_output", { exact: true })).toBeVisible()
   await expect(runPage.getByText("fixture workflow: failing on purpose")).toBeVisible()
   await expect(runPage.getByRole("button", { name: "Show job" })).toBeVisible()
 })
