@@ -938,7 +938,7 @@ export interface paths {
         put?: never;
         /**
          * Report Figure Render Failure
-         * @description The browser couldn't render a `figure.json`; post an event so the next
+         * @description The browser couldn't render a `figure.json`. Post an event so the next
          *     turn's history carries the failure. Owner only, like every other write here.
          */
         post: operations["report_figure_render_failure_api_v1_agent_sessions__session_id__figures__figure_id__render_failure_post"];
@@ -2109,11 +2109,6 @@ export interface components {
             caption: string;
             /** Figure Id */
             figure_id: string;
-            /**
-             * Interactive Id
-             * @default
-             */
-            interactive_id: string;
             /** Media Type */
             media_type: string;
             /** Name */
@@ -2705,11 +2700,6 @@ export interface components {
             caption: string;
             /** Figure Id */
             figure_id: string;
-            /**
-             * Interactive Id
-             * @default
-             */
-            interactive_id: string;
             /** Media Type */
             media_type: string;
             /** Name */

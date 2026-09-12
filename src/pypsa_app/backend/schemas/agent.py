@@ -62,9 +62,6 @@ class FigurePart(BaseModel):
     name: str
     caption: str = ""
     media_type: str
-    # The interactive (figure.html) sibling of a rendered card, blank for a
-    # plain upload.
-    interactive_id: str = ""
 
 
 MessagePart = Annotated[
@@ -213,7 +210,6 @@ class AgentFigureCreatedResponse(BaseModel):
     name: str
     caption: str
     media_type: str
-    interactive_id: str = ""
 
 
 class FigureRenderFailure(BaseModel):

@@ -345,7 +345,6 @@ def test_accumulator_folds_figure_event_into_figure_part() -> None:
                 "name": "Chart",
                 "caption": "a caption",
                 "media_type": "image/png",
-                "interactive_id": "1-capacity_mix/figure.html",
             },
         )
     )
@@ -356,7 +355,6 @@ def test_accumulator_folds_figure_event_into_figure_part() -> None:
             "name": "Chart",
             "caption": "a caption",
             "media_type": "image/png",
-            "interactive_id": "1-capacity_mix/figure.html",
         }
     ]
 
@@ -374,7 +372,6 @@ def test_accumulator_replaces_figure_part_with_same_figure_id() -> None:
                 "name": "Chart",
                 "caption": "v1",
                 "media_type": "application/json",
-                "interactive_id": "",
             },
         )
     )
@@ -386,7 +383,6 @@ def test_accumulator_replaces_figure_part_with_same_figure_id() -> None:
                 "name": "Chart",
                 "caption": "v2",
                 "media_type": "application/json",
-                "interactive_id": "",
             },
         )
     )
@@ -399,7 +395,6 @@ def test_accumulator_replaces_figure_part_with_same_figure_id() -> None:
             "name": "Chart",
             "caption": "v2",
             "media_type": "application/json",
-            "interactive_id": "",
         }
     ]
 
@@ -562,7 +557,6 @@ async def test_run_turn_persists_figure_part(
                 "name": "Chart",
                 "caption": "",
                 "media_type": "image/png",
-                "interactive_id": "1-capacity_mix/figure.html",
             },
         )
         yield TurnEvent("done", {})
@@ -591,7 +585,6 @@ async def test_run_turn_persists_figure_part(
             "name": "Chart",
             "caption": "",
             "media_type": "image/png",
-            "interactive_id": "1-capacity_mix/figure.html",
         }
     ]
 

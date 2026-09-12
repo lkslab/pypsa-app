@@ -212,11 +212,6 @@
       "title": "Figure Id",
       "type": "string"
      },
-     "interactive_id": {
-      "default": "",
-      "title": "Interactive Id",
-      "type": "string"
-     },
      "media_type": {
       "title": "Media Type",
       "type": "string"
@@ -1771,11 +1766,6 @@
      },
      "figure_id": {
       "title": "Figure Id",
-      "type": "string"
-     },
-     "interactive_id": {
-      "default": "",
-      "title": "Interactive Id",
       "type": "string"
      },
      "media_type": {
@@ -7942,7 +7932,7 @@
   },
   "/api/v1/agent/sessions/{session_id}/figures/{figure_id}/render-failure": {
    "post": {
-    "description": "The browser couldn't render a `figure.json`; post an event so the next\nturn's history carries the failure. Owner only, like every other write here.",
+    "description": "The browser couldn't render a `figure.json`. Post an event so the next\nturn's history carries the failure. Owner only, like every other write here.",
     "operationId": "report_figure_render_failure_api_v1_agent_sessions__session_id__figures__figure_id__render_failure_post",
     "parameters": [
      {

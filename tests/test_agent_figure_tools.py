@@ -68,7 +68,6 @@ async def test_attach_figure_posts_figure_id_when_given(deps: TurnDeps) -> None:
                 "name": "Chart",
                 "caption": "",
                 "media_type": "application/json",
-                "interactive_id": "",
             },
         )
     )
@@ -96,7 +95,6 @@ async def test_attach_figure_omits_figure_id_when_not_given(deps: TurnDeps) -> N
                 "name": "Chart",
                 "caption": "",
                 "media_type": "application/json",
-                "interactive_id": "",
             },
         )
     )

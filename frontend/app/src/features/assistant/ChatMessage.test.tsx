@@ -88,7 +88,6 @@ describe("ChatMessage parts", () => {
         {
           type: "figure",
           figure_id: "abc123.png",
-          interactive_id: "",
           name: "Capacity chart",
           caption: "Installed capacity by carrier",
           media_type: "image/png",
@@ -108,7 +107,6 @@ describe("ChatMessage parts", () => {
         {
           type: "figure",
           figure_id: "abc123.png",
-          interactive_id: "",
           name: "Capacity chart",
           caption: "Installed capacity by carrier",
           media_type: "image/png",
@@ -131,7 +129,6 @@ describe("ChatMessage parts", () => {
         {
           type: "figure",
           figure_id: "abc123.png",
-          interactive_id: "",
           name: "Capacity chart",
           caption: "",
           media_type: "image/png",
@@ -152,7 +149,6 @@ describe("ChatMessage parts", () => {
         {
           type: "figure",
           figure_id: "def456.html",
-          interactive_id: "",
           name: "Interactive map",
           caption: "",
           media_type: "text/html",
@@ -173,7 +169,6 @@ describe("ChatMessage parts", () => {
         {
           type: "figure",
           figure_id: "def456.html",
-          interactive_id: "",
           name: "Interactive map",
           caption: "",
           media_type: "text/html",
@@ -184,44 +179,6 @@ describe("ChatMessage parts", () => {
     const open = screen.getByRole("link", { name: "Open" })
     expect(open).toHaveAttribute("href", "/api/v1/agent/sessions/s1/figures/def456.html")
     expect(open).toHaveAttribute("target", "_blank")
-  })
-
-  it("targets the Open link at the interactive html when a figure part carries an interactive_id", () => {
-    stubFetch()
-    renderTurn(
-      assistantTurn([
-        {
-          type: "figure",
-          figure_id: "abc123.png",
-          interactive_id: "abc123.html",
-          name: "Capacity chart",
-          caption: "",
-          media_type: "image/png",
-        },
-      ]),
-    )
-
-    const open = screen.getByRole("link", { name: "Open" })
-    expect(open).toHaveAttribute("href", "/api/v1/agent/sessions/s1/figures/abc123.html")
-  })
-
-  it("targets the Open link at the png itself when a figure part has no interactive_id", () => {
-    stubFetch()
-    renderTurn(
-      assistantTurn([
-        {
-          type: "figure",
-          figure_id: "abc123.png",
-          interactive_id: "",
-          name: "Capacity chart",
-          caption: "",
-          media_type: "image/png",
-        },
-      ]),
-    )
-
-    const open = screen.getByRole("link", { name: "Open" })
-    expect(open).toHaveAttribute("href", FIGURE_SRC)
   })
 
   it("routes a json figure part to FigureCard instead of the image/iframe path", async () => {
@@ -236,7 +193,6 @@ describe("ChatMessage parts", () => {
         {
           type: "figure",
           figure_id: "fig1",
-          interactive_id: "",
           name: "Load duration curve",
           caption: "2023 vs 2024",
           media_type: "application/json",
