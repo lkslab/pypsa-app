@@ -169,10 +169,12 @@ test("a failing run names the failing rule on the Overview", async ({ page }) =>
     )
     .toBe("Failed")
 
-  // The Overview's failure banner names the rule and quotes the fixture's
-  // own error text, and offers a way into the job that failed. The Jobs tab
-  // is not opened here - the component tests already prove that tab.
+  // The Overview's failure banner names the rule and shows the job's error
+  // message, and offers a way into the job that failed. The message is
+  // Snakemake's own job-error notice (the shell's stderr goes only to the
+  // console log, not the run's structured error_message). The Jobs tab is not
+  // opened here - the component tests already prove that tab.
   await expect(runPage.getByText("write_output", { exact: true })).toBeVisible()
-  await expect(runPage.getByText("fixture workflow: failing on purpose")).toBeVisible()
+  await expect(runPage.getByText("Error in rule write_output")).toBeVisible()
   await expect(runPage.getByRole("button", { name: "Show job" })).toBeVisible()
 })
