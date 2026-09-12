@@ -95,7 +95,7 @@ async def test_scope_question_returns_the_brief_as_a_dict(deps: TurnDeps) -> Non
         return _final(info, "ScopingBrief", BRIEF)
 
     with scoper_agent.override(model=FunctionModel(model_fn)):
-        result = await scope_question(_Ctx(deps), "wind?", "DE")
+        result = await scope_question(_Ctx(deps), "wind?", ["DE"])
 
     assert result["topic"]["approach"] == "Covered end to end."
     assert "can_scope" not in result
@@ -111,7 +111,7 @@ async def test_scope_question_failure_is_an_error_dict(deps: TurnDeps) -> None:
         )
 
     with scoper_agent.override(model=FunctionModel(model_fn)):
-        result = await scope_question(_Ctx(deps), "x?", "DE")
+        result = await scope_question(_Ctx(deps), "x?", ["DE"])
 
     assert result == {"error": "nothing fits", "nearest_topic": "beta"}
 
@@ -124,7 +124,7 @@ async def test_research_policy_returns_the_brief_as_a_dict(deps: TurnDeps) -> No
             info,
             "PolicyBrief",
             {
-                "country": "DE",
+                "countries": ["DE"],
                 "coverage": {"regulation": "complete"},
                 "items": [],
                 "gaps": ["no subsidy rows"],
@@ -133,17 +133,19 @@ async def test_research_policy_returns_the_brief_as_a_dict(deps: TurnDeps) -> No
         )
 
     with policy_agent.override(model=FunctionModel(model_fn)):
-        result = await research_policy(_Ctx(deps), "coal?", "de", technologies=["coal"])
+        result = await research_policy(
+            _Ctx(deps), "coal?", ["de"], technologies=["coal"]
+        )
 
-    assert result["country"] == "DE"
+    assert result["countries"] == ["DE"]
     assert result["gaps"] == ["no subsidy rows"]
 
 
 async def test_dispatches_refuse_without_a_model(deps: TurnDeps) -> None:
     assert deps.model is None
 
-    scoped = await scope_question(_Ctx(deps), "q", "DE")
-    researched = await research_policy(_Ctx(deps), "q", "DE")
+    scoped = await scope_question(_Ctx(deps), "q", ["DE"])
+    researched = await research_policy(_Ctx(deps), "q", "all")
 
     assert "No model" in scoped["error"]
     assert "No model" in researched["error"]
@@ -161,7 +163,7 @@ async def test_scope_question_forwards_carriers(
 
     monkeypatch.setattr("agent.scope_tools.run_scoper", fake_run_scoper)
 
-    result = await scope_question(_Ctx(deps), "wind?", "DE", carriers=["wind"])
+    result = await scope_question(_Ctx(deps), "wind?", ["DE"], carriers=["wind"])
 
     assert seen["carriers"] == ["wind"]
     assert result["carriers"][0]["id"] == "wind"

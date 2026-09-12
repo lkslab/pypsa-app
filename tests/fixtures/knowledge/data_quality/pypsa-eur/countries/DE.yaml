@@ -1,11 +1,35 @@
-iso2: DE
+country: DE
 name: Germany
-overall: good
-scorecard:
-  demand: good
-  renewable_potentials: good
-  transmission: fair
-  hydro: fair
-notes: >-
-  Demand and generation data are complete. Hydro inflow is derived from a
-  European aggregate rather than national statistics.
+fleet_evidence:
+  plants: 3
+  capacity_mw: 1000.0
+  fueltypes:
+  - Hydro
+  - Wind
+families:
+  demand-balances:
+    grade: A
+    detail:
+      eurostat-balances: A
+  power-fleet:
+    grade: B
+    detail:
+      powerplantmatching-fleet: A
+      eia-hydro-annual: C
+  grid:
+    grade: C
+    detail:
+      osm-grid: C
+  renewables-land:
+    grade: A
+    detail:
+      era5-sarah-cutout: A
+datasets:
+  osm-grid:
+    grade: C
+    detail: The grid is a European OSM extract, not the national TSO topology.
+  eia-hydro-annual:
+    grade: C
+    detail: >-
+      Hydro inflow is derived from a European aggregate rather than national
+      statistics.

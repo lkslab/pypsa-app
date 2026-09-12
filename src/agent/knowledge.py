@@ -21,12 +21,15 @@ so they say what to call next and never carry a path.
 """
 
 from pathlib import Path
-from typing import Any, Literal, get_args
+from typing import Any, Final, Literal, get_args
 
 import yaml
 
 Model = Literal["pypsa-eur", "pypsa-earth"]
 CarrierBook = Literal["generation_conversion", "demand"]
+# The countries a study covers: every one the model has, or an ISO-2 list.
+ALL_COUNTRIES: Final = "all"
+Countries = list[str] | Literal["all"]
 # The two books, in the order list_carriers groups them and locate_carrier
 # searches them. Shared with the referee's citation check and the Context tab.
 CARRIER_BOOKS: tuple[CarrierBook, ...] = get_args(CarrierBook)
@@ -204,6 +207,20 @@ def locate_country(root: Path, model: Model, iso2: str) -> tuple[dict[str, Any],
         msg = f"No data quality card for {code} in {model}"
         raise KnowledgeError(msg)
     return hit
+
+
+def list_countries(root: Path, model: Model) -> list[str]:
+    """The ISO-2 codes with a data-quality card for `model`, sorted.
+
+    The cards mirror the model's default country list, so this is what
+    "all countries" resolves to.
+    """
+    countries = root / "data_quality" / model / "countries"
+    return sorted(
+        path.stem
+        for path in countries.glob("*.yaml")
+        if len(path.stem) == 2  # noqa: PLR2004 an ISO-2 code
+    )
 
 
 def model_section(doc: dict[str, Any], model: Model) -> dict[str, Any]:

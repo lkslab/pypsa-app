@@ -9,7 +9,7 @@ from pypsa_app.backend.referee.verdict import Verdict
 TRACKER: dict[str, Any] = {
     "question": "q",
     "model": "pypsa-eur",
-    "country": "DE",
+    "countries": ["DE", "AT"],
     "foresight": "overnight",
     "planning_horizons": [2040],
     "spatial_resolution": 5,
@@ -32,7 +32,7 @@ def _frame(key: str, value: Any, tracker_key: str) -> dict:
 
 
 FRAME = [
-    _frame("countries", ["DE", "AT"], "country"),
+    _frame("countries", ["AT", "DE"], "countries"),
     _frame("foresight", "overnight", "foresight"),
     _frame("planning_horizons", [2040], "planning_horizons"),
     _frame("clustering.cluster_network.n_clusters", 5, "spatial_resolution"),
@@ -124,17 +124,30 @@ def test_frame_mismatch_names_both_values() -> None:
     assert "is 10 but the tracker settles spatial_resolution = 5" in fails[0].msg
 
 
-def test_countries_must_contain_the_study_country() -> None:
+def test_countries_must_equal_the_settled_set() -> None:
     changes = [
         c
         if c["payload"]["key"] != "countries"
-        else _frame("countries", ["FR"], "country")
+        else _frame("countries", ["DE", "AT", "FR"], "countries")
         for c in FRAME
     ]
 
     verdict = check_frame(_bundle(changes), TRACKER)
 
     assert "frame-mismatch" in _codes(verdict)
+
+
+def test_all_countries_needs_no_change_and_forbids_one() -> None:
+    tracker = {**TRACKER, "countries": "all"}
+    without = [c for c in FRAME if c["payload"]["key"] != "countries"]
+
+    assert not check_frame(_bundle(without), tracker).failed
+
+    verdict = check_frame(_bundle(FRAME), tracker)
+
+    fails = [f for f in verdict.findings if f.code == "frame-mismatch"]
+    assert len(fails) == 1
+    assert "model default" in fails[0].msg
 
 
 def test_hourly_means_averaging_false() -> None:
@@ -173,7 +186,7 @@ def test_a_frame_key_cited_to_a_card_fails() -> None:
 
     fails = [f for f in verdict.findings if f.code == "frame-not-tracker"]
     assert len(fails) == 1
-    assert "card: country" in fails[0].msg
+    assert "card: countries" in fails[0].msg
 
 
 def test_a_tracker_citation_must_govern_the_key() -> None:
@@ -260,5 +273,5 @@ def test_methods_must_match_the_tracker() -> None:
 
 def test_governing_spec_covers_prefixes_and_exact_keys() -> None:
     assert governing_spec("co2_budget.upper.2040").tracker_key == "emissions_target"
-    assert governing_spec("countries").tracker_key == "country"
+    assert governing_spec("countries").tracker_key == "countries"
     assert governing_spec("renewable.onwind.capacity_per_sqkm") is None

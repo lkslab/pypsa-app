@@ -1,9 +1,10 @@
 """The scoper: a nested agent that reads the knowledge base for one question.
 
 The consultant never opens a card itself. It hands the user's question and
-country to the scoper, which works the retrieval discipline (data quality
-first, one topic card, the carrier cards the question names, only the
-methods that card names) and returns a typed brief: the grades, what the
+the countries the study covers to the scoper, which works the retrieval
+discipline (data quality first, one topic card, the carrier cards the
+question names, only the methods that card names) and returns a typed
+brief: the grades, what the
 cards name, the limitations they carry, and a plain summary the consultant
 relays. Every topic can be modelled; the brief says how and what to design
 around. The rules that keep model claims tied to cards live here, in the
@@ -21,7 +22,7 @@ from pydantic_ai import Agent, RunContext
 from pydantic_ai.usage import RunUsage
 
 from agent.deps import TurnDeps
-from agent.knowledge import CarrierBook, Model
+from agent.knowledge import CarrierBook, Countries, Model
 from agent.knowledge_tools import (
     get_carrier_impl,
     get_data_quality_impl,
@@ -29,6 +30,8 @@ from agent.knowledge_tools import (
     get_topic_card_impl,
     list_carriers_impl,
     list_topics_impl,
+    normalize_countries,
+    render_countries,
 )
 from agent.subagent import run_nested
 
@@ -38,11 +41,14 @@ typed brief. You never talk to the user and never write artifacts; the
 consultant relays your brief in plain language.
 
 Every topic in the base can be modelled; some carry limitations. The
-country's data-quality grades and the topic card's pitfalls come before
-any wiring, so the consultant can say how the study is modelled and what
-it is designed around. Retrieval discipline:
-1. Call get_data_quality first. Put every dataset graded C, D, fair or poor
-   into flags, in plain words: those mean silent proxy fallbacks.
+studied countries' data-quality grades and the topic card's pitfalls come
+before any wiring, so the consultant can say how the study is modelled and
+what it is designed around. Retrieval discipline:
+1. Call get_data_quality first. It covers the countries the dispatch names
+   (all the model has, or a list): one card per country for a few, a
+   per-family roll-up (worst grade, countries by grade) for many. Grades
+   run A to D; put every family graded C or D into flags, in plain words
+   and naming the countries it hits: those mean silent proxy fallbacks.
 2. Call list_topics, pick the one topic whose question and when_to_use
    match the question, and open it with get_topic_card. Read approach and
    pitfalls before anything else: approach is how the model treats the
@@ -76,11 +82,12 @@ ids or file names in it.
 
 
 class DataQuality(BaseModel):
-    """A country's grades as get_data_quality returned them, with the caveats."""
+    """The studied countries' grades per data family, with the caveats."""
 
-    overall: str
-    scorecard: dict[str, str] = Field(default_factory=dict)
-    # Plain-language warnings for every weak grade, empty when there is none.
+    # Worst grade (A to D) per data family across the study's countries.
+    families: dict[str, str] = Field(default_factory=dict)
+    # Plain-language warnings for every weak grade, naming the countries it
+    # hits, empty when there is none.
     flags: list[str] = Field(default_factory=list)
 
 
@@ -121,7 +128,7 @@ class ScopingBrief(BaseModel):
     """What the knowledge base says about one question, for the consultant."""
 
     model: Model
-    country: str
+    countries: Countries
     data_quality: DataQuality
     topic: TopicVerdict
     carriers: list[CarrierNote] = Field(default_factory=list)
@@ -149,7 +156,9 @@ class ScopingFailure(BaseModel):
 class ScoperDeps:
     turn: TurnDeps
     question: str
-    country: str
+    # Every country the model covers ("all"), or the ISO-2 codes the study
+    # narrows to.
+    countries: Countries
     model: Model
     # Carrier ids or names the consultant passed on, from the user or the question.
     carriers: list[str] = field(default_factory=list)
@@ -163,12 +172,16 @@ scoper_agent: Agent[ScoperDeps, ScopingBrief | ScopingFailure] = Agent(
 
 
 @scoper_agent.tool
-async def get_data_quality(ctx: RunContext[ScoperDeps], country: str) -> dict[str, Any]:
-    """Fetch the country's data-quality scorecard by two-letter ISO code (e.g. DE).
+async def get_data_quality(ctx: RunContext[ScoperDeps]) -> dict[str, Any]:
+    """Fetch the data quality of the countries the dispatch names, by data family.
 
-    Call it first, and carry its weak grades into the brief's flags.
+    A few countries come back one card each; many (or all) as a per-family
+    roll-up with the worst grade and the countries at each grade. Call it
+    first, and carry its weak grades into the brief's flags.
     """
-    return await get_data_quality_impl(ctx.deps.turn, ctx.deps.model, country)
+    return await get_data_quality_impl(
+        ctx.deps.turn, ctx.deps.model, ctx.deps.countries
+    )
 
 
 @scoper_agent.tool
@@ -232,7 +245,7 @@ async def get_method(ctx: RunContext[ScoperDeps], method_id: str) -> dict[str, A
 def _dispatch_prompt(deps: ScoperDeps) -> str:
     lines = [
         f"Question: {deps.question}",
-        f"Country: {deps.country}",
+        f"Countries: {render_countries(deps.countries)}",
         f"Model: {deps.model}",
     ]
     if deps.carriers:
@@ -244,7 +257,7 @@ async def run_scoper(
     deps: TurnDeps,
     *,
     question: str,
-    country: str,
+    countries: Countries,
     model: Model,
     carriers: list[str] | None = None,
     usage: RunUsage,
@@ -254,7 +267,7 @@ async def run_scoper(
     scoper_deps = ScoperDeps(
         turn=deps,
         question=question,
-        country=country.strip().upper(),
+        countries=normalize_countries(countries),
         model=model,
         carriers=[c.strip() for c in carriers or [] if c.strip()],
     )

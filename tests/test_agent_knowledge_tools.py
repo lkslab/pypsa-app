@@ -166,22 +166,54 @@ async def test_method_without_a_section_for_the_model_is_retryable(
 # --- data quality -----------------------------------------------------------
 
 
-async def test_data_quality_accepts_a_lower_case_code(deps: TurnDeps) -> None:
-    card = await knowledge_tools.get_data_quality_impl(deps, "pypsa-eur", "de")
+async def test_data_quality_for_a_few_countries_is_one_card_each(
+    deps: TurnDeps,
+) -> None:
+    result = await knowledge_tools.get_data_quality_impl(
+        deps, "pypsa-eur", ["de", "FR", "de"]
+    )
 
-    assert card["name"] == "Germany"
-    assert card["scorecard"]["transmission"] == "fair"
+    assert result["countries"] == ["DE", "FR"]
+    assert result["cards"]["DE"]["name"] == "Germany"
+    assert result["cards"]["DE"]["families"]["grid"] == "C"
+    assert result["cards"]["FR"]["families"]["renewables-land"] == "D"
+    assert "datasets" not in result["cards"]["DE"]
+
+
+async def test_data_quality_for_all_countries_rolls_up_per_family(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(knowledge_tools, "_PER_COUNTRY_CARDS_MAX", 1)
+
+    result = await knowledge_tools.get_data_quality_impl(deps, "pypsa-eur", "all")
+
+    assert result["countries"] == ["DE", "FR"]
+    assert "cards" not in result
+    assert result["families"]["grid"] == {
+        "worst": "C",
+        "by_grade": {"C": ["DE"], "B": ["FR"]},
+    }
+    assert result["families"]["renewables-land"]["worst"] == "D"
 
 
 @pytest.mark.parametrize("code", ["deu", "d", "", "Germany"])
 async def test_data_quality_rejects_non_iso2_codes(deps: TurnDeps, code: str) -> None:
     with pytest.raises(ModelRetry, match="two-letter"):
-        await knowledge_tools.get_data_quality_impl(deps, "pypsa-eur", code)
+        await knowledge_tools.get_data_quality_impl(deps, "pypsa-eur", [code])
+
+
+async def test_data_quality_rejects_an_empty_list_and_a_stray_string(
+    deps: TurnDeps,
+) -> None:
+    with pytest.raises(ModelRetry, match="'all'"):
+        await knowledge_tools.get_data_quality_impl(deps, "pypsa-eur", [])
+    with pytest.raises(ModelRetry, match="'all'"):
+        await knowledge_tools.get_data_quality_impl(deps, "pypsa-eur", "europe")
 
 
 async def test_data_quality_unknown_country_is_retryable(deps: TurnDeps) -> None:
-    with pytest.raises(ModelRetry, match="FR"):
-        await knowledge_tools.get_data_quality_impl(deps, "pypsa-eur", "fr")
+    with pytest.raises(ModelRetry, match="ZZ"):
+        await knowledge_tools.get_data_quality_impl(deps, "pypsa-eur", ["zz"])
 
 
 # --- defaults --------------------------------------------------------------

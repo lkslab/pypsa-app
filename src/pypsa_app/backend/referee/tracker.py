@@ -38,6 +38,21 @@ _SCAFFOLD_NOTE = (
     "questions live in the conversation, not here."
 )
 
+# The value of a list-typed frame key that means every member the model
+# covers: the key stays at the model default and the bundle sets nothing.
+ALL = "all"
+
+# pypsa-eur clusters need at least one node per country per synchronous
+# area; for its full country set that floor is 40 (config.default.yaml at
+# the a6c45e5a anchor lists 34 countries).
+_EUR_ALL_COUNTRIES_MIN_CLUSTERS = 40
+_ISO2_RE = r"^[A-Z]{2}$"
+
+
+def is_all(value: Any) -> bool:
+    """True when a frame key is settled to the model's whole default set."""
+    return bool(value == ALL)
+
 
 class TrackerEntry(BaseModel):
     """One settled key: the agreed value and the one-line reason for it."""
@@ -85,11 +100,14 @@ KEYS: tuple[KeySpec, ...] = (
         desc="the model, decided by geography (step 1 of the decision tree)",
     ),
     KeySpec(
-        id="country",
+        id="countries",
         required_from="pre-bundle",
-        type="str",
-        pattern=r"^[A-Z]{2}$",
-        desc="ISO-2 study country",
+        type="all-or-list-str",
+        pattern=_ISO2_RE,
+        desc=(
+            '"all" = every country the model covers (the default), or the '
+            "ISO-2 codes the study narrows to"
+        ),
     ),
     KeySpec(
         id="topic_card",
@@ -216,7 +234,20 @@ def _shape_error_list_str(value: Any, spec: KeySpec) -> str | None:
         for x in value:
             if not re.match(spec.pattern, x.strip()):
                 return f"{x!r} does not match {spec.pattern}"
+    if spec.values:
+        for x in value:
+            if x not in spec.values:
+                return f"{x!r} not one of {list(spec.values)}"
     return None
+
+
+def _shape_error_all_or_list_str(value: Any, spec: KeySpec) -> str | None:
+    """The literal "all" (the model's whole default set) or a list of strings."""
+    if is_all(value):
+        return None
+    if isinstance(value, str):
+        return f'want "{ALL}" or a list, got the string {value!r}'
+    return _shape_error_list_str(value, spec)
 
 
 def _shape_error_int(value: Any, _spec: KeySpec) -> str | None:
@@ -246,6 +277,7 @@ _SHAPE_CHECKS: dict[str, Callable[[Any, KeySpec], str | None]] = {
     "int": _shape_error_int,
     "str-or-null": _shape_error_str_or_null,
     "str-or-list": _shape_error_str_or_list,
+    "all-or-list-str": _shape_error_all_or_list_str,
 }
 
 
@@ -395,6 +427,42 @@ def _check_stage_requirements(
         # present-but-illegal entries already failed in _check_entries
 
 
+def _check_cross_keys(entries: dict[str, Any], verdict: Verdict) -> None:
+    """Agreements that have to hold between keys, on the legal values only.
+
+    The one check so far: the node count against the countries. pypsa-eur
+    refuses to cluster below one node per country per synchronous area, so
+    a study of N countries needs at least N nodes, and the full default set
+    needs 40; a tracker that settles less would fail in cluster_network
+    after the build pipeline has run.
+    """
+    countries = entries.get("countries")
+    nodes = entries.get("spatial_resolution")
+    if countries is None or not isinstance(nodes, int):
+        return
+    if is_all(countries):
+        if (
+            entries.get("model") == "pypsa-eur"
+            and nodes < _EUR_ALL_COUNTRIES_MIN_CLUSTERS
+        ):
+            verdict.fail(
+                "nodes-below-countries",
+                f"spatial_resolution = {nodes} but countries = all: pypsa-eur "
+                "needs at least one node per country per synchronous area, "
+                f"{_EUR_ALL_COUNTRIES_MIN_CLUSTERS} for its full country set "
+                "-- raise the node count or narrow the countries",
+            )
+        return
+    if nodes < len(countries):
+        verdict.fail(
+            "nodes-below-countries",
+            f"spatial_resolution = {nodes} but the study covers "
+            f"{len(countries)} countries: the model needs at least one node "
+            "per country per synchronous area -- raise the node count or "
+            "narrow the countries",
+        )
+
+
 def settled_entries(text: str) -> dict[str, Any]:
     """Every settled key's value by id, empty when unparsable.
 
@@ -451,5 +519,6 @@ def check_tracker(sdir: Path, stage: Stage) -> Verdict:
 
     vocab = {key.id: key for key in KEYS}
     entries = _check_entries(raw_keys, vocab, verdict)
+    _check_cross_keys(entries, verdict)
     _check_stage_requirements(stage, raw_keys, entries, verdict)
     return verdict

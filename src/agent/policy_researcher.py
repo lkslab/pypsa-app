@@ -1,7 +1,8 @@
 """The policy researcher: a nested agent that reads the policy registry.
 
 The consultant never queries a registry table itself. It hands the question,
-the country and the technologies at stake to the researcher. The dispatch
+the countries the study covers and the technologies at stake to the
+researcher. The dispatch
 reads the registry once before the model runs (`policy_tools.prefetch_policy`)
 and the session's tracker.yaml, and the researcher's job is judgement: which
 of those rows would change a number or a setting in the study as framed,
@@ -25,6 +26,8 @@ from pydantic_ai.usage import RunUsage
 
 from agent.artifact_tools import read_artifact_impl
 from agent.deps import TurnDeps
+from agent.knowledge import Countries, Model
+from agent.knowledge_tools import DEFAULT_MODEL, normalize_countries, render_countries
 from agent.policy_tools import (
     PolicyPrefetch,
     prefetch_policy,
@@ -41,13 +44,15 @@ You judge which policy registry rows bear on one study and return a typed
 brief. You never talk to the user and never write artifacts; the consultant
 brings your items to the user.
 
-The prompt already holds the registry's coverage for the country and the
-rows of the tables worth reading, narrowed to the technologies at stake,
-plus the study framing settled so far. Work from those rows. Call
+The prompt already holds the registry's coverage for the study's countries
+and the rows of the tables worth reading, narrowed to the technologies at
+stake, plus the study framing settled so far. Work from those rows. Call
 query_policy only for what they do not show and the question needs: another
 technology the coverage lines list as present, a scenario, or the assets
 table when the question is about the existing fleet. Never re-query what
-the prompt shows.
+the prompt shows. A study of every country the model covers comes with the
+bloc-level rows and a count of how many countries have national rows: judge
+the bloc rows, and query one country only when the question names it.
 
 A row is directly relevant only when it would change a number or a setting
 in the study as framed: a binding target for a study carrier at or before a
@@ -106,7 +111,7 @@ class PolicyBackground(BaseModel):
 class PolicyBrief(BaseModel):
     """What the registry says bears on one question, for the consultant."""
 
-    country: str
+    countries: Countries
     coverage: dict[str, str] = Field(default_factory=dict)
     items: list[PolicyItem] = Field(default_factory=list)
     background: list[PolicyBackground] = Field(default_factory=list)
@@ -124,7 +129,10 @@ class PolicyFailure(BaseModel):
 class PolicyDeps:
     turn: TurnDeps
     question: str
-    country: str
+    # Every country the model covers ("all"), or the ISO-2 codes the study
+    # narrows to.
+    countries: Countries
+    model: Model = DEFAULT_MODEL
     technologies: list[str] = field(default_factory=list)
     topic_id: str | None = None
     prefetch: PolicyPrefetch | None = None
@@ -205,7 +213,10 @@ async def _read_tracker(deps: TurnDeps) -> str | None:
 
 
 def _dispatch_prompt(deps: PolicyDeps) -> str:
-    lines = [f"Question: {deps.question}", f"Country: {deps.country}"]
+    lines = [
+        f"Question: {deps.question}",
+        f"Countries: {render_countries(deps.countries)}",
+    ]
     if deps.technologies:
         lines.append(f"Technologies: {', '.join(deps.technologies)}")
     if deps.topic_id:
@@ -223,11 +234,12 @@ def _dispatch_prompt(deps: PolicyDeps) -> str:
     return "\n".join(lines)
 
 
-async def run_policy_researcher(
+async def run_policy_researcher(  # noqa: PLR0913 the dispatch's full framing, keyword-only
     deps: TurnDeps,
     *,
     question: str,
-    country: str,
+    countries: Countries,
+    model: Model = DEFAULT_MODEL,
     technologies: list[str] | None = None,
     topic_id: str | None = None,
     usage: RunUsage,
@@ -238,16 +250,17 @@ async def run_policy_researcher(
     The registry is read once here, before the model runs; a registry that
     is not available is a failure without a model request.
     """
-    code = country.strip().upper()
+    codes = normalize_countries(countries)
     wanted = list(technologies or [])
     try:
-        prefetch = await prefetch_policy(deps, code, wanted)
+        prefetch = await prefetch_policy(deps, codes, wanted, model=model)
     except RegistryError as e:
         return PolicyFailure(error=str(e))
     policy_deps = PolicyDeps(
         turn=deps,
         question=question,
-        country=code,
+        countries=codes,
+        model=model,
         technologies=wanted,
         topic_id=topic_id,
         prefetch=prefetch,

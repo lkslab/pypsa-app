@@ -80,9 +80,9 @@ keys:
   model:
     value: pypsa-eur
     why: "geography is Germany, in scope for eur"
-  country:
-    value: DE
-    why: "study country confirmed by the user"
+  countries:
+    value: [DE]
+    why: "the user narrowed the study to Germany"
   topic_card:
     value: heat-decarbonisation
     why: "the one topic card the study runs on"
@@ -127,7 +127,7 @@ def _frame(key: str, value: Any, tracker_key: str) -> dict:
 
 
 FRAME_CHANGES = [
-    _frame("countries", ["DE"], "country"),
+    _frame("countries", ["DE"], "countries"),
     _frame("foresight", "overnight", "foresight"),
     _frame("planning_horizons", [2040], "planning_horizons"),
     _frame("clustering.cluster_network.n_clusters", 5, "spatial_resolution"),

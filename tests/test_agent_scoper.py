@@ -67,11 +67,10 @@ def _call(name: str, **args: object) -> ModelResponse:
 
 BRIEF = {
     "model": "pypsa-eur",
-    "country": "DE",
+    "countries": ["DE"],
     "data_quality": {
-        "overall": "good",
-        "scorecard": {"hydro": "fair"},
-        "flags": ["Hydro inflow is a European aggregate, not national data."],
+        "families": {"grid": "C", "power-fleet": "B"},
+        "flags": ["The grid is a European OSM extract, not the national topology."],
     },
     "topic": {
         "id": "alpha",
@@ -118,7 +117,7 @@ async def test_works_the_discipline_and_returns_the_brief(deps: TurnDeps) -> Non
     def model_fn(messages, info: AgentInfo) -> ModelResponse:
         calls["n"] += 1
         if calls["n"] == 1:
-            return _call("get_data_quality", country="DE")
+            return _call("get_data_quality")
         if calls["n"] == 2:
             seen["quality"] = _last_part(
                 messages, "get_data_quality", ToolReturnPart
@@ -149,7 +148,7 @@ async def test_works_the_discipline_and_returns_the_brief(deps: TurnDeps) -> Non
         outcome = await run_scoper(
             deps,
             question="How much onshore wind gets built in Germany?",
-            country="de",
+            countries=["de"],
             model="pypsa-eur",
             usage=RunUsage(),
             parent_id="scope-1",
@@ -161,7 +160,7 @@ async def test_works_the_discipline_and_returns_the_brief(deps: TurnDeps) -> Non
     ]
     assert outcome.carriers[0].executable is True
     assert outcome.carriers_needed is False
-    assert seen["quality"]["iso2"] == "DE"
+    assert seen["quality"]["cards"]["DE"]["name"] == "Germany"
     assert [row["id"] for row in seen["topics"]] == ["alpha"]
     assert list(seen["card"])[:2] == ["approach", "pitfalls"]
     assert "recipes" not in seen["card"]
@@ -183,7 +182,7 @@ async def test_works_the_discipline_and_returns_the_brief(deps: TurnDeps) -> Non
     )
     # The nested reads keep the args the Context tab attributes documents by.
     first = events[0][1]
-    assert first["args"] == {"country": "DE"}
+    assert first["args"] == {}
 
 
 async def test_a_card_without_a_section_for_the_model_retries_the_scoper(
@@ -210,7 +209,7 @@ async def test_a_card_without_a_section_for_the_model_retries_the_scoper(
         outcome = await run_scoper(
             deps,
             question="hydrogen pipelines",
-            country="DE",
+            countries=["DE"],
             model="pypsa-eur",
             usage=RunUsage(),
         )
@@ -230,7 +229,7 @@ async def test_a_run_that_never_produces_a_brief_is_a_failure(
         outcome = await run_scoper(
             deps,
             question="anything",
-            country="DE",
+            countries=["DE"],
             model="pypsa-eur",
             usage=RunUsage(),
         )
@@ -270,7 +269,7 @@ async def test_a_brief_that_names_no_carrier_asks_for_one_and_still_scopes(
         outcome = await run_scoper(
             deps,
             question="How does Germany decarbonise?",
-            country="DE",
+            countries=["DE"],
             model="pypsa-eur",
             usage=RunUsage(),
         )
@@ -292,7 +291,7 @@ async def test_named_carriers_reach_the_dispatch_prompt(deps: TurnDeps) -> None:
         await run_scoper(
             deps,
             question="wind and load",
-            country="DE",
+            countries=["DE"],
             model="pypsa-eur",
             carriers=["wind", " load ", ""],
             usage=RunUsage(),
@@ -300,10 +299,32 @@ async def test_named_carriers_reach_the_dispatch_prompt(deps: TurnDeps) -> None:
         await run_scoper(
             deps,
             question="anything",
-            country="DE",
+            countries=["DE"],
             model="pypsa-eur",
             usage=RunUsage(),
         )
 
+    assert "Countries: DE\n" in prompts[0]
     assert "Carriers: wind, load" in prompts[0]
     assert "Carriers:" not in prompts[1]
+
+
+async def test_all_countries_reach_the_prompt_and_the_brief(deps: TurnDeps) -> None:
+    prompts: list[str] = []
+
+    def model_fn(messages, info: AgentInfo) -> ModelResponse:
+        prompts.append(_prompt(messages))
+        return _final(info, "ScopingBrief", BRIEF | {"countries": "all"})
+
+    with scoper_agent.override(model=FunctionModel(model_fn)):
+        outcome = await run_scoper(
+            deps,
+            question="Cost-optimal expansion in Europe?",
+            countries="ALL",
+            model="pypsa-eur",
+            usage=RunUsage(),
+        )
+
+    assert isinstance(outcome, ScopingBrief)
+    assert outcome.countries == "all"
+    assert "Countries: all (every country the model covers)" in prompts[0]

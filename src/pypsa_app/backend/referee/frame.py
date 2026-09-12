@@ -1,6 +1,6 @@
 """The frame check: a bundle's study-frame keys against the tracker.
 
-A study's frame (country, foresight, horizons, node count, time step, the
+A study's frame (countries, foresight, horizons, node count, time step, the
 emissions cap) goes into the bundle as ordinary config changes, and each of
 them cites the tracker key the user settled instead of a carrier card:
 `justified_by: {book: tracker, card: <tracker key>, rung: L0}`. This check
@@ -8,7 +8,9 @@ holds the two artifacts to each other. A frame change's value must agree
 with the tracker's settled value, a settled frame key must appear in the
 bundle, and a frame key can never hide behind a carrier citation. Scenario
 changes are where a frame value legitimately differs (two caps compared,
-two horizons), so there the citation is checked but not the value.
+two horizons), so there the citation is checked but not the value. A key
+settled to "all" (every country the model covers) is the model default: it
+needs no change and forbids one.
 
 Pure: a parsed bundle and the tracker's settled values in, a Verdict out.
 Findings are client-facing and path-free.
@@ -28,6 +30,7 @@ from pypsa_app.backend.referee.bundle import (
     scenario_iteration_id,
 )
 from pypsa_app.backend.referee.citations import TRACKER_BOOK
+from pypsa_app.backend.referee.tracker import is_all
 from pypsa_app.backend.referee.verdict import Verdict
 
 if TYPE_CHECKING:
@@ -38,8 +41,19 @@ def _eq(settled: Any, value: Any) -> bool:
     return bool(settled == value)
 
 
-def _contains(settled: Any, value: Any) -> bool:
-    return isinstance(value, list) and settled in value
+def _same_countries(settled: Any, value: Any) -> bool:
+    """The bundle's country list is the settled list, as a set.
+
+    A settled "all" is the model default and takes no change at all, so any
+    explicit list disagrees with it.
+    """
+    if is_all(settled):
+        return False
+    return (
+        isinstance(value, list)
+        and isinstance(settled, list)
+        and set(value) == set(settled)
+    )
 
 
 def _horizons(settled: Any, value: Any) -> bool:
@@ -64,13 +78,19 @@ class FrameSpec:
     `agree` compares the settled value with a change's value; None means the
     key is settled-only (its presence is checked, its value is not
     comparable). `required` says a settled tracker key must appear as a
-    change in the bundle.
+    change in the bundle, except when `required_unless` holds for the
+    settled value: that value is the model default and the key stays unset.
     """
 
     tracker_key: str
     config_keys: tuple[str, ...]
     agree: Callable[[Any, Any], bool] | None
     required: bool
+    required_unless: Callable[[Any], bool] | None = None
+
+    def is_default(self, settled: Any) -> bool:
+        """True when the settled value means "leave the config at its default"."""
+        return self.required_unless is not None and self.required_unless(settled)
 
     def governs(self, key: str) -> bool:
         return any(
@@ -80,7 +100,13 @@ class FrameSpec:
 
 
 FRAME_KEYS: tuple[FrameSpec, ...] = (
-    FrameSpec("country", ("countries",), _contains, required=True),
+    FrameSpec(
+        "countries",
+        ("countries",),
+        _same_countries,
+        required=True,
+        required_unless=is_all,
+    ),
     FrameSpec("foresight", ("foresight",), _eq, required=True),
     FrameSpec("planning_horizons", ("planning_horizons",), _horizons, required=True),
     FrameSpec(
@@ -168,6 +194,13 @@ def _check_change(
         return
     if spec.agree(settled, change.payload.value):
         verdict.ok("frame-ok", f"{addr}: '{key}' agrees with {spec.tracker_key}")
+    elif spec.is_default(settled):
+        verdict.fail(
+            "frame-mismatch",
+            f"{addr}: '{key}' is set but the tracker settles "
+            f"{spec.tracker_key} = {settled!r}, the model default -- leave "
+            f"'{key}' unset",
+        )
     else:
         verdict.fail(
             "frame-mismatch",
@@ -185,6 +218,8 @@ def _check_missing(
         settled = tracker[spec.tracker_key]
         if settled is None:
             continue  # an explicit absence needs no change
+        if spec.is_default(settled):
+            continue  # the model default needs no change
         if any(spec.governs(change.payload.key) for _addr, change in common):
             continue
         verdict.fail(

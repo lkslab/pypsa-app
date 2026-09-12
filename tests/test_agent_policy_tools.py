@@ -48,10 +48,10 @@ def _with_registry(deps: TurnDeps, tmp_path: Path) -> Path:
 async def test_prefetch_reads_targets_and_regulation_narrowed_to_the_family(
     deps: TurnDeps,
 ) -> None:
-    prefetch = await policy_tools.prefetch_policy(deps, "de", ["wind power"])
+    prefetch = await policy_tools.prefetch_policy(deps, ["de"], ["wind power"])
 
-    assert prefetch.country == "DE"
-    assert prefetch.coverage["targets"] == "complete"
+    assert prefetch.countries == ["DE"]
+    assert prefetch.coverage["DE"]["targets"] == "complete"
     assert prefetch.technologies == ["wind", "wind_offshore", "wind_onshore"]
     assert prefetch.unresolved == []
     # subsidies has no coverage roll-up for DE in the fixture, assets is
@@ -72,7 +72,7 @@ async def test_prefetch_reads_targets_and_regulation_narrowed_to_the_family(
 
 
 async def test_prefetch_economy_wide_rows_ride_along(deps: TurnDeps) -> None:
-    prefetch = await policy_tools.prefetch_policy(deps, "DE", ["coal"])
+    prefetch = await policy_tools.prefetch_policy(deps, ["DE"], ["coal"])
 
     regulation = prefetch.tables["regulation"]
     ids = {r["record_id"] for r in regulation.rows}
@@ -86,7 +86,7 @@ async def test_prefetch_economy_wide_rows_ride_along(deps: TurnDeps) -> None:
 async def test_prefetch_without_technologies_reads_whole_tables(
     deps: TurnDeps,
 ) -> None:
-    prefetch = await policy_tools.prefetch_policy(deps, "DE", [])
+    prefetch = await policy_tools.prefetch_policy(deps, ["DE"], [])
 
     assert prefetch.technologies == []
     assert set(prefetch.tables) == {"targets", "regulation"}
@@ -100,7 +100,7 @@ async def test_prefetch_without_technologies_reads_whole_tables(
 async def test_prefetch_lists_unresolved_tokens_instead_of_raising(
     deps: TurnDeps,
 ) -> None:
-    prefetch = await policy_tools.prefetch_policy(deps, "DE", ["warp", "coal"])
+    prefetch = await policy_tools.prefetch_policy(deps, ["DE"], ["warp", "coal"])
 
     assert prefetch.unresolved == ["warp"]
     assert prefetch.technologies == ["coal"]
@@ -114,14 +114,69 @@ async def test_prefetch_reads_subsidies_only_with_technologies(
         f.write("DE,subsidies,*,2023,2023,1,1,1,2026-07-25,complete,\n")
         f.write("DE,assets,*,2025,2025,1,1,1,2026-07-25,complete,\n")
 
-    narrowed = await policy_tools.prefetch_policy(deps, "DE", ["offshore"])
-    whole = await policy_tools.prefetch_policy(deps, "DE", [])
+    narrowed = await policy_tools.prefetch_policy(deps, ["DE"], ["offshore"])
+    whole = await policy_tools.prefetch_policy(deps, ["DE"], [])
 
     assert set(narrowed.tables) == {"targets", "regulation", "subsidies"}
     assert [r["record_id"] for r in narrowed.tables["subsidies"].rows] == [
         "DE-wind_offshore-auction-2023-windseeg"
     ]
     assert set(whole.tables) == {"targets", "regulation"}
+
+
+async def test_prefetch_for_several_countries_keeps_the_country_column(
+    deps: TurnDeps,
+) -> None:
+    prefetch = await policy_tools.prefetch_policy(deps, ["DE", "NG"], [])
+
+    assert prefetch.countries == ["DE", "NG"]
+    assert prefetch.all_countries is False
+    assert prefetch.coverage["NG"]["targets"] == "seed"
+    targets = prefetch.tables["targets"]
+    assert {r["country"] for r in targets.rows} >= {"DE", "NG"}
+    # Regulation is collected for DE only, so NG's rows are not read.
+    assert all(r["country"] == "DE" for r in prefetch.tables["regulation"].rows)
+    text = policy_tools.render_prefetch(prefetch)
+    assert text.startswith("Registry coverage for DE, NG:")
+    assert "- targets: DE complete, NG seed," in text
+    assert "- regulation: DE complete, NG missing," in text
+
+
+async def test_prefetch_for_all_countries_reads_the_bloc_and_counts_nations(
+    deps: TurnDeps,
+) -> None:
+    prefetch = await policy_tools.prefetch_policy(deps, "all", ["coal"])
+
+    assert prefetch.all_countries is True
+    assert prefetch.countries == ["EU"]
+    targets = prefetch.tables["targets"]
+    assert [r["record_id"] for r in targets.rows] == [
+        "EU-ALL-emissions-2030-climatelaw"
+    ]
+    assert targets.rows[0]["country"] == "EU"
+    assert prefetch.tables["regulation"].rows == []
+    # The fixture tree has cards for DE and FR; only DE has targets collected.
+    assert prefetch.national["targets"] == {"complete": 1, "missing": 1}
+    text = policy_tools.render_prefetch(prefetch)
+    assert text.startswith(
+        "Registry coverage for every country the model covers, read at the EU level:"
+    )
+    assert "- targets: 1 bloc-level rows match, technologies present: ALL; " in text
+    assert "national rows collected for 1 of 2 countries (1 complete)" in text
+    assert "- regulation: 0 bloc-level rows match" in text
+    assert "query_policy with one country code" in text
+
+
+async def test_prefetch_for_all_countries_without_a_bloc_reads_no_rows(
+    deps: TurnDeps,
+) -> None:
+    prefetch = await policy_tools.prefetch_policy(deps, "all", [], model="pypsa-earth")
+
+    assert prefetch.countries == []
+    assert prefetch.tables["targets"].rows == []
+    assert policy_tools.render_prefetch(prefetch).startswith(
+        "Registry coverage for every country the model covers:"
+    )
 
 
 async def test_prefetch_missing_registry_raises_registry_error_without_a_path(
@@ -132,13 +187,13 @@ async def test_prefetch_missing_registry_raises_registry_error_without_a_path(
     deps.knowledge = KnowledgeConfig(root=str(root))
 
     with pytest.raises(RegistryError) as exc_info:
-        await policy_tools.prefetch_policy(deps, "DE", [])
+        await policy_tools.prefetch_policy(deps, ["DE"], [])
 
     assert str(tmp_path) not in str(exc_info.value)
 
 
 async def test_render_prefetch_carries_coverage_rows_and_gaps(deps: TurnDeps) -> None:
-    prefetch = await policy_tools.prefetch_policy(deps, "DE", ["offshore", "warp"])
+    prefetch = await policy_tools.prefetch_policy(deps, ["DE"], ["offshore", "warp"])
 
     text = policy_tools.render_prefetch(prefetch)
 
@@ -167,7 +222,7 @@ async def test_render_prefetch_caps_rows_with_a_narrowing_note(
     )
     (table_dir / "regulation.csv").write_text(header + "\n" + padding)
 
-    prefetch = await policy_tools.prefetch_policy(deps, "DE", [])
+    prefetch = await policy_tools.prefetch_policy(deps, ["DE"], [])
     text = policy_tools.render_prefetch(prefetch)
 
     assert prefetch.tables["regulation"].total == 45

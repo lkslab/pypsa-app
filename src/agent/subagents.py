@@ -49,7 +49,7 @@ SUBAGENTS: dict[str, SubagentSpec] = {
         instructions=SCOPER_INSTRUCTIONS,
         source="src/agent/scoper.py",
         stub_deps=lambda deps: ScoperDeps(
-            turn=deps, question="", country="", model="pypsa-eur"
+            turn=deps, question="", countries="all", model="pypsa-eur"
         ),
     ),
     "policy_researcher": SubagentSpec(
@@ -57,7 +57,7 @@ SUBAGENTS: dict[str, SubagentSpec] = {
         agent=policy_agent,
         instructions=POLICY_INSTRUCTIONS,
         source="src/agent/policy_researcher.py",
-        stub_deps=lambda deps: PolicyDeps(turn=deps, question="", country=""),
+        stub_deps=lambda deps: PolicyDeps(turn=deps, question="", countries="all"),
     ),
     "diagnostician": SubagentSpec(
         name="diagnostician",

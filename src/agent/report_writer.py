@@ -30,6 +30,7 @@ from agent.artifact_tools import (
 )
 from agent.deps import TurnDeps, back_channel_error, json_list
 from agent.deps import headers as _headers
+from agent.knowledge import Countries
 from agent.policy_researcher import run_policy_researcher
 from agent.subagent import run_nested
 
@@ -51,7 +52,7 @@ its slot; a slot the session has not settled keeps its TODO.
 
 Problem Statement: the user's question in their words, the decision behind
 it, what counts as an answer, no modelling vocabulary. Modelling Ansatz:
-one bullet per tracker agreement (model, country, topic, foresight and
+one bullet per tracker agreement (model, countries, topic, foresight and
 horizons, spatial and temporal resolution, the scenarios compared and what
 each changes, emissions target or its explicit absence, signed-off
 assumptions, methods cited). Policy Context: every bullet is
@@ -171,11 +172,13 @@ async def edit_report(
 async def research_policy(
     ctx: RunContext[ReportWriterDeps],
     question: str,
-    country: str,
+    countries: Countries,
     technologies: list[str] | None = None,
     topic_id: str | None = None,
 ) -> dict[str, Any]:
     """Look up the source a policy fact needs: name, source_url, table, record_id.
+
+    `countries` is the tracker's countries key: "all", or the ISO-2 list.
 
     Only for a fact the brief names without its citation; a fact the
     registry does not hold is a gap, never a bullet. The brief's items are
@@ -186,7 +189,7 @@ async def research_policy(
     outcome = await run_policy_researcher(
         ctx.deps.turn,
         question=question,
-        country=country,
+        countries=countries,
         technologies=technologies,
         topic_id=topic_id,
         usage=ctx.usage,

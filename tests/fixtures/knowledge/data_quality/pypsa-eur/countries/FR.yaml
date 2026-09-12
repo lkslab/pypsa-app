@@ -1,0 +1,29 @@
+country: FR
+name: France
+fleet_evidence:
+  plants: 2
+  capacity_mw: 500.0
+  fueltypes:
+  - Nuclear
+  - Hydro
+families:
+  demand-balances:
+    grade: B
+    detail:
+      eurostat-balances: B
+  power-fleet:
+    grade: A
+    detail:
+      powerplantmatching-fleet: A
+  grid:
+    grade: B
+    detail:
+      osm-grid: B
+  renewables-land:
+    grade: D
+    detail:
+      corine-landcover: D
+datasets:
+  corine-landcover:
+    grade: D
+    detail: Land cover is absent, so eligible land silently disappears.

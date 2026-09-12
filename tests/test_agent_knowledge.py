@@ -14,6 +14,7 @@ from agent.knowledge import (
     KnowledgeError,
     carrier_index,
     list_carriers,
+    list_countries,
     list_topics,
     load_carrier,
     load_country,
@@ -185,13 +186,19 @@ def test_load_method_rejects_absolute_slug(tmp_path):
 
 
 def test_load_country_upper_cases_the_iso2():
-    assert load_country(FIXTURE_ROOT, "pypsa-eur", "de")["name"] == "Germany"
-    assert load_country(FIXTURE_ROOT, "pypsa-eur", "DE")["scorecard"]["hydro"] == "fair"
+    card = load_country(FIXTURE_ROOT, "pypsa-eur", "de")
+    assert card["name"] == "Germany"
+    assert card["families"]["grid"]["grade"] == "C"
 
 
 def test_load_country_unknown_raises():
-    with pytest.raises(KnowledgeError, match="FR"):
-        load_country(FIXTURE_ROOT, "pypsa-eur", "fr")
+    with pytest.raises(KnowledgeError, match="ZZ"):
+        load_country(FIXTURE_ROOT, "pypsa-eur", "zz")
+
+
+def test_list_countries_is_the_sorted_card_set():
+    assert list_countries(FIXTURE_ROOT, "pypsa-eur") == ["DE", "FR"]
+    assert list_countries(FIXTURE_ROOT, "pypsa-earth") == []
 
 
 # --- installation -----------------------------------------------------------

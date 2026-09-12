@@ -139,7 +139,7 @@ SECTIONS: tuple[SectionSpec, ...] = (
             bullets=BulletLimits(min=4, max=12, max_words=22),
             todo=(
                 "TODO(modelling ansatz): bullets ONLY, every modelling "
-                "agreement: the model (named plainly), country, topic, "
+                "agreement: the model (named plainly), the countries, topic, "
                 "foresight mode and planning horizon(s), spatial and temporal "
                 "resolution, the scenarios compared and what each changes, "
                 "the emissions cap or its explicit absence, signed-off "
@@ -160,8 +160,8 @@ SECTIONS: tuple[SectionSpec, ...] = (
                 "TODO(policy context): bullets ONLY, the targets, rules or "
                 "subsidies that make this question live. Cite user-facing: "
                 "each load-bearing fact carries a markdown link to its "
-                "source. Say plainly when nothing covers this country or "
-                "technology."
+                "source. Say plainly when nothing covers these countries or "
+                "this technology."
             ),
         ),
     ),
@@ -206,7 +206,7 @@ SECTIONS: tuple[SectionSpec, ...] = (
                 position="last",
                 todo=(
                     "TODO(policy read): bullets ONLY, the run's headline "
-                    "numbers set against this country's actual targets and "
+                    "numbers set against the studied countries' actual targets and "
                     "rules. Directional, not a verdict: say so."
                 ),
             ),

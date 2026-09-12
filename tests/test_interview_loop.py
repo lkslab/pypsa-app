@@ -192,8 +192,8 @@ async def test_interview_loop_walks_policy_to_post_oracle(
         )
 
         # 1. the one registry read a policy dispatch makes, for the coal row.
-        prefetch = await prefetch_policy(deps, "DE", ["coal"])
-        assert prefetch.coverage["regulation"] != "missing"
+        prefetch = await prefetch_policy(deps, ["DE"], ["coal"])
+        assert prefetch.coverage["DE"]["regulation"] != "missing"
         coal_row = next(
             r
             for r in prefetch.tables["regulation"].rows

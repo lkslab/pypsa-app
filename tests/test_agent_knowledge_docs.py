@@ -88,7 +88,7 @@ def test_the_carriers_shelf_lists_every_card_with_its_book() -> None:
         ("methods/dir", "id", "methods/dir/spec.yaml"),
         (
             "data-quality/pypsa-eur/de",
-            "scorecard",
+            "families",
             "data_quality/pypsa-eur/countries/DE.yaml",
         ),
     ],

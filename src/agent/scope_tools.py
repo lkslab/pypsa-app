@@ -13,7 +13,7 @@ from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import FunctionToolset
 
 from agent.deps import TurnDeps
-from agent.knowledge import Model
+from agent.knowledge import Countries, Model
 from agent.knowledge_tools import DEFAULT_MODEL
 from agent.policy_researcher import run_policy_researcher
 from agent.scoper import run_scoper
@@ -34,13 +34,13 @@ async def _scope_enabled(
 async def scope_question(
     ctx: RunContext[TurnDeps],
     question: str,
-    country: str,
+    countries: Countries,
     model: Model = DEFAULT_MODEL,
     carriers: list[str] | None = None,
 ) -> dict[str, Any]:
     """Scope an energy question against the knowledge base.
 
-    A nested scoper reads the country's data quality, picks the one topic
+    A nested scoper reads the studied countries' data quality, picks the one topic
     card that fits, opens the carrier cards the question or `carriers` name
     (a carrier is one technology or demand: onshore wind, heat pumps,
     aviation demand), and the methods the topic names. Returns a brief:
@@ -55,7 +55,9 @@ async def scope_question(
 
     Args:
         question: The user's question, in their words.
-        country: Two-letter ISO code of the study country (Germany is DE).
+        countries: "all" for every country the model covers (the default
+            study), or the two-letter ISO codes the user narrowed the study
+            to (Germany is DE).
         model: pypsa-eur for Europe (the default), pypsa-earth elsewhere.
         carriers: The carriers the user named, as list_carriers ids or plain
             technology names; omit on the first call when the question names none.
@@ -65,7 +67,7 @@ async def scope_question(
     outcome = await run_scoper(
         ctx.deps,
         question=question,
-        country=country,
+        countries=countries,
         model=model,
         carriers=carriers,
         usage=ctx.usage,
@@ -78,7 +80,8 @@ async def scope_question(
 async def research_policy(
     ctx: RunContext[TurnDeps],
     question: str,
-    country: str,
+    countries: Countries,
+    model: Model = DEFAULT_MODEL,
     technologies: list[str] | None = None,
     topic_id: str | None = None,
 ) -> dict[str, Any]:
@@ -86,7 +89,11 @@ async def research_policy(
     subsidies and phase-outs.
 
     A nested researcher reads the registry once and judges its rows against
-    the tracker's settled framing. Returns a brief: the per-table coverage,
+    the tracker's settled framing. For a list of countries it reads each
+    country's rows; for "all" it reads the EU-level rows and summarises how
+    many of the model's countries have national rows collected, so a
+    national instrument needs a narrowed follow-up. Returns a brief: the
+    per-table coverage,
     items (the rows that would change a number or a setting in the study,
     each with the name and source_url a Policy Context bullet shows and the
     table and record_id its refs comment tracks), background (rows it saw
@@ -96,7 +103,9 @@ async def research_policy(
 
     Args:
         question: The user's question, in their words.
-        country: Two-letter ISO code of the study country.
+        countries: "all" for every country the model covers, or the
+            two-letter ISO codes the study narrows to.
+        model: pypsa-eur for Europe (the default), pypsa-earth elsewhere.
         technologies: The technologies at stake, taxonomy tokens or aliases.
         topic_id: The topic card the study runs on, when one is chosen.
     """
@@ -105,7 +114,8 @@ async def research_policy(
     outcome = await run_policy_researcher(
         ctx.deps,
         question=question,
-        country=country,
+        countries=countries,
+        model=model,
         technologies=technologies,
         topic_id=topic_id,
         usage=ctx.usage,

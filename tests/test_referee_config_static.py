@@ -387,7 +387,7 @@ def test_without_a_schema_the_false_default_rejects_a_string(
 
 def test_a_tracker_citation_is_not_resolved_against_a_card(model_root: Path) -> None:
     change = _config_change(
-        "countries", ["DE"], book="tracker", card="country", rung="L0"
+        "countries", ["DE"], book="tracker", card="countries", rung="L0"
     )
 
     verdict = check_config_static(_bundle([change]), model_root, KNOWLEDGE_ROOT)

@@ -2,6 +2,8 @@
 
 from pathlib import Path
 
+import pytest
+
 from pypsa_app.backend.referee.tracker import (
     check_tracker,
     settled_entries,
@@ -19,9 +21,9 @@ keys:
   model:
     value: pypsa-eur
     why: "geography is Germany, in scope for eur"
-  country:
-    value: DE
-    why: "study country confirmed by the user"
+  countries:
+    value: [DE]
+    why: "the user narrowed the study to Germany"
   topic_card:
     value: heat-decarbonisation
     why: "the one topic card the study runs on"
@@ -81,6 +83,50 @@ def test_ten_required_keys_empty_fails_at_pre_bundle_not_scoping(
     assert scoping.failed is False
     assert pre_bundle.failed is True
     assert _fail_codes(pre_bundle).count("key-missing") == 10
+
+
+def test_countries_all_is_the_model_default(tmp_path: Path) -> None:
+    text = GOOD_TRACKER.replace("value: [DE]", "value: all").replace(
+        "value: 5\n", "value: 40\n"
+    )
+    _write(tmp_path, text)
+
+    verdict = check_tracker(tmp_path, "pre-bundle")
+
+    assert verdict.failed is False
+
+
+@pytest.mark.parametrize(
+    "bad", ["value: [de]", "value: [DEU]", "value: europe", "value: []"]
+)
+def test_countries_are_upper_case_iso2_codes_or_all(tmp_path: Path, bad: str) -> None:
+    _write(tmp_path, GOOD_TRACKER.replace("value: [DE]", bad))
+
+    codes = _fail_codes(check_tracker(tmp_path, "pre-bundle"))
+
+    assert "key-shape" in codes or "value-empty" in codes
+
+
+def test_fewer_nodes_than_countries_fails(tmp_path: Path) -> None:
+    text = GOOD_TRACKER.replace("value: [DE]", "value: [DE, AT, FR, PL, NL, BE]")
+    _write(tmp_path, text)
+
+    verdict = check_tracker(tmp_path, "pre-bundle")
+
+    assert "nodes-below-countries" in _fail_codes(verdict)
+    assert any("6 countries" in f.msg for f in verdict.findings)
+
+
+def test_all_countries_on_pypsa_eur_needs_forty_nodes(tmp_path: Path) -> None:
+    text = GOOD_TRACKER.replace("value: [DE]", "value: all")
+
+    _write(tmp_path, text)
+    too_few = check_tracker(tmp_path, "pre-bundle")
+    _write(tmp_path, text.replace("value: 5\n", "value: 40\n"))
+    enough = check_tracker(tmp_path, "pre-bundle")
+
+    assert "nodes-below-countries" in _fail_codes(too_few)
+    assert "nodes-below-countries" not in _fail_codes(enough)
 
 
 def test_wrong_enum_value_for_foresight_fails(tmp_path: Path) -> None:

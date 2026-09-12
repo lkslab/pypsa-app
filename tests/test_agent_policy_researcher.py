@@ -106,7 +106,7 @@ def _brief(info: AgentInfo, coal_id: str) -> ModelResponse:
         info,
         "PolicyBrief",
         {
-            "country": "DE",
+            "countries": ["DE"],
             "coverage": {"regulation": "complete"},
             "items": [
                 {
@@ -146,7 +146,7 @@ async def test_the_brief_comes_from_the_prefetched_prompt_without_a_tool_call(
         outcome = await run_policy_researcher(
             deps,
             question="What does the coal phase-out cost?",
-            country="de",
+            countries=["de"],
             technologies=["coal"],
             usage=RunUsage(),
             parent_id="policy-1",
@@ -157,7 +157,7 @@ async def test_the_brief_comes_from_the_prefetched_prompt_without_a_tool_call(
     assert outcome.background[0].record_id == "DE-R-KSG"
     prompt = seen["prompt"]
     assert prompt.startswith(
-        "Question: What does the coal phase-out cost?\nCountry: DE"
+        "Question: What does the coal phase-out cost?\nCountries: DE"
     )
     assert "Technologies: coal" in prompt
     assert "no tracker (no project in this session)" in prompt
@@ -188,7 +188,7 @@ async def test_a_follow_up_query_is_the_only_nested_call(deps: TurnDeps) -> None
         outcome = await run_policy_researcher(
             deps,
             question="What offshore fleet exists?",
-            country="DE",
+            countries=["DE"],
             technologies=["offshore"],
             usage=RunUsage(),
             parent_id="policy-2",
@@ -217,7 +217,7 @@ async def test_the_tracker_is_read_over_the_back_channel_into_the_prompt(
         deps.project = PROJECT
         with policy_agent.override(model=FunctionModel(model_fn)):
             outcome = await run_policy_researcher(
-                deps, question="offshore?", country="DE", usage=RunUsage()
+                deps, question="offshore?", countries=["DE"], usage=RunUsage()
             )
 
     assert isinstance(outcome, PolicyBrief)
@@ -242,7 +242,7 @@ async def test_an_unreadable_tracker_leaves_the_prompt_without_one(
         deps.project = PROJECT
         with policy_agent.override(model=FunctionModel(model_fn)):
             outcome = await run_policy_researcher(
-                deps, question="offshore?", country="DE", usage=RunUsage()
+                deps, question="offshore?", countries=["DE"], usage=RunUsage()
             )
 
     assert isinstance(outcome, PolicyBrief)
@@ -252,7 +252,7 @@ async def test_an_unreadable_tracker_leaves_the_prompt_without_one(
 def test_render_tracker_handles_the_scaffold_and_bad_yaml() -> None:
     assert render_tracker('schema_version: "1"\nkeys: {}\n') == "no keys settled yet"
     assert render_tracker("keys: [\n") == "tracker.yaml could not be parsed"
-    assert render_tracker("keys:\n  country: {value: DE}\n") == "country: DE"
+    assert render_tracker("keys:\n  countries: {value: all}\n") == "countries: all"
 
 
 async def test_a_missing_registry_fails_without_a_model_request(
@@ -267,7 +267,7 @@ async def test_a_missing_registry_fails_without_a_model_request(
 
     with policy_agent.override(model=FunctionModel(model_fn)):
         outcome = await run_policy_researcher(
-            deps, question="targets?", country="DE", usage=RunUsage()
+            deps, question="targets?", countries=["DE"], usage=RunUsage()
         )
 
     assert isinstance(outcome, PolicyFailure)
@@ -281,7 +281,7 @@ async def test_nothing_usable_comes_back_as_a_failure(deps: TurnDeps) -> None:
 
     with policy_agent.override(model=FunctionModel(model_fn)):
         outcome = await run_policy_researcher(
-            deps, question="targets?", country="ZZ", usage=RunUsage()
+            deps, question="targets?", countries=["ZZ"], usage=RunUsage()
         )
 
     assert isinstance(outcome, PolicyFailure)
@@ -297,7 +297,7 @@ async def test_the_request_cap_is_tight(deps: TurnDeps) -> None:
 
     with policy_agent.override(model=FunctionModel(model_fn)):
         outcome = await run_policy_researcher(
-            deps, question="loop", country="DE", usage=RunUsage()
+            deps, question="loop", countries=["DE"], usage=RunUsage()
         )
 
     assert isinstance(outcome, PolicyFailure)
