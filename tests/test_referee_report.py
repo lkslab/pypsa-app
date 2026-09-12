@@ -228,6 +228,43 @@ def test_embed_pointing_at_a_nonexistent_file_fails(tmp_path: Path) -> None:
     assert "figure-assumptions" not in ok_codes
 
 
+def test_embed_pointing_outside_figures_dir_fails_even_if_the_file_exists(
+    tmp_path: Path,
+) -> None:
+    """A figure gate only counts an attached figure, not any session file."""
+    text = _pre_bundle_report(tmp_path)
+    text = text.replace(
+        "![assumptions](figures/1-assumptions/figure.png)",
+        "![assumptions](report.md)",
+    )
+    _write(tmp_path, text)
+
+    verdict = check_report(tmp_path, "pre-bundle")
+
+    fail_codes = [f.code for f in verdict.findings if f.level == "fail"]
+    assert "figure-assumptions" in fail_codes
+    ok_codes = [f.code for f in verdict.findings if f.level == "pass"]
+    assert "figure-assumptions" not in ok_codes
+
+
+def test_missing_anchor_figures_fail_even_with_an_unrelated_embed_present(
+    tmp_path: Path,
+) -> None:
+    """The anchor is a figure's identity now that plot_id is gone: deleting
+    two figures' anchors must not let one embed elsewhere in the section
+    satisfy either of them."""
+    text = _pre_bundle_report(tmp_path)  # embeds "assumptions" at its anchor
+    text = text.replace("<!-- z:fig-fleet -->\n", "")
+    text = text.replace("<!-- z:fig-grid -->\n", "")
+    _write(tmp_path, text)
+
+    verdict = check_report(tmp_path, "pre-bundle")
+
+    fail_codes = [f.code for f in verdict.findings if f.level == "fail"]
+    assert "figure-fleet" in fail_codes
+    assert "figure-grid" in fail_codes
+
+
 def test_repair_restores_deleted_anchor_and_leaves_prose_intact(
     tmp_path: Path,
 ) -> None:

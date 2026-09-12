@@ -397,15 +397,16 @@ def _slot_span(
 
 # ── figure checks ────────────────────────────────────────────────────────────
 def _figure_matches(lines: list[str], sdir: Path) -> tuple[str | None, list[str]]:
-    """The first embed in these lines whose target file exists under sdir.
+    """The first embed in these lines whose target file exists under sdir/figures.
 
     Returns (src, []) on a hit, or (None, reasons) with why every embed found
-    fell short. A src that resolves outside sdir (`../` traversal, an
-    absolute path) is never treated as a hit, and its reason never echoes
-    session-external content -- or an absolute path -- into a model-facing
-    verdict message.
+    fell short. A src that resolves outside sdir/figures (`../` traversal, an
+    absolute path, or simply another session file such as report.md) is
+    never treated as a hit -- only an attached figure counts. Reasons may
+    echo the model-authored src verbatim; no server-side path is ever
+    included.
     """
-    sdir_resolved = sdir.resolve()
+    figures_root = (sdir / "figures").resolve()
     reasons: list[str] = []
     for line in _strip_comments(lines):
         for src in _EMBED_RE.findall(line):
@@ -413,8 +414,8 @@ def _figure_matches(lines: list[str], sdir: Path) -> tuple[str | None, list[str]
                 reasons.append(f"{src} is an external link, not an attached figure")
                 continue
             path = (sdir / src).resolve()
-            if not path.is_relative_to(sdir_resolved):
-                reasons.append(f"{src} does not resolve under the session")
+            if not path.is_relative_to(figures_root):
+                reasons.append(f"{src} does not resolve under the session's figures/")
                 continue
             if not path.is_file():
                 reasons.append(f"{src} has no file there")
@@ -506,12 +507,15 @@ def _survey_sections(
         for fig in sec.figures:
             idx = anchor_idx.get(fig.anchor)
             anchored = idx is not None and span[0] < idx < span[1]
-            sl = (
-                _slot_span(lines, span, idx, boundaries)
-                if anchored and idx is not None
-                else body
-            )
-            hit, reasons = _figure_matches(sl, sdir)
+            if anchored and idx is not None:
+                hit, reasons = _figure_matches(
+                    _slot_span(lines, span, idx, boundaries), sdir
+                )
+            else:
+                # the anchor is this figure's only identity now that cards
+                # are gone -- without it, no embed in the section can be
+                # attributed to this figure, so it is simply unsatisfied.
+                hit, reasons = None, [f"{fig.anchor} is missing from this section"]
             entry.figs.append(_FigureResult(fig=fig, hit=hit, reasons=reasons))
     return out
 
@@ -736,7 +740,7 @@ def _check_due_figures(
             detail = (
                 "; ".join(dict.fromkeys(f.reasons))
                 if f.reasons
-                else "no image embedded in the section"
+                else "no image embedded in this figure's slot"
             )
             verdict.fail(
                 f"figure-{fig.id}",
