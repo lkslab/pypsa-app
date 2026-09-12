@@ -49,14 +49,9 @@ export function FailureBanner({
   }
 
   const wildcardEntries = failedJob?.wildcards ? Object.entries(failedJob.wildcards) : []
+  const wildcards = failedJob ? formatWildcards(failedJob.wildcards) : null
   const text = failedJob
-    ? [
-        `rule: ${failedJob.rule}`,
-        formatWildcards(failedJob.wildcards)
-          ? `wildcards: ${formatWildcards(failedJob.wildcards)}`
-          : undefined,
-        failedJob.error_message,
-      ]
+    ? [`rule: ${failedJob.rule}`, wildcards ? `wildcards: ${wildcards}` : undefined, failedJob.error_message]
         .filter(Boolean)
         .join("\n")
     : (error ?? "")

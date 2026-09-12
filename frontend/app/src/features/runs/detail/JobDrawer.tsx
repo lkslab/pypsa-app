@@ -1,4 +1,4 @@
-import type { ReactNode } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import { ExternalLink } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
@@ -46,48 +46,58 @@ export function JobDrawer({
   open: boolean
   onClose: () => void
 }) {
-  if (!job) return null
+  // The Sheet stays mounted through a close so its exit animation plays:
+  // `job` goes undefined the instant a close is requested (or a poll drops it
+  // from the payload), so we render the last-known job while `open` drives
+  // the visibility the Sheet animates on.
+  const [lastJob, setLastJob] = useState(job)
+  useEffect(() => {
+    if (job) setLastJob(job)
+  }, [job])
+  const shown = job ?? lastJob
 
-  const wildcards = formatWildcards(job.wildcards)
-  const tracebackLines = job.traceback ? job.traceback.split("\n").length : 0
-  const noBenchmark = job.max_rss_mb === null || job.max_rss_mb === undefined
+  if (!shown) return null
+
+  const wildcards = formatWildcards(shown.wildcards)
+  const tracebackLines = shown.traceback ? shown.traceback.split("\n").length : 0
+  const noBenchmark = shown.max_rss_mb === null || shown.max_rss_mb === undefined
 
   return (
     <Sheet open={open} onOpenChange={(next) => { if (!next) onClose() }}>
       <SheetContent className="flex flex-col gap-0 overflow-y-auto">
         <SheetHeader>
-          <SheetTitle className="font-mono">{job.rule}</SheetTitle>
+          <SheetTitle className="font-mono">{shown.rule}</SheetTitle>
           {wildcards && <SheetDescription>{wildcards}</SheetDescription>}
         </SheetHeader>
         <div className="flex flex-col px-4">
           <Row label="Status">
-            <RunStatusBadge status={job.status} />
+            <RunStatusBadge status={shown.status} />
           </Row>
-          <Row label="Duration">{formatSeconds(jobDurationNow(job))}</Row>
-          <Row label="Requested memory">{formatMb(requestedMb(job))}</Row>
+          <Row label="Duration">{formatSeconds(jobDurationNow(shown))}</Row>
+          <Row label="Requested memory">{formatMb(requestedMb(shown))}</Row>
           <Row label="Peak memory">
             {noBenchmark ? (
               <span className="text-muted-foreground">– no benchmark</span>
             ) : (
-              formatMb(job.max_rss_mb)
+              formatMb(shown.max_rss_mb)
             )}
           </Row>
-          <Row label="CPU time">{formatSeconds(job.cpu_seconds)}</Row>
-          <Row label="Threads">{job.threads ?? "–"}</Row>
+          <Row label="CPU time">{formatSeconds(shown.cpu_seconds)}</Row>
+          <Row label="Threads">{shown.threads ?? "–"}</Row>
           <Row label="Started">
-            <DateTime value={job.started_at} />
+            <DateTime value={shown.started_at} />
           </Row>
           <Row label="Finished">
-            <DateTime value={job.finished_at} />
+            <DateTime value={shown.finished_at} />
           </Row>
-          {job.log_path && (
+          {shown.log_path && (
             <Row label="Log">
               <Button
                 variant="outline"
                 size="sm"
                 className="h-7"
                 render={
-                  <a href={jobLogHref(run.id, job.log_path)} target="_blank" rel="noopener" />
+                  <a href={jobLogHref(run.id, shown.log_path)} target="_blank" rel="noopener" />
                 }
               >
                 <ExternalLink className="size-3.5" />
@@ -96,17 +106,17 @@ export function JobDrawer({
             </Row>
           )}
         </div>
-        {job.status === "FAILED" && (
+        {shown.status === "FAILED" && (
           <div className="flex flex-col gap-2 px-4 pt-2 text-sm">
-            {job.error_message && <p className="font-mono text-xs">{job.error_message}</p>}
-            {job.traceback && (
-              <FoldedText trigger={`Show traceback (${tracebackLines} lines)`} text={job.traceback} />
+            {shown.error_message && <p className="font-mono text-xs">{shown.error_message}</p>}
+            {shown.traceback && (
+              <FoldedText trigger={`Show traceback (${tracebackLines} lines)`} text={shown.traceback} />
             )}
           </div>
         )}
-        {job.shellcmd && (
+        {shown.shellcmd && (
           <div className="px-4 pt-2">
-            <FoldedText trigger="Show shell command" text={job.shellcmd} />
+            <FoldedText trigger="Show shell command" text={shown.shellcmd} />
           </div>
         )}
       </SheetContent>

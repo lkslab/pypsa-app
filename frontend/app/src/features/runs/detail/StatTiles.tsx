@@ -4,6 +4,7 @@ import type { RunJobsResponse, RunResponse } from "@/lib/api/client"
 import { formatDuration, formatMb, formatSeconds, parseServerDate, percentOf } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { peakMemory, totalCpuSeconds } from "./jobs-model"
+import { useTick } from "./use-tick"
 
 function Tile({
   label,
@@ -32,6 +33,7 @@ function Tile({
  */
 export function StatTiles({ run, jobs }: { run: RunResponse; jobs: RunJobsResponse | undefined }) {
   const terminal = isTerminalRun(run.status)
+  useTick(!terminal)
 
   const durationValue = run.started_at
     ? formatDuration(run.started_at, terminal ? run.completed_at : undefined)

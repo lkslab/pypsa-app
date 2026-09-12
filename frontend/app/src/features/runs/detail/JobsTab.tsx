@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input"
 import { isTerminalRun, useRunJobs } from "@/lib/api/queries"
 import type { RunResponse } from "@/lib/api/client"
 import { cn } from "@/lib/utils"
-import { buildJobsView, currentTimeMs, filterLanes } from "./jobs-model"
+import { buildJobsView, filterLanes } from "./jobs-model"
 import { JobDrawer } from "./JobDrawer"
 import { JobTimeline } from "./JobTimeline"
 
@@ -23,8 +23,9 @@ function LegendSwatch({ swatchClassName, label }: { swatchClassName: string; lab
 /**
  * The Jobs section: a filterable rule-by-rule timeline plus a drawer for one
  * job's detail. Polls at the run's own cadence while live, so the timeline
- * grows as the run reports more jobs, the growth is just this component
- * re-rendering with a fresher `now` on every poll, nothing ticks on its own.
+ * grows as the run reports more jobs; `now` is the last poll's fetch time
+ * rather than the wall clock, so it only moves when new data lands and the
+ * view memo actually holds between renders.
  */
 export function JobsTab({
   run,
@@ -36,9 +37,12 @@ export function JobsTab({
   onSelectJob: (id: string) => void
 }) {
   const terminal = isTerminalRun(run.status)
-  const { data, isPending } = useRunJobs(run.id, !terminal)
+  const { data, isPending, dataUpdatedAt } = useRunJobs(run.id, !terminal)
   const [query, setQuery] = useState("")
-  const now = currentTimeMs()
+  // The timestamp of the last successful fetch, not the wall clock: it only
+  // moves when a poll lands, so the memos below hold between polls instead of
+  // recomputing on every render (a keystroke in the filter box included).
+  const now = dataUpdatedAt
 
   const view = useMemo(() => (data ? buildJobsView(data, now) : null), [data, now])
   const lanes = useMemo(() => (view ? filterLanes(view.lanes, query) : []), [view, query])
