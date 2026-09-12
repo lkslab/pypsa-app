@@ -279,6 +279,32 @@ async def promote_network_impl(
     return {"error": _back_channel_error(response)}
 
 
+async def show_assumptions_impl(
+    deps: TurnDeps,
+    technologies: list[str] | None,
+    horizons: list[int] | None,
+) -> dict[str, Any]:
+    """Ask the app to draw the techno-economic sign-off chart for this session.
+
+    The app reads the workflow's cost data, applies the cost config and
+    stores the figure; the result carries the figure reference the chat
+    shows plus the numbers per horizon and technology.
+    """
+    _require_project_dir(deps)
+    try:
+        response = await deps.http.post(
+            f"{deps.app_base_url}/api/v1/agent/figures/assumptions",
+            headers=_headers(deps),
+            json={"technologies": technologies, "horizons": horizons},
+        )
+    except httpx.HTTPError as e:
+        msg = f"Could not draw the assumptions chart: {e}"
+        raise ModelRetry(msg) from e
+    if not response.is_success:
+        raise ModelRetry(_back_channel_error(response))
+    return json_dict(response)
+
+
 async def attach_figure_impl(
     deps: TurnDeps,
     path: str,

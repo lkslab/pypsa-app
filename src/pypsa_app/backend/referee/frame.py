@@ -205,6 +205,14 @@ FRAME_KEYS: tuple[FrameSpec, ...] = (
         needed=_co2_needed,
         null_needs_change=True,
     ),
+    # Settled-only and never required: an accepted default gets no tracker
+    # entry, and only a changed value becomes a costs.* change citing it.
+    FrameSpec(
+        "assumptions",
+        ("costs.overwrites", "costs.capital_cost", "costs.marginal_cost"),
+        None,
+        required=False,
+    ),
     FrameSpec(
         "sectors",
         _SECTOR_KEYS,

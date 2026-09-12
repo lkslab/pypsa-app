@@ -33,6 +33,7 @@ from agent.workdir import (
     create_workspace_impl,
     promote_network_impl,
     read_file_impl,
+    show_assumptions_impl,
 )
 
 logger = logging.getLogger(__name__)
@@ -167,6 +168,25 @@ async def promote_network(
 async def read_file(ctx: RunContext[TurnDeps], path: str) -> str:
     """Read a file from the project dir. The path is relative to its root."""
     return await read_file_impl(ctx.deps, path)
+
+
+@agent.tool(prepare=_workspace_enabled)
+async def show_assumptions(
+    ctx: RunContext[TurnDeps],
+    technologies: list[str] | None = None,
+    horizons: list[int] | None = None,
+) -> dict[str, Any]:
+    """Show the techno-economic assumptions the run will use as a chart.
+
+    The app draws it from the workflow's technology-data costs with the cost
+    config applied: investment, efficiency, lifetime and fuel cost per
+    technology and planning year, shown inline in the conversation. Omit
+    `technologies` for the electricity config's carriers, `horizons` for the
+    tracker's settled planning_horizons. Returns the figure reference and
+    `numbers`, per horizon and technology, which are what to quote to the
+    user; a default the user accepts needs no tracker entry.
+    """
+    return await show_assumptions_impl(ctx.deps, technologies, horizons)
 
 
 @agent.tool(prepare=_exec_enabled)

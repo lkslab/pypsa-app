@@ -41,6 +41,117 @@
     "title": "AgentArtifactCheckResponse",
     "type": "object"
    },
+   "AgentAssumptionsFigureResponse": {
+    "description": "The stored assumptions chart plus the numbers it draws.",
+    "properties": {
+     "caption": {
+      "title": "Caption",
+      "type": "string"
+     },
+     "figure_id": {
+      "title": "Figure Id",
+      "type": "string"
+     },
+     "horizons": {
+      "items": {
+       "type": "integer"
+      },
+      "title": "Horizons",
+      "type": "array"
+     },
+     "media_type": {
+      "title": "Media Type",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "numbers": {
+      "additionalProperties": {
+       "additionalProperties": {
+        "additionalProperties": {
+         "anyOf": [
+          {
+           "type": "number"
+          },
+          {
+           "type": "string"
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "type": "object"
+       },
+       "type": "object"
+      },
+      "title": "Numbers",
+      "type": "object"
+     },
+     "source": {
+      "title": "Source",
+      "type": "string"
+     },
+     "technologies": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Technologies",
+      "type": "array"
+     }
+    },
+    "required": [
+     "figure_id",
+     "name",
+     "caption",
+     "media_type",
+     "source",
+     "horizons",
+     "technologies",
+     "numbers"
+    ],
+    "title": "AgentAssumptionsFigureResponse",
+    "type": "object"
+   },
+   "AgentAssumptionsRequest": {
+    "description": "What the consultant asks the assumptions figure to cover.",
+    "properties": {
+     "horizons": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "integer"
+        },
+        "maxItems": 8,
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Horizons"
+     },
+     "technologies": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "maxItems": 40,
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Technologies"
+     }
+    },
+    "title": "AgentAssumptionsRequest",
+    "type": "object"
+   },
    "AgentBundleRunSubmitted": {
     "description": "Where one scenario's run landed and what it will build.",
     "properties": {
@@ -7709,6 +7820,59 @@
      }
     },
     "summary": "Create Agent Figure",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
+  "/api/v1/agent/figures/assumptions": {
+   "post": {
+    "description": "Draw the techno-economic sign-off chart from the workflow's cost data.\n\nThe app computes and stores the figure itself, so the consultant shows\nnumbers the run will use without authoring a chart or running anything.",
+    "operationId": "create_assumptions_figure_api_v1_agent_figures_assumptions_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AgentAssumptionsRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentAssumptionsFigureResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Create Assumptions Figure",
     "tags": [
      "agent"
     ]

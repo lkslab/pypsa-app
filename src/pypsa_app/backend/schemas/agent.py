@@ -247,6 +247,24 @@ class AgentFigureCreatedResponse(BaseModel):
     media_type: str
 
 
+class AgentAssumptionsRequest(BaseModel):
+    """What the consultant asks the assumptions figure to cover."""
+
+    # Costs-table technology names; None draws the electricity config's carriers.
+    technologies: list[str] | None = Field(default=None, max_length=40)
+    # Planning years; None takes the tracker's settled planning_horizons.
+    horizons: list[int] | None = Field(default=None, max_length=8)
+
+
+class AgentAssumptionsFigureResponse(AgentFigureCreatedResponse):
+    """The stored assumptions chart plus the numbers it draws."""
+
+    source: str
+    horizons: list[int]
+    technologies: list[str]
+    numbers: dict[str, dict[str, dict[str, float | str | None]]]
+
+
 class AgentFigureListed(BaseModel):
     """One figure a session's turns attached, as the report writer lists them.
 

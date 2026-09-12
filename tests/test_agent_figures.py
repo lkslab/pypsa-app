@@ -2,10 +2,12 @@
 
 import json
 import re
+import shutil
 import uuid
 from pathlib import Path
 
 import pytest
+import yaml
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
@@ -61,6 +63,47 @@ INVALID_FIGURE_JSON = json.dumps(
 def materialize(project: Project) -> None:
     """What a clone leaves behind, as far as the store cares, a .git marker."""
     (project_dir(project) / ".git").mkdir(parents=True, exist_ok=True)
+
+
+COSTS = Path(__file__).parent / "fixtures" / "costs"
+
+
+def materialize_with_costs(project: Project) -> None:
+    """A checkout with the cost config, versions.csv and a retrieved costs CSV."""
+    materialize(project)
+    root = project_dir(project)
+    (root / "config").mkdir(exist_ok=True)
+    (root / "config" / "config.default.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "planning_horizons": [2030],
+                "costs": {
+                    "year": None,
+                    "fill_values": {
+                        "FOM": 0,
+                        "VOM": 0,
+                        "efficiency": 1,
+                        "fuel": 0,
+                        "investment": 0,
+                        "lifetime": 25,
+                        "discount rate": 0.07,
+                    },
+                    "overwrites": {},
+                },
+                "data": {"costs": {"source": "archive", "version": "latest"}},
+                "electricity": {
+                    "renewable_carriers": ["onwind", "solar"],
+                    "conventional_carriers": ["CCGT"],
+                    "extendable_carriers": {"StorageUnit": ["battery"]},
+                },
+            }
+        )
+    )
+    (root / "data").mkdir(exist_ok=True)
+    shutil.copy(COSTS / "versions.csv", root / "data" / "versions.csv")
+    retrieved = root / "data" / "costs" / "archive" / "v0.15.0"
+    retrieved.mkdir(parents=True)
+    shutil.copy(COSTS / "costs_2030.csv", retrieved / "costs_2030.csv")
 
 
 @pytest.fixture
@@ -308,6 +351,76 @@ def test_list_figures_is_empty_before_any_attach(
 
     assert r.status_code == 200
     assert r.json() == []
+
+
+def test_assumptions_figure_is_drawn_from_the_checkouts_cost_data(
+    agent_client: TestClient, db: Session
+) -> None:
+    owner = add_user(db)
+    project = _add_project(db, owner)
+    materialize_with_costs(project)
+    token, session = mint_turn(db, owner, project)
+
+    response = agent_client.post(
+        f"{AGENT_PREFIX}/figures/assumptions",
+        json={"technologies": None, "horizons": None},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["name"] == "fig-assumptions"
+    assert body["media_type"] == "application/json"
+    assert body["horizons"] == [2030]
+    assert body["source"] == "technology-data v0.15.0 (archive)"
+    assert body["technologies"] == [
+        "onwind",
+        "solar",
+        "CCGT",
+        "battery inverter",
+        "battery storage",
+    ]
+    assert body["numbers"]["2030"]["onwind"]["capex_eur_per_kw"] == pytest.approx(
+        1383.3059
+    )
+    stored = figure_path(project, session.id, body["figure_id"])
+    assert stored.suffix == ".json"
+    assert json.loads(stored.read_text())["version"] == 1
+
+
+def test_assumptions_figure_unknown_technology_is_422_with_a_hint(
+    agent_client: TestClient, db: Session
+) -> None:
+    owner = add_user(db)
+    project = _add_project(db, owner)
+    materialize_with_costs(project)
+    token, _session = mint_turn(db, owner, project)
+
+    response = agent_client.post(
+        f"{AGENT_PREFIX}/figures/assumptions",
+        json={"technologies": ["onwnd"], "horizons": [2030]},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 422
+    assert "onwind" in response.json()["detail"]
+
+
+def test_assumptions_figure_without_a_checkout_is_409(
+    agent_client: TestClient, db: Session
+) -> None:
+    owner = add_user(db)
+    project = _add_project(db, owner)
+    token, _session = mint_turn(db, owner, project)
+
+    response = agent_client.post(
+        f"{AGENT_PREFIX}/figures/assumptions",
+        json={},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 409
+    assert "workspace" in response.json()["detail"]
 
 
 def test_upload_without_a_project_is_409(agent_client: TestClient, db: Session) -> None:

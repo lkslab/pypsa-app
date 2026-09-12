@@ -522,6 +522,66 @@ async def test_attach_figure_emits_figure_event(tmp_path: Path) -> None:
     assert created["media_type"] == "image/png"
 
 
+@respx.mock
+async def test_show_assumptions_emits_figure_event(tmp_path: Path) -> None:
+    project_id = "dead0000-0000-0000-0000-000000000000"
+    project_dir = tmp_path / "projects" / project_id
+    project_dir.mkdir(parents=True)
+    respx.post("http://app:8000/api/v1/agent/figures/assumptions").mock(
+        return_value=httpx.Response(
+            201,
+            json={
+                "figure_id": "bbbb2222.json",
+                "name": "fig-assumptions",
+                "caption": "the numbers",
+                "media_type": "application/json",
+                "source": "technology-data v0.15.0 (archive)",
+                "horizons": [2030],
+                "technologies": ["onwind"],
+                "numbers": {},
+            },
+        )
+    )
+
+    async def stream_model(messages, info: AgentInfo):
+        if len(messages) == 1:
+            yield {0: DeltaToolCall(name="show_assumptions", json_args="{}")}
+        else:
+            yield "Here are the assumptions."
+
+    request = TurnRequest(
+        session_id="s1",
+        message_id="m1",
+        prompt="show me the assumptions",
+        model=ModelConfig(
+            model="claude-sonnet-4-5",
+            api_key="k",
+            base_url="https://api.anthropic.com/v1/",
+        ),
+        app=AppConfig(base_url="http://app:8000", turn_token="tok"),
+        exec=ExecConfig(
+            python="python3",
+            timeout=30,
+            output_cap=4096,
+            default_repo_url="http://repo",
+        ),
+        project=ProjectDirInfo(
+            project_id=project_id,
+            workflow_url="http://repo",
+            workdir=str(project_dir),
+            stage="scoping",
+        ),
+    )
+
+    with agent.override(model=FunctionModel(stream_function=stream_model)):
+        events = [e async for e in turn_events(request)]
+
+    created = next(d for n, d in events if n == "figure")
+    assert created["figure_id"] == "bbbb2222.json"
+    assert created["name"] == "fig-assumptions"
+    assert created["media_type"] == "application/json"
+
+
 async def test_provider_error_becomes_error_event() -> None:
     async def stream_boom(messages, info: AgentInfo):
         msg = "rate limited"

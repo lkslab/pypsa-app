@@ -1,0 +1,35 @@
+technology,parameter,value,unit,source,further description,currency_year
+CCGT,FOM,3.3494,%/year,DEA,,2020.0
+CCGT,VOM,5.6104,EUR/MWh,DEA,,2020.0
+CCGT,efficiency,0.58,per unit,DEA,,
+CCGT,investment,1108.7166,EUR/kW,DEA technology catalogue,,2020.0
+CCGT,lifetime,25.0,years,DEA,,
+OCGT,FOM,1.7795,%/year,DEA,,2020.0
+OCGT,VOM,6.0111,EUR/MWh,DEA,,2020.0
+OCGT,efficiency,0.41,per unit,DEA,,
+OCGT,investment,581.3949,EUR/kW,DEA technology catalogue,,2020.0
+OCGT,lifetime,25.0,years,DEA,,
+battery inverter,FOM,0.3375,%/year,DEA,,2020.0
+battery inverter,efficiency,0.96,per unit,DEA,,
+battery inverter,investment,213.9279,EUR/kW,DEA technology catalogue,,2020.0
+battery inverter,lifetime,10.0,years,DEA,,
+battery storage,investment,120.0,EUR/kWh,DEA technology catalogue,,2020.0
+battery storage,lifetime,25.0,years,DEA,,
+gas,fuel,28.4158,EUR/MWh_th,IEA WEO,,2020.0
+nuclear,FOM,1.27,%/year,Lazard,,2020.0
+nuclear,VOM,4.459,EUR/MWh_e,Lazard,,2020.0
+nuclear,efficiency,0.326,p.u.,Lazard,,
+nuclear,fuel,7.4536,EUR/MWh_th,Lazard,,2020.0
+nuclear,investment,10805.7038,EUR/kW_e,Lazard,,2020.0
+nuclear,lifetime,40.0,years,Lazard,,
+onwind,FOM,1.2167,%/year,DEA,,2020.0
+onwind,VOM,1.8033,EUR/MWh,DEA,,2020.0
+onwind,investment,1200.0,EUR/kW,DEA technology catalogue,,2020.0
+onwind,lifetime,30.0,years,DEA,,
+solar,FOM,1.9495,%/year,DEA,,2020.0
+solar,VOM,0.0134,EUR/MWhel,DEA,,2020.0
+solar,investment,683.1462,EUR/kW_e,DEA technology catalogue,,2020.0
+solar,lifetime,40.0,years,DEA,,
+solar-utility,FOM,2.4757,%/year,DEA,,2020.0
+solar-utility,investment,482.4785,EUR/kW_e,DEA technology catalogue,,2020.0
+solar-utility,lifetime,40.0,years,DEA,,

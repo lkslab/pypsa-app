@@ -618,6 +618,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agent/figures/assumptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Assumptions Figure
+         * @description Draw the techno-economic sign-off chart from the workflow's cost data.
+         *
+         *     The app computes and stores the figure itself, so the consultant shows
+         *     numbers the run will use without authoring a chart or running anything.
+         */
+        post: operations["create_assumptions_figure_api_v1_agent_figures_assumptions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agent/networks": {
         parameters: {
             query?: never;
@@ -2047,6 +2070,44 @@ export interface components {
              */
             stage: "scoping" | "pre-bundle" | "post-oracle";
             tracker: components["schemas"]["Verdict"];
+        };
+        /**
+         * AgentAssumptionsFigureResponse
+         * @description The stored assumptions chart plus the numbers it draws.
+         */
+        AgentAssumptionsFigureResponse: {
+            /** Caption */
+            caption: string;
+            /** Figure Id */
+            figure_id: string;
+            /** Horizons */
+            horizons: number[];
+            /** Media Type */
+            media_type: string;
+            /** Name */
+            name: string;
+            /** Numbers */
+            numbers: {
+                [key: string]: {
+                    [key: string]: {
+                        [key: string]: number | string | null;
+                    };
+                };
+            };
+            /** Source */
+            source: string;
+            /** Technologies */
+            technologies: string[];
+        };
+        /**
+         * AgentAssumptionsRequest
+         * @description What the consultant asks the assumptions figure to cover.
+         */
+        AgentAssumptionsRequest: {
+            /** Horizons */
+            horizons?: number[] | null;
+            /** Technologies */
+            technologies?: string[] | null;
         };
         /**
          * AgentBundleRunSubmitted
@@ -5373,6 +5434,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AgentFigureCreatedResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_assumptions_figure_api_v1_agent_figures_assumptions_post: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentAssumptionsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentAssumptionsFigureResponse"];
                 };
             };
             /** @description Validation Error */

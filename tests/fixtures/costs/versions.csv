@@ -1,0 +1,5 @@
+dataset,version,source,tags,added,note,url
+costs,v0.15.0,primary,latest supported,2026-06-09,,https://costs.test/primary/v0.15.0
+costs,v0.15.0,archive,latest supported,2026-06-09,,https://costs.test/archive/v0.15.0
+costs,v0.14.0,archive,supported,2026-02-13,,https://costs.test/archive/v0.14.0
+cutout,2025-01,archive,latest supported,2026-01-01,,https://cutouts.test

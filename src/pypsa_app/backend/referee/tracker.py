@@ -207,7 +207,10 @@ KEYS: tuple[KeySpec, ...] = (
         id="assumptions",
         required_from=None,
         type="list-str",
-        desc="signed-off techno-economics, one agreed value per entry",
+        desc=(
+            "changed techno-economics only, one per entry: "
+            "'<technology> <parameter> <value> <unit> (<horizon>)'"
+        ),
     ),
     KeySpec(
         id="methods",

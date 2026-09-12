@@ -14,9 +14,12 @@ from pypsa_app.backend.api.routes.agent.backchannel.auth import (
 from pypsa_app.backend.api.utils.streaming import iter_upload_file
 from pypsa_app.backend.models import Project
 from pypsa_app.backend.schemas.agent import (
+    AgentAssumptionsFigureResponse,
+    AgentAssumptionsRequest,
     AgentFigureCreatedResponse,
     AgentFigureListed,
 )
+from pypsa_app.backend.services.agent.assumptions_figure import show_assumptions
 from pypsa_app.backend.services.agent.figures import (
     FIGURE_MEDIA,
     list_session_figures,
@@ -60,6 +63,34 @@ def create_agent_figure(
     return AgentFigureCreatedResponse(
         figure_id=stored_id, name=name, caption=caption, media_type=media_type
     )
+
+
+@router.post("/figures/assumptions", status_code=201)
+def create_assumptions_figure(
+    db: Annotated[Session, Depends(get_db)],
+    context: Annotated[TurnContext, Depends(get_turn_context)],
+    body: AgentAssumptionsRequest,
+) -> AgentAssumptionsFigureResponse:
+    """Draw the techno-economic sign-off chart from the workflow's cost data.
+
+    The app computes and stores the figure itself, so the consultant shows
+    numbers the run will use without authoring a chart or running anything.
+    """
+    session = context.turn.session
+    project = (
+        db.get(Project, session.project_id) if session.project_id is not None else None
+    )
+    if project is None:
+        raise HTTPException(409, "Figures need a project")
+    max_bytes = settings.max_upload_size_mb * 1024 * 1024
+    result = show_assumptions(
+        project,
+        session.id,
+        technologies=body.technologies,
+        horizons=body.horizons,
+        max_bytes=max_bytes,
+    )
+    return AgentAssumptionsFigureResponse(**result)
 
 
 @router.get("/figures")

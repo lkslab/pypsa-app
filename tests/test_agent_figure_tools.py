@@ -1,5 +1,6 @@
 """attach_figure: figure_id replace-in-place, 422 findings as a retry."""
 
+import json
 from pathlib import Path
 
 import httpx
@@ -122,6 +123,58 @@ async def test_attach_figure_422_raises_model_retry_with_findings(
 
     with pytest.raises(ModelRetry, match="valueFormatter"):
         await tools.attach_figure_impl(deps, "figure.json", "Chart")
+
+
+@respx.mock
+async def test_show_assumptions_posts_json_and_returns_the_reference(
+    deps: TurnDeps,
+) -> None:
+    route = respx.post(f"{FIGURES_BACKCHANNEL}/assumptions").mock(
+        return_value=httpx.Response(
+            201,
+            json={
+                "figure_id": "bbbb2222.json",
+                "name": "fig-assumptions",
+                "caption": "c",
+                "media_type": "application/json",
+                "source": "technology-data v0.15.0 (archive)",
+                "horizons": [2030],
+                "technologies": ["onwind"],
+                "numbers": {"2030": {"onwind": {"capex_eur_per_kw": 1383.3}}},
+            },
+        )
+    )
+
+    result = await tools.show_assumptions_impl(deps, ["onwind"], [2030])
+
+    assert json.loads(route.calls.last.request.content) == {
+        "technologies": ["onwind"],
+        "horizons": [2030],
+    }
+    assert result["figure_id"] == "bbbb2222.json"
+    assert result["numbers"]["2030"]["onwind"]["capex_eur_per_kw"] == 1383.3
+
+
+@respx.mock
+async def test_show_assumptions_refusal_is_a_retry(deps: TurnDeps) -> None:
+    respx.post(f"{FIGURES_BACKCHANNEL}/assumptions").mock(
+        return_value=httpx.Response(
+            422, json={"detail": "Unknown technologies: 'onwnd'"}
+        )
+    )
+
+    with pytest.raises(ModelRetry, match="onwnd"):
+        await tools.show_assumptions_impl(deps, ["onwnd"], None)
+
+
+async def test_show_assumptions_is_available_from_scoping_attach_figure_is_not(
+    deps: TurnDeps,
+) -> None:
+    deps.project.stage = "scoping"
+    names = await tool_names(deps)
+
+    assert "show_assumptions" in names
+    assert "attach_figure" not in names
 
 
 async def test_toolset_no_longer_exposes_plot(deps: TurnDeps) -> None:

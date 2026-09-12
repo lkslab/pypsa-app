@@ -231,6 +231,24 @@ def test_all_sectors_needs_no_toggle_and_forbids_one() -> None:
     assert "model default" in fails[0].msg
 
 
+def test_a_changed_assumption_is_a_costs_change_citing_the_tracker() -> None:
+    tracker = {**TRACKER, "assumptions": ["onwind investment 1200 EUR/kW (2040)"]}
+    change = _frame("costs.overwrites", {"investment": {"onwind": 1200}}, "assumptions")
+
+    accepted_defaults = check_frame(_bundle(FRAME), tracker)
+    changed = check_frame(_bundle([*FRAME, change]), tracker)
+    misfiled = check_frame(
+        _bundle(
+            [*FRAME, _frame("renewable.onwind.capacity_per_sqkm", 4.0, "assumptions")]
+        ),
+        tracker,
+    )
+
+    assert not accepted_defaults.failed  # accepted defaults need no change
+    assert not changed.failed
+    assert "frame-key-mismatch" in _codes(misfiled)
+
+
 def test_hourly_means_averaging_false() -> None:
     tracker = {**TRACKER, "temporal_resolution": "hourly"}
     ok = [
@@ -356,5 +374,7 @@ def test_governing_spec_covers_prefixes_and_exact_keys() -> None:
     assert governing_spec("co2_budget.upper.2040").tracker_key == "emissions_target"
     assert governing_spec("countries").tracker_key == "countries"
     assert governing_spec("sector.heating").tracker_key == "sectors"
+    assert governing_spec("costs.overwrites").tracker_key == "assumptions"
+    assert governing_spec("costs.year") is None
     assert governing_spec("sector.district_heating.potential") is None
     assert governing_spec("renewable.onwind.capacity_per_sqkm") is None
