@@ -263,10 +263,7 @@ class _PartsAccumulator:
                 if part["type"] == "tool-call" and part["id"] == event.data.get("id"):
                     part["summary"] = event.data.get("summary", "")
         elif event.event in _REF_PARTS:
-            part_type, fields = _REF_PARTS[event.event]
-            self.parts.append(
-                {"type": part_type} | {f: event.data.get(f, "") for f in fields}
-            )
+            self._take_ref_part(event)
         elif event.event == "usage":
             self.input_tokens = event.data.get("input_tokens")
             self.output_tokens = event.data.get("output_tokens")
@@ -276,6 +273,20 @@ class _PartsAccumulator:
             self.model_messages = event.data.get("messages")
         elif event.event == "error":
             self.status = "error"
+
+    def _take_ref_part(self, event: TurnEvent) -> None:
+        """Append a `_REF_PARTS` chip, replacing a `figure` part sharing its
+        `figure_id` instead of appending a second chip for the same edit."""
+        part_type, fields = _REF_PARTS[event.event]
+        part = {"type": part_type} | {f: event.data.get(f, "") for f in fields}
+        if event.event == "figure":
+            for i, existing in enumerate(self.parts):
+                if existing["type"] == "figure" and existing.get(
+                    "figure_id"
+                ) == part.get("figure_id"):
+                    self.parts[i] = part
+                    return
+        self.parts.append(part)
 
 
 async def _run_turn(  # noqa: PLR0913 keyword-only turn context threaded to the payload

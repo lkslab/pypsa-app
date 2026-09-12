@@ -47,7 +47,6 @@ _REF_EVENTS: dict[str, tuple[str, str, str | None]] = {
     # one should surface a new run chip.
     "ensure_baseline": ("run-created", "run_id", "created"),
     "attach_figure": ("figure", "figure_id", None),
-    "plot": ("figure", "figure_id", None),
     "submit_bundle": ("run-created", "run_id", None),
 }
 

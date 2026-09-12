@@ -361,6 +361,49 @@ def test_accumulator_folds_figure_event_into_figure_part() -> None:
     ]
 
 
+def test_accumulator_replaces_figure_part_with_same_figure_id() -> None:
+    """Re-attaching a chart under the same figure_id updates the part in
+    place instead of appending a second figure chip for the same edit."""
+    acc = turns._PartsAccumulator()
+    acc.take(TurnEvent("text-delta", {"delta": "before"}))
+    acc.take(
+        TurnEvent(
+            "figure",
+            {
+                "figure_id": "1-chart.json",
+                "name": "Chart",
+                "caption": "v1",
+                "media_type": "application/json",
+                "interactive_id": "",
+            },
+        )
+    )
+    acc.take(
+        TurnEvent(
+            "figure",
+            {
+                "figure_id": "1-chart.json",
+                "name": "Chart",
+                "caption": "v2",
+                "media_type": "application/json",
+                "interactive_id": "",
+            },
+        )
+    )
+
+    figure_parts = [p for p in acc.parts if p["type"] == "figure"]
+    assert figure_parts == [
+        {
+            "type": "figure",
+            "figure_id": "1-chart.json",
+            "name": "Chart",
+            "caption": "v2",
+            "media_type": "application/json",
+            "interactive_id": "",
+        }
+    ]
+
+
 async def test_buffer_replays_then_tails() -> None:
     buffer = TurnBuffer()
     await buffer.append(TurnEvent("text-delta", {"delta": "a"}))
