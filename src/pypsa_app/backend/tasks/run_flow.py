@@ -607,9 +607,8 @@ def adopt_run_flow(run_id: uuid.UUID) -> None:
         bump_heartbeat(spec.run_id)
         backend = _resolve_backend(spec.backend_id)
 
-        # Same terminal bookkeeping as the primary flow: CANCELLED is what
-        # Prefect's own cancellation (a BaseException) leaves behind, and the
-        # paths that know better overwrite it.
+        # CANCELLED is what Prefect's own cancellation (a BaseException)
+        # leaves behind, and the paths that know better overwrite it.
         status = RunStatus.CANCELLED
         exit_code: int | None = None
         reason: str | None = None
@@ -637,8 +636,8 @@ def adopt_run_flow(run_id: uuid.UUID) -> None:
             may_still_be_running = False
             status, reason = RunStatus.CRASHED, REASON_JOB_UNKNOWN
         except _BackendUnreachableError:
-            # Given up on as unreachable, not confirmed gone; same reasoning
-            # as the primary flow — no cancel on top of giving up.
+            # Given up on as unreachable, not confirmed gone: no cancel on
+            # top of giving up.
             may_still_be_running = False
             status, reason = RunStatus.CRASHED, REASON_BACKEND_UNREACHABLE
         except Exception:

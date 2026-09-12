@@ -162,7 +162,7 @@ class _Outcome(NamedTuple):
 
     fresh_terminal: bool  # fire the callback
     cancel_flow_run: bool  # ask Prefect to cancel the still-live flow run
-    probe_adoption: bool = False  # worker looks gone; probe the job before crashing
+    probe_adoption: bool = False  # worker looks gone, probe the job before crashing
 
 
 class _AdoptionCandidate(NamedTuple):

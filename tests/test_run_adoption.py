@@ -136,8 +136,8 @@ async def test_reconcile_readopts_a_live_job_and_finishes_completed(
     install_fake_backend(monkeypatch, backend)
     run = _stale_running_run(db, workdir)
     # The flow that died launched the job before it went: create it directly
-    # with the run's own id. Off the loop — the local adapter drives its own
-    # event loop internally, same reason the reconcile probe runs in a thread.
+    # with the run's own id, off the loop since the local adapter drives its
+    # own event loop internally.
     await asyncio.to_thread(
         backend.create, str(run.id), JobCreate(workdir_path=str(workdir))
     )
