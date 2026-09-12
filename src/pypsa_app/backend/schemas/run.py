@@ -7,7 +7,7 @@ from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
 
-from pypsa_app.backend.models import RunStatus, Visibility
+from pypsa_app.backend.models import RunJobStatus, RunStatus, Visibility
 from pypsa_app.backend.schemas.auth import UserPublicResponse
 from pypsa_app.backend.schemas.backend import BackendPublicResponse
 from pypsa_app.backend.schemas.common import ListMeta
@@ -128,6 +128,71 @@ class RunSummary(BaseModel):
     has_config_snapshot: bool = False
 
 
+class RunJobFailure(BaseModel):
+    """Summary of a run's earliest failed job, surfaced on ``RunResponse``.
+
+    ``from_attributes`` so it validates straight off a ``RunJob`` ORM row
+    (``Run.failed_job``'s return type), field-for-field the same names as
+    ``RunJobResponse``.
+    """
+
+    model_config = ConfigDict(from_attributes=True)
+
+    snakemake_job_id: int
+    rule: str
+    wildcards: dict[str, Any] | None = None
+    error_message: str | None = None
+    traceback: str | None = None
+    log_path: str | None = None
+
+
+class RunJobResponse(BaseModel):
+    """One ``run_jobs`` row, everything but its own and its run's id."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    snakemake_job_id: int
+    rule: str
+    wildcards: dict[str, Any] | None = None
+    resources: dict[str, Any] | None = None
+    threads: int | None = None
+    status: RunJobStatus
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    shellcmd: str | None = None
+    log_path: str | None = None
+    benchmark_path: str | None = None
+    error_message: str | None = None
+    traceback: str | None = None
+    wall_seconds: float | None = None
+    max_rss_mb: float | None = None
+    cpu_seconds: float | None = None
+    io_in_mb: float | None = None
+    io_out_mb: float | None = None
+
+
+class RuleAggregate(BaseModel):
+    """Per-rule roll-up of a run's job rows."""
+
+    rule: str
+    jobs: int
+    completed: int
+    failed: int
+    wall_max_seconds: float | None = None
+    wall_total_seconds: float | None = None
+    peak_rss_mb: float | None = None
+    cpu_seconds: float | None = None
+    mem_mb_requested_max: float | None = None
+
+
+class RunJobsResponse(BaseModel):
+    """``GET /runs/{run_id}/jobs`` payload: rows, per-rule aggregates, DAG."""
+
+    jobs: list[RunJobResponse]
+    rules: list[RuleAggregate]
+    rulegraph: Any | None = None
+
+
 class RunResponse(RunSummary):
     """Full run detail returned by the API."""
 
@@ -135,6 +200,10 @@ class RunResponse(RunSummary):
     extra_files: dict[str, str] | None = None
     callback_url: str | None = None
     networks: list[RunNetworkSummary] = []
+    # The workflow-level failure message, null unless the run's `error` event fired.
+    error: str | None = None
+    # The run's earliest failed job, null for a run with no FAILED job row.
+    failed_job: RunJobFailure | None = None
 
     @field_validator("callback_url", mode="before")
     @classmethod

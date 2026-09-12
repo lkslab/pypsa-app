@@ -13,6 +13,7 @@ from sqlalchemy import (
     Boolean,
     Column,
     Enum,
+    Float,
     ForeignKey,
     Integer,
     String,
@@ -452,7 +453,7 @@ class AgentMessage(Base):
 class RunStatus(enum.StrEnum):
     """Coarse run status, shared by every execution backend.
 
-    Snakedispatch's JobStatus and Prefect's StateType each collapse onto these
+    The launcher's job state and Prefect's StateType each collapse onto these
     six members through the mapping tables in ``services/run_status.py``,
     rather than the app tracking either vocabulary's finer-grained states.
     """
@@ -465,24 +466,75 @@ class RunStatus(enum.StrEnum):
     CRASHED = "CRASHED"
 
 
+class RunJobStatus(enum.StrEnum):
+    """Coarse status of one Snakemake job within a run."""
+
+    QUEUED = "QUEUED"
+    RUNNING = "RUNNING"
+    COMPLETED = "COMPLETED"
+    FAILED = "FAILED"
+
+
+class RunJob(Base):
+    """One Snakemake job within a run, projected from the launcher's event stream.
+
+    Rows are keyed by ``(run_id, snakemake_job_id)`` and written only by
+    ``services/run_record.py``'s ``apply_events``, which upserts them as the
+    run's event stream is tailed rather than the launcher or plugin writing
+    them directly.
+    """
+
+    __tablename__ = "run_jobs"
+    __table_args__ = (
+        UniqueConstraint(
+            "run_id", "snakemake_job_id", name="uq_run_jobs_run_snakemake_job"
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    run_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("runs.id", ondelete="CASCADE"),
+        index=True,
+    )
+    snakemake_job_id: Mapped[int] = mapped_column(Integer)
+    rule: Mapped[str] = mapped_column(String(255), index=True)
+    wildcards: Mapped[Any | None] = mapped_column(JSON)
+    resources: Mapped[Any | None] = mapped_column(JSON)
+    threads: Mapped[int | None] = mapped_column(Integer)
+    status: Mapped[RunJobStatus] = mapped_column(
+        str_enum(RunJobStatus, "run_job_status"),
+        default=RunJobStatus.QUEUED,
+        nullable=False,
+    )
+    started_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
+    finished_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
+    shellcmd: Mapped[str | None] = mapped_column(Text)
+    log_path: Mapped[str | None] = mapped_column(Text)
+    benchmark_path: Mapped[str | None] = mapped_column(Text)
+    error_message: Mapped[str | None] = mapped_column(Text)
+    traceback: Mapped[str | None] = mapped_column(Text)
+    wall_seconds: Mapped[float | None] = mapped_column(Float)
+    max_rss_mb: Mapped[float | None] = mapped_column(Float)
+    cpu_seconds: Mapped[float | None] = mapped_column(Float)
+    io_in_mb: Mapped[float | None] = mapped_column(Float)
+    io_out_mb: Mapped[float | None] = mapped_column(Float)
+
+
 class Run(Base, ProjectScoped):
     """Persists run metadata for statistics.
 
-    Job metadata is synced from Snakedispatch on every status poll
-    and survives after Snakedispatch garbage collects the job.
+    Job metadata is projected from the launcher's event stream onto
+    ``run_jobs`` rows (``services/run_record.py``) and survives after the
+    launcher itself garbage collects the job.
     """
 
     __tablename__ = "runs"
 
     # The app's own identity for the run, used in URLs and callback payloads.
-    # Also the id of the Prefect flow run executing it (tasks/run_local.py,
-    # tasks/run_hpc.py):
+    # Also the id of the Prefect flow run executing it (tasks/run_flow.py):
     # one flow run is one run, local or HPC, so the row and its flow run
     # always share an id rather than the row tracking one separately.
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
-    # The Snakedispatch job id this run executes as, distinct from `id`.
-    # Nullable: a local run with no Snakedispatch backend has none.
-    snakedispatch_job_id: Mapped[uuid.UUID | None] = mapped_column(index=True)
     user_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"),
         index=True,
@@ -562,10 +614,31 @@ class Run(Base, ProjectScoped):
     heartbeat_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
     total_job_count: Mapped[int | None] = mapped_column(Integer)
     jobs_finished: Mapped[int | None] = mapped_column(Integer)
+    # The workflow's DAG, projected from the launcher's `rulegraph` event.
+    rulegraph: Mapped[Any | None] = mapped_column(JSON)
+    # The workflow-level failure message (a `error` event's `exception` or
+    # `message`), distinct from a single job's own `error_message`.
+    error: Mapped[str | None] = mapped_column(Text)
 
     networks: Mapped[list["Network"]] = relationship(
         foreign_keys="Network.source_run_id", viewonly=True
     )
+    jobs: Mapped[list["RunJob"]] = relationship(
+        cascade="all, delete-orphan", order_by="RunJob.snakemake_job_id"
+    )
+
+    @property
+    def failed_job(self) -> "RunJob | None":
+        """The run's earliest failed job, over the already-loaded ``jobs``.
+
+        Delegates to ``run_record.failed_job_of`` rather than duplicating its
+        tie-break rule. Imported lazily: ``services/run_record.py`` imports
+        this module at its own top level, so a top-level import back the
+        other way would be a cycle.
+        """
+        from pypsa_app.backend.services import run_record  # noqa: PLC0415
+
+        return run_record.failed_job_of(self)
 
 
 class TaskOwner(Base):

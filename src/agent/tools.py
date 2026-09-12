@@ -24,7 +24,6 @@ from agent.interview import (
     project_instructions_text,
     study_instructions,
 )
-from agent.plot_tools import plot_toolset
 from agent.report_tools import report_toolset
 from agent.run_tools import run_toolset
 from agent.scope_tools import scope_toolset
@@ -48,7 +47,6 @@ agent: Agent[TurnDeps, str] = Agent(
         scope_toolset,
         run_toolset,
         artifact_toolset,
-        plot_toolset,
         bundle_toolset,
         check_toolset,
         report_toolset,
@@ -173,11 +171,21 @@ async def read_file(ctx: RunContext[TurnDeps], path: str) -> str:
 
 @agent.tool(prepare=_exec_enabled)
 async def attach_figure(
-    ctx: RunContext[TurnDeps], path: str, name: str, caption: str = ""
+    ctx: RunContext[TurnDeps],
+    path: str,
+    name: str,
+    caption: str = "",
+    figure_id: str | None = None,
 ) -> dict[str, Any]:
-    """Attach a figure file (.png, .svg or .html) from the project dir to the chat.
+    """Attach a figure file from the project dir to the chat.
 
-    The path is relative to the project directory. Returns the created
-    figure's reference, which is shown inline in the conversation.
+    A `.json` file is a chart following the figure.json contract (see the
+    figure guide in your instructions); `.png`, `.svg` and `.html` files are
+    shown as static files. The path is relative to the project directory.
+    Pass `figure_id` from a prior attach to update that chart in place
+    instead of creating a new one, the edit path for a revised chart. A
+    rejected chart lists every finding with its JSON path and the fix;
+    correct them and retry. Returns the created figure's reference, which is
+    shown inline in the conversation.
     """
-    return await attach_figure_impl(ctx.deps, path, name, caption)
+    return await attach_figure_impl(ctx.deps, path, name, caption, figure_id)

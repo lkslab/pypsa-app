@@ -1,0 +1,740 @@
+"""Tests for the one run flow (`tasks/run_flow.py`), scripted end to end.
+
+A flow run is registered up front so its id can be the `Run.id`, then driven
+directly through Prefect's flow engine (`run_flow`) rather than through a
+live compute backend. `FakeComputeBackend` (`tests/helpers/compute.py`)
+stands in for the backend, patched onto both `run_flow.compute_backend_for`
+and `backend_registry.compute_backend_for`, so the whole
+prepare/launch/monitor/finalize pipeline runs in-process and fast. The real
+`LocalComputeBackend` end-to-end cases (a genuine subprocess, only `pixi`
+faked) live in `test_local_runs.py` instead.
+"""
+
+from __future__ import annotations
+
+import os
+import signal
+import uuid
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+import pytest
+from prefect.exceptions import TerminationSignal
+from sqlalchemy import select
+
+from pypsa_app.backend.database import new_session
+from pypsa_app.backend.models import (
+    Project,
+    Run,
+    RunJobStatus,
+    RunStatus,
+    SnakedispatchBackend,
+    User,
+    utcnow,
+)
+from pypsa_app.backend.services import run_storage
+from pypsa_app.backend.services.compute import ComputeError, JobNotFoundError
+from pypsa_app.backend.services.project_workdir import project_dir
+from pypsa_app.backend.services.run_record import job_rows
+from pypsa_app.backend.services.run_status import (
+    REASON_BACKEND_UNREACHABLE,
+    REASON_JOB_UNKNOWN,
+    REASON_NONZERO_EXIT,
+    REASON_PREPARATION_FAILED,
+    REASON_PROCESS_DIED,
+    REASON_SUBMIT_FAILED,
+)
+from pypsa_app.backend.tasks import run_flow
+from snakedispatch.models import JobStatusResponse, TailResponse
+from tests.helpers.compute import FakeComputeBackend, install_fake_backend
+from tests.helpers.flows import new_flow_run
+
+if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
+
+pytestmark = pytest.mark.prefect
+
+WORKFLOW_URL = "https://example.invalid/workflow.git"
+
+
+@pytest.fixture
+def app(app_factory):
+    """A migrated database plus the admin user; no HTTP router needed."""
+    return app_factory()
+
+
+@pytest.fixture(autouse=True)
+def _fast_monitor(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Never actually sleep between monitor ticks."""
+    monkeypatch.setattr(run_flow, "MONITOR_INTERVAL", 0.0)
+
+
+def _project(db: Session, **kwargs: object) -> Project:
+    user = db.scalar(select(User).where(User.username == "system"))
+    project = Project(name=f"p-{uuid.uuid4().hex[:8]}", user_id=user.id, **kwargs)
+    db.add(project)
+    db.commit()
+    return project
+
+
+def _make_clone_dir(project: Project) -> None:
+    """A `.git` marker, all `prepare` checks for; no real git repo needed."""
+    (project_dir(project) / ".git").mkdir(parents=True, exist_ok=True)
+
+
+def _backend(db: Session) -> SnakedispatchBackend:
+    backend = SnakedispatchBackend(
+        name=f"b-{uuid.uuid4().hex[:6]}", url="http://backend.invalid", is_active=True
+    )
+    db.add(backend)
+    db.commit()
+    return backend
+
+
+def _queued_run(
+    db: Session, project: Project, backend: SnakedispatchBackend, **kwargs: object
+) -> Run:
+    flow_run = new_flow_run(run_flow.run_workflow_flow)
+    user = db.scalar(select(User).where(User.username == "system"))
+    run = Run(
+        id=flow_run.id,
+        user_id=user.id,
+        project_id=project.id,
+        backend_id=backend.id,
+        workflow=kwargs.pop("workflow", WORKFLOW_URL),
+        status=RunStatus.QUEUED,
+        **kwargs,
+    )
+    db.add(run)
+    db.commit()
+    run.flow_run = flow_run
+    return run
+
+
+def _execute(run: Run):
+    from prefect.flow_engine import run_flow as _run_flow
+
+    return _run_flow(run_flow.run_workflow_flow, flow_run=run.flow_run)
+
+
+# --- happy path -------------------------------------------------------------
+
+
+def test_walks_queued_running_completed_with_console_and_job_rows(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _queued_run(
+        db, project, backend_row, configfile="config/test.yaml", snakemake_args=["-n"]
+    )
+    event_tick_1 = (
+        '{"event": "job_info", "jobid": 1, "rule": "solve"}\n'
+        '{"event": "job_started", "jobs": [1], "ts": "2025-01-01T10:00:00+00:00"}\n'
+    )
+    event_tick_2 = (
+        '{"event": "job_finished", "jobid": 1, "ts": "2025-01-01T10:00:05+00:00"}\n'
+        '{"event": "progress", "done": 1, "total": 1}\n'
+    )
+    fake = FakeComputeBackend(
+        statuses=[
+            JobStatusResponse(job_id="x", state="queued"),
+            JobStatusResponse(
+                job_id="x", state="running", git_sha="abc123", git_dirty=False
+            ),
+            JobStatusResponse(
+                job_id="x",
+                state="exited",
+                exit_code=0,
+                git_sha="abc123",
+                git_dirty=False,
+            ),
+        ],
+        console=["line one\n", "line two\n"],
+        events=[event_tick_1, event_tick_2],
+    )
+    install_fake_backend(monkeypatch, fake)
+
+    _execute(run)
+
+    assert fake.created[0][1].workdir_path == str(project_dir(project))
+    assert fake.created[0][1].configfile == "config/test.yaml"
+    assert fake.created[0][1].snakemake_args == ["-n"]
+
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.COMPLETED
+    assert row.started_at is not None
+    assert row.completed_at is not None
+    assert row.exit_code == 0
+    assert row.git_sha == "abc123"
+    assert row.git_dirty is False
+
+    log_text = run_storage.read_console_tail(run.id, 1 << 20)
+    assert log_text == "line one\nline two\n"
+
+    jobs = job_rows(db, run.id)
+    assert len(jobs) == 1
+    assert jobs[0].rule == "solve"
+    assert jobs[0].status is RunJobStatus.COMPLETED
+    assert row.jobs_finished == 1
+    assert row.total_job_count == 1
+
+    # Both console tail calls carried their offset forward, never re-reading
+    # from 0 on the second tick.
+    console_offsets = [
+        offset for stream, offset in fake.tail_calls if stream == "console"
+    ]
+    assert console_offsets == [0, len("line one\n")]
+
+
+# --- terminal outcomes --------------------------------------------------------
+
+
+def test_exited_nonzero_fails_the_row_and_the_flow_run(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _queued_run(db, project, backend_row)
+    fake = FakeComputeBackend(
+        [JobStatusResponse(job_id="x", state="exited", exit_code=1)]
+    )
+    install_fake_backend(monkeypatch, fake)
+
+    with pytest.raises(run_flow.WorkflowFailedError):
+        _execute(run)
+
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.FAILED
+    assert row.exit_code == 1
+    assert row.status_reason == REASON_NONZERO_EXIT.format(code=1)
+
+
+def test_exited_without_exit_code_fails_process_died(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _queued_run(db, project, backend_row)
+    fake = FakeComputeBackend(
+        [JobStatusResponse(job_id="x", state="exited", exit_code=None)]
+    )
+    install_fake_backend(monkeypatch, fake)
+
+    with pytest.raises(run_flow.WorkflowFailedError):
+        _execute(run)
+
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.FAILED
+    assert row.status_reason == REASON_PROCESS_DIED
+
+
+def test_job_not_found_mid_monitor_marks_row_crashed(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _queued_run(db, project, backend_row)
+    fake = FakeComputeBackend(
+        [
+            JobStatusResponse(job_id="x", state="running"),
+            JobNotFoundError(404, "gone"),
+        ]
+    )
+    install_fake_backend(monkeypatch, fake)
+
+    with pytest.raises(run_flow.WorkflowFailedError):
+        _execute(run)
+
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.CRASHED
+    assert row.status_reason == REASON_JOB_UNKNOWN
+
+
+def test_transient_errors_under_threshold_keep_polling_and_bump_heartbeat(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _queued_run(db, project, backend_row)
+    fake = FakeComputeBackend(
+        [
+            JobStatusResponse(job_id="x", state="running"),
+            ComputeError(503, "backend restarting"),
+            ComputeError(503, "backend restarting"),
+            JobStatusResponse(job_id="x", state="exited", exit_code=0),
+        ]
+    )
+    install_fake_backend(monkeypatch, fake)
+
+    _execute(run)
+
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.COMPLETED
+    assert row.heartbeat_at is not None
+
+
+def test_consecutive_transient_errors_past_threshold_marks_row_crashed(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(run_flow, "_MAX_CONSECUTIVE_MONITOR_ERRORS", 3)
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _queued_run(db, project, backend_row)
+    fake = FakeComputeBackend(
+        [
+            JobStatusResponse(job_id="x", state="running"),
+            *([ComputeError(503, "still down")] * 10),
+        ]
+    )
+    install_fake_backend(monkeypatch, fake)
+
+    with pytest.raises(run_flow.WorkflowFailedError):
+        _execute(run)
+
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.CRASHED
+    assert row.status_reason == REASON_BACKEND_UNREACHABLE
+
+
+# --- launch retries -----------------------------------------------------------
+
+
+def test_create_failing_transiently_twice_then_succeeding_is_retried(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(run_flow.launch, "retry_delay_seconds", 0)
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _queued_run(db, project, backend_row)
+    fake = FakeComputeBackend(
+        [
+            ComputeError(503, "backend restarting"),
+            ComputeError(503, "backend restarting"),
+            JobStatusResponse(job_id="x", state="exited", exit_code=0),
+        ]
+    )
+    install_fake_backend(monkeypatch, fake)
+
+    _execute(run)
+
+    assert len(fake.created) == 3
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.COMPLETED
+
+
+def test_create_failing_permanently_fails_the_row_and_still_tries_a_cancel(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No job was ever created, so the cancel this still attempts is a
+    no-op on a real backend (a swallowed 404 in `_best_effort_cancel`) — the
+    flow cannot tell "create raised before the job exists" apart from
+    "launch raised after create already made it", so it treats both alike
+    rather than risk orphaning the second case (see the DB-write-failure
+    test below).
+    """
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _queued_run(db, project, backend_row)
+    fake = FakeComputeBackend([ComputeError(500, "boom")])
+    install_fake_backend(monkeypatch, fake)
+
+    with pytest.raises(ComputeError):
+        _execute(run)
+
+    assert fake.cancelled == [str(run.id)]
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.FAILED
+    assert row.status_reason == REASON_SUBMIT_FAILED
+
+
+def test_launch_db_write_failing_after_create_still_cancels_the_live_job(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`backend.create()` inside `launch` succeeds (the job is live), but a
+    later step in the same task — recording its status onto the row — then
+    raises. That job must not be orphaned just because `launch` itself never
+    returned: the flow still has to attempt a cancel on it.
+    """
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _queued_run(db, project, backend_row)
+    fake = FakeComputeBackend([JobStatusResponse(job_id="x", state="running")])
+    install_fake_backend(monkeypatch, fake)
+
+    def _boom(*_args: object, **_kwargs: object) -> None:
+        msg = "db write blew up"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(run_flow, "apply_launcher_status", _boom)
+
+    with pytest.raises(RuntimeError, match="db write blew up"):
+        _execute(run)
+
+    assert len(fake.created) == 1
+    assert fake.cancelled == [str(run.id)]
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.FAILED
+    assert row.status_reason == REASON_SUBMIT_FAILED
+
+
+# --- pre-terminal and mid-flight cancellation --------------------------------
+
+
+def test_row_already_cancelled_before_launch_returns_without_callback(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _queued_run(
+        db, project, backend_row, callback_url="http://listener.invalid/hook"
+    )
+    run.status = RunStatus.CANCELLED
+    run.status_reason = "already settled"
+    db.commit()
+    fake = FakeComputeBackend([JobStatusResponse(job_id="x", state="queued")])
+    install_fake_backend(monkeypatch, fake)
+    calls: list[str] = []
+    monkeypatch.setattr(
+        run_flow,
+        "send_pending",
+        lambda p: p is not None and calls.append(p.payload["run_id"]),
+    )
+
+    _execute(run)
+
+    assert calls == []
+    assert fake.cancelled == [str(run.id)]
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.CANCELLED
+    assert row.status_reason == "already settled"
+
+
+class _RouteCancelsAfterFirstTick(FakeComputeBackend):
+    """Simulates the cancel route settling the row between two monitor ticks."""
+
+    def __init__(
+        self, statuses: list[JobStatusResponse | Exception], run_id: uuid.UUID
+    ) -> None:
+        super().__init__(statuses)
+        self._run_id = run_id
+        self._cancelled_row = False
+
+    def status(self, job_id: str, workdir: str) -> JobStatusResponse:
+        result = super().status(job_id, workdir)
+        if not self._cancelled_row:
+            with new_session() as db:
+                run = db.get(Run, self._run_id)
+                run.status = RunStatus.CANCELLED
+                run.status_reason = "cancelled by route"
+                run.completed_at = utcnow()
+                db.commit()
+            self._cancelled_row = True
+        return result
+
+
+def test_row_cancelled_by_route_mid_monitor_does_not_double_fire(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _queued_run(
+        db, project, backend_row, callback_url="http://listener.invalid/hook"
+    )
+    fake = _RouteCancelsAfterFirstTick(
+        [
+            JobStatusResponse(job_id="x", state="running"),
+            JobStatusResponse(job_id="x", state="exited", exit_code=0),
+        ],
+        run.id,
+    )
+    install_fake_backend(monkeypatch, fake)
+    calls: list[str] = []
+    monkeypatch.setattr(
+        run_flow,
+        "send_pending",
+        lambda p: p is not None and calls.append(p.payload["run_id"]),
+    )
+
+    _execute(run)
+
+    assert calls == []
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.CANCELLED
+    assert row.status_reason == "cancelled by route"
+
+
+def test_fresh_terminal_fires_the_callback_exactly_once(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _queued_run(
+        db, project, backend_row, callback_url="http://listener.invalid/hook"
+    )
+    fake = FakeComputeBackend(
+        [JobStatusResponse(job_id="x", state="exited", exit_code=0)]
+    )
+    install_fake_backend(monkeypatch, fake)
+    calls: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        run_flow,
+        "send_pending",
+        lambda p: (
+            p is not None and calls.append((p.payload["run_id"], p.payload["status"]))
+        ),
+    )
+
+    _execute(run)
+
+    assert calls == [(str(run.id), RunStatus.COMPLETED.value)]
+
+
+class _CancellingFake(FakeComputeBackend):
+    """Delivers a real SIGTERM to this process on the Nth `status` call.
+
+    A genuine OS signal, not a directly-raised `TerminationSignal`: Prefect's
+    own SIGTERM handler does bookkeeping before raising that a bare `raise`
+    would skip.
+    """
+
+    def __init__(self, cancel_after: int) -> None:
+        super().__init__([JobStatusResponse(job_id="x", state="running")])
+        self._cancel_after = cancel_after
+        self._calls = 0
+
+    def status(self, job_id: str, workdir: str) -> JobStatusResponse:
+        self._calls += 1
+        if self._calls >= self._cancel_after:
+            os.kill(os.getpid(), signal.SIGTERM)
+        return super().status(job_id, workdir)
+
+
+def test_prefect_cancellation_cancels_the_job_and_marks_row_cancelled(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _queued_run(db, project, backend_row)
+    fake = _CancellingFake(cancel_after=1)
+    install_fake_backend(monkeypatch, fake)
+
+    # Prefect re-delivers the signal to the previous handler on its way out,
+    # which would otherwise kill the test session.
+    previous = signal.signal(signal.SIGTERM, lambda *_: None)
+    try:
+        with pytest.raises(TerminationSignal):
+            _execute(run)
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+
+    assert fake.cancelled == [str(run.id)]
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.CANCELLED
+    assert row.completed_at is not None
+
+
+# --- preparation ---------------------------------------------------------
+
+
+def test_missing_clone_fails_preparation_before_any_create_call(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(db)
+    backend_row = _backend(db)
+    run = _queued_run(db, project, backend_row)
+    fake = FakeComputeBackend(
+        [JobStatusResponse(job_id="x", state="exited", exit_code=0)]
+    )
+    install_fake_backend(monkeypatch, fake)
+
+    with pytest.raises(run_flow.PreparationError):
+        _execute(run)
+
+    assert fake.created == []
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.FAILED
+    assert row.status_reason == REASON_PREPARATION_FAILED
+
+
+# --- project ground-truth pinning --------------------------------------------
+
+
+def test_earliest_run_pins_workflow_sha_once_and_never_for_registered_project(
+    db: Session, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+
+    first = _queued_run(db, project, backend_row)
+    fake1 = FakeComputeBackend(
+        [JobStatusResponse(job_id="x", state="exited", exit_code=0, git_sha="sha1")]
+    )
+    install_fake_backend(monkeypatch, fake1)
+    _execute(first)
+    db.expire_all()
+    assert db.get(Project, project.id).workflow_sha == "sha1"
+
+    second = _queued_run(db, project, backend_row)
+    fake2 = FakeComputeBackend(
+        [JobStatusResponse(job_id="x", state="exited", exit_code=0, git_sha="sha2")]
+    )
+    install_fake_backend(monkeypatch, fake2)
+    _execute(second)
+    db.expire_all()
+    assert db.get(Project, project.id).workflow_sha == "sha1"
+
+    reg_dir = tmp_path / "registered"
+    (reg_dir / ".git").mkdir(parents=True)
+    reg_project = _project(db, path=str(reg_dir), workflow_sha="pinned")
+    reg_run = _queued_run(db, reg_project, backend_row, workflow=str(reg_dir))
+    fake3 = FakeComputeBackend(
+        [JobStatusResponse(job_id="x", state="exited", exit_code=0, git_sha="sha3")]
+    )
+    install_fake_backend(monkeypatch, fake3)
+    _execute(reg_run)
+    db.expire_all()
+    assert db.get(Project, reg_project.id).workflow_sha == "pinned"
+
+
+# --- _drain: byte-limit vs character-limit -----------------------------------
+
+
+class _ByteMismatchTailBackend:
+    """A `.tail`-only stub whose chunks are scripted by encoded byte length,
+    not by ``len(data)``, so a full-byte-limit chunk built from multi-byte
+    UTF-8 characters has fewer *characters* than `TAIL_LIMIT` even though it
+    consumed exactly `TAIL_LIMIT` bytes.
+    """
+
+    def __init__(self, chunks: list[str]) -> None:
+        self._chunks = chunks
+        self.calls = 0
+
+    def tail(
+        self, job_id: str, workdir: str, stream: str, offset: int, limit: int = 65536
+    ) -> TailResponse:
+        text = self._chunks[self.calls]
+        self.calls += 1
+        consumed = len(text.encode("utf-8"))
+        return TailResponse(
+            stream=stream,
+            offset=offset,
+            next_offset=offset + consumed,
+            data=text,
+            exited=False,
+        )
+
+
+def test_drain_measures_consumed_bytes_not_characters() -> None:
+    """A chunk that consumed exactly `TAIL_LIMIT` *bytes* (via multi-byte
+    UTF-8) must not be mistaken for a short, final chunk: `_drain` has to
+    keep reading, or a backlog spanning multiple chunks loses its remainder.
+    """
+    # Each "é" is 2 UTF-8 bytes, so this is exactly TAIL_LIMIT bytes but only
+    # half as many characters.
+    first = "é" * (run_flow.TAIL_LIMIT // 2)
+    second = "tail-remainder"
+    backend = _ByteMismatchTailBackend([first, second])
+    spec = run_flow.RunSpec(
+        run_id=uuid.uuid4(),
+        project_id=uuid.uuid4(),
+        backend_id=uuid.uuid4(),
+        workdir=Path("/tmp/does-not-matter"),
+        in_place=False,
+        workflow_url="https://example.invalid/wf.git",
+        git_ref=None,
+        configfile=None,
+        snakemake_args=None,
+        extra_files=None,
+    )
+
+    text, offset = run_flow._drain(backend, spec, "console", 0)
+
+    assert text == first + second
+    assert backend.calls == 2
+    assert offset == len(first.encode("utf-8")) + len(second.encode("utf-8"))
+
+
+# --- transient tail errors mid-monitor -----------------------------------
+
+
+def test_transient_tail_error_mid_monitor_keeps_polling_no_fail_no_cancel(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A transient error tailing console must not fail the run or cancel a
+    healthy job: it counts toward the same threshold as a status blip, bumps
+    the heartbeat, and the tick is retried."""
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _queued_run(db, project, backend_row)
+    fake = FakeComputeBackend(
+        statuses=[JobStatusResponse(job_id="x", state="running")] * 5
+        + [JobStatusResponse(job_id="x", state="exited", exit_code=0)],
+        console=[ComputeError(503, "tail backend down"), "after-retry\n"],
+    )
+    install_fake_backend(monkeypatch, fake)
+
+    _execute(run)
+
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.COMPLETED
+    assert row.heartbeat_at is not None
+    assert fake.cancelled == []
+    log_text = run_storage.read_console_tail(run.id, 1 << 20)
+    assert "after-retry\n" in log_text
+
+
+def test_transient_tail_error_on_the_exited_tick_retries_not_abandons(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A transient error draining the *final* (already-exited) tick must be
+    retried rather than treated as a failure: the row still ends COMPLETED
+    with the whole log, not a truncated one."""
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _queued_run(db, project, backend_row)
+    fake = FakeComputeBackend(
+        statuses=[JobStatusResponse(job_id="x", state="exited", exit_code=0)],
+        console=[ComputeError(503, "tail backend down"), "the-full-line\n"],
+    )
+    install_fake_backend(monkeypatch, fake)
+
+    _execute(run)
+
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.COMPLETED
+    assert fake.cancelled == []
+    log_text = run_storage.read_console_tail(run.id, 1 << 20)
+    assert log_text == "the-full-line\n"

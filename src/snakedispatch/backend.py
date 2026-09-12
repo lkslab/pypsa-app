@@ -120,6 +120,7 @@ class ShellBackend:
                 *self._config.default_snakemake_args,
                 *(spec.snakemake_args or []),
             ],
+            cache_dir=self._config.cache_dir,
         )
         await self._transport.write_file(marker, script, executable=True)
 

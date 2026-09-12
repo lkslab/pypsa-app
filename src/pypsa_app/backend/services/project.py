@@ -36,10 +36,10 @@ from pypsa_app.backend.schemas.project import (
     ProjectListResponse,
     ProjectResponse,
 )
+from pypsa_app.backend.services import run_control
 from pypsa_app.backend.services.agent.session import delete_agent_session
 from pypsa_app.backend.services.network_queries import delete_network_and_record
 from pypsa_app.backend.services.project_workdir import delete_project_dir
-from pypsa_app.backend.services.run_queries import delete_run_and_remote
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -99,7 +99,7 @@ def delete_project_cascade(
     for session in contents.sessions:
         delete_agent_session(session, db)
     for run in contents.runs:
-        delete_run_and_remote(run, db, registry)
+        run_control.delete_run(db, run, registry)
 
     # Before the row goes, since resolving the workdir reads the project.
     delete_project_dir(project)

@@ -67,7 +67,7 @@ def test_run_migrations_refuses_an_unknown_stamped_revision(
 
     message = str(excinfo.value)
     assert "deadbeef" in message
-    assert "0002" in message  # the head this build knows
+    assert "0003" in message  # the head this build knows
 
 
 def _point_settings_at(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:

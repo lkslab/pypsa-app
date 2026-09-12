@@ -4,5 +4,11 @@
 
 transport: local
 pixi_path: pixi
-# Snakemake refuses to run without a core count.
-default_snakemake_args: ["--cores", "all"]
+# Snakemake refuses to run without a core count. `--keep-going` lets jobs with
+# no dependency on a failed one run to completion instead of aborting the moment
+# the first failure lands, so a run reports every reachable result and failure.
+default_snakemake_args: ["--cores", "all", "--keep-going"]
+# output-cache (--cache) and storage (--local-storage-prefix) live under this
+# root. The api container sees the same path through the shared projects
+# bind mount, so both sides read and write the same cache.
+cache_dir: /data/projects/.snakemake-cache

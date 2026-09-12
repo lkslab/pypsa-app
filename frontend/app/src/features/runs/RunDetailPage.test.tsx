@@ -11,7 +11,7 @@ import { AuthProvider } from "@/stores/auth-provider"
 import { useBreadcrumbStore } from "@/stores/breadcrumb"
 import { useDialogStore } from "@/stores/dialogs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
-import { LIST_META, ME, RUN, VERSION, recordInvalidations, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import { LIST_META, ME, RUN, VERSION, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import { useRunConfig, useRunConfigDeviations } from "@/lib/api/queries"
 import { ApiError } from "@/lib/api/client"
 import type { ConfigDeviationsResponse } from "@/lib/api/client"
@@ -96,16 +96,6 @@ beforeEach(() => {
   noDeviations()
 })
 
-/** Leaves every later request for `path` pending, so its query stays loading. */
-const hang = (path: string) => {
-  const answered = globalThis.fetch
-  vi.stubGlobal("fetch", (input: Request | string, init?: RequestInit) => {
-    const url = typeof input === "string" ? input : input.url
-    if (new URL(url, "http://localhost").pathname === path) return new Promise<Response>(() => {})
-    return answered(input, init)
-  })
-}
-
 /** Surfaces the query string so the section-in-URL tests can read it. */
 function Location() {
   const { search } = useLocation()
@@ -121,7 +111,6 @@ const setup = ({
   runMissing = false,
   runsList = [] as Partial<typeof RUN>[],
   path = `/runs/${RUN_ID}`,
-  workflow = { rules: [] } as Record<string, unknown>,
   mode = "server" as "server" | "local",
 } = {}) => {
   http.route("/api/v1/version/", { ...VERSION, mode, runs_enabled: runsEnabled })
@@ -131,7 +120,6 @@ const setup = ({
   } else {
     http.route(`/api/v1/runs/${RUN_ID}`, run(runOverrides))
   }
-  http.route(`/api/v1/runs/${RUN_ID}/workflow`, workflow)
   http.route("/api/v1/runs/", { data: runsList.map((r) => ({ ...RUN, ...r })), meta: LIST_META })
 
   const client = testQueryClient()
@@ -216,11 +204,11 @@ describe("RunDetailPage", () => {
     expect(await screen.findByRole("menuitem", { name: /delete/i })).toBeInTheDocument()
   })
 
-  it("shows Run again instead of Cancel once the run is terminal", async () => {
+  it("drops Cancel once the run is terminal and offers no rerun", async () => {
     setup({ runOverrides: { status: "COMPLETED" } })
     await screen.findByText("pypsa-eur")
-    expect(await screen.findByRole("button", { name: /run again/i })).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /^cancel$/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /run again/i })).not.toBeInTheDocument()
   })
 
   it("Delete run reachable via the header overflow menu", async () => {
@@ -282,18 +270,6 @@ describe("RunDetailPage", () => {
     expect(await screen.findByText("runs list")).toBeInTheDocument()
   })
 
-  it("refreshes the workflow once when the run finishes", async () => {
-    const client = setup()
-    await screen.findByText("pypsa-eur")
-    const seen = recordInvalidations(client)
-    act(() => {
-      client.setQueryData(["run", RUN_ID], run({ status: "COMPLETED" }))
-    })
-    await waitFor(() => {
-      expect(seen).toContainEqual(["run-workflow", RUN_ID])
-    })
-  })
-
   it("renders no Output files card on the overview and never asks for an outputs list", async () => {
     setup({ runOverrides: { status: "COMPLETED" } })
     await screen.findByText("pypsa-eur")
@@ -350,12 +326,13 @@ describe("RunDetailPage sections", () => {
     expect(screen.queryByText("Bundle")).not.toBeInTheDocument()
   })
 
-  it("renders the five section tabs", async () => {
+  it("renders the four section tabs", async () => {
     setup()
     await screen.findByText("pypsa-eur")
-    for (const name of [/overview/i, /logs/i, /workflow/i, /outputs/i, /config/i]) {
+    for (const name of [/overview/i, /logs/i, /outputs/i, /config/i]) {
       expect(screen.getByRole("tab", { name })).toBeInTheDocument()
     }
+    expect(screen.queryByRole("tab", { name: /workflow/i })).not.toBeInTheDocument()
   })
 
   it("lands a live run on Logs", async () => {
@@ -379,25 +356,55 @@ describe("RunDetailPage sections", () => {
     expect(await screen.findByTestId("config-file")).toBeInTheDocument()
   })
 
-  it("promotes a failed run to a failure alert on Overview and a failure glyph on Workflow", async () => {
-    setup({ runOverrides: { status: "FAILED" }, workflow: { rules: [], errors: ["boom in rule x"] } })
+  it("falls back to the default section for a stale ?section= the retired Workflow tab left behind", async () => {
+    setup({
+      runOverrides: { status: "COMPLETED" },
+      path: `/runs/${RUN_ID}?section=workflow`,
+    })
     await screen.findByText("pypsa-eur")
-    // A failed run lands on Overview, where the failure now lives.
-    expect(await screen.findByText("boom in rule x")).toBeInTheDocument()
-    // The Workflow tab carries the at-a-glance failure glyph.
-    expect(screen.getByRole("img", { name: "Run failed" })).toBeInTheDocument()
+    expect(screen.getByRole("tab", { name: /overview/i })).toHaveAttribute("aria-selected", "true")
+    expect(screen.queryByRole("tab", { name: /workflow/i })).not.toBeInTheDocument()
   })
 
-  it("holds the workflow tab with a table skeleton while its rules load", async () => {
+  it("names the rule, wildcards and message for a failed run with a failed_job, hiding the traceback behind a disclosure", async () => {
     const { default: userEvent } = await import("@testing-library/user-event")
-    setup()
+    setup({
+      runOverrides: {
+        status: "FAILED",
+        failed_job: {
+          snakemake_job_id: 12,
+          rule: "solve_network",
+          wildcards: { network: "elec", clusters: "37" },
+          error_message: "infeasible problem",
+          traceback: "Traceback (most recent call last):\n  boom",
+        },
+      },
+    })
     await screen.findByText("pypsa-eur")
-    hang(`/api/v1/runs/${RUN_ID}/workflow`)
 
-    await userEvent.click(screen.getByRole("tab", { name: /workflow/i }))
+    expect(await screen.findByText("solve_network")).toBeInTheDocument()
+    expect(screen.getByText(/network=elec/)).toBeInTheDocument()
+    expect(screen.getByText(/clusters=37/)).toBeInTheDocument()
+    expect(screen.getByText("infeasible problem")).toBeInTheDocument()
+    // The traceback is present but not shown until the disclosure opens.
+    expect(screen.queryByText(/Traceback \(most recent call last\)/)).not.toBeInTheDocument()
 
-    const table = await screen.findByRole("table")
-    expect(table.querySelectorAll("tbody tr")).toHaveLength(6)
+    await userEvent.click(screen.getByRole("button", { name: /traceback/i }))
+    expect(await screen.findByText(/Traceback \(most recent call last\)/)).toBeInTheDocument()
+  })
+
+  it("shows the run's error text for a failed run with only error set", async () => {
+    setup({ runOverrides: { status: "FAILED", error: "workflow could not be parsed" } })
+    await screen.findByText("pypsa-eur")
+    expect(await screen.findByText("workflow could not be parsed")).toBeInTheDocument()
+  })
+
+  it("falls back to the generic failure line when a failed run has neither error nor failed_job", async () => {
+    setup({ runOverrides: { status: "FAILED" } })
+    await screen.findByText("pypsa-eur")
+    expect(
+      await screen.findByText(/failed without reporting a rule error/i),
+    ).toBeInTheDocument()
   })
 
   it("writes the chosen section to ?section= without a history entry", async () => {

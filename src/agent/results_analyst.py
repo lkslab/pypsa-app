@@ -1,82 +1,106 @@
-"""The results analyst: a nested agent that renders a settled scenario set.
+"""The results analyst: a nested agent that reads a settled scenario set and charts it.
 
-The consultant never chooses result figures itself. It hands the settled
-submission's run ids to the analyst, which reads where each run's network
-landed, renders the results series through the plotter (each figure's
-source citing a run of the set, which the report contract requires), and
-returns the figures with their report anchors, the headline numbers the
-renders produced, and draft Results bullets. The consultant writes the
-report from that brief.
+The consultant never reads a solved network or draws a result figure
+itself. It hands the settled submission's run ids to the analyst, which
+reads where each run's network landed, computes the numbers with pypsa in
+the checkout, writes each results chart as a `figure.json` (the chart
+contract the figure guide describes) and attaches it under its report
+anchor, then returns the figures, the headline numbers and draft Results
+bullets. The consultant relays the numbers; the report writer picks the
+charts up by the anchor names they were attached under.
 
 Runs through `subagent.run_nested`: the outer turn's model and usage, every
-plot call forwarded to the outer stream tagged "results_analyst", and the
-plotter's own calls under each of those. Each rendered figure also goes out
-as a live `figure` chip.
+tool call forwarded to the outer stream tagged "results_analyst". Each
+attached chart also goes out as a live `figure` chip.
 """
 
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import Any
 
 from pydantic import BaseModel, Field
 from pydantic_ai import Agent, RunContext
 from pydantic_ai.usage import RunUsage
 
 from agent.deps import TurnDeps
-from agent.plot_tools import plot_impl
+from agent.figure_guide import FIGURE_GUIDE
 from agent.subagent import run_nested
-from agent.workdir import get_run_status_impl
+from agent.workdir import (
+    attach_figure_impl,
+    get_run_status_impl,
+    run_python_impl,
+    write_file_impl,
+)
 
-RESULTS_INSTRUCTIONS = """\
-You render the results series for one settled scenario set and return a
-typed brief. You never talk to the user and never write the report; the
-consultant embeds your figures and writes the bullets from your numbers.
+_RESULTS_METHOD = """\
+You chart the results of one settled scenario set and return a typed
+brief. You never talk to the user and never write the report; the
+consultant relays your numbers and the report writer embeds your charts.
 
 Call get_runs first: it lists every run of the set with its scenario,
-status and network, and names the primary run, the one the question is
-about. A run without a network goes into gaps; if the primary has none,
-return ResultsFailure. Then render, with plot, one figure per call, each
-at the anchor the report contract expects:
-1. fig-result: with more than one run, compare_scenarios across the whole
-   set in scenario order, capacity or energy as the question asks; with
-   one run, the card that answers the question on it.
-2. fig-energy-flows: energy_flows on the primary run.
-3. fig-capacity-map: network_map with layer fleet and optimised true on
-   the primary run.
-4. fig-dispatch-weeks: dispatch_weeks on the primary run.
-A single-run figure passes no reference unless the primary is not the
-reference scenario, then the reference run is its reference so the
-comparison mark shows. Name the card and its params in the request, and
-pass the nearest card when the plotter should know it. A figure that
-fails once is reported in gaps, not retried into another card.
+status and solved network (a path relative to the checkout), and names the
+primary run, the one the question is about, and the reference run, the
+first of the set. A run without a network goes into gaps; if the primary
+has none, return ResultsFailure.
 
-Headline numbers come from the renders' numbers, never invented or read
-off a picture; with several scenarios, lead with the deltas against the
-reference scenario, named. draft_bullets are three to six plain-language
-bullets, each one number or comparison, under twenty words, for the
-Results section. plain_summary is two to four sentences for a lay reader.
+Numbers come from the networks, never from memory: run_python runs a
+script in the checkout with pypsa available. Load a network with
+pypsa.Network(path), read n.statistics (optimal_capacity, installed_capacity,
+energy_balance, supply, capex and opex, and n.snapshot_weightings for
+totals), and print one compact JSON object of exactly what a chart needs,
+in GW, TWh, bn EUR and Mt CO2, rounded to two decimals. Keep printed
+output small: aggregate before printing, never print a whole time series
+longer than a few hundred rows.
+
+Then write each chart as a figure.json under .pypsa-app/charts/<anchor>.json
+with write_file, following the figure guide below, and attach it with
+attach_figure, name set to the anchor exactly, one line of caption naming
+the scenario(s) and the quantity. The four results charts, in this order:
+1. fig-result: with more than one run, the scenario comparison, grouped
+   bars per carrier with one series per scenario in scenario order, of
+   the quantity the question asks (optimised capacity unless it asks for
+   energy, cost or emissions); with one run, the chart that answers the
+   question on it.
+2. fig-capacity-map: the primary run's optimised fleet, stacked bars of
+   optimal capacity by carrier per region (the bus's country or its name).
+3. fig-energy-flows: the primary run's energy balance as a sankey, supply
+   carriers on the left, demand and losses on the right, links in TWh.
+4. fig-dispatch-weeks: the primary run's dispatch, a stacked area of
+   supply by carrier over the snapshots (every snapshot when there are a
+   few hundred at most, else one representative week) with a slider.
+When the prompt carries a request instead, draw that one chart at anchor
+fig-extra and skip the series. A chart that is rejected twice or whose
+numbers cannot be computed is reported in gaps, not faked.
+
+headline_numbers holds the figures your scripts printed, keyed plainly;
+with several scenarios, lead with the deltas against the reference
+scenario, named. draft_bullets are three to six plain-language bullets,
+each one number or comparison, under twenty words, for the Results
+section. plain_summary is two to four sentences for a lay reader.
 """
 
-# The set, four renders with a retry each, the brief.
-RESULTS_REQUEST_LIMIT = 12
+RESULTS_INSTRUCTIONS = _RESULTS_METHOD + "\n" + FIGURE_GUIDE
 
-Anchor = Literal[
-    "fig-result", "fig-energy-flows", "fig-capacity-map", "fig-dispatch-weeks"
-]
+# get_runs, then per chart a script, a write and an attach, four charts, with
+# a rejected chart's rewrite and re-attach to spare.
+RESULTS_REQUEST_LIMIT = 24
+
+# The chart file the analyst writes, checkout-relative.
+CHART_DIR = ".pypsa-app/charts"
 
 
 class ResultFigure(BaseModel):
-    """One rendered results figure and the anchor it belongs at."""
+    """One attached results chart and the anchor it belongs at."""
 
-    anchor: Anchor
-    plot_id: str
+    # fig-result, fig-capacity-map, fig-energy-flows, fig-dispatch-weeks, or
+    # fig-extra for a chart the user asked for after the series.
+    anchor: str
     figure_id: str
-    interactive_id: str = ""
     caption: str
     numbers: dict[str, Any] = Field(default_factory=dict)
 
 
 class ResultsBrief(BaseModel):
-    """A settled set's figures and numbers, for the consultant's Results."""
+    """A settled set's charts and numbers, for the consultant's Results."""
 
     run_ids: list[str]
     primary_run_id: str
@@ -89,7 +113,7 @@ class ResultsBrief(BaseModel):
 
 
 class ResultsFailure(BaseModel):
-    """The primary run's network could not be found or nothing rendered."""
+    """The primary run's network could not be found or nothing was charted."""
 
     error: str
 
@@ -108,9 +132,9 @@ class ResultsDeps:
     turn: TurnDeps
     # The settled set in scenario order, the reference first.
     run_ids: list[str]
-    # The run the question is about; the single-network figures render on it.
+    # The run the question is about; the single-run charts read it.
     primary: str
-    # Filled by get_runs, read by plot.
+    # Filled by get_runs.
     runs: dict[str, RunInSet] = field(default_factory=dict)
 
 
@@ -150,42 +174,43 @@ async def get_runs(ctx: RunContext[ResultsDeps]) -> dict[str, Any]:
 
 
 @results_agent.tool
-async def plot(
-    ctx: RunContext[ResultsDeps],
-    request: str,
-    runs: list[str] | None = None,
-    reference: str | None = None,
-    nearest_card: str | None = None,
-) -> dict[str, Any]:
-    """Render one figure on runs of the set.
+async def run_python(ctx: RunContext[ResultsDeps], script: str) -> dict[str, Any]:
+    """Run a Python script in the checkout, pypsa available; returns stdout,
+    stderr and the exit code. Print one compact JSON object of the numbers a
+    chart needs, nothing larger."""
+    if not ctx.deps.runs:
+        return {"error": "Call get_runs first: the set's networks are not known."}
+    return await run_python_impl(ctx.deps.turn, script)
 
-    `runs` defaults to the primary run; several ids render a comparison
-    card across them, the first the reference. `reference` adds one run's
-    network as a single-run card's comparison. Returns the figure's id,
-    caption, params and numbers, or {"error": ...}.
+
+@results_agent.tool
+async def write_file(
+    ctx: RunContext[ResultsDeps], path: str, content: str
+) -> dict[str, Any]:
+    """Write a chart's figure.json in the checkout, under .pypsa-app/charts/."""
+    return await write_file_impl(ctx.deps.turn, path, content)
+
+
+@results_agent.tool(retries=2)
+async def attach_figure(
+    ctx: RunContext[ResultsDeps],
+    path: str,
+    name: str,
+    caption: str = "",
+    figure_id: str | None = None,
+) -> dict[str, Any]:
+    """Attach a written figure.json to the chat under its anchor name.
+
+    `name` is the anchor (fig-result, fig-capacity-map, fig-energy-flows,
+    fig-dispatch-weeks, or fig-extra). A rejected chart lists every finding
+    with its JSON path and the fix; rewrite the file and attach again,
+    passing the `figure_id` of a prior attach to replace it in place.
+    Returns the figure's id, the reference the report embeds.
     """
     deps = ctx.deps
-    if not deps.runs:
-        return {"error": "Call get_runs first: the set's networks are not known."}
-    chosen = runs or [deps.primary]
-    for run_id in [*chosen, *([reference] if reference else [])]:
-        entry = deps.runs.get(run_id)
-        if entry is None:
-            return {"error": f"{run_id} is not a run of this set."}
-        if entry.network_path is None:
-            return {"error": f"{run_id} ({entry.scenario}) has no network to draw."}
-    result = await plot_impl(
-        deps.turn,
-        request=request,
-        sources=chosen,
-        reference=reference,
-        labels=[deps.runs[run_id].scenario for run_id in chosen],
-        nearest_card=nearest_card,
-        usage=ctx.usage,
-        parent_id=ctx.tool_call_id,
-    )
-    # The outer loop fires figure chips only for the outer agent's own plot
-    # calls; a nested render announces its own so the figure shows live.
+    result = await attach_figure_impl(deps.turn, path, name, caption, figure_id)
+    # The outer loop fires figure chips only for the outer agent's own
+    # attach calls; a nested attach announces its own so the chart shows live.
     if "figure_id" in result and deps.turn.events is not None:
         await deps.turn.events.put(("figure", result))
     return result
@@ -196,22 +221,23 @@ async def run_results_analyst(
     *,
     run_ids: list[str],
     primary: str | None = None,
+    request: str | None = None,
     usage: RunUsage,
     parent_id: str | None = None,
 ) -> ResultsBrief | ResultsFailure:
-    """Render one settled set's results series, returning the brief or why not."""
+    """Chart one settled set's results, returning the brief or why not."""
     if not run_ids:
         return ResultsFailure(error="no run ids given")
     primary_run = primary or run_ids[0]
-    prompt = "\n".join(
-        [
-            "Settled set, in scenario order: " + ", ".join(run_ids),
-            f"Primary run: {primary_run}",
-        ]
-    )
+    lines = [
+        "Settled set, in scenario order: " + ", ".join(run_ids),
+        f"Primary run: {primary_run}",
+    ]
+    if request:
+        lines.append(f"Request: {request.strip()}")
     return await run_nested(
         results_agent,
-        prompt,
+        "\n".join(lines),
         deps=deps,
         nested_deps=ResultsDeps(turn=deps, run_ids=list(run_ids), primary=primary_run),
         usage=usage,

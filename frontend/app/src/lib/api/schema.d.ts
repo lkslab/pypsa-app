@@ -596,59 +596,22 @@ export interface paths {
         };
         /**
          * List Agent Figures
-         * @description Every card the session has rendered so far, in index order.
+         * @description Every figure the session has attached so far, oldest first.
          *
          *     What the report writer embeds: each entry carries the figure id its
-         *     markdown embed names, the plot id and params the report contract
-         *     matches, and the source a Results figure must cite.
+         *     markdown embed names and the name it was attached under, the report
+         *     anchor id for a results chart.
          */
         get: operations["list_agent_figures_api_v1_agent_figures_get"];
         put?: never;
         /**
          * Create Agent Figure
          * @description Store a figure a turn produced, under the session's app-owned dir.
+         *
+         *     `figure_id` replaces that chart artifact in place instead of minting a
+         *     new id, the edit path for a `figure.json` re-attach.
          */
         post: operations["create_agent_figure_api_v1_agent_figures_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/agent/figures/cards": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Agent Figure Cards
-         * @description The plot library's card ids and its README, the plotter tool's routing table.
-         */
-        get: operations["list_agent_figure_cards_api_v1_agent_figures_cards_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/agent/figures/render": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Render Agent Figure
-         * @description Render a plot card into the session's figures dir.
-         */
-        post: operations["render_agent_figure_api_v1_agent_figures_render_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -920,6 +883,27 @@ export interface paths {
         get: operations["get_agent_figure_api_v1_agent_sessions__session_id__figures__figure_id__get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/sessions/{session_id}/figures/{figure_id}/render-failure": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Report Figure Render Failure
+         * @description The browser couldn't render a `figure.json`. Post an event so the next
+         *     turn's history carries the failure. Owner only, like every other write here.
+         */
+        post: operations["report_figure_render_failure_api_v1_agent_sessions__session_id__figures__figure_id__render_failure_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1709,8 +1693,9 @@ export interface paths {
          *
          *     A provisioned project runs its pinned workflow, a registered one the
          *     user's own checkout in place. One creation path for every backend:
-         *     ``dispatch_run`` picks the flow that executes it (in-process for local,
-         *     through Snakedispatch for anything else).
+         *     every run is the same Prefect flow (``tasks/run_flow.py``) over the
+         *     ``ComputeBackend`` resolved for it, in-process for local, over
+         *     Snakedispatch's HTTP routes for anything else.
          */
         post: operations["create_run_api_v1_runs__post"];
         delete?: never;
@@ -1748,11 +1733,11 @@ export interface paths {
         };
         /**
          * Get Run
-         * @description Get run detail.
+         * @description Get run detail, read straight off the row.
          *
-         *     Only a local run refreshes its job counts here. An HPC run's counts come
-         *     from the wrapper flow's own poll tick instead, so this route never
-         *     touches the Snakedispatch client.
+         *     Progress, job counts and status all come off the run's own flow
+         *     (``tasks/run_flow.py``, with the reconcile poller as crash net), so this
+         *     never refreshes anything live.
          */
         get: operations["get_run_api_v1_runs__run_id__get"];
         put?: never;
@@ -1786,10 +1771,9 @@ export interface paths {
          *
          *     Every run, local or HPC, executes as a Prefect flow now, so stopping that
          *     flow is what actually tears down execution either way — the flow's own
-         *     teardown does the process killing (local) or the remote cancel (HPC's
-         *     ``finally``). The Snakedispatch cancel below is a courtesy on top of that
-         *     for an HPC run, best-effort: the flow's own poll loop would eventually
-         *     give up on a 404'd job regardless.
+         *     ``finally`` does the process killing (local) or the remote cancel (HPC).
+         *     ``run_control.cancel_run`` settles the row and hands back its callback,
+         *     sent here once the response itself has gone out.
          */
         post: operations["cancel_run_api_v1_runs__run_id__cancel_post"];
         delete?: never;
@@ -1841,6 +1825,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/runs/{run_id}/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Run Jobs
+         * @description Every ``run_jobs`` row for this run, plus per-rule aggregates and the DAG.
+         *
+         *     One query over the projected rows (``services/run_record.py``), identical
+         *     for a live and a finished run.
+         */
+        get: operations["get_run_jobs_api_v1_runs__run_id__jobs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/runs/{run_id}/logs": {
         parameters: {
             query?: never;
@@ -1850,13 +1857,13 @@ export interface paths {
         };
         /**
          * Stream Run Logs
-         * @description Stream live logs via SSE, or plain text with ?format=text.
+         * @description Stream the run's app-side console log via SSE, or plain text with
+         *     ?format=text.
          *
-         *     A local run has no Snakedispatch client to ask. Its logs live in Prefect,
-         *     keyed by the run's own id. An HPC run with no job id yet is mid-dispatch,
-         *     so this waits for the id rather than falling into the Prefect branch,
-         *     where it would stay for the run's whole life since callers open this
-         *     stream once on mount and never re-branch.
+         *     Reads only ``services/run_logs.py``'s tail over the log file the flow
+         *     itself appended to (``services/run_storage.py``) plus the row's own
+         *     status; no backend and no Prefect involved. A run that has not launched
+         *     yet streams an empty file until its row turns terminal or lines land.
          */
         get: operations["stream_run_logs_api_v1_runs__run_id__logs_get"];
         put?: never;
@@ -1879,36 +1886,6 @@ export interface paths {
          * @description Download an output file, or display inline with ?format=text.
          */
         get: operations["download_run_output_api_v1_runs__run_id__outputs__path__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/runs/{run_id}/workflow": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Run Workflow
-         * @description Get workflow metadata (DAG, rules, jobs, errors) for a run.
-         *
-         *     Branches on the run's backend, not job-id presence. An HPC run with no
-         *     job id yet is mid-dispatch, not local, and must not read whatever the
-         *     project's local snkmt database happens to hold from an unrelated local
-         *     run. A single GET, polled by the frontend, so a pre-submit HPC run simply
-         *     404s until the wrapper flow's submit call lands rather than waiting here.
-         *
-         *     The stateless launcher carries no DAG/rules data of its own (it only
-         *     tracks one job's console and events streams), so an HPC run has no
-         *     substitute for this yet, 404 same as a run with no data at all.
-         */
-        get: operations["get_run_workflow_api_v1_runs__run_id__workflow_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2114,48 +2091,27 @@ export interface components {
             caption: string;
             /** Figure Id */
             figure_id: string;
-            /**
-             * Interactive Id
-             * @default
-             */
-            interactive_id: string;
             /** Media Type */
             media_type: string;
             /** Name */
             name: string;
         };
         /**
-         * AgentFigureRenderedResponse
-         * @description A rendered card's result, returned to the agent.
+         * AgentFigureListed
+         * @description One figure a session's turns attached, as the report writer lists them.
+         *
+         *     A results chart's name is the report anchor id the analyst attached it
+         *     under (fig-result, fig-capacity-map, fig-energy-flows, fig-dispatch-weeks).
          */
-        AgentFigureRenderedResponse: {
+        AgentFigureListed: {
             /** Caption */
             caption: string;
             /** Figure Id */
             figure_id: string;
-            /** Interactive Id */
-            interactive_id: string;
-            /**
-             * Media Type
-             * @default image/png
-             */
+            /** Media Type */
             media_type: string;
             /** Name */
             name: string;
-            /** Numbers */
-            numbers: {
-                [key: string]: unknown;
-            };
-            /** Params */
-            params: {
-                [key: string]: unknown;
-            };
-            /** Plot Id */
-            plot_id: string;
-            /** Source */
-            source: {
-                [key: string]: unknown;
-            };
         };
         /** AgentLLMSettingsResponse */
         AgentLLMSettingsResponse: {
@@ -2284,8 +2240,11 @@ export interface components {
             completed_at?: string | null;
             /** Configfile */
             configfile?: string | null;
+            /** Error */
+            error?: string | null;
             /** Exit Code */
             exit_code?: number | null;
+            failed_job?: components["schemas"]["RunJobFailure"] | null;
             /** Jobs Finished */
             jobs_finished?: number | null;
             /** Kind */
@@ -2307,6 +2266,8 @@ export interface components {
             siblings?: components["schemas"]["AgentSiblingRun"][];
             /** Status */
             status: string;
+            /** Status Reason */
+            status_reason?: string | null;
             /** Submission */
             submission?: number | null;
             /** Total Job Count */
@@ -2522,6 +2483,8 @@ export interface components {
              * @default
              */
             caption: string;
+            /** Figure Id */
+            figure_id?: string | null;
             /** File */
             file: string;
             /** Name */
@@ -2773,11 +2736,6 @@ export interface components {
             caption: string;
             /** Figure Id */
             figure_id: string;
-            /**
-             * Interactive Id
-             * @default
-             */
-            interactive_id: string;
             /** Media Type */
             media_type: string;
             /** Name */
@@ -2789,39 +2747,13 @@ export interface components {
             type: "figure";
         };
         /**
-         * FigureRenderRequest
-         * @description Render a plot card into the session's figures dir.
+         * FigureRenderFailure
+         * @description The browser's report that a `figure.json` failed to render, e.g. a
+         *     `showTip` probe throwing. Posted back so the next turn's history carries it.
          */
-        FigureRenderRequest: {
-            /** Params */
-            params?: {
-                [key: string]: unknown;
-            };
-            /** Plot Id */
-            plot_id: string;
-            reference?: components["schemas"]["FigureSource"] | null;
-            /** Slug */
-            slug?: string | null;
-            /** Sources */
-            sources: components["schemas"]["FigureSource"][];
-        };
-        /**
-         * FigureSource
-         * @description One network a card reads: a bundle run's picked network or a workdir
-         *     file, resolved to a path before the shell-out.
-         */
-        FigureSource: {
-            /**
-             * Kind
-             * @enum {string}
-             */
-            kind: "run" | "network";
-            /** Label */
-            label?: string | null;
-            /** Path */
-            path?: string | null;
-            /** Run Id */
-            run_id?: string | null;
+        FigureRenderFailure: {
+            /** Error */
+            error: string;
         };
         /**
          * Finding
@@ -3514,6 +3446,30 @@ export interface components {
             updated_at: string;
         };
         /**
+         * RuleAggregate
+         * @description Per-rule roll-up of a run's job rows.
+         */
+        RuleAggregate: {
+            /** Completed */
+            completed: number;
+            /** Cpu Seconds */
+            cpu_seconds?: number | null;
+            /** Failed */
+            failed: number;
+            /** Jobs */
+            jobs: number;
+            /** Mem Mb Requested Max */
+            mem_mb_requested_max?: number | null;
+            /** Peak Rss Mb */
+            peak_rss_mb?: number | null;
+            /** Rule */
+            rule: string;
+            /** Wall Max Seconds */
+            wall_max_seconds?: number | null;
+            /** Wall Total Seconds */
+            wall_total_seconds?: number | null;
+        };
+        /**
          * RunAdminUpdate
          * @description No ``project_id``: filing a run under a project is the owner's call.
          */
@@ -3565,6 +3521,93 @@ export interface components {
              * @default private
              */
             visibility: components["schemas"]["Visibility"];
+        };
+        /**
+         * RunJobFailure
+         * @description Summary of a run's earliest failed job, surfaced on ``RunResponse``.
+         *
+         *     ``from_attributes`` so it validates straight off a ``RunJob`` ORM row
+         *     (``Run.failed_job``'s return type), field-for-field the same names as
+         *     ``RunJobResponse``.
+         */
+        RunJobFailure: {
+            /** Error Message */
+            error_message?: string | null;
+            /** Log Path */
+            log_path?: string | null;
+            /** Rule */
+            rule: string;
+            /** Snakemake Job Id */
+            snakemake_job_id: number;
+            /** Traceback */
+            traceback?: string | null;
+            /** Wildcards */
+            wildcards?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /**
+         * RunJobResponse
+         * @description One ``run_jobs`` row, everything but its own and its run's id.
+         */
+        RunJobResponse: {
+            /** Benchmark Path */
+            benchmark_path?: string | null;
+            /** Cpu Seconds */
+            cpu_seconds?: number | null;
+            /** Error Message */
+            error_message?: string | null;
+            /** Finished At */
+            finished_at?: string | null;
+            /** Io In Mb */
+            io_in_mb?: number | null;
+            /** Io Out Mb */
+            io_out_mb?: number | null;
+            /** Log Path */
+            log_path?: string | null;
+            /** Max Rss Mb */
+            max_rss_mb?: number | null;
+            /** Resources */
+            resources?: {
+                [key: string]: unknown;
+            } | null;
+            /** Rule */
+            rule: string;
+            /** Shellcmd */
+            shellcmd?: string | null;
+            /** Snakemake Job Id */
+            snakemake_job_id: number;
+            /** Started At */
+            started_at?: string | null;
+            status: components["schemas"]["RunJobStatus"];
+            /** Threads */
+            threads?: number | null;
+            /** Traceback */
+            traceback?: string | null;
+            /** Wall Seconds */
+            wall_seconds?: number | null;
+            /** Wildcards */
+            wildcards?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /**
+         * RunJobStatus
+         * @description Coarse status of one Snakemake job within a run.
+         * @enum {string}
+         */
+        RunJobStatus: "QUEUED" | "RUNNING" | "COMPLETED" | "FAILED";
+        /**
+         * RunJobsResponse
+         * @description ``GET /runs/{run_id}/jobs`` payload: rows, per-rule aggregates, DAG.
+         */
+        RunJobsResponse: {
+            /** Jobs */
+            jobs: components["schemas"]["RunJobResponse"][];
+            /** Rulegraph */
+            rulegraph?: unknown | null;
+            /** Rules */
+            rules: components["schemas"]["RuleAggregate"][];
         };
         /**
          * RunListMeta
@@ -3651,12 +3694,15 @@ export interface components {
             created_at: string;
             /** @default private */
             effective_visibility: components["schemas"]["Visibility"];
+            /** Error */
+            error?: string | null;
             /** Exit Code */
             exit_code?: number | null;
             /** Extra Files */
             extra_files?: {
                 [key: string]: string;
             } | null;
+            failed_job?: components["schemas"]["RunJobFailure"] | null;
             /** Git Dirty */
             git_dirty?: boolean | null;
             /** Git Ref */
@@ -3707,7 +3753,7 @@ export interface components {
          * RunStatus
          * @description Coarse run status, shared by every execution backend.
          *
-         *     Snakedispatch's JobStatus and Prefect's StateType each collapse onto these
+         *     The launcher's job state and Prefect's StateType each collapse onto these
          *     six members through the mapping tables in ``services/run_status.py``,
          *     rather than the app tracking either vocabulary's finer-grained states.
          * @enum {string}
@@ -5291,7 +5337,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AgentFigureRenderedResponse"][];
+                    "application/json": components["schemas"]["AgentFigureListed"][];
                 };
             };
             /** @description Validation Error */
@@ -5327,74 +5373,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AgentFigureCreatedResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_agent_figure_cards_api_v1_agent_figures_cards_get: {
-        parameters: {
-            query?: never;
-            header: {
-                authorization: string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    render_agent_figure_api_v1_agent_figures_render_post: {
-        parameters: {
-            query?: never;
-            header: {
-                authorization: string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["FigureRenderRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentFigureRenderedResponse"];
                 };
             };
             /** @description Validation Error */
@@ -5859,6 +5837,40 @@ export interface operations {
                 content: {
                     "application/json": unknown;
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    report_figure_render_failure_api_v1_agent_sessions__session_id__figures__figure_id__render_failure_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+                figure_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FigureRenderFailure"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -7689,6 +7701,38 @@ export interface operations {
             };
         };
     };
+    get_run_jobs_api_v1_runs__run_id__jobs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Run UUID */
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunJobsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     stream_run_logs_api_v1_runs__run_id__logs_get: {
         parameters: {
             query?: {
@@ -7748,40 +7792,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_run_workflow_api_v1_runs__run_id__workflow_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Run UUID */
-                run_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
                 };
             };
             /** @description Validation Error */

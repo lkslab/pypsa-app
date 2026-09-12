@@ -9,7 +9,7 @@ the citation and figure rules) lives here and nowhere the consultant reads.
 
 Runs through `subagent.run_nested`: the outer turn's model and usage, every
 artifact call forwarded to the outer stream tagged "report_writer". The
-writer reads the tracker and the figures the session has rendered, may
+writer reads the tracker and the figures the session has attached, may
 dispatch the policy researcher for a citation the brief only names, writes
 the report through the artifact back-channel and works down the referee's
 verdict before it answers.
@@ -37,7 +37,7 @@ REPORT_WRITER_INSTRUCTIONS = """\
 You write report.md for one study session and return a typed brief. You
 never talk to the user; the consultant relays what you wrote and what is
 still missing. Write only what the session has settled: the brief the
-consultant hands you, tracker.yaml and the figures the session rendered.
+consultant hands you, tracker.yaml and the figures the session attached.
 Never invent a fact, a number or a citation.
 
 Start by reading tracker.yaml and report.md with read_artifact, then
@@ -67,10 +67,10 @@ Policy Context.
 
 A figure is embedded as `![caption](figures/<figure_id>)` right after its
 anchor, followed by one italic line carrying the figure's own caption.
-Pick each figure from list_figures by its plot_id and params; a Results
-figure must be one whose source cites a run of the set. Never embed a
-figure the
-session has not rendered, name the missing one in gaps instead.
+Pick each figure from list_figures by its name: a results chart is
+attached under the anchor id it belongs at (fig-result, fig-capacity-map,
+fig-energy-flows, fig-dispatch-weeks). Never embed a figure the session
+has not attached, name the missing one in gaps instead.
 
 Write the whole file with write_report, then fix every [FAIL] finding the
 verdict names with edit_report where the material allows it; a finding you
@@ -116,7 +116,7 @@ report_agent: Agent[ReportWriterDeps, ReportBrief | ReportFailure] = Agent(
 
 
 async def list_figures_impl(deps: TurnDeps) -> list[dict[str, Any]] | dict[str, Any]:
-    """The session's rendered figures through the back-channel, or an error."""
+    """The session's attached figures through the back-channel, or an error."""
     try:
         response = await deps.http.get(
             f"{deps.app_base_url}/api/v1/agent/figures", headers=_headers(deps)
@@ -138,11 +138,11 @@ async def read_artifact(ctx: RunContext[ReportWriterDeps], name: ArtifactName) -
 async def list_figures(
     ctx: RunContext[ReportWriterDeps],
 ) -> list[dict[str, Any]] | dict[str, Any]:
-    """Every figure the session has rendered, in order.
+    """Every figure the session has attached, oldest first.
 
-    Each carries the figure_id its embed names (`figures/<figure_id>`), its
-    plot_id and params, its caption, its numbers and the source it was
-    rendered on (a Results figure's source cites the run).
+    Each carries the figure_id its embed names (`figures/<figure_id>`), the
+    name it was attached under (a results chart's is its report anchor id),
+    its caption and media type.
     """
     return await list_figures_impl(ctx.deps.turn)
 

@@ -1,0 +1,372 @@
+"""Unit tests for ``services/run_record.py``'s event projection.
+
+``apply_events`` is exercised directly with synthetic event dicts (the shape
+``snakedispatch.events.parse_events`` returns) and a plain DB session, the
+seam the spec calls out: no Prefect, no launcher, no plugin involved.
+"""
+
+from __future__ import annotations
+
+import uuid
+from typing import TYPE_CHECKING
+
+import pytest
+from sqlalchemy import select
+
+from pypsa_app.backend.database import new_session
+from pypsa_app.backend.models import Run, RunJobStatus, RunStatus, User
+from pypsa_app.backend.services.run_record import (
+    apply_events,
+    failed_job_of,
+    job_rows,
+    rule_aggregates,
+)
+
+if TYPE_CHECKING:
+    from fastapi import FastAPI
+    from sqlalchemy.orm import Session
+
+
+@pytest.fixture
+def app(app_factory) -> FastAPI:
+    """A migrated database plus the admin user; no HTTP router needed."""
+    return app_factory()
+
+
+def _run(db: Session, **kwargs: object) -> Run:
+    user = db.scalar(select(User).where(User.username == "system"))
+    run = Run(
+        id=uuid.uuid4(),
+        user_id=user.id,
+        workflow="pypsa-eur",
+        status=RunStatus.RUNNING,
+        **kwargs,
+    )
+    db.add(run)
+    db.commit()
+    return run
+
+
+def _reload(db: Session, run: Run) -> Run:
+    """A fresh ORM instance for the same row, so relationship caches don't
+    hide whether a write actually reached the database."""
+    db.expire_all()
+    return db.get(Run, run.id)
+
+
+class TestApplyEventsHappyPath:
+    def test_full_sequence_yields_completed_rows_with_metadata_and_progress(
+        self, db: Session
+    ) -> None:
+        run = _run(db)
+        events = [
+            {"event": "rulegraph", "rulegraph": {"nodes": ["a"]}},
+            {
+                "event": "job_info",
+                "jobid": 1,
+                "rule": "solve",
+                "wildcards": {"sample": "A"},
+                "resources": {"mem_mb": 2000},
+                "threads": 4,
+                "shellcmd": "echo hi",
+                "log": ["logs/1.log"],
+                "benchmark": None,
+            },
+            {
+                "event": "job_started",
+                "jobs": [1],
+                "ts": "2025-01-01T10:00:00+00:00",
+            },
+            {
+                "event": "job_finished",
+                "jobid": 1,
+                "ts": "2025-01-01T10:05:00+00:00",
+            },
+            {"event": "progress", "done": 1, "total": 1},
+        ]
+        apply_events(db, run, events)
+        db.commit()
+
+        run = _reload(db, run)
+        assert run.jobs_finished == 1
+        assert run.total_job_count == 1
+        assert run.rulegraph == {"nodes": ["a"]}
+        (job,) = run.jobs
+        assert job.rule == "solve"
+        assert job.wildcards == {"sample": "A"}
+        assert job.resources == {"mem_mb": 2000}
+        assert job.threads == 4
+        assert job.shellcmd == "echo hi"
+        assert job.log_path == "logs/1.log"
+        assert job.status == RunJobStatus.COMPLETED
+        assert job.started_at.isoformat() == "2025-01-01T10:00:00"
+        assert job.finished_at.isoformat() == "2025-01-01T10:05:00"
+        assert job.wall_seconds == 300.0
+
+    def test_replaying_the_same_events_twice_leaves_one_row_per_job_unchanged(
+        self, db: Session
+    ) -> None:
+        run = _run(db)
+        events = [
+            {
+                "event": "job_info",
+                "jobid": 1,
+                "rule": "solve",
+                "log": ["logs/1.log"],
+            },
+            {"event": "job_started", "jobs": [1], "ts": "2025-01-01T10:00:00+00:00"},
+            {"event": "job_finished", "jobid": 1, "ts": "2025-01-01T10:05:00+00:00"},
+        ]
+        apply_events(db, run, events)
+        db.commit()
+        first = job_rows(db, run.id)
+        assert len(first) == 1
+
+        apply_events(db, run, events)
+        db.commit()
+        second = job_rows(db, run.id)
+        assert len(second) == 1
+        assert second[0].id == first[0].id
+        assert second[0].wall_seconds == 300.0
+
+
+class TestApplyEventsErrorAttachment:
+    def test_job_error_then_error_with_a_rule_attaches_traceback_and_sets_run_error(
+        self, db: Session
+    ) -> None:
+        run = _run(db)
+        events = [
+            {"event": "job_info", "jobid": 1, "rule": "solve"},
+            {
+                "event": "job_error",
+                "jobid": 1,
+                "message": "boom",
+                "ts": "2025-01-01T10:05:00+00:00",
+            },
+            {
+                "event": "error",
+                "exception": "RuleException",
+                "message": "solve failed",
+                "rule": "solve",
+                "traceback": "Traceback ...",
+            },
+        ]
+        apply_events(db, run, events)
+        db.commit()
+
+        run = _reload(db, run)
+        assert run.error == "RuleException"
+        (job,) = run.jobs
+        assert job.status == RunJobStatus.FAILED
+        assert job.error_message == "boom"
+        assert job.traceback == "Traceback ..."
+
+    def test_error_with_no_rule_and_two_failed_jobs_attaches_to_neither(
+        self, db: Session
+    ) -> None:
+        run = _run(db)
+        events = [
+            {"event": "job_info", "jobid": 1, "rule": "solve"},
+            {"event": "job_info", "jobid": 2, "rule": "prepare"},
+            {"event": "job_error", "jobid": 1, "message": "boom-1"},
+            {"event": "job_error", "jobid": 2, "message": "boom-2"},
+            {"event": "error", "exception": "SomeError", "message": "failed"},
+        ]
+        apply_events(db, run, events)
+        db.commit()
+
+        run = _reload(db, run)
+        assert run.error == "SomeError"
+        assert all(job.traceback is None for job in run.jobs)
+
+
+class TestApplyEventsJobStartedRacesJobInfo:
+    def test_job_started_before_job_info_creates_placeholder_later_filled(
+        self, db: Session
+    ) -> None:
+        run = _run(db)
+        events = [
+            {"event": "job_started", "jobs": [7], "ts": "2025-01-01T10:00:00+00:00"},
+            {"event": "job_info", "jobid": 7, "rule": "solve", "threads": 2},
+        ]
+        apply_events(db, run, events)
+        db.commit()
+
+        (job,) = job_rows(db, run.id)
+        assert job.rule == "solve"
+        assert job.threads == 2
+        assert job.status == RunJobStatus.RUNNING
+        assert job.started_at is not None
+
+
+class TestApplyEventsBenchmark:
+    def test_benchmark_fills_metrics_and_overrides_computed_wall_seconds(
+        self, db: Session
+    ) -> None:
+        run = _run(db)
+        events = [
+            {"event": "job_info", "jobid": 1, "rule": "solve"},
+            {"event": "job_started", "jobs": [1], "ts": "2025-01-01T10:00:00+00:00"},
+            {"event": "job_finished", "jobid": 1, "ts": "2025-01-01T10:05:00+00:00"},
+            {
+                "event": "benchmark",
+                "jobid": 1,
+                "s": 12.5,
+                "max_rss": 100.0,
+                "cpu_time": 10.0,
+                "io_in": 1.5,
+                "io_out": None,
+            },
+        ]
+        apply_events(db, run, events)
+        db.commit()
+
+        (job,) = job_rows(db, run.id)
+        assert job.wall_seconds == 12.5
+        assert job.max_rss_mb == 100.0
+        assert job.cpu_seconds == 10.0
+        assert job.io_in_mb == 1.5
+        assert job.io_out_mb is None
+
+    def test_replayed_job_finished_does_not_clobber_earlier_benchmark(
+        self, db: Session
+    ) -> None:
+        """A `job_finished` re-applied in a later batch (offset-tail replay)
+        must not overwrite a `wall_seconds` a `benchmark` already refined in
+        an earlier batch.
+        """
+        run = _run(db)
+        apply_events(
+            db,
+            run,
+            [
+                {"event": "job_info", "jobid": 1, "rule": "solve"},
+                {
+                    "event": "job_started",
+                    "jobs": [1],
+                    "ts": "2025-01-01T10:00:00+00:00",
+                },
+                {
+                    "event": "job_finished",
+                    "jobid": 1,
+                    "ts": "2025-01-01T10:05:00+00:00",
+                },
+                {
+                    "event": "benchmark",
+                    "jobid": 1,
+                    "s": 12.5,
+                    "max_rss": 100.0,
+                    "cpu_time": 10.0,
+                    "io_in": None,
+                    "io_out": None,
+                },
+            ],
+        )
+        db.commit()
+
+        # A second, separate `apply_events` call replays just `job_finished`
+        # (e.g. the tail chunk containing it was re-delivered).
+        apply_events(
+            db,
+            run,
+            [
+                {
+                    "event": "job_finished",
+                    "jobid": 1,
+                    "ts": "2025-01-01T10:05:00+00:00",
+                },
+            ],
+        )
+        db.commit()
+
+        (job,) = job_rows(db, run.id)
+        assert job.wall_seconds == 12.5
+
+
+class TestRuleAggregates:
+    def test_counts_max_sums_and_requested_memory(self, db: Session) -> None:
+        run = _run(db)
+        events = [
+            {
+                "event": "job_info",
+                "jobid": 1,
+                "rule": "solve",
+                "resources": {"mem_mb": 1000},
+            },
+            {
+                "event": "job_info",
+                "jobid": 2,
+                "rule": "solve",
+                "resources": {"mem_mb": 2000},
+            },
+            {"event": "job_started", "jobs": [1, 2], "ts": "2025-01-01T10:00:00+00:00"},
+            {"event": "job_finished", "jobid": 1, "ts": "2025-01-01T10:05:00+00:00"},
+            {"event": "job_error", "jobid": 2, "message": "boom"},
+            {
+                "event": "benchmark",
+                "jobid": 1,
+                "s": 300.0,
+                "max_rss": 50.0,
+                "cpu_time": 20.0,
+                "io_in": None,
+                "io_out": None,
+            },
+        ]
+        apply_events(db, run, events)
+        db.commit()
+
+        jobs = job_rows(db, run.id)
+        (aggregate,) = rule_aggregates(jobs)
+        assert aggregate.rule == "solve"
+        assert aggregate.jobs == 2
+        assert aggregate.completed == 1
+        assert aggregate.failed == 1
+        assert aggregate.wall_max_seconds == 300.0
+        assert aggregate.wall_total_seconds == 300.0
+        assert aggregate.peak_rss_mb == 50.0
+        assert aggregate.cpu_seconds == 20.0
+        assert aggregate.mem_mb_requested_max == 2000
+
+
+class TestFailedJobOf:
+    def test_picks_the_earliest_failure(self, db: Session) -> None:
+        run = _run(db)
+        events = [
+            {"event": "job_info", "jobid": 1, "rule": "a"},
+            {"event": "job_info", "jobid": 2, "rule": "b"},
+            {
+                "event": "job_error",
+                "jobid": 2,
+                "message": "second",
+                "ts": "2025-01-01T10:05:00+00:00",
+            },
+            {
+                "event": "job_error",
+                "jobid": 1,
+                "message": "first",
+                "ts": "2025-01-01T10:00:00+00:00",
+            },
+        ]
+        apply_events(db, run, events)
+        db.commit()
+
+        run = _reload(db, run)
+        failed = failed_job_of(run)
+        assert failed is not None
+        assert failed.snakemake_job_id == 1
+        assert failed.error_message == "first"
+
+
+class TestDeletingRunDeletesJobRows:
+    def test_deleting_a_run_deletes_its_job_rows(self, db: Session) -> None:
+        run = _run(db)
+        apply_events(db, run, [{"event": "job_info", "jobid": 1, "rule": "solve"}])
+        db.commit()
+        run_id = run.id
+        assert len(job_rows(db, run_id)) == 1
+
+        db.delete(run)
+        db.commit()
+
+        with new_session() as fresh:
+            assert job_rows(fresh, run_id) == []

@@ -27,15 +27,7 @@ from pypsa_app.backend.referee.network_asserts import check_network_asserts
 from pypsa_app.backend.referee.verdict import Verdict
 
 KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
-NETWORK_PATH = (
-    Path(__file__).parent
-    / "fixtures"
-    / "plots"
-    / "results"
-    / "baseline"
-    / "networks"
-    / "eur_mini.nc"
-)
+NETWORK_PATH = Path(__file__).parent / "fixtures" / "networks" / "eur_mini.nc"
 
 
 def _bundle(changes: list[Change]) -> Bundle:

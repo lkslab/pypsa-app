@@ -30,17 +30,13 @@ from agent.subagents import SUBAGENTS
 
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"
 BASE = "http://app:8000/api/v1/agent"
+FIGURE_ID = "0123456789abcdef0123456789abcdef.json"
 FIGURES = [
     {
-        "figure_id": "1-assumptions/figure.png",
-        "interactive_id": "1-assumptions/figure.html",
-        "name": "assumptions",
-        "caption": "Techno-economics the optimiser sees.",
-        "media_type": "image/png",
-        "plot_id": "assumptions",
-        "params": {},
-        "numbers": {},
-        "source": {"kind": "run", "run_id": "8a3a2e6e-0000-0000-0000-000000000000"},
+        "figure_id": FIGURE_ID,
+        "name": "fig-result",
+        "caption": "Optimised capacity by carrier, reference against tight cap.",
+        "media_type": "application/json",
     }
 ]
 PASS_VERDICT = {
@@ -171,7 +167,7 @@ async def test_reads_the_session_writes_the_report_and_works_down_the_verdict(
             "ReportBrief",
             {
                 "sections_written": ["Problem Statement"],
-                "figures_embedded": ["1-assumptions/figure.png"],
+                "figures_embedded": [FIGURE_ID],
                 "gaps": ["Policy Context: no policy fact settled yet"],
                 "open_findings": [],
                 "plain_summary": "The report holds the problem statement so far.",

@@ -1,0 +1,208 @@
+"""Fixtures and gating for the real-model prompt-eval suite.
+
+Nothing here is exercised without a real LLM behind it: `EVAL_MODEL_URL`,
+`EVAL_MODEL_KEY` and `EVAL_MODEL` name an OpenAI-compatible endpoint, a key
+and a model id, wired into the in-process app's runtime settings store (the
+same one a local-mode user edits from Settings) so a session's turn resolves
+straight to that provider through `services/agent/turns.py::_model_block`.
+
+Everything collected under this directory is marked ``eval`` by the hook at
+the bottom, the same pattern `tests/integration/conftest.py` uses for its
+directory, and the ini ``addopts`` deselects that marker so a plain
+``uv run pytest`` skips the suite. Missing credentials additionally skip
+every marked item at collection time (before any fixture runs a migration or
+opens a socket), so `-m eval` alone still reports real skips instead of
+racing a turn against an unconfigured provider. One test in
+`test_figure_prompts.py` is deliberately exempted from the `eval` mark (by
+name, below) so it keeps running in the default suite: it is the structural
+proof that the other nine stay out.
+"""
+
+import asyncio
+import os
+import threading
+from collections.abc import AsyncIterator
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+import pytest
+import uvicorn
+from sqlalchemy import select
+
+from pypsa_app.backend.api.routes.agent import router as agent_router
+from pypsa_app.backend.models import Project, User
+from pypsa_app.backend.services import runtime_settings
+from pypsa_app.backend.settings import API_V1_PREFIX
+
+if TYPE_CHECKING:
+    from fastapi import FastAPI
+    from sqlalchemy.orm import Session
+
+AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
+KNOWLEDGE_ROOT = Path(__file__).parent.parent / "fixtures" / "knowledge"
+
+ENV_URL = "EVAL_MODEL_URL"
+ENV_KEY = "EVAL_MODEL_KEY"
+ENV_MODEL = "EVAL_MODEL"
+_REQUIRED_ENV = (ENV_URL, ENV_KEY, ENV_MODEL)
+
+# The one test kept out of the auto-mark below, see the module docstring.
+_GATE_TEST_NAME = "test_eval_suite_is_skipped_without_credentials"
+
+
+def missing_env_vars() -> list[str]:
+    """The names of the required eval env vars that are unset or blank."""
+    return [name for name in _REQUIRED_ENV if not os.environ.get(name)]
+
+
+@pytest.fixture(scope="session")
+def eval_model_env() -> tuple[str, str, str]:
+    """The three configured env vars.
+
+    Only reached by a test that survived the collection-time skip below, so
+    all three are guaranteed present.
+    """
+    return os.environ[ENV_URL], os.environ[ENV_KEY], os.environ[ENV_MODEL]
+
+
+@pytest.fixture
+def app(app_factory) -> "FastAPI":
+    """The agent router in local mode, the app_factory default.
+
+    The bundled knowledge tree is package data a bare checkout may not carry;
+    every other in-process agent test points at this fixture tree instead.
+    `agent_service_secret` signs the turn token the agent's own tool calls
+    (`write_file`, `attach_figure`, ...) carry back to this same app over the
+    back-channel; local mode never needs the agent-service URL, but the
+    token signing key is unconditional, the same as every other in-process
+    agent test that actually runs a turn.
+    """
+    return app_factory(
+        (agent_router, AGENT_PREFIX),
+        knowledge_root=KNOWLEDGE_ROOT,
+        agent_service_secret="eval-turn-secret",
+    )
+
+
+class _ReadySignalServer(uvicorn.Server):
+    """`uvicorn.Server`, with a cross-thread signal for "sockets are bound".
+
+    `server.started` flips true at the same moment, but polling it from the
+    fixture's own event loop would be a busy-wait across threads; this sets a
+    plain `threading.Event`, the primitive actually meant for that, the
+    instant `startup` (still running on the server's own thread and loop)
+    finishes.
+    """
+
+    def __init__(self, config: uvicorn.Config, ready: threading.Event) -> None:
+        super().__init__(config)
+        self._ready = ready
+
+    async def startup(self, sockets: list | None = None) -> None:
+        await super().startup(sockets=sockets)
+        self._ready.set()
+
+
+@pytest.fixture
+async def live_base_url(app: "FastAPI") -> AsyncIterator[str]:
+    """Serve `app` on a real loopback socket, its URL as the base for the client.
+
+    The model's own tool calls (`write_file`, `attach_figure`, ...) are real
+    `httpx` requests the turn makes back to `app_base_url` -- `agent/loop.py`
+    opens its own `httpx.AsyncClient` with the default network transport, not
+    an ASGI one, the same as production. An in-process ASGI transport has
+    nothing for that second hop to dial into, so the eval needs an actual
+    bound port here, unlike every other in-process agent test (which drives
+    `_impl` functions directly against a hand-built `TurnDeps.http` instead of
+    letting a turn build its own). Runs in a background thread with its own
+    event loop -- `uvicorn.Server.serve` is a blocking `asyncio.run`, and this
+    fixture's own loop is busy running the test.
+    """
+    config = uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning")
+    ready = threading.Event()
+    server = _ReadySignalServer(config, ready)
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    try:
+        if not await asyncio.to_thread(ready.wait, 10):
+            msg = (
+                "the eval's live server did not start within 10s "
+                f"(server thread alive={thread.is_alive()})"
+            )
+            raise RuntimeError(msg)
+        port = server.servers[0].sockets[0].getsockname()[1]
+        yield f"http://127.0.0.1:{port}"
+    finally:
+        server.should_exit = True
+        thread.join(timeout=10)
+        if thread.is_alive():
+            msg = "the eval's live server thread did not stop within 10s of shutdown"
+            raise RuntimeError(msg)
+
+
+@pytest.fixture
+def project(
+    db: "Session", tmp_path: Path, eval_model_env: tuple[str, str, str]
+) -> Project:
+    """A registered temp project, its owner's assistant wired to the eval model.
+
+    Registered (``path`` set) rather than provisioned, so no workflow clone is
+    needed before the agent's file tools can read and write in it.
+    """
+    base_url, api_key, model = eval_model_env
+    runtime_settings.set_value(db, runtime_settings.KEY_BASE_URL, base_url)
+    runtime_settings.set_value(db, runtime_settings.KEY_API_KEY, api_key)
+    runtime_settings.set_value(db, runtime_settings.KEY_MODELS, model)
+
+    owner = db.scalar(select(User).where(User.username == "system"))
+    assert owner is not None, "app_factory always seeds the 'system' admin"
+    workdir = tmp_path / "project"
+    workdir.mkdir()
+    project_row = Project(user_id=owner.id, name="eval-prompts", path=str(workdir))
+    db.add(project_row)
+    db.commit()
+    db.refresh(project_row)
+    return project_row
+
+
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    """Mark every test under this directory `eval`, skipping them at collection
+    time when the three env vars are not all set.
+
+    Conftest hooks run before the builtin marker plugin deselects on `-m`, so
+    the ini `addopts` sees these marks and drops the suite from a plain
+    `uv run pytest`, mirroring `tests/integration/conftest.py`. The skip mark
+    added here is a second, independent mechanism: it fires even when `-m
+    eval` re-selects the directory explicitly, so an operator who forgets the
+    three env vars gets a real "skipped" instead of a hang against an
+    unconfigured provider or a confusing error deep in `open_turn`.
+    """
+    here = Path(__file__).parent
+    missing = missing_env_vars()
+    reason = (
+        "needs EVAL_MODEL_URL, EVAL_MODEL_KEY and EVAL_MODEL; missing: "
+        + ", ".join(missing)
+    )
+    saw_any = False
+    saw_gate_test = False
+    for item in items:
+        path = getattr(item, "path", None)
+        if path is None or not Path(path).is_relative_to(here):
+            continue
+        saw_any = True
+        if item.name == _GATE_TEST_NAME:
+            saw_gate_test = True
+            continue
+        item.add_marker(pytest.mark.eval)
+        if missing:
+            item.add_marker(pytest.mark.skip(reason=reason))
+    # A rename of the gate test would silently fold it into the `eval` mark
+    # below and drop it from the default suite -- the one test whose entire
+    # job is proving the other nine stay out. Fail collection loudly instead
+    # of losing that guarantee quietly.
+    if saw_any and not saw_gate_test:
+        msg = (
+            f"{_GATE_TEST_NAME!r} was not collected under {here}; "
+            "update _GATE_TEST_NAME here if the gate test was renamed"
+        )
+        raise RuntimeError(msg)

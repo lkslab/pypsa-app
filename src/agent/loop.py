@@ -45,7 +45,6 @@ logger = logging.getLogger(__name__)
 _REF_EVENTS: dict[str, tuple[str, str]] = {
     "save_report": ("report-created", "report_id"),
     "attach_figure": ("figure", "figure_id"),
-    "plot": ("figure", "figure_id"),
     "submit_bundle": ("run-created", "runs"),
 }
 

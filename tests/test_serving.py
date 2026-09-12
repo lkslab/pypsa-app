@@ -45,10 +45,7 @@ def test_run_deployments_are_served_under_their_own_name() -> None:
     deployments = serving.run_deployments()
 
     assert serving.RUN_DEPLOYMENT_NAME == "pypsa-app-runs"
-    assert [d.flow_name for d in deployments] == [
-        "run-workflow-local",
-        "run-workflow-snakedispatch",
-    ]
+    assert [d.flow_name for d in deployments] == ["run-workflow"]
     assert {d.name for d in deployments} == {serving.RUN_DEPLOYMENT_NAME}
 
 

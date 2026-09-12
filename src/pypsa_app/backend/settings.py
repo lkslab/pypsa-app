@@ -96,16 +96,23 @@ class Settings(BaseSettings):
         json_schema_extra={"category": "Application"},
     )
     default_workflow_repo: str = Field(
-        default="https://github.com/PyPSA/pypsa-eur",
+        default="https://github.com/lkslab/pypsa-eur",
         description="Default workflow repo checked out for a new project workspace.",
         json_schema_extra={"category": "Application"},
     )
-    # The knowledge base's pypsa-eur anchor: bump it with the knowledge gitlink.
     default_workflow_ref: str | None = Field(
-        default="a6c45e5a2d926ba9a5566cba24d905cff9f89939",
+        default="82b13507314c2fbc5dd8b6c3a3ea99198ad98488",
         description=(
-            "Commit checked out when a workspace falls back to the default "
-            "workflow repo and the request names no ref. Empty disables the pin."
+            "Ref cloned when a workspace falls back to the default repo. "
+            "Bump together with the workflows/pypsa-eur submodule."
+        ),
+        json_schema_extra={"category": "Application"},
+    )
+    workflow_repo_token: str | None = Field(
+        default=None,
+        description=(
+            "Read token for the default workflow repo only, never sent to "
+            "any other repo."
         ),
         json_schema_extra={"category": "Application"},
     )
@@ -133,6 +140,11 @@ class Settings(BaseSettings):
         if self.knowledge_dir:
             return Path(self.knowledge_dir).expanduser().resolve()
         return KNOWLEDGE_ROOT
+
+    @property
+    def runs_path(self) -> Path:
+        """Root of the app-side per-run console log storage."""
+        return self.data_dir_path / "runs"
 
     # Observability
     log_format: Literal["text", "json"] | None = Field(
@@ -318,9 +330,9 @@ class Settings(BaseSettings):
         default=1,
         ge=1,
         description=(
-            "How many workflow runs execute at once. The HPC wrapper flow "
-            "only submits and polls, so a server worker can afford far more "
-            "than one."
+            "How many workflow runs execute at once. Every run, local or "
+            "HPC, only launches and polls a compute backend job, so a "
+            "server worker can afford far more than one."
         ),
         json_schema_extra={"category": "Runs"},
     )
@@ -336,8 +348,9 @@ class Settings(BaseSettings):
     pixi_path: str = Field(
         default="pixi",
         description=(
-            "Pixi executable a local-mode run uses to execute snakemake. "
-            "A bare name is resolved via PATH; a full path bypasses PATH lookup."
+            "Pixi executable the local compute backend uses to run snakemake "
+            "in-process. A bare name is resolved via PATH; a full path "
+            "bypasses PATH lookup."
         ),
         json_schema_extra={"category": "Runs"},
     )

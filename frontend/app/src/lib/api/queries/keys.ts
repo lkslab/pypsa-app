@@ -69,7 +69,6 @@ export const keys = {
   run: (id: string | undefined) => ["run", id],
   runConfig: (id: string | undefined) => ["run-config", id],
   runConfigDeviations: (id: string | undefined) => ["run", id, "config-deviations"],
-  runWorkflow: (id: string | undefined) => ["run-workflow", id],
   backends: () => ["backends"],
 
   adminNetworks: () => ["admin", "networks"],
@@ -91,6 +90,11 @@ export const keys = {
     sessionId,
     path,
     query,
+  ],
+  agentFigure: (sessionId: string | undefined, figureId: string | undefined) => [
+    "agent-figure",
+    sessionId,
+    figureId,
   ],
 
   agentLLMSettings: () => ["settings", "agent-llm"],

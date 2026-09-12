@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from pypsa_app.backend.models import DEFAULT_SESSION_NAME, RunStatus
 from pypsa_app.backend.referee.bundle import ModelName
 from pypsa_app.backend.referee.verdict import Stage, Verdict
+from pypsa_app.backend.schemas.run import RunJobFailure
 
 
 class TextPart(BaseModel):
@@ -66,9 +67,6 @@ class FigurePart(BaseModel):
     name: str
     caption: str = ""
     media_type: str
-    # The interactive (figure.html) sibling of a rendered card, blank for a
-    # plain upload.
-    interactive_id: str = ""
 
 
 MessagePart = Annotated[
@@ -212,6 +210,13 @@ class AgentRunStatusResponse(BaseModel):
     # The run's configfile, workdir-relative, for a dry run of the same config.
     configfile: str | None = None
     siblings: list[AgentSiblingRun] = Field(default_factory=list)
+    # Set only when a forced terminal fires, null for a run that ended
+    # through its own natural report.
+    status_reason: str | None = None
+    # The workflow-level failure message, null unless the run's `error` event fired.
+    error: str | None = None
+    # The run's earliest failed job, null for a run with no FAILED job row.
+    failed_job: RunJobFailure | None = None
 
 
 class AgentNetworkPromotedResponse(BaseModel):
@@ -240,52 +245,26 @@ class AgentFigureCreatedResponse(BaseModel):
     name: str
     caption: str
     media_type: str
-    interactive_id: str = ""
 
 
-class FigureSource(BaseModel):
-    """One network a card reads: a bundle run's picked network or a workdir
-    file, resolved to a path before the shell-out."""
+class AgentFigureListed(BaseModel):
+    """One figure a session's turns attached, as the report writer lists them.
 
-    kind: Literal["run", "network"]
-    # kind == "run": one of the session's bundle runs
-    run_id: UUID | None = None
-    # kind == "network": workdir-relative
-    path: str | None = None
-    # A set card's label for this network; defaults to the run's scenario or
-    # the file's stem.
-    label: str | None = None
-
-
-class RenderedFigure(BaseModel):
-    """One card render's result, ready to hand back to the agent."""
+    A results chart's name is the report anchor id the analyst attached it
+    under (fig-result, fig-capacity-map, fig-energy-flows, fig-dispatch-weeks).
+    """
 
     figure_id: str
-    interactive_id: str
     name: str
     caption: str
-    media_type: str = "image/png"
-    plot_id: str
-    params: dict[str, Any]
-    numbers: dict[str, Any]
-    source: dict[str, Any]
+    media_type: str
 
 
-class FigureRenderRequest(BaseModel):
-    """Render a plot card into the session's figures dir."""
+class FigureRenderFailure(BaseModel):
+    """The browser's report that a `figure.json` failed to render, e.g. a
+    `showTip` probe throwing. Posted back so the next turn's history carries it."""
 
-    plot_id: str
-    params: dict[str, Any] = Field(default_factory=dict)
-    # One source for a single-network card, two for a pair card, two or
-    # more for a set card; the first is the reference.
-    sources: list[FigureSource] = Field(min_length=1)
-    # Single-network cards only: the network the figure compares against.
-    reference: FigureSource | None = None
-    slug: str | None = Field(None, pattern=r"^[a-z0-9_-]{1,40}$")
-
-
-class AgentFigureRenderedResponse(RenderedFigure):
-    """A rendered card's result, returned to the agent."""
+    error: str = Field(max_length=2000)
 
 
 class AgentArtifactCheckResponse(BaseModel):

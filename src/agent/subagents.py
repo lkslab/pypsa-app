@@ -19,7 +19,6 @@ from agent.diagnostician import (
     DiagnosticianDeps,
     diagnostician_agent,
 )
-from agent.plotter import PLOTTER_INSTRUCTIONS, PlotterDeps, plotter_agent
 from agent.policy_researcher import POLICY_INSTRUCTIONS, PolicyDeps, policy_agent
 from agent.report_writer import (
     REPORT_WRITER_INSTRUCTIONS,
@@ -80,12 +79,5 @@ SUBAGENTS: dict[str, SubagentSpec] = {
         instructions=REPORT_WRITER_INSTRUCTIONS,
         source="src/agent/report_writer.py",
         stub_deps=lambda deps: ReportWriterDeps(turn=deps, brief=""),
-    ),
-    "plotter": SubagentSpec(
-        name="plotter",
-        agent=plotter_agent,
-        instructions=PLOTTER_INSTRUCTIONS,
-        source="src/agent/plotter.py",
-        stub_deps=lambda deps: PlotterDeps(turn=deps, sources=[], reference=None),
     ),
 }

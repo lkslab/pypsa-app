@@ -129,11 +129,6 @@
       "title": "Figure Id",
       "type": "string"
      },
-     "interactive_id": {
-      "default": "",
-      "title": "Interactive Id",
-      "type": "string"
-     },
      "media_type": {
       "title": "Media Type",
       "type": "string"
@@ -152,8 +147,8 @@
     "title": "AgentFigureCreatedResponse",
     "type": "object"
    },
-   "AgentFigureRenderedResponse": {
-    "description": "A rendered card's result, returned to the agent.",
+   "AgentFigureListed": {
+    "description": "One figure a session's turns attached, as the report writer lists them.\n\nA results chart's name is the report anchor id the analyst attached it\nunder (fig-result, fig-capacity-map, fig-energy-flows, fig-dispatch-weeks).",
     "properties": {
      "caption": {
       "title": "Caption",
@@ -163,50 +158,22 @@
       "title": "Figure Id",
       "type": "string"
      },
-     "interactive_id": {
-      "title": "Interactive Id",
-      "type": "string"
-     },
      "media_type": {
-      "default": "image/png",
       "title": "Media Type",
       "type": "string"
      },
      "name": {
       "title": "Name",
       "type": "string"
-     },
-     "numbers": {
-      "additionalProperties": true,
-      "title": "Numbers",
-      "type": "object"
-     },
-     "params": {
-      "additionalProperties": true,
-      "title": "Params",
-      "type": "object"
-     },
-     "plot_id": {
-      "title": "Plot Id",
-      "type": "string"
-     },
-     "source": {
-      "additionalProperties": true,
-      "title": "Source",
-      "type": "object"
      }
     },
     "required": [
      "figure_id",
-     "interactive_id",
      "name",
      "caption",
-     "plot_id",
-     "params",
-     "numbers",
-     "source"
+     "media_type"
     ],
-    "title": "AgentFigureRenderedResponse",
+    "title": "AgentFigureListed",
     "type": "object"
    },
    "AgentLLMSettingsResponse": {
@@ -607,6 +574,17 @@
       ],
       "title": "Configfile"
      },
+     "error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Error"
+     },
      "exit_code": {
       "anyOf": [
        {
@@ -617,6 +595,16 @@
        }
       ],
       "title": "Exit Code"
+     },
+     "failed_job": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/RunJobFailure"
+       },
+       {
+        "type": "null"
+       }
+      ]
      },
      "jobs_finished": {
       "anyOf": [
@@ -692,6 +680,17 @@
      "status": {
       "title": "Status",
       "type": "string"
+     },
+     "status_reason": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Status Reason"
      },
      "submission": {
       "anyOf": [
@@ -1237,6 +1236,17 @@
       "maxLength": 2000,
       "title": "Caption",
       "type": "string"
+     },
+     "figure_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Figure Id"
      },
      "file": {
       "contentMediaType": "application/octet-stream",
@@ -1860,11 +1870,6 @@
       "title": "Figure Id",
       "type": "string"
      },
-     "interactive_id": {
-      "default": "",
-      "title": "Interactive Id",
-      "type": "string"
-     },
      "media_type": {
       "title": "Media Type",
       "type": "string"
@@ -1888,106 +1893,19 @@
     "title": "FigurePart",
     "type": "object"
    },
-   "FigureRenderRequest": {
-    "description": "Render a plot card into the session's figures dir.",
+   "FigureRenderFailure": {
+    "description": "The browser's report that a `figure.json` failed to render, e.g. a\n`showTip` probe throwing. Posted back so the next turn's history carries it.",
     "properties": {
-     "params": {
-      "additionalProperties": true,
-      "title": "Params",
-      "type": "object"
-     },
-     "plot_id": {
-      "title": "Plot Id",
+     "error": {
+      "maxLength": 2000,
+      "title": "Error",
       "type": "string"
-     },
-     "reference": {
-      "anyOf": [
-       {
-        "$ref": "#/components/schemas/FigureSource"
-       },
-       {
-        "type": "null"
-       }
-      ]
-     },
-     "slug": {
-      "anyOf": [
-       {
-        "pattern": "^[a-z0-9_-]{1,40}$",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Slug"
-     },
-     "sources": {
-      "items": {
-       "$ref": "#/components/schemas/FigureSource"
-      },
-      "minItems": 1,
-      "title": "Sources",
-      "type": "array"
      }
     },
     "required": [
-     "plot_id",
-     "sources"
+     "error"
     ],
-    "title": "FigureRenderRequest",
-    "type": "object"
-   },
-   "FigureSource": {
-    "description": "One network a card reads: a bundle run's picked network or a workdir\nfile, resolved to a path before the shell-out.",
-    "properties": {
-     "kind": {
-      "enum": [
-       "run",
-       "network"
-      ],
-      "title": "Kind",
-      "type": "string"
-     },
-     "label": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Label"
-     },
-     "path": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Path"
-     },
-     "run_id": {
-      "anyOf": [
-       {
-        "format": "uuid",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Run Id"
-     }
-    },
-    "required": [
-     "kind"
-    ],
-    "title": "FigureSource",
+    "title": "FigureRenderFailure",
     "type": "object"
    },
    "Finding": {
@@ -3803,6 +3721,90 @@
     "title": "ReportUpdate",
     "type": "object"
    },
+   "RuleAggregate": {
+    "description": "Per-rule roll-up of a run's job rows.",
+    "properties": {
+     "completed": {
+      "title": "Completed",
+      "type": "integer"
+     },
+     "cpu_seconds": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cpu Seconds"
+     },
+     "failed": {
+      "title": "Failed",
+      "type": "integer"
+     },
+     "jobs": {
+      "title": "Jobs",
+      "type": "integer"
+     },
+     "mem_mb_requested_max": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Mem Mb Requested Max"
+     },
+     "peak_rss_mb": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Peak Rss Mb"
+     },
+     "rule": {
+      "title": "Rule",
+      "type": "string"
+     },
+     "wall_max_seconds": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Wall Max Seconds"
+     },
+     "wall_total_seconds": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Wall Total Seconds"
+     }
+    },
+    "required": [
+     "rule",
+     "jobs",
+     "completed",
+     "failed"
+    ],
+    "title": "RuleAggregate",
+    "type": "object"
+   },
    "RunAdminUpdate": {
     "description": "No ``project_id``: filing a run under a project is the owner's call.",
     "properties": {
@@ -3921,6 +3923,307 @@
      "project_id"
     ],
     "title": "RunCreate",
+    "type": "object"
+   },
+   "RunJobFailure": {
+    "description": "Summary of a run's earliest failed job, surfaced on ``RunResponse``.\n\n``from_attributes`` so it validates straight off a ``RunJob`` ORM row\n(``Run.failed_job``'s return type), field-for-field the same names as\n``RunJobResponse``.",
+    "properties": {
+     "error_message": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Error Message"
+     },
+     "log_path": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Log Path"
+     },
+     "rule": {
+      "title": "Rule",
+      "type": "string"
+     },
+     "snakemake_job_id": {
+      "title": "Snakemake Job Id",
+      "type": "integer"
+     },
+     "traceback": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Traceback"
+     },
+     "wildcards": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Wildcards"
+     }
+    },
+    "required": [
+     "snakemake_job_id",
+     "rule"
+    ],
+    "title": "RunJobFailure",
+    "type": "object"
+   },
+   "RunJobResponse": {
+    "description": "One ``run_jobs`` row, everything but its own and its run's id.",
+    "properties": {
+     "benchmark_path": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Benchmark Path"
+     },
+     "cpu_seconds": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cpu Seconds"
+     },
+     "error_message": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Error Message"
+     },
+     "finished_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Finished At"
+     },
+     "io_in_mb": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Io In Mb"
+     },
+     "io_out_mb": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Io Out Mb"
+     },
+     "log_path": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Log Path"
+     },
+     "max_rss_mb": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Max Rss Mb"
+     },
+     "resources": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Resources"
+     },
+     "rule": {
+      "title": "Rule",
+      "type": "string"
+     },
+     "shellcmd": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Shellcmd"
+     },
+     "snakemake_job_id": {
+      "title": "Snakemake Job Id",
+      "type": "integer"
+     },
+     "started_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Started At"
+     },
+     "status": {
+      "$ref": "#/components/schemas/RunJobStatus"
+     },
+     "threads": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Threads"
+     },
+     "traceback": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Traceback"
+     },
+     "wall_seconds": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Wall Seconds"
+     },
+     "wildcards": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Wildcards"
+     }
+    },
+    "required": [
+     "snakemake_job_id",
+     "rule",
+     "status"
+    ],
+    "title": "RunJobResponse",
+    "type": "object"
+   },
+   "RunJobStatus": {
+    "description": "Coarse status of one Snakemake job within a run.",
+    "enum": [
+     "QUEUED",
+     "RUNNING",
+     "COMPLETED",
+     "FAILED"
+    ],
+    "title": "RunJobStatus",
+    "type": "string"
+   },
+   "RunJobsResponse": {
+    "description": "``GET /runs/{run_id}/jobs`` payload: rows, per-rule aggregates, DAG.",
+    "properties": {
+     "jobs": {
+      "items": {
+       "$ref": "#/components/schemas/RunJobResponse"
+      },
+      "title": "Jobs",
+      "type": "array"
+     },
+     "rulegraph": {
+      "anyOf": [
+       {},
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Rulegraph"
+     },
+     "rules": {
+      "items": {
+       "$ref": "#/components/schemas/RuleAggregate"
+      },
+      "title": "Rules",
+      "type": "array"
+     }
+    },
+    "required": [
+     "jobs",
+     "rules"
+    ],
+    "title": "RunJobsResponse",
     "type": "object"
    },
    "RunListMeta": {
@@ -4184,6 +4487,17 @@
       "$ref": "#/components/schemas/Visibility",
       "default": "private"
      },
+     "error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Error"
+     },
      "exit_code": {
       "anyOf": [
        {
@@ -4208,6 +4522,16 @@
        }
       ],
       "title": "Extra Files"
+     },
+     "failed_job": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/RunJobFailure"
+       },
+       {
+        "type": "null"
+       }
+      ]
      },
      "git_dirty": {
       "anyOf": [
@@ -4367,7 +4691,7 @@
     "type": "object"
    },
    "RunStatus": {
-    "description": "Coarse run status, shared by every execution backend.\n\nSnakedispatch's JobStatus and Prefect's StateType each collapse onto these\nsix members through the mapping tables in ``services/run_status.py``,\nrather than the app tracking either vocabulary's finer-grained states.",
+    "description": "Coarse run status, shared by every execution backend.\n\nThe launcher's job state and Prefect's StateType each collapse onto these\nsix members through the mapping tables in ``services/run_status.py``,\nrather than the app tracking either vocabulary's finer-grained states.",
     "enum": [
      "QUEUED",
      "RUNNING",
@@ -7294,7 +7618,7 @@
   },
   "/api/v1/agent/figures": {
    "get": {
-    "description": "Every card the session has rendered so far, in index order.\n\nWhat the report writer embeds: each entry carries the figure id its\nmarkdown embed names, the plot id and params the report contract\nmatches, and the source a Results figure must cite.",
+    "description": "Every figure the session has attached so far, oldest first.\n\nWhat the report writer embeds: each entry carries the figure id its\nmarkdown embed names and the name it was attached under, the report\nanchor id for a results chart.",
     "operationId": "list_agent_figures_api_v1_agent_figures_get",
     "parameters": [
      {
@@ -7313,7 +7637,7 @@
        "application/json": {
         "schema": {
          "items": {
-          "$ref": "#/components/schemas/AgentFigureRenderedResponse"
+          "$ref": "#/components/schemas/AgentFigureListed"
          },
          "title": "Response List Agent Figures Api V1 Agent Figures Get",
          "type": "array"
@@ -7339,7 +7663,7 @@
     ]
    },
    "post": {
-    "description": "Store a figure a turn produced, under the session's app-owned dir.",
+    "description": "Store a figure a turn produced, under the session's app-owned dir.\n\n`figure_id` replaces that chart artifact in place instead of minting a\nnew id, the edit path for a `figure.json` re-attach.",
     "operationId": "create_agent_figure_api_v1_agent_figures_post",
     "parameters": [
      {
@@ -7385,104 +7709,6 @@
      }
     },
     "summary": "Create Agent Figure",
-    "tags": [
-     "agent"
-    ]
-   }
-  },
-  "/api/v1/agent/figures/cards": {
-   "get": {
-    "description": "The plot library's card ids and its README, the plotter tool's routing table.",
-    "operationId": "list_agent_figure_cards_api_v1_agent_figures_cards_get",
-    "parameters": [
-     {
-      "in": "header",
-      "name": "authorization",
-      "required": true,
-      "schema": {
-       "title": "Authorization",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "additionalProperties": true,
-         "title": "Response List Agent Figure Cards Api V1 Agent Figures Cards Get",
-         "type": "object"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "List Agent Figure Cards",
-    "tags": [
-     "agent"
-    ]
-   }
-  },
-  "/api/v1/agent/figures/render": {
-   "post": {
-    "description": "Render a plot card into the session's figures dir.",
-    "operationId": "render_agent_figure_api_v1_agent_figures_render_post",
-    "parameters": [
-     {
-      "in": "header",
-      "name": "authorization",
-      "required": true,
-      "schema": {
-       "title": "Authorization",
-       "type": "string"
-      }
-     }
-    ],
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/FigureRenderRequest"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "201": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/AgentFigureRenderedResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Render Agent Figure",
     "tags": [
      "agent"
     ]
@@ -8189,6 +8415,62 @@
      }
     },
     "summary": "Get Agent Figure",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
+  "/api/v1/agent/sessions/{session_id}/figures/{figure_id}/render-failure": {
+   "post": {
+    "description": "The browser couldn't render a `figure.json`. Post an event so the next\nturn's history carries the failure. Owner only, like every other write here.",
+    "operationId": "report_figure_render_failure_api_v1_agent_sessions__session_id__figures__figure_id__render_failure_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "figure_id",
+      "required": true,
+      "schema": {
+       "title": "Figure Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/FigureRenderFailure"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Report Figure Render Failure",
     "tags": [
      "agent"
     ]
@@ -10822,7 +11104,7 @@
     ]
    },
    "post": {
-    "description": "Submit a new run inside its project's workdir.\n\nA provisioned project runs its pinned workflow, a registered one the\nuser's own checkout in place. One creation path for every backend:\n``dispatch_run`` picks the flow that executes it (in-process for local,\nthrough Snakedispatch for anything else).",
+    "description": "Submit a new run inside its project's workdir.\n\nA provisioned project runs its pinned workflow, a registered one the\nuser's own checkout in place. One creation path for every backend:\nevery run is the same Prefect flow (``tasks/run_flow.py``) over the\n``ComputeBackend`` resolved for it, in-process for local, over\nSnakedispatch's HTTP routes for anything else.",
     "operationId": "create_run_api_v1_runs__post",
     "requestBody": {
      "content": {
@@ -10934,7 +11216,7 @@
     ]
    },
    "get": {
-    "description": "Get run detail.\n\nOnly a local run refreshes its job counts here. An HPC run's counts come\nfrom the wrapper flow's own poll tick instead, so this route never\ntouches the Snakedispatch client.",
+    "description": "Get run detail, read straight off the row.\n\nProgress, job counts and status all come off the run's own flow\n(``tasks/run_flow.py``, with the reconcile poller as crash net), so this\nnever refreshes anything live.",
     "operationId": "get_run_api_v1_runs__run_id__get",
     "parameters": [
      {
@@ -11034,7 +11316,7 @@
   },
   "/api/v1/runs/{run_id}/cancel": {
    "post": {
-    "description": "Cancel a running run. Keeps the record visible.\n\nEvery run, local or HPC, executes as a Prefect flow now, so stopping that\nflow is what actually tears down execution either way \u2014 the flow's own\nteardown does the process killing (local) or the remote cancel (HPC's\n``finally``). The Snakedispatch cancel below is a courtesy on top of that\nfor an HPC run, best-effort: the flow's own poll loop would eventually\ngive up on a 404'd job regardless.",
+    "description": "Cancel a running run. Keeps the record visible.\n\nEvery run, local or HPC, executes as a Prefect flow now, so stopping that\nflow is what actually tears down execution either way \u2014 the flow's own\n``finally`` does the process killing (local) or the remote cancel (HPC).\n``run_control.cancel_run`` settles the row and hands back its callback,\nsent here once the response itself has gone out.",
     "operationId": "cancel_run_api_v1_runs__run_id__cancel_post",
     "parameters": [
      {
@@ -11170,9 +11452,55 @@
     ]
    }
   },
+  "/api/v1/runs/{run_id}/jobs": {
+   "get": {
+    "description": "Every ``run_jobs`` row for this run, plus per-rule aggregates and the DAG.\n\nOne query over the projected rows (``services/run_record.py``), identical\nfor a live and a finished run.",
+    "operationId": "get_run_jobs_api_v1_runs__run_id__jobs_get",
+    "parameters": [
+     {
+      "description": "Run UUID",
+      "in": "path",
+      "name": "run_id",
+      "required": true,
+      "schema": {
+       "description": "Run UUID",
+       "format": "uuid",
+       "title": "Run Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RunJobsResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Run Jobs",
+    "tags": [
+     "runs"
+    ]
+   }
+  },
   "/api/v1/runs/{run_id}/logs": {
    "get": {
-    "description": "Stream live logs via SSE, or plain text with ?format=text.\n\nA local run has no Snakedispatch client to ask. Its logs live in Prefect,\nkeyed by the run's own id. An HPC run with no job id yet is mid-dispatch,\nso this waits for the id rather than falling into the Prefect branch,\nwhere it would stay for the run's whole life since callers open this\nstream once on mount and never re-branch.",
+    "description": "Stream the run's app-side console log via SSE, or plain text with\n?format=text.\n\nReads only ``services/run_logs.py``'s tail over the log file the flow\nitself appended to (``services/run_storage.py``) plus the row's own\nstatus; no backend and no Prefect involved. A run that has not launched\nyet streams an empty file until its row turns terminal or lines land.",
     "operationId": "stream_run_logs_api_v1_runs__run_id__logs_get",
     "parameters": [
      {
@@ -11302,54 +11630,6 @@
      }
     },
     "summary": "Download Run Output",
-    "tags": [
-     "runs"
-    ]
-   }
-  },
-  "/api/v1/runs/{run_id}/workflow": {
-   "get": {
-    "description": "Get workflow metadata (DAG, rules, jobs, errors) for a run.\n\nBranches on the run's backend, not job-id presence. An HPC run with no\njob id yet is mid-dispatch, not local, and must not read whatever the\nproject's local snkmt database happens to hold from an unrelated local\nrun. A single GET, polled by the frontend, so a pre-submit HPC run simply\n404s until the wrapper flow's submit call lands rather than waiting here.\n\nThe stateless launcher carries no DAG/rules data of its own (it only\ntracks one job's console and events streams), so an HPC run has no\nsubstitute for this yet, 404 same as a run with no data at all.",
-    "operationId": "get_run_workflow_api_v1_runs__run_id__workflow_get",
-    "parameters": [
-     {
-      "description": "Run UUID",
-      "in": "path",
-      "name": "run_id",
-      "required": true,
-      "schema": {
-       "description": "Run UUID",
-       "format": "uuid",
-       "title": "Run Id",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "additionalProperties": true,
-         "title": "Response Get Run Workflow Api V1 Runs  Run Id  Workflow Get",
-         "type": "object"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Get Run Workflow",
     "tags": [
      "runs"
     ]

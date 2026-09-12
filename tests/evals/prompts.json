@@ -1,0 +1,45 @@
+{
+  "families": [
+    {
+      "name": "stacked_area_week",
+      "prompt": "Chart one week of hourly electricity load in GW as a stacked area chart, broken down by three carriers: wind, solar and gas, with total load also drawn as a line on top. Make up plausible hourly values for 168 hours (7 days x 24 hours) yourself.",
+      "expected_series_type": "line",
+      "edit_prompt": "make the load line dashed and black, add a zoom slider"
+    },
+    {
+      "name": "grouped_bar",
+      "prompt": "Show a grouped bar chart comparing installed capacity in GW for three technologies (wind, solar, gas) across four regions (North, South, East, West). Make up plausible numbers yourself.",
+      "expected_series_type": "bar"
+    },
+    {
+      "name": "dual_axis",
+      "prompt": "Plot electricity price in EUR/MWh as bars on the left axis, and wind generation in GW as a line on the right axis, over 24 hours, using plausible made-up hourly values.",
+      "expected_series_type": "bar"
+    },
+    {
+      "name": "heatmap",
+      "prompt": "Create a heatmap of hourly electricity demand in GW across 7 days by 24 hours, with plausible made-up values.",
+      "expected_series_type": "heatmap"
+    },
+    {
+      "name": "sankey",
+      "prompt": "Draw a Sankey diagram of energy flows from primary sources (coal, gas, wind, solar) through conversion to final demand sectors (industry, residential, transport). Make up plausible flow magnitudes.",
+      "expected_series_type": "sankey"
+    },
+    {
+      "name": "scatter",
+      "prompt": "Plot a scatter chart of wind capacity factor versus electricity price for 50 made-up hourly observations.",
+      "expected_series_type": "scatter"
+    },
+    {
+      "name": "duration_curve",
+      "prompt": "Plot a load duration curve: hourly electricity demand for a year, sorted from highest to lowest, using a plausible synthetic load profile.",
+      "expected_series_type": "line"
+    },
+    {
+      "name": "vague",
+      "prompt": "Show me something about our energy system.",
+      "expected_series_type": "any"
+    }
+  ]
+}

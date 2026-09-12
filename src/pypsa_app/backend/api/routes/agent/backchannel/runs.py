@@ -7,7 +7,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.api.deps import get_backend_registry, get_db
+from pypsa_app.backend.api.deps import get_db
 from pypsa_app.backend.api.routes.agent.backchannel.auth import (
     TurnContext,
     get_turn_context,
@@ -21,7 +21,6 @@ from pypsa_app.backend.schemas.agent import (
 )
 from pypsa_app.backend.services.agent.bundle import bundle_run_network
 from pypsa_app.backend.services.agent.resume import FAILURE_STATUSES, log_tail
-from pypsa_app.backend.services.backend_registry import BackendRegistry
 from pypsa_app.backend.services.run_dispatch import (
     RunCreateParams,
     dispatch_run,
@@ -85,7 +84,6 @@ def get_agent_run(
     run_id: uuid.UUID,
     db: Annotated[Session, Depends(get_db)],
     context: Annotated[TurnContext, Depends(get_turn_context)],
-    registry: Annotated[BackendRegistry, Depends(get_backend_registry)],
 ) -> AgentRunStatusResponse:
     """Status of a run linked to this turn's session, read from the DB.
 
@@ -108,7 +106,7 @@ def get_agent_run(
         jobs_finished=run.jobs_finished,
         total_job_count=run.total_job_count,
         completed_at=run.completed_at,
-        log_tail=log_tail(run, registry) if run.status in FAILURE_STATUSES else None,
+        log_tail=log_tail(run) if run.status in FAILURE_STATUSES else None,
         network_path=network.network_path if network else None,
         model=network.model if network else None,
         scenario=network.scenario if network else None,
@@ -124,4 +122,7 @@ def get_agent_run(
             )
             for sibling in (network.siblings if network else [])
         ],
+        status_reason=run.status_reason,
+        error=run.error,
+        failed_job=run.failed_job,
     )

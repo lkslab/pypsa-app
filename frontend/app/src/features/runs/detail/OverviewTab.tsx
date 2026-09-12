@@ -16,11 +16,9 @@ type Run = NonNullable<ReturnType<typeof useRun>["data"]>
  */
 export function OverviewTab({
   run,
-  runId,
   onOpenSection,
 }: {
   run: Run
-  runId: string
   onOpenSection: (id: string) => void
 }) {
   const failed = run.status === "FAILED" || run.status === "CRASHED"
@@ -28,13 +26,7 @@ export function OverviewTab({
   return (
     <ScrollArea className="h-full">
       <div className="flex flex-col gap-4 p-4">
-        {failed && (
-          <FailureBanner
-            runId={runId}
-            onOpenWorkflow={() => onOpenSection("workflow")}
-            onOpenLogs={() => onOpenSection("logs")}
-          />
-        )}
+        {failed && <FailureBanner run={run} onOpenLogs={() => onOpenSection("logs")} />}
         <div className="flex flex-col items-start gap-1.5">
           <span className="text-xs text-muted-foreground">Progress</span>
           {run.total_job_count ? (

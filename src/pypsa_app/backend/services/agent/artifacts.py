@@ -138,7 +138,7 @@ def edit_artifact(
 
 
 def check_artifacts(
-    project: Project, session_id: uuid.UUID, stage: Stage, run_prefixes: list[str]
+    project: Project, session_id: uuid.UUID, stage: Stage
 ) -> dict[str, Verdict]:
     """Run the report and tracker checks at stage. Read-only, scaffolds on first read.
 
@@ -150,11 +150,6 @@ def check_artifacts(
     read_artifact(project, session_id, "tracker.yaml")
     sdir = session_dir(project, session_id)
     return {
-        "report.md": check_report(
-            sdir,
-            stage,
-            run_prefixes=run_prefixes,
-            knowledge_root=settings.knowledge_path,
-        ),
+        "report.md": check_report(sdir, stage, knowledge_root=settings.knowledge_path),
         "tracker.yaml": check_tracker(sdir, stage),
     }

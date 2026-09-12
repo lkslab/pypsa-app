@@ -1,8 +1,9 @@
-# Fixture workflow for the integration and e2e suites. Deliberately trivial: one
-# rule, no inputs, no conda envs, so a run reaches a terminal state in seconds.
+# Fixture workflow for the integration and e2e suites. Deliberately trivial:
+# no real inputs, no conda envs, so a run reaches a terminal state in seconds.
 # Snakedispatch's wrapper script launches it as `pixi run snakemake --configfile
 # <configfile>`, with the app's logger plugin (snakemake_logger_plugin_pypsa_app)
-# turned on so job events reach the run row.
+# turned on so job events reach the run row. The launcher also runs it with
+# --cache, so build_shared below proves the cache wiring across projects.
 
 
 configfile: "config/config.yaml"
@@ -11,6 +12,8 @@ configfile: "config/config.yaml"
 rule all:
     input:
         config.get("target", "results/output.txt"),
+        expand("results/samples/{sample}.txt", sample=["a", "b"]),
+        "results/shared.txt",
 
 
 rule write_output:
@@ -29,6 +32,25 @@ rule write_output:
         """
 
 
+# Two independent instances of the same rule, so the jobs endpoint has a rule
+# with more than one job to aggregate and per-job benchmark metrics to assert
+# on (`max_rss_mb` etc, from the TSV Snakemake writes at `benchmark:`). The
+# short sleep is not padding: Snakemake's benchmark thread takes its first
+# memory sample half a second in (`BENCHMARK_INTERVAL_SHORT`), so a job that
+# exits before that tick writes `NA` for every resource column, only `s` (wall
+# time) populated. Sleeping past it is what makes `max_rss` real.
+rule per_sample:
+    output:
+        "results/samples/{sample}.txt",
+    benchmark:
+        "benchmarks/{sample}.tsv"
+    shell:
+        """
+        sleep 1
+        echo {wildcards.sample} > {output}
+        """
+
+
 # Preview seeding (config/network.yaml). "Produces" the committed fixture
 # network as a run output, so the app can import a network that came out of a
 # real run with real logs, still with zero workflow dependencies.
@@ -41,4 +63,19 @@ rule make_network:
         """
         echo "fixture workflow: writing network"
         cp {input} {output}
+        """
+
+
+# Between-workflow cache proof. No inputs and no params, so its provenance hash
+# is identical across every project that clones this workflow. The first
+# project to run it writes the shared cache entry. Every project after that
+# (see test_second_project_run_obtains_the_shared_step_from_the_cache) gets it
+# symlinked back from the launcher's cache_dir instead of rerunning the shell.
+rule build_shared:
+    cache: True
+    output:
+        "results/shared.txt",
+    shell:
+        """
+        echo "fixture workflow: shared step" > {output}
         """

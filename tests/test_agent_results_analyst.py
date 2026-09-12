@@ -1,10 +1,12 @@
-"""The results analyst: finds the set's networks, renders the series, returns numbers.
+"""The results analyst: finds the set's networks, charts them, returns numbers.
 
-Both nested agents are scripted: the analyst's own model, and the plotter it
-dispatches for every figure. The run status back-channel is stubbed by respx.
+The analyst's model is scripted; the run status and figure back-channels
+are stubbed by respx, and the python executor records what it was asked to
+run.
 """
 
 import asyncio
+from pathlib import Path
 
 import httpx
 import pytest
@@ -14,20 +16,38 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.usage import RunUsage
 
 from agent.deps import TurnDeps
-from agent.plotter import plotter_agent
+from agent.executor import ExecResult
 from agent.results_analyst import (
+    RESULTS_INSTRUCTIONS,
     ResultsBrief,
     ResultsFailure,
     results_agent,
     run_results_analyst,
 )
-from agent.schemas import ProjectDirInfo
+from agent.schemas import ExecConfig, ProjectDirInfo
 from agent.subagents import SUBAGENTS
 
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"
 REF_ID = "8a3a2e6e-0000-0000-0000-000000000000"
 TIGHT_ID = "8a3a2e6e-0000-0000-0000-000000000001"
-RUNS_URL = "http://app:8000/api/v1/agent/runs/"
+BASE = "http://app:8000/api/v1/agent"
+RUNS_URL = f"{BASE}/runs/"
+CHART_ID = "0123456789abcdef0123456789abcdef.json"
+
+
+class RecordingExecutor:
+    def __init__(self) -> None:
+        self.calls: list[dict] = []
+
+    async def run(self, argv, cwd, timeout, output_cap):  # noqa: ASYNC109 matches the Executor protocol
+        self.calls.append({"argv": argv, "cwd": cwd})
+        return ExecResult(
+            stdout='{"onwind_gw": {"reference": 91.2, "tight-cap": 94.7}}',
+            stderr="",
+            exit_code=0,
+            truncated=False,
+            timed_out=False,
+        )
 
 
 def _status(run_id: str, scenario: str, *, network: bool = True) -> dict:
@@ -47,23 +67,28 @@ def _status(run_id: str, scenario: str, *, network: bool = True) -> dict:
 
 
 @pytest.fixture
-async def deps():
+def workdir(tmp_path: Path) -> Path:
+    root = tmp_path / "projects" / PROJECT_ID
+    root.mkdir(parents=True)
+    return root
+
+
+@pytest.fixture
+async def deps(workdir: Path):
     async with httpx.AsyncClient() as http:
-        deps = TurnDeps(
+        yield TurnDeps(
             app_base_url="http://app:8000",
             turn_token="tok",
             http=http,
             project=ProjectDirInfo(
-                project_id=PROJECT_ID,
-                workdir=f"/nonexistent/projects/{PROJECT_ID}",
-                stage="post-oracle",
+                project_id=PROJECT_ID, workdir=str(workdir), stage="post-oracle"
             ),
+            exec_config=ExecConfig(
+                python="python3", timeout=30, output_cap=4096, default_repo_url="x"
+            ),
+            executor=RecordingExecutor(),
             events=asyncio.Queue(),
         )
-        # plot_impl guards on a configured model; the overrides below mean it
-        # is never called.
-        deps.model = object()  # type: ignore[assignment]
-        yield deps
 
 
 def _last_part(messages, tool_name: str, part_type: type):
@@ -79,29 +104,8 @@ def _final(info: AgentInfo, kind: str, data: dict) -> ModelResponse:
     return ModelResponse(parts=[ToolCallPart(tool_name=tool_name, args=data)])
 
 
-def _call(name: str, **args: object) -> ModelResponse:
-    return ModelResponse(parts=[ToolCallPart(tool_name=name, args=args)])
-
-
-def _plotter_model(messages, info: AgentInfo) -> ModelResponse:
-    """A plotter that renders whatever card the request opens with, echoing
-    the sources it was dispatched with into the caption."""
-    prompt = str(messages[0].parts[-1].content)
-    card = prompt.split("Request: ", 1)[1].split()[0]
-    sources = prompt.split("Sources: ", 1)[1].split("\n", 1)[0]
-    return _final(
-        info,
-        "PlotOutcome",
-        {
-            "card_used": card,
-            "plot_id": card,
-            "figure_id": f"1-{card}/figure.png",
-            "interactive_id": f"1-{card}/figure.html",
-            "caption": f"{card} on {sources}",
-            "params": {},
-            "numbers": {"delta_gw": 3.5},
-        },
-    )
+def _call(tool: str, **args: object) -> ModelResponse:
+    return ModelResponse(parts=[ToolCallPart(tool_name=tool, args=args)])
 
 
 def _drain(deps: TurnDeps) -> list[tuple[str, dict]]:
@@ -112,9 +116,27 @@ def _drain(deps: TurnDeps) -> list[tuple[str, dict]]:
     return events
 
 
+def _mock_figures() -> respx.Route:
+    def respond(request: httpx.Request) -> httpx.Response:
+        body = request.content.decode(errors="replace")
+        name = body.split('name="name"')[1].split("\r\n\r\n")[1].split("\r\n")[0]
+        caption = body.split('name="caption"')[1].split("\r\n\r\n")[1].split("\r\n")[0]
+        return httpx.Response(
+            201,
+            json={
+                "figure_id": CHART_ID,
+                "name": name,
+                "caption": caption,
+                "media_type": "application/json",
+            },
+        )
+
+    return respx.post(f"{BASE}/figures").mock(side_effect=respond)
+
+
 @respx.mock
-async def test_finds_the_networks_renders_and_returns_the_brief(
-    deps: TurnDeps,
+async def test_finds_the_networks_charts_and_returns_the_brief(
+    deps: TurnDeps, workdir: Path
 ) -> None:
     respx.get(RUNS_URL + REF_ID).mock(
         return_value=httpx.Response(200, json=_status(REF_ID, "reference"))
@@ -122,8 +144,8 @@ async def test_finds_the_networks_renders_and_returns_the_brief(
     respx.get(RUNS_URL + TIGHT_ID).mock(
         return_value=httpx.Response(200, json=_status(TIGHT_ID, "tight-cap"))
     )
+    figures = _mock_figures()
     calls = {"n": 0}
-    rendered: list[dict] = []
     seen: dict[str, object] = {}
 
     def model_fn(messages, info: AgentInfo) -> ModelResponse:
@@ -132,15 +154,22 @@ async def test_finds_the_networks_renders_and_returns_the_brief(
             return _call("get_runs")
         if calls["n"] == 2:
             seen["runs"] = _last_part(messages, "get_runs", ToolReturnPart).content
-            return _call(
-                "plot",
-                request="compare_scenarios capacity across the set",
-                runs=[REF_ID, TIGHT_ID],
-            )
+            return _call("run_python", script="import pypsa; print('{}')")
         if calls["n"] == 3:
-            rendered.append(_last_part(messages, "plot", ToolReturnPart).content)
-            return _call("plot", request="energy_flows whole-system Sankey")
-        rendered.append(_last_part(messages, "plot", ToolReturnPart).content)
+            seen["python"] = _last_part(messages, "run_python", ToolReturnPart).content
+            return _call(
+                "write_file",
+                path=".pypsa-app/charts/fig-result.json",
+                content='{"version": 1, "option": {}, "datasets": {}}',
+            )
+        if calls["n"] == 4:
+            return _call(
+                "attach_figure",
+                path=".pypsa-app/charts/fig-result.json",
+                name="fig-result",
+                caption="Onshore wind, reference against tight cap.",
+            )
+        seen["attach"] = _last_part(messages, "attach_figure", ToolReturnPart).content
         return _final(
             info,
             "ResultsBrief",
@@ -151,30 +180,21 @@ async def test_finds_the_networks_renders_and_returns_the_brief(
                 "figures": [
                     {
                         "anchor": "fig-result",
-                        "plot_id": rendered[0]["plot_id"],
-                        "figure_id": rendered[0]["figure_id"],
-                        "interactive_id": rendered[0]["interactive_id"],
-                        "caption": rendered[0]["caption"],
-                        "numbers": rendered[0]["numbers"],
-                    },
-                    {
-                        "anchor": "fig-energy-flows",
-                        "plot_id": rendered[1]["plot_id"],
-                        "figure_id": rendered[1]["figure_id"],
-                        "caption": rendered[1]["caption"],
-                    },
+                        "figure_id": seen["attach"]["figure_id"],
+                        "caption": seen["attach"]["caption"],
+                        "numbers": {
+                            "onwind_gw": {"reference": 91.2, "tight-cap": 94.7}
+                        },
+                    }
                 ],
-                "headline_numbers": {"delta_gw": 3.5},
+                "headline_numbers": {"onwind_delta_gw": 3.5},
                 "draft_bullets": ["Onshore wind grows by 3.5 GW in the tight cap."],
-                "gaps": ["fig-capacity-map and fig-dispatch-weeks not rendered"],
+                "gaps": ["fig-capacity-map, fig-energy-flows, fig-dispatch-weeks"],
                 "plain_summary": "The tight cap builds more wind.",
             },
         )
 
-    with (
-        plotter_agent.override(model=FunctionModel(_plotter_model)),
-        results_agent.override(model=FunctionModel(model_fn)),
-    ):
+    with results_agent.override(model=FunctionModel(model_fn)):
         outcome = await run_results_analyst(
             deps,
             run_ids=[REF_ID, TIGHT_ID],
@@ -184,36 +204,41 @@ async def test_finds_the_networks_renders_and_returns_the_brief(
         )
 
     assert isinstance(outcome, ResultsBrief)
-    assert [f.anchor for f in outcome.figures] == ["fig-result", "fig-energy-flows"]
-    assert outcome.figures[0].plot_id == "compare_scenarios"
-    assert outcome.headline_numbers == {"delta_gw": 3.5}
-    # get_runs lists the set in order and names the primary.
+    assert [f.anchor for f in outcome.figures] == ["fig-result"]
+    assert outcome.figures[0].figure_id == CHART_ID
+    assert outcome.headline_numbers == {"onwind_delta_gw": 3.5}
+    # get_runs lists the set in order and names the primary and the reference.
     assert [r["scenario"] for r in seen["runs"]["runs"]] == ["reference", "tight-cap"]
     assert seen["runs"]["primary"] == TIGHT_ID
+    assert seen["runs"]["reference"] == REF_ID
     assert seen["runs"]["not_ready"] == []
-    # The set card was dispatched with both runs, labelled by scenario; the
-    # single card with the primary alone.
-    assert REF_ID in rendered[0]["caption"]
-    assert TIGHT_ID in rendered[0]["caption"]
-    assert '"label": "reference"' in rendered[0]["caption"]
-    assert TIGHT_ID in rendered[1]["caption"]
-    assert REF_ID not in rendered[1]["caption"]
+    # The script ran in the checkout and its stdout came back verbatim.
+    assert seen["python"]["exit_code"] == 0
+    assert "onwind_gw" in seen["python"]["stdout"]
+    assert deps.executor.calls[0]["cwd"] == workdir  # type: ignore[union-attr]
+    # The chart was written in the checkout and attached under its anchor.
+    assert (workdir / ".pypsa-app" / "charts" / "fig-result.json").is_file()
+    assert figures.called
+    assert seen["attach"]["name"] == "fig-result"
     events = _drain(deps)
     analyst = [
         d for n, d in events if n == "tool-call" and d["agent"] == "results_analyst"
     ]
-    assert [d["name"] for d in analyst] == ["get_runs", "plot", "plot"]
-    assert all(d["parent_id"] == "analyse-1" for d in analyst)
-    figures = [d for n, d in events if n == "figure"]
-    assert [d["figure_id"] for d in figures] == [
-        "1-compare_scenarios/figure.png",
-        "1-energy_flows/figure.png",
+    assert [d["name"] for d in analyst] == [
+        "get_runs",
+        "run_python",
+        "write_file",
+        "attach_figure",
     ]
-    assert figures[0]["media_type"] == "image/png"
+    assert all(d["parent_id"] == "analyse-1" for d in analyst)
+    chips = [d for n, d in events if n == "figure"]
+    assert [d["figure_id"] for d in chips] == [CHART_ID]
+    assert chips[0]["media_type"] == "application/json"
+    assert chips[0]["name"] == "fig-result"
 
 
 @respx.mock
-async def test_plot_before_get_runs_is_refused(deps: TurnDeps) -> None:
+async def test_run_python_before_get_runs_is_refused(deps: TurnDeps) -> None:
     respx.get(RUNS_URL + REF_ID).mock(
         return_value=httpx.Response(200, json=_status(REF_ID, "study"))
     )
@@ -223,19 +248,20 @@ async def test_plot_before_get_runs_is_refused(deps: TurnDeps) -> None:
     def model_fn(messages, info: AgentInfo) -> ModelResponse:
         calls["n"] += 1
         if calls["n"] == 1:
-            return _call("plot", request="energy_flows")
-        seen["plot"] = _last_part(messages, "plot", ToolReturnPart).content
+            return _call("run_python", script="print(1)")
+        seen["python"] = _last_part(messages, "run_python", ToolReturnPart).content
         return _final(info, "ResultsFailure", {"error": "no network"})
 
     with results_agent.override(model=FunctionModel(model_fn)):
         outcome = await run_results_analyst(deps, run_ids=[REF_ID], usage=RunUsage())
 
     assert isinstance(outcome, ResultsFailure)
-    assert "get_runs first" in seen["plot"]["error"]
+    assert "get_runs first" in seen["python"]["error"]
+    assert deps.executor.calls == []  # type: ignore[union-attr]
 
 
 @respx.mock
-async def test_a_run_without_a_network_is_reported_not_drawn(deps: TurnDeps) -> None:
+async def test_a_run_without_a_network_is_reported(deps: TurnDeps) -> None:
     respx.get(RUNS_URL + REF_ID).mock(
         return_value=httpx.Response(200, json=_status(REF_ID, "reference"))
     )
@@ -251,10 +277,7 @@ async def test_a_run_without_a_network_is_reported_not_drawn(deps: TurnDeps) -> 
         calls["n"] += 1
         if calls["n"] == 1:
             return _call("get_runs")
-        if calls["n"] == 2:
-            seen["runs"] = _last_part(messages, "get_runs", ToolReturnPart).content
-            return _call("plot", request="energy_flows", runs=[TIGHT_ID])
-        seen["plot"] = _last_part(messages, "plot", ToolReturnPart).content
+        seen["runs"] = _last_part(messages, "get_runs", ToolReturnPart).content
         return _final(info, "ResultsFailure", {"error": "tight-cap has no network"})
 
     with results_agent.override(model=FunctionModel(model_fn)):
@@ -264,7 +287,72 @@ async def test_a_run_without_a_network_is_reported_not_drawn(deps: TurnDeps) -> 
 
     assert isinstance(outcome, ResultsFailure)
     assert seen["runs"]["not_ready"] == [f"{TIGHT_ID} (tight-cap): no network yet"]
-    assert "has no network to draw" in seen["plot"]["error"]
+
+
+@respx.mock
+async def test_a_rejected_chart_is_retried_with_the_findings(deps: TurnDeps) -> None:
+    """A 422 from the figure back-channel is a ModelRetry carrying the
+    validator's findings, so the analyst rewrites and attaches again."""
+    respx.get(RUNS_URL + REF_ID).mock(
+        return_value=httpx.Response(200, json=_status(REF_ID, "study"))
+    )
+    attempts = {"n": 0}
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        attempts["n"] += 1
+        if attempts["n"] == 1:
+            return httpx.Response(
+                422, json={"detail": "option.series[0].datasetId: no such dataset"}
+            )
+        return httpx.Response(
+            201,
+            json={
+                "figure_id": CHART_ID,
+                "name": "fig-result",
+                "caption": "",
+                "media_type": "application/json",
+            },
+        )
+
+    respx.post(f"{BASE}/figures").mock(side_effect=respond)
+    calls = {"n": 0}
+    seen: dict[str, object] = {}
+
+    def model_fn(messages, info: AgentInfo) -> ModelResponse:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return _call("get_runs")
+        if calls["n"] == 2:
+            return _call(
+                "write_file", path=".pypsa-app/charts/fig-result.json", content="{}"
+            )
+        if calls["n"] in (3, 4):
+            if calls["n"] == 4:
+                seen["retry"] = str(messages[-1].parts[-1].content)
+            return _call(
+                "attach_figure",
+                path=".pypsa-app/charts/fig-result.json",
+                name="fig-result",
+            )
+        return _final(
+            info,
+            "ResultsBrief",
+            {
+                "run_ids": [REF_ID],
+                "primary_run_id": REF_ID,
+                "figures": [
+                    {"anchor": "fig-result", "figure_id": CHART_ID, "caption": ""}
+                ],
+                "plain_summary": "Done.",
+            },
+        )
+
+    with results_agent.override(model=FunctionModel(model_fn)):
+        outcome = await run_results_analyst(deps, run_ids=[REF_ID], usage=RunUsage())
+
+    assert isinstance(outcome, ResultsBrief)
+    assert attempts["n"] == 2
+    assert "no such dataset" in seen["retry"]
 
 
 async def test_an_empty_set_fails_without_a_model(deps: TurnDeps) -> None:
@@ -273,10 +361,31 @@ async def test_an_empty_set_fails_without_a_model(deps: TurnDeps) -> None:
     assert isinstance(outcome, ResultsFailure)
 
 
+async def test_a_request_is_passed_to_the_analyst(deps: TurnDeps) -> None:
+    seen: dict[str, str] = {}
+
+    def model_fn(messages, info: AgentInfo) -> ModelResponse:
+        seen["prompt"] = str(messages[0].parts[-1].content)
+        return _final(info, "ResultsFailure", {"error": "scripted"})
+
+    with results_agent.override(model=FunctionModel(model_fn)):
+        await run_results_analyst(
+            deps,
+            run_ids=[REF_ID],
+            request="battery cycling over the year",
+            usage=RunUsage(),
+        )
+
+    assert "Request: battery cycling over the year" in seen["prompt"]
+    assert f"Primary run: {REF_ID}" in seen["prompt"]
+
+
 def test_the_analyst_is_registered_for_the_context_tab() -> None:
     spec = SUBAGENTS["results_analyst"]
 
     assert spec.agent is results_agent
     assert spec.source == "src/agent/results_analyst.py"
     assert "fig-dispatch-weeks" in spec.instructions
-    assert "compare_scenarios" in spec.instructions
+    # The chart contract rides with the instructions.
+    assert "figure.json" in RESULTS_INSTRUCTIONS
+    assert "datasetId" in RESULTS_INSTRUCTIONS

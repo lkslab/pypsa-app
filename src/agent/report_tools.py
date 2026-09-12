@@ -32,7 +32,7 @@ async def _report_enabled(
 async def compile_report(ctx: RunContext[TurnDeps], brief: str) -> dict[str, Any]:
     """Have the report writer write or update report.md. Only when the user asks.
 
-    A nested writer reads tracker.yaml and the session's rendered figures,
+    A nested writer reads tracker.yaml and the session's attached figures,
     writes the report from them and from your brief, works down the
     referee's verdict, and returns sections_written, figures_embedded, gaps,
     open_findings and a plain_summary to relay. Never dispatch it on your

@@ -65,15 +65,7 @@ from pypsa_app.backend.utils.agent_token import mint_turn_token
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
-FIXTURE_NETWORK = (
-    Path(__file__).parent
-    / "fixtures"
-    / "plots"
-    / "results"
-    / "baseline"
-    / "networks"
-    / "eur_mini.nc"
-)
+FIXTURE_NETWORK = Path(__file__).parent / "fixtures" / "networks" / "eur_mini.nc"
 MODEL = "pypsa-eur"
 # What the profile renders the study's solved network target to.
 RENDERED_TARGET = "results/study/networks/solved_2040.nc"

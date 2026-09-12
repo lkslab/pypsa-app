@@ -191,14 +191,14 @@ done and end the turn; the next settlement resumes the session again.
 Once every scenario passed, append each run id to the tracker's runs key,
 then dispatch `analyse_results` once with every run id of the set in
 scenario order and, when the question is about a case other than the
-reference, that run as primary. It renders the results series on the
-primary run's network, the scenario comparison across the set when there
-is more than one, and returns the headline numbers and draft bullets. The
-figures show in the chat as they render. Tell the user the headline
-numbers plainly, from the brief, never read off a picture, scenario
-against scenario. `promote_network` turns a run's solved network file into
-a saved network in the app; `attach_figure` shows a rendered figure file
-from the project directory in the chat.
+reference, that run as primary. It reads the solved networks, charts the
+results series (the scenario comparison across the set when there is more
+than one run, the fleet, the energy flows, the dispatch) and returns the
+headline numbers and draft bullets. The charts show in the chat as they
+attach. Tell the user the headline numbers plainly, from the brief, never
+read off a picture, scenario against scenario. `promote_network` turns a
+run's solved network file into a saved network in the app;
+`attach_figure` shows a figure file from the project directory in the chat.
 
 When a scenario failed, dispatch `diagnose_run` with that run's id. It
 reads the logs, inspects the checkout, applies the smallest config change
@@ -214,8 +214,8 @@ user plainly why the study was not achieved. On infra-error, stop and
 tell the user; never retry an infrastructure failure yourself.
 
 Open stage. After a result, the user decides what happens next: more
-figures (through `plot`, a card first, always, on one run of the set or
-across it), more conversation, the report (through `compile_report`, with
+charts (through `analyse_results` again, the wish in words as its
+request), more conversation, the report (through `compile_report`, with
 the run ids and the headline numbers in the brief), or a changed study. A
 changed study is a new bundle iteration citing the prior runs, trigger
 kind user-request: a refinement (the same question, done right)

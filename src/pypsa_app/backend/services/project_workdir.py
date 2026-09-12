@@ -16,7 +16,7 @@ import logging
 import os
 import re
 import shutil
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
 from pypsa_app.backend.errors import DomainError, UnsupportedSourceError
@@ -71,6 +71,18 @@ def under_projects_root(path: Path) -> bool:
     return path.resolve().is_relative_to(settings.projects_path.resolve())
 
 
+SNAKEMAKE_CACHE_DIR = ".snakemake-cache"
+
+
+def snakemake_cache_dir() -> Path:
+    """The app-wide snakemake cache root (not created here).
+
+    Dot-prefixed, so it can't collide with a UUID-named project dir and never
+    shows up in a listing.
+    """
+    return settings.projects_path / SNAKEMAKE_CACHE_DIR
+
+
 def has_workflow_clone(project: Project) -> bool:
     """True when the workdir has been materialized as a workflow checkout."""
     return (project_dir(project) / ".git").exists()
@@ -87,7 +99,7 @@ def exclude_app_dir(path: Path, *, best_effort: bool = False) -> None:
     checkout's own tracked content and this is the app's business alone. The one
     shared write path for a fresh clone (`workspace.clone_workspace`), a
     registered directory (`project_registry.register_project_dir`), and a run's
-    prepared workdir (`run_local._prepare_workdir`).
+    prepared workdir (`tasks/run_flow.py`'s `prepare` task).
 
     best_effort swallows a write failure (logged instead) rather than raising:
     for a registered directory a read-only `.git` costs the user a dirty status
@@ -112,11 +124,6 @@ def exclude_app_dir(path: Path, *, best_effort: bool = False) -> None:
 def app_dir(project: Project) -> Path:
     """The app-owned dir inside the checkout. Pure path math, no I/O."""
     return project_dir(project) / APP_DIR
-
-
-def snkmt_db_path(project: Project) -> Path:
-    """The snkmt database the project's latest local run logs into."""
-    return app_dir(project) / "snkmt.db"
 
 
 def ensure_app_dir(project: Project) -> Path:
@@ -229,12 +236,36 @@ def delete_project_dir(project: Project) -> None:
 def _resolve_visible(root: Path, rel_path: str, *, must_exist: bool) -> Path:
     """Resolve a key inside root, refusing escapes and dot-prefixed segments.
 
-    Dot-prefixed segments are checked on the resolved path, so traversal
-    tricks like data/../.git cannot sneak past the listing's hiding rule.
+    The key is checked lexically (no ".." or dot-prefixed segment) and its
+    parent must resolve inside root. Checking the key, not the resolved target,
+    is what lets the one sanctioned symlink through: a leaf pointing into
+    `snakemake_cache_dir()` returns its resolved target (not the live link, so a
+    post-check symlink flip can't retarget a later open). Every other symlink is
+    resolved and re-checked, so an alias resolving onto a dot segment (`.git`,
+    `.pypsa-app`) is refused like a direct dot-prefixed key.
     """
-    path = validate_path(root / rel_path, base_dir=root, must_exist=must_exist)
-    rel = path.relative_to(root.resolve())
-    if any(part.startswith(".") for part in rel.parts):
+    candidate = root / rel_path
+    if rel_path in ("", "."):
+        return validate_path(candidate, base_dir=root, must_exist=must_exist)
+
+    parts = Path(rel_path).parts
+    if any(part == ".." for part in parts):
+        raise InvalidPathError(403, "Access denied: Path outside allowed directory")
+    validate_path(candidate.parent, base_dir=root, must_exist=False)
+    if any(part.startswith(".") for part in parts):
+        raise InvalidPathError(404, f"File not found: {candidate.name}")
+
+    leaf = candidate.parent.resolve() / candidate.name
+    if leaf.is_symlink():
+        target = leaf.resolve()
+        if target.is_relative_to(snakemake_cache_dir().resolve()):
+            if must_exist and not target.exists():
+                raise InvalidPathError(404, f"File not found: {leaf.name}")
+            return target
+
+    path = validate_path(candidate, base_dir=root, must_exist=must_exist)
+    hidden = path.relative_to(root.resolve()).parts
+    if any(part.startswith(".") for part in hidden):
         raise InvalidPathError(404, f"File not found: {path.name}")
     return path
 
@@ -242,9 +273,10 @@ def _resolve_visible(root: Path, rel_path: str, *, must_exist: bool) -> Path:
 def list_workdir(project: Project, rel_path: str = "") -> list[WorkdirEntry]:
     """The direct children of one workdir directory, dirs first.
 
-    Dot-prefixed names stay hidden, which keeps .git, .snakemake and .pypsa-app
-    out of the listing. Escapes and dot segments 404 exactly like file
-    resolution, and symlinks are reported by what they point at.
+    Dot-prefixed names stay hidden (.git, .snakemake, .pypsa-app); escapes and
+    dot segments 404 as in file resolution. Children are keyed on the request
+    path, not the resolved target: a `directory()` cache hit resolves outside
+    root, so relative-to-root math on the target would raise.
     """
     root = project_dir(project)
     if rel_path == "" and not root.is_dir():
@@ -252,7 +284,7 @@ def list_workdir(project: Project, rel_path: str = "") -> list[WorkdirEntry]:
     target = _resolve_visible(root, rel_path, must_exist=True)
     if not target.is_dir():
         raise InvalidPathError(404, f"Not a directory: {target.name}")
-    rel = target.relative_to(root.resolve())
+    rel = Path(rel_path)
     entries = []
     with os.scandir(target) as children:
         for child in children:
@@ -284,16 +316,20 @@ def write_workdir_file(
 
     Needs the checkout to exist, since a write into an empty project dir would
     leave `workspace.clone_workspace` with a non-empty target it refuses to
-    clone into.
+    clone into. A key that already exists as a symlink is unlinked first, so the
+    upload lands in a fresh file instead of writing through the link.
     """
     root = project_dir(project)
     # Key first, so an escape is refused as one whether or not a clone exists.
-    path = _resolve_visible(root, rel_path, must_exist=False)
-    rel = path.relative_to(root.resolve())
+    _resolve_visible(root, rel_path, must_exist=False)
     if not has_workflow_clone(project):
         msg = "workspace not ready"
         raise WorkspaceNotReadyError(msg)
+    rel = Path(rel_path)
+    path = root.resolve() / rel
     path.parent.mkdir(parents=True, exist_ok=True)
+    if path.is_symlink():
+        path.unlink()
     try:
         size = stream_to_file_with_limit(chunks, path, max_bytes)
     except Exception:
@@ -309,11 +345,14 @@ def promote_network(
 
     Copies the source into a temp path and imports that copy, so the source
     file is never touched. Every promotion is its own network, including a
-    second promotion of the same output.
+    second promotion of the same output. The display name comes from the request
+    key, not `source.name`: a cache hit resolves to an opaque blob name with
+    neither the caller's suffix nor a meaningful filename.
     """
     source = resolve_workdir_file(project, rel_path)
+    display_name = PurePosixPath(rel_path).name
     try:
-        suffix = check_source_suffix(source.name)
+        suffix = check_source_suffix(display_name)
     except UnsupportedSourceError as exc:
         msg = f"{exc}, got: {rel_path}"
         raise UnsupportedSourceError(msg) from exc
@@ -322,7 +361,7 @@ def promote_network(
     try:
         return import_network_file(
             tmp,
-            original_filename=source.name,
+            original_filename=display_name,
             user_id=user.id,
             db=db,
             source_run_id=run.id if run else None,

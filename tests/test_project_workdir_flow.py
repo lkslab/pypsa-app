@@ -1,7 +1,7 @@
 """Project-required run creation and keyed dispatch, end to end.
 
-The pinning and payload rules run against a mocked client. The full lifecycle
-runs a real run-workflow-local flow against a throwaway local git remote, with
+The pinning and payload rules run against a fake compute backend. The full
+lifecycle runs the real run flow against a throwaway local git remote, with
 only pixi faked (a trivial always-succeeds shim on PATH) so no real snakemake
 executes.
 """
@@ -25,13 +25,13 @@ from pypsa_app.backend.database import new_session
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.models import Project, SnakedispatchBackend
 from pypsa_app.backend.services.project_workdir import project_dir
-from tests.helpers.flows import (
-    create_project,
-    create_project_full,
-    local_git_origin,
-    mock_snakedispatch_client,
-    wait_for_submit_calls,
+from snakedispatch.models import JobStatusResponse
+from tests.helpers.compute import (
+    FakeComputeBackend,
+    install_fake_backend,
+    wait_for_create_calls,
 )
+from tests.helpers.flows import create_project, create_project_full, local_git_origin
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -53,7 +53,7 @@ WORKFLOW = "https://github.com/PyPSA/pypsa-eur"
 OTHER_WORKFLOW = "https://github.com/PyPSA/pypsa-earth"
 
 
-# --- pinning and payload, against a mocked client ------------------------
+# --- pinning and payload, against a fake compute backend -----------------
 
 
 @pytest.fixture
@@ -68,11 +68,27 @@ def add_backend(db: Session) -> SnakedispatchBackend:
     return b
 
 
+def _terminal_backend(monkeypatch: pytest.MonkeyPatch) -> FakeComputeBackend:
+    """A fake compute backend for the flow to submit through.
+
+    Submission happens inside the flow (in the background), not on the
+    route, so this patches ``compute_backend_for`` rather than the registry.
+    A terminal status lets each submission return without entering the
+    flow's monitor loop.
+    """
+    return install_fake_backend(
+        monkeypatch,
+        FakeComputeBackend(
+            [JobStatusResponse(job_id="x", state="exited", exit_code=0)]
+        ),
+    )
+
+
 def _pin_and_clone(project_id: str, workflow_url: str) -> None:
     """Pin the project directly and drop a marker clone on disk.
 
     Only ``has_workflow_clone``'s presence check needs satisfying here: these
-    tests dispatch through a mocked Snakedispatch client, which never touches
+    tests dispatch through a fake compute backend, which never touches
     the local tree.
     """
     with new_session() as session:
@@ -93,7 +109,7 @@ def test_unpinned_project_without_a_workspace_is_409(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     add_backend(db)
-    mock_snakedispatch_client(monkeypatch)
+    _terminal_backend(monkeypatch)
     client = TestClient(app)
     project_id = create_project(client)
 
@@ -107,7 +123,7 @@ def test_pinned_project_without_a_clone_on_disk_is_409(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     add_backend(db)
-    mock_snakedispatch_client(monkeypatch)
+    _terminal_backend(monkeypatch)
     client = TestClient(app)
     project_id = create_project(client)
     with new_session() as session:
@@ -125,7 +141,7 @@ def test_pinned_project_with_a_clone_dispatches_the_pinned_workflow(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     add_backend(db)
-    mock = mock_snakedispatch_client(monkeypatch)
+    fake = _terminal_backend(monkeypatch)
     client = TestClient(app)
     project_id = create_project(client)
     _pin_and_clone(project_id, WORKFLOW)
@@ -134,12 +150,12 @@ def test_pinned_project_with_a_clone_dispatches_the_pinned_workflow(
 
     assert res.status_code == 201, res.text
     # Submission happens inside the flow, in the background.
-    wait_for_submit_calls(mock, 1)
-    payload = mock.create_job.call_args[0][1]
-    assert payload["workdir_path"] == str(provisioned_dir(project_id))
-    # No trace of the retired cache/import machinery.
+    wait_for_create_calls(fake, 1)
+    spec = fake.created[0][1]
+    assert spec.workdir_path == str(provisioned_dir(project_id))
+    # JobCreate has no cache/import fields for them to leak onto.
     for gone in ("cache", "cache_key", "cache_dirs", "import_networks", "local_path"):
-        assert gone not in payload
+        assert not hasattr(spec, gone)
 
 
 def test_a_body_still_carrying_workflow_or_git_ref_changes_nothing(
@@ -149,7 +165,7 @@ def test_a_body_still_carrying_workflow_or_git_ref_changes_nothing(
     client's body still carrying them is ignored, and a pinned project
     dispatches its own pinned workflow regardless of what the body claims."""
     add_backend(db)
-    mock = mock_snakedispatch_client(monkeypatch)
+    fake = _terminal_backend(monkeypatch)
     client = TestClient(app)
     project_id = create_project(client)
     _pin_and_clone(project_id, WORKFLOW)
@@ -164,18 +180,16 @@ def test_a_body_still_carrying_workflow_or_git_ref_changes_nothing(
     )
 
     assert res.status_code == 201, res.text
-    wait_for_submit_calls(mock, 1)
-    assert mock.create_job.call_args[0][1]["workdir_path"] == str(
-        provisioned_dir(project_id)
-    )
+    wait_for_create_calls(fake, 1)
+    assert fake.created[0][1].workdir_path == str(provisioned_dir(project_id))
 
 
-# --- full lifecycle, against a real run-workflow-local flow ---------------
+# --- full lifecycle, against the real run flow ---------------------------
 
 
 @pytest.fixture
 def local_app(tmp_path, monkeypatch: pytest.MonkeyPatch):
-    """A local-mode app whose runs execute the real run-workflow-local flow.
+    """A local-mode app whose runs execute the real run flow.
 
     A trivial always-succeeds pixi shim goes on PATH, so a submitted run
     reaches COMPLETED without needing pixi or snakemake installed.

@@ -13,8 +13,9 @@ Environment variables for PyPSA App.
 | `KNOWLEDGE_DIR` | Directory to read the assistant's knowledge base from instead of the bundled tree, e.g. a local zygon-knowledge checkout. Read in place, cards are re-read on every call. | - | both |
 | `MAP_STYLE_URL` | MapLibre style URL used for the map lens in light mode | `https://tiles.openfreemap.org/styles/positron` | both |
 | `MAP_STYLE_URL_DARK` | MapLibre style URL used for the map lens in dark mode | `https://tiles.openfreemap.org/styles/dark` | both |
-| `DEFAULT_WORKFLOW_REPO` | Default workflow repo checked out for a new project workspace. | `https://github.com/PyPSA/pypsa-eur` | both |
-| `DEFAULT_WORKFLOW_REF` | Commit checked out when a workspace falls back to the default workflow repo and the request names no ref. Empty disables the pin. | `a6c45e5a2d926ba9a5566cba24d905cff9f89939` | both |
+| `DEFAULT_WORKFLOW_REPO` | Default workflow repo checked out for a new project workspace. | `https://github.com/lkslab/pypsa-eur` | both |
+| `DEFAULT_WORKFLOW_REF` | Ref cloned when a workspace falls back to the default repo. Bump together with the workflows/pypsa-eur submodule. | `82b13507314c2fbc5dd8b6c3a3ea99198ad98488` | both |
+| `WORKFLOW_REPO_TOKEN` | Read token for the default workflow repo only, never sent to any other repo. | - | both |
 | `CORS_ORIGINS` | Comma-separated list of allowed CORS origins for the separate frontend | `http://localhost:5173,http://localhost:5174` | server |
 
 ## Observability
@@ -62,9 +63,9 @@ Environment variables for PyPSA App.
 
 | Variable | Description | Default | Mode |
 |----------|-------------|---------|------|
-| `RUN_CONCURRENCY` | How many workflow runs execute at once. The HPC wrapper flow only submits and polls, so a server worker can afford far more than one. | `1` | both |
+| `RUN_CONCURRENCY` | How many workflow runs execute at once. Every run, local or HPC, only launches and polls a compute backend job, so a server worker can afford far more than one. | `1` | both |
 | `RUN_SYNC_INTERVAL` | Interval in seconds between background run-reconciliation cycles (the crash net that catches a run whose flow never got to report its own terminal status) | `10.0` | server |
-| `PIXI_PATH` | Pixi executable a local-mode run uses to execute snakemake. A bare name is resolved via PATH; a full path bypasses PATH lookup. | `pixi` | both |
+| `PIXI_PATH` | Pixi executable the local compute backend uses to run snakemake in-process. A bare name is resolved via PATH; a full path bypasses PATH lookup. | `pixi` | both |
 | `RUN_MAX_QUEUE_AGE` | Maximum seconds a run may stay QUEUED before the reconcile loop fails the run with a 'no worker' reason | `1800` | server |
 | `RUN_MAX_DURATION` | Maximum seconds a run may stay RUNNING before the reconcile loop stops and fails the run | `259200` | server |
 | `CALLBACK_URL_ALLOWED_DOMAINS` | Comma-separated list of allowed domains for run callback URLs (e.g. hooks.myorg.dev,example.com). Callbacks are rejected unless the host matches. Empty disables callbacks entirely. | `` | server |

@@ -280,9 +280,17 @@ async def promote_network_impl(
 
 
 async def attach_figure_impl(
-    deps: TurnDeps, path: str, name: str, caption: str = ""
+    deps: TurnDeps,
+    path: str,
+    name: str,
+    caption: str = "",
+    figure_id: str | None = None,
 ) -> dict[str, Any]:
-    """Post a project-dir figure file to the back-channel, returning its reference."""
+    """Post a project-dir figure file to the back-channel, returning its reference.
+
+    `figure_id` names a chart of this session to replace in place, the edit
+    path for a revised `figure.json`.
+    """
     _, root = _require_project_dir(deps)
     target = _safe_path(root, path)
     try:
@@ -290,16 +298,21 @@ async def attach_figure_impl(
     except OSError as e:
         msg = f"Could not read {path!r}: {e}"
         raise ModelRetry(msg) from e
+    form_data = {"name": name, "caption": caption}
+    if figure_id is not None:
+        form_data["figure_id"] = figure_id
     try:
         response = await deps.http.post(
             f"{deps.app_base_url}/api/v1/agent/figures",
             headers=_headers(deps),
-            data={"name": name, "caption": caption},
+            data=form_data,
             files={"file": (Path(path).name, data)},
         )
     except httpx.HTTPError as e:
         msg = f"Could not attach the figure: {e}"
         raise ModelRetry(msg) from e
     if not response.is_success:
+        # A 422 carries one rejection finding per line (JSON path plus fix),
+        # the figure.json validator's output verbatim.
         raise ModelRetry(_back_channel_error(response))
     return json_dict(response)

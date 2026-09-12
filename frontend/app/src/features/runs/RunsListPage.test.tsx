@@ -4,6 +4,7 @@
  * server gets the plain "not enabled" line. Both branches are invisible to tsc.
  */
 import { render, screen, waitFor } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it } from "vitest"
 import { AuthProvider } from "@/stores/auth-provider"
 import { LIST_META, ME, RUN, VERSION, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
@@ -96,5 +97,60 @@ describe("RunsListPage dirty marker", () => {
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Run actions" })).toBeInTheDocument(),
     )
+  })
+})
+
+/**
+ * Runs are the assistant's to start now, so the page offers no launch or rerun.
+ * Viewing stays, and so do the lifecycle actions the assistant has no tool for
+ * (cancel, delete, publish).
+ */
+describe("RunsListPage without manual run creation", () => {
+  const setupRows = (rows: (typeof RUN)[]) => {
+    http.route("/api/v1/version/", { ...VERSION, mode: "local", auth_enabled: false, runs_enabled: true })
+    http.route("/api/v1/projects/", { data: [], meta: LIST_META })
+    http.route("/api/v1/runs/", {
+      data: rows,
+      meta: { ...LIST_META, total: rows.length, count: rows.length, statuses: [], backends: [] },
+    })
+    const Wrapper = wrapper(testQueryClient())
+    render(
+      <Wrapper>
+        <AuthProvider>
+          <RunsListPage />
+        </AuthProvider>
+      </Wrapper>,
+    )
+  }
+
+  it("offers no Launch run action in the header", async () => {
+    setupRows([runRow()])
+    await waitFor(() => expect(screen.getByText("abcdef12")).toBeInTheDocument())
+    expect(screen.queryByRole("button", { name: /launch run/i })).not.toBeInTheDocument()
+  })
+
+  it("points the empty state at the assistant instead of a launch button", async () => {
+    setupRows([])
+    expect(await screen.findByText(/ask the assistant to start a run/i)).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /launch run/i })).not.toBeInTheDocument()
+  })
+
+  it("keeps cancel on a live run but offers no rerun", async () => {
+    // The row menu only shows on a run the signed-in user may write to.
+    http.route("/api/v1/auth/me", ME)
+    setupRows([runRow({ status: "RUNNING", jobs_finished: 0, total_job_count: 2 })])
+    await userEvent.click(await screen.findByRole("button", { name: "Run actions" }))
+    expect(await screen.findByRole("menuitem", { name: /cancel/i })).toBeInTheDocument()
+    expect(screen.getByRole("menuitem", { name: /delete/i })).toBeInTheDocument()
+    expect(screen.queryByRole("menuitem", { name: /run again/i })).not.toBeInTheDocument()
+  })
+
+  it("offers delete but no rerun on a finished run", async () => {
+    http.route("/api/v1/auth/me", ME)
+    setupRows([runRow()])
+    await userEvent.click(await screen.findByRole("button", { name: "Run actions" }))
+    expect(await screen.findByRole("menuitem", { name: /delete/i })).toBeInTheDocument()
+    expect(screen.queryByRole("menuitem", { name: /run again/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole("menuitem", { name: /cancel/i })).not.toBeInTheDocument()
   })
 })

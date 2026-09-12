@@ -47,7 +47,7 @@ def check_agent_artifacts(
     project = session_project(db, context)
     session = context.turn.session
     run_prefixes = oracle_run_ids(db, session.id) if stage == "post-oracle" else []
-    verdicts = check_artifacts(project, session.id, stage, run_prefixes)
+    verdicts = check_artifacts(project, session.id, stage)
     report = verdicts["report.md"]
     tracker = verdicts["tracker.yaml"]
     return AgentArtifactCheckResponse(

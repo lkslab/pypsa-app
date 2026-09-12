@@ -5,13 +5,11 @@ from pathlib import Path
 
 import httpx
 import respx
-from pydantic_ai.messages import ModelResponse, ToolCallPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from pydantic_ai.models.test import TestModel
 
 from agent.interview import STUDY_CORE, STUDY_STAGES
 from agent.loop import turn_events, turn_sse
-from agent.plotter import plotter_agent
 from agent.schemas import (
     AppConfig,
     ExecConfig,
@@ -522,158 +520,6 @@ async def test_attach_figure_emits_figure_event(tmp_path: Path) -> None:
     assert created["figure_id"] == "aaaa1111.png"
     assert created["name"] == "Chart"
     assert created["media_type"] == "image/png"
-
-
-async def test_plot_result_with_figure_id_emits_figure_event() -> None:
-    """A plot tool result carrying figure_id must emit `figure` with interactive_id."""
-
-    def plotter_model_fn(messages: list, info: AgentInfo) -> ModelResponse:
-        tool_name = next(
-            t.name for t in info.output_tools if t.name.endswith("PlotOutcome")
-        )
-        return ModelResponse(
-            parts=[
-                ToolCallPart(
-                    tool_name=tool_name,
-                    args={
-                        "card_used": "assumptions",
-                        "plot_id": "assumptions",
-                        "figure_id": "1-assumptions/figure.png",
-                        "interactive_id": "1-assumptions/figure.html",
-                        "caption": "House assumptions for the study run.",
-                        "params": {},
-                        "numbers": {},
-                    },
-                )
-            ]
-        )
-
-    async def stream_model(messages, info: AgentInfo):
-        if len(messages) == 1:
-            args = json.dumps(
-                {
-                    "request": "show the house assumptions",
-                    "sources": ["8a3a2e6e-0000-0000-0000-000000000000"],
-                }
-            )
-            yield {0: DeltaToolCall(name="plot", json_args=args)}
-        else:
-            yield "Here is the figure."
-
-    request = TurnRequest(
-        session_id="s1",
-        message_id="m1",
-        prompt="plot the house assumptions",
-        model=ModelConfig(
-            model="claude-sonnet-4-5",
-            api_key="k",
-            base_url="https://api.anthropic.com/v1/",
-        ),
-        app=AppConfig(base_url="http://app:8000", turn_token="tok"),
-        project=ProjectDirInfo(
-            project_id="dead0000-0000-0000-0000-000000000000",
-            workflow_url="http://repo",
-            workdir="/nonexistent/projects/dead0000-0000-0000-0000-000000000000",
-            stage="post-oracle",
-        ),
-    )
-
-    with (
-        plotter_agent.override(model=FunctionModel(plotter_model_fn)),
-        agent.override(model=FunctionModel(stream_function=stream_model)),
-    ):
-        events = [e async for e in turn_events(request)]
-
-    created = next(d for n, d in events if n == "figure")
-    assert created["figure_id"] == "1-assumptions/figure.png"
-    assert created["interactive_id"] == "1-assumptions/figure.html"
-    # PlotOutcome itself carries neither field. The frontend's inline-image
-    # vs iframe branch keys off media_type, so a plot-rendered figure must
-    # carry a real one plus a non-empty name for the chip's label.
-    assert created["media_type"] == "image/png"
-    assert created["name"]
-
-
-@respx.mock
-async def test_nested_plotter_calls_stream_tagged_before_the_outer_result() -> None:
-    """The plotter's own list_cards call reaches the stream, parented on plot,
-    after plot's tool-call and before plot's tool-result; one figure chip."""
-    respx.get("http://app:8000/api/v1/agent/figures/cards").mock(
-        return_value=httpx.Response(200, json={"cards": [], "index": "# INDEX"})
-    )
-    nested_calls = {"n": 0}
-
-    def plotter_model_fn(messages: list, info: AgentInfo) -> ModelResponse:
-        nested_calls["n"] += 1
-        if nested_calls["n"] == 1:
-            return ModelResponse(parts=[ToolCallPart(tool_name="list_cards", args={})])
-        tool_name = next(
-            t.name for t in info.output_tools if t.name.endswith("PlotOutcome")
-        )
-        return ModelResponse(
-            parts=[
-                ToolCallPart(
-                    tool_name=tool_name,
-                    args={
-                        "card_used": "assumptions",
-                        "plot_id": "assumptions",
-                        "figure_id": "1-assumptions/figure.png",
-                        "interactive_id": "1-assumptions/figure.html",
-                        "caption": "House assumptions for the study run.",
-                        "params": {},
-                        "numbers": {},
-                    },
-                )
-            ]
-        )
-
-    async def stream_model(messages, info: AgentInfo):
-        if len(messages) == 1:
-            args = json.dumps(
-                {
-                    "request": "show the house assumptions",
-                    "sources": ["8a3a2e6e-0000-0000-0000-000000000000"],
-                }
-            )
-            yield {0: DeltaToolCall(name="plot", json_args=args)}
-        else:
-            yield "Here is the figure."
-
-    request = TurnRequest(
-        session_id="s1",
-        message_id="m1",
-        prompt="plot the house assumptions",
-        model=ModelConfig(
-            model="claude-sonnet-4-5",
-            api_key="k",
-            base_url="https://api.anthropic.com/v1/",
-        ),
-        app=AppConfig(base_url="http://app:8000", turn_token="tok"),
-        project=ProjectDirInfo(
-            project_id="dead0000-0000-0000-0000-000000000000",
-            workflow_url="http://repo",
-            workdir="/nonexistent/projects/dead0000-0000-0000-0000-000000000000",
-            stage="post-oracle",
-        ),
-    )
-
-    with (
-        plotter_agent.override(model=FunctionModel(plotter_model_fn)),
-        agent.override(model=FunctionModel(stream_function=stream_model)),
-    ):
-        events = [e async for e in turn_events(request)]
-
-    calls = [(n, d) for n, d in events if n in {"tool-call", "tool-result"}]
-    assert [(n, d["name"], d.get("agent")) for n, d in calls] == [
-        ("tool-call", "plot", None),
-        ("tool-call", "list_cards", "plotter"),
-        ("tool-result", "list_cards", "plotter"),
-        ("tool-result", "plot", None),
-    ]
-    plot_id = calls[0][1]["id"]
-    assert calls[1][1]["parent_id"] == plot_id
-    assert calls[2][1]["parent_id"] == plot_id
-    assert [n for n, _ in events].count("figure") == 1
 
 
 async def test_provider_error_becomes_error_event() -> None:

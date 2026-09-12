@@ -4,7 +4,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { queryClient } from "../query-client"
-import { api, unwrap, type AgentSessionCreate, type AgentSessionResponse } from "../client"
+import { api, unwrap, unwrapVoid, type AgentSessionCreate, type AgentSessionResponse } from "../client"
 import { keys } from "./keys"
 import { showApiError } from "./shared"
 
@@ -197,6 +197,42 @@ export function useSendAgentMessage(sessionId: string) {
       qc.invalidateQueries({ queryKey: keys.agentMessages(sessionId) })
     },
     onError: showApiError,
+  })
+}
+
+/**
+ * A figure.json artifact's raw content: an ECharts option plus the datasets it
+ * references. The route answers `unknown` (it's a passthrough of whatever the
+ * agent wrote, validated server-side), so the caller casts to `FigureSpec`.
+ */
+export function useFigureSpec(sessionId: string, figureId: string) {
+  return useQuery({
+    queryKey: keys.agentFigure(sessionId, figureId),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/agent/sessions/{session_id}/figures/{figure_id}", {
+          params: { path: { session_id: sessionId, figure_id: figureId } },
+        }),
+      ),
+    enabled: !!sessionId && !!figureId,
+  })
+}
+
+/**
+ * Tells the session a figure.json failed to render client-side (e.g. the
+ * tooltip probe threw), so the next turn's history carries the failure. A
+ * quiet beacon: no success toast, and a failed report shouldn't itself pop an
+ * error at the user on top of the render problem it's reporting.
+ */
+export function useReportFigureRenderFailure(sessionId: string) {
+  return useMutation({
+    mutationFn: async ({ figureId, error }: { figureId: string; error: string }) =>
+      unwrapVoid(
+        await api.POST("/api/v1/agent/sessions/{session_id}/figures/{figure_id}/render-failure", {
+          params: { path: { session_id: sessionId, figure_id: figureId } },
+          body: { error },
+        }),
+      ),
   })
 }
 

@@ -182,9 +182,15 @@ def pin_workspace_workflow(
     Returns the effective (url, ref) pin — the one just written, or the one
     already on the row — so a caller queues the clone for exactly that pin
     rather than the request's own (possibly stale or absent) ref.
+
+    A default-repo fallback (no workflow, unpinned project) with no explicit ref
+    pins settings.default_workflow_ref rather than None, so the clone lands on
+    the fork's known-good commit. An explicit workflow or ref is untouched.
     """
     workflow_url, effective_ref = resolve_workspace_workflow(project, workflow, ref)
     if project.workflow_url is None:
+        if not workflow and ref is None:
+            ref = settings.default_workflow_ref
         project.workflow_url = workflow_url
         project.workflow_ref = effective_ref
         db.commit()

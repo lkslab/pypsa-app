@@ -12,7 +12,7 @@ import pytest
 import yaml
 
 from agent.interview import CHAT, CONSULTANT, STUDY, STUDY_CORE, STUDY_STAGES
-from agent.plotter import PLOTTER_INSTRUCTIONS
+from agent.results_analyst import RESULTS_INSTRUCTIONS
 from pypsa_app.backend import settings as settings_module
 from pypsa_app.backend.models import AgentSession
 from pypsa_app.backend.services.agent.knowledge_docs import (
@@ -208,37 +208,41 @@ def test_subagents_index_names_each_with_its_tools() -> None:
         "diagnostician",
         "results_analyst",
         "report_writer",
-        "plotter",
     ]
-    assert rows[-1] == {"name": "plotter", "tools": ["list_cards", "render_card"]}
+    assert rows[3] == {
+        "name": "results_analyst",
+        "tools": ["get_runs", "run_python", "write_file", "attach_figure"],
+    }
     assert "get_topic_card" in rows[0]["tools"]
     assert "list_carriers" in rows[0]["tools"]
 
 
 def test_a_subagents_instructions_are_its_own_text() -> None:
-    doc = _doc("subagents/plotter/instructions")
+    doc = _doc("subagents/results_analyst/instructions")
 
     assert doc.kind == "instructions"
-    assert doc.path == "subagents/plotter/instructions"
-    assert doc.title == "plotter instructions"
-    assert doc.source == "src/agent/plotter.py"
-    assert doc.content == PLOTTER_INSTRUCTIONS.strip("\n") + "\n"
+    assert doc.path == "subagents/results_analyst/instructions"
+    assert doc.title == "results_analyst instructions"
+    assert doc.source == "src/agent/results_analyst.py"
+    assert doc.content == RESULTS_INSTRUCTIONS.strip("\n") + "\n"
 
 
 def test_a_subagents_tools_index_and_one_definition_render_as_documents() -> None:
-    index = _doc("subagents/plotter/tools")
-    one = _doc("subagents/plotter/tools/render_card")
+    index = _doc("subagents/results_analyst/tools")
+    one = _doc("subagents/results_analyst/tools/attach_figure")
 
     assert index.kind == "tools"
-    assert index.source == "src/agent/plotter.py"
+    assert index.source == "src/agent/results_analyst.py"
     assert [row["name"] for row in yaml.safe_load(index.content)] == [
-        "list_cards",
-        "render_card",
+        "get_runs",
+        "run_python",
+        "write_file",
+        "attach_figure",
     ]
-    assert one.path == "subagents/plotter/tools/render_card"
+    assert one.path == "subagents/results_analyst/tools/attach_figure"
     body = yaml.safe_load(one.content)
-    assert body["name"] == "render_card"
-    assert "plot_id" in body["parameters"]["properties"]
+    assert body["name"] == "attach_figure"
+    assert "figure_id" in body["parameters"]["properties"]
 
 
 @pytest.mark.parametrize(
@@ -247,10 +251,10 @@ def test_a_subagents_tools_index_and_one_definition_render_as_documents() -> Non
         "subagents/nope",
         "subagents/nope/tools",
         "subagents/plotter",
-        "subagents/plotter/knowledge",
-        "subagents/plotter/instructions/extra",
-        "subagents/plotter/tools/plot",
-        "subagents/plotter/tools/a/b",
+        "subagents/results_analyst/knowledge",
+        "subagents/results_analyst/instructions/extra",
+        "subagents/results_analyst/tools/plot",
+        "subagents/results_analyst/tools/a/b",
     ],
 )
 def test_subagent_paths_that_name_nothing_are_not_found(path: str) -> None:
@@ -258,7 +262,7 @@ def test_subagent_paths_that_name_nothing_are_not_found(path: str) -> None:
         _doc(path)
 
 
-def test_session_subagents_list_the_plotter_with_its_tools() -> None:
+def test_session_subagents_list_the_analyst_with_its_tools() -> None:
     summaries = asyncio.run(session_subagents(AgentSession()))
 
     assert [s.name for s in summaries] == [
@@ -267,10 +271,14 @@ def test_session_subagents_list_the_plotter_with_its_tools() -> None:
         "diagnostician",
         "results_analyst",
         "report_writer",
-        "plotter",
     ]
-    assert summaries[-1].source == "src/agent/plotter.py"
-    assert [t.name for t in summaries[-1].tools] == ["list_cards", "render_card"]
+    assert summaries[3].source == "src/agent/results_analyst.py"
+    assert [t.name for t in summaries[3].tools] == [
+        "get_runs",
+        "run_python",
+        "write_file",
+        "attach_figure",
+    ]
 
 
 def test_instructions_of_a_project_session_follow_its_stage(
@@ -303,9 +311,9 @@ def test_tools_of_a_project_session_follow_its_stage(tmp_path: Path) -> None:
     pre_bundle = {t.name for t in asyncio.run(session_tools(session, "pre-bundle"))}
     post_oracle = {t.name for t in asyncio.run(session_tools(session, "post-oracle"))}
 
-    assert "plot" not in scoping
+    assert "analyse_results" not in scoping
     assert "save_report" not in scoping
     assert {"read_artifact", "scope_question"} <= scoping
     assert "submit_bundle" in pre_bundle
-    assert "plot" not in pre_bundle
-    assert {"plot", "submit_bundle", "analyse_results"} <= post_oracle
+    assert "analyse_results" not in pre_bundle
+    assert {"submit_bundle", "analyse_results"} <= post_oracle

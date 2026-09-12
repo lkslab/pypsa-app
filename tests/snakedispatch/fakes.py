@@ -93,6 +93,7 @@ def write_fake_pixi(
     events_lines: Sequence[str] = (),
     sleep: float = 0.0,
     has_plugin: bool = True,
+    argv_log: Path | None = None,
 ) -> Path:
     """Write a fake `pixi` executable standing in for the real one in `run.sh`.
 
@@ -101,7 +102,9 @@ def write_fake_pixi(
     echoes `lines` to stdout (captured by the wrapper into `stdout.log`),
     appends `events_lines` to whatever path follows a `--logger-*-events`
     argument (only present when the plugin probe succeeded), sleeps `sleep`
-    seconds, then exits `exit_code`.
+    seconds, then exits `exit_code`. When `argv_log` is given, the snakemake
+    invocation also writes one line per argument it received, followed by a
+    final `SNAKEMAKE_OUTPUT_CACHE=<value or empty>` line, to that path.
     """
     echo_lines = "\n".join(f"echo {shlex.quote(line)}" for line in lines) or ":"
     echo_events = (
@@ -109,6 +112,15 @@ def write_fake_pixi(
             f'echo {shlex.quote(line)} >> "$events_path"' for line in events_lines
         )
         or ":"
+    )
+    log_argv = (
+        f"""\
+for arg in "$@"; do
+        echo "$arg" >> {shlex.quote(str(argv_log))}
+    done
+    echo "SNAKEMAKE_OUTPUT_CACHE=${{SNAKEMAKE_OUTPUT_CACHE:-}}" >> {shlex.quote(str(argv_log))}"""
+        if argv_log is not None
+        else ":"
     )
     script = f"""\
 #!/bin/bash
@@ -118,6 +130,7 @@ if [ "$cmd" = "python" ]; then
 fi
 if [ "$cmd" = "snakemake" ]; then
     shift 2
+    {log_argv}
     events_path=""
     while [ "$#" -gt 0 ]; do
         case "$1" in

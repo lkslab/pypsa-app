@@ -28,6 +28,8 @@ from pypsa_app.backend.models import (
     Project,
     Report,
     Run,
+    RunJob,
+    RunJobStatus,
     RunStatus,
     SnakedispatchBackend,
     User,
@@ -39,8 +41,9 @@ from pypsa_app.backend.services import backend_registry as registry_module
 from pypsa_app.backend.services.agent.artifacts import peek_artifact, write_artifact
 from pypsa_app.backend.services.project_workdir import project_dir, session_dir
 from pypsa_app.backend.settings import API_V1_PREFIX, settings
-from pypsa_app.backend.tasks import run_hpc
+from pypsa_app.backend.tasks import run_flow
 from pypsa_app.backend.utils.agent_token import mint_turn_token
+from snakedispatch.models import JobStatusResponse
 from tests.helpers.flows import local_git_origin
 
 pytestmark = pytest.mark.prefect
@@ -962,21 +965,20 @@ def _mark_workflow_cloned(project: Project) -> None:
 def _mock_client(
     monkeypatch, *, state: str = "exited", exit_code: int | None = 0
 ) -> Mock:
-    """A Snakedispatch client for the wrapper flow to submit a run through.
+    """A compute backend for the wrapper flow to submit a run through.
 
-    The wrapper flow resolves its client from ``client_for_backend``, so that
-    is what this patches rather than the registry. Defaults to a terminal
-    status so the flow returns as soon as it submits instead of entering its
-    poll loop with an unconfigured ``get_job``. The launcher is keyed by
-    whatever job id the caller picks, so the response just echoes it back.
+    The wrapper flow resolves its backend from ``compute_backend_for``, so
+    that is what this patches rather than the registry. Defaults to a
+    terminal status so the flow returns as soon as it submits instead of
+    entering its poll loop with an unconfigured ``status``. The launcher is
+    keyed by whatever job id the caller picks, so the response just echoes
+    it back.
     """
     client = Mock()
-    client.create_job.side_effect = lambda job_id, _payload: {
-        "job_id": job_id,
-        "state": state,
-        "exit_code": exit_code,
-    }
-    monkeypatch.setattr(run_hpc, "client_for_backend", lambda _backend: client)
+    client.create.side_effect = lambda job_id, _spec: JobStatusResponse(
+        job_id=job_id, state=state, exit_code=exit_code
+    )
+    monkeypatch.setattr(run_flow, "compute_backend_for", lambda _backend: client)
     return client
 
 
@@ -992,8 +994,8 @@ def test_agent_run_happy_path(
     agent_client: TestClient, db: Session, monkeypatch
 ) -> None:
     """The row's id is the wrapper flow's own run id at response time; the
-    Snakedispatch job id and the submitted payload only land once the flow
-    itself submits, in the background."""
+    submitted payload only lands once the flow itself submits, in the
+    background."""
     user = add_user(db, UserRole.ADMIN)
     token, session, project = _mint_turn_with_project(db, user)
     _mark_workflow_cloned(project)
@@ -1018,33 +1020,33 @@ def test_agent_run_happy_path(
     for _ in range(100):
         with new_session() as session_:
             run = session_.get(Run, run_id)
-        if run is not None and run.snakedispatch_job_id is not None:
+        if run is not None and run.status is RunStatus.COMPLETED:
             break
         time.sleep(0.05)
 
     assert run is not None
+    assert run.status is RunStatus.COMPLETED
     # The launcher is keyed by whatever job id the caller picks, so the
     # wrapper flow submits under the run's own id.
-    assert run.snakedispatch_job_id == run_id
+    assert client.create.call_args.args[0] == str(run_id)
     assert run.agent_session_id == session.id
     assert run.project_id == project.id
     assert run.snakemake_args == ["--cores", "4", "results/net.nc", "logs/run.log"]
     assert run.workflow == _WORKFLOW
 
-    # The payload carries the project's resolved workdir (the launcher
-    # executes the checkout already there, so no workflow URL is sent).
-    payload = client.create_job.call_args.args[1]
-    assert payload["workdir_path"] == str(project_dir(project))
-    assert payload["configfile"] == "config/test.yaml"
-    # Targets fold into the tail of snakemake_args, no targets field on the payload.
-    assert payload["snakemake_args"] == [
+    # The spec carries the project's resolved workdir (the launcher executes
+    # the checkout already there, so no workflow URL is sent).
+    spec = client.create.call_args.args[1]
+    assert spec.workdir_path == str(project_dir(project))
+    assert spec.configfile == "config/test.yaml"
+    # Targets fold into the tail of snakemake_args; JobCreate has no targets
+    # or local_path field for them to leak onto in the first place.
+    assert spec.snakemake_args == [
         "--cores",
         "4",
         "results/net.nc",
         "logs/run.log",
     ]
-    assert "targets" not in payload
-    assert "local_path" not in payload
 
 
 def test_agent_run_local_backend_dispatches_the_flow(
@@ -1052,7 +1054,7 @@ def test_agent_run_local_backend_dispatches_the_flow(
 ) -> None:
     """The local branch maps targets and links the session same as the HPC
     branch, but dispatches through run_dispatch onto the run-workflow-local
-    flow instead of a SnakedispatchClient."""
+    flow instead of a ComputeBackend."""
     user = add_user(db, UserRole.ADMIN)
     origin = local_git_origin()
     token, session, project = _mint_turn_with_project(db, user, workflow_url=origin)
@@ -1075,7 +1077,6 @@ def test_agent_run_local_backend_dispatches_the_flow(
     run_id = uuid.UUID(body["run_id"])
 
     run = db.get(Run, run_id)
-    assert run.snakedispatch_job_id is None
     assert run.agent_session_id == session.id
     assert run.project_id == project.id
     assert run.workflow == origin
@@ -1144,7 +1145,6 @@ def test_agent_run_on_a_registered_project_runs_the_directory_in_place(
     assert r.status_code == 201, r.text
     run = db.get(Run, uuid.UUID(r.json()["run_id"]))
     assert run.workflow == repo
-    assert run.snakedispatch_job_id is None
 
 
 def test_agent_run_on_a_registered_project_rejects_a_remote_backend(
@@ -1274,6 +1274,9 @@ def test_agent_run_status_reads_the_row(agent_client: TestClient, db: Session) -
         "submission": None,
         "configfile": None,
         "siblings": [],
+        "status_reason": None,
+        "error": None,
+        "failed_job": None,
     }
 
 
@@ -1283,7 +1286,7 @@ def test_agent_run_status_of_a_failed_run_carries_the_log_tail(
     """The diagnostician reads the same lines the resume message shows."""
     from pypsa_app.backend.api.routes.agent.backchannel import runs as runs_module
 
-    monkeypatch.setattr(runs_module, "log_tail", lambda run, registry: "boom: rule x")
+    monkeypatch.setattr(runs_module, "log_tail", lambda run: "boom: rule x")
     user = add_user(db, UserRole.ADMIN)
     token, session, _ = _mint_turn_with_project(db, user)
     backend = _add_backend(db)
@@ -1761,6 +1764,7 @@ def test_agent_workspace_without_workflow_falls_back_to_the_default_workflow(
     # materializing window.
     db.refresh(project)
     assert project.workflow_url == settings.default_workflow_repo
+    assert project.workflow_ref == settings.default_workflow_ref
 
 
 def test_agent_workspace_request_ref_wins_over_the_default_pin(
@@ -1989,7 +1993,7 @@ def test_a_fresh_project_session_hands_the_model_the_scoping_toolset(
         "compile_report",
     } <= names
     assert {
-        "plot",
+        "analyse_results",
         "submit_bundle",
         "run_shell",
         "save_report",
@@ -2014,7 +2018,7 @@ def test_a_settled_tracker_moves_the_session_to_the_pre_bundle_toolset(
 
     names = {t["name"] for t in r.json()}
     assert "submit_bundle" in names
-    assert "plot" not in names
+    assert "analyse_results" not in names
     assert "run_shell" not in names
     assert "Stage: pre-bundle." in doc.json()["content"]
 
@@ -2033,9 +2037,13 @@ def test_a_session_lists_its_subagents_with_their_tools(
         "diagnostician",
         "results_analyst",
         "report_writer",
-        "plotter",
     ]
-    assert [t["name"] for t in r.json()[-1]["tools"]] == ["list_cards", "render_card"]
+    assert [t["name"] for t in r.json()[3]["tools"]] == [
+        "get_runs",
+        "run_python",
+        "write_file",
+        "attach_figure",
+    ]
 
 
 def test_a_strangers_subagents_are_404(
@@ -2058,4 +2066,49 @@ def test_a_session_without_a_project_lacks_the_exec_tools(
     assert r.status_code == 200
     names = {t["name"] for t in r.json()}
     assert "run_shell" not in names
-    assert "plot" not in names
+    assert "analyse_results" not in names
+
+
+def test_agent_run_status_carries_status_reason_error_and_failed_job(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, session, _ = _mint_turn_with_project(db, user)
+    backend = _add_backend(db)
+    run = Run(
+        id=uuid.uuid4(),
+        user_id=user.id,
+        backend_id=backend.id,
+        agent_session_id=session.id,
+        workflow="x",
+        status=RunStatus.FAILED,
+        error="solve_network failed",
+        status_reason="The run exceeded the maximum allowed duration and was stopped",
+    )
+    db.add(run)
+    db.commit()
+    db.add(
+        RunJob(
+            run_id=run.id,
+            snakemake_job_id=1,
+            rule="solve_network",
+            status=RunJobStatus.FAILED,
+            error_message="boom",
+        )
+    )
+    db.commit()
+
+    r = agent_client.get(
+        f"{AGENT_PREFIX}/runs/{run.id}",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 200
+    body = r.json()
+    assert body["status_reason"] == (
+        "The run exceeded the maximum allowed duration and was stopped"
+    )
+    assert body["error"] == "solve_network failed"
+    assert body["failed_job"]["snakemake_job_id"] == 1
+    assert body["failed_job"]["rule"] == "solve_network"
+    assert body["failed_job"]["error_message"] == "boom"

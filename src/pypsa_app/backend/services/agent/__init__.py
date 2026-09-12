@@ -1,1 +1,1 @@
-"""Agent-facing services: sessions, turns, plots, reports, artifacts."""
+"""Agent-facing services: sessions, turns, figures, reports, artifacts."""

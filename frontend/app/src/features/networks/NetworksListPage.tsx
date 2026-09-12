@@ -8,7 +8,6 @@ import {
   Lock,
   MoreHorizontal,
   Pencil,
-  Play,
   Plus,
   Trash2,
   User,
@@ -203,18 +202,10 @@ export default function NetworksListPage() {
         title="Networks"
         description="Browse, inspect and solve energy system networks."
         actions={
-          <>
-            <Button variant="outline" onClick={openAddNetwork}>
-              <Plus className="size-4" />
-              Import network
-            </Button>
-            {runsEnabled && (
-              <Button onClick={() => showDialog({ kind: "newRun" })}>
-                <Play className="size-4" />
-                Launch run
-              </Button>
-            )}
-          </>
+          <Button onClick={openAddNetwork}>
+            <Plus className="size-4" />
+            Import network
+          </Button>
         }
       >
         {activeRuns > 0 && (
