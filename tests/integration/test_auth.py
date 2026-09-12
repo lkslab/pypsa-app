@@ -74,7 +74,11 @@ def test_register_creates_a_pending_user_that_cannot_log_in(
     registered = anon.post("/api/v1/auth/register", json=credentials)
     assert registered.status_code == 201, registered.text
     assert registered.json()["username"] == credentials["username"]
-    assert registered.json()["role"] == "pending"
+    # Role (instance-wide admin capability) and status (account lifecycle) are
+    # split: a fresh self-registration is an ordinary member, just not yet
+    # active.
+    assert registered.json()["role"] == "member"
+    assert registered.json()["status"] == "pending"
 
     # Correct credentials, but the account still awaits an admin. 403, not 401,
     # because the account is real and the caller proved it owns it.
@@ -83,6 +87,57 @@ def test_register_creates_a_pending_user_that_cannot_log_in(
         json={"identifier": credentials["username"], "password": _TEST_PASSWORD},
     )
     assert login.status_code == 403, login.text
+
+
+def test_approve_then_disable_then_enable_gate_login(
+    api: httpx.Client, anon: httpx.Client
+) -> None:
+    """The admin-side account lifecycle, each step checked at login.
+
+    `approve` moves pending -> active and login starts working; `disable`
+    revokes that regardless of role, `.../deactivate` no longer exists; `enable`
+    restores it. Chained in one test because each step's login check is the
+    only black-box evidence the previous admin action actually landed.
+    """
+    suffix = uuid4().hex[:8]
+    credentials = {
+        "username": f"lifecycle-{suffix}",
+        "email": f"lifecycle-{suffix}@example.com",
+        "password": _TEST_PASSWORD,
+    }
+    registered = anon.post("/api/v1/auth/register", json=credentials)
+    assert registered.status_code == 201, registered.text
+    user_id = registered.json()["id"]
+
+    def _login() -> httpx.Response:
+        return anon.post(
+            "/api/v1/auth/login",
+            json={"identifier": credentials["username"], "password": _TEST_PASSWORD},
+        )
+
+    assert _login().status_code == 403, "a pending account must not be able to log in"
+
+    approved = api.post(f"/api/v1/admin/users/{user_id}/approve")
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["status"] == "active"
+    assert approved.json()["role"] == "member"
+
+    login = _login()
+    assert login.status_code == 200, login.text
+
+    disabled = api.post(f"/api/v1/admin/users/{user_id}/disable")
+    assert disabled.status_code == 200, disabled.text
+    assert disabled.json()["status"] == "disabled"
+
+    disabled_login = _login()
+    assert disabled_login.status_code == 403, disabled_login.text
+
+    enabled = api.post(f"/api/v1/admin/users/{user_id}/enable")
+    assert enabled.status_code == 200, enabled.text
+    assert enabled.json()["status"] == "active"
+
+    reenabled_login = _login()
+    assert reenabled_login.status_code == 200, reenabled_login.text
 
 
 def test_login_with_a_wrong_password_is_401(
@@ -111,6 +166,7 @@ def test_me_returns_the_signed_in_admin(api: httpx.Client) -> None:
     body = response.json()
     assert body["username"] == BOOTSTRAP_USER["username"]
     assert body["role"] == "admin"
+    assert body["status"] == "active"
 
 
 @pytest.mark.parametrize(

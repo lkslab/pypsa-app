@@ -135,7 +135,7 @@ def _ensure_oidc_user_approved(api: httpx.Client) -> dict[str, Any]:
     and re-approving an active user is not a state this suite needs to cover.
     """
     user = _find_oidc_user(api)
-    if user["role"] != "pending":
+    if user["status"] != "pending":
         return user
     approved = api.post(f"/api/v1/admin/users/{user['id']}/approve")
     assert approved.status_code == 200, approved.text
@@ -173,13 +173,14 @@ def test_callback_rejects_a_state_with_no_matching_cookie(
 def test_oidc_login_provisions_then_approval_grants_a_working_session(
     base_url: str, api: httpx.Client
 ) -> None:
-    """The full arc, JIT (or find), approve idempotently, log in as role "user".
+    """The full arc, JIT (or find), approve idempotently, log in as an active member.
 
     Split into three actions rather than one linear flow, since a warm stack
     may already have the fixture user approved from a prior run, the first
     login below then just logs it straight in instead of landing on
     `error=pending`. Either way, by the end a fresh login carries a session
-    that authenticates as role "user".
+    that authenticates as role "member", status "active": JIT-provisioned
+    users never get the admin role.
     """
     first = _complete_oidc_login(base_url)
     assert first.status_code == 307, first.text
@@ -191,7 +192,8 @@ def test_oidc_login_provisions_then_approval_grants_a_working_session(
     ), f"unexpected first-login redirect: {first_location!r}"
 
     approved = _ensure_oidc_user_approved(api)
-    assert approved["role"] == "user"
+    assert approved["role"] == "member"
+    assert approved["status"] == "active"
 
     second = _complete_oidc_login(base_url)
     assert second.status_code == 307, second.text
@@ -205,4 +207,5 @@ def test_oidc_login_provisions_then_approval_grants_a_working_session(
     assert me.status_code == 200, me.text
     body = me.json()
     assert body["email"] == OIDC_USER_EMAIL
-    assert body["role"] == "user"
+    assert body["role"] == "member"
+    assert body["status"] == "active"
