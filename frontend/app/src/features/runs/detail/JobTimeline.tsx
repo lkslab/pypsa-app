@@ -59,6 +59,8 @@ function TimeAxis({
       <TickLines ticks={ticks} />
       {ticks
         .filter((tick) => tick.percent <= 90)
+        // Drop ticks that would collide with the failure marker's own label.
+        .filter((tick) => failedPercent === null || Math.abs(tick.percent - failedPercent) > 15)
         .map((tick) => (
           <span
             key={tick.percent}
@@ -72,7 +74,11 @@ function TimeAxis({
         <>
           <FailureMarker percent={failedPercent} />
           <span
-            className="absolute top-0.5 -translate-x-full pr-1 text-2xs whitespace-nowrap text-destructive"
+            className={cn(
+              "absolute top-0.5 text-2xs whitespace-nowrap text-destructive",
+              // Near the left edge, a right-aligned label would translate off the axis - flip sides.
+              failedPercent < 50 ? "pl-1" : "-translate-x-full pr-1",
+            )}
             style={{ left: `${failedPercent}%` }}
           >
             failed {formatSeconds(failedElapsedSeconds)}
