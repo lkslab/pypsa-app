@@ -50,6 +50,7 @@ from pypsa_app.backend.services.callback import (
     pending_callback,
     send_async,
 )
+from pypsa_app.backend.services.compute import JobNotFoundError
 from pypsa_app.backend.services.project_workdir import project_dir
 from pypsa_app.backend.services.run_control import cancel_prefect_run
 from pypsa_app.backend.services.run_dispatch import dispatch_adoption
@@ -354,9 +355,13 @@ def _probe_candidates(
     Blocking (sync compute backends), run off the event loop by the caller.
     Any successful status response — ``queued``, ``running`` or ``exited``
     alike — means adoptable: an exited job still needs its final drain and
-    finalize, which the adoption flow does. Any failure to resolve or probe
-    means dead. ``compute_backend_for`` is reached as a module attribute so a
-    test's patched registry covers the probe too.
+    finalize, which the adoption flow does. Dead means *proven* gone: a
+    ``JobNotFoundError``, or a candidate with no workdir or backend row left
+    to probe through. Any other failure (a launcher still booting after the
+    very restart that made the heartbeat stale) proves nothing about the
+    process, so the row is left untouched — its heartbeat stays stale and the
+    next pass probes again. ``compute_backend_for`` is reached as a module
+    attribute so a test's patched registry covers the probe too.
     """
     adoptable: list[uuid.UUID] = []
     dead: list[uuid.UUID] = []
@@ -372,13 +377,14 @@ def _probe_candidates(
         try:
             backend = backend_registry.compute_backend_for(backend_row)
             backend.status(str(candidate.run_id), candidate.workdir)
+        except JobNotFoundError:
+            dead.append(candidate.run_id)
         except Exception:
-            logger.info(
-                "Adoption probe found run %s's job gone",
+            logger.warning(
+                "Adoption probe for run %s failed, retrying next pass",
                 candidate.run_id,
                 exc_info=True,
             )
-            dead.append(candidate.run_id)
         else:
             adoptable.append(candidate.run_id)
     return adoptable, dead

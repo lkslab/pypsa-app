@@ -43,7 +43,7 @@ from pypsa_app.backend.services.backend_registry import (
     BackendRegistry,
 )
 from pypsa_app.backend.services.callback import PendingCallback
-from pypsa_app.backend.services.compute import JobNotFoundError
+from pypsa_app.backend.services.compute import ComputeError, JobNotFoundError
 from pypsa_app.backend.services.run_status import (
     REASON_NO_WORKER,
     REASON_RECORD_LOST,
@@ -690,6 +690,41 @@ async def test_reconcile_stale_heartbeat_with_dead_probe_crashes_worker_lost(
     async with get_client() as client:
         flow_run = await client.read_flow_run(flow_run_id)
     assert flow_run.state_type in (StateType.CANCELLING, StateType.CANCELLED)
+
+
+async def test_reconcile_transient_probe_error_leaves_the_row_for_the_next_pass(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A probe failing transiently (a launcher still booting after the very
+    restart that made the heartbeat stale) proves nothing about the process:
+    the row is neither crashed nor adopted, and the still-stale heartbeat
+    makes the next pass probe again."""
+    project, backend = add_project_and_backend(db)
+    flow_run_id = _new_flow_run()
+    await _set_state(flow_run_id, StateType.RUNNING)
+    run = add_run(
+        db,
+        run_id=flow_run_id,
+        callback_url="http://listener.invalid/hook",
+        project_id=project.id,
+        backend_id=backend.id,
+    )
+    stale = datetime.now(UTC).replace(tzinfo=None) - timedelta(seconds=200)
+    run.heartbeat_at = stale
+    db.commit()
+    install_fake_backend(
+        monkeypatch, FakeComputeBackend([ComputeError(503, "backend restarting")])
+    )
+    dispatched = _record_dispatches(monkeypatch)
+
+    callbacks = await run_reconcile.reconcile_runs()
+
+    assert callbacks == []
+    assert dispatched == []
+    with new_session() as fresh:
+        row = fresh.get(Run, run.id)
+        assert row.status == RunStatus.RUNNING
+        assert row.heartbeat_at == stale
 
 
 async def test_reconcile_missing_flow_run_with_fresh_heartbeat_is_adopted_state(
