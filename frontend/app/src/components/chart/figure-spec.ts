@@ -76,6 +76,7 @@ export function bindFigure(spec: FigureSpec, colorFor: (name: string) => string 
 export function probeTooltip(chart: ECharts): string | null {
   try {
     chart.dispatchAction({ type: "showTip", seriesIndex: 0, dataIndex: 0 })
+    chart.dispatchAction({ type: "hideTip" })
     return null
   } catch (error) {
     return error instanceof Error ? error.message : String(error)

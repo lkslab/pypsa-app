@@ -86,10 +86,11 @@ export function FigureCard({ sessionId, part }: { sessionId: string; part: Figur
     const failure = probeTooltip(chart)
     if (!failure) return
     setBroken(true)
-    const key = `${part.figure_id}:${failure}`
+    const truncated = failure.slice(0, RENDER_FAILURE_MAX_LENGTH)
+    const key = `${part.figure_id}:${truncated}`
     if (!wasFailureReported(key)) {
       markFailureReported(key)
-      reportFailure.mutate({ figureId: part.figure_id, error: failure })
+      reportFailure.mutate({ figureId: part.figure_id, error: truncated })
     }
   }
 

@@ -149,6 +149,17 @@ describe("probeTooltip", () => {
     expect(probeTooltip(chart(vi.fn()))).toBeNull()
   })
 
+  it("hides the tooltip again after a successful probe", () => {
+    const dispatchAction = vi.fn()
+    probeTooltip(chart(dispatchAction))
+    expect(dispatchAction).toHaveBeenNthCalledWith(1, {
+      type: "showTip",
+      seriesIndex: 0,
+      dataIndex: 0,
+    })
+    expect(dispatchAction).toHaveBeenNthCalledWith(2, { type: "hideTip" })
+  })
+
   it("returns the error message when dispatchAction throws", () => {
     const boom = vi.fn(() => {
       throw new Error("no series at index 0")

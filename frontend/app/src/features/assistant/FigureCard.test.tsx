@@ -125,6 +125,25 @@ describe("FigureCard", () => {
     expect(renderFailureRequests(fetch)[0]?.body).toEqual({ error: "showTip crashed" })
   })
 
+  it("truncates a probe failure over the render-failure length cap before reporting it", async () => {
+    const longMessage = "x".repeat(2500)
+    dispatchAction.mockImplementation(() => {
+      if (setOptionCalls < 1) return
+      throw new Error(longMessage)
+    })
+    const fetch = stubFetch()
+    fetch.route("/api/v1/agent/sessions/s1/figures/fig-long", SPEC)
+    fetch.route("/api/v1/agent/sessions/s1/figures/fig-long/render-failure", {}, 204)
+
+    renderCard(part({ figure_id: "fig-long" }))
+
+    expect(await screen.findByText("Tooltip broken")).toBeInTheDocument()
+    await waitFor(() => expect(renderFailureRequests(fetch)).toHaveLength(1))
+    const body = renderFailureRequests(fetch)[0]?.body as { error: string }
+    expect(body.error).toHaveLength(2000)
+    expect(body.error).toBe(longMessage.slice(0, 2000))
+  })
+
   it("does not double-report the same figure id and error on a remount", async () => {
     dispatchAction.mockImplementation(() => {
       if (setOptionCalls < 1) return
