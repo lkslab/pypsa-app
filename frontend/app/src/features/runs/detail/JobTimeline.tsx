@@ -55,7 +55,7 @@ function TimeAxis({
   failedElapsedSeconds: number | null
 }) {
   return (
-    <div className="relative h-6 border-l">
+    <div className="relative mr-3 h-6 border-l">
       <TickLines ticks={ticks} />
       {ticks
         .filter((tick) => tick.percent <= 90)
@@ -101,7 +101,7 @@ function JobBar({ job, view, now, onSelectJob }: { job: RunJob; view: JobsView; 
   return (
     <button
       type="button"
-      className={cn("absolute inset-y-1 rounded-xs", STATUS_BAR[job.status])}
+      className={cn("absolute inset-y-1 min-w-1.5 rounded-xs", STATUS_BAR[job.status])}
       style={{ left: `${geometry.left}%`, width: `${geometry.width}%` }}
       title={label}
       aria-label={label}
@@ -162,12 +162,14 @@ export function JobTimeline({
             </TableCell>
             <TableCell>{formatSeconds(lane.aggregate.wall_max_seconds)}</TableCell>
             <TableCell>{formatMb(lane.aggregate.peak_rss_mb)}</TableCell>
-            <TableCell className="relative h-6 border-l p-0">
-              <TickLines ticks={ticks} />
-              {failedPercent !== null && <FailureMarker percent={failedPercent} />}
-              {lane.jobs.map((job) => (
-                <JobBar key={job.snakemake_job_id} job={job} view={view} now={now} onSelectJob={onSelectJob} />
-              ))}
+            <TableCell className="p-0">
+              <div className="relative mr-3 h-6 border-l">
+                <TickLines ticks={ticks} />
+                {failedPercent !== null && <FailureMarker percent={failedPercent} />}
+                {lane.jobs.map((job) => (
+                  <JobBar key={job.snakemake_job_id} job={job} view={view} now={now} onSelectJob={onSelectJob} />
+                ))}
+              </div>
             </TableCell>
           </TableRow>
         ))}

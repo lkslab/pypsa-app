@@ -170,6 +170,36 @@ describe("barGeometry", () => {
     const domain = { start: NOW, end: NOW + 1000, span: 1000 }
     expect(barGeometry(job, domain, NOW)).toBeNull()
   })
+
+  it("caps a job ending after domain.end at the right edge", () => {
+    const domainStart = new Date("2026-01-01T00:00:00Z").getTime()
+    const domain = { start: domainStart, end: domainStart + 10_000, span: 10_000 }
+    const job = {
+      snakemake_job_id: 1,
+      rule: "solve",
+      status: "COMPLETED" as const,
+      started_at: new Date(domainStart + 5_000).toISOString(),
+      finished_at: new Date(domainStart + 20_000).toISOString(),
+    }
+    const geometry = barGeometry(job, domain, NOW)
+    expect(geometry?.left).toBe(50)
+    expect(geometry?.width).toBe(50)
+    expect((geometry?.left ?? 0) + (geometry?.width ?? 0)).toBe(100)
+  })
+
+  it("clamps left to 0 for a job starting before domain.start", () => {
+    const domainStart = new Date("2026-01-01T00:00:00Z").getTime()
+    const domain = { start: domainStart, end: domainStart + 10_000, span: 10_000 }
+    const job = {
+      snakemake_job_id: 1,
+      rule: "solve",
+      status: "COMPLETED" as const,
+      started_at: new Date(domainStart - 5_000).toISOString(),
+      finished_at: new Date(domainStart + 5_000).toISOString(),
+    }
+    const geometry = barGeometry(job, domain, NOW)
+    expect(geometry?.left).toBe(0)
+  })
 })
 
 describe("jobDuration", () => {

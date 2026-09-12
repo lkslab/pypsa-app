@@ -143,8 +143,12 @@ export function barGeometry(
   const start = toMs(job.started_at)
   if (start === null) return null
   const end = job.finished_at ? (toMs(job.finished_at) ?? now) : now
-  const left = ((start - domain.start) / domain.span) * 100
-  const width = Math.max(0.5, ((end - start) / domain.span) * 100)
+  const rawLeft = ((start - domain.start) / domain.span) * 100
+  const rawWidth = ((end - start) / domain.span) * 100
+  // A job that starts before the domain or runs past it (falling back to
+  // `now`) must still draw within the 0 to 100 the caller renders against.
+  const left = Math.min(Math.max(rawLeft, 0), 99.5)
+  const width = Math.min(Math.max(0.5, rawWidth), 100 - left)
   return { left, width }
 }
 

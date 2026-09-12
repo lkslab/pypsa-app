@@ -91,8 +91,10 @@ export function JobsTab({
             className="h-8 pl-8 text-sm"
           />
         </div>
-        <Badge variant="secondary">{data.jobs.length} jobs</Badge>
-        {totalFailed > 0 && <Badge variant="destructive">{totalFailed} failed</Badge>}
+        <div className="flex items-center gap-1">
+          <Badge variant="secondary">{data.jobs.length} jobs</Badge>
+          {totalFailed > 0 && <Badge variant="destructive">{totalFailed} failed</Badge>}
+        </div>
         <div className="ml-auto flex items-center gap-3 text-xs text-muted-foreground">
           <LegendSwatch swatchClassName="bg-primary" label="Completed" />
           <LegendSwatch swatchClassName="bg-destructive" label="Failed" />
