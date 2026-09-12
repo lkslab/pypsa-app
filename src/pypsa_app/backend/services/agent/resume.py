@@ -203,8 +203,8 @@ def _prepare_resume(
             "history": history,
             "prompt": text,
             "project_id": session.project_id,
-            "workflow_url": project.workflow_url if project else None,
-            "workdir": project_dir(project) if project else None,
+            "workflow_url": project.workflow_url,
+            "workdir": project_dir(project),
             "model": session.model,
             "instructions": session.instructions,
         }

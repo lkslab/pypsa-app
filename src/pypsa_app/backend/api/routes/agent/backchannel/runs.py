@@ -11,8 +11,9 @@ from pypsa_app.backend.api.deps import get_db
 from pypsa_app.backend.api.routes.agent.backchannel.auth import (
     TurnContext,
     get_turn_context,
+    require_editor,
 )
-from pypsa_app.backend.models import Project, Run
+from pypsa_app.backend.models import Run
 from pypsa_app.backend.schemas.agent import (
     AgentRunCreate,
     AgentRunCreatedResponse,
@@ -33,7 +34,7 @@ router = APIRouter()
 async def create_agent_run(
     body: AgentRunCreate,
     db: Annotated[Session, Depends(get_db)],
-    context: Annotated[TurnContext, Depends(get_turn_context)],
+    context: Annotated[TurnContext, Depends(require_editor)],
 ) -> AgentRunCreatedResponse:
     """Dispatch a run in the session's project workdir.
 
@@ -44,11 +45,7 @@ async def create_agent_run(
     """
     user = context.user
     session = context.turn.session
-    project = (
-        db.get(Project, session.project_id) if session.project_id is not None else None
-    )
-    if project is None:
-        raise HTTPException(409, "Session has no project to run against")
+    project = context.project
 
     # Snakedispatch has no targets field, so targets ride the tail of snakemake_args.
     snakemake_args = (body.snakemake_args or []) + (body.targets or []) or None

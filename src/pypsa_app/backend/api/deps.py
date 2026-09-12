@@ -1,10 +1,9 @@
 """FastAPI dependencies"""
 
-import enum
 import logging
 from collections.abc import Callable, Generator
 from dataclasses import dataclass, field
-from typing import Protocol, cast
+from typing import cast
 from uuid import UUID
 
 from fastapi import Depends, HTTPException, Path, Request
@@ -388,57 +387,6 @@ def require_run(
     return _dep
 
 
-class Unset(enum.Enum):
-    """Sentinel for an absent request field, distinct from an explicit null."""
-
-    UNSET = "unset"
-
-
-UNSET = Unset.UNSET
-
-
-class HasProjectId(Protocol):
-    """An update body carrying an optional project assignment.
-
-    ``model_fields_set`` is what separates an omitted field from an explicit
-    null, so it is part of the shape rather than an implementation detail.
-    Still used by the agent-session update body, which has not (yet) moved to
-    a project-role ladder of its own.
-    """
-
-    # Read-only members, so a pydantic model's plain attributes satisfy them.
-    @property
-    def project_id(self) -> UUID | None: ...
-
-    @property
-    def model_fields_set(self) -> set[str]: ...
-
-
-def resolve_project_assignment(
-    db: Session, user: User, owner_id: UUID, body: HasProjectId
-) -> UUID | Unset | None:
-    """The project a resource update should move to. UNSET when left untouched.
-
-    An absent ``project_id`` means the caller said nothing about attachment, an
-    explicit null detaches, and an id attaches. Either way it is the owner's
-    call alone, so a manage_all admin editing someone else's row can neither
-    file it under their own project nor detach it. Attaching further requires
-    a project the caller owns. Anything else is a 404, matching how a refused
-    project reads elsewhere.
-    """
-    if "project_id" not in body.model_fields_set:
-        return UNSET
-    if owner_id != user.id:
-        raise HTTPException(404, "Project not found")
-    project_id = body.project_id
-    if project_id is None:
-        return None
-    project = load_project(db, project_id)
-    if project is None or project.user_id != owner_id:
-        raise HTTPException(404, "Project not found")
-    return project_id
-
-
 def get_backend(
     permission: Permission,
 ) -> Callable[..., SnakedispatchBackend]:
@@ -486,7 +434,6 @@ def get_user(
 
 
 __all__ = [
-    "UNSET",
     "Authorized",
     "audit_admin_override",
     "get_active_user",
@@ -505,5 +452,4 @@ __all__ = [
     "require_run",
     "resolve_access",
     "resolve_owner_project",
-    "resolve_project_assignment",
 ]

@@ -331,7 +331,7 @@ def test_get_run_carries_stored_status_reason(app: FastAPI, db: Session) -> None
 def test_run_responses_carry_agent_session_id(app: FastAPI, db: Session) -> None:
     owner = admin_user(db)
     project = add_project(db, owner)
-    session = AgentSession(user_id=owner.id)
+    session = AgentSession(user_id=owner.id, project_id=project.id)
     db.add(session)
     db.commit()
     agent_run = add_run(db, project)

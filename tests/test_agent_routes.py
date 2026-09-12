@@ -24,6 +24,8 @@ from pypsa_app.backend.models import (
     AgentSession,
     Network,
     Project,
+    ProjectMember,
+    ProjectRole,
     Report,
     Run,
     RunJob,
@@ -37,12 +39,14 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
 from pypsa_app.backend.services import backend_registry as registry_module
 from pypsa_app.backend.services.agent.artifacts import peek_artifact, write_artifact
+from pypsa_app.backend.services.project import ensure_personal_project
 from pypsa_app.backend.services.project_workdir import project_dir, session_dir
 from pypsa_app.backend.settings import API_V1_PREFIX, settings
 from pypsa_app.backend.tasks import run_flow
 from pypsa_app.backend.utils.agent_token import mint_turn_token
 from snakedispatch.models import JobStatusResponse
 from tests.helpers.flows import local_git_origin
+from tests.helpers.users import add_member, authenticate_as
 
 pytestmark = pytest.mark.prefect
 
@@ -123,15 +127,15 @@ def _create_report(agent_client: TestClient, token: str) -> dict:
 
 
 def test_backchannel_creates_report(agent_client: TestClient, db: Session) -> None:
+    """A session created with no explicit project (the ordinary route's own
+    fallback) lands in the caller's personal project, and a report the agent
+    writes there follows."""
     test_user = add_user(db)
-    body = _create_report(agent_client, _mint_turn(db, test_user))
+    personal = ensure_personal_project(db, test_user)
+    body = _create_report(agent_client, _mint_turn(db, test_user, personal))
     report = db.get(Report, uuid.UUID(body["report_id"]))
     assert report is not None
     assert report.user_id == test_user.id
-    # A session outside any project falls back to the caller's personal one.
-    personal = db.scalar(
-        select(Project).where(Project.user_id == test_user.id, Project.is_personal)
-    )
     assert report.project_id == personal.id
     assert report.content["sections"][0]["title"] == "Findings"
 
@@ -143,6 +147,65 @@ def test_backchannel_report_joins_the_sessions_project(
     test_user = add_user(db)
     project = _add_project(db, test_user)
     body = _create_report(agent_client, _mint_turn(db, test_user, project))
+    report = db.get(Report, uuid.UUID(body["report_id"]))
+    assert report is not None
+    assert report.project_id == project.id
+
+
+def test_backchannel_member_removed_from_project_is_404_on_networks(
+    agent_client: TestClient, db: Session
+) -> None:
+    """The turn token still verifies, but the session owner's role is
+    re-resolved on every back-channel call, not cached from mint time."""
+    owner = add_user(db)
+    project = _add_project(db, owner)
+    member = add_user(db)
+    membership = add_member(db, project, member, ProjectRole.VIEWER)
+    token = _mint_turn(db, member, project)
+    db.delete(membership)
+    db.commit()
+
+    r = agent_client.get(
+        f"{AGENT_PREFIX}/networks", headers={"Authorization": f"Bearer {token}"}
+    )
+
+    assert r.status_code == 404
+
+
+def test_backchannel_viewer_token_reads_but_cannot_write(
+    agent_client: TestClient, db: Session
+) -> None:
+    owner = add_user(db)
+    project = _add_project(db, owner)
+    _mark_workflow_cloned(project)
+    viewer = add_user(db)
+    add_member(db, project, viewer, ProjectRole.VIEWER)
+    token = _mint_turn(db, viewer, project)
+
+    write = agent_client.post(
+        f"{AGENT_PREFIX}/reports",
+        json={"name": "R", "markdown": "## A\nx"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert write.status_code == 403
+
+    read = agent_client.get(
+        f"{AGENT_PREFIX}/artifacts/check", headers={"Authorization": f"Bearer {token}"}
+    )
+    assert read.status_code == 200
+
+
+def test_backchannel_editor_token_creates_a_report_in_the_sessions_project(
+    agent_client: TestClient, db: Session
+) -> None:
+    owner = add_user(db)
+    project = _add_project(db, owner)
+    editor = add_user(db)
+    add_member(db, project, editor, ProjectRole.EDITOR)
+    token = _mint_turn(db, editor, project)
+
+    body = _create_report(agent_client, token)
+
     report = db.get(Report, uuid.UUID(body["report_id"]))
     assert report is not None
     assert report.project_id == project.id
@@ -161,9 +224,9 @@ def _add_network(db: Session, owner: User, name: str, project: "Project") -> Net
     return network
 
 
-def _mint_turn(db: Session, user: User, project: "Project | None" = None) -> str:
-    """A session with one turn for the user, and the turn's token."""
-    session = AgentSession(user_id=user.id, project_id=project.id if project else None)
+def _mint_turn(db: Session, user: User, project: "Project") -> str:
+    """A session in ``project`` with one turn for the user, and the turn's token."""
+    session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.flush()
     turn = AgentMessage(session_id=session.id, role="user", parts={})
@@ -178,17 +241,6 @@ def _network_names(client: TestClient, token: str) -> set[str]:
     )
     assert r.status_code == 200, r.text
     return {n["name"] for n in r.json()}
-
-
-def test_backchannel_lists_networks(agent_client: TestClient, db: Session) -> None:
-    """A session outside any project still sees everything its owner has."""
-    test_user = add_user(db)
-    _add_network(db, test_user, "loose", _add_project(db, test_user))
-    _add_network(db, test_user, "in-a-project", _add_project(db, test_user))
-
-    names = _network_names(agent_client, _mint_turn(db, test_user))
-
-    assert names == {"loose", "in-a-project"}
 
 
 def test_backchannel_lists_only_the_sessions_project(
@@ -352,6 +404,71 @@ def test_other_users_session_is_404(agent_client, other_user_client) -> None:
     assert r.status_code == 404
 
 
+def _assert_every_route_is_404(agent_client: TestClient, session_id: str) -> None:
+    """Every read and write on someone else's session 404s, uniformly."""
+    assert (
+        agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/messages").status_code
+        == 404
+    )
+    assert (
+        agent_client.patch(
+            f"{AGENT_PREFIX}/sessions/{session_id}", json={"name": "x"}
+        ).status_code
+        == 404
+    )
+    assert (
+        agent_client.post(
+            f"{AGENT_PREFIX}/sessions/{session_id}/messages", json={"content": "hi"}
+        ).status_code
+        == 404
+    )
+    assert (
+        agent_client.get(
+            f"{AGENT_PREFIX}/sessions/{session_id}/events?message={uuid.uuid4()}"
+        ).status_code
+        == 404
+    )
+    assert (
+        agent_client.delete(f"{AGENT_PREFIX}/sessions/{session_id}").status_code == 404
+    )
+
+
+def test_a_stranger_is_404_on_every_route_of_someone_elses_session(
+    agent_client, other_user_client
+) -> None:
+    session_id = _create_session(agent_client)
+    _assert_every_route_is_404(other_user_client, session_id)
+
+
+def test_another_project_member_is_404_on_someone_elses_session(
+    app: FastAPI, agent_client: TestClient, db: Session
+) -> None:
+    """Project membership grants nothing here: a session is private to its
+    creator, not shared project state like a network or a report."""
+    project = _add_project(db, _caller(db))
+    session_id = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/", json={"name": "c", "project_id": str(project.id)}
+    ).json()["id"]
+    member = add_user(db)
+    add_member(db, project, member, ProjectRole.EDITOR)
+    authenticate_as(app, member)
+
+    _assert_every_route_is_404(agent_client, session_id)
+
+
+def test_an_admin_is_404_on_someone_elses_session(
+    app: FastAPI, agent_client: TestClient, db: Session
+) -> None:
+    """Even the admin capability stops at session privacy; the admin-only
+    door is routes/admin/sessions.py instead of a widened ordinary route."""
+    stranger = add_user(db)
+    authenticate_as(app, stranger)
+    session_id = _create_session(agent_client)
+    authenticate_as(app, _caller(db))
+
+    _assert_every_route_is_404(agent_client, session_id)
+
+
 def _put_in_project(db: Session, session_id: str, *, instance_visible: bool) -> None:
     session = db.get(AgentSession, uuid.UUID(session_id))
     project = Project(
@@ -365,14 +482,16 @@ def _put_in_project(db: Session, session_id: str, *, instance_visible: bool) -> 
     db.commit()
 
 
-def test_session_in_a_public_project_is_readable_by_a_stranger(
+def test_a_strangers_session_stays_hidden_even_in_a_public_project(
     agent_client, other_user_client, db: Session
 ) -> None:
+    """Session privacy is absolute: ``instance_visible`` only ever widens
+    project access, never who may reach someone else's session."""
     session_id = _create_session(agent_client)
     _put_in_project(db, session_id, instance_visible=True)
 
     r = other_user_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/messages")
-    assert r.status_code == 200
+    assert r.status_code == 404
 
 
 def test_session_in_a_private_project_stays_hidden(
@@ -380,37 +499,6 @@ def test_session_in_a_private_project_stays_hidden(
 ) -> None:
     session_id = _create_session(agent_client)
     _put_in_project(db, session_id, instance_visible=False)
-
-    r = other_user_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/messages")
-    assert r.status_code == 404
-
-
-def test_a_public_project_grants_reads_but_never_writes(
-    agent_client, other_user_client, db: Session
-) -> None:
-    session_id = _create_session(agent_client)
-    _put_in_project(db, session_id, instance_visible=True)
-
-    assert (
-        other_user_client.patch(
-            f"{AGENT_PREFIX}/sessions/{session_id}", json={"model": None}
-        ).status_code
-        == 404
-    )
-    assert (
-        other_user_client.delete(f"{AGENT_PREFIX}/sessions/{session_id}").status_code
-        == 404
-    )
-
-
-def test_detaching_a_session_takes_the_reader_s_access_away(
-    agent_client, other_user_client, db: Session
-) -> None:
-    session_id = _create_session(agent_client)
-    _put_in_project(db, session_id, instance_visible=True)
-    session = db.get(AgentSession, uuid.UUID(session_id))
-    session.project_id = None
-    db.commit()
 
     r = other_user_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/messages")
     assert r.status_code == 404
@@ -432,31 +520,11 @@ def _caller(db: Session) -> User:
 
 def _add_project(db: Session, owner: User) -> Project:
     project = Project(user_id=owner.id, name="p")
+    project.members.append(ProjectMember(user_id=owner.id, role=ProjectRole.OWNER))
     db.add(project)
     db.commit()
+    db.refresh(project)
     return project
-
-
-def test_session_attach_detach_and_move(agent_client, db: Session) -> None:
-    session_id = _create_session(agent_client)
-    first = _add_project(db, _caller(db))
-    second = _add_project(db, _caller(db))
-
-    attached = agent_client.patch(
-        f"{AGENT_PREFIX}/sessions/{session_id}", json={"project_id": str(first.id)}
-    )
-    assert attached.status_code == 200
-    assert attached.json()["project_id"] == str(first.id)
-
-    moved = agent_client.patch(
-        f"{AGENT_PREFIX}/sessions/{session_id}", json={"project_id": str(second.id)}
-    )
-    assert moved.json()["project_id"] == str(second.id)
-
-    detached = agent_client.patch(
-        f"{AGENT_PREFIX}/sessions/{session_id}", json={"project_id": None}
-    )
-    assert detached.json()["project_id"] is None
 
 
 def test_session_created_with_instructions_returns_them(agent_client) -> None:
@@ -519,28 +587,6 @@ def test_session_patch_blank_instructions_stores_null(agent_client) -> None:
 
     assert r.status_code == 200
     assert r.json()["instructions"] is None
-
-
-def test_patching_only_the_project_leaves_the_model_alone(
-    agent_client, db: Session, monkeypatch
-) -> None:
-    """The two fields share a body, so neither may reset the other."""
-    import pypsa_app.backend.settings as settings_module
-
-    monkeypatch.setattr(settings_module.settings, "agent_llm_models", "model-a")
-    session_id = _create_session(agent_client)
-    agent_client.patch(
-        f"{AGENT_PREFIX}/sessions/{session_id}", json={"model": "model-a"}
-    )
-    project = _add_project(db, _caller(db))
-
-    res = agent_client.patch(
-        f"{AGENT_PREFIX}/sessions/{session_id}", json={"project_id": str(project.id)}
-    )
-
-    assert res.status_code == 200
-    assert res.json()["model"] == "model-a"
-    assert res.json()["project_id"] == str(project.id)
 
 
 def test_session_rename(agent_client) -> None:
@@ -611,33 +657,15 @@ def test_renaming_another_users_session_is_404(agent_client, other_user_client) 
     assert r.status_code == 404
 
 
-def test_session_patch_without_project_id_leaves_the_attachment(
+def test_omitted_project_id_lands_in_the_personal_project(
     agent_client, db: Session
 ) -> None:
-    session_id = _create_session(agent_client)
-    project = _add_project(db, _caller(db))
-    agent_client.patch(
-        f"{AGENT_PREFIX}/sessions/{session_id}", json={"project_id": str(project.id)}
-    )
+    personal = ensure_personal_project(db, _caller(db))
 
-    res = agent_client.patch(f"{AGENT_PREFIX}/sessions/{session_id}", json={})
+    res = agent_client.post(f"{AGENT_PREFIX}/sessions/", json={"name": "c"})
 
-    assert res.status_code == 200
-    assert res.json()["project_id"] == str(project.id)
-
-
-def test_attaching_a_session_to_someone_elses_project_is_404(
-    agent_client, db: Session
-) -> None:
-    session_id = _create_session(agent_client)
-    stranger_project = _add_project(db, add_user(db))
-
-    res = agent_client.patch(
-        f"{AGENT_PREFIX}/sessions/{session_id}",
-        json={"project_id": str(stranger_project.id)},
-    )
-
-    assert res.status_code == 404
+    assert res.status_code == 201
+    assert res.json()["project_id"] == str(personal.id)
 
 
 def test_a_session_can_be_created_inside_a_project(agent_client, db: Session) -> None:
@@ -652,9 +680,10 @@ def test_a_session_can_be_created_inside_a_project(agent_client, db: Session) ->
 
 
 def test_creating_a_session_in_someone_elses_project_is_404(
-    agent_client, db: Session
+    app: FastAPI, agent_client, db: Session
 ) -> None:
     stranger_project = _add_project(db, add_user(db))
+    authenticate_as(app, add_user(db))
 
     res = agent_client.post(
         f"{AGENT_PREFIX}/sessions/",
@@ -664,15 +693,43 @@ def test_creating_a_session_in_someone_elses_project_is_404(
     assert res.status_code == 404
 
 
-def test_session_list_filters_by_project_and_by_unassigned(
-    agent_client, db: Session
+def test_viewer_creating_a_session_is_403(
+    app: FastAPI, agent_client, db: Session
 ) -> None:
-    project = _add_project(db, _caller(db))
-    inside = _create_session(agent_client)
-    loose = _create_session(agent_client)
-    agent_client.patch(
-        f"{AGENT_PREFIX}/sessions/{inside}", json={"project_id": str(project.id)}
+    project = _add_project(db, add_user(db))
+    viewer = add_user(db)
+    add_member(db, project, viewer, ProjectRole.VIEWER)
+    authenticate_as(app, viewer)
+
+    res = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/", json={"name": "c", "project_id": str(project.id)}
     )
+
+    assert res.status_code == 403
+
+
+def test_editor_creating_a_session_succeeds(
+    app: FastAPI, agent_client, db: Session
+) -> None:
+    project = _add_project(db, add_user(db))
+    editor = add_user(db)
+    add_member(db, project, editor, ProjectRole.EDITOR)
+    authenticate_as(app, editor)
+
+    res = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/", json={"name": "c", "project_id": str(project.id)}
+    )
+
+    assert res.status_code == 201
+    assert res.json()["project_id"] == str(project.id)
+
+
+def test_session_list_filters_by_project(agent_client, db: Session) -> None:
+    project = _add_project(db, _caller(db))
+    inside = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/", json={"name": "in", "project_id": str(project.id)}
+    ).json()["id"]
+    _create_session(agent_client)
 
     in_project = agent_client.get(
         f"{AGENT_PREFIX}/sessions/",
@@ -680,13 +737,8 @@ def test_session_list_filters_by_project_and_by_unassigned(
             "filter_q": f'{{"type":"in","field":"project","values":["{project.id}"]}}'
         },
     )
-    unassigned = agent_client.get(
-        f"{AGENT_PREFIX}/sessions/",
-        params={"filter_q": '{"type":"in","field":"project","values":["none"]}'},
-    )
 
     assert [s["id"] for s in in_project.json()] == [inside]
-    assert [s["id"] for s in unassigned.json()] == [loose]
 
 
 def test_post_message_starts_turn(agent_client, app: FastAPI, monkeypatch) -> None:
@@ -727,6 +779,27 @@ def _post(agent_client, session_id: str, content: str) -> httpx.Response:
     return agent_client.post(
         f"{AGENT_PREFIX}/sessions/{session_id}/messages", json={"content": content}
     )
+
+
+def test_viewer_demoted_after_starting_a_session_gets_403_on_next_message(
+    app: FastAPI, agent_client, db: Session, stub_turn
+) -> None:
+    """Ownership alone is not enough to keep posting: the project role is
+    re-checked on every turn, not just at creation."""
+    project = _add_project(db, add_user(db))
+    editor = add_user(db)
+    member = add_member(db, project, editor, ProjectRole.EDITOR)
+    authenticate_as(app, editor)
+    session_id = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/", json={"name": "c", "project_id": str(project.id)}
+    ).json()["id"]
+    assert _post(agent_client, session_id, "hello").status_code == 200
+
+    member.role = ProjectRole.VIEWER
+    db.commit()
+
+    r = _post(agent_client, session_id, "again")
+    assert r.status_code == 403
 
 
 def _name(agent_client, session_id: str) -> str:
@@ -864,11 +937,11 @@ def test_events_for_orphaned_streaming_message_self_heals(
     assert orphan.status == "interrupted"
 
 
-def test_a_project_reader_does_not_self_heal_someone_else_s_orphan(
+def test_a_stranger_cannot_reach_or_self_heal_someone_else_s_orphan(
     agent_client, other_user_client, db: Session
 ) -> None:
-    """Reading through a public project stays a read, so the row is left alone
-    for its owner to heal."""
+    """A stranger 404s outright, project visibility notwithstanding, and never
+    touches the orphaned row: that stays for its owner to heal."""
     session_id = _create_session(agent_client)
     _put_in_project(db, session_id, instance_visible=True)
     orphan = AgentMessage(
@@ -878,11 +951,10 @@ def test_a_project_reader_does_not_self_heal_someone_else_s_orphan(
     db.commit()
     db.refresh(orphan)
 
-    with other_user_client.stream(
-        "GET", f"{AGENT_PREFIX}/sessions/{session_id}/events?message={orphan.id}"
-    ) as resp:
-        body = "".join(chunk for chunk in resp.iter_text())
-    assert "event: done" in body
+    r = other_user_client.get(
+        f"{AGENT_PREFIX}/sessions/{session_id}/events?message={orphan.id}"
+    )
+    assert r.status_code == 404
 
     db.refresh(orphan)
     assert orphan.status == "streaming"
@@ -1093,18 +1165,6 @@ def test_agent_run_local_backend_dispatches_the_flow(
     assert run.workflow == origin
     # Targets fold into the tail of snakemake_args, same mapping as the HPC path.
     assert run.snakemake_args == ["--cores", "4", "results/net.nc"]
-
-
-def test_agent_run_without_project_is_409(
-    agent_client: TestClient, db: Session
-) -> None:
-    user = add_user(db, UserRole.ADMIN)
-    _add_backend(db)
-    token = _mint_turn(db, user)
-
-    r = _submit_run(agent_client, token, configfile="config/test.yaml")
-
-    assert r.status_code == 409
 
 
 def test_agent_run_without_pinned_workflow_is_409(
@@ -1404,21 +1464,6 @@ def test_agent_promote_creates_network_with_provenance(
     assert network.source_run_id == run.id
 
 
-def test_agent_promote_without_project_is_409(
-    agent_client: TestClient, db: Session
-) -> None:
-    user = add_user(db, UserRole.ADMIN)
-    token = _mint_turn(db, user)
-
-    r = agent_client.post(
-        f"{AGENT_PREFIX}/networks/promote",
-        json={"path": "results/net.nc"},
-        headers={"Authorization": f"Bearer {token}"},
-    )
-
-    assert r.status_code == 409
-
-
 # --- owner-facing artifact routes -------------------------------------------
 
 
@@ -1486,15 +1531,6 @@ def test_a_strangers_artifact_read_is_404(
     assert r.status_code == 404
 
 
-def test_artifact_read_without_a_project_is_409(agent_client: TestClient) -> None:
-    session_id = _create_session(agent_client)
-
-    r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/artifacts/report.md")
-
-    assert r.status_code == 409
-    assert r.json()["detail"] == "Session has no project"
-
-
 def test_owner_artifact_check_reports_two_verdicts_and_passed(
     agent_client: TestClient, db: Session
 ) -> None:
@@ -1522,15 +1558,6 @@ def test_artifact_check_bad_stage_is_422(agent_client: TestClient, db: Session) 
     )
 
     assert r.status_code == 422
-
-
-def test_artifact_check_without_a_project_is_409(agent_client: TestClient) -> None:
-    session_id = _create_session(agent_client)
-
-    r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/artifacts/check")
-
-    assert r.status_code == 409
-    assert r.json()["detail"] == "Session has no project"
 
 
 def test_a_strangers_artifact_check_is_404(
@@ -1661,20 +1688,6 @@ def test_agent_workspace_second_create_is_409(
     _wait_workspace_ready(local_agent_client, token)
 
     r = local_agent_client.post(
-        f"{AGENT_PREFIX}/workspace",
-        json={},
-        headers={"Authorization": f"Bearer {token}"},
-    )
-    assert r.status_code == 409, r.text
-
-
-def test_agent_workspace_without_project_is_409(
-    agent_client: TestClient, db: Session
-) -> None:
-    user = add_user(db, UserRole.ADMIN)
-    token = _mint_turn(db, user)
-
-    r = agent_client.post(
         f"{AGENT_PREFIX}/workspace",
         json={},
         headers={"Authorization": f"Bearer {token}"},

@@ -96,11 +96,11 @@ def add_report(db: Session, owner: User, project: Project, name: str = "rep") ->
 
 
 def add_session(
-    db: Session, owner: User, project: Project | None = None, name: str = "sess"
+    db: Session, owner: User, project: Project, name: str = "sess"
 ) -> AgentSession:
     session = AgentSession(
         user_id=owner.id,
-        project_id=project.id if project else None,
+        project_id=project.id,
         name=name,
     )
     db.add(session)
@@ -427,7 +427,7 @@ def test_delete_leaves_everything_outside_the_project_alone(
     elsewhere = add_network(db, owner, other, name="elsewhere")
     loose_run = add_run(db, owner, other)
     loose_report = add_report(db, owner, other)
-    loose_session = add_session(db, owner, None)
+    loose_session = add_session(db, owner, other)
 
     res = TestClient(app).delete(f"/projects/{project.id}")
 

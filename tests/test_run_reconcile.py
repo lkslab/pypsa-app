@@ -670,13 +670,13 @@ async def test_run_reconcile_loop_resumes_a_settled_agent_run(
     """Once reconcile_runs settles a linked run, the same loop iteration claims
     and resumes it."""
     user = add_user(db)
-    session = AgentSession(user_id=user.id)
-    db.add(session)
-    db.commit()
-
     project = Project(user_id=user.id, name="p")
     db.add(project)
     db.flush()
+
+    session = AgentSession(user_id=user.id, project_id=project.id)
+    db.add(session)
+    db.commit()
 
     flow_run_id = _new_flow_run()
     await _set_state(flow_run_id, StateType.COMPLETED)

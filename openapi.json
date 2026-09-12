@@ -699,7 +699,52 @@
     "title": "AgentRunStatusResponse",
     "type": "object"
    },
+   "AgentSessionAdminResponse": {
+    "description": "One session as the admin listing sees it: identity and placement, no messages.",
+    "properties": {
+     "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     },
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "project_id": {
+      "format": "uuid",
+      "title": "Project Id",
+      "type": "string"
+     },
+     "updated_at": {
+      "format": "date-time",
+      "title": "Updated At",
+      "type": "string"
+     },
+     "user_id": {
+      "format": "uuid",
+      "title": "User Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "project_id",
+     "user_id",
+     "created_at",
+     "updated_at"
+    ],
+    "title": "AgentSessionAdminResponse",
+    "type": "object"
+   },
    "AgentSessionCreate": {
+    "description": "A null ``project_id`` lands the session in the caller's personal project.",
     "properties": {
      "instructions": {
       "anyOf": [
@@ -746,6 +791,26 @@
      }
     },
     "title": "AgentSessionCreate",
+    "type": "object"
+   },
+   "AgentSessionListResponse": {
+    "properties": {
+     "data": {
+      "items": {
+       "$ref": "#/components/schemas/AgentSessionAdminResponse"
+      },
+      "title": "Data",
+      "type": "array"
+     },
+     "meta": {
+      "$ref": "#/components/schemas/ListMeta"
+     }
+    },
+    "required": [
+     "data",
+     "meta"
+    ],
+    "title": "AgentSessionListResponse",
     "type": "object"
    },
    "AgentSessionResponse": {
@@ -797,16 +862,9 @@
       ]
      },
      "project_id": {
-      "anyOf": [
-       {
-        "format": "uuid",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Project Id"
+      "format": "uuid",
+      "title": "Project Id",
+      "type": "string"
      },
      "updated_at": {
       "format": "date-time",
@@ -818,6 +876,7 @@
      "id",
      "name",
      "model",
+     "project_id",
      "created_at",
      "updated_at"
     ],
@@ -825,7 +884,7 @@
     "type": "object"
    },
    "AgentSessionUpdate": {
-    "description": "Null model resets the session to the instance default.\n\nAn omitted ``project_id`` leaves the attachment alone, null detaches.\nAn omitted ``instructions`` leaves it alone, null clears it, the same\nomitted-vs-null contract as ``project_id``.\nA null ``name`` is a no-op; only a real value renames.",
+    "description": "Null model resets the session to the instance default.\n\nA session's project is fixed at creation, so there is no ``project_id``\nhere. An omitted ``instructions`` leaves it alone, null clears it. A null\n``name`` is a no-op; only a real value renames.",
     "properties": {
      "instructions": {
       "anyOf": [
@@ -862,18 +921,6 @@
        }
       ],
       "title": "Name"
-     },
-     "project_id": {
-      "anyOf": [
-       {
-        "format": "uuid",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Project Id"
      }
     },
     "title": "AgentSessionUpdate",
@@ -6296,6 +6343,154 @@
     ]
    }
   },
+  "/api/v1/admin/sessions": {
+   "get": {
+    "description": "List every assistant session (admin only), across every user and project.\n\nIdentity and placement only \u2014 never a session's messages.",
+    "operationId": "list_all_sessions_api_v1_admin_sessions_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "offset",
+      "required": false,
+      "schema": {
+       "default": 0,
+       "minimum": 0,
+       "title": "Offset",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 100,
+       "maximum": 500,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "sort_by",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Sort By"
+      }
+     },
+     {
+      "in": "query",
+      "name": "sort_dir",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "enum": [
+          "asc",
+          "desc"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Sort Dir"
+      }
+     },
+     {
+      "description": "JSON-encoded FilterAst (see backend.filters).",
+      "in": "query",
+      "name": "filter_q",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "JSON-encoded FilterAst (see backend.filters).",
+       "title": "Filter Q"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentSessionListResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "List All Sessions",
+    "tags": [
+     "admin"
+    ]
+   }
+  },
+  "/api/v1/admin/sessions/{session_id}": {
+   "delete": {
+    "description": "Delete any assistant session (admin only).",
+    "operationId": "delete_session_admin_api_v1_admin_sessions__session_id__delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Session Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Delete Session Admin",
+    "tags": [
+     "admin"
+    ]
+   }
+  },
   "/api/v1/admin/users": {
    "get": {
     "description": "List all users",
@@ -7491,7 +7686,7 @@
   },
   "/api/v1/agent/networks": {
    "get": {
-    "description": "Minimal network listing for the agent, scoped to the session's project.\n\nA project and its contents share one owner, so the project filter alone is\nalready owner scoped. Sessions outside a project see everything they own.",
+    "description": "Minimal network listing for the agent, scoped to the session's project.",
     "operationId": "list_agent_networks_api_v1_agent_networks_get",
     "parameters": [
      {
@@ -7594,7 +7789,7 @@
   },
   "/api/v1/agent/reports": {
    "post": {
-    "description": "Save agent markdown as a regular report, filed where the session is.\n\nA report the agent writes belongs to the same project as the chat that\nasked for it, so it reads like the rest of the project's work. A session\noutside any project falls back to the caller's personal one, same as an\nupload with no ``project_id``.",
+    "description": "Save agent markdown as a regular report, filed where the session is.\n\nA report the agent writes belongs to the same project as the chat that\nasked for it, so it reads like the rest of the project's work.",
     "operationId": "create_agent_report_api_v1_agent_reports_post",
     "parameters": [
      {
@@ -7806,6 +8001,7 @@
     ]
    },
    "post": {
+    "description": "Create a session in ``body.project_id``, the caller's personal project\nwhen omitted. Demands EDITOR there either way: a viewer of an explicit\nproject is 403, a stranger's project id is 404.",
     "operationId": "create_session_api_v1_agent_sessions__post",
     "requestBody": {
      "content": {
@@ -7934,7 +8130,7 @@
   },
   "/api/v1/agent/sessions/{session_id}/artifacts/check": {
    "get": {
-    "description": "Run the report and tracker checks at stage, for an owner or reader.\n\nRegistered ahead of ``/artifacts/{name}`` so check is never swallowed as\nan artifact name.",
+    "description": "Run the report and tracker checks at stage, owner only.\n\nRegistered ahead of ``/artifacts/{name}`` so check is never swallowed as\nan artifact name.",
     "operationId": "check_session_artifacts_api_v1_agent_sessions__session_id__artifacts_check_get",
     "parameters": [
      {
@@ -7993,7 +8189,7 @@
   },
   "/api/v1/agent/sessions/{session_id}/artifacts/{name}": {
    "get": {
-    "description": "Peek a session artifact for an owner or reader, never scaffolding it.\n\nUnlike the model's own back-channel read, an observer leaves no trace.\nA fresh report.md/tracker.yaml stay unwritten.",
+    "description": "Peek a session artifact, owner only, never scaffolding it.\n\nUnlike the model's own back-channel read, an observer leaves no trace.\nA fresh report.md/tracker.yaml stay unwritten.",
     "operationId": "get_session_artifact_api_v1_agent_sessions__session_id__artifacts__name__get",
     "parameters": [
      {
@@ -8094,7 +8290,7 @@
   },
   "/api/v1/agent/sessions/{session_id}/events": {
    "get": {
-    "description": "SSE for one turn. Replays the buffer, or a bare done for finished turns.\n\nA missing buffer with a message still marked \"streaming\" means the turn was\norphaned, most likely by a process restart mid-turn: nothing will ever fill\nthe buffer or move the row past \"streaming\" again. Self-heal it to\n\"interrupted\" here so a client that resumes on load gets a terminal status\ninstead of re-arming the same stuck id forever. Only the owner heals it, so a\nreader who reached the session through a public project cannot write to it.",
+    "description": "SSE for one turn. Replays the buffer, or a bare done for finished turns.\n\nA missing buffer with a message still marked \"streaming\" means the turn was\norphaned, most likely by a process restart mid-turn: nothing will ever fill\nthe buffer or move the row past \"streaming\" again. Self-heal it to\n\"interrupted\" here so a client that resumes on load gets a terminal status\ninstead of re-arming the same stuck id forever.",
     "operationId": "stream_events_api_v1_agent_sessions__session_id__events_get",
     "parameters": [
      {
@@ -8146,7 +8342,7 @@
   },
   "/api/v1/agent/sessions/{session_id}/figures/{figure_id}": {
    "get": {
-    "description": "Serve a figure a turn stored under this session, readable like its messages.\n\nSandboxed on an opaque origin so an agent-authored `<script>` in the HTML\nor SVG cannot read the app's cookies or DOM. SVG needs the same sandbox\nas HTML since a directly opened SVG runs its scripts too.",
+    "description": "Serve a figure a turn stored under this session, owner only like its messages.\n\nSandboxed on an opaque origin so an agent-authored `<script>` in the HTML\nor SVG cannot read the app's cookies or DOM. SVG needs the same sandbox\nas HTML since a directly opened SVG runs its scripts too.",
     "operationId": "get_agent_figure_api_v1_agent_sessions__session_id__figures__figure_id__get",
     "parameters": [
      {
@@ -8298,7 +8494,7 @@
     ]
    },
    "post": {
-    "description": "Async on purpose. turns.start needs the running event loop, and a sync\nroute would execute in a threadpool thread without one. Every DB touch\nbehind the refusals and the new message pair happens in `open_turn`,\noff the loop.",
+    "description": "Async on purpose. turns.start needs the running event loop, and a sync\nroute would execute in a threadpool thread without one. Every DB touch\nbehind the refusals and the new message pair happens in `open_turn`,\noff the loop.\n\nStarting a turn demands EDITOR on the session's project, not just\nownership: a caller demoted to viewer since the session was created gets\n403 here even though the session is still theirs to read.",
     "operationId": "post_message_api_v1_agent_sessions__session_id__messages_post",
     "parameters": [
      {

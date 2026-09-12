@@ -406,11 +406,15 @@ class AgentSession(Base):
     )
     owner: Mapped["User"] = relationship(foreign_keys=[user_id])
 
-    project_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("projects.id", ondelete="SET NULL"),
+    # Every session lives in a project (policy.py resolves access through it),
+    # so this cascades with the project rather than detaching. Sessions are
+    # otherwise private: only the owner ever reaches one, on any route.
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"),
         index=True,
+        nullable=False,
     )
-    project: Mapped["Project | None"] = relationship(foreign_keys=[project_id])
+    project: Mapped["Project"] = relationship(foreign_keys=[project_id])
 
     name: Mapped[str] = mapped_column(String(255), default=DEFAULT_SESSION_NAME)
     # Null means the instance default model.

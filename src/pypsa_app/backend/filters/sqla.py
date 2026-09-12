@@ -79,12 +79,6 @@ def project_coercer(s: str) -> uuid.UUID:
     return uuid.UUID(s)
 
 
-def nullable_project_coercer(s: str) -> uuid.UUID | None:
-    """Coerce a project facet value for a resource whose attachment is still
-    optional (agent sessions). The literal "none" selects unassigned rows."""
-    return None if s == "none" else uuid.UUID(s)
-
-
 def name_to_id[M: _HasId](
     db: Session, model: type[M], name_attr: str, label: str
 ) -> Callable[[str], Any]:

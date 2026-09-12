@@ -61,7 +61,7 @@ def add_project(db: Session, owner: User) -> Project:
 
 
 def add_session(db: Session, user: User) -> AgentSession:
-    session = AgentSession(user_id=user.id)
+    session = AgentSession(user_id=user.id, project_id=add_project(db, user).id)
     db.add(session)
     db.commit()
     return session

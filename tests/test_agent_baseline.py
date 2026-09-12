@@ -355,8 +355,13 @@ def _mint_turn_with_registered_project(
     return mint_turn_token(user.id, turn.id), project
 
 
-def _mint_turn_without_project(db: Session, user: User) -> str:
-    session = AgentSession(user_id=user.id)
+def _mint_turn_with_bare_project(db: Session, user: User) -> str:
+    """A session in a fresh, unpinned project: enough for routes that never
+    touch the workdir, like the variants lookup."""
+    project = Project(user_id=user.id, name="p")
+    db.add(project)
+    db.flush()
+    session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.flush()
     turn = AgentMessage(session_id=session.id, role="user", parts={})
@@ -369,7 +374,7 @@ def test_variants_route_lists_default_variant_first(
     client: TestClient, db: Session
 ) -> None:
     user = add_user(db, UserRole.ADMIN)
-    token = _mint_turn_without_project(db, user)
+    token = _mint_turn_with_bare_project(db, user)
 
     r = client.get(
         f"{AGENT_PREFIX}/baseline/variants",
@@ -435,7 +440,7 @@ def test_variants_route_unknown_model_is_422(client: TestClient, db: Session) ->
     """The knowledge fixture carries no `pypsa-earth` recipe, so `list_variants`
     raises `ProfileError`, answered directly by the DomainError handler."""
     user = add_user(db, UserRole.ADMIN)
-    token = _mint_turn_without_project(db, user)
+    token = _mint_turn_with_bare_project(db, user)
 
     r = client.get(
         f"{AGENT_PREFIX}/baseline/variants",
@@ -504,29 +509,3 @@ def test_post_baseline_on_an_hpc_backend_is_422(
     )
 
     assert r.status_code == 422, r.text
-
-
-def test_post_baseline_without_project_is_409(client: TestClient, db: Session) -> None:
-    user = add_user(db, UserRole.ADMIN)
-    token = _mint_turn_without_project(db, user)
-
-    r = client.post(
-        f"{AGENT_PREFIX}/baseline",
-        json={},
-        headers={"Authorization": f"Bearer {token}"},
-    )
-
-    assert r.status_code == 409
-
-
-def test_get_baseline_without_project_is_409(client: TestClient, db: Session) -> None:
-    user = add_user(db, UserRole.ADMIN)
-    token = _mint_turn_without_project(db, user)
-
-    r = client.get(
-        f"{AGENT_PREFIX}/baseline",
-        params={"model": MODEL, "variant": DEFAULT_VARIANT},
-        headers={"Authorization": f"Bearer {token}"},
-    )
-
-    assert r.status_code == 409
