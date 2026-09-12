@@ -9,10 +9,10 @@ of learning the blocklist from retries.
 FIGURE_GUIDE = """\
 Charts. A chart is a `figure.json` file: version 1, an Apache ECharts option
 (plain JSON, no functions), and a datasets map beside it that the option
-references by id. Never put row data inside the option — a dataset entry
-in the option names only an id; the client fills it from the matching
-dataset as a header row plus rows. Every series' datasetId must resolve to
-one of those ids. Example:
+references by id. For a dataset-driven chart, never put row data inside the
+option — a dataset entry in the option names only an id; the client fills
+it from the matching dataset as a header row plus rows. Every series'
+datasetId must resolve to one of those ids. Example:
 
 ```json
 {
@@ -39,11 +39,13 @@ adding a second one, the edit path for a revised chart.
 
 Recommended option shapes, all a dataset plus an encode block rather than
 inline per-series data: line, bar, area (a line series with an areaStyle),
-scatter, heatmap, sankey, pie. The tooltip's trigger is "axis" for a shared
-axis tooltip or "item" for one series or point; both take a template
-formatter string. Add a legend when there is more than one series. A
-dataZoom of type "slider" lets the user scrub a long time series. A
-visualMap maps a value to color, e.g. for a heatmap. Two series with
+scatter, heatmap, pie. Sankey is the one exception: its series does not
+read a dataset, so give it nodes and links directly as series data, inline
+in the option (within the option's own size cap). The tooltip's trigger is
+"axis" for a shared axis tooltip or "item" for one series or point; both
+take a template formatter string. Add a legend when there is more than one
+series. A dataZoom of type "slider" lets the user scrub a long time series.
+A visualMap maps a value to color, e.g. for a heatmap. Two series with
 different units share a chart via yAxisIndex and a second yAxis entry. Use
 an axis of type "log" when it spans orders of magnitude.
 

@@ -150,7 +150,7 @@ def _exec_result(result: ExecResult) -> dict[str, Any]:
 
 
 # Re-exported for this module's other call sites. Canonical helper lives in
-# agent.deps beside headers(), shared with plotter.py.
+# agent.deps beside headers().
 _back_channel_error = back_channel_error
 
 

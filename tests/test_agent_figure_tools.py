@@ -134,3 +134,13 @@ async def test_toolset_no_longer_exposes_plot(deps: TurnDeps) -> None:
 
 async def test_instructions_contain_the_figure_guide() -> None:
     assert FIGURE_GUIDE in CONSULTANT
+
+
+def test_figure_guide_carves_sankey_out_of_the_dataset_recommendation() -> None:
+    """Sankey's series reads nodes/links directly, not a dataset: the guide
+    must not lump it in with the dataset-plus-encode shapes, and the no-row-
+    data rule must be scoped to dataset-driven charts so it doesn't contradict
+    the sankey exception."""
+    assert "sankey" not in FIGURE_GUIDE.split("Sankey is the one exception")[0]
+    assert "nodes and links" in FIGURE_GUIDE
+    assert "For a dataset-driven chart, never put row data" in FIGURE_GUIDE
