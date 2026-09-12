@@ -4,11 +4,17 @@ Pure and hand-written -- no jsonschema, no ECharts runtime. `validate_figure`
 walks the parsed JSON collecting every violation of the artifact contract
 (.docs/assistant-chart-figures/spec.md's "Artifact contract" section) before
 raising, so a retrying model sees the whole list in one round trip rather than
-one finding per retry. The function-only key list it checks strings against
-(`echarts_function_keys.json`, produced by Task 1's generator) is root-relative:
-a real option can nest a full option under `baseOption` or `options[]`
-(ECharts' timeline/media features), so a matched path has that prefix
-stripped before the lookup.
+one finding per retry. Two things short-circuit instead: a payload over
+`max_bytes`, and JSON too malformed or too deeply nested to parse -- both
+raise immediately, since there is no structure left to usefully inspect.
+
+The function-only key list it checks strings against (`echarts_function_keys.json`,
+produced by Task 1's generator) is root-relative: a real option can nest a full
+option under `baseOption`, `options[]` (ECharts' timeline feature) or
+`media[].option` (media queries), so a matched path has that prefix stripped
+before the lookup. The series/dataset structural checks (type whitelist,
+series cap, datasetId resolution) run against each of those roots too, not
+just the top-level option.
 """
 
 from __future__ import annotations
@@ -54,14 +60,23 @@ SERIES_TYPES: frozenset[str] = frozenset(
 _MAX_OPTION_BYTES = 256 * 1024
 _MAX_TOTAL_CELLS = 200_000
 _MAX_SERIES = 50
+_MAX_ROW_MISMATCH_FINDINGS = 1
+# Well below Python's default recursion limit, so the walker's own recursive
+# descent never risks a RecursionError -- it just stops descending and files
+# one finding instead.
+_MAX_WALK_DEPTH = 64
 
 # Blocked keys, normalized (array indices as `[]`), mapped to their fix
-# message. `dataset` accepts a single object or an array (ECharts allows
-# both), so both shapes of its `transform` path are listed.
+# message. `dataset` and `title` each accept a single object or an array
+# (ECharts allows both), so both shapes of their blocked paths are listed.
 _NO_TRANSFORM_FIX = "remove the transform; send pre-transformed rows in datasets"
+_NO_LINK_FIX = "remove title.link; the client owns navigation"
+_NO_SUBLINK_FIX = "remove title.sublink; the client owns navigation"
 _BLOCKED_KEY_FIXES: dict[str, str] = {
-    "title.link": "remove title.link; the client owns navigation",
-    "title.sublink": "remove title.sublink; the client owns navigation",
+    "title.link": _NO_LINK_FIX,
+    "title.sublink": _NO_SUBLINK_FIX,
+    "title[].link": _NO_LINK_FIX,
+    "title[].sublink": _NO_SUBLINK_FIX,
     "toolbox": "remove toolbox; the client provides its own chart controls",
     "graphic": "remove graphic; custom shapes and DOM injection are not supported",
     "dataset.transform": _NO_TRANSFORM_FIX,
@@ -124,17 +139,19 @@ def _load_function_keys() -> frozenset[str]:
 
 
 def _strip_root(path: str) -> str:
-    """Drop leading `baseOption.`/`options[].` segments so the list stays root-relative.
+    """Drop a leading nested-option-root prefix so the list stays root-relative.
 
-    Real options nest a full option under `baseOption` (timeline) or
-    `options[]` (media queries); the key list itself never carries these
-    prefixes.
+    Real options nest a full option under `baseOption` (timeline), `options[]`
+    (media queries) or `media[].option` (media queries, the other form); the
+    key list itself never carries these prefixes.
     """
     while True:
         if path.startswith("baseOption."):
             path = path[len("baseOption.") :]
         elif path.startswith("options[]."):
             path = path[len("options[].") :]
+        elif path.startswith("media[].option."):
+            path = path[len("media[].option.") :]
         else:
             return path
 
@@ -194,44 +211,117 @@ def _check_node(
         )
 
 
-def _walk_option(option: dict[str, Any], findings: list[Finding]) -> None:
-    keys_set = _load_function_keys()
+def _walk_option(option: dict[str, Any], findings: list[Finding]) -> bool:
+    """Recursively check every key in `option`. Returns whether the depth cap fired.
 
-    def visit(node: Any, real_path: str, match_path: str) -> None:
+    The caller uses that to skip further recursive processing (e.g.
+    `json.dumps` for the size cap) of a payload already known to nest too
+    deeply to safely process.
+    """
+    keys_set = _load_function_keys()
+    depth_exceeded = False
+
+    def visit(node: Any, real_path: str, match_path: str, depth: int) -> None:
+        nonlocal depth_exceeded
+        if depth > _MAX_WALK_DEPTH:
+            if not depth_exceeded:
+                findings.append(
+                    Finding(
+                        real_path,
+                        f"option nesting exceeds the depth limit of {_MAX_WALK_DEPTH}",
+                        "flatten the structure",
+                    )
+                )
+                depth_exceeded = True
+            return
         if isinstance(node, dict):
             for key, value in node.items():
                 child_real = f"{real_path}.{key}"
                 child_match = f"{match_path}.{key}" if match_path else key
                 _check_node(key, value, child_real, child_match, keys_set, findings)
-                visit(value, child_real, child_match)
+                visit(value, child_real, child_match, depth + 1)
         elif isinstance(node, list):
             for index, item in enumerate(node):
-                visit(item, f"{real_path}[{index}]", f"{match_path}[]")
+                visit(item, f"{real_path}[{index}]", f"{match_path}[]", depth + 1)
 
-    visit(option, "option", "")
+    visit(option, "option", "", 0)
+    return depth_exceeded
 
 
-def _dataset_entries(option: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
-    """The `option.dataset` entries, whichever shape (single object or array) it is."""
-    raw = option.get("dataset")
+def _option_roots(option: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+    """Every full-option subtree a model might have written.
+
+    Besides the top-level option itself, ECharts nests a complete second (or
+    more) option under `baseOption` (timeline), each entry of `options[]`
+    (timeline, one per frame) and each `media[].option` (media queries) --
+    the series/dataset structural checks need to run against all of them, not
+    just the top level.
+    """
+    roots: list[tuple[str, dict[str, Any]]] = [("option", option)]
+
+    base_option = option.get("baseOption")
+    if isinstance(base_option, dict):
+        roots.append(("option.baseOption", base_option))
+
+    options_list = option.get("options")
+    if isinstance(options_list, list):
+        roots.extend(
+            (f"option.options[{i}]", item)
+            for i, item in enumerate(options_list)
+            if isinstance(item, dict)
+        )
+
+    media_list = option.get("media")
+    if isinstance(media_list, list):
+        for i, item in enumerate(media_list):
+            nested = item.get("option") if isinstance(item, dict) else None
+            if isinstance(nested, dict):
+                roots.append((f"option.media[{i}].option", nested))
+
+    return roots
+
+
+def _dataset_entries(
+    root_option: dict[str, Any], root_path: str
+) -> list[tuple[str, Any]]:
+    """The `option.dataset` entries under one option root, whichever shape it is."""
+    raw = root_option.get("dataset")
     if isinstance(raw, dict):
-        return [("option.dataset", raw)]
+        return [(f"{root_path}.dataset", raw)]
     if isinstance(raw, list):
-        return [
-            (f"option.dataset[{i}]", entry)
-            for i, entry in enumerate(raw)
-            if isinstance(entry, dict)
-        ]
+        return [(f"{root_path}.dataset[{i}]", entry) for i, entry in enumerate(raw)]
     return []
 
 
-def _check_series_and_datasets(
-    option: dict[str, Any], datasets: dict[str, Dataset], findings: list[Finding]
-) -> None:
+def _check_dataset_ids(
+    root_option: dict[str, Any],
+    root_path: str,
+    datasets: dict[str, Dataset],
+    findings: list[Finding],
+) -> set[str]:
+    """Flags malformed dataset entries/ids; returns the ids this root declares."""
     dataset_ids: set[str] = set()
-    for path, entry in _dataset_entries(option):
+    for path, entry in _dataset_entries(root_option, root_path):
+        if not isinstance(entry, dict):
+            findings.append(
+                Finding(
+                    path,
+                    "dataset entry must be an object",
+                    "provide {id, source} or {id} referencing datasets",
+                )
+            )
+            continue
         entry_id = entry.get("id")
+        if entry_id is None:
+            continue
         if not isinstance(entry_id, str):
+            findings.append(
+                Finding(
+                    f"{path}.id",
+                    f"dataset id must be a string, got {entry_id!r}",
+                    "use a string id",
+                )
+            )
             continue
         dataset_ids.add(entry_id)
         if "source" not in entry and entry_id not in datasets:
@@ -243,26 +333,58 @@ def _check_series_and_datasets(
                     f"add datasets.{entry_id}, or provide an inline source",
                 )
             )
+    return dataset_ids
 
-    valid_ids = dataset_ids | set(datasets.keys())
 
-    series = option.get("series")
-    if not isinstance(series, list):
+def _check_series(
+    root_option: dict[str, Any],
+    root_path: str,
+    valid_ids: set[str],
+    findings: list[Finding],
+) -> None:
+    raw_series = root_option.get("series")
+    if raw_series is None:
         return
-
-    if len(series) > _MAX_SERIES:
+    if isinstance(raw_series, dict):
+        series_list: list[Any] = [raw_series]
+    elif isinstance(raw_series, list):
+        series_list = raw_series
+    else:
         findings.append(
             Finding(
-                "option.series",
-                f"{len(series)} series exceeds the limit of {_MAX_SERIES}",
+                f"{root_path}.series",
+                "series must be an object or an array of objects",
+                "provide one series object, or an array of them",
+            )
+        )
+        return
+
+    if len(series_list) > _MAX_SERIES:
+        findings.append(
+            Finding(
+                f"{root_path}.series",
+                f"{len(series_list)} series exceeds the limit of {_MAX_SERIES}",
                 "reduce the number of series or split into multiple figures",
             )
         )
 
-    for index, item in enumerate(series):
+    for index, item in enumerate(series_list):
+        # A single-object `series` reports at `<root>.series`; an array
+        # reports at `<root>.series[<index>]`.
+        path = (
+            f"{root_path}.series"
+            if isinstance(raw_series, dict)
+            else f"{root_path}.series[{index}]"
+        )
         if not isinstance(item, dict):
+            findings.append(
+                Finding(
+                    path,
+                    "series entry must be an object",
+                    "provide a series object with a 'type'",
+                )
+            )
             continue
-        path = f"option.series[{index}]"
         series_type = item.get("type")
         if series_type not in SERIES_TYPES:
             message = (
@@ -282,11 +404,21 @@ def _check_series_and_datasets(
             findings.append(
                 Finding(
                     f"{path}.datasetId",
-                    f"datasetId {dataset_id!r} does not resolve to any option.dataset "
-                    "entry or datasets key",
+                    f"datasetId {dataset_id!r} does not resolve to any "
+                    "option.dataset entry or datasets key",
                     "define a dataset with this id in option.dataset or in datasets",
                 )
             )
+
+
+def _check_series_and_datasets(
+    option: dict[str, Any], datasets: dict[str, Dataset], findings: list[Finding]
+) -> None:
+    """Runs the series/dataset structural checks against every option root."""
+    for root_path, root_option in _option_roots(option):
+        dataset_ids = _check_dataset_ids(root_option, root_path, datasets, findings)
+        valid_ids = dataset_ids | set(datasets.keys())
+        _check_series(root_option, root_path, valid_ids, findings)
 
 
 def _validate_datasets(
@@ -333,42 +465,116 @@ def _validate_datasets(
         columns = cast("list[str]", columns)
         rows = cast("list[list[Any]]", rows)
 
+        mismatched: list[int] = []
         for row_index, row in enumerate(rows):
             if len(row) != len(columns):
+                mismatched.append(row_index)
+            total_cells += len(row)
+        if mismatched:
+            # Capped per dataset: the first mismatch plus a count, not one
+            # finding per row -- a wide dataset can otherwise flood a
+            # retrying model with thousands of near-identical findings.
+            first = mismatched[0]
+            findings.append(
+                Finding(
+                    f"{base}.rows[{first}]",
+                    f"row length {len(rows[first])} does not match "
+                    f"{len(columns)} columns",
+                    "make every row's length equal the number of columns",
+                )
+            )
+            if len(mismatched) > _MAX_ROW_MISMATCH_FINDINGS:
                 findings.append(
                     Finding(
-                        f"{base}.rows[{row_index}]",
-                        f"row length {len(row)} does not match {len(columns)} columns",
+                        f"{base}.rows",
+                        f"{len(mismatched) - 1} more row(s) also mismatch the "
+                        "column count",
                         "make every row's length equal the number of columns",
                     )
                 )
-            total_cells += len(row)
         datasets[dataset_id] = Dataset(columns=columns, rows=rows)
     return datasets, total_cells
+
+
+def _check_version(root: dict[str, Any], findings: list[Finding]) -> None:
+    # bool is an int subclass in Python (`True == 1`), so an isinstance guard
+    # is needed to keep both it and floats like 1.0 out.
+    version = root.get("version")
+    is_exactly_one = (
+        isinstance(version, int) and not isinstance(version, bool) and version == 1
+    )
+    if not is_exactly_one:
+        findings.append(
+            Finding(
+                "version", f"version must be 1, got {version!r}", "set version to 1"
+            )
+        )
+
+
+def _check_option_size(
+    option: dict[str, Any], findings: list[Finding], *, depth_exceeded: bool
+) -> None:
+    # A payload already flagged as too deeply nested is rejected regardless;
+    # skip re-serializing it here too, since json.dumps recurses the same way
+    # the walker does. The RecursionError guard is a second line of defense
+    # for structures deep enough to trip the encoder without tripping the
+    # walker's own (much lower) depth cap.
+    if depth_exceeded:
+        return
+    try:
+        option_bytes = len(json.dumps(option, separators=(",", ":")).encode())
+    except RecursionError:
+        findings.append(
+            Finding(
+                "option",
+                "option is nested too deeply to serialize",
+                "flatten the structure",
+            )
+        )
+        return
+    if option_bytes > _MAX_OPTION_BYTES:
+        findings.append(
+            Finding(
+                "option",
+                f"option JSON is {option_bytes} bytes, over the "
+                f"{_MAX_OPTION_BYTES} byte cap",
+                "move data into datasets; keep the option to structure and encoding",
+            )
+        )
 
 
 def validate_figure(data: bytes, *, max_bytes: int) -> FigureSpec:
     """Parse and validate a figure.json payload, collecting every finding.
 
     Raises `FigureSpecError` with the full list on any violation, else
-    returns the frozen `FigureSpec`. Only a malformed-JSON or non-object root
-    short-circuits early -- everything else is collected before raising, so a
-    retrying model sees every problem in one round trip.
+    returns the frozen `FigureSpec`. Two things short-circuit instead of
+    collecting: an oversized payload, and JSON too malformed or too deeply
+    nested to parse -- neither leaves anything useful left to inspect, so
+    each raises immediately with its one finding rather than paying to parse
+    or walk a payload already known to be rejected.
     """
-    findings: list[Finding] = []
     if len(data) > max_bytes:
-        findings.append(
-            Finding(
-                "",
-                f"input is {len(data)} bytes, exceeds the {max_bytes} byte limit",
-                "reduce the file size",
-            )
+        finding = Finding(
+            "",
+            f"input is {len(data)} bytes, exceeds the {max_bytes} byte limit",
+            "reduce the file size",
         )
+        raise FigureSpecError([finding])
 
+    findings: list[Finding] = []
     try:
         root = json.loads(data)
     except json.JSONDecodeError as exc:
         findings.append(Finding("", f"invalid JSON: {exc}", "send valid JSON"))
+        raise FigureSpecError(findings) from exc
+    except RecursionError as exc:
+        findings.append(
+            Finding(
+                "",
+                "JSON is nested too deeply to parse",
+                "flatten the structure",
+            )
+        )
         raise FigureSpecError(findings) from exc
 
     if not isinstance(root, dict):
@@ -381,13 +587,7 @@ def validate_figure(data: bytes, *, max_bytes: int) -> FigureSpec:
         )
         raise FigureSpecError(findings)
 
-    version = root.get("version")
-    if version != 1:
-        findings.append(
-            Finding(
-                "version", f"version must be 1, got {version!r}", "set version to 1"
-            )
-        )
+    _check_version(root, findings)
 
     raw_option = root.get("option")
     option: dict[str, Any] = raw_option if isinstance(raw_option, dict) else {}
@@ -415,7 +615,7 @@ def validate_figure(data: bytes, *, max_bytes: int) -> FigureSpec:
 
     datasets, total_cells = _validate_datasets(datasets_raw, findings)
 
-    _walk_option(option, findings)
+    depth_exceeded = _walk_option(option, findings)
     _check_series_and_datasets(option, datasets, findings)
 
     if total_cells > _MAX_TOTAL_CELLS:
@@ -427,16 +627,7 @@ def validate_figure(data: bytes, *, max_bytes: int) -> FigureSpec:
             )
         )
 
-    option_bytes = len(json.dumps(option, separators=(",", ":")).encode())
-    if option_bytes > _MAX_OPTION_BYTES:
-        findings.append(
-            Finding(
-                "option",
-                f"option JSON is {option_bytes} bytes, over the "
-                f"{_MAX_OPTION_BYTES} byte cap",
-                "move data into datasets; keep the option to structure and encoding",
-            )
-        )
+    _check_option_size(option, findings, depth_exceeded=depth_exceeded)
 
     if findings:
         raise FigureSpecError(findings)

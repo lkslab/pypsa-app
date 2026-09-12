@@ -351,6 +351,154 @@ def test_render_findings_one_line_per_finding() -> None:
     ]
 
 
+def test_rejects_blocked_title_array_form() -> None:
+    option = _minimal_option()
+    option["title"] = [{"text": "a", "link": "https://evil.example"}]
+    findings = _findings(_figure(option=option))
+    assert _by_path(findings, "option.title[0].link")
+
+
+def test_media_option_is_checked_for_blocked_keys() -> None:
+    # `option.media[].option` (ECharts media-query form) nests a third full
+    # option root, alongside baseOption and options[] -- every path-matched
+    # check must reach into it too.
+    option = _minimal_option()
+    option["media"] = [
+        {
+            "query": {"maxWidth": 400},
+            "option": {"toolbox": {"show": True}, "graphic": {"type": "text"}},
+        }
+    ]
+    findings = _findings(_figure(option=option))
+    assert _by_path(findings, "option.media[0].option.toolbox")
+    assert _by_path(findings, "option.media[0].option.graphic")
+
+
+def test_function_only_path_strips_media_option_prefix() -> None:
+    option = _minimal_option()
+    option["media"] = [
+        {"query": {}, "option": {"tooltip": {"valueFormatter": "{value}"}}}
+    ]
+    findings = _findings(_figure(option=option))
+    assert _by_path(findings, "option.media[0].option.tooltip.valueFormatter")
+
+
+def test_series_checks_apply_under_base_option() -> None:
+    option = _minimal_option()
+    option["baseOption"] = {"series": [{"type": "not-real"} for _ in range(60)]}
+    findings = _findings(_figure(option=option))
+    assert _by_path(findings, "option.baseOption.series")
+    assert _by_path(findings, "option.baseOption.series[0].type")
+
+
+def test_series_checks_apply_under_options_array() -> None:
+    option = _minimal_option()
+    option["options"] = [{"series": {"type": "nope", "datasetId": "missing"}}]
+    findings = _findings(_figure(option=option))
+    assert _by_path(findings, "option.options[0].series.type")
+    assert _by_path(findings, "option.options[0].series.datasetId")
+
+
+def test_dataset_id_resolution_applies_under_media_option() -> None:
+    option = _minimal_option()
+    option["media"] = [
+        {"query": {"maxWidth": 500}, "option": {"dataset": [{"id": "missing-id"}]}}
+    ]
+    findings = _findings(_figure(option=option))
+    assert _by_path(findings, "option.media[0].option.dataset[0].id")
+
+
+def test_series_as_single_object_is_checked() -> None:
+    option = _minimal_option()
+    option["series"] = {"type": "fake-type", "datasetId": "nope"}
+    findings = _findings(_figure(option=option))
+    assert _by_path(findings, "option.series.type")
+    assert _by_path(findings, "option.series.datasetId")
+
+
+def test_series_list_flags_non_dict_entries() -> None:
+    option = _minimal_option()
+    option["series"] = ["line", None, 5]
+    findings = _findings(_figure(option=option))
+    assert _by_path(findings, "option.series[0]")
+    assert _by_path(findings, "option.series[1]")
+    assert _by_path(findings, "option.series[2]")
+
+
+def test_rejects_deeply_nested_json_without_crashing() -> None:
+    # A ~100k-level nested empty-array chain is syntactically valid JSON, but
+    # both CPython's decoder and a naive recursive walker blow their stack on
+    # it; validate_figure must turn that into a finding, not a 500.
+    payload = b"[" * 100_000 + b"]" * 100_000
+    with pytest.raises(FigureSpecError) as exc_info:
+        validate_figure(payload, max_bytes=MAX_BYTES)
+    findings = exc_info.value.findings
+    assert findings
+    assert findings[0].path == ""
+
+
+def test_walker_depth_cap_does_not_crash_and_is_a_finding() -> None:
+    deep: dict[str, Any] = {}
+    node = deep
+    for _ in range(2000):
+        node["nested"] = {}
+        node = node["nested"]
+    option = _minimal_option()
+    option["deep"] = deep
+    findings = _findings(_figure(option=option))
+    assert any(
+        "depth" in f.message.lower() or "nest" in f.message.lower() for f in findings
+    )
+
+
+def test_max_bytes_fails_fast_without_parsing() -> None:
+    payload = b"not json at all, but also over the byte cap"
+    with pytest.raises(FigureSpecError) as exc_info:
+        validate_figure(payload, max_bytes=5)
+    findings = exc_info.value.findings
+    assert len(findings) == 1
+    assert findings[0].path == ""
+    assert "byte" in findings[0].message
+
+
+def test_dataset_row_mismatch_findings_are_capped_per_dataset() -> None:
+    rows = [[1, 2, 3]] * 10
+    payload = _figure(datasets={"ldc": {"columns": ["a", "b"], "rows": rows}})
+    findings = _findings(payload)
+    mismatch_findings = [f for f in findings if f.path.startswith("datasets.ldc.rows")]
+    assert len(mismatch_findings) == 2
+    assert mismatch_findings[0].path == "datasets.ldc.rows[0]"
+    assert mismatch_findings[1].path == "datasets.ldc.rows"
+    assert "9" in mismatch_findings[1].message
+
+
+def test_flags_non_dict_dataset_entry() -> None:
+    option = _minimal_option()
+    option["dataset"] = [{"id": "ldc"}, "not-a-dict"]
+    findings = _findings(_figure(option=option))
+    assert _by_path(findings, "option.dataset[1]")
+
+
+def test_flags_non_string_dataset_id() -> None:
+    option = _minimal_option()
+    option["dataset"] = [{"id": 7}]
+    del option["series"][0]["datasetId"]
+    findings = _findings(_figure(option=option))
+    assert _by_path(findings, "option.dataset[0].id")
+
+
+def test_rejects_version_as_bool_true() -> None:
+    # bool is an int subclass in Python -- `True == 1` -- so an isinstance
+    # guard is needed to keep it out.
+    findings = _findings(_figure(version=True))
+    assert _by_path(findings, "version")
+
+
+def test_rejects_version_as_float() -> None:
+    findings = _findings(_figure(version=1.0))
+    assert _by_path(findings, "version")
+
+
 def test_series_types_cover_expected_names() -> None:
     expected = {
         "line",
