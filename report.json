@@ -1,0 +1,138 @@
+[
+ {
+  "route": "/runs/667a9de2-f6d2-4842-a539-068e29983655?section=jobs",
+  "viewport": 1280,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/runs/667a9de2-f6d2-4842-a539-068e29983655?section=jobs",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "runs_667a9de2_f6d2_4842_a539_068e29983655_section_jobs-1280-light.png"
+ },
+ {
+  "route": "/runs/667a9de2-f6d2-4842-a539-068e29983655?section=jobs",
+  "viewport": 1280,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/runs/667a9de2-f6d2-4842-a539-068e29983655?section=jobs",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "runs_667a9de2_f6d2_4842_a539_068e29983655_section_jobs-1280-dark.png"
+ },
+ {
+  "route": "/runs/667a9de2-f6d2-4842-a539-068e29983655?section=jobs",
+  "viewport": 375,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/runs/667a9de2-f6d2-4842-a539-068e29983655?section=jobs",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [
+    "table.w-full.caption-bottom",
+    "thead.[&_tr]:border-b",
+    "tr.border-b.transition-colors",
+    "th.h-10.text-left",
+    "div.relative.mr-3"
+   ],
+   "count": 22
+  },
+  "file": "runs_667a9de2_f6d2_4842_a539_068e29983655_section_jobs-375-light.png"
+ },
+ {
+  "route": "/runs/667a9de2-f6d2-4842-a539-068e29983655?section=jobs",
+  "viewport": 375,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/runs/667a9de2-f6d2-4842-a539-068e29983655?section=jobs",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [
+    "table.w-full.caption-bottom",
+    "thead.[&_tr]:border-b",
+    "tr.border-b.transition-colors",
+    "th.h-10.text-left",
+    "div.relative.mr-3"
+   ],
+   "count": 22
+  },
+  "file": "runs_667a9de2_f6d2_4842_a539_068e29983655_section_jobs-375-dark.png"
+ },
+ {
+  "route": "/runs/1cf9188b-59de-4c2f-b488-c08ffc4b936a?section=jobs",
+  "viewport": 1280,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/runs/1cf9188b-59de-4c2f-b488-c08ffc4b936a?section=jobs",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "runs_1cf9188b_59de_4c2f_b488_c08ffc4b936a_section_jobs-1280-light.png"
+ },
+ {
+  "route": "/runs/1cf9188b-59de-4c2f-b488-c08ffc4b936a?section=jobs",
+  "viewport": 1280,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/runs/1cf9188b-59de-4c2f-b488-c08ffc4b936a?section=jobs",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "runs_1cf9188b_59de_4c2f_b488_c08ffc4b936a_section_jobs-1280-dark.png"
+ },
+ {
+  "route": "/runs/1cf9188b-59de-4c2f-b488-c08ffc4b936a?section=jobs",
+  "viewport": 375,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/runs/1cf9188b-59de-4c2f-b488-c08ffc4b936a?section=jobs",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [
+    "table.w-full.caption-bottom",
+    "thead.[&_tr]:border-b",
+    "tr.border-b.transition-colors",
+    "th.h-10.text-left",
+    "div.relative.mr-3"
+   ],
+   "count": 15
+  },
+  "file": "runs_1cf9188b_59de_4c2f_b488_c08ffc4b936a_section_jobs-375-light.png"
+ },
+ {
+  "route": "/runs/1cf9188b-59de-4c2f-b488-c08ffc4b936a?section=jobs",
+  "viewport": 375,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/runs/1cf9188b-59de-4c2f-b488-c08ffc4b936a?section=jobs",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [
+    "table.w-full.caption-bottom",
+    "thead.[&_tr]:border-b",
+    "tr.border-b.transition-colors",
+    "th.h-10.text-left",
+    "div.relative.mr-3"
+   ],
+   "count": 15
+  },
+  "file": "runs_1cf9188b_59de_4c2f_b488_c08ffc4b936a_section_jobs-375-dark.png"
+ }
+]
