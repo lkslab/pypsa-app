@@ -57,15 +57,17 @@ function TimeAxis({
   return (
     <div className="relative h-6 border-l">
       <TickLines ticks={ticks} />
-      {ticks.map((tick) => (
-        <span
-          key={tick.percent}
-          className="absolute top-0.5 pl-1 text-2xs whitespace-nowrap text-muted-foreground"
-          style={{ left: `${tick.percent}%` }}
-        >
-          {tick.label}
-        </span>
-      ))}
+      {ticks
+        .filter((tick) => tick.percent <= 90)
+        .map((tick) => (
+          <span
+            key={tick.percent}
+            className="absolute top-0.5 pl-1 text-2xs whitespace-nowrap text-muted-foreground"
+            style={{ left: `${tick.percent}%` }}
+          >
+            {tick.label}
+          </span>
+        ))}
       {failedPercent !== null && failedElapsedSeconds !== null && (
         <>
           <FailureMarker percent={failedPercent} />
@@ -128,11 +130,11 @@ export function JobTimeline({
     <Table>
       <TableHeader>
         <TableRow>
-          <TableHead>Rule</TableHead>
-          <TableHead>Jobs</TableHead>
-          <TableHead>Wall max</TableHead>
-          <TableHead>Peak mem</TableHead>
-          <TableHead className="p-0">
+          <TableHead className="whitespace-nowrap">Rule</TableHead>
+          <TableHead className="whitespace-nowrap">Jobs</TableHead>
+          <TableHead className="whitespace-nowrap">Wall max</TableHead>
+          <TableHead className="whitespace-nowrap">Peak mem</TableHead>
+          <TableHead className="w-full min-w-48 p-0">
             <TimeAxis ticks={ticks} failedPercent={failedPercent} failedElapsedSeconds={failedElapsedSeconds} />
           </TableHead>
         </TableRow>

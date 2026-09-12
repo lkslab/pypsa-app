@@ -73,7 +73,7 @@ export function FailureBanner({
 
   return (
     <div className="shrink-0 border-b border-destructive/40 bg-destructive/10 px-4 py-2.5">
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <CircleAlert className="size-4 shrink-0 text-destructive" />
         <span className="text-sm font-medium">
           {failedJob ? (
@@ -84,7 +84,7 @@ export function FailureBanner({
             "This run failed"
           )}
         </span>
-        <div className="ml-auto flex items-center gap-1">
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
           <Button variant="outline" size="sm" className="h-8 text-xs md:h-6" onClick={copy}>
             <Copy className="size-3" />
             Copy error
