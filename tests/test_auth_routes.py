@@ -647,6 +647,7 @@ def test_version_auth_disabled_is_all_false(
     assert auth == {
         "enabled": False,
         "registration_enabled": False,
+        "registration_approval": False,
         "setup_required": False,
         "password_login_enabled": True,
         "oidc_enabled": False,
@@ -678,6 +679,30 @@ def test_version_setup_not_required_once_a_user_exists(
     auth = res.json()["auth"]
     assert auth["enabled"] is True
     assert auth["setup_required"] is False
+
+
+def test_version_reports_registration_approval(
+    build_app: Callable[..., FastAPI],
+) -> None:
+    app = build_app(
+        mode="server", auth_registration_enabled=True, auth_registration_approval=True
+    )
+
+    res = TestClient(app).get("/version/")
+
+    assert res.json()["auth"]["registration_approval"] is True
+
+
+def test_version_reports_no_registration_approval_when_disabled(
+    build_app: Callable[..., FastAPI],
+) -> None:
+    app = build_app(
+        mode="server", auth_registration_enabled=True, auth_registration_approval=False
+    )
+
+    res = TestClient(app).get("/version/")
+
+    assert res.json()["auth"]["registration_approval"] is False
 
 
 def test_version_advertises_oidc_when_configured(

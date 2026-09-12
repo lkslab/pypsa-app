@@ -1070,6 +1070,10 @@
       "title": "Password Login Enabled",
       "type": "boolean"
      },
+     "registration_approval": {
+      "title": "Registration Approval",
+      "type": "boolean"
+     },
      "registration_enabled": {
       "title": "Registration Enabled",
       "type": "boolean"
@@ -1082,6 +1086,7 @@
     "required": [
      "enabled",
      "registration_enabled",
+     "registration_approval",
      "setup_required",
      "password_login_enabled",
      "oidc_enabled",
