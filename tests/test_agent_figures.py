@@ -3,6 +3,7 @@
 import json
 import re
 import uuid
+from pathlib import Path
 
 import pytest
 from fastapi import FastAPI
@@ -10,6 +11,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.deps import get_current_user_optional
+from pypsa_app.backend.api.error_handlers import install_exception_handlers
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
@@ -19,7 +21,7 @@ from pypsa_app.backend.models import (
     Visibility,
 )
 from pypsa_app.backend.services.agent.figures import FigureError, figure_path
-from pypsa_app.backend.services.project_workdir import project_dir
+from pypsa_app.backend.services.project_workdir import project_dir, session_dir
 from pypsa_app.backend.settings import API_V1_PREFIX
 from tests.helpers.agent import mint_turn
 
@@ -91,6 +93,7 @@ def _client_as(app: FastAPI, user: User) -> TestClient:
             return session.get(User, user.id)
 
     scoped_app = FastAPI()
+    install_exception_handlers(scoped_app)
     scoped_app.include_router(agent_router, prefix=AGENT_PREFIX)
     scoped_app.dependency_overrides[get_current_user_optional] = _override
     return TestClient(scoped_app)
@@ -257,8 +260,6 @@ def test_upload_oversize_is_413_and_leaves_no_file(
     r = _upload(agent_client, token, content=b"x" * 2048)
 
     assert r.status_code == 413
-
-    from pypsa_app.backend.services.project_workdir import session_dir
 
     figures_dir = session_dir(project, session.id) / "figures"
     assert not figures_dir.exists() or list(figures_dir.iterdir()) == []
@@ -530,14 +531,16 @@ def test_replace_across_sessions_is_404(agent_client: TestClient, db: Session) -
 
 
 def test_render_failure_inserts_one_event_row_readable_via_list_messages(
-    app: FastAPI, db: Session
+    app: FastAPI, agent_client: TestClient, db: Session
 ) -> None:
     user = add_user(db)
     project = _add_project(db, user)
     materialize(project)
-    _token, session = mint_turn(db, user, project)
+    token, session = mint_turn(db, user, project)
     owner_client = _client_as(app, user)
-    figure_id = f"{uuid.uuid4().hex}.json"
+    figure_id = _upload(
+        agent_client, token, filename="figure.json", content=VALID_FIGURE_JSON
+    ).json()["figure_id"]
 
     r = owner_client.post(
         f"{AGENT_PREFIX}/sessions/{session.id}/figures/{figure_id}/render-failure",
@@ -571,3 +574,177 @@ def test_render_failure_is_owner_only(
     )
 
     assert r.status_code == 404
+
+
+def test_render_failure_with_malformed_figure_id_is_404(
+    app: FastAPI, db: Session
+) -> None:
+    user = add_user(db)
+    project = _add_project(db, user)
+    materialize(project)
+    _token, session = mint_turn(db, user, project)
+    owner_client = _client_as(app, user)
+
+    r = owner_client.post(
+        f"{AGENT_PREFIX}/sessions/{session.id}/figures/not-a-figure-id/render-failure",
+        json={"error": "boom"},
+    )
+
+    assert r.status_code == 404
+
+
+def test_render_failure_with_unknown_figure_id_is_404(
+    app: FastAPI, db: Session
+) -> None:
+    """A well-formed id that names no file in this session's figures dir."""
+    user = add_user(db)
+    project = _add_project(db, user)
+    materialize(project)
+    _token, session = mint_turn(db, user, project)
+    owner_client = _client_as(app, user)
+
+    r = owner_client.post(
+        f"{AGENT_PREFIX}/sessions/{session.id}/figures/{uuid.uuid4().hex}.json"
+        "/render-failure",
+        json={"error": "boom"},
+    )
+
+    assert r.status_code == 404
+
+
+def test_render_failure_duplicate_report_inserts_only_one_event(
+    app: FastAPI, agent_client: TestClient, db: Session
+) -> None:
+    """A client that retries the render probe must not flood the history."""
+    user = add_user(db)
+    project = _add_project(db, user)
+    materialize(project)
+    token, session = mint_turn(db, user, project)
+    owner_client = _client_as(app, user)
+    figure_id = _upload(
+        agent_client, token, filename="figure.json", content=VALID_FIGURE_JSON
+    ).json()["figure_id"]
+
+    for _ in range(2):
+        r = owner_client.post(
+            f"{AGENT_PREFIX}/sessions/{session.id}/figures/{figure_id}/render-failure",
+            json={"error": "ReferenceError: x is not defined"},
+        )
+        assert r.status_code == 204
+
+    messages = owner_client.get(f"{AGENT_PREFIX}/sessions/{session.id}/messages").json()
+    events = [m for m in messages if m["role"] == "event"]
+    assert len(events) == 1
+
+
+# --- caps and temp-file hygiene ------------------------------------------------
+
+
+def test_upload_json_over_the_figure_cap_is_422_naming_the_cap(
+    agent_client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The .json cap is independent of max_upload_size_mb: even with a huge
+    upload limit, an oversized chart spec is refused with a finding naming
+    the (much smaller) cap it tripped."""
+    import pypsa_app.backend.services.agent.figures as figures_module
+
+    monkeypatch.setattr(figures_module, "FIGURE_JSON_MAX_BYTES", 10)
+    user = add_user(db)
+    project = _add_project(db, user)
+    materialize(project)
+    token, _session = mint_turn(db, user, project)
+
+    r = _upload(
+        agent_client, token, filename="figure.json", content=VALID_FIGURE_JSON
+    )
+
+    assert r.status_code == 422
+    assert "10 byte" in r.json()["detail"]
+
+
+def test_a_failed_json_write_leaves_no_stale_tmp_file(
+    agent_client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original_write_bytes = Path.write_bytes
+
+    def failing_write_bytes(self: Path, data: bytes) -> int:
+        if self.name.endswith(".tmp"):
+            msg = "simulated disk failure"
+            raise OSError(msg)
+        return original_write_bytes(self, data)
+
+    monkeypatch.setattr(Path, "write_bytes", failing_write_bytes)
+
+    user = add_user(db)
+    project = _add_project(db, user)
+    materialize(project)
+    token, session = mint_turn(db, user, project)
+
+    # An uncaught OSError isn't a DomainError, so it hits the bare-Exception
+    # handler; the TestClient re-raises server errors like that one by
+    # default rather than handing back the 500 response it also sent.
+    with pytest.raises(OSError, match="simulated disk failure"):
+        _upload(agent_client, token, filename="figure.json", content=VALID_FIGURE_JSON)
+
+    figures_dir = session_dir(project, session.id) / "figures"
+    assert list(figures_dir.glob("*.tmp")) == []
+
+
+def test_replace_uses_a_unique_temp_name_each_time(
+    agent_client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original_write_bytes = Path.write_bytes
+    tmp_names: list[str] = []
+
+    def spy_write_bytes(self: Path, data: bytes) -> int:
+        if self.name.endswith(".tmp"):
+            tmp_names.append(self.name)
+        return original_write_bytes(self, data)
+
+    monkeypatch.setattr(Path, "write_bytes", spy_write_bytes)
+
+    user = add_user(db)
+    project = _add_project(db, user)
+    materialize(project)
+    token, session = mint_turn(db, user, project)
+
+    figure_id = _upload(
+        agent_client, token, filename="figure.json", content=VALID_FIGURE_JSON
+    ).json()["figure_id"]
+    second = _upload(
+        agent_client,
+        token,
+        filename="figure.json",
+        content=OTHER_VALID_FIGURE_JSON,
+        figure_id=figure_id,
+    )
+    assert second.status_code == 201, second.text
+
+    assert len(tmp_names) == 2
+    assert tmp_names[0] != tmp_names[1]
+
+    figures_dir = session_dir(project, session.id) / "figures"
+    assert list(figures_dir.glob("*.tmp")) == []
+
+
+def test_replace_with_a_non_json_filename_is_422(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db)
+    project = _add_project(db, user)
+    materialize(project)
+    token, _session = mint_turn(db, user, project)
+    figure_id = _upload(
+        agent_client, token, filename="figure.json", content=VALID_FIGURE_JSON
+    ).json()["figure_id"]
+
+    r = _upload(
+        agent_client,
+        token,
+        filename="chart.png",
+        content=b"fake-png-bytes",
+        figure_id=figure_id,
+    )
+
+    assert r.status_code == 422
+    assert "json" in r.json()["detail"].lower()
