@@ -23,7 +23,7 @@ from pypsa_app.backend.auth.password import hash_password
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.migrations import run_migrations
-from pypsa_app.backend.models import User, UserRole
+from pypsa_app.backend.models import User, UserRole, UserStatus
 from pypsa_app.backend.ratelimit import build_rate_limiter
 from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.settings import API_V1_PREFIX, SESSION_COOKIE_NAME, Settings
@@ -68,7 +68,8 @@ def _seed_user(
     username: str,
     *,
     password: str | None = GOOD_PASSWORD,
-    role: UserRole = UserRole.USER,
+    role: UserRole = UserRole.MEMBER,
+    status: UserStatus = UserStatus.ACTIVE,
     email: str | None = None,
 ) -> UUID:
     with new_session() as s:
@@ -77,6 +78,7 @@ def _seed_user(
             email=email,
             password_hash=hash_password(password) if password else None,
             role=role,
+            status=status,
         )
         s.add(user)
         s.commit()
@@ -200,8 +202,10 @@ def test_register_is_403_when_disabled(build_app: Callable[..., FastAPI]) -> Non
     assert res.status_code == 403
 
 
-def test_register_creates_a_pending_user(build_app: Callable[..., FastAPI]) -> None:
-    app = build_app(auth_registration_enabled=True)
+def test_register_creates_a_pending_user_when_approval_is_on(
+    build_app: Callable[..., FastAPI],
+) -> None:
+    app = build_app(auth_registration_enabled=True, auth_registration_approval=True)
 
     res = TestClient(app).post(
         "/auth/register",
@@ -213,9 +217,27 @@ def test_register_creates_a_pending_user(build_app: Callable[..., FastAPI]) -> N
     )
 
     assert res.status_code == 201
-    assert res.json()["role"] == "pending"
+    assert res.json()["status"] == "pending"
     # No session cookie: a pending account cannot sign in.
     assert SESSION_COOKIE_NAME not in res.cookies
+
+
+def test_register_creates_an_active_user_when_approval_is_off(
+    build_app: Callable[..., FastAPI],
+) -> None:
+    app = build_app(auth_registration_enabled=True, auth_registration_approval=False)
+
+    res = TestClient(app).post(
+        "/auth/register",
+        json={
+            "username": "newbie",
+            "email": "n@example.com",
+            "password": GOOD_PASSWORD,
+        },
+    )
+
+    assert res.status_code == 201
+    assert res.json()["status"] == "active"
 
 
 def test_login_tier_429s_before_password_verification(
@@ -398,7 +420,7 @@ def test_pending_user_with_correct_creds_is_403_pending(
     build_app: Callable[..., FastAPI],
 ) -> None:
     app = build_app()
-    _seed_user("waiter", role=UserRole.PENDING, email="w@example.com")
+    _seed_user("waiter", status=UserStatus.PENDING, email="w@example.com")
 
     res = TestClient(app).post(
         "/auth/login", json={"identifier": "waiter", "password": GOOD_PASSWORD}
@@ -413,10 +435,38 @@ def test_pending_user_with_wrong_creds_is_401(
 ) -> None:
     """Wrong credentials never reveal that the account is merely pending."""
     app = build_app()
-    _seed_user("waiter", role=UserRole.PENDING, email="w@example.com")
+    _seed_user("waiter", status=UserStatus.PENDING, email="w@example.com")
 
     res = TestClient(app).post(
         "/auth/login", json={"identifier": "waiter", "password": "nope"}
+    )
+
+    assert res.status_code == 401
+
+
+def test_disabled_user_with_correct_creds_is_403_disabled(
+    build_app: Callable[..., FastAPI],
+) -> None:
+    app = build_app()
+    _seed_user("outcast", status=UserStatus.DISABLED, email="o@example.com")
+
+    res = TestClient(app).post(
+        "/auth/login", json={"identifier": "outcast", "password": GOOD_PASSWORD}
+    )
+
+    assert res.status_code == 403
+    assert res.json()["detail"] == "disabled"
+
+
+def test_disabled_user_with_wrong_creds_is_401(
+    build_app: Callable[..., FastAPI],
+) -> None:
+    """Wrong credentials never reveal that the account is disabled."""
+    app = build_app()
+    _seed_user("outcast", status=UserStatus.DISABLED, email="o@example.com")
+
+    res = TestClient(app).post(
+        "/auth/login", json={"identifier": "outcast", "password": "nope"}
     )
 
     assert res.status_code == 401

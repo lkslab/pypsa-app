@@ -12,11 +12,11 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.api.deps import get_current_user_optional
 from pypsa_app.backend.api.routes.admin import router as admin_router
 from pypsa_app.backend.api.routes.auth import router as auth_router
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import User, UserRole
+from pypsa_app.backend.models import User, UserRole, UserStatus
+from tests.helpers.users import add_user, authenticate_as
 
 GOOD_PASSWORD = "correct-horse"
 
@@ -36,23 +36,6 @@ def auth_app(app_factory, fake_session_store) -> FastAPI:
     return app
 
 
-def add_user(db: Session, role: UserRole = UserRole.USER) -> User:
-    user = User(username=f"u-{uuid.uuid4().hex[:8]}", role=role)
-    db.add(user)
-    db.commit()
-    return user
-
-
-def authenticate_as(app: FastAPI, user: User) -> None:
-    user_id = user.id
-
-    async def _override() -> User:
-        with new_session() as session:
-            return session.get(User, user_id)
-
-    app.dependency_overrides[get_current_user_optional] = _override
-
-
 def test_list_users_shape(app: FastAPI, db: Session) -> None:
     target = add_user(db)
 
@@ -65,15 +48,27 @@ def test_list_users_shape(app: FastAPI, db: Session) -> None:
 
 
 def test_list_users_filters_by_role(app: FastAPI, db: Session) -> None:
-    add_user(db, UserRole.PENDING)
+    add_user(db, role=UserRole.ADMIN)
 
     res = TestClient(app).get(
         "/admin/users",
-        params={"filter_q": '{"type": "in", "field": "role", "values": ["pending"]}'},
+        params={"filter_q": '{"type": "in", "field": "role", "values": ["admin"]}'},
     )
 
     assert res.status_code == 200
-    assert [u["role"] for u in res.json()["data"]] == ["pending"]
+    assert {u["role"] for u in res.json()["data"]} == {"admin"}
+
+
+def test_list_users_filters_by_status(app: FastAPI, db: Session) -> None:
+    add_user(db, status=UserStatus.PENDING)
+
+    res = TestClient(app).get(
+        "/admin/users",
+        params={"filter_q": '{"type": "in", "field": "status", "values": ["pending"]}'},
+    )
+
+    assert res.status_code == 200
+    assert [u["status"] for u in res.json()["data"]] == ["pending"]
 
 
 def test_get_user_detail(app: FastAPI, db: Session) -> None:
@@ -117,12 +112,12 @@ def test_admin_promotes_a_user(app: FastAPI, db: Session) -> None:
 def test_admin_cannot_demote_themselves(app: FastAPI, db: Session) -> None:
     # A second admin exists, so demoting yourself is a self-demotion (400),
     # not the last-admin case (409).
-    add_user(db, UserRole.ADMIN)
+    add_user(db, role=UserRole.ADMIN)
     with new_session() as session:
         me = session.query(User).filter_by(username="system").one()
         my_id = me.id
 
-    res = TestClient(app).patch(f"/admin/users/{my_id}/role", json={"role": "user"})
+    res = TestClient(app).patch(f"/admin/users/{my_id}/role", json={"role": "member"})
 
     assert res.status_code == 400
     with new_session() as session:
@@ -130,12 +125,14 @@ def test_admin_cannot_demote_themselves(app: FastAPI, db: Session) -> None:
 
 
 def test_admin_approves_a_pending_user(app: FastAPI, db: Session) -> None:
-    target = add_user(db, UserRole.PENDING)
+    target = add_user(db, status=UserStatus.PENDING)
 
     res = TestClient(app).post(f"/admin/users/{target.id}/approve")
 
     assert res.status_code == 200
-    assert res.json()["role"] == "user"
+    body = res.json()
+    assert body["status"] == "active"
+    assert body["role"] == "member"
 
 
 def test_approving_a_non_pending_user_is_400(app: FastAPI, db: Session) -> None:
@@ -176,34 +173,36 @@ def test_creating_a_bot_user_is_422(app: FastAPI) -> None:
     assert res.status_code == 422
 
 
-def test_admin_cannot_create_a_pending_user(app: FastAPI) -> None:
-    """A pending account with a password makes no sense to create directly."""
+def test_creating_a_pending_role_user_is_422(app: FastAPI) -> None:
+    """Pending is a status now, not a role, so it is not a valid enum value."""
     res = TestClient(app).post(
         "/admin/users",
         json={"username": "waiter", "role": "pending", "password": GOOD_PASSWORD},
     )
 
-    assert res.status_code == 400
+    assert res.status_code == 422
 
 
-def test_admin_creates_a_regular_user(app: FastAPI) -> None:
+def test_admin_creates_a_regular_user_active_by_default(app: FastAPI) -> None:
     res = TestClient(app).post(
         "/admin/users",
-        json={"username": "human", "role": "user", "password": GOOD_PASSWORD},
+        json={"username": "human", "role": "member", "password": GOOD_PASSWORD},
     )
 
     assert res.status_code == 201
-    assert res.json()["role"] == "user"
+    body = res.json()
+    assert body["role"] == "member"
+    assert body["status"] == "active"
 
 
-def test_create_defaults_to_user_role(app: FastAPI) -> None:
+def test_create_defaults_to_member_role(app: FastAPI) -> None:
     res = TestClient(app).post(
         "/admin/users",
         json={"username": "no-role", "password": GOOD_PASSWORD},
     )
 
     assert res.status_code == 201
-    assert res.json()["role"] == "user"
+    assert res.json()["role"] == "member"
 
 
 def test_create_admin_user(app: FastAPI) -> None:
@@ -218,7 +217,7 @@ def test_create_admin_user(app: FastAPI) -> None:
 
 def test_create_requires_a_password(app: FastAPI) -> None:
     res = TestClient(app).post(
-        "/admin/users", json={"username": "no-pw", "role": "user"}
+        "/admin/users", json={"username": "no-pw", "role": "member"}
     )
 
     assert res.status_code == 422
@@ -227,7 +226,7 @@ def test_create_requires_a_password(app: FastAPI) -> None:
 def test_create_password_below_min_is_422(app: FastAPI) -> None:
     res = TestClient(app).post(
         "/admin/users",
-        json={"username": "shorty", "role": "user", "password": "short"},
+        json={"username": "shorty", "role": "member", "password": "short"},
     )
 
     assert res.status_code == 422
@@ -240,7 +239,7 @@ def test_duplicate_username_is_409(app: FastAPI, db: Session) -> None:
         "/admin/users",
         json={
             "username": existing.username,
-            "role": "user",
+            "role": "member",
             "password": GOOD_PASSWORD,
         },
     )
@@ -255,7 +254,7 @@ def test_duplicate_email_is_409(app: FastAPI) -> None:
         json={
             "username": "first",
             "email": "dup@example.com",
-            "role": "user",
+            "role": "member",
             "password": GOOD_PASSWORD,
         },
     )
@@ -265,7 +264,7 @@ def test_duplicate_email_is_409(app: FastAPI) -> None:
         json={
             "username": "second",
             "email": "dup@example.com",
-            "role": "user",
+            "role": "member",
             "password": GOOD_PASSWORD,
         },
     )
@@ -280,7 +279,7 @@ def _create(client: TestClient, username: str, **extra: object) -> str:
     body = {
         "username": username,
         "email": f"{username}@example.com",
-        "role": "user",
+        "role": "member",
         "password": GOOD_PASSWORD,
     }
     body.update(extra)
@@ -355,39 +354,60 @@ def test_reset_password_below_min_is_422(auth_app: FastAPI) -> None:
     assert res.status_code == 422
 
 
-def test_deactivate_blocks_login_and_sets_pending(auth_app: FastAPI) -> None:
+def test_disable_blocks_login_and_sets_disabled(auth_app: FastAPI) -> None:
     client = TestClient(auth_app)
     user_id = _create(client, "alice")
 
-    deactivate = client.post(f"/admin/users/{user_id}/deactivate")
-    assert deactivate.status_code == 204
+    disable = client.post(f"/admin/users/{user_id}/disable")
+    assert disable.status_code == 200
+    assert disable.json()["status"] == "disabled"
 
     login = client.post(
         "/auth/login", json={"identifier": "alice", "password": GOOD_PASSWORD}
     )
     assert login.status_code == 403
-    assert login.json()["detail"] == "pending"
+    assert login.json()["detail"] == "disabled"
 
-    assert client.get(f"/admin/users/{user_id}").json()["role"] == "pending"
+    assert client.get(f"/admin/users/{user_id}").json()["status"] == "disabled"
 
 
-def test_approve_flips_a_deactivated_user_back(auth_app: FastAPI) -> None:
+def test_enable_flips_a_disabled_user_back_to_active(auth_app: FastAPI) -> None:
     client = TestClient(auth_app)
     user_id = _create(client, "alice")
-    client.post(f"/admin/users/{user_id}/deactivate")
+    client.post(f"/admin/users/{user_id}/disable")
 
     blocked = client.post(
         "/auth/login", json={"identifier": "alice", "password": GOOD_PASSWORD}
     )
     assert blocked.status_code == 403
 
-    approve = client.post(f"/admin/users/{user_id}/approve")
-    assert approve.status_code == 200
+    enable = client.post(f"/admin/users/{user_id}/enable")
+    assert enable.status_code == 200
+    assert enable.json()["status"] == "active"
 
     allowed = client.post(
         "/auth/login", json={"identifier": "alice", "password": GOOD_PASSWORD}
     )
     assert allowed.status_code == 200
+
+
+def test_enabling_an_already_active_user_is_400(auth_app: FastAPI) -> None:
+    client = TestClient(auth_app)
+    user_id = _create(client, "alice")
+
+    res = client.post(f"/admin/users/{user_id}/enable")
+
+    assert res.status_code == 400
+
+
+def test_disable_refuses_to_disable_self(app: FastAPI, db: Session) -> None:
+    add_user(db, role=UserRole.ADMIN)  # a spare, so this is the self-refusal path
+    with new_session() as session:
+        my_id = session.query(User).filter_by(username="system").one().id
+
+    res = TestClient(app).post(f"/admin/users/{my_id}/disable")
+
+    assert res.status_code == 400
 
 
 # --- last-admin protection --------------------------------------------------
@@ -398,7 +418,7 @@ def test_demoting_the_sole_admin_is_409(app: FastAPI, db: Session) -> None:
         sole_admin_id = session.query(User).filter_by(username="system").one().id
 
     res = TestClient(app).patch(
-        f"/admin/users/{sole_admin_id}/role", json={"role": "user"}
+        f"/admin/users/{sole_admin_id}/role", json={"role": "member"}
     )
 
     assert res.status_code == 409
@@ -407,32 +427,34 @@ def test_demoting_the_sole_admin_is_409(app: FastAPI, db: Session) -> None:
 
 
 def test_demoting_an_admin_with_a_spare_succeeds(app: FastAPI, db: Session) -> None:
-    other_admin = add_user(db, UserRole.ADMIN)
+    other_admin = add_user(db, role=UserRole.ADMIN)
 
     res = TestClient(app).patch(
-        f"/admin/users/{other_admin.id}/role", json={"role": "user"}
+        f"/admin/users/{other_admin.id}/role", json={"role": "member"}
     )
 
     assert res.status_code == 200
-    assert res.json()["role"] == "user"
+    assert res.json()["role"] == "member"
 
 
-def test_deactivating_the_sole_admin_is_409(app: FastAPI, db: Session) -> None:
+def test_disabling_the_sole_admin_is_409(app: FastAPI, db: Session) -> None:
     with new_session() as session:
         sole_admin_id = session.query(User).filter_by(username="system").one().id
 
-    res = TestClient(app).post(f"/admin/users/{sole_admin_id}/deactivate")
+    res = TestClient(app).post(f"/admin/users/{sole_admin_id}/disable")
 
     assert res.status_code == 409
     with new_session() as session:
-        assert session.get(User, sole_admin_id).role == UserRole.ADMIN
+        assert session.get(User, sole_admin_id).status == UserStatus.ACTIVE
 
 
-def test_deactivating_an_admin_with_a_spare_succeeds(app: FastAPI, db: Session) -> None:
-    other_admin = add_user(db, UserRole.ADMIN)
+def test_disabling_an_admin_with_a_spare_succeeds(
+    app: FastAPI, db: Session, fake_session_store
+) -> None:
+    other_admin = add_user(db, role=UserRole.ADMIN)
 
-    res = TestClient(app).post(f"/admin/users/{other_admin.id}/deactivate")
+    res = TestClient(app).post(f"/admin/users/{other_admin.id}/disable")
 
-    assert res.status_code == 204
+    assert res.status_code == 200
     db.refresh(other_admin)
-    assert other_admin.role == UserRole.PENDING
+    assert other_admin.status == UserStatus.DISABLED

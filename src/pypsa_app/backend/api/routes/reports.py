@@ -18,17 +18,16 @@ from pypsa_app.backend.api.deps import (
     UNSET,
     Authorized,
     can_read_report,
+    get_active_user,
     get_db,
     load_networks,
     load_project,
-    require_permission,
     require_report,
     resolve_project_assignment,
 )
 from pypsa_app.backend.filters import FieldSpec, apply_filter_to_query, project_coercer
 from pypsa_app.backend.models import (
     Network,
-    Permission,
     Report,
     User,
     report_networks,
@@ -51,7 +50,7 @@ logger = logging.getLogger(__name__)
 @router.get("/", response_model=list[ReportResponse])
 def list_reports(
     db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User, Depends(require_permission(Permission.NETWORKS_VIEW))],
+    user: Annotated[User, Depends(get_active_user)],
     network_id: Annotated[
         UUID | None, Query(description="Network the reports are about")
     ] = None,
@@ -80,7 +79,7 @@ def list_reports(
 def create_report(
     body: ReportCreate,
     db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User, Depends(require_permission(Permission.NETWORKS_MODIFY))],
+    user: Annotated[User, Depends(get_active_user)],
 ) -> Report:
     """Create a report in a project the caller owns, over networks they can read.
 

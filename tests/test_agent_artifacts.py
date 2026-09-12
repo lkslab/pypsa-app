@@ -15,6 +15,7 @@ from pypsa_app.backend.models import (
     RunStatus,
     User,
     UserRole,
+    UserStatus,
 )
 from pypsa_app.backend.referee.report import report_scaffold
 from pypsa_app.backend.services.project_workdir import (
@@ -73,8 +74,12 @@ def agent_client(app: FastAPI) -> TestClient:
     return TestClient(app)
 
 
-def add_user(db: Session, role: UserRole = UserRole.USER) -> User:
-    user = User(username=f"u-{uuid.uuid4().hex[:8]}", role=role)
+def add_user(
+    db: Session,
+    role: UserRole = UserRole.MEMBER,
+    status: UserStatus = UserStatus.ACTIVE,
+) -> User:
+    user = User(username=f"u-{uuid.uuid4().hex[:8]}", role=role, status=status)
     db.add(user)
     db.commit()
     return user

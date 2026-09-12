@@ -18,18 +18,24 @@ from pypsa_app.backend.models import (
     RunStatus,
     User,
     UserRole,
+    UserStatus,
     Visibility,
 )
 from pypsa_app.backend.permissions import (
     can_access,
     can_modify,
     effective_visibility,
+    get_role_permissions,
     has_permission,
+    is_admin,
+    permission_names_for_role,
 )
 
 
-def user(role: UserRole = UserRole.USER) -> User:
-    u = User(username=f"u-{uuid.uuid4().hex[:8]}", role=role)
+def user(
+    role: UserRole = UserRole.MEMBER, status: UserStatus = UserStatus.ACTIVE
+) -> User:
+    u = User(username=f"u-{uuid.uuid4().hex[:8]}", role=role, status=status)
     u.id = uuid.uuid4()
     return u
 
@@ -119,32 +125,37 @@ def test_admin_may_touch_anyone_s(make, visibility, owner, admin) -> None:
     assert can_modify(admin, resource)
 
 
-def test_pending_user_holds_no_permissions() -> None:
-    pending = user(UserRole.PENDING)
+def test_admin_permission_set_is_exactly_the_four_names_member_is_empty() -> None:
+    assert permission_names_for_role(UserRole.ADMIN) == sorted(
+        p.value for p in Permission
+    )
+    assert permission_names_for_role(UserRole.MEMBER) == []
+    assert get_role_permissions()[UserRole.MEMBER] == set()
 
-    assert not has_permission(pending, Permission.NETWORKS_VIEW)
-    assert not has_permission(pending, Permission.NETWORKS_MODIFY)
-    assert not has_permission(pending, Permission.RUNS_VIEW)
+
+def test_is_admin_reflects_role_not_status() -> None:
+    admin = user(UserRole.ADMIN, UserStatus.DISABLED)
+    plain = user(UserRole.MEMBER, UserStatus.ACTIVE)
+
+    assert is_admin(admin)
+    assert not is_admin(plain)
 
 
 def test_only_admin_manages_everyone_s(admin) -> None:
     plain = user()
 
-    assert has_permission(admin, Permission.NETWORKS_MANAGE_ALL)
-    assert has_permission(admin, Permission.RUNS_MANAGE_ALL)
     assert has_permission(admin, Permission.USERS_MANAGE)
-    assert not has_permission(plain, Permission.NETWORKS_MANAGE_ALL)
-    assert not has_permission(plain, Permission.RUNS_MANAGE_ALL)
     assert not has_permission(plain, Permission.USERS_MANAGE)
+    assert is_admin(admin)
+    assert not is_admin(plain)
 
 
 def test_a_plain_user_can_still_do_their_own_work(admin) -> None:
     plain = user()
+    resource = network(plain)
 
-    assert has_permission(plain, Permission.NETWORKS_VIEW)
-    assert has_permission(plain, Permission.NETWORKS_MODIFY)
-    assert has_permission(plain, Permission.RUNS_VIEW)
-    assert has_permission(plain, Permission.RUNS_MODIFY)
+    assert can_access(plain, resource)
+    assert can_modify(plain, resource)
 
 
 def report(owner: User, *networks: Network) -> Report:
@@ -224,11 +235,8 @@ def test_projects_carry_the_same_ladder_as_networks(owner, stranger, admin) -> N
 def test_only_admin_manages_everyone_s_projects(admin) -> None:
     plain = user()
 
-    assert has_permission(plain, Permission.PROJECTS_VIEW)
-    assert has_permission(plain, Permission.PROJECTS_MODIFY)
     assert not has_permission(plain, Permission.PROJECTS_MANAGE_ALL)
     assert has_permission(admin, Permission.PROJECTS_MANAGE_ALL)
-    assert not has_permission(user(UserRole.PENDING), Permission.PROJECTS_VIEW)
 
 
 def test_a_report_in_a_public_project_is_readable_by_a_stranger(

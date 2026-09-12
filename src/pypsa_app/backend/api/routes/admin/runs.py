@@ -34,12 +34,12 @@ logger = logging.getLogger(__name__)
 def list_all_runs(
     filters: Annotated[FilteredListParams, Query()],
     db: Annotated[Session, Depends(get_db)],
-    admin: Annotated[User, Depends(require_permission(Permission.RUNS_MANAGE_ALL))],
+    admin: Annotated[User, Depends(require_permission(Permission.PROJECTS_MANAGE_ALL))],
 ) -> RunListResponse:
     """List ALL runs (admin only).
 
     Delegates to the shared list service, which already skips the visibility
-    filter for RUNS_MANAGE_ALL holders.
+    filter for admins.
     """
     return list_runs_page(db, admin, filters)
 
@@ -49,7 +49,7 @@ def update_run_admin(
     run_id: UUID,
     body: RunAdminUpdate,
     db: Annotated[Session, Depends(get_db)],
-    admin: Annotated[User, Depends(require_permission(Permission.RUNS_MANAGE_ALL))],
+    admin: Annotated[User, Depends(require_permission(Permission.PROJECTS_MANAGE_ALL))],
 ) -> RunResponse:
     """Update run properties (admin only) - can change owner, visibility"""
     run = load_run(db, run_id)
@@ -75,7 +75,7 @@ def update_run_admin(
 def delete_run_admin(
     run_id: UUID,
     db: Annotated[Session, Depends(get_db)],
-    admin: Annotated[User, Depends(require_permission(Permission.RUNS_MANAGE_ALL))],
+    admin: Annotated[User, Depends(require_permission(Permission.PROJECTS_MANAGE_ALL))],
     registry: Annotated[BackendRegistry, Depends(get_backend_registry)],
 ) -> MessageResponse:
     """Delete any run (admin only)"""

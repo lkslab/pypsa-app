@@ -19,7 +19,6 @@ from sqlalchemy import select
 from pypsa_app.backend.errors import RegistrationError
 from pypsa_app.backend.models import Network
 from pypsa_app.backend.services.network_import import (
-    NetworkPermissionError,
     _apply_network_info,
     _write_record,
     import_network_file,
@@ -59,8 +58,6 @@ def register_network_path(db: Session, path: Path, user: User) -> Network:
 
     try:
         return _register_or_refresh(db, path, user, existing)
-    except NetworkPermissionError:
-        raise
     except (OSError, RecordError) as exc:
         # The user picks the file, so a read failure is a refusal, not a crash.
         msg = f"{path.name} is not a readable network file"

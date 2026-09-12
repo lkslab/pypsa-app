@@ -27,6 +27,7 @@ from pypsa_app.backend.models import (
     Run,
     User,
     UserRole,
+    UserStatus,
     Visibility,
 )
 from pypsa_app.backend.process.command import GitError
@@ -46,8 +47,12 @@ def app(app_factory) -> FastAPI:
     )
 
 
-def add_user(db: Session, role: UserRole = UserRole.USER) -> User:
-    user = User(username=f"u-{uuid.uuid4().hex[:8]}", role=role)
+def add_user(
+    db: Session,
+    role: UserRole = UserRole.MEMBER,
+    status: UserStatus = UserStatus.ACTIVE,
+) -> User:
+    user = User(username=f"u-{uuid.uuid4().hex[:8]}", role=role, status=status)
     db.add(user)
     db.commit()
     return user
@@ -395,7 +400,7 @@ def test_contents_of_a_strangers_private_project_is_404(
 
 
 def test_pending_user_gets_403(app: FastAPI, db: Session) -> None:
-    authenticate_as(app, add_user(db, UserRole.PENDING))
+    authenticate_as(app, add_user(db, status=UserStatus.PENDING))
 
     res = TestClient(app).get("/projects/")
 

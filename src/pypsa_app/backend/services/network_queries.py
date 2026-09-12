@@ -23,7 +23,7 @@ from pypsa_app.backend.filters import (
     name_to_id,
     project_coercer,
 )
-from pypsa_app.backend.models import Network, Permission, User, Visibility
+from pypsa_app.backend.models import Network, User, Visibility
 from pypsa_app.backend.pagination import (
     FilteredListParams,
     apply_pagination,
@@ -32,7 +32,7 @@ from pypsa_app.backend.pagination import (
 from pypsa_app.backend.permissions import (
     effective_visibility_clause,
     effective_visibility_column,
-    has_permission,
+    is_admin,
     join_project,
 )
 from pypsa_app.backend.schemas.network import (
@@ -102,7 +102,7 @@ def list_networks_page(
 ) -> NetworkListResponse:
     """List networks with pagination and filtering, shared by resource and admin routes.
 
-    Skips the visibility filter for NETWORKS_MANAGE_ALL holders.
+    Skips the visibility filter for admins.
     """
     # The project is joined for everyone, not just for the visibility filter.
     # The facet reads it, and the loader keeps serialization off a per row query.
@@ -112,7 +112,7 @@ def list_networks_page(
     )
 
     visibility_filter = None
-    if not has_permission(user, Permission.NETWORKS_MANAGE_ALL):
+    if not is_admin(user):
         visibility_filter = or_(
             Network.user_id == user.id,
             effective_visibility_clause(Network),

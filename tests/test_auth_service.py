@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.auth.password import hash_password, verify_password
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import User, UserRole
+from pypsa_app.backend.models import User, UserRole, UserStatus
 from pypsa_app.backend.schemas.auth import LoginRequest, RegisterRequest, SetupRequest
 from pypsa_app.backend.services import auth as auth_service
 
@@ -34,7 +34,8 @@ def _seed_user(
     username: str,
     *,
     password: str | None = GOOD_PASSWORD,
-    role: UserRole = UserRole.USER,
+    role: UserRole = UserRole.MEMBER,
+    status: UserStatus = UserStatus.ACTIVE,
     email: str | None = None,
 ) -> User:
     user = User(
@@ -42,6 +43,7 @@ def _seed_user(
         email=email,
         password_hash=hash_password(password) if password else None,
         role=role,
+        status=status,
     )
     db.add(user)
     db.commit()
@@ -59,6 +61,7 @@ def test_setup_creates_an_admin_with_a_hash(db: Session) -> None:
     )
 
     assert user.role == UserRole.ADMIN
+    assert user.status == UserStatus.ACTIVE
     assert user.password_hash is not None
     assert verify_password(GOOD_PASSWORD, user.password_hash)
 
@@ -111,10 +114,11 @@ def test_register_disabled_raises_403(
     assert exc_info.value.status_code == 403
 
 
-def test_register_enabled_creates_a_pending_user(
+def test_register_enabled_creates_a_pending_user_when_approval_is_on(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(settings_module.settings, "auth_registration_enabled", True)
+    monkeypatch.setattr(settings_module.settings, "auth_registration_approval", True)
 
     result = auth_service.register(
         db,
@@ -123,7 +127,25 @@ def test_register_enabled_creates_a_pending_user(
         ),
     )
 
-    assert result.user.role == UserRole.PENDING
+    assert result.user.status == UserStatus.PENDING
+    assert result.user.role == UserRole.MEMBER
+
+
+def test_register_creates_an_active_user_when_approval_is_off(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings_module.settings, "auth_registration_enabled", True)
+    monkeypatch.setattr(settings_module.settings, "auth_registration_approval", False)
+
+    result = auth_service.register(
+        db,
+        RegisterRequest(
+            username="newbie", email="n@example.com", password=GOOD_PASSWORD
+        ),
+    )
+
+    assert result.user.status == UserStatus.ACTIVE
+    assert result.admin_emails == []
 
 
 def test_register_duplicate_username_is_409(
@@ -231,7 +253,7 @@ def test_login_unknown_and_wrong_password_are_identical(db: Session) -> None:
 
 
 def test_login_pending_with_correct_password_is_403_pending(db: Session) -> None:
-    _seed_user(db, "waiter", role=UserRole.PENDING, email="w@example.com")
+    _seed_user(db, "waiter", status=UserStatus.PENDING, email="w@example.com")
 
     with pytest.raises(auth_service.AuthError) as exc_info:
         auth_service.login(
@@ -243,10 +265,31 @@ def test_login_pending_with_correct_password_is_403_pending(db: Session) -> None
 
 
 def test_login_pending_with_wrong_password_is_401(db: Session) -> None:
-    _seed_user(db, "waiter", role=UserRole.PENDING, email="w@example.com")
+    _seed_user(db, "waiter", status=UserStatus.PENDING, email="w@example.com")
 
     with pytest.raises(auth_service.AuthError) as exc_info:
         auth_service.login(db, LoginRequest(identifier="waiter", password="nope"))
+
+    assert exc_info.value.status_code == 401
+
+
+def test_login_disabled_with_correct_password_is_403_disabled(db: Session) -> None:
+    _seed_user(db, "outcast", status=UserStatus.DISABLED, email="o@example.com")
+
+    with pytest.raises(auth_service.AuthError) as exc_info:
+        auth_service.login(
+            db, LoginRequest(identifier="outcast", password=GOOD_PASSWORD)
+        )
+
+    assert exc_info.value.status_code == 403
+    assert exc_info.value.detail == "disabled"
+
+
+def test_login_disabled_with_wrong_password_is_401(db: Session) -> None:
+    _seed_user(db, "outcast", status=UserStatus.DISABLED, email="o@example.com")
+
+    with pytest.raises(auth_service.AuthError) as exc_info:
+        auth_service.login(db, LoginRequest(identifier="outcast", password="nope"))
 
     assert exc_info.value.status_code == 401
 

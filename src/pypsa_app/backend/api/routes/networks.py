@@ -19,12 +19,12 @@ from starlette.background import BackgroundTask
 from pypsa_app.backend.api.deps import (
     UNSET,
     Authorized,
+    get_active_user,
     get_db,
     require_network,
-    require_permission,
     resolve_project_assignment,
 )
-from pypsa_app.backend.models import Network, Permission, User
+from pypsa_app.backend.models import Network, User
 from pypsa_app.backend.pagination import (
     FilteredListParams,
     PaginationParams,
@@ -62,7 +62,7 @@ logger = logging.getLogger(__name__)
 def list_networks(
     filters: Annotated[FilteredListParams, Query()],
     db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User, Depends(require_permission(Permission.NETWORKS_VIEW))],
+    user: Annotated[User, Depends(get_active_user)],
 ) -> NetworkListResponse:
     """List networks with pagination and optional filtering."""
     return list_networks_page(db, user, filters)
@@ -72,7 +72,7 @@ def list_networks(
 def register_network(
     body: NetworkRegisterRequest,
     db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User, Depends(require_permission(Permission.NETWORKS_MODIFY))],
+    user: Annotated[User, Depends(get_active_user)],
 ) -> Network:
     """Adopt a network file on this machine, reading it where it lies.
 

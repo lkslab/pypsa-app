@@ -14,9 +14,8 @@ from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
-from pypsa_app.backend.errors import DomainError, UnsupportedSourceError
-from pypsa_app.backend.models import Network, Permission, User, Visibility
-from pypsa_app.backend.permissions import has_permission
+from pypsa_app.backend.errors import UnsupportedSourceError
+from pypsa_app.backend.models import Network, Visibility
 from pypsa_app.backend.services.network_info import NetworkDbInfo, extract_network_info
 from pypsa_app.backend.services.record import (
     ACCEPTED_SOURCE_SUFFIXES,
@@ -62,17 +61,6 @@ def _apply_network_info(network: Network, info: NetworkDbInfo) -> None:
     ]
 
 
-class NetworkPermissionError(DomainError):
-    """The caller may not import networks.
-
-    A DomainError rather than the builtin PermissionError, which is an OSError
-    and so gets sanitized into "A file system error occurred" before the user
-    ever sees the real reason.
-    """
-
-    status_code = 403
-
-
 def import_network_file(  # noqa: PLR0913
     file_path: Path,
     original_filename: str,
@@ -93,12 +81,10 @@ def import_network_file(  # noqa: PLR0913
 
     The row is flushed last, so a source that fails to convert leaves neither
     row nor directory. A failed flush takes the directory back down with it.
+    The caller (a route behind ``get_active_user``, or a background flow
+    queued by one) has already authorized the request; this is pure
+    conversion, not a second authorization gate.
     """
-    user = db.get(User, user_id)
-    if not user or not has_permission(user, Permission.NETWORKS_MODIFY):
-        msg = "User does not have permission to import networks"
-        raise NetworkPermissionError(msg)
-
     n = load_source_network(file_path, display_name=original_filename)
     network_id = uuid.uuid4()
     target_dir = dest_dir or settings.networks_path / str(user_id)

@@ -31,6 +31,7 @@ from pypsa_app.backend.models import (
     SnakedispatchBackend,
     User,
     UserRole,
+    UserStatus,
     Visibility,
 )
 from pypsa_app.backend.services import run_dispatch, run_logs, run_storage
@@ -52,8 +53,12 @@ def app(app_factory) -> FastAPI:
     return app_factory((runs_router, "/runs"))
 
 
-def add_user(db: Session, role: UserRole = UserRole.USER) -> User:
-    user = User(username=f"u-{uuid.uuid4().hex[:8]}", role=role)
+def add_user(
+    db: Session,
+    role: UserRole = UserRole.MEMBER,
+    status: UserStatus = UserStatus.ACTIVE,
+) -> User:
+    user = User(username=f"u-{uuid.uuid4().hex[:8]}", role=role, status=status)
     db.add(user)
     db.commit()
     return user
@@ -438,7 +443,7 @@ def test_anonymous_gets_401(app: FastAPI, db: Session) -> None:
 
 
 def test_pending_user_gets_403(app: FastAPI, db: Session) -> None:
-    authenticate_as(app, add_user(db, UserRole.PENDING))
+    authenticate_as(app, add_user(db, status=UserStatus.PENDING))
 
     res = TestClient(app).get("/runs/")
 

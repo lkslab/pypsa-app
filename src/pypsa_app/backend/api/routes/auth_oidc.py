@@ -21,7 +21,7 @@ from pypsa_app.backend.auth.federation import (
 )
 from pypsa_app.backend.auth.oidc import OIDCError, get_oidc_client
 from pypsa_app.backend.auth.session import _cookie_secure, attach_session_cookie
-from pypsa_app.backend.models import User, UserRole
+from pypsa_app.backend.models import User, UserStatus
 from pypsa_app.backend.ratelimit import rate_limit_login
 from pypsa_app.backend.settings import API_V1_PREFIX, settings
 
@@ -109,8 +109,10 @@ def _resolve_or_error_code(
     except EmailConflictError:
         return "email_conflict"
 
-    if user.role == UserRole.PENDING:
+    if user.status == UserStatus.PENDING:
         return "pending"
+    if user.status == UserStatus.DISABLED:
+        return "disabled"
 
     return user, next_path
 

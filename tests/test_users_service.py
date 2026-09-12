@@ -1,5 +1,5 @@
 """Unit tests for the users service: list/stats/create/role/approve/reset/
-deactivate/delete.
+disable/enable/delete.
 
 Calls the service functions directly against a Session, migrated sqlite via
 app_factory (no routers). The HTTP behavior these functions drive is covered
@@ -15,7 +15,14 @@ from sqlalchemy.orm import Session
 
 from pypsa_app.backend.auth.password import hash_password, verify_password
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import Network, Run, SnakedispatchBackend, User, UserRole
+from pypsa_app.backend.models import (
+    Network,
+    Run,
+    SnakedispatchBackend,
+    User,
+    UserRole,
+    UserStatus,
+)
 from pypsa_app.backend.pagination import FilteredListParams
 from pypsa_app.backend.schemas.auth import UserCreate
 from pypsa_app.backend.services import users as users_service
@@ -36,7 +43,8 @@ def _seed_user(
     username: str,
     *,
     password: str | None = GOOD_PASSWORD,
-    role: UserRole = UserRole.USER,
+    role: UserRole = UserRole.MEMBER,
+    status: UserStatus = UserStatus.ACTIVE,
     email: str | None = None,
 ) -> User:
     user = User(
@@ -44,6 +52,7 @@ def _seed_user(
         email=email,
         password_hash=hash_password(password) if password else None,
         role=role,
+        status=status,
     )
     db.add(user)
     db.commit()
@@ -81,11 +90,22 @@ def test_list_users_page_returns_all_users_with_correct_total(db: Session) -> No
 
 
 def test_list_users_page_role_filter_narrows(db: Session) -> None:
-    _seed_user(db, "pending-guy", role=UserRole.PENDING, email="p@example.com")
+    _seed_user(db, "root2", role=UserRole.ADMIN, email="r2@example.com")
     _seed_user(db, "alice", email="alice@example.com")
 
     result = users_service.list_users_page(
-        db, _params('{"type": "in", "field": "role", "values": ["pending"]}')
+        db, _params('{"type": "in", "field": "role", "values": ["admin"]}')
+    )
+
+    assert {u.username for u in result.data} == {"system", "root2"}
+
+
+def test_list_users_page_status_filter_narrows(db: Session) -> None:
+    _seed_user(db, "pending-guy", status=UserStatus.PENDING, email="p@example.com")
+    _seed_user(db, "alice", email="alice@example.com")
+
+    result = users_service.list_users_page(
+        db, _params('{"type": "in", "field": "status", "values": ["pending"]}')
     )
 
     assert [u.username for u in result.data] == ["pending-guy"]
@@ -155,21 +175,6 @@ def test_user_stats_with_a_run_and_a_network_reports_counts(db: Session) -> None
 # --- create_user ----------------------------------------------------------------
 
 
-def test_create_user_with_pending_role_raises_400(db: Session) -> None:
-    actor = _system_admin(db)
-
-    with pytest.raises(users_service.UserAdminError) as exc_info:
-        users_service.create_user(
-            db,
-            UserCreate(
-                username="waiter", password=GOOD_PASSWORD, role=UserRole.PENDING
-            ),
-            actor=actor,
-        )
-
-    assert exc_info.value.status_code == 400
-
-
 def test_create_user_duplicate_username_is_409(db: Session) -> None:
     actor = _system_admin(db)
     _seed_user(db, "taken", email="taken@example.com")
@@ -204,7 +209,7 @@ def test_create_user_duplicate_email_is_409(db: Session) -> None:
     assert exc_info.value.detail == "Email already taken"
 
 
-def test_create_user_succeeds_with_user_role(db: Session) -> None:
+def test_create_user_succeeds_with_member_role_and_is_active(db: Session) -> None:
     actor = _system_admin(db)
 
     user = users_service.create_user(
@@ -213,7 +218,8 @@ def test_create_user_succeeds_with_user_role(db: Session) -> None:
         actor=actor,
     )
 
-    assert user.role == UserRole.USER
+    assert user.role == UserRole.MEMBER
+    assert user.status == UserStatus.ACTIVE
     assert verify_password(GOOD_PASSWORD, user.password_hash)
 
 
@@ -225,7 +231,7 @@ def test_update_role_demoting_the_sole_admin_raises_409(db: Session) -> None:
     other = _seed_user(db, "alice", email="alice@example.com")
 
     with pytest.raises(users_service.UserAdminError) as exc_info:
-        users_service.update_role(db, admin, UserRole.USER, actor=other)
+        users_service.update_role(db, admin, UserRole.MEMBER, actor=other)
 
     assert exc_info.value.status_code == 409
     assert exc_info.value.detail == "Cannot demote the last admin"
@@ -235,9 +241,9 @@ def test_update_role_demoting_an_admin_with_a_spare_succeeds(db: Session) -> Non
     admin = _system_admin(db)
     other_admin = _seed_user(db, "root2", role=UserRole.ADMIN, email="r2@example.com")
 
-    updated = users_service.update_role(db, other_admin, UserRole.USER, actor=admin)
+    updated = users_service.update_role(db, other_admin, UserRole.MEMBER, actor=admin)
 
-    assert updated.role == UserRole.USER
+    assert updated.role == UserRole.MEMBER
 
 
 def test_update_role_actor_demoting_self_raises_400(db: Session) -> None:
@@ -245,7 +251,7 @@ def test_update_role_actor_demoting_self_raises_400(db: Session) -> None:
     _seed_user(db, "root2", role=UserRole.ADMIN, email="r2@example.com")
 
     with pytest.raises(users_service.UserAdminError) as exc_info:
-        users_service.update_role(db, admin, UserRole.USER, actor=admin)
+        users_service.update_role(db, admin, UserRole.MEMBER, actor=admin)
 
     assert exc_info.value.status_code == 400
     assert exc_info.value.detail == "Cannot remove your own admin role"
@@ -264,13 +270,14 @@ def test_approve_user_on_non_pending_raises_400(db: Session) -> None:
     assert exc_info.value.status_code == 400
 
 
-def test_approve_user_on_pending_sets_user(db: Session) -> None:
+def test_approve_user_on_pending_sets_active_and_keeps_role(db: Session) -> None:
     admin = _system_admin(db)
-    user = _seed_user(db, "waiter", role=UserRole.PENDING, email="w@example.com")
+    user = _seed_user(db, "waiter", status=UserStatus.PENDING, email="w@example.com")
 
     approved = users_service.approve_user(db, user, actor=admin)
 
-    assert approved.role == UserRole.USER
+    assert approved.status == UserStatus.ACTIVE
+    assert approved.role == UserRole.MEMBER
 
 
 # --- reset_password -------------------------------------------------------------
@@ -308,26 +315,66 @@ def test_reset_password_commits_despite_a_transient_store_error(
     assert verify_password("brand-new-secret", user.password_hash)
 
 
-# --- deactivate_user -------------------------------------------------------------
+# --- disable_user / enable_user ----------------------------------------------
 
 
-def test_deactivate_user_sole_admin_raises_409(db: Session) -> None:
+def test_disable_user_sole_admin_raises_409(db: Session) -> None:
     admin = _system_admin(db)
+    other = _seed_user(db, "alice", email="alice@example.com")
 
     with pytest.raises(users_service.UserAdminError) as exc_info:
-        users_service.deactivate_user(db, admin, actor=admin)
+        users_service.disable_user(db, admin, actor=other)
 
     assert exc_info.value.status_code == 409
-    assert exc_info.value.detail == "Cannot deactivate the last admin"
+    assert exc_info.value.detail == "Cannot disable the last admin"
 
 
-def test_deactivate_user_sets_pending(db: Session) -> None:
+def test_disable_user_self_raises_400(db: Session) -> None:
+    _system_admin(db)
+    other_admin = _seed_user(db, "root2", role=UserRole.ADMIN, email="r2@example.com")
+
+    with pytest.raises(users_service.UserAdminError) as exc_info:
+        users_service.disable_user(db, other_admin, actor=other_admin)
+
+    assert exc_info.value.status_code == 400
+    assert exc_info.value.detail == "Cannot disable your own account"
+
+
+def test_disable_user_sets_disabled_and_revokes_sessions(
+    db: Session, fake_session_store
+) -> None:
+    admin = _system_admin(db)
+    user = _seed_user(db, "alice", email="alice@example.com")
+    session_id = fake_session_store.create_session(user.id)
+
+    disabled = users_service.disable_user(db, user, actor=admin)
+
+    assert disabled.status == UserStatus.DISABLED
+    assert fake_session_store.get_user_id(session_id) is None
+
+
+def test_enable_user_on_non_disabled_raises_400(db: Session) -> None:
     admin = _system_admin(db)
     user = _seed_user(db, "alice", email="alice@example.com")
 
-    users_service.deactivate_user(db, user, actor=admin)
+    with pytest.raises(users_service.UserAdminError) as exc_info:
+        users_service.enable_user(db, user, actor=admin)
 
-    assert user.role == UserRole.PENDING
+    assert exc_info.value.status_code == 400
+
+
+def test_enable_user_from_disabled_returns_to_active_with_role_unchanged(
+    db: Session,
+) -> None:
+    admin = _system_admin(db)
+    user = _seed_user(
+        db, "alice", role=UserRole.ADMIN, status=UserStatus.DISABLED, email="a@e.com"
+    )
+
+    enabled = users_service.enable_user(db, user, actor=admin)
+
+    assert enabled.status == UserStatus.ACTIVE
+    assert enabled.role == UserRole.ADMIN
 
 
 # --- delete_user -------------------------------------------------------------

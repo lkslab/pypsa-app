@@ -1,8 +1,8 @@
 """initial schema
 
-Revision ID: 0003
+Revision ID: 0004
 Revises:
-Create Date: 2026-09-11 09:38:36.842924
+Create Date: 2026-09-12 16:30:07.356738
 
 """
 
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = "0003"
+revision: str = "0004"
 down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -69,9 +69,10 @@ def upgrade() -> None:
             nullable=True,
         ),
         sa.Column("last_login", sa.TIMESTAMP(), nullable=True),
+        sa.Column("role", sa.Enum("admin", "member", name="user_role"), nullable=False),
         sa.Column(
-            "role",
-            sa.Enum("admin", "user", "pending", name="user_role"),
+            "status",
+            sa.Enum("pending", "active", "disabled", name="user_status"),
             nullable=False,
         ),
         sa.PrimaryKeyConstraint("id"),
@@ -79,6 +80,7 @@ def upgrade() -> None:
     )
     op.create_index(op.f("ix_users_email"), "users", ["email"], unique=True)
     op.create_index(op.f("ix_users_role"), "users", ["role"], unique=False)
+    op.create_index(op.f("ix_users_status"), "users", ["status"], unique=False)
     op.create_table(
         "federated_identities",
         sa.Column("id", sa.Uuid(), nullable=False),

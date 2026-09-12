@@ -6,9 +6,9 @@ from typing import Annotated
 from fastapi import APIRouter, Body, Depends, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.api.deps import get_db, require_permission
+from pypsa_app.backend.api.deps import get_active_user, get_db
 from pypsa_app.backend.api.utils.streaming import iter_upload_file
-from pypsa_app.backend.models import Permission, User
+from pypsa_app.backend.models import User
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
 from pypsa_app.backend.services.network_import import check_source_suffix
 from pypsa_app.backend.services.uploads import make_temp_path, stream_to_file_with_limit
@@ -26,7 +26,7 @@ router = APIRouter()
 @router.post("/", status_code=202)
 async def upload_network(
     file: UploadFile,
-    user: Annotated[User, Depends(require_permission(Permission.NETWORKS_MODIFY))],
+    user: Annotated[User, Depends(get_active_user)],
     db: Annotated[Session, Depends(get_db)],
 ) -> TaskQueuedResponse:
     """Accept a network file upload and enqueue import as a background task."""
@@ -59,7 +59,7 @@ async def upload_network(
 @router.post("/from-url", status_code=202)
 async def create_network_from_url(
     url: Annotated[ExternalHttpUrl, Body(embed=True)],
-    user: Annotated[User, Depends(require_permission(Permission.NETWORKS_MODIFY))],
+    user: Annotated[User, Depends(get_active_user)],
     db: Annotated[Session, Depends(get_db)],
 ) -> TaskQueuedResponse:
     """Enqueue a task to download ``url`` and import it as a network."""

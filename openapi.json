@@ -5242,7 +5242,7 @@
      },
      "role": {
       "$ref": "#/components/schemas/UserRole",
-      "default": "user"
+      "default": "member"
      },
      "username": {
       "maxLength": 255,
@@ -5369,6 +5369,10 @@
       "title": "Role",
       "type": "string"
      },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     },
      "username": {
       "title": "Username",
       "type": "string"
@@ -5378,17 +5382,17 @@
      "id",
      "username",
      "role",
+     "status",
      "created_at"
     ],
     "title": "UserResponse",
     "type": "object"
    },
    "UserRole": {
-    "description": "User roles for access control",
+    "description": "A user's instance-wide role: what admin capabilities they hold.\n\nDistinct from ``UserStatus``, which tracks account lifecycle (pending\napproval, active, disabled). A disabled admin still carries the ADMIN\nrole, it just cannot sign in.",
     "enum": [
      "admin",
-     "user",
-     "pending"
+     "member"
     ],
     "title": "UserRole",
     "type": "string"
@@ -6088,7 +6092,7 @@
   },
   "/api/v1/admin/networks": {
    "get": {
-    "description": "List ALL networks (admin only).\n\nDelegates to the shared list service, which already skips the visibility\nfilter for NETWORKS_MANAGE_ALL holders.",
+    "description": "List ALL networks (admin only).\n\nDelegates to the shared list service, which already skips the visibility\nfilter for admins.",
     "operationId": "list_all_networks_api_v1_admin_networks_get",
     "parameters": [
      {
@@ -6317,7 +6321,7 @@
   },
   "/api/v1/admin/runs": {
    "get": {
-    "description": "List ALL runs (admin only).\n\nDelegates to the shared list service, which already skips the visibility\nfilter for RUNS_MANAGE_ALL holders.",
+    "description": "List ALL runs (admin only).\n\nDelegates to the shared list service, which already skips the visibility\nfilter for admins.",
     "operationId": "list_all_runs_api_v1_admin_runs_get",
     "parameters": [
      {
@@ -6633,7 +6637,7 @@
     ]
    },
    "post": {
-    "description": "Create an active user with a password. USER or ADMIN only.",
+    "description": "Create an active user with a password. MEMBER or ADMIN, admin's choice.",
     "operationId": "create_user_api_v1_admin_users_post",
     "requestBody": {
      "content": {
@@ -6969,10 +6973,10 @@
     ]
    }
   },
-  "/api/v1/admin/users/{user_id}/deactivate": {
+  "/api/v1/admin/users/{user_id}/disable": {
    "post": {
-    "description": "Block a user's login by moving them to pending. Also serves as reject.",
-    "operationId": "deactivate_user_api_v1_admin_users__user_id__deactivate_post",
+    "description": "Block a user's login and revoke their sessions. Also serves as reject.",
+    "operationId": "disable_user_api_v1_admin_users__user_id__disable_post",
     "parameters": [
      {
       "description": "User UUID",
@@ -6988,7 +6992,14 @@
      }
     ],
     "responses": {
-     "204": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/UserResponse"
+        }
+       }
+      },
       "description": "Successful Response"
      },
      "422": {
@@ -7002,7 +7013,53 @@
       "description": "Validation Error"
      }
     },
-    "summary": "Deactivate User",
+    "summary": "Disable User",
+    "tags": [
+     "admin"
+    ]
+   }
+  },
+  "/api/v1/admin/users/{user_id}/enable": {
+   "post": {
+    "description": "Return a disabled user to active.",
+    "operationId": "enable_user_api_v1_admin_users__user_id__enable_post",
+    "parameters": [
+     {
+      "description": "User UUID",
+      "in": "path",
+      "name": "user_id",
+      "required": true,
+      "schema": {
+       "description": "User UUID",
+       "format": "uuid",
+       "title": "User Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/UserResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Enable User",
     "tags": [
      "admin"
     ]

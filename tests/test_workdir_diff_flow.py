@@ -696,12 +696,12 @@ def test_diff_without_clone_is_404(app: FastAPI, db) -> None:
 def test_diff_readable_by_stranger_on_public_project(
     app: FastAPI, db, tmp_path
 ) -> None:
-    from pypsa_app.backend.models import User, UserRole, Visibility
+    from pypsa_app.backend.models import User, UserRole, UserStatus, Visibility
 
     project_id = _cloned_project(db, tmp_path, visibility=Visibility.PUBLIC)
     (provisioned_dir(project_id) / "new.txt").write_text("hello\n")
 
-    stranger = User(username="stranger", role=UserRole.USER)
+    stranger = User(username="stranger", role=UserRole.MEMBER, status=UserStatus.ACTIVE)
     db.add(stranger)
     db.commit()
     stranger_id = stranger.id

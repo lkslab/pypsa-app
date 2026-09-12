@@ -12,16 +12,15 @@ from sqlalchemy.orm import Session
 from pypsa_app.backend.api.deps import (
     UNSET,
     Authorized,
+    get_active_user,
     get_backend_registry,
     get_db,
     load_project,
-    require_permission,
     require_run,
     resolve_project_assignment,
 )
 from pypsa_app.backend.api.utils.streaming import file_download_response
 from pypsa_app.backend.models import (
-    Permission,
     Run,
     SnakedispatchBackend,
     User,
@@ -66,7 +65,7 @@ logger = logging.getLogger(__name__)
 @router.get("/backends", response_model=list[BackendPublicResponse])
 def list_user_backends(
     db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User, Depends(require_permission(Permission.RUNS_VIEW))],
+    user: Annotated[User, Depends(get_active_user)],
 ) -> Sequence[SnakedispatchBackend]:
     """Return the backends available to the current user."""
     return get_user_backends(user, db)
@@ -76,7 +75,7 @@ def list_user_backends(
 async def create_run(
     body: RunCreate,
     db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User, Depends(require_permission(Permission.RUNS_MODIFY))],
+    user: Annotated[User, Depends(get_active_user)],
 ) -> RunResponse:
     """Submit a new run inside its project's workdir.
 
@@ -125,7 +124,7 @@ async def create_run(
 def list_runs(
     filters: Annotated[FilteredListParams, Query()],
     db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User, Depends(require_permission(Permission.RUNS_VIEW))],
+    user: Annotated[User, Depends(get_active_user)],
 ) -> RunListResponse:
     """List runs visible to the current user."""
     return list_runs_page(db, user, filters)

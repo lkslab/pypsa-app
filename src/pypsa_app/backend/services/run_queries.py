@@ -22,7 +22,6 @@ from pypsa_app.backend.filters import (
     project_coercer,
 )
 from pypsa_app.backend.models import (
-    Permission,
     Run,
     RunStatus,
     SnakedispatchBackend,
@@ -37,7 +36,7 @@ from pypsa_app.backend.pagination import (
 from pypsa_app.backend.permissions import (
     effective_visibility_clause,
     effective_visibility_column,
-    has_permission,
+    is_admin,
     join_project,
 )
 from pypsa_app.backend.schemas.run import (
@@ -114,15 +113,15 @@ def list_runs_page(
 ) -> RunListResponse:
     """List runs visible to the user, shared by the resource and admin routes.
 
-    Skips the visibility filter for RUNS_MANAGE_ALL holders.
+    Skips the visibility filter for admins.
     """
-    is_admin = has_permission(user, Permission.RUNS_MANAGE_ALL)
+    admin = is_admin(user)
     user_filter = (
         or_(
             Run.user_id == user.id,
             effective_visibility_clause(Run),
         )
-        if not is_admin
+        if not admin
         else None
     )
 

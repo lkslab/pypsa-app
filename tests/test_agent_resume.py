@@ -22,6 +22,7 @@ from pypsa_app.backend.models import (
     SnakedispatchBackend,
     User,
     UserRole,
+    UserStatus,
 )
 from pypsa_app.backend.services import run_storage
 from pypsa_app.backend.services.agent import history as build_history_module
@@ -34,7 +35,11 @@ def app(app_factory) -> FastAPI:
 
 
 def add_user(db: Session) -> User:
-    user = User(username=f"u-{uuid.uuid4().hex[:8]}", role=UserRole.USER)
+    user = User(
+        username=f"u-{uuid.uuid4().hex[:8]}",
+        role=UserRole.MEMBER,
+        status=UserStatus.ACTIVE,
+    )
     db.add(user)
     db.commit()
     return user

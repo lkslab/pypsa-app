@@ -12,7 +12,7 @@ import pytest
 from fastapi import FastAPI
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.models import Network, User, UserRole
+from pypsa_app.backend.models import Network, User, UserRole, UserStatus
 from pypsa_app.backend.services.network_queries import delete_network_and_record
 from pypsa_app.backend.settings import settings
 
@@ -24,7 +24,11 @@ def app(app_factory) -> FastAPI:
 
 
 def make_network(db: Session, record_path: Path) -> Network:
-    owner = User(username=f"u-{uuid.uuid4().hex[:8]}", role=UserRole.USER)
+    owner = User(
+        username=f"u-{uuid.uuid4().hex[:8]}",
+        role=UserRole.MEMBER,
+        status=UserStatus.ACTIVE,
+    )
     db.add(owner)
     db.commit()
     network = Network(

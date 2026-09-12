@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.migrations import run_migrations
-from pypsa_app.backend.models import Run, RunStatus, User, UserRole, utcnow
+from pypsa_app.backend.models import Run, RunStatus, User, UserRole, UserStatus, utcnow
 from pypsa_app.backend.observability import metrics as metrics_module
 from pypsa_app.backend.observability.metrics import RUN_DURATION_BUCKETS, build_registry
 from pypsa_app.backend.services.run_reconcile import ReconcileHealth
@@ -40,7 +40,11 @@ def _samples(body: str) -> dict[tuple[str, tuple[tuple[str, str], ...]], float]:
 
 
 def _add_user(session: Session) -> User:
-    user = User(username=f"u-{uuid.uuid4().hex[:8]}", role=UserRole.USER)
+    user = User(
+        username=f"u-{uuid.uuid4().hex[:8]}",
+        role=UserRole.MEMBER,
+        status=UserStatus.ACTIVE,
+    )
     session.add(user)
     session.commit()
     return user

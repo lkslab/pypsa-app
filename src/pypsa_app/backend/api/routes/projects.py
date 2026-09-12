@@ -19,17 +19,17 @@ from starlette.concurrency import run_in_threadpool
 
 from pypsa_app.backend.api.deps import (
     Authorized,
+    get_active_user,
     get_backend_registry,
     get_db,
     load_run,
-    require_permission,
     require_project,
 )
 from pypsa_app.backend.api.utils.streaming import (
     file_download_response,
     iter_upload_file,
 )
-from pypsa_app.backend.models import Network, Permission, Project, User
+from pypsa_app.backend.models import Network, Project, User
 from pypsa_app.backend.pagination import FilteredListParams
 from pypsa_app.backend.process.command import GitError
 from pypsa_app.backend.schemas.common import MessageResponse
@@ -102,7 +102,7 @@ logger = logging.getLogger(__name__)
 def list_projects(
     filters: Annotated[FilteredListParams, Query()],
     db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User, Depends(require_permission(Permission.PROJECTS_VIEW))],
+    user: Annotated[User, Depends(get_active_user)],
 ) -> ProjectListResponse:
     """List projects with pagination and optional filtering."""
     return list_projects_page(db, user, filters)
@@ -112,7 +112,7 @@ def list_projects(
 def create_project(
     body: ProjectCreate,
     db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User, Depends(require_permission(Permission.PROJECTS_MODIFY))],
+    user: Annotated[User, Depends(get_active_user)],
 ) -> Project:
     """Create a project owned by the caller."""
     project = Project(
@@ -205,7 +205,7 @@ def delete_project(
 async def register_project(
     body: ProjectRegisterRequest,
     db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User, Depends(require_permission(Permission.PROJECTS_MODIFY))],
+    user: Annotated[User, Depends(get_active_user)],
 ) -> Project | JSONResponse:
     """Adopt a local directory as a project, cloning a workflow into it first.
 
@@ -229,7 +229,7 @@ async def register_project(
 
 @local_router.get(
     "/browse",
-    dependencies=[Depends(require_permission(Permission.PROJECTS_VIEW))],
+    dependencies=[Depends(get_active_user)],
 )
 def browse_directories(
     path: Annotated[

@@ -30,12 +30,12 @@ logger = logging.getLogger(__name__)
 def list_all_networks(
     filters: Annotated[FilteredListParams, Query()],
     db: Annotated[Session, Depends(get_db)],
-    admin: Annotated[User, Depends(require_permission(Permission.NETWORKS_MANAGE_ALL))],
+    admin: Annotated[User, Depends(require_permission(Permission.PROJECTS_MANAGE_ALL))],
 ) -> NetworkListResponse:
     """List ALL networks (admin only).
 
     Delegates to the shared list service, which already skips the visibility
-    filter for NETWORKS_MANAGE_ALL holders.
+    filter for admins.
     """
     return list_networks_page(db, admin, filters)
 
@@ -45,7 +45,7 @@ def update_network_admin(
     network_id: UUID,
     body: NetworkAdminUpdate,
     db: Annotated[Session, Depends(get_db)],
-    admin: Annotated[User, Depends(require_permission(Permission.NETWORKS_MANAGE_ALL))],
+    admin: Annotated[User, Depends(require_permission(Permission.PROJECTS_MANAGE_ALL))],
 ) -> Network:
     """Update network properties (admin only) - can change owner, visibility, name"""
     network = load_network(db, network_id)
@@ -76,7 +76,7 @@ def update_network_admin(
 def delete_network_admin(
     network_id: UUID,
     db: Annotated[Session, Depends(get_db)],
-    admin: Annotated[User, Depends(require_permission(Permission.NETWORKS_MANAGE_ALL))],
+    admin: Annotated[User, Depends(require_permission(Permission.PROJECTS_MANAGE_ALL))],
 ) -> MessageResponse:
     """Delete any network (admin only)"""
     network = load_network(db, network_id)

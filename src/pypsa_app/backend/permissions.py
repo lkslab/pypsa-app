@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import ColumnElement, Select, and_, case, func, or_
@@ -22,28 +21,24 @@ if TYPE_CHECKING:
 
 _ROLE_PERMISSIONS: dict[UserRole, set[Permission]] = {
     UserRole.ADMIN: {
-        Permission.NETWORKS_VIEW,
-        Permission.NETWORKS_MODIFY,
-        Permission.NETWORKS_MANAGE_ALL,
-        Permission.RUNS_VIEW,
-        Permission.RUNS_MODIFY,
-        Permission.RUNS_MANAGE_ALL,
-        Permission.PROJECTS_VIEW,
-        Permission.PROJECTS_MODIFY,
-        Permission.PROJECTS_MANAGE_ALL,
         Permission.USERS_MANAGE,
+        Permission.BACKENDS_MANAGE,
         Permission.SYSTEM_MANAGE,
+        Permission.PROJECTS_MANAGE_ALL,
     },
-    UserRole.USER: {
-        Permission.NETWORKS_VIEW,
-        Permission.NETWORKS_MODIFY,
-        Permission.RUNS_VIEW,
-        Permission.RUNS_MODIFY,
-        Permission.PROJECTS_VIEW,
-        Permission.PROJECTS_MODIFY,
-    },
-    UserRole.PENDING: set(),
+    UserRole.MEMBER: set(),
 }
+
+
+def is_admin(user: User) -> bool:
+    """Whether ``user`` holds the instance admin role.
+
+    The one bypass check resource ownership and visibility rules defer to,
+    now that ``NETWORKS_MANAGE_ALL``/``RUNS_MANAGE_ALL`` are gone: an admin
+    holds every instance capability, so this is equivalent to holding any of
+    them, and reads better at a resource-ownership call site than naming one.
+    """
+    return user.role == UserRole.ADMIN
 
 
 def get_role_permissions() -> dict[UserRole, set[Permission]]:
@@ -70,32 +65,6 @@ def permission_names_for_role(role: UserRole | str) -> list[str]:
 
 def has_permission(user: User, permission: Permission) -> bool:
     return permission in get_user_permissions(user)
-
-
-@dataclass(frozen=True)
-class ResourcePerms:
-    view: Permission
-    modify: Permission
-    manage_all: Permission
-
-
-RESOURCE_PERMS: dict[type, ResourcePerms] = {
-    Network: ResourcePerms(
-        Permission.NETWORKS_VIEW,
-        Permission.NETWORKS_MODIFY,
-        Permission.NETWORKS_MANAGE_ALL,
-    ),
-    Run: ResourcePerms(
-        Permission.RUNS_VIEW,
-        Permission.RUNS_MODIFY,
-        Permission.RUNS_MANAGE_ALL,
-    ),
-    Project: ResourcePerms(
-        Permission.PROJECTS_VIEW,
-        Permission.PROJECTS_MODIFY,
-        Permission.PROJECTS_MANAGE_ALL,
-    ),
-}
 
 
 def effective_visibility(resource: Network | Run | Project) -> Visibility:
@@ -149,15 +118,13 @@ def effective_visibility_column(
 
 def can_access(user: User, resource: Network | Run | Project) -> bool:
     """Can user view this resource? True if public, owner, or admin."""
-    perms = RESOURCE_PERMS[type(resource)]
     return (
         effective_visibility(resource) == Visibility.PUBLIC
         or resource.user_id == user.id
-        or has_permission(user, perms.manage_all)
+        or is_admin(user)
     )
 
 
 def can_modify(user: User, resource: Network | Run | Project) -> bool:
     """Can user modify this resource? True if owner or admin."""
-    perms = RESOURCE_PERMS[type(resource)]
-    return resource.user_id == user.id or has_permission(user, perms.manage_all)
+    return resource.user_id == user.id or is_admin(user)

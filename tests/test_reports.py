@@ -15,7 +15,14 @@ from sqlalchemy.orm import Session
 from pypsa_app.backend.api.deps import get_current_user_optional
 from pypsa_app.backend.api.routes.reports import router as reports_router
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import Network, Project, User, UserRole, Visibility
+from pypsa_app.backend.models import (
+    Network,
+    Project,
+    User,
+    UserRole,
+    UserStatus,
+    Visibility,
+)
 
 
 @pytest.fixture
@@ -33,8 +40,12 @@ def caller(db: Session) -> User:
     return db.scalar(select(User).where(User.username == "system"))
 
 
-def add_user(db: Session, role: UserRole = UserRole.USER) -> User:
-    user = User(username=f"u-{uuid.uuid4().hex[:8]}", role=role)
+def add_user(
+    db: Session,
+    role: UserRole = UserRole.MEMBER,
+    status: UserStatus = UserStatus.ACTIVE,
+) -> User:
+    user = User(username=f"u-{uuid.uuid4().hex[:8]}", role=role, status=status)
     db.add(user)
     db.commit()
     return user

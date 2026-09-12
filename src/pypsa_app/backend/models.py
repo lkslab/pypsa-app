@@ -78,34 +78,37 @@ class SnakedispatchBackend(Base):
 
 
 class UserRole(enum.StrEnum):
-    """User roles for access control"""
+    """A user's instance-wide role: what admin capabilities they hold.
+
+    Distinct from ``UserStatus``, which tracks account lifecycle (pending
+    approval, active, disabled). A disabled admin still carries the ADMIN
+    role, it just cannot sign in.
+    """
 
     ADMIN = "admin"
-    USER = "user"
+    MEMBER = "member"
+
+
+class UserStatus(enum.StrEnum):
+    """A user account's lifecycle state, independent of its role."""
+
     PENDING = "pending"
+    ACTIVE = "active"
+    DISABLED = "disabled"
 
 
 class Permission(enum.StrEnum):
-    """Permission constants for access control. Format: resource:action"""
+    """The instance-admin capabilities. Format: resource:action.
 
-    # Network permissions
-    NETWORKS_VIEW = "networks:view"
-    NETWORKS_MODIFY = "networks:modify"
-    NETWORKS_MANAGE_ALL = "networks:manage_all"
+    Project-level authorization (who can read or modify a given project and
+    its contents) is a separate, project-scoped concern layered on top of
+    these, not one of these permissions.
+    """
 
-    # Run permissions
-    RUNS_VIEW = "runs:view"
-    RUNS_MODIFY = "runs:modify"
-    RUNS_MANAGE_ALL = "runs:manage_all"
-
-    # Project permissions
-    PROJECTS_VIEW = "projects:view"
-    PROJECTS_MODIFY = "projects:modify"
-    PROJECTS_MANAGE_ALL = "projects:manage_all"
-
-    # Admin permissions
     USERS_MANAGE = "users:manage"
+    BACKENDS_MANAGE = "backends:manage"
     SYSTEM_MANAGE = "system:manage"
+    PROJECTS_MANAGE_ALL = "projects:manage_all"
 
 
 class Visibility(enum.StrEnum):
@@ -161,7 +164,15 @@ class User(Base):
     # Role is used for permissions
     role: Mapped[UserRole] = mapped_column(
         str_enum(UserRole, "user_role"),
-        default=UserRole.PENDING,
+        default=UserRole.MEMBER,
+        nullable=False,
+        index=True,
+    )
+    # Account lifecycle, independent of role. Gates sign-in (_require_active),
+    # not what an active user is allowed to do.
+    status: Mapped[UserStatus] = mapped_column(
+        str_enum(UserStatus, "user_status"),
+        default=UserStatus.PENDING,
         nullable=False,
         index=True,
     )

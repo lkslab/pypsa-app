@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from pypsa_app.backend.auth import session as session_module
 from pypsa_app.backend.auth.password import hash_password, verify_password
 from pypsa_app.backend.errors import DomainError
-from pypsa_app.backend.models import User, UserRole
+from pypsa_app.backend.models import User, UserRole, UserStatus
 from pypsa_app.backend.schemas.auth import LoginRequest, RegisterRequest, SetupRequest
 from pypsa_app.backend.settings import settings
 
@@ -67,6 +67,7 @@ def setup(db: Session, body: SetupRequest) -> User:
         email=body.email,
         password_hash=hash_password(body.password),
         role=UserRole.ADMIN,
+        status=UserStatus.ACTIVE,
     )
     db.add(user)
     try:
@@ -79,7 +80,7 @@ def setup(db: Session, body: SetupRequest) -> User:
 
 
 def register(db: Session, body: RegisterRequest) -> Registration:
-    """Register a pending account awaiting admin approval."""
+    """Register an account. Pending admin approval, unless the instance skips it."""
     if not settings.auth_registration_enabled:
         raise AuthError(403, "Registration is disabled")
 
@@ -91,11 +92,16 @@ def register(db: Session, body: RegisterRequest) -> Registration:
     if conflict is not None:
         raise AuthError(409, "Username or email is already taken")
 
+    status = (
+        UserStatus.ACTIVE
+        if not settings.auth_registration_approval
+        else UserStatus.PENDING
+    )
     user = User(
         username=body.username,
         email=body.email,
         password_hash=hash_password(body.password),
-        role=UserRole.PENDING,
+        status=status,
     )
     db.add(user)
     try:
@@ -105,20 +111,23 @@ def register(db: Session, body: RegisterRequest) -> Registration:
         raise AuthError(409, "Username or email is already taken") from e
     db.refresh(user)
 
-    admin_emails = [
-        e
-        for e in db.scalars(
-            select(User.email).where(
-                User.role == UserRole.ADMIN, User.email.is_not(None)
+    # Nothing to approve once the account is already active.
+    admin_emails: list[str] = []
+    if status == UserStatus.PENDING:
+        admin_emails = [
+            e
+            for e in db.scalars(
+                select(User.email).where(
+                    User.role == UserRole.ADMIN, User.email.is_not(None)
+                )
             )
-        )
-        if e is not None
-    ]
+            if e is not None
+        ]
     return Registration(user=user, admin_emails=admin_emails)
 
 
 def login(db: Session, body: LoginRequest) -> User:
-    """Sign in by username or email. 401 on bad creds, 403 for a pending user."""
+    """Sign in by username or email. 401 on bad creds, 403 for pending/disabled."""
     user = db.scalar(
         select(User).where(
             or_(User.username == body.identifier, User.email == body.identifier)
@@ -131,10 +140,12 @@ def login(db: Session, body: LoginRequest) -> User:
     if not verify_password(body.password, user.password_hash):
         raise AuthError(401, "Invalid credentials")
 
-    # Credentials are correct past this point, so a pending account is disclosed
+    # Credentials are correct past this point, so account status is disclosed
     # only to whoever actually holds its password.
-    if user.role == UserRole.PENDING:
+    if user.status == UserStatus.PENDING:
         raise AuthError(403, "pending")
+    if user.status == UserStatus.DISABLED:
+        raise AuthError(403, "disabled")
 
     user.update_last_login()
     db.commit()

@@ -47,12 +47,12 @@ def test_verify_schema_flags_a_stray_column(db_engine: Engine) -> None:
 def test_verify_schema_flags_a_dropped_index(db_engine: Engine) -> None:
     run_migrations()
     with db_engine.begin() as conn:
-        conn.execute(text("DROP INDEX ix_networks_visibility"))
+        conn.execute(text("DROP INDEX ix_users_status"))
 
     with pytest.raises(SchemaDriftError) as excinfo:
         verify_schema(db_engine)
 
-    assert "ix_networks_visibility" in str(excinfo.value)
+    assert "ix_users_status" in str(excinfo.value)
 
 
 def test_run_migrations_refuses_an_unknown_stamped_revision(
@@ -67,7 +67,7 @@ def test_run_migrations_refuses_an_unknown_stamped_revision(
 
     message = str(excinfo.value)
     assert "deadbeef" in message
-    assert "0003" in message  # the head this build knows
+    assert "0004" in message  # the head this build knows
 
 
 def _point_settings_at(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:

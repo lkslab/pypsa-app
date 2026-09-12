@@ -21,14 +21,14 @@ from pypsa_app.backend.models import (
     Run,
     SnakedispatchBackend,
     User,
-    UserRole,
+    UserStatus,
     Visibility,
 )
 from pypsa_app.backend.permissions import (
-    RESOURCE_PERMS,
     can_access,
     can_modify,
     has_permission,
+    is_admin,
 )
 from pypsa_app.backend.services.agent.turns import TurnRegistry
 from pypsa_app.backend.services.backend_registry import BackendRegistry
@@ -72,15 +72,17 @@ def _require_active(user: User | None) -> User:
     """Validate user is authenticated and active. Raises 401/403."""
     if user is None:
         raise HTTPException(401, "Authentication required. Please log in.")
-    if user.role == UserRole.PENDING:
+    if user.status == UserStatus.PENDING:
         raise HTTPException(403, "Your account is pending approval.")
+    if user.status == UserStatus.DISABLED:
+        raise HTTPException(403, "Your account is disabled.")
     return user
 
 
 def get_active_user(
     user: User | None = Depends(get_current_user_optional),
 ) -> User:
-    """Require an active (non PENDING) user. Raises 401/403."""
+    """Require an active (ACTIVE status) user. Raises 401/403."""
     return _require_active(user)
 
 
@@ -158,20 +160,19 @@ def _authorize_resource[T: Network | Run | Project](
     user: User | None,
     resource_id: UUID,
     *,
-    model_type: type[T],
     loader: Callable[[Session, UUID], T | None],
     access: AccessLevel,
     not_found: str,
 ) -> Authorized[T]:
-    """The one authenticate->permission->load->access ladder require_* share.
+    """The one authenticate->load->access ladder require_* share.
 
-    404 on both a missing row and a refused one, so a probe cannot tell them apart.
+    No permission step: any active user may reach a resource dependency, and
+    ownership/visibility (can_access/can_modify) decides from there. 404 on
+    both a missing row and a refused one, so a probe cannot tell them apart.
     """
-    perms = RESOURCE_PERMS[model_type]
-    permission = perms.view if access == "read" else perms.modify
     access_check = can_access if access == "read" else can_modify
 
-    user = _require_user_with_permission(user, permission)
+    user = _require_active(user)
     resource = loader(db, resource_id)
     if not resource or not access_check(user, resource):
         raise HTTPException(404, not_found)
@@ -181,7 +182,7 @@ def _authorize_resource[T: Network | Run | Project](
 def require_run(
     access: AccessLevel = "read",
 ) -> Callable[..., Authorized[Run]]:
-    """Authenticate, check permission, fetch run, check access."""
+    """Authenticate, fetch run, check access."""
 
     def _dep(
         run_id: UUID = Path(..., description="Run UUID"),
@@ -192,7 +193,6 @@ def require_run(
             db,
             user,
             run_id,
-            model_type=Run,
             loader=load_run,
             access=access,
             not_found="Run not found",
@@ -204,7 +204,7 @@ def require_run(
 def require_network(
     access: AccessLevel = "read",
 ) -> Callable[..., Authorized[Network]]:
-    """Authenticate, check permission, fetch network, check access."""
+    """Authenticate, fetch network, check access."""
 
     def _dep(
         network_id: UUID = Path(..., description="Network UUID"),
@@ -215,7 +215,6 @@ def require_network(
             db,
             user,
             network_id,
-            model_type=Network,
             loader=load_network,
             access=access,
             not_found="Network not found",
@@ -227,7 +226,7 @@ def require_network(
 def require_project(
     access: AccessLevel = "read",
 ) -> Callable[..., Authorized[Project]]:
-    """Authenticate, check permission, fetch project, check access."""
+    """Authenticate, fetch project, check access."""
 
     def _dep(
         project_id: UUID = Path(..., description="Project UUID"),
@@ -238,7 +237,6 @@ def require_project(
             db,
             user,
             project_id,
-            model_type=Project,
             loader=load_project,
             access=access,
             not_found="Project not found",
@@ -326,12 +324,10 @@ def can_read_report(user: User, report: Report) -> bool:
         return (
             report.project.visibility == Visibility.PUBLIC
             or report.user_id == user.id
-            or has_permission(user, RESOURCE_PERMS[Network].manage_all)
+            or is_admin(user)
         )
     if not report.networks:
-        return report.user_id == user.id or has_permission(
-            user, RESOURCE_PERMS[Network].manage_all
-        )
+        return report.user_id == user.id or is_admin(user)
     return all(can_access(user, network) for network in report.networks)
 
 
@@ -340,18 +336,16 @@ def require_report(
 ) -> Callable[..., Authorized[Report]]:
     """Authenticate, fetch report, check access. 404 on both miss and refusal.
 
-    Reads follow the referenced networks; writes are the owner's alone (or
-    anyone holding networks:manage_all), since a report is authored, not shared.
+    Reads follow the referenced networks; writes are the owner's alone, or an
+    admin's, since a report is authored, not shared.
     """
-    perms = RESOURCE_PERMS[Network]
-    permission = perms.view if access == "read" else perms.modify
 
     def _dep(
         report_id: UUID = Path(..., description="Report UUID"),
         db: Session = Depends(get_db),
         user: User | None = Depends(get_current_user_optional),
     ) -> Authorized[Report]:
-        user = _require_user_with_permission(user, permission)
+        user = _require_active(user)
 
         report = load_report(db, report_id)
         if report is None:
@@ -360,7 +354,7 @@ def require_report(
         allowed = (
             can_read_report(user, report)
             if access == "read"
-            else report.user_id == user.id or has_permission(user, perms.manage_all)
+            else report.user_id == user.id or is_admin(user)
         )
         if not allowed:
             raise HTTPException(404, "Report not found")
