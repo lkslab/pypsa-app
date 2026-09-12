@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
-from sqlalchemy import or_, select
+from sqlalchemy import ColumnElement, Select, and_, case, or_, select
 from sqlalchemy.orm import joinedload
 
 from pypsa_app.backend.filters import (
@@ -19,9 +19,10 @@ from pypsa_app.backend.filters import (
     apply_filter_to_query,
     enum_coercer,
     name_to_id,
-    project_coercer,
+    nullable_project_coercer,
 )
 from pypsa_app.backend.models import (
+    Project,
     Run,
     RunStatus,
     SnakedispatchBackend,
@@ -33,17 +34,35 @@ from pypsa_app.backend.pagination import (
     apply_pagination,
     list_meta,
 )
-from pypsa_app.backend.permissions import (
-    effective_visibility_clause,
-    effective_visibility_column,
-    is_admin,
-    join_project,
-)
+from pypsa_app.backend.permissions import is_admin
 from pypsa_app.backend.schemas.run import (
     RunListMeta,
     RunListResponse,
     RunSummary,
 )
+
+# Bridge (Task 4 cuts runs over to project roles): Run still carries its own
+# ``visibility`` and is authorized like the old Network was, so the query-side
+# helpers permissions.py dropped for networks are kept here, narrowed to Run.
+
+
+def _join_project[T: Select[Any]](query: T) -> T:
+    return query.outerjoin(Project, Run.project_id == Project.id)
+
+
+def _effective_visibility_clause() -> ColumnElement[bool]:
+    return or_(
+        and_(Run.project_id.is_(None), Run.visibility == Visibility.PUBLIC),
+        Project.instance_visible.is_(True),
+    )
+
+
+def _effective_visibility_column() -> ColumnElement[Visibility]:
+    return case(
+        (Run.project_id.is_(None), Run.visibility),
+        (Project.instance_visible.is_(True), Visibility.PUBLIC.value),
+        else_=Visibility.PRIVATE.value,
+    )
 
 
 def _build_run_field_map(user: User, db: Session) -> FieldMap:
@@ -53,7 +72,7 @@ def _build_run_field_map(user: User, db: Session) -> FieldMap:
         "status": FieldSpec(Run.status, enum_coercer(RunStatus)),
         # The effective one, so the facet selects the rows whose badge says so.
         "visibility": FieldSpec(
-            effective_visibility_column(Run), enum_coercer(Visibility)
+            _effective_visibility_column(), enum_coercer(Visibility)
         ),
         "workflow": FieldSpec(Run.workflow, str),
         "owner": FieldSpec(
@@ -64,7 +83,7 @@ def _build_run_field_map(user: User, db: Session) -> FieldMap:
         "backend": FieldSpec(
             Run.backend_id, name_to_id(db, SnakedispatchBackend, "name", "backend")
         ),
-        "project": FieldSpec(Run.project_id, project_coercer),
+        "project": FieldSpec(Run.project_id, nullable_project_coercer),
     }
 
 
@@ -78,7 +97,7 @@ def _run_filter_options(db: Session, user_filter: Any | None) -> dict[str, Any]:
     def distinct(col: Any) -> list[Any]:
         stmt = select(col).where(col.isnot(None)).distinct()
         if user_filter is not None:
-            stmt = join_project(stmt, Run).where(user_filter)
+            stmt = _join_project(stmt).where(user_filter)
         return sorted(db.scalars(stmt).all())
 
     present_statuses = set(distinct(Run.status))
@@ -119,7 +138,7 @@ def list_runs_page(
     user_filter = (
         or_(
             Run.user_id == user.id,
-            effective_visibility_clause(Run),
+            _effective_visibility_clause(),
         )
         if not admin
         else None
@@ -129,11 +148,10 @@ def list_runs_page(
 
     # The project is joined for everyone, not just for the visibility filter.
     # The facet reads it, and the loader keeps serialization off a per row query.
-    query = join_project(
+    query = _join_project(
         select(Run).options(
             joinedload(Run.owner), joinedload(Run.backend), joinedload(Run.project)
-        ),
-        Run,
+        )
     )
     if user_filter is not None:
         query = query.where(user_filter)

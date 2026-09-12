@@ -18,7 +18,11 @@ from pypsa_app.backend.api.deps import (
     get_turn_registry,
     resolve_project_assignment,
 )
-from pypsa_app.backend.filters import FieldSpec, apply_filter_to_query, project_coercer
+from pypsa_app.backend.filters import (
+    FieldSpec,
+    apply_filter_to_query,
+    nullable_project_coercer,
+)
 from pypsa_app.backend.models import (
     AgentMessage,
     AgentSession,
@@ -134,7 +138,7 @@ def list_sessions(
     query = apply_filter_to_query(
         query,
         filter_q,
-        {"project": FieldSpec(AgentSession.project_id, project_coercer)},
+        {"project": FieldSpec(AgentSession.project_id, nullable_project_coercer)},
     )
     sessions = list(db.scalars(query.order_by(AgentSession.updated_at.desc())))
     pending = _pending_runs(db, [s.id for s in sessions])

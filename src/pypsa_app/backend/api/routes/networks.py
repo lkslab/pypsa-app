@@ -11,24 +11,24 @@ import tempfile
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 from starlette.background import BackgroundTask
 
 from pypsa_app.backend.api.deps import (
-    UNSET,
     Authorized,
     get_active_user,
     get_db,
     require_network,
-    resolve_project_assignment,
+    resolve_owner_project,
 )
-from pypsa_app.backend.models import Network, User
+from pypsa_app.backend.models import Network, ProjectRole, User
 from pypsa_app.backend.pagination import (
     FilteredListParams,
     PaginationParams,
 )
+from pypsa_app.backend.policy import effective_role
 from pypsa_app.backend.ratelimit import rate_limit_expensive
 from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.schemas.network import (
@@ -44,6 +44,7 @@ from pypsa_app.backend.services.network_load import load_network
 from pypsa_app.backend.services.network_queries import (
     delete_network_and_record,
     list_networks_page,
+    network_response,
 )
 from pypsa_app.backend.services.network_registration import register_network_path
 from pypsa_app.backend.services.record import component_page
@@ -68,45 +69,46 @@ def list_networks(
     return list_networks_page(db, user, filters)
 
 
-@local_router.post("/register", response_model=NetworkResponse, status_code=201)
+@local_router.post("/register", status_code=201)
 def register_network(
     body: NetworkRegisterRequest,
+    request: Request,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
-) -> Network:
+) -> NetworkResponse:
     """Adopt a network file on this machine, reading it where it lies.
 
-    Registering a path already known re-reads the file onto its existing row, so
-    the same call both adds a network and picks up an edit to one.
+    Registering a path already known re-reads the file onto its existing row,
+    so the same call both adds a network and picks up an edit to one. Lands in
+    the caller's personal project unless ``project_id`` names another one the
+    caller can edit.
     """
-    return register_network_path(db, Path(body.path), user)
+    project = resolve_owner_project(
+        db, user, body.project_id, ProjectRole.EDITOR, request=request
+    )
+    network = register_network_path(db, Path(body.path), user, project)
+    return network_response(network, effective_role(user, project))
 
 
-@router.get("/{network_id}", response_model=NetworkResponse)
+@router.get("/{network_id}")
 def get_network(
-    auth: Annotated[Authorized[Network], Depends(require_network("read"))],
-) -> Network:
+    auth: Annotated[Authorized[Network], Depends(require_network())],
+) -> NetworkResponse:
     """Get network by ID with owner info"""
-    return auth.model
+    return network_response(auth.model, auth.access)
 
 
-@router.patch("/{network_id}", response_model=NetworkResponse)
+@router.patch("/{network_id}")
 def update_network(
     body: NetworkUpdate,
-    auth: Annotated[Authorized[Network], Depends(require_network("modify"))],
+    auth: Annotated[Authorized[Network], Depends(require_network(ProjectRole.EDITOR))],
     db: Annotated[Session, Depends(get_db)],
-) -> Network:
-    """Update network properties. Only owner or admin can update."""
+) -> NetworkResponse:
+    """Update network properties. Demands EDITOR on the network's project."""
     network = auth.model
 
-    if body.visibility is not None:
-        network.visibility = body.visibility
     if body.name is not None:
         network.name = body.name
-
-    project = resolve_project_assignment(db, auth.user, network.user_id, body)
-    if project is not UNSET:
-        network.project_id = project
 
     db.commit()
     db.refresh(network)
@@ -119,7 +121,7 @@ def update_network(
         },
     )
 
-    return network
+    return network_response(network, auth.access)
 
 
 @router.get(
@@ -127,7 +129,7 @@ def update_network(
 )
 def get_component_data(
     component_name: str,
-    auth: Annotated[Authorized[Network], Depends(require_network("read"))],
+    auth: Annotated[Authorized[Network], Depends(require_network())],
     pagination: Annotated[PaginationParams, Depends()],
     search: Annotated[str | None, Query()] = None,
     name_eq: Annotated[str | None, Query()] = None,
@@ -155,7 +157,7 @@ def get_component_data(
 
 @router.get("/{network_id}/map")
 def get_network_map(
-    auth: Annotated[Authorized[Network], Depends(require_network("read"))],
+    auth: Annotated[Authorized[Network], Depends(require_network())],
     carrier: Annotated[str | None, Query()] = None,
 ) -> MapGeoResponse:
     """One bus carrier's locations and branches, read straight from the record.
@@ -181,7 +183,7 @@ def _export_filename(name: str | None) -> str:
 
 @router.get("/{network_id}/export", dependencies=[Depends(rate_limit_expensive)])
 def export_network(
-    auth: Annotated[Authorized[Network], Depends(require_network("read"))],
+    auth: Annotated[Authorized[Network], Depends(require_network())],
 ) -> FileResponse:
     """Build the network on demand and hand it back as netCDF.
 
@@ -222,7 +224,7 @@ def export_network(
 
 @router.delete("/{network_id}")
 def delete_network(
-    auth: Annotated[Authorized[Network], Depends(require_network("modify"))],
+    auth: Annotated[Authorized[Network], Depends(require_network(ProjectRole.EDITOR))],
     db: Annotated[Session, Depends(get_db)],
 ) -> MessageResponse:
     """Delete a network and its record."""

@@ -1,16 +1,20 @@
-"""Shared field-diff logic for the admin update handlers."""
+"""Shared field-diff logic for the admin update handlers.
+
+Bridge: until Task 4 cuts runs over to project roles too, ``Run`` is the only
+resource still authorized by ownership + visibility, so it is the only one
+this still applies to.
+"""
 
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.models import Network, Run, User
-from pypsa_app.backend.schemas.network import NetworkAdminUpdate
+from pypsa_app.backend.models import Run, User
 from pypsa_app.backend.schemas.run import RunAdminUpdate
 
 
 def apply_owner_and_visibility(
-    entity: Run | Network,
-    body: RunAdminUpdate | NetworkAdminUpdate,
+    entity: Run,
+    body: RunAdminUpdate,
     db: Session,
 ) -> list[str]:
     """Apply the provided owner and visibility fields, returning change descriptions.

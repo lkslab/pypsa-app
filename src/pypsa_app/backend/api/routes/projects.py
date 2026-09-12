@@ -29,7 +29,7 @@ from pypsa_app.backend.api.utils.streaming import (
     file_download_response,
     iter_upload_file,
 )
-from pypsa_app.backend.models import Network, Project, ProjectRole, User
+from pypsa_app.backend.models import Project, ProjectRole, User
 from pypsa_app.backend.pagination import FilteredListParams
 from pypsa_app.backend.policy import Access
 from pypsa_app.backend.process.command import GitError
@@ -56,6 +56,7 @@ from pypsa_app.backend.schemas.task import TaskQueuedResponse
 from pypsa_app.backend.services.backend_registry import BackendRegistry
 from pypsa_app.backend.services.config_deviations import compute_deviations
 from pypsa_app.backend.services.network_import import commit_imported_network
+from pypsa_app.backend.services.network_queries import network_response
 from pypsa_app.backend.services.project import (
     PersonalProjectError,
     create_project,
@@ -439,16 +440,12 @@ def upload_project_workdir_file(
     )
 
 
-@router.post(
-    "/{project_id}/promote",
-    response_model=NetworkResponse,
-    status_code=201,
-)
+@router.post("/{project_id}/promote", status_code=201)
 def promote_project_network(
     body: PromoteRequest,
     auth: Annotated[Authorized[Project], Depends(require_project(ProjectRole.EDITOR))],
     db: Annotated[Session, Depends(get_db)],
-) -> Network:
+) -> NetworkResponse:
     """Promote a produced network file into a project network, linking its run."""
     run = None
     if body.run_id is not None:
@@ -458,4 +455,4 @@ def promote_project_network(
     network = promote_network(db, auth.model, body.path, auth.user, run)
     commit_imported_network(db, network)
     db.refresh(network)
-    return network
+    return network_response(network, auth.access)

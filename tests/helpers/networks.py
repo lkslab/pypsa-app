@@ -12,11 +12,16 @@ if TYPE_CHECKING:
     from fastapi.testclient import TestClient
 
 
-def upload(client: TestClient, path: Path) -> str:
-    """Upload ``path`` and return the queued task id."""
+def upload(client: TestClient, path: Path, project_id: str | None = None) -> str:
+    """Upload ``path`` and return the queued task id.
+
+    Absent ``project_id`` lands in the caller's personal project.
+    """
+    data = {"project_id": project_id} if project_id is not None else {}
     res = client.post(
         "/networks/",
         files={"file": (path.name, path.read_bytes(), "application/octet-stream")},
+        data=data,
     )
     assert res.status_code == 202, res.text
     return res.json()["task_id"]

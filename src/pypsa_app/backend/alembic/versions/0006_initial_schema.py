@@ -1,8 +1,8 @@
 """initial schema
 
-Revision ID: 0005
+Revision ID: 0006
 Revises:
-Create Date: 2026-09-12 17:27:01.516526
+Create Date: 2026-09-12 18:54:35.613470
 
 """
 
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = "0005"
+revision: str = "0006"
 down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -244,7 +244,7 @@ def upgrade() -> None:
         "reports",
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("user_id", sa.Uuid(), nullable=False),
-        sa.Column("project_id", sa.Uuid(), nullable=True),
+        sa.Column("project_id", sa.Uuid(), nullable=False),
         sa.Column("name", sa.String(length=255), nullable=False),
         sa.Column("content", sa.JSON(), nullable=False),
         sa.Column(
@@ -259,7 +259,7 @@ def upgrade() -> None:
             server_default=sa.text("(CURRENT_TIMESTAMP)"),
             nullable=False,
         ),
-        sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="SET NULL"),
+        sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="CASCADE"),
         sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
     )
@@ -372,13 +372,8 @@ def upgrade() -> None:
         "networks",
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("user_id", sa.Uuid(), nullable=False),
-        sa.Column("project_id", sa.Uuid(), nullable=True),
+        sa.Column("project_id", sa.Uuid(), nullable=False),
         sa.Column("source_run_id", sa.Uuid(), nullable=True),
-        sa.Column(
-            "visibility",
-            sa.Enum("public", "private", name="visibility"),
-            nullable=False,
-        ),
         sa.Column(
             "created_at",
             sa.TIMESTAMP(),
@@ -395,7 +390,7 @@ def upgrade() -> None:
         sa.Column("components_count", sa.JSON(), nullable=True),
         sa.Column("meta", sa.JSON(), nullable=True),
         sa.Column("facets", sa.JSON(), nullable=True),
-        sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="SET NULL"),
+        sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="CASCADE"),
         sa.ForeignKeyConstraint(["source_run_id"], ["runs.id"], ondelete="SET NULL"),
         sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
@@ -413,9 +408,6 @@ def upgrade() -> None:
         op.f("ix_networks_source_run_id"), "networks", ["source_run_id"], unique=False
     )
     op.create_index(op.f("ix_networks_user_id"), "networks", ["user_id"], unique=False)
-    op.create_index(
-        op.f("ix_networks_visibility"), "networks", ["visibility"], unique=False
-    )
     op.create_table(
         "run_jobs",
         sa.Column("id", sa.Uuid(), nullable=False),

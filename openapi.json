@@ -1199,6 +1199,18 @@
    },
    "Body_create_network_from_url_api_v1_networks_from_url_post": {
     "properties": {
+     "project_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Project Id"
+     },
      "url": {
       "format": "uri",
       "maxLength": 2083,
@@ -1219,6 +1231,18 @@
       "contentMediaType": "application/octet-stream",
       "title": "File",
       "type": "string"
+     },
+     "project_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Project Id"
      }
     },
     "required": [
@@ -2381,46 +2405,6 @@
     "title": "MessageResponse",
     "type": "object"
    },
-   "NetworkAdminUpdate": {
-    "description": "Admin-only fields.\n\nNo ``project_id``: filing a row under a project is the owner's call, so\nadvertising the field here would only promise something the handler drops.",
-    "properties": {
-     "name": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Name"
-     },
-     "user_id": {
-      "anyOf": [
-       {
-        "format": "uuid",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "User Id"
-     },
-     "visibility": {
-      "anyOf": [
-       {
-        "$ref": "#/components/schemas/Visibility"
-       },
-       {
-        "type": "null"
-       }
-      ]
-     }
-    },
-    "title": "NetworkAdminUpdate",
-    "type": "object"
-   },
    "NetworkCacheStatsResponse": {
     "properties": {
      "cached_networks": {
@@ -2536,6 +2520,18 @@
      "path": {
       "title": "Path",
       "type": "string"
+     },
+     "project_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Project Id"
      }
     },
     "required": [
@@ -2576,9 +2572,8 @@
        }
       ]
      },
-     "effective_visibility": {
-      "$ref": "#/components/schemas/Visibility",
-      "default": "private"
+     "effective_role": {
+      "$ref": "#/components/schemas/ProjectRole"
      },
      "facets": {
       "anyOf": [
@@ -2628,16 +2623,9 @@
       "$ref": "#/components/schemas/UserPublicResponse"
      },
      "project_id": {
-      "anyOf": [
-       {
-        "format": "uuid",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Project Id"
+      "format": "uuid",
+      "title": "Project Id",
+      "type": "string"
      },
      "record_missing": {
       "default": false,
@@ -2711,23 +2699,21 @@
        }
       ],
       "title": "Update History"
-     },
-     "visibility": {
-      "$ref": "#/components/schemas/Visibility",
-      "default": "private"
      }
     },
     "required": [
      "id",
      "created_at",
      "filename",
-     "owner"
+     "owner",
+     "project_id",
+     "effective_role"
     ],
     "title": "NetworkResponse",
     "type": "object"
    },
    "NetworkUpdate": {
-    "description": "Fields any network owner can update.\n\nAn omitted ``project_id`` leaves the attachment alone, null detaches.",
+    "description": "The one field an editor can change directly. Moving a network between\nprojects is not exposed here: a network's project is fixed at creation.",
     "properties": {
      "name": {
       "anyOf": [
@@ -2739,28 +2725,6 @@
        }
       ],
       "title": "Name"
-     },
-     "project_id": {
-      "anyOf": [
-       {
-        "format": "uuid",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Project Id"
-     },
-     "visibility": {
-      "anyOf": [
-       {
-        "$ref": "#/components/schemas/Visibility"
-       },
-       {
-        "type": "null"
-       }
-      ]
      }
     },
     "title": "NetworkUpdate",
@@ -3514,6 +3478,9 @@
       "title": "Created At",
       "type": "string"
      },
+     "effective_role": {
+      "$ref": "#/components/schemas/ProjectRole"
+     },
      "id": {
       "format": "uuid",
       "title": "Id",
@@ -3535,16 +3502,9 @@
       "$ref": "#/components/schemas/UserPublicResponse"
      },
      "project_id": {
-      "anyOf": [
-       {
-        "format": "uuid",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Project Id"
+      "format": "uuid",
+      "title": "Project Id",
+      "type": "string"
      },
      "updated_at": {
       "format": "date-time",
@@ -3558,6 +3518,8 @@
      "owner",
      "network_ids",
      "content",
+     "project_id",
+     "effective_role",
      "created_at",
      "updated_at"
     ],
@@ -3565,7 +3527,7 @@
     "type": "object"
    },
    "ReportUpdate": {
-    "description": "A save, carrying the updated_at it was based on as a concurrency token.",
+    "description": "A save, carrying the updated_at it was based on as a concurrency token.\n\nNo ``project_id``: a report's project is fixed at creation, same as a\nnetwork's.",
     "properties": {
      "content": {
       "anyOf": [
@@ -3602,18 +3564,6 @@
        }
       ],
       "title": "Network Ids"
-     },
-     "project_id": {
-      "anyOf": [
-       {
-        "format": "uuid",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Project Id"
      },
      "updated_at": {
       "format": "date-time",
@@ -6108,7 +6058,7 @@
   },
   "/api/v1/admin/networks": {
    "get": {
-    "description": "List ALL networks (admin only).\n\nDelegates to the shared list service, which already skips the visibility\nfilter for admins.",
+    "description": "List every network (admin only), regardless of project membership.",
     "operationId": "list_all_networks_api_v1_admin_networks_get",
     "parameters": [
      {
@@ -6256,58 +6206,6 @@
      }
     },
     "summary": "Delete Network Admin",
-    "tags": [
-     "admin"
-    ]
-   },
-   "patch": {
-    "description": "Update network properties (admin only) - can change owner, visibility, name",
-    "operationId": "update_network_admin_api_v1_admin_networks__network_id__patch",
-    "parameters": [
-     {
-      "in": "path",
-      "name": "network_id",
-      "required": true,
-      "schema": {
-       "format": "uuid",
-       "title": "Network Id",
-       "type": "string"
-      }
-     }
-    ],
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/NetworkAdminUpdate"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/NetworkResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Update Network Admin",
     "tags": [
      "admin"
     ]
@@ -7840,7 +7738,7 @@
   },
   "/api/v1/agent/reports": {
    "post": {
-    "description": "Save agent markdown as a regular report, filed where the session is.\n\nA report the agent writes belongs to the same project as the chat that\nasked for it, so it reads like the rest of the project's work.",
+    "description": "Save agent markdown as a regular report, filed where the session is.\n\nA report the agent writes belongs to the same project as the chat that\nasked for it, so it reads like the rest of the project's work. A session\noutside any project falls back to the caller's personal one, same as an\nupload with no ``project_id``.",
     "operationId": "create_agent_report_api_v1_agent_reports_post",
     "parameters": [
      {
@@ -8999,7 +8897,7 @@
     ]
    },
    "post": {
-    "description": "Accept a network file upload and enqueue import as a background task.",
+    "description": "Accept a network file upload and enqueue import as a background task.\n\nLands in the caller's personal project unless ``project_id`` names another\none the caller can edit.",
     "operationId": "upload_network_api_v1_networks__post",
     "requestBody": {
      "content": {
@@ -9041,7 +8939,7 @@
   },
   "/api/v1/networks/from-url": {
    "post": {
-    "description": "Enqueue a task to download ``url`` and import it as a network.",
+    "description": "Enqueue a task to download ``url`` and import it as a network.\n\nLands in the caller's personal project unless ``project_id`` names another\none the caller can edit.",
     "operationId": "create_network_from_url_api_v1_networks_from_url_post",
     "requestBody": {
      "content": {
@@ -9083,7 +8981,7 @@
   },
   "/api/v1/networks/register": {
    "post": {
-    "description": "Adopt a network file on this machine, reading it where it lies.\n\nRegistering a path already known re-reads the file onto its existing row, so\nthe same call both adds a network and picks up an edit to one.",
+    "description": "Adopt a network file on this machine, reading it where it lies.\n\nRegistering a path already known re-reads the file onto its existing row,\nso the same call both adds a network and picks up an edit to one. Lands in\nthe caller's personal project unless ``project_id`` names another one the\ncaller can edit.",
     "operationId": "register_network_api_v1_networks_register_post",
     "requestBody": {
      "content": {
@@ -9213,7 +9111,7 @@
     ]
    },
    "patch": {
-    "description": "Update network properties. Only owner or admin can update.",
+    "description": "Update network properties. Demands EDITOR on the network's project.",
     "operationId": "update_network_api_v1_networks__network_id__patch",
     "parameters": [
      {
@@ -10562,7 +10460,7 @@
   },
   "/api/v1/reports/": {
    "get": {
-    "description": "Reports the caller may read, newest first. Scoped to a network if given.",
+    "description": "Reports visible to the caller, newest first. Scoped to a network if given.\n\nVisibility follows the report's own project alone: memberships plus\ninstance-visible projects, the same universe as any other project-scoped list.",
     "operationId": "list_reports_api_v1_reports__get",
     "parameters": [
      {
@@ -10635,7 +10533,7 @@
     ]
    },
    "post": {
-    "description": "Create a report in a project the caller owns, over networks they can read.\n\nOmitting ``content`` asks for the default template \u2014 this endpoint is the\ntemplate mechanism, so there is nothing else to keep in step with it.",
+    "description": "Create a report in a project the caller can edit, over networks they can view.\n\nOmitting ``content`` asks for the default template \u2014 this endpoint is the\ntemplate mechanism, so there is nothing else to keep in step with it.",
     "operationId": "create_report_api_v1_reports__post",
     "requestBody": {
      "content": {

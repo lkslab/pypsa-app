@@ -108,8 +108,10 @@ def add_message(
 
 
 def add_network(db: Session, *, user: User, run: Run, name: str) -> Network:
+    project = add_project(db, user)
     network = Network(
         user_id=user.id,
+        project_id=project.id,
         source_run_id=run.id,
         name=name,
         filename=f"{name}.nc",

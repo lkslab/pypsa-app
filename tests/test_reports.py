@@ -1,7 +1,7 @@
 """Report CRUD and the rules that are easy to get wrong.
 
-A report always lives in a project, read access follows that project, and a save
-based on a version someone else replaced is refused rather than silently winning.
+A report always lives in a project, and read/write access follows the caller's
+role on it: VIEWER reads, EDITOR creates/saves/deletes.
 """
 
 import uuid
@@ -9,19 +9,16 @@ import uuid
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.api.deps import get_current_user_optional
 from pypsa_app.backend.api.routes.reports import router as reports_router
-from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import (
-    Network,
-    Project,
-    User,
-    UserRole,
-    UserStatus,
-    Visibility,
+from pypsa_app.backend.models import Network, Project, ProjectRole, User
+from tests.helpers.users import (
+    add_member,
+    add_project,
+    add_user,
+    admin_user,
+    authenticate_as,
 )
 
 
@@ -37,59 +34,25 @@ def client(app: FastAPI) -> TestClient:
 
 def caller(db: Session) -> User:
     """The admin the app fixture authenticates as."""
-    return db.scalar(select(User).where(User.username == "system"))
+    return admin_user(db)
 
 
-def add_user(
-    db: Session,
-    role: UserRole = UserRole.MEMBER,
-    status: UserStatus = UserStatus.ACTIVE,
-) -> User:
-    user = User(username=f"u-{uuid.uuid4().hex[:8]}", role=role, status=status)
-    db.add(user)
-    db.commit()
-    return user
-
-
-def add_network(
-    db: Session, owner: User, visibility: Visibility = Visibility.PRIVATE
-) -> Network:
+def add_network(db: Session, project: Project) -> Network:
     network = Network(
-        user_id=owner.id,
+        user_id=project.user_id,
+        project_id=project.id,
         filename="n.nc",
         record_path=f"/tmp/{uuid.uuid4()}",
-        visibility=visibility,
     )
     db.add(network)
     db.commit()
     return network
 
 
-def add_project(
-    db: Session, owner: User, visibility: Visibility = Visibility.PRIVATE
-) -> Project:
-    project = Project(
-        user_id=owner.id, name="p", instance_visible=visibility == Visibility.PUBLIC
-    )
-    db.add(project)
-    db.commit()
-    return project
-
-
 @pytest.fixture
 def project(db: Session) -> Project:
-    """A private project owned by the caller the app fixture authenticates as."""
+    """A project owned by the caller the app fixture authenticates as."""
     return add_project(db, caller(db))
-
-
-def authenticate_as(app: FastAPI, user: User) -> None:
-    user_id = user.id
-
-    async def _override() -> User:
-        with new_session() as session:
-            return session.get(User, user_id)
-
-    app.dependency_overrides[get_current_user_optional] = _override
 
 
 def create(
@@ -116,7 +79,7 @@ def create(
 def test_creating_without_content_yields_the_default_template(
     client: TestClient, db: Session, project: Project
 ) -> None:
-    network = add_network(db, caller(db))
+    network = add_network(db, project)
 
     report = create(client, project, network)
 
@@ -134,10 +97,11 @@ def test_creating_without_content_yields_the_default_template(
     ]
     assert report["network_ids"] == [str(network.id)]
     assert report["project_id"] == str(project.id)
+    assert report["effective_role"] == "owner"
 
 
 def test_creating_without_a_project_is_422(client: TestClient, db: Session) -> None:
-    network = add_network(db, caller(db))
+    network = add_network(db, add_project(db, caller(db)))
 
     res = client.post(
         "/reports/", json={"name": "Loose", "network_ids": [str(network.id)]}
@@ -146,16 +110,31 @@ def test_creating_without_a_project_is_422(client: TestClient, db: Session) -> N
     assert res.status_code == 422
 
 
-def test_creating_in_someone_elses_project_is_404(
-    client: TestClient, db: Session
+def test_creating_in_a_project_the_caller_has_no_role_on_is_404(
+    app: FastAPI, client: TestClient, db: Session
 ) -> None:
-    stranger_project = add_project(db, add_user(db), Visibility.PUBLIC)
+    stranger_project = add_project(db, add_user(db))
+    authenticate_as(app, add_user(db))
 
     res = client.post(
         "/reports/", json={"name": "Nope", "project_id": str(stranger_project.id)}
     )
 
     assert res.status_code == 404
+
+
+def test_creating_in_a_project_the_caller_can_only_view_is_403(
+    app: FastAPI, client: TestClient, db: Session
+) -> None:
+    owner = add_user(db)
+    project = add_project(db, owner)
+    viewer = add_user(db)
+    add_member(db, project, viewer, ProjectRole.VIEWER)
+    authenticate_as(app, viewer)
+
+    res = client.post("/reports/", json={"name": "Nope", "project_id": str(project.id)})
+
+    assert res.status_code == 403
 
 
 def test_creating_in_an_unknown_project_is_404(client: TestClient) -> None:
@@ -166,19 +145,19 @@ def test_creating_in_an_unknown_project_is_404(client: TestClient) -> None:
     assert res.status_code == 404
 
 
-def test_creating_over_a_network_the_caller_cannot_read_is_404(
+def test_creating_over_a_network_the_caller_cannot_view_is_404(
     app: FastAPI, client: TestClient, db: Session
 ) -> None:
-    private = add_network(db, add_user(db))
-    viewer = add_user(db)
-    viewer_project = add_project(db, viewer)
-    authenticate_as(app, viewer)
+    private = add_network(db, add_project(db, add_user(db)))
+    editor = add_user(db)
+    editor_project = add_project(db, editor)
+    authenticate_as(app, editor)
 
     res = client.post(
         "/reports/",
         json={
             "name": "Nope",
-            "project_id": str(viewer_project.id),
+            "project_id": str(editor_project.id),
             "network_ids": [str(private.id)],
         },
     )
@@ -189,7 +168,7 @@ def test_creating_over_a_network_the_caller_cannot_read_is_404(
 def test_an_unknown_block_type_is_rejected(
     client: TestClient, db: Session, project: Project
 ) -> None:
-    network = add_network(db, caller(db))
+    network = add_network(db, project)
 
     res = client.post(
         "/reports/",
@@ -215,7 +194,7 @@ def test_an_unknown_block_type_is_rejected(
 def test_an_unknown_statistic_is_rejected(
     client: TestClient, db: Session, project: Project
 ) -> None:
-    network = add_network(db, caller(db))
+    network = add_network(db, project)
 
     res = client.post(
         "/reports/",
@@ -264,9 +243,9 @@ def test_the_unscoped_list_shows_every_readable_report(
 ) -> None:
     owner = add_user(db)
     authenticate_as(app, owner)
-    network = add_network(db, owner, Visibility.PUBLIC)
-    public = create(client, add_project(db, owner, Visibility.PUBLIC), network)
-    private = create(client, add_project(db, owner, Visibility.PRIVATE), network)
+    open_project = add_project(db, owner, instance_visible=True)
+    public = create(client, open_project, add_network(db, open_project))
+    private = create(client, add_project(db, owner), add_network(db, open_project))
 
     authenticate_as(app, add_user(db))
     visible = {r["id"] for r in client.get("/reports/").json()}
@@ -290,9 +269,8 @@ def test_a_report_with_no_networks_is_readable_by_its_owner(
 def test_the_list_is_scoped_to_the_network_asked_about(
     client: TestClient, db: Session, project: Project
 ) -> None:
-    owner = caller(db)
-    one = add_network(db, owner)
-    other = add_network(db, owner)
+    one = add_network(db, project)
+    other = add_network(db, project)
     mine = create(client, project, one)
     create(client, project, other)
 
@@ -306,25 +284,46 @@ def test_a_stranger_cannot_read_a_report_in_a_private_project(
     app: FastAPI, client: TestClient, db: Session
 ) -> None:
     owner = add_user(db)
-    network = add_network(db, owner, Visibility.PRIVATE)
     authenticate_as(app, owner)
-    report = create(client, add_project(db, owner, Visibility.PRIVATE), network)
+    project = add_project(db, owner)
+    network = add_network(db, project)
+    report = create(client, project, network)
 
     authenticate_as(app, add_user(db))
     assert client.get(f"/reports/{report['id']}").status_code == 404
     assert client.get("/reports/", params={"network_id": str(network.id)}).json() == []
 
 
-def test_anyone_can_read_a_report_in_a_public_project(
+def test_anyone_can_read_a_report_in_an_instance_visible_project(
     app: FastAPI, client: TestClient, db: Session
 ) -> None:
     owner = add_user(db)
-    network = add_network(db, owner, Visibility.PUBLIC)
     authenticate_as(app, owner)
-    report = create(client, add_project(db, owner, Visibility.PUBLIC), network)
+    open_project = add_project(db, owner, instance_visible=True)
+    network = add_network(db, open_project)
+    report = create(client, open_project, network)
 
     authenticate_as(app, add_user(db))
     assert client.get(f"/reports/{report['id']}").status_code == 200
+
+
+def test_a_viewer_can_read_but_not_write(
+    app: FastAPI, client: TestClient, db: Session
+) -> None:
+    owner = add_user(db)
+    project = add_project(db, owner)
+    authenticate_as(app, owner)
+    report = create(client, project, name="Viewable")
+    viewer = add_user(db)
+    add_member(db, project, viewer, ProjectRole.VIEWER)
+
+    authenticate_as(app, viewer)
+    assert client.get(f"/reports/{report['id']}").status_code == 200
+    res = client.put(
+        f"/reports/{report['id']}",
+        json={"updated_at": report["updated_at"], "name": "Hijacked"},
+    )
+    assert res.status_code == 403
 
 
 def test_an_unknown_report_is_404(client: TestClient) -> None:
@@ -339,7 +338,7 @@ def test_an_unknown_report_is_404(client: TestClient) -> None:
 def test_a_save_carrying_the_current_token_wins(
     client: TestClient, db: Session, project: Project
 ) -> None:
-    report = create(client, project, add_network(db, caller(db)))
+    report = create(client, project, add_network(db, project))
 
     res = client.put(
         f"/reports/{report['id']}",
@@ -360,7 +359,7 @@ def test_a_save_carrying_the_current_token_wins(
 def test_a_save_on_a_stale_token_is_refused_and_hands_back_the_current_report(
     client: TestClient, db: Session, project: Project
 ) -> None:
-    report = create(client, project, add_network(db, caller(db)))
+    report = create(client, project, add_network(db, project))
     stale = report["updated_at"]
 
     first = client.put(
@@ -382,7 +381,7 @@ def test_two_saves_in_the_same_second_get_distinct_tokens(
     client: TestClient, db: Session, project: Project
 ) -> None:
     """Sub-second fidelity is what makes updated_at usable as the token at all."""
-    report = create(client, project, add_network(db, caller(db)))
+    report = create(client, project, add_network(db, project))
 
     first = client.put(
         f"/reports/{report['id']}",
@@ -393,15 +392,14 @@ def test_two_saves_in_the_same_second_get_distinct_tokens(
         json={"updated_at": first["updated_at"], "name": "B"},
     ).json()
 
-    assert first["updated_at"] != second["updated_at"]
-    assert second["updated_at"] != report["updated_at"]
+    assert first["updated_at"] != report["updated_at"]
+    assert second["updated_at"] != first["updated_at"]
 
 
 def test_a_save_replaces_the_attached_networks_in_the_order_given(
     client: TestClient, db: Session, project: Project
 ) -> None:
-    owner = caller(db)
-    one, two = add_network(db, owner), add_network(db, owner)
+    one, two = add_network(db, project), add_network(db, project)
     report = create(client, project, one)
 
     attached = client.put(
@@ -425,7 +423,7 @@ def test_a_save_replaces_the_attached_networks_in_the_order_given(
 def test_a_save_omitting_network_ids_leaves_the_attachments_alone(
     client: TestClient, db: Session, project: Project
 ) -> None:
-    network = add_network(db, caller(db))
+    network = add_network(db, project)
     report = create(client, project, network)
 
     res = client.put(
@@ -436,13 +434,13 @@ def test_a_save_omitting_network_ids_leaves_the_attachments_alone(
     assert res.json()["network_ids"] == [str(network.id)]
 
 
-def test_attaching_a_network_the_caller_cannot_read_is_404(
+def test_attaching_a_network_the_caller_cannot_view_is_404(
     app: FastAPI, client: TestClient, db: Session
 ) -> None:
     owner = add_user(db)
     authenticate_as(app, owner)
     report = create(client, add_project(db, owner), name="Mine")
-    private = add_network(db, add_user(db))
+    private = add_network(db, add_project(db, add_user(db)))
 
     res = client.put(
         f"/reports/{report['id']}",
@@ -456,9 +454,10 @@ def test_a_stranger_cannot_write_a_report_they_can_read(
     app: FastAPI, client: TestClient, db: Session
 ) -> None:
     owner = add_user(db)
-    network = add_network(db, owner, Visibility.PUBLIC)
     authenticate_as(app, owner)
-    report = create(client, add_project(db, owner, Visibility.PUBLIC), network)
+    open_project = add_project(db, owner, instance_visible=True)
+    network = add_network(db, open_project)
+    report = create(client, open_project, network)
 
     authenticate_as(app, add_user(db))
     res = client.put(
@@ -466,78 +465,36 @@ def test_a_stranger_cannot_write_a_report_they_can_read(
         json={"updated_at": report["updated_at"], "name": "Hijacked"},
     )
 
-    assert res.status_code == 404
+    assert res.status_code == 403
 
 
-def test_a_save_moves_a_report_between_projects(
+def test_a_save_cannot_move_a_report_between_projects(
     client: TestClient, db: Session, project: Project
 ) -> None:
-    report = create(client, project, add_network(db, caller(db)))
-    other = add_project(db, caller(db), Visibility.PUBLIC)
-
-    res = client.put(
-        f"/reports/{report['id']}",
-        json={"updated_at": report["updated_at"], "project_id": str(other.id)},
-    )
-
-    assert res.status_code == 200, res.text
-    assert res.json()["project_id"] == str(other.id)
-
-
-def test_a_save_detaching_a_report_is_422(
-    client: TestClient, db: Session, project: Project
-) -> None:
-    """A report can move between projects, never out of all of them."""
-    report = create(client, project, add_network(db, caller(db)))
-
-    res = client.put(
-        f"/reports/{report['id']}",
-        json={"updated_at": report["updated_at"], "project_id": None},
-    )
-
-    assert res.status_code == 422
-    current = client.get(f"/reports/{report['id']}").json()
-    assert current["project_id"] == str(project.id)
-
-
-def test_moving_a_report_into_someone_elses_project_is_404(
-    client: TestClient, db: Session, project: Project
-) -> None:
-    report = create(client, project, add_network(db, caller(db)))
-    stranger_project = add_project(db, add_user(db), Visibility.PUBLIC)
+    """project_id is absent from ReportUpdate: a save cannot change it."""
+    report = create(client, project, add_network(db, project))
+    other = add_project(db, caller(db))
 
     res = client.put(
         f"/reports/{report['id']}",
         json={
             "updated_at": report["updated_at"],
-            "project_id": str(stranger_project.id),
+            "name": "Renamed",
+            "project_id": str(other.id),
         },
     )
 
-    assert res.status_code == 404
-
-
-def test_a_save_without_project_id_leaves_the_attachment(
-    client: TestClient, db: Session, project: Project
-) -> None:
-    report = create(client, project, add_network(db, caller(db)))
-
-    res = client.put(
-        f"/reports/{report['id']}",
-        json={"updated_at": report["updated_at"], "name": "Renamed"},
-    )
-
-    assert res.status_code == 200
+    assert res.status_code == 200, res.text
     assert res.json()["project_id"] == str(project.id)
 
 
 def test_the_report_list_filters_by_project(
     client: TestClient, db: Session, project: Project
 ) -> None:
-    network = add_network(db, caller(db))
+    network = add_network(db, project)
     other = add_project(db, caller(db))
     create(client, project, network, name="Inside")
-    create(client, other, network, name="Elsewhere")
+    create(client, other, add_network(db, other), name="Elsewhere")
 
     res = client.get(
         "/reports/",
@@ -552,7 +509,7 @@ def test_the_report_list_filters_by_project(
 def test_delete_removes_the_report(
     client: TestClient, db: Session, project: Project
 ) -> None:
-    network = add_network(db, caller(db))
+    network = add_network(db, project)
     report = create(client, project, network)
 
     assert client.delete(f"/reports/{report['id']}").status_code == 200
@@ -564,9 +521,10 @@ def test_a_stranger_cannot_delete_someone_elses_report(
     app: FastAPI, client: TestClient, db: Session
 ) -> None:
     owner = add_user(db)
-    network = add_network(db, owner, Visibility.PUBLIC)
     authenticate_as(app, owner)
-    report = create(client, add_project(db, owner, Visibility.PUBLIC), network)
+    open_project = add_project(db, owner, instance_visible=True)
+    network = add_network(db, open_project)
+    report = create(client, open_project, network)
 
     authenticate_as(app, add_user(db))
-    assert client.delete(f"/reports/{report['id']}").status_code == 404
+    assert client.delete(f"/reports/{report['id']}").status_code == 403

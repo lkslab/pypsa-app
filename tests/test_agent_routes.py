@@ -129,7 +129,11 @@ def test_backchannel_creates_report(agent_client: TestClient, db: Session) -> No
     report = db.get(Report, uuid.UUID(body["report_id"]))
     assert report is not None
     assert report.user_id == test_user.id
-    assert report.project_id is None
+    # A session outside any project falls back to the caller's personal one.
+    personal = db.scalar(
+        select(Project).where(Project.user_id == test_user.id, Project.is_personal)
+    )
+    assert report.project_id == personal.id
     assert report.content["sections"][0]["title"] == "Findings"
 
 
@@ -145,12 +149,10 @@ def test_backchannel_report_joins_the_sessions_project(
     assert report.project_id == project.id
 
 
-def _add_network(
-    db: Session, owner: User, name: str, project: "Project | None" = None
-) -> Network:
+def _add_network(db: Session, owner: User, name: str, project: "Project") -> Network:
     network = Network(
         user_id=owner.id,
-        project_id=project.id if project else None,
+        project_id=project.id,
         name=name,
         filename=f"{name}.nc",
         record_path=f"/tmp/{uuid.uuid4().hex}",
@@ -182,7 +184,7 @@ def _network_names(client: TestClient, token: str) -> set[str]:
 def test_backchannel_lists_networks(agent_client: TestClient, db: Session) -> None:
     """A session outside any project still sees everything its owner has."""
     test_user = add_user(db)
-    _add_network(db, test_user, "loose")
+    _add_network(db, test_user, "loose", _add_project(db, test_user))
     _add_network(db, test_user, "in-a-project", _add_project(db, test_user))
 
     names = _network_names(agent_client, _mint_turn(db, test_user))
@@ -196,7 +198,7 @@ def test_backchannel_lists_only_the_sessions_project(
     test_user = add_user(db)
     project = _add_project(db, test_user)
     _add_network(db, test_user, "inside", project)
-    _add_network(db, test_user, "outside")
+    _add_network(db, test_user, "outside", _add_project(db, test_user))
     _add_network(db, test_user, "other-project", _add_project(db, test_user))
 
     names = _network_names(agent_client, _mint_turn(db, test_user, project))

@@ -26,7 +26,7 @@ from pypsa_app.backend.models import (
     User,
 )
 from pypsa_app.backend.pagination import FilteredListParams
-from pypsa_app.backend.permissions import can_modify
+from pypsa_app.backend.permissions import is_admin
 from pypsa_app.backend.schemas.backend import BackendPublicResponse
 from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.schemas.run import (
@@ -86,7 +86,7 @@ async def create_run(
     Snakedispatch's HTTP routes for anything else.
     """
     project = load_project(db, body.project_id)
-    if project is None or not can_modify(user, project):
+    if project is None or not (project.user_id == user.id or is_admin(user)):
         raise HTTPException(404, "Project not found")
 
     backend, workflow = resolve_run_target(

@@ -149,8 +149,10 @@ def test_user_stats_with_a_run_and_a_network_reports_counts(db: Session) -> None
     latest = datetime.now(UTC).replace(tzinfo=None)
     older = latest - timedelta(days=1)
 
+    project = add_project(db, user)
     network = Network(
         user_id=user.id,
+        project_id=project.id,
         filename="net.nc",
         record_path=f"/nonexistent/{uuid.uuid4()}",
         record_size=1024,

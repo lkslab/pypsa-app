@@ -54,7 +54,7 @@ def app(app_factory) -> FastAPI:
 
 
 def add_network(
-    db: Session, owner: User, project: Project | None = None, name: str = "net"
+    db: Session, owner: User, project: Project, name: str = "net"
 ) -> Network:
     # Real records live under networks_path, which delete treats as owned.
     path = settings.networks_path / str(uuid.uuid4())
@@ -62,7 +62,7 @@ def add_network(
     (path / "record.parquet").write_bytes(b"parquet-ish")
     network = Network(
         user_id=owner.id,
-        project_id=project.id if project else None,
+        project_id=project.id,
         filename=f"{name}.nc",
         record_path=str(path),
         name=name,
@@ -86,12 +86,10 @@ def add_run(
     return run
 
 
-def add_report(
-    db: Session, owner: User, project: Project | None = None, name: str = "rep"
-) -> Report:
+def add_report(db: Session, owner: User, project: Project, name: str = "rep") -> Report:
     report = Report(
         user_id=owner.id,
-        project_id=project.id if project else None,
+        project_id=project.id,
         name=name,
     )
     db.add(report)
@@ -381,7 +379,6 @@ def test_contents_lists_all_four_kinds(app: FastAPI, db: Session) -> None:
     run = add_run(db, owner, project, workflow="in-wf")
     report = add_report(db, owner, project, name="in-rep")
     session = add_session(db, owner, project, name="in-sess")
-    add_network(db, owner, None, name="loose-net")
     add_network(db, owner, other, name="other-net")
 
     res = TestClient(app).get(f"/projects/{project.id}/contents")
@@ -429,17 +426,15 @@ def test_delete_leaves_everything_outside_the_project_alone(
     project = add_project(db, owner)
     other = add_project(db, owner, name="other")
     add_network(db, owner, project)
-    loose = add_network(db, owner, None, name="loose")
     elsewhere = add_network(db, owner, other, name="elsewhere")
     loose_run = add_run(db, owner, None)
-    loose_report = add_report(db, owner, None)
+    loose_report = add_report(db, owner, other)
     loose_session = add_session(db, owner, None)
 
     res = TestClient(app).delete(f"/projects/{project.id}")
 
     assert res.status_code == 200
     with new_session() as fresh:
-        assert fresh.get(Network, loose.id) is not None
         assert fresh.get(Network, elsewhere.id) is not None
         assert fresh.get(Run, loose_run.id) is not None
         assert fresh.get(Report, loose_report.id) is not None

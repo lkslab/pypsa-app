@@ -10,8 +10,9 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field
 
+from pypsa_app.backend.models import ProjectRole
 from pypsa_app.backend.schemas.auth import UserPublicResponse
 from pypsa_app.backend.utils.allowlists import StatisticName, VizType
 
@@ -73,7 +74,10 @@ class ReportResponse(BaseModel):
     owner: UserPublicResponse
     network_ids: list[UUID]
     content: ReportContent
-    project_id: UUID | None = None
+    project_id: UUID
+    # The caller's role on the report's project, stamped by the route that
+    # resolved it.
+    effective_role: ProjectRole
     created_at: datetime
     updated_at: datetime
 
@@ -91,20 +95,14 @@ class ReportCreate(BaseModel):
 
 
 class ReportUpdate(BaseModel):
-    """A save, carrying the updated_at it was based on as a concurrency token."""
+    """A save, carrying the updated_at it was based on as a concurrency token.
+
+    No ``project_id``: a report's project is fixed at creation, same as a
+    network's.
+    """
 
     updated_at: datetime
     name: str | None = None
     content: ReportContent | None = None
     # None leaves the attachments alone, a list replaces them in that order.
     network_ids: list[UUID] | None = None
-    # Omitted leaves the project alone, an id moves the report.
-    project_id: UUID | None = None
-
-    @model_validator(mode="after")
-    def _reject_detach(self) -> "ReportUpdate":
-        """A report moves between projects, it never leaves all of them."""
-        if "project_id" in self.model_fields_set and self.project_id is None:
-            msg = "project_id cannot be null"
-            raise ValueError(msg)
-        return self

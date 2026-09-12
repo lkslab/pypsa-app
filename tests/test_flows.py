@@ -185,13 +185,18 @@ def test_the_file_import_flow_commits_and_removes_the_temp_file(
     session = _FakeSession()
     network = _FakeNetwork()
     monkeypatch.setattr(flows, "new_session", lambda: session)
-    monkeypatch.setattr(flows, "import_network_file", lambda *_args: network)
+    monkeypatch.setattr(
+        flows, "import_network_file", lambda *_args, **_kwargs: network
+    )
     tmp = tmp_path / "upload.tmp"
     tmp.write_bytes(b"netcdf")
     user_id = uuid.uuid4()
 
     result = flows.import_network_from_file_flow(
-        tmp_path=str(tmp), original_filename="grid.nc", user_id=str(user_id)
+        tmp_path=str(tmp),
+        original_filename="grid.nc",
+        user_id=str(user_id),
+        project_id=str(uuid.uuid4()),
     )
 
     assert result["status"] == "success"
@@ -210,7 +215,7 @@ def test_a_failed_file_import_rolls_back_and_still_removes_the_temp_file(
 ) -> None:
     session = _FakeSession()
 
-    def boom(*_args: Any) -> _FakeNetwork:
+    def boom(*_args: Any, **_kwargs: Any) -> _FakeNetwork:
         msg = "Not a valid PyPSA network"
         raise ValueError(msg)
 
@@ -220,7 +225,10 @@ def test_a_failed_file_import_rolls_back_and_still_removes_the_temp_file(
     tmp.write_bytes(b"junk")
 
     result = flows.import_network_from_file_flow(
-        tmp_path=str(tmp), original_filename="grid.nc", user_id=str(uuid.uuid4())
+        tmp_path=str(tmp),
+        original_filename="grid.nc",
+        user_id=str(uuid.uuid4()),
+        project_id=str(uuid.uuid4()),
     )
 
     assert result["status"] == "error"
@@ -232,7 +240,9 @@ def test_a_failed_file_import_rolls_back_and_still_removes_the_temp_file(
 
 def test_the_url_import_flow_rejects_a_url_of_an_unsupported_type() -> None:
     result = flows.import_network_from_url_flow(
-        url="https://example.com/grid.zip", user_id=str(uuid.uuid4())
+        url="https://example.com/grid.zip",
+        user_id=str(uuid.uuid4()),
+        project_id=str(uuid.uuid4()),
     )
 
     assert result["status"] == "error"
@@ -259,7 +269,9 @@ def test_the_url_import_flow_downloads_and_imports(
             return_value=httpx.Response(200, content=b"netcdf")
         )
         result = flows.import_network_from_url_flow(
-            url="https://example.com/grid.nc", user_id=user_id
+            url="https://example.com/grid.nc",
+            user_id=user_id,
+            project_id=str(uuid.uuid4()),
         )
 
     assert result["status"] == "success"
@@ -284,7 +296,9 @@ def test_a_remote_file_over_the_size_cap_is_refused(
             )
         )
         result = flows.import_network_from_url_flow(
-            url="https://example.com/big.nc", user_id=str(uuid.uuid4())
+            url="https://example.com/big.nc",
+            user_id=str(uuid.uuid4()),
+            project_id=str(uuid.uuid4()),
         )
 
     assert result["status"] == "error"

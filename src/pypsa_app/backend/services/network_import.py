@@ -15,7 +15,7 @@ from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
 from pypsa_app.backend.errors import UnsupportedSourceError
-from pypsa_app.backend.models import Network, Visibility
+from pypsa_app.backend.models import Network
 from pypsa_app.backend.services.network_info import NetworkDbInfo, extract_network_info
 from pypsa_app.backend.services.record import (
     ACCEPTED_SOURCE_SUFFIXES,
@@ -67,10 +67,9 @@ def import_network_file(  # noqa: PLR0913
     user_id: uuid.UUID,
     db: Session,
     source_run_id: uuid.UUID | None = None,
-    visibility: Visibility = Visibility.PRIVATE,
     *,
     source_path: str | None = None,
-    project_id: uuid.UUID | None = None,
+    project_id: uuid.UUID,
     dest_dir: Path | None = None,
 ) -> Network:
     """Convert the source file at ``file_path`` into a record and file a row.
@@ -82,8 +81,8 @@ def import_network_file(  # noqa: PLR0913
     The row is flushed last, so a source that fails to convert leaves neither
     row nor directory. A failed flush takes the directory back down with it.
     The caller (a route behind ``get_active_user``, or a background flow
-    queued by one) has already authorized the request; this is pure
-    conversion, not a second authorization gate.
+    queued by one) has already authorized the request and resolved the
+    project; this is pure conversion, not a second authorization gate.
     """
     n = load_source_network(file_path, display_name=original_filename)
     network_id = uuid.uuid4()
@@ -96,7 +95,6 @@ def import_network_file(  # noqa: PLR0913
             user_id=user_id,
             source_run_id=source_run_id,
             project_id=project_id,
-            visibility=visibility,
             filename=original_filename,
             record_path=str(dest),
             record_size=record_size(dest),

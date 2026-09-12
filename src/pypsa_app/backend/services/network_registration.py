@@ -35,16 +35,18 @@ from pypsa_app.backend.services.record import (
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
-    from pypsa_app.backend.models import User
+    from pypsa_app.backend.models import Project, User
 
 
-def register_network_path(db: Session, path: Path, user: User) -> Network:
-    """Adopt the network file at ``path`` as a network owned by ``user``.
+def register_network_path(
+    db: Session, path: Path, user: User, project: Project
+) -> Network:
+    """Adopt the network file at ``path`` as a network in ``project``.
 
     The file is read, never moved or written to. What the app keeps is the
     record it converts the file into, so deleting the network leaves the user's
-    own file alone. Registering the same path again re-reads it onto the
-    existing row instead of forking a second one.
+    own file alone. Registering the same path again, into the same project,
+    re-reads it onto the existing row instead of forking a second one.
     """
     _validate_registration_path(path)
 
@@ -52,12 +54,12 @@ def register_network_path(db: Session, path: Path, user: User) -> Network:
         select(Network).where(
             Network.user_id == user.id,
             Network.source_path == str(path),
-            Network.project_id.is_(None),
+            Network.project_id == project.id,
         )
     ).first()
 
     try:
-        return _register_or_refresh(db, path, user, existing)
+        return _register_or_refresh(db, path, user, project, existing)
     except (OSError, RecordError) as exc:
         # The user picks the file, so a read failure is a refusal, not a crash.
         msg = f"{path.name} is not a readable network file"
@@ -65,7 +67,7 @@ def register_network_path(db: Session, path: Path, user: User) -> Network:
 
 
 def _register_or_refresh(
-    db: Session, path: Path, user: User, existing: Network | None
+    db: Session, path: Path, user: User, project: Project, existing: Network | None
 ) -> Network:
     """File a new row for ``path`` or re-read it onto the row it already has.
 
@@ -90,6 +92,7 @@ def _register_or_refresh(
             user_id=user.id,
             db=db,
             source_path=str(path),
+            project_id=project.id,
         )
         written = Path(network.record_path)
         db.commit()

@@ -134,10 +134,10 @@ class ProjectRole(enum.StrEnum):
 class ProjectScoped:
     """A resource whose project, while attached, decides who can read it.
 
-    Bridge: until Tasks 3-4 cut networks and runs over to project roles, their
-    own ``visibility`` column keeps deciding access when detached, and
-    ``Project.instance_visible`` stands in for the project's own visibility
-    while attached.
+    Bridge: until Task 4 cuts runs over to project roles too, ``Run`` is the
+    only remaining user of this mixin. Its own ``visibility`` column keeps
+    deciding access when detached, and ``Project.instance_visible`` stands in
+    for the project's own visibility while attached.
     """
 
     project_id: Mapped[uuid.UUID | None]
@@ -207,7 +207,7 @@ class User(Base):
         self.last_login = datetime.now(UTC)
 
 
-class Network(Base, ProjectScoped):
+class Network(Base):
     __tablename__ = "networks"
 
     # Primary key
@@ -220,12 +220,14 @@ class Network(Base, ProjectScoped):
     )
     owner: Mapped["User"] = relationship(foreign_keys=[user_id])
 
-    # Grouping
-    project_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("projects.id", ondelete="SET NULL"),
+    # Grouping. Every network lives in a project (policy.py resolves access
+    # through it), so this cascades with the project rather than detaching.
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"),
         index=True,
+        nullable=False,
     )
-    project: Mapped["Project | None"] = relationship(foreign_keys=[project_id])
+    project: Mapped["Project"] = relationship(foreign_keys=[project_id])
 
     # Provenance
     # link to the run that produced this network (if any)
@@ -234,15 +236,6 @@ class Network(Base, ProjectScoped):
         index=True,
     )
     source_run: Mapped["Run | None"] = relationship(foreign_keys=[source_run_id])
-
-    # Visibility
-    # public (all users) or private (owner only)
-    visibility: Mapped[Visibility] = mapped_column(
-        str_enum(Visibility, "visibility"),
-        default=Visibility.PRIVATE,
-        nullable=False,
-        index=True,
-    )
 
     # Timestamps
     created_at: Mapped[datetime | None] = mapped_column(
@@ -405,11 +398,12 @@ class Report(Base):
     )
     owner: Mapped["User"] = relationship(foreign_keys=[user_id])
 
-    project_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("projects.id", ondelete="SET NULL"),
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"),
         index=True,
+        nullable=False,
     )
-    project: Mapped["Project | None"] = relationship(foreign_keys=[project_id])
+    project: Mapped["Project"] = relationship(foreign_keys=[project_id])
 
     name: Mapped[str] = mapped_column(String(255))
     # Validated as ReportContent at the API boundary, stored opaque.

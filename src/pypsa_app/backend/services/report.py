@@ -11,17 +11,44 @@ from typing import TYPE_CHECKING
 from uuid import uuid4
 
 from pypsa_app.backend.models import Report, report_networks
+from pypsa_app.backend.schemas.auth import UserPublicResponse
 from pypsa_app.backend.schemas.report import (
     ChartBlock,
     KpiBlock,
     ReportContent,
+    ReportResponse,
     Section,
 )
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from pypsa_app.backend.policy import Access
     from pypsa_app.backend.utils.allowlists import StatisticName
+
+
+def report_response(report: Report, access: Access) -> ReportResponse:
+    """A report's response, stamped with the access it was resolved under.
+
+    ``access.role`` is only ``None`` before a caller has cleared a report
+    dependency at all, which never happens here: every call site first
+    resolved (or itself is) the access that let it reach this report.
+    """
+    role = access.role
+    if role is None:  # pragma: no cover - defensive, see docstring above
+        msg = "report_response called without a resolved role"
+        raise AssertionError(msg)
+    return ReportResponse(
+        id=report.id,
+        name=report.name,
+        owner=UserPublicResponse.model_validate(report.owner),
+        network_ids=report.network_ids,
+        content=ReportContent.model_validate(report.content),
+        project_id=report.project_id,
+        effective_role=role,
+        created_at=report.created_at,
+        updated_at=report.updated_at,
+    )
 
 
 def _bar(statistic: StatisticName, title: str) -> ChartBlock:

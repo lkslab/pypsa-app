@@ -12,7 +12,7 @@ import pytest
 from fastapi import FastAPI
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.models import Network, User, UserRole, UserStatus
+from pypsa_app.backend.models import Network, Project, User, UserRole, UserStatus
 from pypsa_app.backend.services.network_queries import delete_network_and_record
 from pypsa_app.backend.settings import settings
 
@@ -30,9 +30,13 @@ def make_network(db: Session, record_path: Path) -> Network:
         status=UserStatus.ACTIVE,
     )
     db.add(owner)
+    db.flush()
+    project = Project(user_id=owner.id, name="p")
+    db.add(project)
     db.commit()
     network = Network(
         user_id=owner.id,
+        project_id=project.id,
         filename=f"{record_path.name}.nc",
         record_path=str(record_path),
     )
