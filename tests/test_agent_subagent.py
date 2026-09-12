@@ -180,10 +180,8 @@ async def test_a_model_that_never_answers_hits_the_cap_and_fails(
     assert "request_limit" in outcome.error
 
 
-async def test_the_cap_is_relative_to_the_usage_already_spent(
-    deps: TurnDeps,
-) -> None:
-    """A shared counter with prior requests must not eat the nested budget."""
+async def test_the_cap_is_the_nested_runs_own_budget(deps: TurnDeps) -> None:
+    """Requests the turn already spent neither eat the cap nor get lost."""
     usage = RunUsage(requests=40)
     with nested_agent.override(model=FunctionModel(_look_then_answer)):
         outcome = await run_nested(
@@ -199,6 +197,72 @@ async def test_the_cap_is_relative_to_the_usage_already_spent(
         )
 
     assert outcome == Outcome(answer="found")
+    assert usage.requests == 42
+
+
+async def test_a_failed_run_still_bills_the_turn(deps: TurnDeps) -> None:
+    def look_forever(messages: list, info: AgentInfo) -> ModelResponse:
+        return ModelResponse(
+            parts=[ToolCallPart(tool_name="look", args={"where": "again"})]
+        )
+
+    usage = RunUsage()
+    with nested_agent.override(model=FunctionModel(look_forever)):
+        outcome = await run_nested(
+            nested_agent,
+            "look around",
+            deps=deps,
+            nested_deps=NestedDeps(turn=deps, salt="s"),
+            usage=usage,
+            name="looker",
+            parent_id=None,
+            on_failure=lambda m: Failure(error=m),
+            request_limit=3,
+        )
+
+    assert isinstance(outcome, Failure)
+    assert "looker ran out of its 3-request budget" in outcome.error
+    assert usage.requests == 3
+
+
+async def test_concurrent_nested_runs_do_not_eat_each_others_budget(
+    deps: TurnDeps,
+) -> None:
+    """Two dispatches in one response run in parallel on one turn counter.
+
+    Each needs three requests (look, look, answer) under a cap of three; with
+    the cap set relative to the shared counter, the second run would have
+    been cut off by the first one's requests.
+    """
+
+    def look_twice_then_answer(messages: list, info: AgentInfo) -> ModelResponse:
+        if len(messages) < 4:  # prompt, call, result, call, result
+            return ModelResponse(
+                parts=[ToolCallPart(tool_name="look", args={"where": "here"})]
+            )
+        return _final(info, "Outcome", {"answer": "found"})
+
+    usage = RunUsage()
+
+    async def one() -> Outcome | Failure:
+        return await run_nested(
+            nested_agent,
+            "look around",
+            deps=deps,
+            nested_deps=NestedDeps(turn=deps, salt="s"),
+            usage=usage,
+            name="looker",
+            parent_id=None,
+            on_failure=lambda m: Failure(error=m),
+            request_limit=3,
+        )
+
+    with nested_agent.override(model=FunctionModel(look_twice_then_answer)):
+        first, second = await asyncio.gather(one(), one())
+
+    assert first == Outcome(answer="found")
+    assert second == Outcome(answer="found")
+    assert usage.requests == 6
 
 
 async def test_plain_text_instead_of_an_output_becomes_a_failure(

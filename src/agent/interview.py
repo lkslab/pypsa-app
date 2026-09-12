@@ -57,11 +57,14 @@ pitfalls, then ask the user which technology or demand they care about
 (offer the brief's carrier_options in plain words) and call
 `scope_question` again with their answer as carriers. When the brief
 reports no fitting topic, say that plainly and name the nearest topic it
-gives instead of improvising. Every factual claim about the model names the
-topic, carrier or method card the brief cites, and a follow-up the brief
-does not answer goes back to `scope_question` rather than to your memory.
-Policy facts (targets, mandates, subsidies, phase-outs) come from
-`research_policy` the same way.
+gives instead of improvising. A brief that comes back as an error is a
+dispatch that did not complete: tell the user so in a sentence, never carry
+on as if the question had been checked, dispatch once more narrowed to what
+matters, and if that fails too go on with what the user knows. Every
+factual claim about the model names the topic, carrier or method card the
+brief cites, and a follow-up the brief does not answer goes back to
+`scope_question` rather than to your memory. Policy facts (targets,
+mandates, subsidies, phase-outs) come from `research_policy` the same way.
 """
 
 CHAT = """\
@@ -118,11 +121,11 @@ a time. Route the conversation in this order:
    technologies at stake, and bring its items to the user in plain
    language, each with its source. Agree which matter; those agreed
    facts are what the report writer cites later. Its background rows
-   never come up on your own: when items is empty, say the registry holds
-   nothing that bears directly on this study and move on. Background is
-   for a follow-up: when the user asks about a policy the items do not
-   cover, answer from it with its source, or dispatch again narrowed to
-   what they asked.
+   never come up on your own: when items is empty (not an error), say the
+   registry holds nothing that bears directly on this study and move on.
+   Background is for a follow-up: when the user asks about a policy the
+   items do not cover, answer from it with its source, or dispatch again
+   narrowed to what they asked.
 4. Offer or cite a method only when the brief lists it, once the
    conversation reaches what it does; a cited method goes under the
    tracker's methods key.
