@@ -7,7 +7,7 @@ import { STUDY_TYPES } from "./study-types"
  */
 export function StudyTypeList({ onPick }: { onPick: (prompt: string) => void }) {
   return (
-    <div className="grid gap-1 sm:grid-cols-2">
+    <div className="grid gap-1 md:grid-cols-2">
       {STUDY_TYPES.map((study) => {
         const Icon = study.icon
         return (
