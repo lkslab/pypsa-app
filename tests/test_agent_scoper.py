@@ -168,6 +168,7 @@ async def test_works_the_discipline_and_returns_the_brief(deps: TurnDeps) -> Non
     assert seen["carrier"]["book"] == "generation_conversion"
     assert seen["carrier"]["section"]["boundary"][0]["rung"] == "L1"
     assert seen["method"]["id"] == "flat"
+    assert seen["method"]["notes"].startswith("Compare like with like")
     events = _drain(deps)
     assert [(n, d["name"]) for n, d in events if n == "tool-call"] == [
         ("tool-call", "get_data_quality"),

@@ -142,7 +142,8 @@ SECTIONS: tuple[SectionSpec, ...] = (
                 "agreement: the model (named plainly), the countries, topic, "
                 "foresight mode and planning horizon(s), spatial and temporal "
                 "resolution, the scenarios compared and what each changes, "
-                "the emissions cap or its explicit absence, signed-off "
+                "the CO2 cap per horizon (fraction of 1990) or the explicit "
+                "uncapped run, signed-off "
                 "techno-economic assumptions, methods cited. One confirmed "
                 "agreement per bullet."
             ),

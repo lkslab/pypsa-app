@@ -63,6 +63,14 @@ SECTORS: tuple[str, ...] = (
 )
 ELECTRICITY_ONLY = "electricity"
 
+# An emissions target is pypsa-eur's co2_budget.upper: per planning year, the
+# cap as a fraction of the 1990 emissions of the study's countries and sectors.
+_CO2_YEAR_MIN, _CO2_YEAR_MAX = 1990, 2100
+_CO2_FRACTION_MAX = 1.5
+# Types whose null is a legal settled value (an explicit decision, the why
+# says why) rather than an empty entry.
+_NULLABLE = frozenset({"str-or-null", "co2-fractions-or-null"})
+
 
 def is_all(value: Any) -> bool:
     """True when a frame key is settled to the model's whole default set."""
@@ -182,8 +190,12 @@ KEYS: tuple[KeySpec, ...] = (
     KeySpec(
         id="emissions_target",
         required_from="pre-bundle",
-        type="str-or-null",
-        desc="the agreed target, or null = explicit absence (the why says why)",
+        type="co2-fractions-or-null",
+        desc=(
+            "the CO2 cap per planning horizon as a fraction of 1990 (pypsa-eur "
+            "co2_budget.upper, e.g. {2030: 0.45, 2050: 0.0}); null = an uncapped "
+            "run, the why says why"
+        ),
     ),
     KeySpec(
         id="extraction",
@@ -294,6 +306,34 @@ def _shape_error_str_or_list(value: Any, _spec: KeySpec) -> str | None:
     return None if ok else "want a string or a list of non-empty strings"
 
 
+def _shape_error_co2_fractions(value: Any, _spec: KeySpec) -> str | None:
+    """Null, or a mapping of planning year to a fraction of 1990 emissions."""
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        return (
+            "want a mapping of year to fraction of 1990 emissions "
+            f"(e.g. {{2030: 0.45, 2050: 0.0}}) or null, got {type(value).__name__}"
+        )
+    for year, fraction in value.items():
+        if (
+            not isinstance(year, int)
+            or isinstance(year, bool)
+            or not _CO2_YEAR_MIN <= year <= _CO2_YEAR_MAX
+        ):
+            return f"{year!r} is not a planning year ({_CO2_YEAR_MIN}-{_CO2_YEAR_MAX})"
+        if (
+            isinstance(fraction, bool)
+            or not isinstance(fraction, int | float)
+            or not 0 <= fraction <= _CO2_FRACTION_MAX
+        ):
+            return (
+                f"{fraction!r} for {year} is not a fraction of 1990 emissions "
+                f"(0 to {_CO2_FRACTION_MAX})"
+            )
+    return None
+
+
 _SHAPE_CHECKS: dict[str, Callable[[Any, KeySpec], str | None]] = {
     "str": _shape_error_str,
     "enum": _shape_error_enum,
@@ -303,6 +343,7 @@ _SHAPE_CHECKS: dict[str, Callable[[Any, KeySpec], str | None]] = {
     "str-or-null": _shape_error_str_or_null,
     "str-or-list": _shape_error_str_or_list,
     "all-or-list-str": _shape_error_all_or_list_str,
+    "co2-fractions-or-null": _shape_error_co2_fractions,
 }
 
 
@@ -322,10 +363,10 @@ def _is_empty(value: Any, spec: KeySpec) -> bool:
     says why).
     """
     if value is None:
-        return spec.type != "str-or-null"
+        return spec.type not in _NULLABLE
     if isinstance(value, str):
         return not value.strip()
-    if isinstance(value, list):
+    if isinstance(value, list | dict):
         return not value
     return False
 

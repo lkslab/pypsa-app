@@ -38,6 +38,7 @@ FRAME = [
     _frame("planning_horizons", [2040], "planning_horizons"),
     _frame("clustering.cluster_network.n_clusters", 5, "spatial_resolution"),
     _frame("clustering.temporal.averaging", "168h", "temporal_resolution"),
+    _frame("co2_budget.upper", None, "emissions_target"),
 ]
 LEVER = _change(
     "renewable.onwind.capacity_per_sqkm", 4.0, "generation_conversion", "wind"
@@ -77,37 +78,60 @@ def test_a_complete_frame_passes() -> None:
     verdict = check_frame(_bundle([*FRAME, LEVER]), TRACKER)
 
     assert not verdict.failed
-    assert _codes(verdict, "pass").count("frame-ok") == 5
+    assert _codes(verdict, "pass").count("frame-ok") == 6
 
 
 def test_frame_missing_names_the_tracker_key() -> None:
     verdict = check_frame(_bundle([LEVER]), TRACKER)
 
     fails = [f for f in verdict.findings if f.code == "frame-missing"]
-    assert len(fails) == 5
+    assert len(fails) == 6
     assert any("spatial_resolution = 5" in f.msg for f in fails)
 
 
-def test_a_null_emissions_target_needs_no_change_and_forbids_one() -> None:
+def _without_cap() -> list[dict]:
+    return [c for c in FRAME if not c["payload"]["key"].startswith("co2_budget")]
+
+
+def _cap(value: Any, key: str = "co2_budget.upper") -> dict:
+    return _frame(key, value, "emissions_target")
+
+
+def test_an_uncapped_run_sets_co2_budget_upper_null_itself() -> None:
+    missing = check_frame(_bundle(_without_cap()), TRACKER)
+    capped = check_frame(_bundle([*_without_cap(), _cap({2040: 0.2})]), TRACKER)
+
+    fails = [f for f in missing.findings if f.code == "frame-missing"]
+    assert [f for f in fails if "co2_budget.upper" in f.msg]
+    assert "frame-mismatch" in _codes(capped)
     assert not check_frame(_bundle(FRAME), TRACKER).failed
 
-    with_cap = [*FRAME, _frame("co2_budget.upper.2040", 0.2, "emissions_target")]
-    verdict = check_frame(_bundle(with_cap), TRACKER)
 
-    assert "frame-mismatch" in _codes(verdict)
+def test_a_settled_cap_must_match_the_bundles_mapping() -> None:
+    tracker = {**TRACKER, "emissions_target": {2040: 0.2}}
 
-
-def test_a_settled_emissions_target_needs_a_co2_change() -> None:
-    tracker = {**TRACKER, "emissions_target": "80% below 1990 by 2040"}
-
-    missing = check_frame(_bundle(FRAME), tracker)
-    with_cap = check_frame(
-        _bundle([*FRAME, _frame("co2_budget.upper.2040", 0.2, "emissions_target")]),
-        tracker,
+    missing = check_frame(_bundle(_without_cap()), tracker)
+    null = check_frame(_bundle(FRAME), tracker)
+    same = check_frame(_bundle([*_without_cap(), _cap({"2040": 0.2})]), tracker)
+    other = check_frame(_bundle([*_without_cap(), _cap({2040: 0.1})]), tracker)
+    leaf = check_frame(
+        _bundle([*_without_cap(), _cap(0.2, "co2_budget.upper.2040")]), tracker
     )
+    wrong_leaf = check_frame(
+        _bundle([*_without_cap(), _cap(0.2, "co2_budget.upper.2050")]), tracker
+    )
+    relative = _cap(value=True, key="co2_budget.relative")
+    flag = check_frame(_bundle([*_without_cap(), _cap({2040: 0.2}), relative]), tracker)
 
     assert "frame-missing" in _codes(missing)
-    assert not with_cap.failed
+    assert "frame-mismatch" in _codes(null)
+    assert not same.failed
+    assert "frame-mismatch" in _codes(other)
+    # A per-year leaf agrees but never stands in for the whole mapping.
+    assert "frame-missing" in _codes(leaf)
+    assert "frame-mismatch" not in _codes(leaf)
+    assert "frame-mismatch" in _codes(wrong_leaf)
+    assert not flag.failed
 
 
 def test_frame_mismatch_names_both_values() -> None:
@@ -190,7 +214,7 @@ def test_a_sector_subset_sets_every_toggle() -> None:
     )
 
     assert not full.failed
-    assert _codes(full, "pass").count("frame-ok") == 5 + len(toggles)
+    assert _codes(full, "pass").count("frame-ok") == 6 + len(toggles)
     fails = [f for f in partial.findings if f.code == "frame-missing"]
     assert len(fails) == 1
     assert "sector.fossil_fuels" in fails[0].msg

@@ -147,6 +147,9 @@ async def get_method_impl(
         "family": doc.get("family", ""),
         "what": doc.get("what", ""),
         "when_to_use": doc.get("when_to_use", ""),
+        # The card's own guidance, relayed verbatim into the brief: what the
+        # consultant settles a key against when the card is the grounding.
+        "notes": str(doc.get("notes") or ""),
         "section": _section(doc, model),
     }
 

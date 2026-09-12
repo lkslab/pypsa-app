@@ -44,7 +44,7 @@ keys:
     why: "weekly averaging, the question is not about time"
   emissions_target:
     value: null
-    why: "no target agreed yet, explicit absence"
+    why: "the user wants an uncapped run"
   extraction:
     value: "system cost"
     why: "the number that answers the question"
@@ -150,6 +150,37 @@ def test_all_countries_on_pypsa_eur_needs_forty_nodes(tmp_path: Path) -> None:
 
     assert "nodes-below-countries" in _fail_codes(too_few)
     assert "nodes-below-countries" not in _fail_codes(enough)
+
+
+@pytest.mark.parametrize(
+    "good", ["value: {2040: 0.2}", "value: {2030: 0.45, 2050: 0}", "value: null"]
+)
+def test_emissions_target_is_a_year_to_fraction_mapping_or_null(
+    tmp_path: Path, good: str
+) -> None:
+    _write(tmp_path, GOOD_TRACKER.replace("value: null", good))
+
+    assert check_tracker(tmp_path, "pre-bundle").failed is False
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        'value: "80% below 1990 by 2040"',
+        "value: {2040: 2}",
+        'value: {"2040": 0.2}',
+        "value: {1850: 0.2}",
+        "value: {}",
+    ],
+)
+def test_emissions_target_shapes_that_no_cap_can_express_fail(
+    tmp_path: Path, bad: str
+) -> None:
+    _write(tmp_path, GOOD_TRACKER.replace("value: null", bad))
+
+    codes = _fail_codes(check_tracker(tmp_path, "pre-bundle"))
+
+    assert "key-shape" in codes or "value-empty" in codes
 
 
 def test_wrong_enum_value_for_foresight_fails(tmp_path: Path) -> None:

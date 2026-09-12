@@ -54,7 +54,7 @@ Problem Statement: the user's question in their words, the decision behind
 it, what counts as an answer, no modelling vocabulary. Modelling Ansatz:
 one bullet per tracker agreement (model, countries, topic, foresight and
 horizons, spatial and temporal resolution, the scenarios compared and what
-each changes, emissions target or its explicit absence, signed-off
+each changes, the CO2 cap per horizon or the explicit uncapped run, signed-off
 assumptions, methods cited). Policy Context: every bullet is
 plain language plus a markdown link, [name](source_url), with its table and
 record_id in an HTML `<!-- refs: table record_id -->` comment right after

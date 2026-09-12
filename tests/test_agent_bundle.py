@@ -103,7 +103,7 @@ keys:
     why: "weekly averaging, the question is not about time"
   emissions_target:
     value: null
-    why: "no target agreed yet, explicit absence"
+    why: "the user wants an uncapped run"
   extraction:
     value: "system cost"
     why: "the number that answers the question"
@@ -135,6 +135,7 @@ FRAME_CHANGES = [
     _frame("planning_horizons", [2040], "planning_horizons"),
     _frame("clustering.cluster_network.n_clusters", 5, "spatial_resolution"),
     _frame("clustering.temporal.averaging", "168h", "temporal_resolution"),
+    _frame("co2_budget.upper", None, "emissions_target"),
 ]
 LEVER = _change(
     "renewable.onwind.capacity_per_sqkm", 4.0, "generation_conversion", "wind"

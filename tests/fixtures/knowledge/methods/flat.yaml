@@ -16,3 +16,5 @@ models:
   statistic: optimal_capacity
   groupby:
   - carrier
+notes: >-
+  Compare like with like: the same horizon and countries on both sides.

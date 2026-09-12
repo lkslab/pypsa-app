@@ -68,11 +68,15 @@ what it is designed around. Retrieval discipline:
    consultant to offer the user. The options span the sectors the dispatch
    names under Sectors: (the demand book too, heat and transport included
    when they are in), never five power technologies by default.
-4. Fetch a method with get_method only when the card names it for this
-   model. A method exists only once get_method returned it.
+4. Fetch every method the card names for this model with get_method and
+   carry its id, family, what and notes into methods verbatim. A method
+   exists only once get_method returned it; when the card names co2-budget,
+   its notes are what the consultant settles the emissions target against.
 5. Never open a method the topic does not name, never carry a section over
-   from another model, and never state a mechanism the cards do not. If no
-   topic fits, return ScopingFailure naming the nearest topic.
+   from another model, and never state a mechanism the cards do not: a
+   generation or "clean" share is no mechanism any card states, so relay
+   the co2-budget note instead of designing one. If no topic fits, return
+   ScopingFailure naming the nearest topic.
 
 policy_relevant is true when the question is policy-shaped (targets,
 mandates, subsidies, phase-outs) or the topic's defaults hinge on a policy
@@ -124,6 +128,8 @@ class MethodNote(BaseModel):
     id: str
     family: str = ""
     what: str = ""
+    # The card's notes, verbatim: the consultant settles keys against them.
+    notes: str = ""
 
 
 class ScopingBrief(BaseModel):

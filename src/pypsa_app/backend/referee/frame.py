@@ -10,7 +10,9 @@ bundle, and a frame key can never hide behind a carrier citation. Scenario
 changes are where a frame value legitimately differs (two caps compared,
 two horizons), so there the citation is checked but not the value. A key
 settled to "all" (every country the model covers) is the model default: it
-needs no change and forbids one.
+needs no change and forbids one. The emissions target is the exception to
+"an explicit absence needs no change": pypsa-eur ships a cap, so an
+uncapped run (null) has to set `co2_budget.upper: null` itself.
 
 Pure: a parsed bundle and the tracker's settled values in, a Verdict out.
 Findings are client-facing and path-free.
@@ -99,6 +101,44 @@ def _sectors_needed(settled: Any) -> tuple[str, ...]:
     return _SECTOR_KEYS
 
 
+_CO2_UPPER = "co2_budget.upper"
+
+
+def _fractions(mapping: Any) -> dict[int, float] | None:
+    """A year-to-fraction mapping normalised for comparison, None if malformed."""
+    if not isinstance(mapping, dict):
+        return None
+    try:
+        return {int(year): float(fraction) for year, fraction in mapping.items()}
+    except (TypeError, ValueError):
+        return None
+
+
+def _co2_upper(key: str, settled: Any, value: Any) -> bool:
+    """`co2_budget.upper` carries the settled cap.
+
+    The whole mapping, planning year to fraction of 1990, or null for an
+    uncapped run; a per-year leaf agrees when the settled mapping holds that
+    year at that value. The other `co2_budget.*` keys (relative,
+    emissions_scope, lower) are presence-only.
+    """
+    if key == _CO2_UPPER:
+        if settled is None or value is None:
+            return settled is None and value is None
+        return _fractions(settled) == _fractions(value)
+    if key.startswith(_CO2_UPPER + "."):
+        year = key.removeprefix(_CO2_UPPER + ".")
+        fractions = _fractions(settled)
+        if fractions is None or not year.isdigit() or int(year) not in fractions:
+            return False
+        return isinstance(value, int | float) and fractions[int(year)] == float(value)
+    return True
+
+
+def _co2_needed(_settled: Any) -> tuple[str, ...]:
+    return (_CO2_UPPER,)
+
+
 @dataclass(frozen=True)
 class FrameSpec:
     """One tracker key and the config keys it governs.
@@ -112,6 +152,8 @@ class FrameSpec:
     model default and the key stays unset. `needed`, when set, names the
     config keys a settled value has to set one by one (every sector toggle),
     instead of any one governed key satisfying the requirement.
+    `null_needs_change` makes a settled null a value the bundle has to set
+    too, where the model ships a non-null default.
     """
 
     tracker_key: str
@@ -120,6 +162,7 @@ class FrameSpec:
     required: bool
     required_unless: Callable[[Any], bool] | None = None
     needed: Callable[[Any], tuple[str, ...]] | None = None
+    null_needs_change: bool = False
 
     def is_default(self, settled: Any) -> bool:
         """True when the settled value means "leave the config at its default"."""
@@ -154,7 +197,14 @@ FRAME_KEYS: tuple[FrameSpec, ...] = (
         _averaging,
         required=True,
     ),
-    FrameSpec("emissions_target", ("co2_budget.",), None, required=True),
+    FrameSpec(
+        "emissions_target",
+        ("co2_budget.",),
+        _co2_upper,
+        required=True,
+        needed=_co2_needed,
+        null_needs_change=True,
+    ),
     FrameSpec(
         "sectors",
         _SECTOR_KEYS,
@@ -257,7 +307,7 @@ def _check_missing(
         if not spec.required or spec.tracker_key not in tracker:
             continue
         settled = tracker[spec.tracker_key]
-        if settled is None:
+        if settled is None and not spec.null_needs_change:
             continue  # an explicit absence needs no change
         if spec.is_default(settled):
             continue  # the model default needs no change
@@ -268,8 +318,8 @@ def _check_missing(
                     verdict.fail(
                         "frame-missing",
                         f"tracker settles {spec.tracker_key} = {settled!r} but no "
-                        f"config change sets {key} -- every toggle the "
-                        f"{spec.tracker_key} imply goes through the bundle",
+                        f"config change sets {key} -- every key a settled "
+                        f"{spec.tracker_key} implies goes through the bundle",
                     )
             continue
         if any(spec.governs(change.payload.key) for _addr, change in common):
