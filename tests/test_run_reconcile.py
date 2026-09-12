@@ -28,11 +28,13 @@ from pypsa_app.backend.database import new_session
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.models import (
     AgentSession,
+    Project,
     Run,
     RunStatus,
     SnakedispatchBackend,
     User,
     UserRole,
+    utcnow,
 )
 from pypsa_app.backend.services import run_reconcile
 from pypsa_app.backend.services.agent.turns import TurnRegistry
@@ -41,6 +43,7 @@ from pypsa_app.backend.services.backend_registry import (
     BackendRegistry,
 )
 from pypsa_app.backend.services.callback import PendingCallback
+from pypsa_app.backend.services.compute import JobNotFoundError
 from pypsa_app.backend.services.run_status import (
     REASON_NO_WORKER,
     REASON_RECORD_LOST,
@@ -48,6 +51,8 @@ from pypsa_app.backend.services.run_status import (
     REASON_WORKER_LOST,
 )
 from pypsa_app.backend.tasks.serving import LocalPrefect
+from snakedispatch.models import JobStatusResponse
+from tests.helpers.compute import FakeComputeBackend, install_fake_backend
 from tests.helpers.flows import new_flow_run
 
 if TYPE_CHECKING:
@@ -92,6 +97,8 @@ def add_run(
     status: RunStatus = RunStatus.RUNNING,
     callback_url: str | None = None,
     agent_session_id: uuid.UUID | None = None,
+    project_id: uuid.UUID | None = None,
+    backend_id: uuid.UUID | None = None,
 ) -> Run:
     owner = add_user(db)
     run = Run(
@@ -101,10 +108,24 @@ def add_run(
         status=status,
         callback_url=callback_url,
         agent_session_id=agent_session_id,
+        project_id=project_id,
+        backend_id=backend_id,
     )
     db.add(run)
     db.commit()
     return run
+
+
+def add_project_and_backend(db: Session) -> tuple[Project, SnakedispatchBackend]:
+    """A project (for the probe's workdir) and a backend row to resolve."""
+    user = add_user(db)
+    project = Project(name=f"p-{uuid.uuid4().hex[:8]}", user_id=user.id)
+    backend = SnakedispatchBackend(
+        name=f"b-{uuid.uuid4().hex[:6]}", url="http://backend.invalid", is_active=True
+    )
+    db.add_all([project, backend])
+    db.commit()
+    return project, backend
 
 
 # --- forward-only per-state transitions -------------------------------------
@@ -148,8 +169,10 @@ async def test_reconcile_forward_only_transitions(
 async def test_reconcile_missing_flow_run_marks_crashed_after_grace_period(
     db: Session,
 ) -> None:
+    """A RUNNING row with no flow run, a stale heartbeat and nothing to probe
+    (no project, no backend) is a dead worker, not just a lost record."""
     run = add_run(db, callback_url="http://listener.invalid/hook")
-    run.created_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(seconds=120)
+    run.created_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(seconds=200)
     db.commit()
 
     callbacks = await run_reconcile.reconcile_runs()
@@ -159,7 +182,7 @@ async def test_reconcile_missing_flow_run_marks_crashed_after_grace_period(
     with new_session() as fresh:
         row = fresh.get(Run, run.id)
         assert row.status == RunStatus.CRASHED
-        assert row.status_reason == REASON_RECORD_LOST
+        assert row.status_reason == REASON_WORKER_LOST
         assert row.completed_at is not None
 
 
@@ -551,6 +574,242 @@ async def test_reconcile_cancel_failure_for_one_id_does_not_drop_others(
 
     assert {cb.payload["run_id"] for cb in callbacks} == {str(id_a), str(id_b)}
     assert set(cancelled) == {id_a, id_b}
+
+
+# --- probe-and-adopt: re-adoption after a worker restart ----------------------
+#
+# A worker-lost signal (stale heartbeat, or a missing flow run on a RUNNING
+# row) no longer crashes the row outright: the compute backend is probed
+# first, and only a failed probe means dead. A live probe dispatches the
+# adoption flow and bumps the heartbeat instead.
+
+
+def _record_dispatches(monkeypatch: pytest.MonkeyPatch) -> list[uuid.UUID]:
+    dispatched: list[uuid.UUID] = []
+
+    async def _dispatch(run_id: uuid.UUID) -> None:
+        dispatched.append(run_id)
+
+    monkeypatch.setattr(run_reconcile, "dispatch_adoption", _dispatch)
+    return dispatched
+
+
+async def test_reconcile_stale_heartbeat_with_live_probe_adopts_instead_of_crashing(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project, backend = add_project_and_backend(db)
+    flow_run_id = _new_flow_run()
+    await _set_state(flow_run_id, StateType.RUNNING)
+    run = add_run(
+        db,
+        run_id=flow_run_id,
+        callback_url="http://listener.invalid/hook",
+        project_id=project.id,
+        backend_id=backend.id,
+    )
+    stale = datetime.now(UTC).replace(tzinfo=None) - timedelta(seconds=200)
+    run.heartbeat_at = stale
+    db.commit()
+    install_fake_backend(
+        monkeypatch,
+        FakeComputeBackend([JobStatusResponse(job_id="x", state="running")]),
+    )
+    dispatched = _record_dispatches(monkeypatch)
+
+    callbacks = await run_reconcile.reconcile_runs()
+
+    assert callbacks == []
+    assert dispatched == [run.id]
+    with new_session() as fresh:
+        row = fresh.get(Run, run.id)
+        assert row.status == RunStatus.RUNNING
+        assert row.status_reason is None
+        # Bumped on dispatch, so the stale rule stays quiet for a full window
+        # instead of re-dispatching adoption every pass.
+        assert row.heartbeat_at > stale
+    async with get_client() as client:
+        flow_run = await client.read_flow_run(flow_run_id)
+    assert flow_run.state_type is StateType.RUNNING
+
+
+async def test_reconcile_exited_probe_also_adopts_for_the_final_drain(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A job that finished unmonitored still needs its tail drained and a real
+    finalize; the adoption flow is what does both."""
+    project, backend = add_project_and_backend(db)
+    run = add_run(db, project_id=project.id, backend_id=backend.id)
+    run.created_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(seconds=200)
+    db.commit()
+    install_fake_backend(
+        monkeypatch,
+        FakeComputeBackend(
+            [JobStatusResponse(job_id="x", state="exited", exit_code=0)]
+        ),
+    )
+    dispatched = _record_dispatches(monkeypatch)
+
+    callbacks = await run_reconcile.reconcile_runs()
+
+    assert callbacks == []
+    assert dispatched == [run.id]
+    with new_session() as fresh:
+        assert fresh.get(Run, run.id).status == RunStatus.RUNNING
+
+
+async def test_reconcile_stale_heartbeat_with_dead_probe_crashes_worker_lost(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project, backend = add_project_and_backend(db)
+    flow_run_id = _new_flow_run()
+    await _set_state(flow_run_id, StateType.RUNNING)
+    run = add_run(
+        db,
+        run_id=flow_run_id,
+        callback_url="http://listener.invalid/hook",
+        project_id=project.id,
+        backend_id=backend.id,
+    )
+    run.heartbeat_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(seconds=200)
+    db.commit()
+    install_fake_backend(
+        monkeypatch, FakeComputeBackend([JobNotFoundError(404, "gone")])
+    )
+    dispatched = _record_dispatches(monkeypatch)
+
+    callbacks = await run_reconcile.reconcile_runs()
+
+    assert dispatched == []
+    assert len(callbacks) == 1
+    assert callbacks[0].payload == {"run_id": str(run.id), "status": "CRASHED"}
+    with new_session() as fresh:
+        row = fresh.get(Run, run.id)
+        assert row.status == RunStatus.CRASHED
+        assert row.status_reason == REASON_WORKER_LOST
+        assert row.completed_at is not None
+    async with get_client() as client:
+        flow_run = await client.read_flow_run(flow_run_id)
+    assert flow_run.state_type in (StateType.CANCELLING, StateType.CANCELLED)
+
+
+async def test_reconcile_missing_flow_run_with_fresh_heartbeat_is_adopted_state(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A missing flow run past the lag on a RUNNING row whose heartbeat is
+    fresh is exactly "an adoption flow is monitoring it": untouched, and no
+    second adoption dispatched."""
+    project, backend = add_project_and_backend(db)
+    run = add_run(db, project_id=project.id, backend_id=backend.id)
+    run.created_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(seconds=200)
+    run.heartbeat_at = datetime.now(UTC).replace(tzinfo=None)
+    db.commit()
+    dispatched = _record_dispatches(monkeypatch)
+
+    callbacks = await run_reconcile.reconcile_runs()
+
+    assert callbacks == []
+    assert dispatched == []
+    with new_session() as fresh:
+        row = fresh.get(Run, run.id)
+        assert row.status == RunStatus.RUNNING
+        assert row.status_reason is None
+
+
+async def test_reconcile_missing_flow_run_queued_row_still_crashes_without_probe(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project, backend = add_project_and_backend(db)
+    run = add_run(
+        db, status=RunStatus.QUEUED, project_id=project.id, backend_id=backend.id
+    )
+    run.created_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(seconds=200)
+    db.commit()
+    dispatched = _record_dispatches(monkeypatch)
+
+    await run_reconcile.reconcile_runs()
+
+    assert dispatched == []
+    with new_session() as fresh:
+        row = fresh.get(Run, run.id)
+        assert row.status == RunStatus.CRASHED
+        assert row.status_reason == REASON_RECORD_LOST
+
+
+async def test_reconcile_failed_adoption_dispatch_leaves_the_row_for_the_next_pass(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project, backend = add_project_and_backend(db)
+    flow_run_id = _new_flow_run()
+    await _set_state(flow_run_id, StateType.RUNNING)
+    run = add_run(db, run_id=flow_run_id, project_id=project.id, backend_id=backend.id)
+    stale = datetime.now(UTC).replace(tzinfo=None) - timedelta(seconds=200)
+    run.heartbeat_at = stale
+    db.commit()
+    install_fake_backend(
+        monkeypatch,
+        FakeComputeBackend([JobStatusResponse(job_id="x", state="running")]),
+    )
+
+    async def _boom(_run_id: uuid.UUID) -> None:
+        msg = "run backend starting up"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(run_reconcile, "dispatch_adoption", _boom)
+
+    callbacks = await run_reconcile.reconcile_runs()
+
+    assert callbacks == []
+    with new_session() as fresh:
+        row = fresh.get(Run, run.id)
+        assert row.status == RunStatus.RUNNING
+        # Heartbeat unbumped, so the stale rule fires again next pass and the
+        # dispatch is retried.
+        assert row.heartbeat_at == stale
+
+
+class _SettlesRowThenRaises(FakeComputeBackend):
+    """A probe double simulating the run's own flow settling the row between
+    the reconcile pass's first write and the dead-path write."""
+
+    def __init__(self, run_id: uuid.UUID) -> None:
+        super().__init__([])
+        self._run_id = run_id
+
+    def status(self, job_id: str, workdir: str) -> JobStatusResponse:
+        with new_session() as fresh:
+            row = fresh.get(Run, self._run_id)
+            row.status = RunStatus.COMPLETED
+            row.completed_at = utcnow()
+            fresh.commit()
+        raise JobNotFoundError(404, "gone")
+
+
+async def test_reconcile_dead_path_does_not_clobber_a_row_settled_between_passes(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project, backend = add_project_and_backend(db)
+    flow_run_id = _new_flow_run()
+    await _set_state(flow_run_id, StateType.RUNNING)
+    run = add_run(
+        db,
+        run_id=flow_run_id,
+        callback_url="http://listener.invalid/hook",
+        project_id=project.id,
+        backend_id=backend.id,
+    )
+    run.heartbeat_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(seconds=200)
+    db.commit()
+    install_fake_backend(monkeypatch, _SettlesRowThenRaises(run.id))
+    dispatched = _record_dispatches(monkeypatch)
+
+    callbacks = await run_reconcile.reconcile_runs()
+
+    assert callbacks == []
+    assert dispatched == []
+    with new_session() as fresh:
+        row = fresh.get(Run, run.id)
+        assert row.status == RunStatus.COMPLETED
+        assert row.status_reason is None
 
 
 # --- callbacks ----------------------------------------------------------

@@ -189,6 +189,10 @@ __all__ = [
     "LOCAL_BACKEND_NAME",
     "LOCAL_BACKEND_URL",
     "BackendRegistry",
+    # Re-exported from services.compute: the reconcile poller's adoption probe
+    # resolves backends through this module attribute, so one test patch
+    # (tests.helpers.compute.install_fake_backend) covers registry and probe.
+    "compute_backend_for",
     "is_local_backend",
     "probe_backends",
     "sync_backends",
