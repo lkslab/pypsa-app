@@ -25,7 +25,7 @@ import {
 } from "@/test/query-harness"
 import type { ExtendedPart } from "./turn"
 import { ChatPane } from "./ChatPane"
-import { SUGGESTIONS } from "./suggestions"
+import { STUDY_TYPES } from "./study-types"
 
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
@@ -128,6 +128,7 @@ interface SetupOptions {
   runs?: components["schemas"]["RunResponse"][]
   agentModels?: string[]
   fill?: boolean
+  projectId?: string
 }
 
 const session = (over: Partial<AgentSession> = {}): AgentSession => ({
@@ -139,7 +140,14 @@ const session = (over: Partial<AgentSession> = {}): AgentSession => ({
   ...over,
 })
 
-const setup = ({ messages = [], sessions, runs, agentModels = [], fill }: SetupOptions = {}) => {
+const setup = ({
+  messages = [],
+  sessions,
+  runs,
+  agentModels = [],
+  fill,
+  projectId = "p1",
+}: SetupOptions = {}) => {
   http.route("/api/v1/version/", { ...VERSION, agent: "ready" as const, agent_models: agentModels })
   http.route("/api/v1/auth/me", ME)
   http.route("/api/v1/agent/sessions/", sessions ?? [session()])
@@ -151,7 +159,7 @@ const setup = ({ messages = [], sessions, runs, agentModels = [], fill }: SetupO
   render(
     <Wrapper>
       <AuthProvider>
-        <ChatPane sessionId="s1" fill={fill} />
+        <ChatPane sessionId="s1" projectId={projectId} fill={fill} />
       </AuthProvider>
     </Wrapper>,
   )
@@ -796,6 +804,13 @@ describe("Confirmation", () => {
 describe("ChatPane composer", () => {
   const failed = [userMessage("Compare my networks"), assistantMessage({ status: "error" })]
 
+  it("renders the attach and dictate affordances in the toolbar", async () => {
+    setup({ messages: [] })
+
+    expect(await screen.findByRole("button", { name: "Attach" })).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Dictate" })).toBeTruthy()
+  })
+
   it("clears on a send that lands and keeps the text on one that does not", async () => {
     setup({ messages: [] })
     const box = await screen.findByPlaceholderText(/ask/i)
@@ -841,35 +856,49 @@ describe("ChatPane empty session", () => {
     expect(await screen.findByText(/where would you like to start/i)).toBeTruthy()
   })
 
-  it("offers the suggestions and only fills the composer with the one clicked", async () => {
+  it("keeps the study-type list out of the side pane", async () => {
     setup({ messages: [] })
 
-    for (const suggestion of SUGGESTIONS) {
-      expect(await screen.findByRole("button", { name: suggestion })).toBeTruthy()
-    }
-
-    await userEvent.click(screen.getByRole("button", { name: SUGGESTIONS[1] }))
-
-    expect(screen.getByPlaceholderText(/ask/i)).toHaveValue(SUGGESTIONS[1])
-    expect(http.requests.some(isSend)).toBe(false)
+    await screen.findByText(/where would you like to start/i)
+    expect(screen.queryByText(STUDY_TYPES[0].label)).toBeNull()
   })
 })
 
 describe("ChatPane wide", () => {
-  it("shows the greeting, all openers and the footer hints, with no log role", async () => {
+  it("shows the greeting, the study types and the footer hints, with no log role", async () => {
     setup({ messages: [], fill: true })
 
     expect(await screen.findByText("Where would you like to start?")).toBeTruthy()
     expect(
       screen.getByText("Ask about this project's networks, or have a report written."),
     ).toBeTruthy()
-    for (const suggestion of SUGGESTIONS) {
-      expect(screen.getByRole("button", { name: suggestion })).toBeTruthy()
+    for (const study of STUDY_TYPES) {
+      expect(screen.getByText(study.label)).toBeTruthy()
     }
     const link = screen.getByRole("link", { name: "Browse networks" })
     expect(link).toHaveAttribute("href", "/networks")
     expect(screen.getByText(KEYS.palette)).toBeTruthy()
     expect(screen.queryByRole("log")).toBeNull()
+  })
+
+  it("holds the study types back until the session list resolves", async () => {
+    holdBack("/api/v1/agent/sessions/")
+    setup({ messages: [], fill: true })
+
+    // The greeting is up once the history loads, but an unresolved session list
+    // reads as "not first-ever", so the study list never flashes for a project
+    // that turns out to already have chats.
+    await screen.findByText("Where would you like to start?")
+    expect(screen.queryByText(STUDY_TYPES[0].label)).toBeNull()
+
+    expect(await screen.findByText(STUDY_TYPES[0].label)).toBeTruthy()
+  })
+
+  it("drops the study types once the project has another session", async () => {
+    setup({ messages: [], fill: true, sessions: [session(), session({ id: "s2" })] })
+
+    expect(await screen.findByText("Where would you like to start?")).toBeTruthy()
+    expect(screen.queryByText(STUDY_TYPES[0].label)).toBeNull()
   })
 
   it("focuses the composer on mount", async () => {
@@ -879,13 +908,13 @@ describe("ChatPane wide", () => {
     await waitFor(() => expect(box).toHaveFocus())
   })
 
-  it("fills the composer from an opener without sending", async () => {
+  it("fills the composer from a study type without sending", async () => {
     setup({ messages: [], fill: true })
     await screen.findByText("Where would you like to start?")
 
-    await userEvent.click(screen.getByRole("button", { name: SUGGESTIONS[1] }))
+    await userEvent.click(screen.getByRole("button", { name: new RegExp(STUDY_TYPES[1].label, "i") }))
 
-    expect(screen.getByPlaceholderText(/ask/i)).toHaveValue(SUGGESTIONS[1])
+    expect(screen.getByPlaceholderText(/ask/i)).toHaveValue(STUDY_TYPES[1].prompt)
     expect(http.requests.some(isSend)).toBe(false)
   })
 
@@ -904,6 +933,7 @@ describe("ChatPane wide", () => {
     expect(screen.getByRole("log")).toBeTruthy()
     expect(screen.queryByText("Where would you like to start?")).toBeNull()
     expect(screen.queryByRole("link", { name: "Browse networks" })).toBeNull()
+    expect(screen.queryByText(STUDY_TYPES[0].label)).toBeNull()
   })
 
   it("holds the greeting back until the history has loaded", async () => {
@@ -929,8 +959,8 @@ describe("ChatPane side pane", () => {
 })
 
 describe("ChatPane model selector", () => {
-  /** The composer region, everything grouped with the prompt input. */
-  const composer = () => document.querySelector('[data-slot="ai-prompt-input"]')?.parentElement
+  /** The composer box; the model picker now lives inside its toolbar. */
+  const composer = () => document.querySelector('[data-slot="ai-prompt-input"]')
 
   it("shows a single configured model as a plain label in the composer", async () => {
     setup({ agentModels: ["claude-sonnet-4-5"] })
