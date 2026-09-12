@@ -881,6 +881,19 @@ describe("ChatPane wide", () => {
     expect(screen.queryByRole("log")).toBeNull()
   })
 
+  it("holds the study types back until the session list resolves", async () => {
+    holdBack("/api/v1/agent/sessions/")
+    setup({ messages: [], fill: true })
+
+    // The greeting is up once the history loads, but an unresolved session list
+    // reads as "not first-ever", so the study list never flashes for a project
+    // that turns out to already have chats.
+    await screen.findByText("Where would you like to start?")
+    expect(screen.queryByText(STUDY_TYPES[0].label)).toBeNull()
+
+    expect(await screen.findByText(STUDY_TYPES[0].label)).toBeTruthy()
+  })
+
   it("drops the study types once the project has another session", async () => {
     setup({ messages: [], fill: true, sessions: [session(), session({ id: "s2" })] })
 
