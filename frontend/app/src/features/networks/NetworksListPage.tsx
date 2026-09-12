@@ -1,17 +1,5 @@
 import { useRef, useState, type DragEvent } from "react"
-import {
-  Download,
-  Eye,
-  Folder,
-  Globe,
-  Loader2,
-  Lock,
-  MoreHorizontal,
-  Pencil,
-  Plus,
-  Trash2,
-  User,
-} from "lucide-react"
+import { Download, Folder, Loader2, MoreHorizontal, Pencil, Plus, Trash2, User } from "lucide-react"
 import { toast } from "sonner"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -19,7 +7,6 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import {
@@ -32,30 +19,21 @@ import {
 import { ColumnsMenu, FacetFilter, ListTable, type ListColumn } from "@/components/list-controls"
 import { ListBody, ListShell, PAGE_SIZE } from "@/components/list-page"
 import { IconButton } from "@/components/icon-button"
-import { useAuth, useIsOwner, useMayWrite } from "@/stores/auth"
+import { useAuth } from "@/stores/auth"
 import type { NetworkResponse } from "@/lib/api/client"
-import { useActiveRunCount, useNetworks, useUpdateNetwork } from "@/lib/api/queries"
+import { useActiveRunCount, useNetworks } from "@/lib/api/queries"
 import { formatBytes } from "@/lib/format"
 import { DateTime } from "@/components/date-time"
 import { componentCounts } from "@/lib/registry/components"
 import { useNavigate } from "react-router"
 import { useOpenStandalone } from "@/lib/open"
-import {
-  AssignProjectItems,
-  ProjectCell,
-  useProjectFacetOptions,
-  useProjectLookup,
-  reachLabel,
-} from "@/features/projects"
+import { canEdit } from "@/lib/roles"
+import { ProjectCell, useProjectFacetOptions } from "@/features/projects"
 import { useListState, useOffsetGuard } from "@/stores/use-list-state"
 import { showDialog } from "@/stores/dialogs"
+import { useTabStore } from "@/stores/tabs"
 
 const ACCEPTED_UPLOAD_EXTENSIONS = /\.(nc|h5|xlsx)$/i
-
-const VISIBILITY_OPTIONS = [
-  { value: "public", label: "Public" },
-  { value: "private", label: "Private" },
-]
 
 const COLUMNS: ListColumn<NetworkResponse>[] = [
   {
@@ -127,35 +105,33 @@ function componentSummary(network: NetworkResponse): string {
 /** The networks manager. The full list, with everything you can do to a network. */
 export default function NetworksListPage() {
   const { runsEnabled, deploymentMode } = useAuth()
-  // Local mode links files in place and shares with no one, so upload, drop
-  // and every visibility control disappear from this page there.
+  // Local mode links files in place and shares with no one, so upload and drop
+  // disappear from this page there.
   const isLocal = deploymentMode === "local"
   // Local mode links a .nc file in place through the same Open from disk dialog a project checkout uses.
-  const openAddNetwork = () => showDialog({ kind: isLocal ? "open-local" : "uploadNetwork" })
+  const openAddNetwork = () =>
+    showDialog(
+      isLocal
+        ? { kind: "open-local" }
+        : { kind: "uploadNetwork", projectId: useTabStore.getState().activeProjectId ?? undefined },
+    )
   const navigate = useNavigate()
   const openNetwork = useOpenStandalone()
   const activeRuns = useActiveRunCount({ enabled: runsEnabled }).active
-  const mayWrite = useMayWrite()
-  // Filing under a project is the owner's alone, admin or not.
-  const isOwner = useIsOwner()
 
   const { list, setList, params, visibleColumns, toggleSort, filtered, clearFilters } = useListState(
     "list",
     COLUMNS,
-    { sortBy: "created_at", pageSize: PAGE_SIZE, facets: ["owner", "visibility", "project"] },
+    { sortBy: "created_at", pageSize: PAGE_SIZE, facets: ["owner", "project"] },
   )
-  const { offset, sortBy, sortDir, owner, visibility, project } = list
+  const { offset, sortBy, sortDir, owner, project } = list
   const projectOptions = useProjectFacetOptions()
-  const projects = useProjectLookup()
   const { data, isLoading, isFetching, error, refetch } = useNetworks(params)
-  const updateNetwork = useUpdateNetwork()
 
   const total = data?.meta.total ?? 0
   useOffsetGuard(offset, total, isLoading, setList)
 
   const ownerOptions = (data?.meta.owners ?? []).map((u) => ({ value: u.username, label: u.username }))
-
-  const projectOf = (n: NetworkResponse) => (n.project_id ? projects.get(n.project_id) : undefined)
 
   const [dragging, setDragging] = useState(false)
   // Enter and leave fire per child, so a depth count keeps the overlay steady.
@@ -236,15 +212,6 @@ export default function NetworksListPage() {
                 selected={owner}
                 onChange={(v) => setList({ owner: v, offset: 0 })}
               />
-              {!isLocal && (
-                <FacetFilter
-                  title="Visibility"
-                  icon={Eye}
-                  options={VISIBILITY_OPTIONS}
-                  selected={visibility}
-                  onChange={(v) => setList({ visibility: v, offset: 0 })}
-                />
-              )}
               <FacetFilter
                 title="Project"
                 icon={Folder}
@@ -282,17 +249,6 @@ export default function NetworksListPage() {
             onRowClick={(n) => openNetwork({ kind: "network", networkId: n.id })}
             renderPrimaryCell={(n) => (
               <div className="flex items-center gap-2">
-                {/* A project decides the reach of what it holds, so the server's
-                    effective visibility is what the badge states. */}
-                {!isLocal && (
-                  <span className="shrink-0" title={reachLabel(n.effective_visibility, projectOf(n)?.name)}>
-                    {n.effective_visibility === "public" ? (
-                      <Globe className="size-3.5 text-muted-foreground" />
-                    ) : (
-                      <Lock className="size-3.5 text-muted-foreground" />
-                    )}
-                  </span>
-                )}
                 <div className="min-w-0">
                   <div className="truncate font-medium">{n.name || n.filename}</div>
                   {n.name && <div className="truncate text-xs text-muted-foreground">{n.filename}</div>}
@@ -301,7 +257,7 @@ export default function NetworksListPage() {
               </div>
             )}
             rowMenu={(n) =>
-              mayWrite(n.owner.username) && (
+              canEdit(n.effective_role) && (
                 <DropdownMenu>
                   <DropdownMenuTrigger
                     render={<IconButton label="Network actions" size="icon" className="size-7" />}
@@ -317,39 +273,6 @@ export default function NetworksListPage() {
                       <Pencil className="size-4" />
                       Rename
                     </DropdownMenuItem>
-                    {isOwner(n.owner.username) && (
-                      <>
-                        <AssignProjectItems
-                          kind="network"
-                          objectId={n.id}
-                          projectId={n.project_id}
-                          effectiveVisibility={n.effective_visibility}
-                        />
-                        <DropdownMenuSeparator />
-                      </>
-                    )}
-                    {/* While attached the project owns the reach, so there is nothing to set here. */}
-                    {!isLocal && !projectOf(n) && (
-                      <DropdownMenuItem
-                        onClick={() =>
-                          // Taking access away needs no confirm, handing it out does.
-                          n.visibility === "public"
-                            ? updateNetwork.mutate({ id: n.id, visibility: "private" })
-                            : showDialog({
-                                kind: "publishNetwork",
-                                id: n.id,
-                                label: n.name || n.filename,
-                              })
-                        }
-                      >
-                        {n.visibility === "public" ? (
-                          <Lock className="size-4" />
-                        ) : (
-                          <Globe className="size-4" />
-                        )}
-                        Make {n.visibility === "public" ? "private" : "public"}
-                      </DropdownMenuItem>
-                    )}
                     <DropdownMenuItem
                       variant="destructive"
                       onClick={() =>

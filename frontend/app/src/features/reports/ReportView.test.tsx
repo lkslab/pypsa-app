@@ -47,6 +47,8 @@ const report = (partial: Partial<ReportResponse> = {}): ReportResponse => ({
   content: { sections: [{ id: "s1", title: "Intro", blocks: [] }] },
   created_at: "2026-08-04T10:00:00",
   updated_at: "2026-08-04T10:00:00",
+  project_id: "p1",
+  effective_role: "owner",
   ...partial,
 })
 
@@ -69,13 +71,12 @@ function ReportHarness({ reportId }: { reportId: string }) {
 }
 
 const setup = ({
-  owner = "ada",
-  me = "ada",
+  effectiveRole = "owner" as "owner" | "editor" | "viewer",
   state = {} as Record<string, unknown>,
 } = {}) => {
   http.route("/api/v1/version/", VERSION)
-  http.route("/api/v1/auth/me", { ...ME, username: me })
-  http.route("/api/v1/reports/r1", report({ owner: { id: "o1", username: owner } }))
+  http.route("/api/v1/auth/me", ME)
+  http.route("/api/v1/reports/r1", report({ effective_role: effectiveRole }))
 
   const entry: TabEntry = { key: "report:r1", desc: { kind: "report", reportId: "r1" }, state }
   useTabStore.setState({
@@ -109,8 +110,8 @@ describe("ReportView", () => {
     expect(screen.getByRole("button", { name: "Source" })).toBeInTheDocument()
   })
 
-  it("gives the non-writer no toggle and forces the reading view", async () => {
-    setup({ owner: "bob", me: "ada" })
+  it("gives a viewer no toggle and forces the reading view", async () => {
+    setup({ effectiveRole: "viewer" })
     expect(await screen.findByTestId("report-document")).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Source" })).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Live" })).not.toBeInTheDocument()

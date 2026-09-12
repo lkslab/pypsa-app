@@ -78,9 +78,10 @@ export function useAdminUserStats(userId: string | undefined) {
 /**
  * Assignable roles, in the order the admin UI offers them. `satisfies` ties the
  * members to the generated union, and the sentinel below fails to compile if the
- * schema grows a role this list forgets.
+ * schema grows a role this list forgets. Account lifecycle (pending, active,
+ * disabled) is a separate `status` field, not one of these.
  */
-export const USER_ROLES = ["admin", "user", "pending"] as const satisfies readonly UserRole[]
+export const USER_ROLES = ["admin", "member"] as const satisfies readonly UserRole[]
 type _EveryRoleListed = Exclude<UserRole, (typeof USER_ROLES)[number]> extends never ? true : never
 const _everyRoleListed: _EveryRoleListed = true
 void _everyRoleListed
@@ -101,9 +102,7 @@ export function useSetUserRole() {
     onSuccess: (_data, { role }) => {
       // Its siblings toast; without one the select just closes and the admin
       // cannot tell whether a privilege change took.
-      toast.success(
-        role === "pending" ? "Access revoked, user set to pending" : `Role set to ${humanize(role)}`,
-      )
+      toast.success(`Role set to ${humanize(role)}`)
       invalidateUsers(qc)
     },
     onError: showApiError,
@@ -163,16 +162,31 @@ export function useResetUserPassword() {
 }
 
 /**
- * Deactivate sets the account back to pending. It doubles as "reject" for a
- * pending signup, and comes back 409 when it would remove the last admin.
+ * Disable blocks a user's login and revokes their sessions. It doubles as
+ * "reject" for a pending signup, and comes back 409 when it would remove the
+ * last admin.
  */
-export function useDeactivateUser() {
+export function useDisableUser() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async (userId: string) =>
-      unwrapVoid(await api.POST("/api/v1/admin/users/{user_id}/deactivate", { params: { path: { user_id: userId } } })),
+      unwrapVoid(await api.POST("/api/v1/admin/users/{user_id}/disable", { params: { path: { user_id: userId } } })),
     onSuccess: () => {
-      toast.success("Access revoked, user set to pending")
+      toast.success("Access revoked")
+      invalidateUsers(qc)
+    },
+    onError: showApiError,
+  })
+}
+
+/** Returns a disabled user to active. */
+export function useEnableUser() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (userId: string) =>
+      unwrapVoid(await api.POST("/api/v1/admin/users/{user_id}/enable", { params: { path: { user_id: userId } } })),
+    onSuccess: () => {
+      toast.success("User enabled")
       invalidateUsers(qc)
     },
     onError: showApiError,

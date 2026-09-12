@@ -18,7 +18,7 @@ import { useIsMobile } from "@/hooks/use-mobile"
 import { humanize } from "@/lib/format"
 import { showDialog } from "@/stores/dialogs"
 import type { UserResponse, UserRole } from "@/lib/api/client"
-import { USER_ROLES, useAdminUsers, useApproveUser, useDeactivateUser, useSetUserRole } from "@/lib/api/queries"
+import { USER_ROLES, useAdminUsers, useApproveUser, useDisableUser, useSetUserRole } from "@/lib/api/queries"
 
 /** A right-aligned toolbar above an admin table, for its one create action. */
 function TabToolbar({ children }: { children: React.ReactNode }) {
@@ -29,7 +29,7 @@ export function UsersTab() {
   const { data, isLoading } = useAdminUsers()
   const setUserRole = useSetUserRole()
   const approveUser = useApproveUser()
-  const deactivateUser = useDeactivateUser()
+  const disableUser = useDisableUser()
   // Secondary columns hide below md (DESIGN.md §8); AppTable has no per-column
   // responsive classes, so the columns themselves drop out.
   const isMobile = useIsMobile()
@@ -95,19 +95,19 @@ export function UsersTab() {
                   <MoreHorizontal className="size-4" />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
-                  {u.role === "pending" ? (
+                  {u.status === "pending" ? (
                     <>
                       <DropdownMenuItem onClick={() => approveUser.mutate(u.id)}>
                         <Check className="size-4" />
                         Approve
                       </DropdownMenuItem>
-                      <DropdownMenuItem onClick={() => deactivateUser.mutate(u.id)}>
+                      <DropdownMenuItem onClick={() => disableUser.mutate(u.id)}>
                         <X className="size-4" />
                         Reject
                       </DropdownMenuItem>
                     </>
                   ) : (
-                    <DropdownMenuItem onClick={() => deactivateUser.mutate(u.id)}>
+                    <DropdownMenuItem onClick={() => disableUser.mutate(u.id)}>
                       <Ban className="size-4" />
                       Deactivate
                     </DropdownMenuItem>
@@ -133,7 +133,7 @@ export function UsersTab() {
         },
       },
     ],
-    [setUserRole, approveUser, deactivateUser],
+    [setUserRole, approveUser, disableUser],
   )
   const columns = isMobile
     ? allColumns.filter((c) => c.id !== "email" && c.id !== "last_login")

@@ -12,7 +12,7 @@ import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { AuthProvider } from "@/stores/auth-provider"
 import { useFileChooserStore } from "@/stores/file-chooser"
-import { LIST_META, VERSION, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import { VERSION, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import { DeleteProjectDialog, EditProjectDialog, OpenLocalDialog } from "./dialogs"
 
 vi.mock("sonner", () => ({
@@ -51,40 +51,19 @@ describe("project dialogs while the project is still loading", () => {
   })
 })
 
-describe("the publish warning", () => {
-  it("counts the reports and chats a publish would expose, not just the networks", async () => {
+describe("EditProjectDialog", () => {
+  it("offers the instance-visible switch to an owner on a server", async () => {
     const http = stubFetch()
     http.route("/api/v1/version/", VERSION)
-    http.route(`/api/v1/projects/${PROJECT_ID}`, {
-      id: PROJECT_ID,
-      user_id: "u1",
-      name: "Nordics",
-      description: null,
-      visibility: "private",
-      path_missing: false,
-      created_at: "2025-01-01T00:00:00Z",
-      updated_at: "2025-01-01T00:00:00Z",
-    })
-    http.route(`/api/v1/projects/${PROJECT_ID}/contents`, {
-      networks: [{ id: "n1", name: "Base" }],
-      runs: [],
-      reports: [
-        { id: "r1", name: "Q1" },
-        { id: "r2", name: "Q2" },
-      ],
-      sessions: [{ id: "s1", name: "chat" }],
-    })
-    http.route("/api/v1/networks/", { data: [], meta: LIST_META })
-
+    http.route(`/api/v1/projects/${PROJECT_ID}`, { ...PROJECT, effective_role: "owner" })
     renderDialog(<EditProjectDialog projectId={PROJECT_ID} open onOpenChange={vi.fn()} />)
-    await userEvent.click(await screen.findByRole("switch", { name: "Public project" }))
 
-    expect(await screen.findByText(/2 reports and 1 chat/i)).toBeInTheDocument()
+    expect(
+      await screen.findByRole("switch", { name: "Visible to everyone on this instance" }),
+    ).toBeInTheDocument()
   })
-})
 
-describe("EditProjectDialog in local mode", () => {
-  it("offers no public switch, since there is no one to share with", async () => {
+  it("offers no instance-visible switch in local mode, since there is no one to share with", async () => {
     const http = stubFetch()
     http.route("/api/v1/version/", { ...VERSION, mode: "local", auth_enabled: false, runs_enabled: true })
     http.route(`/api/v1/projects/${PROJECT_ID}`, {
@@ -95,7 +74,22 @@ describe("EditProjectDialog in local mode", () => {
     renderDialog(<EditProjectDialog projectId={PROJECT_ID} open onOpenChange={vi.fn()} />)
 
     await screen.findByLabelText("Name")
-    expect(screen.queryByRole("switch", { name: /public project/i })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("switch", { name: "Visible to everyone on this instance" }),
+    ).not.toBeInTheDocument()
+  })
+
+  it("disables rename for a personal project", async () => {
+    const http = stubFetch()
+    http.route("/api/v1/version/", VERSION)
+    http.route(`/api/v1/projects/${PROJECT_ID}`, {
+      ...PROJECT,
+      effective_role: "owner",
+      is_personal: true,
+    })
+    renderDialog(<EditProjectDialog projectId={PROJECT_ID} open onOpenChange={vi.fn()} />)
+
+    expect(await screen.findByLabelText("Name")).toBeDisabled()
   })
 })
 
@@ -103,10 +97,12 @@ const HOME = "/home/ada"
 
 const PROJECT = {
   id: PROJECT_ID,
-  user_id: "u1",
   name: "wf",
   description: null,
-  visibility: "private" as const,
+  effective_role: "owner" as const,
+  instance_visible: false,
+  is_personal: false,
+  via_admin: false,
   path_missing: false,
   created_at: "2026-01-01T00:00:00Z",
   updated_at: "2026-01-01T00:00:00Z",

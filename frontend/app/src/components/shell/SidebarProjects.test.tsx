@@ -22,8 +22,10 @@ const projectList = (...names: [string, string][]) => ({
   data: names.map(([id, name]) => ({
     id,
     name,
-    user_id: "u1",
-    visibility: "private" as const,
+    effective_role: "owner" as const,
+    instance_visible: false,
+    is_personal: false,
+    via_admin: false,
     path_missing: false,
     created_at: "2026-01-01T00:00:00Z",
     updated_at: "2026-01-01T00:00:00Z",

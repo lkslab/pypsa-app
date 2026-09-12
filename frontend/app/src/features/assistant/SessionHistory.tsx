@@ -34,7 +34,8 @@ export function SessionHistory({
   activeSessionId?: string
   creating?: boolean
   onBack: () => void
-  onNewChat: () => void
+  /** Omitted for a viewer, who reads every session in the project but starts none. */
+  onNewChat?: () => void
   onPick: (sessionId: string) => void
 }) {
   const [query, setQuery] = useState("")
@@ -66,9 +67,11 @@ export function SessionHistory({
           <ArrowLeft className="size-4" />
         </IconButton>
         <span className="min-w-0 flex-1 truncate text-panel font-medium">Chats</span>
-        <Button size="sm" onClick={onNewChat} disabled={creating}>
-          Start chat
-        </Button>
+        {onNewChat && (
+          <Button size="sm" onClick={onNewChat} disabled={creating}>
+            Start chat
+          </Button>
+        )}
       </div>
       <div className="shrink-0 border-b border-chrome-border px-2 py-1.5">
         <div className="relative">

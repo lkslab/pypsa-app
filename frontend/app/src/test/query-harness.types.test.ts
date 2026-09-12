@@ -12,8 +12,8 @@ const networkDetail = {
   name: "n1",
   filename: "n1.nc",
   created_at: "2026-01-01T00:00:00Z",
-  visibility: "private",
-  effective_visibility: "private",
+  project_id: "p1",
+  effective_role: "editor",
   record_missing: false,
   owner: { id: "u1", username: "alice" },
 } satisfies RouteBody<"/api/v1/networks/n1">
@@ -31,8 +31,8 @@ export function routeTypeContract(stub: FetchStub): void {
     name: "n1",
     filename: "n1.nc",
     created_at: "2026-01-01T00:00:00Z",
-    visibility: "private",
-    effective_visibility: "private",
+    project_id: "p1",
+    effective_role: "editor",
     record_missing: false,
     // @ts-expect-error missing required `owner`
   } satisfies RouteBody<"/api/v1/networks/n1">

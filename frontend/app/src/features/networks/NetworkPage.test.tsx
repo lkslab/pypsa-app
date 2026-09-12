@@ -67,10 +67,12 @@ const PROJECT_ID = "22222222-2222-2222-2222-222222222222"
 
 const project = {
   id: PROJECT_ID,
-  user_id: "u1",
   name: "Nordics",
   description: null,
-  visibility: "private" as const,
+  effective_role: "editor" as const,
+  instance_visible: false,
+  is_personal: false,
+  via_admin: false,
   path_missing: false,
   created_at: "2026-01-01T00:00:00Z",
   updated_at: "2026-01-01T00:00:00Z",
@@ -80,16 +82,16 @@ const setup = ({
   search = "",
   status = 200,
   owner = "alice",
-  role = "user",
+  role = "member",
   permissions = [] as string[],
   mode = "server" as "server" | "local",
-  projectId = null as string | null,
+  effectiveRole = "editor" as "owner" | "editor" | "viewer",
 } = {}) => {
   http.route("/api/v1/version/", { ...VERSION, mode })
   http.route("/api/v1/auth/me", { ...ME, role, permissions })
   http.route("/api/v1/projects/", {
-    data: projectId ? [project] : [],
-    meta: { ...LIST_META, total: projectId ? 1 : 0, count: projectId ? 1 : 0 },
+    data: [{ ...project, effective_role: effectiveRole }],
+    meta: { ...LIST_META, total: 1, count: 1 },
   })
   http.route(
     `/api/v1/networks/${NETWORK_ID}`,
@@ -98,10 +100,9 @@ const setup = ({
           id: NETWORK_ID,
           name: "Base",
           filename: "base.nc",
-          visibility: "private",
-          effective_visibility: "private",
+          project_id: PROJECT_ID,
+          effective_role: effectiveRole,
           owner: { username: owner },
-          project_id: projectId,
           components_count: { Bus: 3, Line: 2 },
         }
       : { detail: "Network not found" },
@@ -174,35 +175,15 @@ describe("NetworkPage", () => {
     expect(location()).toContain("row=bus-a")
   })
 
-  it("offers the assign menu to the owner", async () => {
-    setup()
-    expect(await screen.findByRole("button", { name: /move to project/i })).toBeInTheDocument()
-  })
-
-  it("hides the assign menu from an admin who does not own the network", async () => {
-    // The attach route keeps the project to the owner, so an admin's click here
-    // would only ever come back 404.
-    setup({
-      owner: "bob",
-      role: "admin",
-      permissions: ["networks:manage_all", "runs:manage_all", "users:manage"],
-    })
-
-    await screen.findByText("Base")
-    expect(screen.queryByRole("button", { name: /move to project/i })).not.toBeInTheDocument()
-  })
-
   it("names the project's reach beside the title on a server", async () => {
-    setup({ projectId: PROJECT_ID })
-    expect(await screen.findByText(/private via nordics/i)).toBeInTheDocument()
+    setup({ effectiveRole: "editor" })
+    expect(await screen.findByText(/editor via nordics/i)).toBeInTheDocument()
   })
 
-  it("names no reach in local mode, which has no visibility concept", async () => {
-    setup({ projectId: PROJECT_ID, mode: "local" })
-    // The assign menu naming the project proves both lookups have landed.
+  it("names no reach in local mode, which has no role concept", async () => {
+    setup({ mode: "local" })
     await screen.findByText("Base")
-    await screen.findByRole("button", { name: /project: nordics/i })
-    expect(screen.queryByText(/private via/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/via nordics/i)).not.toBeInTheDocument()
   })
 
   it("sends sort_by=name, not the UI's internal 'index' key, when sorting by name", async () => {

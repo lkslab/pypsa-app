@@ -6,7 +6,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { toast } from "sonner"
 import { api, ApiError, unwrap, type RunListResponse } from "../client"
 import { invalidateRunLists, keys } from "./keys"
-import { showApiError, visibilityMessage } from "./shared"
+import { showApiError } from "./shared"
 
 export interface RunListParams {
   offset?: number
@@ -110,20 +110,6 @@ export function useDeleteRun() {
         : unwrap(await api.DELETE("/api/v1/runs/{run_id}", { params: { path: { run_id: id } } })),
     onSuccess: () => {
       toast.success("Run deleted")
-      invalidateRunLists(qc)
-    },
-    onError: showApiError,
-  })
-}
-
-export function useSetRunVisibility() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: async ({ id, visibility }: { id: string; visibility: "public" | "private" }) =>
-      unwrap(await api.PATCH("/api/v1/runs/{run_id}", { params: { path: { run_id: id } }, body: { visibility } })),
-    onSuccess: (_data, { id, visibility }) => {
-      toast.success(visibilityMessage("Run", visibility))
-      qc.invalidateQueries({ queryKey: keys.run(id) })
       invalidateRunLists(qc)
     },
     onError: showApiError,

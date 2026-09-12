@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { Clock, Globe, Lock } from "lucide-react"
+import { Clock } from "lucide-react"
 import { formatDuration } from "@/lib/format"
 
 /** Elapsed run time, ticking each second while live and frozen once terminal. */
@@ -25,11 +25,3 @@ export function DurationChip({
     </span>
   )
 }
-
-export const VisibilityIcon = ({
-  visibility,
-  className,
-}: {
-  visibility: string
-  className: string
-}) => (visibility === "public" ? <Globe className={className} /> : <Lock className={className} />)

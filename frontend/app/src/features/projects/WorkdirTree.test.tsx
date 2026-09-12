@@ -134,8 +134,8 @@ describe("WorkdirTree", () => {
       id: "net-1",
       filename: "base.nc",
       created_at: "2026-01-01T00:00:00Z",
-      visibility: "private",
-      effective_visibility: "private",
+      project_id: PROJECT_ID,
+      effective_role: "editor",
       record_missing: false,
       owner: { id: "u1", username: "alice" },
     })
@@ -170,8 +170,8 @@ describe("WorkdirTree", () => {
       id: "net-1",
       filename: "base.nc",
       created_at: "2026-01-01T00:00:00Z",
-      visibility: "private",
-      effective_visibility: "private",
+      project_id: PROJECT_ID,
+      effective_role: "editor",
       record_missing: false,
       owner: { id: "u1", username: "alice" },
     })

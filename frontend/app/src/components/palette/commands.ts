@@ -93,7 +93,9 @@ export const commands: Command[] = [
     label: "Import network",
     group: "Create",
     icon: Plus,
-    run: () => showDialog({ kind: "uploadNetwork" }),
+    // Inside a workspace the new network files under that project; outside
+    // one (the global Networks list) it lands in the caller's personal project.
+    run: () => showDialog({ kind: "uploadNetwork", projectId: useTabStore.getState().activeProjectId ?? undefined }),
   },
   {
     id: "create.open",

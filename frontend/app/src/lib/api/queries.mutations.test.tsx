@@ -22,7 +22,6 @@ import {
   useDeleteProject,
   useDeleteRun,
   useImportNetwork,
-  useSetRunVisibility,
   useSetUserRole,
   useUpdateNetwork,
 } from "./queries"
@@ -183,20 +182,6 @@ describe("useCancelRun", () => {
     expect(http.last()).toMatchObject({ method: "POST", path: "/api/v1/runs/r1/cancel" })
     // A cancelled run changes status in the admin list as much as in the owner's.
     expect(keys(invalidated)).toEqual([`["runs"]`, `["admin","runs"]`, `["run","r1"]`])
-  })
-})
-
-describe("useSetRunVisibility", () => {
-  it("PATCHes the visibility and refreshes both lists and the run", async () => {
-    const { result, invalidated } = setup(() => useSetRunVisibility())
-    result.current.mutate({ id: "r1", visibility: "public" })
-    await waitFor(() => expect(result.current.isSuccess).toBe(true))
-    expect(http.last()).toMatchObject({
-      method: "PATCH",
-      path: "/api/v1/runs/r1",
-      body: { visibility: "public" },
-    })
-    expect(keys(invalidated)).toEqual([`["run","r1"]`, `["runs"]`, `["admin","runs"]`])
   })
 })
 

@@ -8,7 +8,7 @@ import { closeDeletedTab } from "@/stores/tabs"
 import { runTask } from "../tasks"
 import { api, unwrap, type NetworkListResponse } from "../client"
 import { invalidateNetworkLists, keys } from "./keys"
-import { showApiError, visibilityMessage } from "./shared"
+import { showApiError } from "./shared"
 
 export interface NetworkListParams {
   offset?: number
@@ -48,25 +48,14 @@ export function useNetwork(id: string | undefined) {
 export function useUpdateNetwork() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async ({
-      id,
-      ...body
-    }: {
-      id: string
-      name?: string | null
-      visibility?: "public" | "private" | null
-    }) =>
+    mutationFn: async ({ id, ...body }: { id: string; name?: string | null }) =>
       unwrap(
         await api.PATCH("/api/v1/networks/{network_id}", {
           params: { path: { network_id: id } },
           body,
         }),
       ),
-    onSuccess: (_data, { id, visibility }) => {
-      // Visibility is security-relevant and the only on-screen trace is a 14px
-      // icon in a row, so say what changed. A rename already shows in the row
-      // and the tab, so it does not.
-      if (visibility) toast.success(visibilityMessage("Network", visibility))
+    onSuccess: (_data, { id }) => {
       qc.invalidateQueries({ queryKey: keys.network(id) })
       invalidateNetworkLists(qc)
     },
@@ -114,10 +103,11 @@ export function useImportNetwork() {
   const qc = useQueryClient()
   const navigate = useNavigate()
   return useMutation({
-    mutationFn: async (source: { file: File } | { url: string }) => {
+    mutationFn: async (source: { file: File; projectId?: string } | { url: string; projectId?: string }) => {
       if ("file" in source) {
         const form = new FormData()
         form.append("file", source.file)
+        if (source.projectId) form.append("project_id", source.projectId)
         return runTask<ImportResult>(`Upload ${source.file.name}`, async () =>
           unwrap(
             // The generated type describes the multipart field, not the FormData
@@ -127,7 +117,11 @@ export function useImportNetwork() {
         )
       }
       return runTask<ImportResult>("Import from URL", async () =>
-        unwrap(await api.POST("/api/v1/networks/from-url", { body: { url: source.url } })),
+        unwrap(
+          await api.POST("/api/v1/networks/from-url", {
+            body: { url: source.url, project_id: source.projectId },
+          }),
+        ),
       )
     },
     onSuccess: (result) => {
@@ -150,8 +144,8 @@ export function useImportNetwork() {
 export function useRegisterNetwork() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async (path: string) =>
-      unwrap(await api.POST("/api/v1/networks/register", { body: { path } })),
+    mutationFn: async ({ path, projectId }: { path: string; projectId?: string }) =>
+      unwrap(await api.POST("/api/v1/networks/register", { body: { path, project_id: projectId } })),
     onSuccess: () => {
       toast.success("Network registered")
       invalidateNetworkLists(qc)

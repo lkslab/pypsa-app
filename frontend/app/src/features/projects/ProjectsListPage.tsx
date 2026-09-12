@@ -1,16 +1,5 @@
 import { useState } from "react"
-import {
-  Eye,
-  FolderOpen,
-  FolderPlus,
-  Globe,
-  Loader2,
-  Lock,
-  MoreHorizontal,
-  Pencil,
-  Trash2,
-  User,
-} from "lucide-react"
+import { FolderOpen, FolderPlus, Globe, Loader2, MoreHorizontal, Pencil, Trash2, User } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -38,15 +27,11 @@ import {
 } from "@/lib/api/queries"
 import { DateTime } from "@/components/date-time"
 import { useNavigate } from "react-router"
+import { canOwn, ROLE_LABEL } from "@/lib/roles"
 import { useAuth } from "@/stores/auth"
 import { showDialog } from "@/stores/dialogs"
 import { useListState, useOffsetGuard } from "@/stores/use-list-state"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
-
-const VISIBILITY_OPTIONS = [
-  { value: "public", label: "Public" },
-  { value: "private", label: "Private" },
-]
 
 // The project list carries no usernames, so the owner facet offers the one value
 // the backend resolves without them.
@@ -61,12 +46,12 @@ const COLUMNS: ListColumn<ProjectResponse>[] = [
     cell: (p) => p.description || "–",
   },
   {
-    value: "visibility",
-    label: "Visibility",
-    hint: "Who can see the project",
+    value: "role",
+    label: "Role",
+    hint: "Your role on this project",
     className: "hidden lg:table-cell",
     cellClassName: "text-sm",
-    cell: (p) => (p.visibility === "public" ? "Public" : "Private"),
+    cell: (p) => <Badge variant="secondary">{ROLE_LABEL[p.effective_role]}</Badge>,
   },
   {
     value: "created",
@@ -112,7 +97,7 @@ function NewProjectLauncher({
     setStarting(true)
     let project
     try {
-      project = await createProject.mutateAsync({ name: untitledName(projects), visibility: "private" })
+      project = await createProject.mutateAsync({ name: untitledName(projects) })
     } catch {
       // The mutation has already reported it.
       setStarting(false)
@@ -137,24 +122,23 @@ function NewProjectLauncher({
 
 /** The projects manager. A project is the container everything else lives in. */
 export default function ProjectsListPage() {
-  const { isAdmin, user, deploymentMode } = useAuth()
-  // Local mode shares with no one, so nothing on this page speaks of visibility.
+  const { deploymentMode } = useAuth()
+  // Local mode shares with no one and every project reads as owned there, so
+  // nothing on this page speaks of roles.
   const isLocal = deploymentMode === "local"
   const navigate = useNavigate()
 
-  const columns = isLocal ? COLUMNS.filter((c) => c.value !== "visibility") : COLUMNS
+  const columns = isLocal ? COLUMNS.filter((c) => c.value !== "role") : COLUMNS
   const { list, setList, params, visibleColumns, toggleSort, filtered, clearFilters } = useListState(
     "projects",
     columns,
-    { sortBy: "created_at", pageSize: PAGE_SIZE, facets: ["owner", "visibility"] },
+    { sortBy: "created_at", pageSize: PAGE_SIZE, facets: ["owner"] },
   )
-  const { offset, sortBy, sortDir, owner, visibility } = list
+  const { offset, sortBy, sortDir, owner } = list
   const { data, isLoading, isFetching, error, refetch } = useProjects(params)
 
   const total = data?.meta.total ?? 0
   useOffsetGuard(offset, total, isLoading, setList)
-
-  const mayWrite = (p: ProjectResponse) => isAdmin || !user || user.id === p.user_id
 
   return (
     <ListShell
@@ -194,15 +178,6 @@ export default function ProjectsListPage() {
               selected={owner}
               onChange={(v) => setList({ owner: v, offset: 0 })}
             />
-            {!isLocal && (
-              <FacetFilter
-                title="Visibility"
-                icon={Eye}
-                options={VISIBILITY_OPTIONS}
-                selected={visibility}
-                onChange={(v) => setList({ visibility: v, offset: 0 })}
-              />
-            )}
           </>
         }
         trailing={
@@ -232,12 +207,12 @@ export default function ProjectsListPage() {
           onRowClick={(p) => navigate(`/projects/${p.id}`)}
           renderPrimaryCell={(p) => (
             <div className="flex items-center gap-2">
-              {!isLocal &&
-                (p.visibility === "public" ? (
-                  <Globe className="size-3.5 shrink-0 text-muted-foreground" />
-                ) : (
-                  <Lock className="size-3.5 shrink-0 text-muted-foreground" />
-                ))}
+              {!isLocal && p.instance_visible && (
+                <Globe
+                  className="size-3.5 shrink-0 text-muted-foreground"
+                  aria-label="Visible to everyone on this instance"
+                />
+              )}
               <div className="min-w-0">
                 <div className="truncate font-medium">{p.name}</div>
                 {/* Shows the path, the only thing telling apart two checkouts of the same workflow. */}
@@ -245,12 +220,13 @@ export default function ProjectsListPage() {
                   <div className="truncate font-mono text-xs text-muted-foreground">{p.path}</div>
                 )}
               </div>
+              {p.is_personal && <Badge variant="outline">Personal</Badge>}
               {/* Registered directories can be moved or removed outside the app. */}
               {p.path_missing && <Badge variant="destructive">directory missing</Badge>}
             </div>
           )}
           rowMenu={(p) =>
-            mayWrite(p) && (
+            canOwn(p.effective_role) && (
               <DropdownMenu>
                 <DropdownMenuTrigger
                   render={<IconButton label="Project actions" size="icon" className="size-7" />}
@@ -262,13 +238,16 @@ export default function ProjectsListPage() {
                     <Pencil className="size-4" />
                     Settings
                   </DropdownMenuItem>
-                  <DropdownMenuItem
-                    variant="destructive"
-                    onClick={() => showDialog({ kind: "delete-project", projectId: p.id })}
-                  >
-                    <Trash2 className="size-4" />
-                    Delete
-                  </DropdownMenuItem>
+                  {/* A personal project is the account's own and cannot be deleted. */}
+                  {!p.is_personal && (
+                    <DropdownMenuItem
+                      variant="destructive"
+                      onClick={() => showDialog({ kind: "delete-project", projectId: p.id })}
+                    >
+                      <Trash2 className="size-4" />
+                      Delete
+                    </DropdownMenuItem>
+                  )}
                 </DropdownMenuContent>
               </DropdownMenu>
             )
