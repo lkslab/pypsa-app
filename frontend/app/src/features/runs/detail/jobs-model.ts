@@ -130,6 +130,11 @@ export function jobDuration(job: RunJob, now: number): number | null {
   return ((end ?? now) - start) / 1000
 }
 
+/** jobDuration for a one-off render (the failure banner), not a ticking display. */
+export function jobDurationNow(job: RunJob): number | null {
+  return jobDuration(job, Date.now())
+}
+
 export function barGeometry(
   job: RunJob,
   domain: TimeDomain,
@@ -161,6 +166,11 @@ export function totalCpuSeconds(rules: RuleAggregate[]): number | null {
   const values = rules.map((rule) => rule.cpu_seconds).filter((v): v is number => v !== null && v !== undefined)
   if (values.length === 0) return null
   return values.reduce((sum, v) => sum + v, 0)
+}
+
+/** A job's console log, served as text through the app's outputs endpoint. */
+export function jobLogHref(runId: string, logPath: string): string {
+  return `/api/v1/runs/${runId}/outputs/${logPath.split("/").map(encodeURIComponent).join("/")}?format=text`
 }
 
 /** "key=value" pairs, in the order the job reported them. Null when there are none. */

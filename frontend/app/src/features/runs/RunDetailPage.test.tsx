@@ -11,7 +11,17 @@ import { AuthProvider } from "@/stores/auth-provider"
 import { useBreadcrumbStore } from "@/stores/breadcrumb"
 import { useDialogStore } from "@/stores/dialogs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
-import { LIST_META, ME, RUN, VERSION, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import {
+  LIST_META,
+  ME,
+  RUN,
+  RUN_JOBS,
+  VERSION,
+  stubFetch,
+  testQueryClient,
+  wrapper,
+  type FetchStub,
+} from "@/test/query-harness"
 import { useRunConfig, useRunConfigDeviations } from "@/lib/api/queries"
 import { ApiError } from "@/lib/api/client"
 import type { ConfigDeviationsResponse } from "@/lib/api/client"
@@ -160,11 +170,127 @@ describe("RunDetailPage", () => {
     expect(screen.getByText("cluster")).toBeInTheDocument()
   })
 
-  it("labels the progress metric with done/total and the percent as its context line", async () => {
+  it("labels the Jobs tile with done/total and the percent as its context line", async () => {
     setup({ runOverrides: { status: "COMPLETED", jobs_finished: 1, total_job_count: 4 } })
     await screen.findByText("pypsa-eur")
     expect(await screen.findByText("1/4")).toBeInTheDocument()
     expect(screen.getByText("25%")).toBeInTheDocument()
+  })
+
+  it("shows exit 1 in the header for a nonzero exit code", async () => {
+    setup({ runOverrides: { exit_code: 1 } })
+    await screen.findByText("pypsa-eur")
+    expect(screen.getByText("exit 1")).toBeInTheDocument()
+  })
+
+  it("shows no exit code badge for a zero or missing exit code", async () => {
+    setup({ runOverrides: { exit_code: 0 } })
+    await screen.findByText("pypsa-eur")
+    expect(screen.queryByText(/^exit /)).not.toBeInTheDocument()
+  })
+
+  it("carries the status reason as the status badge's title", async () => {
+    setup({ runOverrides: { status_reason: "cancelled by admin" } })
+    await screen.findByText("pypsa-eur")
+    expect(screen.getByTitle("cancelled by admin")).toBeInTheDocument()
+  })
+
+  it("shows the configfile in the header strip", async () => {
+    setup({ runOverrides: { configfile: "config/test/config.validator.yaml" } })
+    await screen.findByText("pypsa-eur")
+    expect(screen.getByText("config/test/config.validator.yaml")).toBeInTheDocument()
+  })
+
+  it("shows the Jobs, Peak memory and CPU time tiles from RUN_JOBS", async () => {
+    setup({
+      runOverrides: {
+        status: "FAILED",
+        jobs_finished: 2,
+        total_job_count: 3,
+        failed_job: {
+          snakemake_job_id: 3,
+          rule: "write_output",
+          error_message: "fixture workflow: failing on purpose",
+          traceback: "Traceback (most recent call last):\n  ...\nRuntimeError: failing on purpose",
+          log_path: "logs/write_output.log",
+        },
+      },
+    })
+    http.route(`/api/v1/runs/${RUN_ID}/jobs`, RUN_JOBS)
+    await screen.findByText("pypsa-eur")
+
+    expect(await screen.findByText("2/3")).toBeInTheDocument()
+    expect(screen.getByText("1 failed")).toBeInTheDocument()
+    expect(screen.getByText("42.0 MB")).toBeInTheDocument()
+    expect(screen.getByText("per_sample")).toBeInTheDocument()
+  })
+
+  it("shows the failure block's rule, job context and folded traceback from RUN_JOBS", async () => {
+    setup({
+      runOverrides: {
+        status: "FAILED",
+        total_job_count: 3,
+        failed_job: {
+          snakemake_job_id: 3,
+          rule: "write_output",
+          error_message: "fixture workflow: failing on purpose",
+          traceback: "Traceback (most recent call last):\n  ...\nRuntimeError: failing on purpose",
+          log_path: "logs/write_output.log",
+        },
+      },
+    })
+    http.route(`/api/v1/runs/${RUN_ID}/jobs`, RUN_JOBS)
+    await screen.findByText("pypsa-eur")
+
+    expect(await screen.findByText("write_output")).toBeInTheDocument()
+    expect(screen.getByText(/job 3 of 3/)).toBeInTheDocument()
+    const trigger = screen.getByRole("button", { name: /show traceback \(3 lines\)/i })
+    expect(screen.queryByText(/Traceback \(most recent call last\)/)).not.toBeInTheDocument()
+    const { default: userEvent } = await import("@testing-library/user-event")
+    await userEvent.click(trigger)
+    expect(await screen.findByText(/Traceback \(most recent call last\)/)).toBeInTheDocument()
+  })
+
+  it("shows – and no benchmarks for a run without benchmark data", async () => {
+    setup({
+      runOverrides: {
+        status: "FAILED",
+        failed_job: {
+          snakemake_job_id: 3,
+          rule: "write_output",
+          error_message: "boom",
+        },
+      },
+    })
+    http.route(`/api/v1/runs/${RUN_ID}/jobs`, {
+      ...RUN_JOBS,
+      rules: RUN_JOBS.rules.map((r) => ({ ...r, peak_rss_mb: null })),
+    })
+    await screen.findByText("pypsa-eur")
+
+    expect(await screen.findByText("no benchmarks")).toBeInTheDocument()
+    expect(screen.getAllByText("–").length).toBeGreaterThan(0)
+  })
+
+  it("lands on the Jobs tab with the job id in the URL after Show job", async () => {
+    const { default: userEvent } = await import("@testing-library/user-event")
+    setup({
+      runOverrides: {
+        status: "FAILED",
+        failed_job: {
+          snakemake_job_id: 3,
+          rule: "write_output",
+          error_message: "boom",
+        },
+      },
+    })
+    await screen.findByText("pypsa-eur")
+    await userEvent.click(await screen.findByRole("button", { name: /show job/i }))
+    await waitFor(() => {
+      const search = screen.getByTestId("location").textContent ?? ""
+      expect(search).toContain("section=jobs")
+      expect(search).toContain("job=3")
+    })
   })
 
   it("pushes the run title into the breadcrumb once loaded", async () => {
@@ -338,12 +464,11 @@ describe("RunDetailPage sections", () => {
     expect(screen.queryByText("Bundle")).not.toBeInTheDocument()
   })
 
-  it("renders the four section tabs", async () => {
+  it("renders the section tabs, Jobs after Overview, in order", async () => {
     setup()
     await screen.findByText("pypsa-eur")
-    for (const name of [/overview/i, /logs/i, /outputs/i, /config/i]) {
-      expect(screen.getByRole("tab", { name })).toBeInTheDocument()
-    }
+    const tabs = screen.getAllByRole("tab").map((t) => t.textContent)
+    expect(tabs).toEqual(["Overview", "Jobs", "Logs", "Outputs", "Config"])
     expect(screen.queryByRole("tab", { name: /workflow/i })).not.toBeInTheDocument()
   })
 
@@ -620,11 +745,13 @@ describe("RunDetailPage duration chip", () => {
       },
     })
 
-    expect(await screen.findByText("1h 12m")).toBeInTheDocument()
+    // The header chip and the Overview Duration tile both read it, so more
+    // than one match is expected here.
+    expect(await screen.findAllByText("1h 12m")).not.toHaveLength(0)
     await act(async () => {
       await vi.advanceTimersByTimeAsync(5000)
     })
     // A finished run does not keep counting against the wall clock.
-    expect(screen.getByText("1h 12m")).toBeInTheDocument()
+    expect(screen.getAllByText("1h 12m")).not.toHaveLength(0)
   })
 })
