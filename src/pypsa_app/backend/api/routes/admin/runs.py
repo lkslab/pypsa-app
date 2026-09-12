@@ -14,9 +14,9 @@ from pypsa_app.backend.api.deps import (
     load_run,
     require_permission,
 )
-from pypsa_app.backend.models import Permission, User
+from pypsa_app.backend.models import Permission, ProjectRole, User
 from pypsa_app.backend.pagination import FilteredListParams
-from pypsa_app.backend.policy import effective_role
+from pypsa_app.backend.policy import effective_role, satisfies
 from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.schemas.run import RunListResponse
 from pypsa_app.backend.services import run_control
@@ -50,7 +50,11 @@ def delete_run_admin(
         raise HTTPException(404, "Run not found")
 
     access = effective_role(admin, run.project)
-    if access.via_admin:
+    # Audited whenever PROJECTS_MANAGE_ALL did some or all of the work: either
+    # no membership row at all (via_admin, effective_role's own bypass always
+    # resolves that to OWNER, which trivially satisfies every minimum), or an
+    # explicit row that ranks below what this action would ordinarily need.
+    if access.via_admin or not satisfies(access, ProjectRole.EDITOR):
         audit_admin_override(admin, run.project, action="delete run")
 
     run_control.delete_run(db, run, registry)

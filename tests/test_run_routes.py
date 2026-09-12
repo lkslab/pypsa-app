@@ -19,13 +19,14 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from prefect.exceptions import ObjectNotFound
-from sqlalchemy import select
+from sqlalchemy import event, select
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.routes.runs import router as runs_router
-from pypsa_app.backend.database import new_session
+from pypsa_app.backend.database import get_engine, new_session
 from pypsa_app.backend.models import (
     AgentSession,
+    Network,
     Project,
     ProjectRole,
     Run,
@@ -488,6 +489,52 @@ def test_list_filters_by_project(app: FastAPI, db: Session) -> None:
     )
 
     assert [r["workflow"] for r in res.json()["data"]] == [inside.workflow]
+
+
+def test_list_does_not_query_jobs_or_networks_per_row(
+    app: FastAPI, db: Session
+) -> None:
+    """``RunListResponse.data`` is ``RunSummary``, which never serializes jobs
+    or networks, so a run with many job rows and a linked network must not
+    cost the list an extra per-row query for either."""
+    project = add_project(db, admin_user(db))
+    run = add_run(db, project)
+    for i in range(20):
+        db.add(
+            RunJob(
+                run_id=run.id,
+                snakemake_job_id=i,
+                rule="solve_network",
+                status=RunJobStatus.COMPLETED,
+            )
+        )
+    db.add(
+        Network(
+            user_id=project.user_id,
+            project_id=project.id,
+            source_run_id=run.id,
+            filename="net.nc",
+            record_path=f"/nonexistent/{uuid.uuid4()}",
+        )
+    )
+    db.commit()
+
+    statements: list[str] = []
+
+    def _capture(conn, cursor, statement, parameters, context, executemany) -> None:
+        statements.append(statement)
+
+    engine = get_engine()
+    event.listen(engine, "before_cursor_execute", _capture)
+    try:
+        res = TestClient(app).get("/runs/")
+    finally:
+        event.remove(engine, "before_cursor_execute", _capture)
+
+    assert res.status_code == 200
+    assert [r["id"] for r in res.json()["data"]] == [str(run.id)]
+    assert not any("run_jobs" in s for s in statements)
+    assert not any("networks" in s for s in statements)
 
 
 def test_user_without_backends_sees_an_empty_list(app: FastAPI, db: Session) -> None:

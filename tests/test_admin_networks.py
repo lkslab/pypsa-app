@@ -109,6 +109,26 @@ def test_admin_deleting_a_network_in_a_project_it_is_a_member_of_is_not_audited(
     assert not [r for r in caplog.records if r.message == "Admin override"]
 
 
+def test_admin_holding_only_a_viewer_row_still_deletes_and_is_audited(
+    app: FastAPI, db: Session, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A VIEWER membership row resolves ``via_admin=False``, but PROJECTS_MANAGE_ALL
+    is still what makes this delete possible, so it must be audited too."""
+    admin = admin_user(db)
+    project = add_project(db, add_user(db))
+    add_member(db, project, admin, ProjectRole.VIEWER)
+    network = add_network(db, project)
+
+    with caplog.at_level("INFO", logger="pypsa_app.backend.api.deps"):
+        res = TestClient(app).delete(f"/admin/networks/{network.id}")
+
+    assert res.status_code == 200
+    [record] = [r for r in caplog.records if r.message == "Admin override"]
+    assert record.admin_id == str(admin.id)
+    assert record.project_id == str(project.id)
+    assert record.action == "delete network"
+
+
 def test_admin_delete_of_unknown_network_is_404(app: FastAPI) -> None:
     res = TestClient(app).delete(f"/admin/networks/{uuid.uuid4()}")
 

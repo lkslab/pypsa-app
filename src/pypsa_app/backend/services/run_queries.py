@@ -24,6 +24,7 @@ from pypsa_app.backend.filters import (
 )
 from pypsa_app.backend.models import (
     Project,
+    ProjectRole,
     Run,
     RunStatus,
     SnakedispatchBackend,
@@ -43,43 +44,68 @@ from pypsa_app.backend.schemas.run import (
     RunListResponse,
     RunNetworkSummary,
     RunResponse,
+    RunSummary,
 )
 
 
-def run_response(run: Run, access: Access) -> RunResponse:
-    """A run's response, stamped with the access it was resolved under.
-
-    ``access.role`` is only ``None`` before a caller has cleared a run
-    dependency at all, which never happens here: every call site first
-    resolved (or itself is) the access that let it reach this run.
-    """
+def _resolved_role(access: Access) -> ProjectRole:
+    """``access.role``, or an assertion — every call site here first resolved
+    (or itself is) the access that let it reach the run."""
     role = access.role
     if role is None:  # pragma: no cover - defensive, see docstring above
-        msg = "run_response called without a resolved role"
+        msg = "run summary/response called without a resolved role"
         raise AssertionError(msg)
+    return role
+
+
+def _run_summary_fields(run: Run, role: ProjectRole) -> dict[str, Any]:
+    """The fields ``RunSummary`` (and, extended, ``RunResponse``) serializes.
+
+    Reads only columns and the ``owner``/``backend``/``project`` relationships
+    the list and detail queries already eager-load — never ``run.networks`` or
+    ``run.jobs`` (behind ``run.failed_job``), which a per-row access here would
+    turn into an extra query per listed run.
+    """
+    return {
+        "id": run.id,
+        "status": run.status,
+        "kind": run.kind,
+        "owner": UserPublicResponse.model_validate(run.owner),
+        "project_id": run.project_id,
+        "effective_role": role,
+        "agent_session_id": run.agent_session_id,
+        "backend": BackendPublicResponse.model_validate(run.backend),
+        "created_at": run.created_at,
+        "started_at": run.started_at,
+        "completed_at": run.completed_at,
+        "workflow": run.workflow,
+        "configfile": run.configfile,
+        "git_ref": run.git_ref,
+        "git_sha": run.git_sha,
+        "git_dirty": run.git_dirty,
+        "total_job_count": run.total_job_count,
+        "jobs_finished": run.jobs_finished,
+        "exit_code": run.exit_code,
+        "status_reason": run.status_reason,
+        "has_config_snapshot": run.has_config_snapshot,
+    }
+
+
+def run_summary(run: Run, access: Access) -> RunSummary:
+    """A run's list-row response. Never touches ``run.networks``/``run.jobs``,
+    so listing a run with many job rows costs no more than one without."""
+    return RunSummary(**_run_summary_fields(run, _resolved_role(access)))
+
+
+def run_response(run: Run, access: Access) -> RunResponse:
+    """A run's full detail response, stamped with the access it was resolved
+    under. Unlike ``run_summary``, reads ``run.networks`` and ``run.failed_job``
+    (over ``run.jobs``), each a query of its own for a detail/create route's
+    single row — never called from the list path."""
+    role = _resolved_role(access)
     failed_job = run.failed_job
     return RunResponse(
-        id=run.id,
-        status=run.status,
-        kind=run.kind,
-        owner=UserPublicResponse.model_validate(run.owner),
-        project_id=run.project_id,
-        effective_role=role,
-        agent_session_id=run.agent_session_id,
-        backend=BackendPublicResponse.model_validate(run.backend),
-        created_at=run.created_at,
-        started_at=run.started_at,
-        completed_at=run.completed_at,
-        workflow=run.workflow,
-        configfile=run.configfile,
-        git_ref=run.git_ref,
-        git_sha=run.git_sha,
-        git_dirty=run.git_dirty,
-        total_job_count=run.total_job_count,
-        jobs_finished=run.jobs_finished,
-        exit_code=run.exit_code,
-        status_reason=run.status_reason,
-        has_config_snapshot=run.has_config_snapshot,
+        **_run_summary_fields(run, role),
         snakemake_args=run.snakemake_args,
         extra_files=run.extra_files,
         callback_url=run.callback_url,
@@ -195,7 +221,7 @@ def _list_runs(
     runs = db.scalars(runs_query).all()
 
     return RunListResponse(
-        data=[run_response(r, effective_role(user, r.project)) for r in runs],
+        data=[run_summary(r, effective_role(user, r.project)) for r in runs],
         meta=RunListMeta.model_validate(
             {**list_meta(total, filters, len(runs)), **filter_options}
         ),
@@ -223,4 +249,4 @@ def list_all_runs_page(
     return _list_runs(db, admin, filters, restrict=False)
 
 
-__all__ = ["list_all_runs_page", "list_runs_page", "run_response"]
+__all__ = ["list_all_runs_page", "list_runs_page", "run_response", "run_summary"]
