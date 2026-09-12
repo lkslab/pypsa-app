@@ -36,6 +36,7 @@ from pypsa_app.backend.schemas.agent import (
     AgentSessionCreate,
     AgentSessionResponse,
     AgentSessionUpdate,
+    FigureRenderFailure,
     PendingRun,
     TurnStartedResponse,
 )
@@ -47,7 +48,11 @@ from pypsa_app.backend.services.agent.artifacts import (
     peek_artifact,
 )
 from pypsa_app.backend.services.agent.capability import agent_capability
-from pypsa_app.backend.services.agent.figures import FIGURE_MEDIA, figure_path
+from pypsa_app.backend.services.agent.figures import (
+    FIGURE_MEDIA,
+    figure_path,
+    record_render_failure,
+)
 from pypsa_app.backend.services.agent.session import delete_agent_session, open_turn
 from pypsa_app.backend.services.agent.turns import TurnRegistry
 from pypsa_app.backend.services.project_workdir import (
@@ -237,6 +242,22 @@ def get_agent_figure(
     if media_type in ("text/html", "image/svg+xml"):
         headers["Content-Security-Policy"] = "sandbox allow-scripts"
     return FileResponse(path, media_type=media_type, headers=headers)
+
+
+@router.post(
+    "/sessions/{session_id}/figures/{figure_id}/render-failure", status_code=204
+)
+def report_figure_render_failure(
+    session_id: uuid.UUID,
+    figure_id: str,
+    body: FigureRenderFailure,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_active_user)],
+) -> None:
+    """The browser couldn't render a `figure.json`; post an event so the next
+    turn's history carries the failure. Owner only, like every other write here."""
+    session = _owned_session(db, user, session_id)
+    record_render_failure(db, session, figure_id, body.error)
 
 
 @router.get("/sessions/{session_id}/artifacts/check")

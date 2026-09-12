@@ -1,5 +1,7 @@
 """Figure storage and routes, uploaded over the back-channel and served by session."""
 
+import json
+import re
 import uuid
 
 import pytest
@@ -16,16 +18,41 @@ from pypsa_app.backend.models import (
     UserRole,
     Visibility,
 )
-from pypsa_app.backend.services.agent.figures import (
-    FigureError,
-    figure_path,
-    next_figure_index,
-)
-from pypsa_app.backend.services.project_workdir import project_dir, session_dir
+from pypsa_app.backend.services.agent.figures import FigureError, figure_path
+from pypsa_app.backend.services.project_workdir import project_dir
 from pypsa_app.backend.settings import API_V1_PREFIX
 from tests.helpers.agent import mint_turn
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
+
+VALID_FIGURE_JSON = json.dumps(
+    {
+        "version": 1,
+        "option": {
+            "dataset": [{"id": "d"}],
+            "series": [
+                {"type": "line", "datasetId": "d", "encode": {"x": "x", "y": "y"}}
+            ],
+        },
+        "datasets": {"d": {"columns": ["x", "y"], "rows": [[1, 2], [2, 3]]}},
+    }
+).encode()
+
+OTHER_VALID_FIGURE_JSON = json.dumps(
+    {
+        "version": 1,
+        "option": {"series": [{"type": "bar", "data": [1, 2, 3]}]},
+        "datasets": {},
+    }
+).encode()
+
+INVALID_FIGURE_JSON = json.dumps(
+    {
+        "version": 1,
+        "option": {"backgroundColor": "red", "series": [{"type": "line"}]},
+        "datasets": {},
+    }
+).encode()
 
 
 def materialize(project: Project) -> None:
@@ -55,19 +82,25 @@ def add_user(db: Session, role: UserRole = UserRole.USER) -> User:
     return user
 
 
+def _client_as(app: FastAPI, user: User) -> TestClient:
+    """A client authenticated as `user`, for routes gated by session ownership
+    rather than the turn token (e.g. the render-failure report)."""
+
+    async def _override() -> User | None:
+        with new_session() as session:
+            return session.get(User, user.id)
+
+    scoped_app = FastAPI()
+    scoped_app.include_router(agent_router, prefix=AGENT_PREFIX)
+    scoped_app.dependency_overrides[get_current_user_optional] = _override
+    return TestClient(scoped_app)
+
+
 @pytest.fixture
 def other_user_client(app: FastAPI, db: Session) -> TestClient:
     """A second client authenticated as a different user, same database."""
     stranger = add_user(db)
-
-    async def _override() -> User | None:
-        with new_session() as session:
-            return session.get(User, stranger.id)
-
-    other_app = FastAPI()
-    other_app.include_router(agent_router, prefix=AGENT_PREFIX)
-    other_app.dependency_overrides[get_current_user_optional] = _override
-    return TestClient(other_app)
+    return _client_as(app, stranger)
 
 
 def _add_project(
@@ -82,10 +115,13 @@ def _add_project(
 def _upload(agent_client: TestClient, token: str, **overrides):
     filename = overrides.pop("filename", "chart.png")
     content = overrides.pop("content", b"fake-png-bytes")
+    figure_id = overrides.pop("figure_id", None)
     data = {
         "name": overrides.pop("name", "Chart"),
         "caption": overrides.pop("caption", ""),
     }
+    if figure_id is not None:
+        data["figure_id"] = figure_id
     return agent_client.post(
         f"{AGENT_PREFIX}/figures",
         files={"file": (filename, content, "application/octet-stream")},
@@ -320,29 +356,19 @@ def test_unrelated_user_cannot_get_a_private_sessions_figure(
     assert r.status_code == 404
 
 
-# --- figure_path: rendered-card id form --------------------------------------
-
-
-def test_figure_path_accepts_a_rendered_card_id(db: Session) -> None:
-    user = add_user(db)
-    project = _add_project(db, user)
-    _token, session = mint_turn(db, user, project)
-
-    path = figure_path(project, session.id, "3-capacity_mix/figure.png")
-
-    expected = (
-        session_dir(project, session.id) / "figures" / "3-capacity_mix/figure.png"
-    )
-    assert path == expected
+# --- figure_path: card-shaped ids are gone -----------------------------------
 
 
 @pytest.mark.parametrize(
     "figure_id",
-    ["3-x/../figure.png", "3-x/meta.json", "x/figure.png"],
+    [
+        "3-capacity_mix/figure.png",
+        "3-x/../figure.png",
+        "3-x/meta.json",
+        "x/figure.png",
+    ],
 )
-def test_figure_path_rejects_malformed_rendered_card_ids(
-    db: Session, figure_id: str
-) -> None:
+def test_figure_path_rejects_card_shaped_ids(db: Session, figure_id: str) -> None:
     user = add_user(db)
     project = _add_project(db, user)
     _token, session = mint_turn(db, user, project)
@@ -351,26 +377,197 @@ def test_figure_path_rejects_malformed_rendered_card_ids(
         figure_path(project, session.id, figure_id)
 
 
-# --- next_figure_index -------------------------------------------------------
-
-
-def test_next_figure_index_is_one_on_an_empty_dir(db: Session) -> None:
+def test_get_with_card_shaped_id_is_404(agent_client: TestClient, db: Session) -> None:
     user = add_user(db)
     project = _add_project(db, user)
+    materialize(project)
     _token, session = mint_turn(db, user, project)
 
-    assert next_figure_index(project, session.id) == 1
+    r = agent_client.get(
+        f"{AGENT_PREFIX}/sessions/{session.id}/figures/3-capacity_mix/figure.png"
+    )
+
+    assert r.status_code == 404
 
 
-def test_next_figure_index_is_max_plus_one_with_gaps(db: Session) -> None:
+# --- figure.json: validated on upload -----------------------------------------
+
+
+def test_upload_valid_json_stores_and_returns_a_hex_json_id(
+    agent_client: TestClient, db: Session
+) -> None:
     user = add_user(db)
     project = _add_project(db, user)
-    _token, session = mint_turn(db, user, project)
-    figures_dir = session_dir(project, session.id) / "figures"
-    for name in ("1-capacity_mix", "4-dispatch"):
-        (figures_dir / name).mkdir(parents=True)
-    # An uploaded file sits alongside the rendered dirs and must not confuse
-    # the index scan, which only reads directories.
-    (figures_dir / f"{uuid.uuid4().hex}.png").write_bytes(b"x")
+    materialize(project)
+    token, session = mint_turn(db, user, project)
 
-    assert next_figure_index(project, session.id) == 5
+    r = _upload(
+        agent_client,
+        token,
+        filename="figure.json",
+        content=VALID_FIGURE_JSON,
+        name="Chart",
+    )
+
+    assert r.status_code == 201, r.text
+    body = r.json()
+    assert body["media_type"] == "application/json"
+    figure_id = body["figure_id"]
+    assert re.fullmatch(r"[0-9a-f]{32}\.json", figure_id)
+
+    got = agent_client.get(
+        f"{AGENT_PREFIX}/sessions/{session.id}/figures/{figure_id}"
+    )
+    assert got.status_code == 200
+    assert got.headers["content-type"].startswith("application/json")
+    assert got.headers["x-content-type-options"] == "nosniff"
+    assert "content-security-policy" not in got.headers
+    assert got.json() == json.loads(VALID_FIGURE_JSON)
+
+
+def test_upload_invalid_json_is_422_with_every_finding(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db)
+    project = _add_project(db, user)
+    materialize(project)
+    token, _session = mint_turn(db, user, project)
+
+    r = _upload(
+        agent_client,
+        token,
+        filename="figure.json",
+        content=INVALID_FIGURE_JSON,
+        name="Chart",
+    )
+
+    assert r.status_code == 422
+    detail = r.json()["detail"]
+    assert "backgroundColor" in detail
+
+
+def test_replace_overwrites_and_keeps_the_id(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db)
+    project = _add_project(db, user)
+    materialize(project)
+    token, session = mint_turn(db, user, project)
+
+    first = _upload(
+        agent_client, token, filename="figure.json", content=VALID_FIGURE_JSON
+    ).json()
+    figure_id = first["figure_id"]
+
+    second = _upload(
+        agent_client,
+        token,
+        filename="figure.json",
+        content=OTHER_VALID_FIGURE_JSON,
+        figure_id=figure_id,
+    )
+    assert second.status_code == 201, second.text
+    assert second.json()["figure_id"] == figure_id
+
+    got = agent_client.get(
+        f"{AGENT_PREFIX}/sessions/{session.id}/figures/{figure_id}"
+    )
+    assert got.json() == json.loads(OTHER_VALID_FIGURE_JSON)
+
+
+def test_replace_unknown_or_non_json_id_is_404(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db)
+    project = _add_project(db, user)
+    materialize(project)
+    token, _session = mint_turn(db, user, project)
+
+    png_id = _upload(agent_client, token).json()["figure_id"]
+
+    unknown = _upload(
+        agent_client,
+        token,
+        filename="figure.json",
+        content=OTHER_VALID_FIGURE_JSON,
+        figure_id=f"{uuid.uuid4().hex}.json",
+    )
+    assert unknown.status_code == 404
+
+    non_json = _upload(
+        agent_client,
+        token,
+        filename="figure.json",
+        content=OTHER_VALID_FIGURE_JSON,
+        figure_id=png_id,
+    )
+    assert non_json.status_code == 404
+
+
+def test_replace_across_sessions_is_404(agent_client: TestClient, db: Session) -> None:
+    user = add_user(db)
+    project = _add_project(db, user)
+    materialize(project)
+    token1, _session1 = mint_turn(db, user, project)
+    token2, _session2 = mint_turn(db, user, project)
+
+    figure_id = _upload(
+        agent_client, token1, filename="figure.json", content=VALID_FIGURE_JSON
+    ).json()["figure_id"]
+
+    r = _upload(
+        agent_client,
+        token2,
+        filename="figure.json",
+        content=OTHER_VALID_FIGURE_JSON,
+        figure_id=figure_id,
+    )
+
+    assert r.status_code == 404
+
+
+# --- render-failure -----------------------------------------------------------
+
+
+def test_render_failure_inserts_one_event_row_readable_via_list_messages(
+    app: FastAPI, db: Session
+) -> None:
+    user = add_user(db)
+    project = _add_project(db, user)
+    materialize(project)
+    _token, session = mint_turn(db, user, project)
+    owner_client = _client_as(app, user)
+    figure_id = f"{uuid.uuid4().hex}.json"
+
+    r = owner_client.post(
+        f"{AGENT_PREFIX}/sessions/{session.id}/figures/{figure_id}/render-failure",
+        json={"error": "ReferenceError: x is not defined"},
+    )
+
+    assert r.status_code == 204
+
+    messages = owner_client.get(f"{AGENT_PREFIX}/sessions/{session.id}/messages").json()
+    events = [m for m in messages if m["role"] == "event"]
+    assert len(events) == 1
+    text = events[0]["parts"]["parts"][0]["text"]
+    assert figure_id in text
+    assert "ReferenceError: x is not defined" in text
+    assert "Re-attach a corrected figure.json" in text
+
+
+def test_render_failure_is_owner_only(
+    app: FastAPI, db: Session
+) -> None:
+    user = add_user(db)
+    project = _add_project(db, user)
+    materialize(project)
+    _token, session = mint_turn(db, user, project)
+    stranger_client = _client_as(app, add_user(db))
+
+    r = stranger_client.post(
+        f"{AGENT_PREFIX}/sessions/{session.id}/figures/{uuid.uuid4().hex}.json"
+        "/render-failure",
+        json={"error": "boom"},
+    )
+
+    assert r.status_code == 404

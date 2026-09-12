@@ -216,45 +216,11 @@ class AgentFigureCreatedResponse(BaseModel):
     interactive_id: str = ""
 
 
-class FigureSource(BaseModel):
-    """What network a card renders, resolved to a workdir path before the shell-out."""
+class FigureRenderFailure(BaseModel):
+    """The browser's report that a `figure.json` failed to render, e.g. a
+    `showTip` probe throwing. Posted back so the next turn's history carries it."""
 
-    kind: Literal["baseline", "network"]
-    model: ModelName = "pypsa-eur"
-    variant: str = "config.yaml"
-    # workdir-relative, kind == "network" only
-    path: str | None = None
-    # kind == "network" only, the id of the run that produced it, needed for
-    # the post-oracle's run_prefix match
-    run_id: str | None = None
-
-
-class RenderedFigure(BaseModel):
-    """One card render's result, ready to hand back to the agent."""
-
-    figure_id: str
-    interactive_id: str
-    name: str
-    caption: str
-    media_type: str = "image/png"
-    plot_id: str
-    params: dict[str, Any]
-    numbers: dict[str, Any]
-    source: dict[str, Any]
-
-
-class FigureRenderRequest(BaseModel):
-    """Render a plot card into the session's figures dir."""
-
-    plot_id: str
-    params: dict[str, Any] = Field(default_factory=dict)
-    source: FigureSource
-    reference: Literal["auto", "none"] = "auto"
-    slug: str | None = Field(None, pattern=r"^[a-z0-9_-]{1,40}$")
-
-
-class AgentFigureRenderedResponse(RenderedFigure):
-    """A rendered card's result, returned to the agent."""
+    error: str = Field(max_length=2000)
 
 
 class AgentBaselineRequest(BaseModel):
