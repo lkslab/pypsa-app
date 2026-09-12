@@ -170,15 +170,19 @@ def create_project(
     owner: User,
     name: str,
     description: str | None,
-    path: str | None = None,
     is_personal: bool = False,
 ) -> Project:
-    """Create a project and its owner membership row in one commit."""
+    """Create a project and its owner membership row in one commit.
+
+    No ``path``: a registered (as opposed to provisioned) project needs its
+    workflow_url/sha set atomically with the row, which this generic
+    signature has no room for, so ``project_registry.register_project_dir``
+    builds its own ``Project`` instead of calling this.
+    """
     project = Project(
         user_id=owner.id,
         name=name,
         description=description,
-        path=path,
         is_personal=is_personal,
     )
     project.members.append(ProjectMember(user_id=owner.id, role=ProjectRole.OWNER))

@@ -278,56 +278,70 @@ def enable_user(db: Session, user: User, *, actor: User) -> User:
     return user
 
 
-def _sole_owned_non_personal_project_count(db: Session, user: User) -> int:
-    """How many non-personal projects ``user`` is the *only* owner of.
+def _still_owned_non_personal_project_count(db: Session, user: User) -> int:
+    """How many non-personal projects ``user`` still has an ownership stake in.
 
-    Counts a project only when no other membership row on it also carries
-    OWNER, so a co-owned project never blocks the delete.
+    Two ways a project counts, and either is enough on its own. ``user``
+    created it (``Project.user_id``): that FK carries ``ondelete=CASCADE``
+    unconditionally, so it would hard-delete the project (and everything in
+    it, skipping ``delete_project_cascade``'s own cleanup) the moment the user
+    goes, no matter how many other OWNER membership rows sit on it. Or
+    ``user`` holds the *only* OWNER membership row on a project created by
+    someone else, which would leave it ownerless. The personal project is
+    excluded either way: it cascades away with the account by design.
     """
+    created = set(
+        db.scalars(
+            select(Project.id).where(
+                Project.user_id == user.id, Project.is_personal.is_(False)
+            )
+        ).all()
+    )
+
     owned = db.scalars(
         select(ProjectMember.project_id).where(
             ProjectMember.user_id == user.id, ProjectMember.role == ProjectRole.OWNER
         )
     ).all()
-    if not owned:
-        return 0
-
-    other_owner_project_ids = set(
-        db.scalars(
-            select(ProjectMember.project_id).where(
-                ProjectMember.project_id.in_(owned),
-                ProjectMember.user_id != user.id,
-                ProjectMember.role == ProjectRole.OWNER,
-            )
-        ).all()
-    )
-    sole_owned = [p for p in owned if p not in other_owner_project_ids]
-    if not sole_owned:
-        return 0
-
-    return (
-        db.scalar(
-            select(func.count())
-            .select_from(Project)
-            .where(Project.id.in_(sole_owned), Project.is_personal.is_(False))
+    sole_owned: set[UUID] = set()
+    if owned:
+        other_owner_project_ids = set(
+            db.scalars(
+                select(ProjectMember.project_id).where(
+                    ProjectMember.project_id.in_(owned),
+                    ProjectMember.user_id != user.id,
+                    ProjectMember.role == ProjectRole.OWNER,
+                )
+            ).all()
         )
-        or 0
-    )
+        candidates = [p for p in owned if p not in other_owner_project_ids]
+        if candidates:
+            sole_owned = set(
+                db.scalars(
+                    select(Project.id).where(
+                        Project.id.in_(candidates), Project.is_personal.is_(False)
+                    )
+                ).all()
+            )
+
+    return len(created | sole_owned)
 
 
 def delete_user(db: Session, user: User, *, actor: User) -> str:
     """Delete a user and return the deleted username.
 
-    Refuses while the user is the sole owner of a non-personal project: the
-    personal one cascades away with the account (it is theirs alone by
-    construction), but nothing else is left ownerless.
+    Refuses while the user still owns a non-personal project (see
+    ``_still_owned_non_personal_project_count``): the personal one cascades
+    away with the account since it is theirs alone by construction, but
+    nothing else is left ownerless, or worse, silently destroyed by the
+    ``projects.user_id`` cascade out from under a co-owner.
     """
     if user.id == actor.id:
         raise UserAdminError(400, "Cannot delete yourself")
 
-    sole_owned = _sole_owned_non_personal_project_count(db, user)
-    if sole_owned:
-        msg = f"User is the sole owner of {sole_owned} projects"
+    still_owned = _still_owned_non_personal_project_count(db, user)
+    if still_owned:
+        msg = f"User still owns {still_owned} project(s)"
         raise UserAdminError(409, msg)
 
     username = user.username

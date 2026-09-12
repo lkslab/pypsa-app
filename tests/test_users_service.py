@@ -461,21 +461,43 @@ def test_delete_user_sole_owner_of_two_projects_is_409_with_the_count(
         users_service.delete_user(db, user, actor=admin)
 
     assert exc_info.value.status_code == 409
-    assert exc_info.value.detail == "User is the sole owner of 2 projects"
+    assert exc_info.value.detail == "User still owns 2 project(s)"
 
 
-def test_delete_user_co_owned_project_does_not_block_delete(db: Session) -> None:
-    """A project with another OWNER row is not "sole owned", so it does not
-    count toward the refusal below, unlike test_delete_user_sole_owner_of_two_
-    projects_is_409_with_the_count's projects."""
+def test_delete_user_who_created_a_shared_project_is_refused_even_with_a_co_owner(
+    db: Session,
+) -> None:
+    """Being the creator (projects.user_id) blocks the delete on its own,
+    co-owner or not: that FK cascades unconditionally on delete, so letting
+    this through would silently destroy the project -- and the co-owner's
+    stake in it -- out from under them."""
     admin = _system_admin(db)
     user = _seed_user(db, "alice", email="alice@example.com")
     project = add_project(db, user, name="shared")
     add_member(db, project, admin, ProjectRole.OWNER)
 
+    with pytest.raises(users_service.UserAdminError) as exc_info:
+        users_service.delete_user(db, user, actor=admin)
+
+    assert exc_info.value.status_code == 409
+    assert db.get(Project, project.id) is not None
+
+
+def test_delete_user_co_owning_someone_elses_project_does_not_block_delete(
+    db: Session,
+) -> None:
+    """Neither creator nor sole owner: admin created it, and another OWNER
+    (admin) still sits on it once ``user`` is gone, so it does not count
+    toward the refusal and survives the delete untouched."""
+    admin = _system_admin(db)
+    user = _seed_user(db, "alice", email="alice@example.com")
+    project = add_project(db, admin, name="shared")
+    add_member(db, project, user, ProjectRole.OWNER)
+
     username = users_service.delete_user(db, user, actor=admin)
 
     assert username == "alice"
+    assert db.get(Project, project.id) is not None
 
 
 # --- get_backend_or_raise / get_user_or_raise ----------------------------------
