@@ -416,9 +416,7 @@ def test_upload_valid_json_stores_and_returns_a_hex_json_id(
     figure_id = body["figure_id"]
     assert re.fullmatch(r"[0-9a-f]{32}\.json", figure_id)
 
-    got = agent_client.get(
-        f"{AGENT_PREFIX}/sessions/{session.id}/figures/{figure_id}"
-    )
+    got = agent_client.get(f"{AGENT_PREFIX}/sessions/{session.id}/figures/{figure_id}")
     assert got.status_code == 200
     assert got.headers["content-type"].startswith("application/json")
     assert got.headers["x-content-type-options"] == "nosniff"
@@ -470,9 +468,7 @@ def test_replace_overwrites_and_keeps_the_id(
     assert second.status_code == 201, second.text
     assert second.json()["figure_id"] == figure_id
 
-    got = agent_client.get(
-        f"{AGENT_PREFIX}/sessions/{session.id}/figures/{figure_id}"
-    )
+    got = agent_client.get(f"{AGENT_PREFIX}/sessions/{session.id}/figures/{figure_id}")
     assert got.json() == json.loads(OTHER_VALID_FIGURE_JSON)
 
 
@@ -558,9 +554,7 @@ def test_render_failure_inserts_one_event_row_readable_via_list_messages(
     assert "Re-attach a corrected figure.json" in text
 
 
-def test_render_failure_is_owner_only(
-    app: FastAPI, db: Session
-) -> None:
+def test_render_failure_is_owner_only(app: FastAPI, db: Session) -> None:
     user = add_user(db)
     project = _add_project(db, user)
     materialize(project)
@@ -684,9 +678,7 @@ def test_upload_json_over_the_figure_cap_is_422_naming_the_cap(
     materialize(project)
     token, _session = mint_turn(db, user, project)
 
-    r = _upload(
-        agent_client, token, filename="figure.json", content=VALID_FIGURE_JSON
-    )
+    r = _upload(agent_client, token, filename="figure.json", content=VALID_FIGURE_JSON)
 
     assert r.status_code == 422
     assert "10 byte" in r.json()["detail"]

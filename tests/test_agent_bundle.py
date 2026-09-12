@@ -57,15 +57,7 @@ from pypsa_app.backend.utils.agent_token import mint_turn_token
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
-FIXTURE_NETWORK = (
-    Path(__file__).parent
-    / "fixtures"
-    / "plots"
-    / "results"
-    / "baseline"
-    / "networks"
-    / "eur_mini.nc"
-)
+FIXTURE_NETWORK = Path(__file__).parent / "fixtures" / "networks" / "eur_mini.nc"
 MODEL = "pypsa-eur"
 # What the fixture's default variant renders the baseline network targets to.
 RENDERED_TARGET = "results/baseline/networks/base_s_5__168H_2050.nc"
@@ -155,11 +147,9 @@ def _filled_bullets(anchor: str, n: int, prefix: str) -> str:
     return f"{anchor}\n{bullets}\n"
 
 
-def _figure_dir(sdir: Path, name: str, plot_id: str, params: dict | None = None) -> str:
+def _figure_file(sdir: Path, name: str) -> str:
     fig_dir = sdir / "figures" / name
     fig_dir.mkdir(parents=True)
-    meta = {"plot_id": plot_id, "params": params or {}}
-    (fig_dir / "meta.json").write_text(json.dumps(meta))
     (fig_dir / "figure.png").write_bytes(b"")
     return f"figures/{name}/figure.png"
 
@@ -179,13 +169,13 @@ def _passing_report(sdir: Path) -> str:
         "<!-- z:policy-context -->\n",
         _filled_bullets("<!-- z:policy-context -->", 3, "policy"),
     )
-    for name, plot_id, params, anchor in (
-        ("1-assumptions", "assumptions", {}, "<!-- z:fig-assumptions -->"),
-        ("2-fleet", "network_map", {"layer": "fleet"}, "<!-- z:fig-fleet -->"),
-        ("3-grid", "network_map", {"layer": "grid"}, "<!-- z:fig-grid -->"),
-        ("4-demand", "demand_validation", {}, "<!-- z:fig-demand -->"),
+    for name, anchor in (
+        ("1-assumptions", "<!-- z:fig-assumptions -->"),
+        ("2-fleet", "<!-- z:fig-fleet -->"),
+        ("3-grid", "<!-- z:fig-grid -->"),
+        ("4-demand", "<!-- z:fig-demand -->"),
     ):
-        src = _figure_dir(sdir, name, plot_id, params)
+        src = _figure_file(sdir, name)
         text = text.replace(f"{anchor}\n", f"{anchor}\n![fig]({src})\n")
     return text
 

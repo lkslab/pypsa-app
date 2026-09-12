@@ -280,7 +280,7 @@ def check_session_artifacts(
         latest_bundle_run_id(db, session.id) if stage == "post-oracle" else None
     )
     try:
-        verdicts = check_artifacts(project, session.id, stage, run_prefix)
+        verdicts = check_artifacts(project, session.id, stage)
     except ArtifactError as exc:
         raise HTTPException(422, str(exc)) from exc
     except WorkspaceNotReadyError as exc:
