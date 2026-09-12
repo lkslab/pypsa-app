@@ -57,7 +57,7 @@ def store_env(app_factory):
     app_factory()
     with new_session() as db:
         user = db.scalars(sa.select(User)).one()
-        project = Project(user_id=user.id, name="p", visibility=Visibility.PRIVATE)
+        project = Project(user_id=user.id, name="p")
         db.add(project)
         db.commit()
         db.refresh(project)
@@ -77,7 +77,6 @@ def registered_env(app_factory, tmp_path: Path):
             user_id=user.id,
             name="registered",
             path=str(owned),
-            visibility=Visibility.PRIVATE,
         )
         db.add(project)
         db.commit()
@@ -439,7 +438,7 @@ def test_ensure_session_dir_refuses_a_checkout_less_provisioned_project(
     app_factory()
     with new_session() as db:
         user = db.scalars(sa.select(User)).one()
-        project = Project(user_id=user.id, name="p", visibility=Visibility.PRIVATE)
+        project = Project(user_id=user.id, name="p")
         db.add(project)
         db.commit()
         db.refresh(project)
@@ -485,7 +484,7 @@ def test_bundle_run_dir_refuses_a_checkout_less_provisioned_project(
     app_factory()
     with new_session() as db:
         user = db.scalars(sa.select(User)).one()
-        project = Project(user_id=user.id, name="p", visibility=Visibility.PRIVATE)
+        project = Project(user_id=user.id, name="p")
         db.add(project)
         db.commit()
         db.refresh(project)
@@ -545,7 +544,7 @@ def test_write_baseline_config_refuses_a_checkout_less_provisioned_project(
     app_factory()
     with new_session() as db:
         user = db.scalars(sa.select(User)).one()
-        project = Project(user_id=user.id, name="p", visibility=Visibility.PRIVATE)
+        project = Project(user_id=user.id, name="p")
         db.add(project)
         db.commit()
         db.refresh(project)
@@ -702,7 +701,7 @@ def test_write_before_the_clone_refuses(app_factory) -> None:
     app_factory()
     with new_session() as db:
         user = db.scalars(sa.select(User)).one()
-        project = Project(user_id=user.id, name="p", visibility=Visibility.PRIVATE)
+        project = Project(user_id=user.id, name="p")
         db.add(project)
         db.commit()
         db.refresh(project)

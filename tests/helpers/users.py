@@ -13,7 +13,14 @@ from sqlalchemy import select
 
 from pypsa_app.backend.api.deps import get_current_user_optional
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import User, UserRole, UserStatus
+from pypsa_app.backend.models import (
+    Project,
+    ProjectMember,
+    ProjectRole,
+    User,
+    UserRole,
+    UserStatus,
+)
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -66,3 +73,36 @@ def admin_user(db: Session) -> User:
         msg = "app_factory did not seed the 'system' admin user"
         raise AssertionError(msg)
     return user
+
+
+def add_project(
+    db: Session,
+    owner: User,
+    *,
+    instance_visible: bool = False,
+    name: str = "proj",
+    is_personal: bool = False,
+) -> Project:
+    """A committed project owned by ``owner``, who gets an OWNER membership row."""
+    project = Project(
+        user_id=owner.id,
+        name=name,
+        instance_visible=instance_visible,
+        is_personal=is_personal,
+    )
+    project.members.append(ProjectMember(user_id=owner.id, role=ProjectRole.OWNER))
+    db.add(project)
+    db.commit()
+    db.refresh(project)
+    return project
+
+
+def add_member(
+    db: Session, project: Project, user: User, role: ProjectRole = ProjectRole.VIEWER
+) -> ProjectMember:
+    """A committed membership row, giving ``user`` ``role`` on ``project``."""
+    member = ProjectMember(project_id=project.id, user_id=user.id, role=role)
+    db.add(member)
+    db.commit()
+    db.refresh(member)
+    return member

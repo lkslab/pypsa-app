@@ -19,6 +19,9 @@ from pypsa_app.backend.filters import (
 )
 from pypsa_app.backend.models import (
     Network,
+    Project,
+    ProjectMember,
+    ProjectRole,
     Run,
     SnakedispatchBackend,
     User,
@@ -37,6 +40,7 @@ from pypsa_app.backend.schemas.auth import (
     UserStatsResponse,
 )
 from pypsa_app.backend.schemas.common import ListMeta
+from pypsa_app.backend.services.project import ensure_personal_project
 
 logger = logging.getLogger(__name__)
 
@@ -167,6 +171,7 @@ def create_user(db: Session, body: UserCreate, *, actor: User) -> User:
         db.rollback()
         raise UserAdminError(409, "Username or email already taken") from e
     db.refresh(user)
+    ensure_personal_project(db, user)
 
     logger.info(
         "User created: %s (role=%s) by %s",
@@ -273,10 +278,57 @@ def enable_user(db: Session, user: User, *, actor: User) -> User:
     return user
 
 
+def _sole_owned_non_personal_project_count(db: Session, user: User) -> int:
+    """How many non-personal projects ``user`` is the *only* owner of.
+
+    Counts a project only when no other membership row on it also carries
+    OWNER, so a co-owned project never blocks the delete.
+    """
+    owned = db.scalars(
+        select(ProjectMember.project_id).where(
+            ProjectMember.user_id == user.id, ProjectMember.role == ProjectRole.OWNER
+        )
+    ).all()
+    if not owned:
+        return 0
+
+    other_owner_project_ids = set(
+        db.scalars(
+            select(ProjectMember.project_id).where(
+                ProjectMember.project_id.in_(owned),
+                ProjectMember.user_id != user.id,
+                ProjectMember.role == ProjectRole.OWNER,
+            )
+        ).all()
+    )
+    sole_owned = [p for p in owned if p not in other_owner_project_ids]
+    if not sole_owned:
+        return 0
+
+    return (
+        db.scalar(
+            select(func.count())
+            .select_from(Project)
+            .where(Project.id.in_(sole_owned), Project.is_personal.is_(False))
+        )
+        or 0
+    )
+
+
 def delete_user(db: Session, user: User, *, actor: User) -> str:
-    """Delete a user and return the deleted username."""
+    """Delete a user and return the deleted username.
+
+    Refuses while the user is the sole owner of a non-personal project: the
+    personal one cascades away with the account (it is theirs alone by
+    construction), but nothing else is left ownerless.
+    """
     if user.id == actor.id:
         raise UserAdminError(400, "Cannot delete yourself")
+
+    sole_owned = _sole_owned_non_personal_project_count(db, user)
+    if sole_owned:
+        msg = f"User is the sole owner of {sole_owned} projects"
+        raise UserAdminError(409, msg)
 
     username = user.username
     db.delete(user)

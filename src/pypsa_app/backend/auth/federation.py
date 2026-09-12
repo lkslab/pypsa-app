@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from pypsa_app.backend.auth.oidc import OIDCIdentity
 from pypsa_app.backend.models import FederatedIdentity, User, UserRole, UserStatus
+from pypsa_app.backend.services.project import ensure_personal_project
 from pypsa_app.backend.settings import settings
 
 logger = logging.getLogger(__name__)
@@ -135,6 +136,7 @@ def resolve_oidc_user(db: Session, identity: OIDCIdentity) -> User:
     )
     db.commit()
     db.refresh(user)
+    ensure_personal_project(db, user)
     logger.info(
         "OIDC JIT-provisioned a new user",
         extra={"user_id": str(user.id), "role": role.value, "status": status.value},

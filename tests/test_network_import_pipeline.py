@@ -15,7 +15,7 @@ import sqlalchemy as sa
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import PayloadTooLargeError, UnsupportedSourceError
-from pypsa_app.backend.models import Network, Project, User, Visibility
+from pypsa_app.backend.models import Network, Project, User
 from pypsa_app.backend.services.network_import import (
     check_source_suffix,
     commit_imported_network,
@@ -169,7 +169,7 @@ def import_env(app_factory, nc_file: Path):
     app_factory()
     with new_session() as db:
         user = db.scalars(sa.select(User)).one()
-        project = Project(user_id=user.id, name="p", visibility=Visibility.PRIVATE)
+        project = Project(user_id=user.id, name="p")
         db.add(project)
         db.commit()
         db.refresh(project)

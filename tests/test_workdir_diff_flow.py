@@ -27,7 +27,7 @@ from pypsa_app.backend.api.routes.runs import router as runs_router
 from pypsa_app.backend.auth.authenticate import _auth_disabled_user_id
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.main import create_app
-from pypsa_app.backend.models import Project, SnakedispatchBackend
+from pypsa_app.backend.models import Project, SnakedispatchBackend, Visibility
 from pypsa_app.backend.services import project_workdir, workdir_git
 from pypsa_app.backend.services.project_workdir import project_dir
 from pypsa_app.backend.services.workspace import (
@@ -541,7 +541,7 @@ def _cloned_project(db, tmp_path, *, visibility=None) -> uuid.UUID:
     """A project with a real workflow clone (a committed Snakefile) and a pin."""
     project = Project(user_id=_only_user(db), name="p")
     if visibility is not None:
-        project.visibility = visibility
+        project.instance_visible = visibility == Visibility.PUBLIC
     db.add(project)
     db.commit()
     project_id = project.id

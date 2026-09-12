@@ -12,15 +12,17 @@ from pytest_alembic.tests import (  # noqa: F401
     test_single_head_revision,
     test_upgrade,
 )
-from sqlalchemy import Engine, text
+from sqlalchemy import Engine, select, text
 
 import pypsa_app.backend.settings as settings_module
+from pypsa_app.backend.database import new_session
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.migrations import (
     SchemaDriftError,
     run_migrations,
     verify_schema,
 )
+from pypsa_app.backend.models import Project, User
 
 
 def test_verify_schema_passes_on_a_freshly_migrated_database(
@@ -67,7 +69,7 @@ def test_run_migrations_refuses_an_unknown_stamped_revision(
 
     message = str(excinfo.value)
     assert "deadbeef" in message
-    assert "0004" in message  # the head this build knows
+    assert "0005" in message  # the head this build knows
 
 
 def _point_settings_at(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -108,3 +110,13 @@ def test_startup_boots_over_a_clean_database(
         # through.
         body = client.get("/health").json()
         assert body["checks"]["database"]["status"] == "healthy"
+
+    # ensure_system_user runs in this same lifespan (local mode, auth off),
+    # and it is one of the paths that must leave the system user with a
+    # personal project (services/project.py's ensure_personal_project).
+    with new_session() as db:
+        system = db.scalar(select(User).where(User.username == "system"))
+        assert system is not None
+        project = db.scalar(select(Project).where(Project.user_id == system.id))
+        assert project is not None
+        assert project.is_personal is True

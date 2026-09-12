@@ -33,7 +33,6 @@ from pypsa_app.backend.models import (
     User,
     UserRole,
     UserStatus,
-    Visibility,
 )
 from pypsa_app.backend.referee.report import report_scaffold
 from pypsa_app.backend.services.agent.bundle import (
@@ -279,9 +278,7 @@ def _add_backend(
 
 
 def _registered_project(db: Session, user: User, repo: Path) -> Project:
-    project = Project(
-        user_id=user.id, name="p", visibility=Visibility.PRIVATE, path=str(repo)
-    )
+    project = Project(user_id=user.id, name="p", path=str(repo))
     db.add(project)
     db.commit()
     db.refresh(project)

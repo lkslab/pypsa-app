@@ -1,0 +1,304 @@
+"""policy.py: the pure project-membership matrix every project route sits on.
+
+Replaces test_resource_authorization.py's old project-visibility assertions
+(that file is adapted, not deleted, until Task 3 removes it outright). Most
+cases here need no database at all: effective_role/satisfies/membership_role
+read an in-memory Project with its members already attached, the way
+api/deps.py's load_project eager-loads them. Only visible_projects_clause is a
+SQL twin and needs one.
+"""
+
+import uuid
+from collections.abc import Iterator
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from pypsa_app.backend.database import new_session
+from pypsa_app.backend.models import (
+    Project,
+    ProjectMember,
+    ProjectRole,
+    User,
+    UserRole,
+    UserStatus,
+)
+from pypsa_app.backend.policy import (
+    ROLE_RANK,
+    Access,
+    effective_role,
+    membership_role,
+    satisfies,
+    visible_projects_clause,
+)
+from tests.helpers.users import add_member, add_project, add_user
+
+
+def user(
+    role: UserRole = UserRole.MEMBER, status: UserStatus = UserStatus.ACTIVE
+) -> User:
+    u = User(username=f"u-{uuid.uuid4().hex[:8]}", role=role, status=status)
+    u.id = uuid.uuid4()
+    return u
+
+
+def project(*, instance_visible: bool = False) -> Project:
+    p = Project(name="p", instance_visible=instance_visible)
+    p.id = uuid.uuid4()
+    return p
+
+
+def membered(p: Project, u: User, role: ProjectRole) -> Project:
+    p.members.append(ProjectMember(project_id=p.id, user_id=u.id, role=role))
+    return p
+
+
+@pytest.fixture
+def db(app_factory) -> Iterator[Session]:
+    app_factory()
+    with new_session() as session:
+        yield session
+
+
+# --- effective_role: the matrix -------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("member_role", "instance_visible", "user_role", "status", "expected"),
+    [
+        # no membership row at all
+        (
+            None,
+            False,
+            UserRole.MEMBER,
+            UserStatus.ACTIVE,
+            Access(role=None, via_admin=False),
+        ),
+        (
+            None,
+            True,
+            UserRole.MEMBER,
+            UserStatus.ACTIVE,
+            Access(role=ProjectRole.VIEWER, via_admin=False),
+        ),
+        (
+            None,
+            False,
+            UserRole.ADMIN,
+            UserStatus.ACTIVE,
+            Access(role=ProjectRole.OWNER, via_admin=True),
+        ),
+        (
+            None,
+            True,
+            UserRole.ADMIN,
+            UserStatus.ACTIVE,
+            Access(role=ProjectRole.OWNER, via_admin=True),
+        ),
+        (
+            None,
+            False,
+            UserRole.MEMBER,
+            UserStatus.PENDING,
+            Access(role=None, via_admin=False),
+        ),
+        (
+            None,
+            False,
+            UserRole.MEMBER,
+            UserStatus.DISABLED,
+            Access(role=None, via_admin=False),
+        ),
+        (
+            None,
+            True,
+            UserRole.ADMIN,
+            UserStatus.DISABLED,
+            Access(role=None, via_admin=False),
+        ),
+        # an explicit membership row, at every rank, for both a plain member
+        # and an admin -- the row wins over the admin bypass either way
+        (
+            ProjectRole.VIEWER,
+            False,
+            UserRole.MEMBER,
+            UserStatus.ACTIVE,
+            Access(role=ProjectRole.VIEWER, via_admin=False),
+        ),
+        (
+            ProjectRole.EDITOR,
+            False,
+            UserRole.MEMBER,
+            UserStatus.ACTIVE,
+            Access(role=ProjectRole.EDITOR, via_admin=False),
+        ),
+        (
+            ProjectRole.OWNER,
+            False,
+            UserRole.MEMBER,
+            UserStatus.ACTIVE,
+            Access(role=ProjectRole.OWNER, via_admin=False),
+        ),
+        (
+            ProjectRole.VIEWER,
+            False,
+            UserRole.ADMIN,
+            UserStatus.ACTIVE,
+            Access(role=ProjectRole.VIEWER, via_admin=False),
+        ),
+        (
+            ProjectRole.EDITOR,
+            False,
+            UserRole.ADMIN,
+            UserStatus.ACTIVE,
+            Access(role=ProjectRole.EDITOR, via_admin=False),
+        ),
+        (
+            ProjectRole.OWNER,
+            True,
+            UserRole.MEMBER,
+            UserStatus.ACTIVE,
+            Access(role=ProjectRole.OWNER, via_admin=False),
+        ),
+        # status gates a membership row too
+        (
+            ProjectRole.OWNER,
+            False,
+            UserRole.MEMBER,
+            UserStatus.PENDING,
+            Access(role=None, via_admin=False),
+        ),
+        (
+            ProjectRole.OWNER,
+            False,
+            UserRole.ADMIN,
+            UserStatus.DISABLED,
+            Access(role=None, via_admin=False),
+        ),
+    ],
+)
+def test_effective_role_matrix(
+    member_role: ProjectRole | None,
+    *,
+    instance_visible: bool,
+    user_role: UserRole,
+    status: UserStatus,
+    expected: Access,
+) -> None:
+    u = user(role=user_role, status=status)
+    p = project(instance_visible=instance_visible)
+    if member_role is not None:
+        membered(p, u, member_role)
+
+    assert effective_role(u, p) == expected
+
+
+def test_admin_with_an_explicit_editor_row_resolves_editor_not_owner() -> None:
+    admin = user(UserRole.ADMIN)
+    p = membered(project(), admin, ProjectRole.EDITOR)
+
+    access = effective_role(admin, p)
+
+    assert access == Access(role=ProjectRole.EDITOR, via_admin=False)
+
+
+def test_admin_without_a_row_resolves_owner_via_admin() -> None:
+    admin = user(UserRole.ADMIN)
+    p = project()
+
+    access = effective_role(admin, p)
+
+    assert access == Access(role=ProjectRole.OWNER, via_admin=True)
+
+
+def test_disabled_admin_resolves_no_access() -> None:
+    admin = user(UserRole.ADMIN, UserStatus.DISABLED)
+    p = project()
+
+    assert effective_role(admin, p) == Access(role=None, via_admin=False)
+
+
+def test_local_modes_synthetic_system_admin_gets_the_same_admin_bypass() -> None:
+    """No mode branch lives in policy.py: the "system" admin is just an admin."""
+    system = User(username="system", role=UserRole.ADMIN, status=UserStatus.ACTIVE)
+    system.id = uuid.uuid4()
+    p = project()
+
+    assert effective_role(system, p) == Access(role=ProjectRole.OWNER, via_admin=True)
+
+
+# --- membership_role: the row alone, no admin or visibility bypass --------
+
+
+def test_membership_role_ignores_admin_and_instance_visible() -> None:
+    admin = user(UserRole.ADMIN)
+    p = project(instance_visible=True)
+
+    assert membership_role(admin, p) is None
+
+
+def test_membership_role_returns_the_explicit_row() -> None:
+    member = user()
+    p = membered(project(), member, ProjectRole.EDITOR)
+
+    assert membership_role(member, p) == ProjectRole.EDITOR
+
+
+# --- satisfies: viewer < editor < owner -----------------------------------
+
+
+def test_satisfies_orders_the_ladder() -> None:
+    assert (
+        ROLE_RANK[ProjectRole.VIEWER]
+        < ROLE_RANK[ProjectRole.EDITOR]
+        < ROLE_RANK[ProjectRole.OWNER]
+    )
+
+    assert satisfies(Access(ProjectRole.OWNER), ProjectRole.VIEWER)
+    assert satisfies(Access(ProjectRole.OWNER), ProjectRole.EDITOR)
+    assert satisfies(Access(ProjectRole.OWNER), ProjectRole.OWNER)
+    assert satisfies(Access(ProjectRole.EDITOR), ProjectRole.VIEWER)
+    assert not satisfies(Access(ProjectRole.EDITOR), ProjectRole.OWNER)
+    assert not satisfies(Access(ProjectRole.VIEWER), ProjectRole.EDITOR)
+    assert not satisfies(Access(None), ProjectRole.VIEWER)
+
+
+# --- visible_projects_clause: the SQL twin --------------------------------
+
+
+def test_visible_projects_clause_agrees_with_effective_role_row_by_row(
+    db: Session,
+) -> None:
+    owner = add_user(db)
+    viewer = add_user(db)
+    stranger = add_user(db)
+    admin = add_user(db, role=UserRole.ADMIN)
+
+    mine = add_project(db, owner, name="mine")
+    add_member(db, mine, viewer, ProjectRole.VIEWER)
+    visible_to_all = add_project(db, owner, instance_visible=True, name="open")
+    private_to_others = add_project(db, owner, name="private")
+
+    for caller in (owner, viewer, stranger, admin):
+        visible_ids = set(
+            db.scalars(select(Project.id).where(visible_projects_clause(caller))).all()
+        )
+        for candidate in (mine, visible_to_all, private_to_others):
+            db.refresh(candidate)
+            expected = effective_role(caller, candidate).role is not None
+            assert (candidate.id in visible_ids) is expected, (
+                caller.username,
+                candidate.name,
+            )
+
+
+def test_visible_projects_clause_admin_sees_everything(db: Session) -> None:
+    owner = add_user(db)
+    admin = add_user(db, role=UserRole.ADMIN)
+    add_project(db, owner, name="a")
+    add_project(db, owner, name="b")
+
+    visible = db.scalars(select(Project).where(visible_projects_clause(admin))).all()
+
+    assert len(visible) == 2

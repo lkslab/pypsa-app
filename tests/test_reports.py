@@ -68,7 +68,9 @@ def add_network(
 def add_project(
     db: Session, owner: User, visibility: Visibility = Visibility.PRIVATE
 ) -> Project:
-    project = Project(user_id=owner.id, name="p", visibility=visibility)
+    project = Project(
+        user_id=owner.id, name="p", instance_visible=visibility == Visibility.PUBLIC
+    )
     db.add(project)
     db.commit()
     return project

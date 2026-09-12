@@ -2980,10 +2980,6 @@
       "minLength": 1,
       "title": "Name",
       "type": "string"
-     },
-     "visibility": {
-      "$ref": "#/components/schemas/Visibility",
-      "default": "private"
      }
     },
     "required": [
@@ -3123,7 +3119,7 @@
     "type": "object"
    },
    "ProjectResponse": {
-    "description": "Project API response",
+    "description": "Project API response.\n\nCarries no ``user_id``: with membership roles a project can have more than\none owner, so \"who can I treat as the owner\" is ``effective_role``/\n``via_admin``, resolved for the caller that fetched this response, not a\nsingle stored id.",
     "properties": {
      "created_at": {
       "format": "date-time",
@@ -3141,10 +3137,23 @@
       ],
       "title": "Description"
      },
+     "effective_role": {
+      "$ref": "#/components/schemas/ProjectRole"
+     },
      "id": {
       "format": "uuid",
       "title": "Id",
       "type": "string"
+     },
+     "instance_visible": {
+      "default": false,
+      "title": "Instance Visible",
+      "type": "boolean"
+     },
+     "is_personal": {
+      "default": false,
+      "title": "Is Personal",
+      "type": "boolean"
      },
      "name": {
       "title": "Name",
@@ -3171,14 +3180,10 @@
       "title": "Updated At",
       "type": "string"
      },
-     "user_id": {
-      "format": "uuid",
-      "title": "User Id",
-      "type": "string"
-     },
-     "visibility": {
-      "$ref": "#/components/schemas/Visibility",
-      "default": "private"
+     "via_admin": {
+      "default": false,
+      "title": "Via Admin",
+      "type": "boolean"
      },
      "workflow_ref": {
       "anyOf": [
@@ -3216,13 +3221,23 @@
     },
     "required": [
      "id",
-     "user_id",
      "name",
+     "effective_role",
      "created_at",
      "updated_at"
     ],
     "title": "ProjectResponse",
     "type": "object"
+   },
+   "ProjectRole": {
+    "description": "A user's project-scoped role, gating what they may do within it.\n\nRanked viewer < editor < owner (``policy.ROLE_RANK``), resolved for a given\n(user, project) pair by ``policy.effective_role``, never read off a row\ndirectly outside that module.",
+    "enum": [
+     "owner",
+     "editor",
+     "viewer"
+    ],
+    "title": "ProjectRole",
+    "type": "string"
    },
    "ProjectRunRef": {
     "properties": {
@@ -3291,6 +3306,17 @@
       ],
       "title": "Description"
      },
+     "instance_visible": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Instance Visible"
+     },
      "name": {
       "anyOf": [
        {
@@ -3303,16 +3329,6 @@
        }
       ],
       "title": "Name"
-     },
-     "visibility": {
-      "anyOf": [
-       {
-        "$ref": "#/components/schemas/Visibility"
-       },
-       {
-        "type": "null"
-       }
-      ]
      }
     },
     "title": "ProjectUpdate",
@@ -9657,7 +9673,7 @@
    },
    "post": {
     "description": "Create a project owned by the caller.",
-    "operationId": "create_project_api_v1_projects__post",
+    "operationId": "create_project_endpoint_api_v1_projects__post",
     "requestBody": {
      "content": {
       "application/json": {
@@ -9690,7 +9706,7 @@
       "description": "Validation Error"
      }
     },
-    "summary": "Create Project",
+    "summary": "Create Project Endpoint",
     "tags": [
      "projects"
     ]
@@ -9750,7 +9766,7 @@
   },
   "/api/v1/projects/register": {
    "post": {
-    "description": "Adopt a local directory as a project, cloning a workflow into it first.\n\nWithout a workflow this is synchronous, the directory is already a\ncheckout. With one, the clone runs as a background task and the response\nis the usual queued envelope.",
+    "description": "Adopt a local directory as a project, cloning a workflow into it first.\n\nWithout a workflow this is synchronous, the directory is already a\ncheckout. With one, the clone runs as a background task and the response\nis the usual queued envelope. Either way register_project_dir leaves the\ncaller as an owner (register_project_dir writes the membership itself, or\n_reattach adds one), so the response's access is always a real owner role.",
     "operationId": "register_project_api_v1_projects_register_post",
     "requestBody": {
      "content": {
@@ -9802,7 +9818,7 @@
   },
   "/api/v1/projects/{project_id}": {
    "delete": {
-    "description": "Delete a project and everything in it.\n\nA registered project's directory is the user's, so deleting one only\nforgets it, the rows go and nothing inside the directory is touched.",
+    "description": "Delete a project and everything in it.\n\nA registered project's directory is the user's, so deleting one only\nforgets it, the rows go and nothing inside the directory is touched. A\npersonal project refuses instead: it cascades away with the user, never on\nits own. Checked ahead of the try below, so PersonalProjectError (409)\nis never mistaken for the cascade's own failure (500).",
     "operationId": "delete_project_api_v1_projects__project_id__delete",
     "parameters": [
      {
@@ -9890,7 +9906,7 @@
     ]
    },
    "patch": {
-    "description": "Update project properties. Only owner or admin can update.",
+    "description": "Update project properties. Owner (or admin) only.\n\nA personal project keeps its description and instance_visible editable,\nbut refuses a rename, matching delete_project's refusal below.",
     "operationId": "update_project_api_v1_projects__project_id__patch",
     "parameters": [
      {

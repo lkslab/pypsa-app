@@ -25,7 +25,6 @@ from pypsa_app.backend.models import (
     Permission,
     Run,
     User,
-    Visibility,
 )
 from pypsa_app.backend.permissions import has_permission
 from pypsa_app.backend.referee.verdict import Stage
@@ -87,7 +86,7 @@ def _readable_session(db: Session, user: User, session_id: uuid.UUID) -> AgentSe
         or (
             session.project_id is not None
             and session.project is not None
-            and session.project.visibility == Visibility.PUBLIC
+            and session.project.instance_visible
         )
     )
     if not readable:

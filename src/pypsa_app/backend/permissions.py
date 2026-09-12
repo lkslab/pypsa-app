@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import ColumnElement, Select, and_, case, func, or_
+from sqlalchemy import ColumnElement, Select, and_, case, or_
 
 from pypsa_app.backend.models import (
     Network,
@@ -67,18 +67,6 @@ def has_permission(user: User, permission: Permission) -> bool:
     return permission in get_user_permissions(user)
 
 
-def effective_visibility(resource: Network | Run | Project) -> Visibility:
-    """The visibility that actually governs a resource.
-
-    A project has no project of its own, so it answers with its column. For its
-    members the rule lives on the model (ProjectScoped), where serialization
-    reads it too.
-    """
-    if isinstance(resource, Project):
-        return resource.visibility
-    return resource.effective_visibility
-
-
 def join_project[T: Select[Any]](query: T, model: type[Network | Run]) -> T:
     """Outerjoin the owning project, so effective_visibility_clause can read it.
 
@@ -95,10 +83,13 @@ def effective_visibility_clause(model: type[Network | Run]) -> ColumnElement[boo
     when its own column is, so a list agrees with can_access row by row. Written
     out rather than as a coalesce because an unresolvable project has to fail
     closed here too, and a missing join row makes the second arm NULL, not true.
+
+    Bridge: ``Project.instance_visible`` stands in for the project's own
+    visibility until Tasks 3-4 cut networks and runs over to project roles.
     """
     return or_(
         and_(model.project_id.is_(None), model.visibility == Visibility.PUBLIC),
-        Project.visibility == Visibility.PUBLIC,
+        Project.instance_visible.is_(True),
     )
 
 
@@ -112,19 +103,25 @@ def effective_visibility_column(
     """
     return case(
         (model.project_id.is_(None), model.visibility),
-        else_=func.coalesce(Project.visibility, Visibility.PRIVATE.value),
+        (Project.instance_visible.is_(True), Visibility.PUBLIC.value),
+        else_=Visibility.PRIVATE.value,
     )
 
 
-def can_access(user: User, resource: Network | Run | Project) -> bool:
+def can_access(user: User, resource: Network | Run) -> bool:
     """Can user view this resource? True if public, owner, or admin."""
     return (
-        effective_visibility(resource) == Visibility.PUBLIC
+        resource.effective_visibility == Visibility.PUBLIC
         or resource.user_id == user.id
         or is_admin(user)
     )
 
 
 def can_modify(user: User, resource: Network | Run | Project) -> bool:
-    """Can user modify this resource? True if owner or admin."""
+    """Can user modify this resource? True if owner or admin.
+
+    Still ownership-only for a ``Project`` (routes/runs.py's project-attach
+    check): membership-role gating for projects lives in ``policy.py`` and
+    ``api/deps.py``'s ``require_project``, not here.
+    """
     return resource.user_id == user.id or is_admin(user)

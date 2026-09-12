@@ -13,6 +13,8 @@ from pypsa_app.backend.models import (
     Network,
     Permission,
     Project,
+    ProjectMember,
+    ProjectRole,
     Report,
     Run,
     RunStatus,
@@ -24,12 +26,12 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.permissions import (
     can_access,
     can_modify,
-    effective_visibility,
     get_role_permissions,
     has_permission,
     is_admin,
     permission_names_for_role,
 )
+from pypsa_app.backend.policy import Access, effective_role
 
 
 def user(
@@ -41,7 +43,12 @@ def user(
 
 
 def project(owner: User, visibility: Visibility = Visibility.PRIVATE) -> Project:
-    p = Project(user_id=owner.id, name="p", visibility=visibility)
+    # Bridge (Task 2): Project no longer carries its own Visibility, only the
+    # boolean instance_visible ProjectScoped.effective_visibility maps back
+    # onto PUBLIC/PRIVATE for the networks/runs still tested below.
+    p = Project(
+        user_id=owner.id, name="p", instance_visible=visibility == Visibility.PUBLIC
+    )
     p.id = uuid.uuid4()
     return p
 
@@ -171,7 +178,7 @@ def test_a_private_project_hides_a_resource_that_is_public_on_its_own(
 ) -> None:
     resource = attach(make(owner, Visibility.PUBLIC), project(owner))
 
-    assert effective_visibility(resource) == Visibility.PRIVATE
+    assert resource.effective_visibility == Visibility.PRIVATE
     assert not can_access(stranger, resource)
 
 
@@ -183,7 +190,7 @@ def test_a_public_project_shows_a_resource_that_is_private_on_its_own(
         make(owner, Visibility.PRIVATE), project(owner, Visibility.PUBLIC)
     )
 
-    assert effective_visibility(resource) == Visibility.PUBLIC
+    assert resource.effective_visibility == Visibility.PUBLIC
     assert can_access(stranger, resource)
 
 
@@ -195,7 +202,7 @@ def test_detaching_reverts_to_the_resource_s_own_visibility(
     attach(resource, None)
 
     assert resource.visibility == Visibility.PUBLIC
-    assert effective_visibility(resource) == Visibility.PUBLIC
+    assert resource.effective_visibility == Visibility.PUBLIC
     assert can_access(stranger, resource)
 
 
@@ -216,20 +223,31 @@ def test_an_unresolvable_project_fails_closed(make, owner, stranger) -> None:
     resource.project_id = uuid.uuid4()
     resource.project = None
 
-    assert effective_visibility(resource) == Visibility.PRIVATE
+    assert resource.effective_visibility == Visibility.PRIVATE
     assert not can_access(stranger, resource)
 
 
-def test_projects_carry_the_same_ladder_as_networks(owner, stranger, admin) -> None:
+def test_projects_carry_a_role_ladder_not_can_access(owner, stranger, admin) -> None:
+    """A Project is no longer authorized through can_access/can_modify (Task 2):
+    it isn't even in their type union anymore. policy.effective_role/satisfies
+    is the replacement, exercised in full in test_policy.py; this just checks
+    the two moved together rather than can_access silently starting to accept
+    a Project again."""
     private, public = project(owner), project(owner, Visibility.PUBLIC)
+    # create_project always adds this row; built by hand here since this
+    # module's project() doesn't go through that service.
+    private.members.append(ProjectMember(user_id=owner.id, role=ProjectRole.OWNER))
 
-    assert can_access(owner, private)
-    assert can_modify(owner, private)
-    assert not can_access(stranger, private)
-    assert can_access(stranger, public)
-    assert not can_modify(stranger, public)
-    assert can_access(admin, private)
-    assert can_modify(admin, private)
+    assert effective_role(owner, private) == Access(
+        role=ProjectRole.OWNER, via_admin=False
+    )
+    assert effective_role(stranger, private) == Access(role=None, via_admin=False)
+    assert effective_role(stranger, public) == Access(
+        role=ProjectRole.VIEWER, via_admin=False
+    )
+    assert effective_role(admin, private) == Access(
+        role=ProjectRole.OWNER, via_admin=True
+    )
 
 
 def test_only_admin_manages_everyone_s_projects(admin) -> None:

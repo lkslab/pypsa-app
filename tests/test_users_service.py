@@ -11,12 +11,15 @@ from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from sqlalchemy import event, select
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.auth.password import hash_password, verify_password
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
     Network,
+    Project,
+    ProjectRole,
     Run,
     SnakedispatchBackend,
     User,
@@ -26,6 +29,7 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.pagination import FilteredListParams
 from pypsa_app.backend.schemas.auth import UserCreate
 from pypsa_app.backend.services import users as users_service
+from tests.helpers.users import add_member, add_project
 
 GOOD_PASSWORD = "correct-horse"
 
@@ -223,6 +227,21 @@ def test_create_user_succeeds_with_member_role_and_is_active(db: Session) -> Non
     assert verify_password(GOOD_PASSWORD, user.password_hash)
 
 
+def test_create_user_also_creates_their_personal_project(db: Session) -> None:
+    actor = _system_admin(db)
+
+    user = users_service.create_user(
+        db,
+        UserCreate(username="alice", password=GOOD_PASSWORD, email="alice@example.com"),
+        actor=actor,
+    )
+
+    project = db.scalar(select(Project).where(Project.user_id == user.id))
+    assert project is not None
+    assert project.is_personal is True
+    assert project.name == "Personal"
+
+
 # --- update_role ------------------------------------------------------------
 
 
@@ -399,6 +418,64 @@ def test_delete_user_removes_row_and_returns_username(db: Session) -> None:
 
     assert username == "alice"
     assert db.get(User, user_id) is None
+
+
+def test_delete_user_takes_their_personal_project_with_them(db: Session) -> None:
+    """No relationship carries this, it exercises the schema's ON DELETE CASCADE
+    on ``projects.user_id`` -- see test_federated_identity.py's
+    test_user_delete_cascades_the_identity_row for why the pragma dance below
+    is needed to see it fire on sqlite at all."""
+    admin = _system_admin(db)
+    user = users_service.create_user(
+        db,
+        UserCreate(username="alice", password=GOOD_PASSWORD, email="a@example.com"),
+        actor=admin,
+    )
+    personal = db.scalar(select(Project).where(Project.user_id == user.id))
+    assert personal is not None
+    personal_id, user_id, admin_id = personal.id, user.id, admin.id
+
+    db.close()
+    engine = db.get_bind()
+    engine.dispose()
+    event.listen(
+        engine,
+        "connect",
+        lambda dbapi_conn, _rec: dbapi_conn.execute("PRAGMA foreign_keys=ON"),
+    )
+
+    users_service.delete_user(db, db.get(User, user_id), actor=db.get(User, admin_id))
+
+    assert db.get(Project, personal_id) is None
+
+
+def test_delete_user_sole_owner_of_two_projects_is_409_with_the_count(
+    db: Session,
+) -> None:
+    admin = _system_admin(db)
+    user = _seed_user(db, "alice", email="alice@example.com")
+    add_project(db, user, name="one")
+    add_project(db, user, name="two")
+
+    with pytest.raises(users_service.UserAdminError) as exc_info:
+        users_service.delete_user(db, user, actor=admin)
+
+    assert exc_info.value.status_code == 409
+    assert exc_info.value.detail == "User is the sole owner of 2 projects"
+
+
+def test_delete_user_co_owned_project_does_not_block_delete(db: Session) -> None:
+    """A project with another OWNER row is not "sole owned", so it does not
+    count toward the refusal below, unlike test_delete_user_sole_owner_of_two_
+    projects_is_409_with_the_count's projects."""
+    admin = _system_admin(db)
+    user = _seed_user(db, "alice", email="alice@example.com")
+    project = add_project(db, user, name="shared")
+    add_member(db, project, admin, ProjectRole.OWNER)
+
+    username = users_service.delete_user(db, user, actor=admin)
+
+    assert username == "alice"
 
 
 # --- get_backend_or_raise / get_user_or_raise ----------------------------------

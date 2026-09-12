@@ -21,7 +21,6 @@ from pypsa_app.backend.models import (
     User,
     UserRole,
     UserStatus,
-    Visibility,
 )
 from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.agent.client import TurnEvent
@@ -430,7 +429,6 @@ async def test_start_turn_passes_session_project_into_payload(
     project = Project(
         user_id=test_user.id,
         name="p",
-        visibility=Visibility.PRIVATE,
         workflow_url="https://github.com/PyPSA/pypsa-eur",
     )
     db.add(project)
@@ -790,7 +788,7 @@ def _make_local_repo(tmp_path: Path) -> str:
 
 def _cloned_project(db: Session, user: User, tmp_path: Path) -> Project:
     """A project whose workdir is a real workflow clone with a pin."""
-    project = Project(user_id=user.id, name="p", visibility=Visibility.PRIVATE)
+    project = Project(user_id=user.id, name="p")
     db.add(project)
     db.commit()
     origin = _make_local_repo(tmp_path)

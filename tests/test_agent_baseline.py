@@ -30,7 +30,6 @@ from pypsa_app.backend.models import (
     User,
     UserRole,
     UserStatus,
-    Visibility,
 )
 from pypsa_app.backend.services.agent.baseline import (
     BaselineError,
@@ -99,7 +98,7 @@ def _materialize_config_default(root: Path) -> None:
 def project_env(app: FastAPI, db: Session) -> tuple[Session, Project]:
     """A provisioned project with a materialized workdir, ready for overlays."""
     user = db.scalar(select(User).where(User.username == "system"))
-    project = Project(user_id=user.id, name="p", visibility=Visibility.PRIVATE)
+    project = Project(user_id=user.id, name="p")
     db.add(project)
     db.commit()
     db.refresh(project)
@@ -281,9 +280,7 @@ async def test_ensure_baseline_supersedes_a_failed_run(
 ) -> None:
     user = db.scalar(select(User).where(User.username == "system"))
     repo = _local_git_repo(tmp_path)
-    project = Project(
-        user_id=user.id, name="p", visibility=Visibility.PRIVATE, path=str(repo)
-    )
+    project = Project(user_id=user.id, name="p", path=str(repo))
     db.add(project)
     db.flush()
     session = AgentSession(user_id=user.id, project_id=project.id)
@@ -316,9 +313,7 @@ async def test_ensure_baseline_missing_registered_dir_error_omits_the_path(
     root = tmp_path / "unlinked-repo"
     root.mkdir()
     _materialize_config_default(root)
-    project = Project(
-        user_id=user.id, name="p", visibility=Visibility.PRIVATE, path=str(root)
-    )
+    project = Project(user_id=user.id, name="p", path=str(root))
     db.add(project)
     db.flush()
     session = AgentSession(user_id=user.id, project_id=project.id)
@@ -348,9 +343,7 @@ async def test_ensure_baseline_missing_registered_dir_error_omits_the_path(
 def _mint_turn_with_registered_project(
     db: Session, user: User, repo: Path
 ) -> tuple[str, Project]:
-    project = Project(
-        user_id=user.id, name="p", visibility=Visibility.PRIVATE, path=str(repo)
-    )
+    project = Project(user_id=user.id, name="p", path=str(repo))
     db.add(project)
     db.flush()
     session = AgentSession(user_id=user.id, project_id=project.id)

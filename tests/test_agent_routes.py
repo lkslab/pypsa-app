@@ -349,7 +349,11 @@ def test_other_users_session_is_404(agent_client, other_user_client) -> None:
 
 def _put_in_project(db: Session, session_id: str, visibility: Visibility) -> None:
     session = db.get(AgentSession, uuid.UUID(session_id))
-    project = Project(user_id=session.user_id, name="p", visibility=visibility)
+    project = Project(
+        user_id=session.user_id,
+        name="p",
+        instance_visible=visibility == Visibility.PUBLIC,
+    )
     db.add(project)
     db.flush()
     session.project_id = project.id
@@ -422,7 +426,7 @@ def _caller(db: Session) -> User:
 
 
 def _add_project(db: Session, owner: User) -> Project:
-    project = Project(user_id=owner.id, name="p", visibility=Visibility.PRIVATE)
+    project = Project(user_id=owner.id, name="p")
     db.add(project)
     db.commit()
     return project
@@ -943,7 +947,6 @@ def _mint_turn_with_project(
     project = Project(
         user_id=user.id,
         name="p",
-        visibility=Visibility.PRIVATE,
         workflow_url=workflow_url,
     )
     db.add(project)

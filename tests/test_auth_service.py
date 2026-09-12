@@ -9,12 +9,13 @@ import uuid
 from collections.abc import Iterator
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.auth.password import hash_password, verify_password
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import User, UserRole, UserStatus
+from pypsa_app.backend.models import Project, User, UserRole, UserStatus
 from pypsa_app.backend.schemas.auth import LoginRequest, RegisterRequest, SetupRequest
 from pypsa_app.backend.services import auth as auth_service
 
@@ -64,6 +65,17 @@ def test_setup_creates_an_admin_with_a_hash(db: Session) -> None:
     assert user.status == UserStatus.ACTIVE
     assert user.password_hash is not None
     assert verify_password(GOOD_PASSWORD, user.password_hash)
+
+
+def test_setup_also_creates_a_personal_project(db: Session) -> None:
+    user = auth_service.setup(
+        db,
+        SetupRequest(username="root", email="root@example.com", password=GOOD_PASSWORD),
+    )
+
+    project = db.scalar(select(Project).where(Project.user_id == user.id))
+    assert project is not None
+    assert project.is_personal is True
 
 
 def test_second_setup_conflicts(db: Session) -> None:
@@ -129,6 +141,10 @@ def test_register_enabled_creates_a_pending_user_when_approval_is_on(
 
     assert result.user.status == UserStatus.PENDING
     assert result.user.role == UserRole.MEMBER
+    # Even a pending account gets one: it is never the caller's to withhold.
+    project = db.scalar(select(Project).where(Project.user_id == result.user.id))
+    assert project is not None
+    assert project.is_personal is True
 
 
 def test_register_creates_an_active_user_when_approval_is_off(

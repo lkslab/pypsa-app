@@ -29,8 +29,9 @@ from pypsa_app.backend.api.utils.streaming import (
     file_download_response,
     iter_upload_file,
 )
-from pypsa_app.backend.models import Network, Project, User
+from pypsa_app.backend.models import Network, Project, ProjectRole, User
 from pypsa_app.backend.pagination import FilteredListParams
+from pypsa_app.backend.policy import Access
 from pypsa_app.backend.process.command import GitError
 from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.schemas.network import NetworkResponse
@@ -56,9 +57,12 @@ from pypsa_app.backend.services.backend_registry import BackendRegistry
 from pypsa_app.backend.services.config_deviations import compute_deviations
 from pypsa_app.backend.services.network_import import commit_imported_network
 from pypsa_app.backend.services.project import (
+    PersonalProjectError,
+    create_project,
     delete_project_cascade,
     list_projects_page,
     project_contents,
+    project_response,
 )
 from pypsa_app.backend.services.project_registry import (
     browse_directory,
@@ -108,36 +112,30 @@ def list_projects(
     return list_projects_page(db, user, filters)
 
 
-@router.post("/", response_model=ProjectResponse, status_code=201)
-def create_project(
+@router.post("/", status_code=201)
+def create_project_endpoint(
     body: ProjectCreate,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
-) -> Project:
+) -> ProjectResponse:
     """Create a project owned by the caller."""
-    project = Project(
-        user_id=user.id,
-        name=body.name,
-        description=body.description,
-        visibility=body.visibility,
+    project = create_project(
+        db, owner=user, name=body.name, description=body.description
     )
-    db.add(project)
-    db.commit()
-    db.refresh(project)
-    return project
+    return project_response(project, Access(role=ProjectRole.OWNER, via_admin=False))
 
 
-@router.get("/{project_id}", response_model=ProjectResponse)
+@router.get("/{project_id}")
 def get_project(
-    auth: Annotated[Authorized[Project], Depends(require_project("read"))],
-) -> Project:
+    auth: Annotated[Authorized[Project], Depends(require_project())],
+) -> ProjectResponse:
     """Get a project by ID."""
-    return auth.model
+    return project_response(auth.model, auth.access)
 
 
 @router.get("/{project_id}/contents")
 def get_project_contents(
-    auth: Annotated[Authorized[Project], Depends(require_project("read"))],
+    auth: Annotated[Authorized[Project], Depends(require_project())],
     db: Annotated[Session, Depends(get_db)],
 ) -> ProjectContentsResponse:
     """Everything the project holds, as the delete dialog and outline need it."""
@@ -145,42 +143,53 @@ def get_project_contents(
     return ProjectContentsResponse.model_validate(contents, from_attributes=True)
 
 
-@router.patch("/{project_id}", response_model=ProjectResponse)
+@router.patch("/{project_id}")
 def update_project(
     body: ProjectUpdate,
-    auth: Annotated[Authorized[Project], Depends(require_project("modify"))],
+    auth: Annotated[Authorized[Project], Depends(require_project(ProjectRole.OWNER))],
     db: Annotated[Session, Depends(get_db)],
-) -> Project:
-    """Update project properties. Only owner or admin can update."""
+) -> ProjectResponse:
+    """Update project properties. Owner (or admin) only.
+
+    A personal project keeps its description and instance_visible editable,
+    but refuses a rename, matching delete_project's refusal below.
+    """
     project = auth.model
 
     # Presence rather than value. An explicit null clears the description,
     # while an absent field leaves what is there.
     sent = body.model_fields_set
     if body.name is not None:
+        if project.is_personal:
+            raise PersonalProjectError
         project.name = body.name
     if "description" in sent:
         project.description = body.description
-    if body.visibility is not None:
-        project.visibility = body.visibility
+    if body.instance_visible is not None:
+        project.instance_visible = body.instance_visible
 
     db.commit()
     db.refresh(project)
-    return project
+    return project_response(project, auth.access)
 
 
 @router.delete("/{project_id}")
 def delete_project(
-    auth: Annotated[Authorized[Project], Depends(require_project("modify"))],
+    auth: Annotated[Authorized[Project], Depends(require_project(ProjectRole.OWNER))],
     db: Annotated[Session, Depends(get_db)],
     registry: Annotated[BackendRegistry, Depends(get_backend_registry)],
 ) -> MessageResponse:
     """Delete a project and everything in it.
 
     A registered project's directory is the user's, so deleting one only
-    forgets it, the rows go and nothing inside the directory is touched.
+    forgets it, the rows go and nothing inside the directory is touched. A
+    personal project refuses instead: it cascades away with the user, never on
+    its own. Checked ahead of the try below, so PersonalProjectError (409)
+    is never mistaken for the cascade's own failure (500).
     """
     project = auth.model
+    if project.is_personal:
+        raise PersonalProjectError
     project_id = project.id
     registered = project.path is not None
     try:
@@ -206,12 +215,14 @@ async def register_project(
     body: ProjectRegisterRequest,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
-) -> Project | JSONResponse:
+) -> ProjectResponse | JSONResponse:
     """Adopt a local directory as a project, cloning a workflow into it first.
 
     Without a workflow this is synchronous, the directory is already a
     checkout. With one, the clone runs as a background task and the response
-    is the usual queued envelope.
+    is the usual queued envelope. Either way register_project_dir leaves the
+    caller as an owner (register_project_dir writes the membership itself, or
+    _reattach adds one), so the response's access is always a real owner role.
     """
     if body.workflow is not None:
         queued = await queue_task(
@@ -224,7 +235,8 @@ async def register_project(
             user_id=str(user.id),
         )
         return JSONResponse(status_code=202, content=queued.model_dump())
-    return await run_in_threadpool(register_project_dir, db, Path(body.path), user)
+    project = await run_in_threadpool(register_project_dir, db, Path(body.path), user)
+    return project_response(project, Access(role=ProjectRole.OWNER, via_admin=False))
 
 
 @local_router.get(
@@ -244,7 +256,7 @@ def browse_directories(
 @router.post("/{project_id}/workspace", status_code=202)
 async def create_project_workspace(
     body: WorkspaceCreateRequest,
-    auth: Annotated[Authorized[Project], Depends(require_project("modify"))],
+    auth: Annotated[Authorized[Project], Depends(require_project(ProjectRole.EDITOR))],
     db: Annotated[Session, Depends(get_db)],
 ) -> TaskQueuedResponse:
     """Clone and pin the project's workflow in the background. Once per project."""
@@ -270,7 +282,7 @@ async def create_project_workspace(
 
 @router.get("/{project_id}/workspace")
 def get_project_workspace(
-    auth: Annotated[Authorized[Project], Depends(require_project("read"))],
+    auth: Annotated[Authorized[Project], Depends(require_project())],
     db: Annotated[Session, Depends(get_db)],
 ) -> WorkspaceStatusResponse:
     """Report the workspace status, repairing a missing pin off the clone first."""
@@ -289,7 +301,7 @@ def get_project_workspace(
 
 @router.get("/{project_id}/diff")
 def get_project_diff(
-    auth: Annotated[Authorized[Project], Depends(require_project("read"))],
+    auth: Annotated[Authorized[Project], Depends(require_project())],
     db: Annotated[Session, Depends(get_db)],
     from_: Annotated[str | None, Query(alias="from")] = None,
     to: Annotated[str | None, Query()] = None,
@@ -326,7 +338,7 @@ def get_project_diff(
 
 @router.get("/{project_id}/diff/file", response_class=PlainTextResponse)
 def get_project_diff_file(
-    auth: Annotated[Authorized[Project], Depends(require_project("read"))],
+    auth: Annotated[Authorized[Project], Depends(require_project())],
     path: Annotated[str, Query(description="Workflow-relative file path")],
     from_: Annotated[str, Query(alias="from")],
     to: Annotated[str, Query()],
@@ -349,7 +361,7 @@ def get_project_diff_file(
 
 @router.get("/{project_id}/config/deviations")
 def get_project_config_deviations(
-    auth: Annotated[Authorized[Project], Depends(require_project("read"))],
+    auth: Annotated[Authorized[Project], Depends(require_project())],
     db: Annotated[Session, Depends(get_db)],
     configfile: Annotated[str, Query(description="Workflow-relative config path")],
 ) -> ConfigDeviationsResponse:
@@ -381,7 +393,7 @@ def get_project_config_deviations(
 
 @router.get("/{project_id}/workdir")
 def list_project_workdir(
-    auth: Annotated[Authorized[Project], Depends(require_project("read"))],
+    auth: Annotated[Authorized[Project], Depends(require_project())],
     path: Annotated[
         str, Query(description="Workdir-relative directory, default the root")
     ] = "",
@@ -402,7 +414,7 @@ def list_project_workdir(
 @router.get("/{project_id}/workdir/{path:path}")
 def download_project_workdir_file(
     path: Annotated[str, PathParam(description="File path relative to the workdir")],
-    auth: Annotated[Authorized[Project], Depends(require_project("read"))],
+    auth: Annotated[Authorized[Project], Depends(require_project())],
     output_format: Annotated[
         Literal["text"] | None,
         Query(alias="format", description="'text' for inline plain text"),
@@ -415,7 +427,7 @@ def download_project_workdir_file(
 
 @router.post("/{project_id}/workdir/files", status_code=201)
 def upload_project_workdir_file(
-    auth: Annotated[Authorized[Project], Depends(require_project("modify"))],
+    auth: Annotated[Authorized[Project], Depends(require_project(ProjectRole.EDITOR))],
     file: UploadFile,
     path: Annotated[str, Form(description="Workdir-relative destination")],
 ) -> WorkdirEntryResponse:
@@ -434,7 +446,7 @@ def upload_project_workdir_file(
 )
 def promote_project_network(
     body: PromoteRequest,
-    auth: Annotated[Authorized[Project], Depends(require_project("modify"))],
+    auth: Annotated[Authorized[Project], Depends(require_project(ProjectRole.EDITOR))],
     db: Annotated[Session, Depends(get_db)],
 ) -> Network:
     """Promote a produced network file into a project network, linking its run."""

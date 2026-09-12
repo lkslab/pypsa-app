@@ -20,7 +20,7 @@ from sqlalchemy import select
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import RegistrationError
-from pypsa_app.backend.models import Project, User, Visibility
+from pypsa_app.backend.models import Project, ProjectMember, ProjectRole, User
 from pypsa_app.backend.process.command import GitError
 from pypsa_app.backend.schemas.project import DirectoryEntry, DirectoryListingResponse
 from pypsa_app.backend.services import workdir_git
@@ -45,16 +45,19 @@ def register_project_dir(db: Session, path: Path, user: User) -> Project:
     """
     _validate_checkout(path)
 
-    project = _reattach(db, path)
+    project = _reattach(db, path, user)
     if project is None:
+        # Not services.project.create_project: that signature has no room for
+        # workflow_url/sha, and setting them in a second commit after it would
+        # open a window where a poller sees the row before they land.
         project = Project(
             user_id=user.id,
             name=path.name,
             path=str(path),
             workflow_url=workdir_git.origin_url(path),
             workflow_sha=workdir_git.head_sha_at(path),
-            visibility=Visibility.PRIVATE,
         )
+        project.members.append(ProjectMember(user_id=user.id, role=ProjectRole.OWNER))
         db.add(project)
         db.commit()
         db.refresh(project)
@@ -172,7 +175,7 @@ def _validate_clone_target(target: Path) -> None:
         raise RegistrationError(422, msg)
 
 
-def _reattach(db: Session, path: Path) -> Project | None:
+def _reattach(db: Session, path: Path, user: User) -> Project | None:
     """The project this directory already belongs to, repointed at ``path``.
 
     Two ways in. The directory carries a live identity (it was moved), or it
@@ -183,6 +186,10 @@ def _reattach(db: Session, path: Path) -> Project | None:
     unreadable one, or one naming a project that no longer exists, and no row
     owns its path, all of which fall back to registering fresh rather than
     failing on the unique path.
+
+    Either way, ``user`` ends up an owner: someone re-registering a directory
+    they hold no membership on (a fresh machine, a database restored without
+    them) is added as one rather than refused.
     """
     project_id = _stored_project_id(path)
     project = db.get(Project, project_id) if project_id is not None else None
@@ -194,6 +201,8 @@ def _reattach(db: Session, path: Path) -> Project | None:
             return None
         project.workflow_url = workdir_git.origin_url(path)
         project.workflow_sha = workdir_git.head_sha_at(path)
+    if not any(member.user_id == user.id for member in project.members):
+        project.members.append(ProjectMember(user_id=user.id, role=ProjectRole.OWNER))
     db.commit()
     db.refresh(project)
     return project

@@ -3,8 +3,8 @@
 import enum
 import logging
 from collections.abc import Callable, Generator
-from dataclasses import dataclass
-from typing import Literal, Protocol
+from dataclasses import dataclass, field
+from typing import Literal, Protocol, cast
 from uuid import UUID
 
 from fastapi import Depends, HTTPException, Path, Request
@@ -17,12 +17,12 @@ from pypsa_app.backend.models import (
     Network,
     Permission,
     Project,
+    ProjectRole,
     Report,
     Run,
     SnakedispatchBackend,
     User,
     UserStatus,
-    Visibility,
 )
 from pypsa_app.backend.permissions import (
     can_access,
@@ -30,6 +30,7 @@ from pypsa_app.backend.permissions import (
     has_permission,
     is_admin,
 )
+from pypsa_app.backend.policy import Access, effective_role, satisfies
 from pypsa_app.backend.services.agent.turns import TurnRegistry
 from pypsa_app.backend.services.backend_registry import BackendRegistry
 
@@ -112,10 +113,17 @@ AccessLevel = Literal["read", "modify"]
 
 @dataclass
 class Authorized[T]:
-    """Bundle of a resource and the authenticated user who accessed it."""
+    """Bundle of a resource, the authenticated user, and how they reached it.
+
+    ``access`` only carries a real resolution for a project (``require_project``);
+    every other resource dependency leaves it at its no-role default, since
+    networks and runs still authorize through ``can_access``/``can_modify``
+    until Tasks 3-4 cut them over to project roles too.
+    """
 
     model: T
     user: User
+    access: Access = field(default_factory=lambda: Access(role=None, via_admin=False))
 
 
 def load_run(db: Session, run_id: UUID) -> Run | None:
@@ -151,11 +159,15 @@ def load_network(db: Session, network_id: UUID) -> Network | None:
 
 
 def load_project(db: Session, project_id: UUID) -> Project | None:
-    """A project by id. Nothing to eager load, the response is flat."""
-    return db.get(Project, project_id)
+    """A project by id, with its membership rows eager-loaded for policy checks."""
+    return db.scalars(
+        select(Project)
+        .options(selectinload(Project.members))
+        .where(Project.id == project_id)
+    ).first()
 
 
-def _authorize_resource[T: Network | Run | Project](
+def _authorize_resource[T: Network | Run](
     db: Session,
     user: User | None,
     resource_id: UUID,
@@ -164,7 +176,7 @@ def _authorize_resource[T: Network | Run | Project](
     access: AccessLevel,
     not_found: str,
 ) -> Authorized[T]:
-    """The one authenticate->load->access ladder require_* share.
+    """The one authenticate->load->access ladder require_run/require_network share.
 
     No permission step: any active user may reach a resource dependency, and
     ownership/visibility (can_access/can_modify) decides from there. 404 on
@@ -223,24 +235,70 @@ def require_network(
     return _dep
 
 
+def audit_admin_override(user: User, project: Project, action: str) -> None:
+    """Log an admin resolving access to a project through the admin capability
+    alone, with no membership row of their own on it."""
+    logger.info(
+        "Admin override",
+        extra={
+            "admin_id": str(user.id),
+            "project_id": str(project.id),
+            "action": action,
+        },
+    )
+
+
+def resolve_access(
+    user: User,
+    project: Project | None,
+    minimum: ProjectRole,
+    *,
+    not_found: str,
+    request: Request,
+) -> Access:
+    """The project ladder every project route dependency shares.
+
+    404 when the project does not exist or the caller holds no role at all on
+    it, so a refused project cannot be told apart from a missing one. 403 once
+    a role exists but ranks below ``minimum``. An admin who resolved access
+    purely through the admin capability (no membership row) is audited, unless
+    this is a plain read of a project already open to everyone.
+    """
+    if project is None:
+        raise HTTPException(404, not_found)
+
+    access = effective_role(user, project)
+    if access.role is None:
+        raise HTTPException(404, not_found)
+    if not satisfies(access, minimum):
+        raise HTTPException(403, f"You need the {minimum.value} role on this project.")
+
+    if access.via_admin and (request.method != "GET" or not project.instance_visible):
+        audit_admin_override(
+            user, project, action=f"{request.method} {request.url.path}"
+        )
+
+    return access
+
+
 def require_project(
-    access: AccessLevel = "read",
+    minimum: ProjectRole = ProjectRole.VIEWER,
 ) -> Callable[..., Authorized[Project]]:
-    """Authenticate, fetch project, check access."""
+    """Authenticate, fetch project, resolve access at ``minimum`` role or above."""
 
     def _dep(
+        request: Request,
         project_id: UUID = Path(..., description="Project UUID"),
         db: Session = Depends(get_db),
-        user: User | None = Depends(get_current_user_optional),
+        user: User = Depends(get_active_user),
     ) -> Authorized[Project]:
-        return _authorize_resource(
-            db,
-            user,
-            project_id,
-            loader=load_project,
-            access=access,
-            not_found="Project not found",
+        project = load_project(db, project_id)
+        access = resolve_access(
+            user, project, minimum, not_found="Project not found", request=request
         )
+        # resolve_access raises above whenever project is None, so it is
+        # narrowed to Project by the time it is bundled below.
+        return Authorized(model=cast("Project", project), user=user, access=access)
 
     return _dep
 
@@ -322,7 +380,7 @@ def can_read_report(user: User, report: Report) -> bool:
     """
     if report.project_id is not None and report.project is not None:
         return (
-            report.project.visibility == Visibility.PUBLIC
+            report.project.instance_visible
             or report.user_id == user.id
             or is_admin(user)
         )
@@ -448,6 +506,7 @@ def get_user(
 __all__ = [
     "UNSET",
     "Authorized",
+    "audit_admin_override",
     "get_active_user",
     "get_backend",
     "get_backend_registry",
@@ -456,10 +515,12 @@ __all__ = [
     "get_turn_registry",
     "get_user",
     "load_networks",
+    "load_project",
     "require_network",
     "require_permission",
     "require_project",
     "require_report",
     "require_run",
+    "resolve_access",
     "resolve_project_assignment",
 ]

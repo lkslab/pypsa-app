@@ -118,8 +118,27 @@ class Visibility(enum.StrEnum):
     PRIVATE = "private"
 
 
+class ProjectRole(enum.StrEnum):
+    """A user's project-scoped role, gating what they may do within it.
+
+    Ranked viewer < editor < owner (``policy.ROLE_RANK``), resolved for a given
+    (user, project) pair by ``policy.effective_role``, never read off a row
+    directly outside that module.
+    """
+
+    OWNER = "owner"
+    EDITOR = "editor"
+    VIEWER = "viewer"
+
+
 class ProjectScoped:
-    """A resource whose project, while attached, decides who can read it."""
+    """A resource whose project, while attached, decides who can read it.
+
+    Bridge: until Tasks 3-4 cut networks and runs over to project roles, their
+    own ``visibility`` column keeps deciding access when detached, and
+    ``Project.instance_visible`` stands in for the project's own visibility
+    while attached.
+    """
 
     project_id: Mapped[uuid.UUID | None]
     project: Mapped["Project | None"]
@@ -138,7 +157,9 @@ class ProjectScoped:
             return self.visibility
         if self.project is None:
             return Visibility.PRIVATE
-        return self.project.visibility
+        return (
+            Visibility.PUBLIC if self.project.instance_visible else Visibility.PRIVATE
+        )
 
 
 class User(Base):
@@ -295,11 +316,16 @@ class Project(Base):
     # Ref the pin was resolved from, kept for display only.
     workflow_ref: Mapped[str | None] = mapped_column(String(255))
 
-    visibility: Mapped[Visibility] = mapped_column(
-        str_enum(Visibility, "visibility"),
-        default=Visibility.PRIVATE,
-        nullable=False,
-        index=True,
+    # Whether a viewer role is open to every active user with no membership row,
+    # the project's own analogue of the old per-row Visibility.PUBLIC.
+    instance_visible: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false(), nullable=False, index=True
+    )
+    # The one project every user gets for free, created alongside the account.
+    # Its name and existence are never the caller's to remove (services/project.py's
+    # PersonalProjectError), it just cascades away with the user.
+    is_personal: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false(), nullable=False
     )
 
     created_at: Mapped[datetime] = mapped_column(
@@ -312,6 +338,34 @@ class Project(Base):
         server_default=func.now(),
         nullable=False,
     )
+
+    members: Mapped[list["ProjectMember"]] = relationship(cascade="all, delete-orphan")
+
+
+class ProjectMember(Base):
+    """One user's explicit role on a project. Composite PK, no surrogate id.
+
+    Resolved by ``policy.effective_role``, never read directly at a call site:
+    a membership row is one input among status, admin capability and
+    ``Project.instance_visible``.
+    """
+
+    __tablename__ = "project_members"
+
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    role: Mapped[ProjectRole] = mapped_column(
+        str_enum(ProjectRole, "project_role"), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP, default=utcnow, server_default=func.now(), nullable=False
+    )
+
+    user: Mapped["User"] = relationship(foreign_keys=[user_id])
 
 
 report_networks = Table(

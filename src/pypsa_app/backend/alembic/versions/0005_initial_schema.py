@@ -1,8 +1,8 @@
 """initial schema
 
-Revision ID: 0004
+Revision ID: 0005
 Revises:
-Create Date: 2026-09-12 16:30:07.356738
+Create Date: 2026-09-12 17:27:01.516526
 
 """
 
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = "0004"
+revision: str = "0005"
 down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -117,9 +117,10 @@ def upgrade() -> None:
         sa.Column("workflow_sha", sa.String(length=40), nullable=True),
         sa.Column("workflow_ref", sa.String(length=255), nullable=True),
         sa.Column(
-            "visibility",
-            sa.Enum("public", "private", name="visibility"),
-            nullable=False,
+            "instance_visible", sa.Boolean(), server_default=sa.false(), nullable=False
+        ),
+        sa.Column(
+            "is_personal", sa.Boolean(), server_default=sa.false(), nullable=False
         ),
         sa.Column(
             "created_at",
@@ -137,10 +138,13 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("path"),
     )
-    op.create_index(op.f("ix_projects_user_id"), "projects", ["user_id"], unique=False)
     op.create_index(
-        op.f("ix_projects_visibility"), "projects", ["visibility"], unique=False
+        op.f("ix_projects_instance_visible"),
+        "projects",
+        ["instance_visible"],
+        unique=False,
     )
+    op.create_index(op.f("ix_projects_user_id"), "projects", ["user_id"], unique=False)
     op.create_table(
         "task_owners",
         sa.Column("task_id", sa.String(length=155), nullable=False),
@@ -216,6 +220,25 @@ def upgrade() -> None:
     )
     op.create_index(
         op.f("ix_agent_sessions_user_id"), "agent_sessions", ["user_id"], unique=False
+    )
+    op.create_table(
+        "project_members",
+        sa.Column("project_id", sa.Uuid(), nullable=False),
+        sa.Column("user_id", sa.Uuid(), nullable=False),
+        sa.Column(
+            "role",
+            sa.Enum("owner", "editor", "viewer", name="project_role"),
+            nullable=False,
+        ),
+        sa.Column(
+            "created_at",
+            sa.TIMESTAMP(),
+            server_default=sa.text("(CURRENT_TIMESTAMP)"),
+            nullable=False,
+        ),
+        sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
+        sa.PrimaryKeyConstraint("project_id", "user_id"),
     )
     op.create_table(
         "reports",

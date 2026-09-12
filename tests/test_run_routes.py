@@ -129,7 +129,9 @@ def test_list_runs_shape(app: FastAPI, db: Session) -> None:
 
 
 def add_project(db: Session, owner: User, visibility: Visibility) -> Project:
-    project = Project(user_id=owner.id, name="p", visibility=visibility)
+    project = Project(
+        user_id=owner.id, name="p", instance_visible=visibility == Visibility.PUBLIC
+    )
     db.add(project)
     db.commit()
     return project

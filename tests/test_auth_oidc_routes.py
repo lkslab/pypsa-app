@@ -27,7 +27,13 @@ from pypsa_app.backend.api.routes.auth_oidc import STATE_COOKIE_NAME
 from pypsa_app.backend.api.routes.auth_oidc import router as oidc_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.migrations import run_migrations
-from pypsa_app.backend.models import FederatedIdentity, User, UserRole, UserStatus
+from pypsa_app.backend.models import (
+    FederatedIdentity,
+    Project,
+    User,
+    UserRole,
+    UserStatus,
+)
 from pypsa_app.backend.settings import SESSION_COOKIE_NAME
 from tests.conftest import FakeSessionStore
 from tests.helpers.oidc import (
@@ -287,6 +293,9 @@ def test_first_login_jit_provisions_pending_and_redirects_with_error_pending(
         )
         assert identity is not None
         assert identity.user_id == user.id
+        project = s.scalar(select(Project).where(Project.user_id == user.id))
+        assert project is not None
+        assert project.is_personal is True
 
 
 @respx.mock
