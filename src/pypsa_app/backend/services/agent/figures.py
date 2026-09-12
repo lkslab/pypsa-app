@@ -180,15 +180,17 @@ def _render_failure_text(figure_id: str, error: str) -> str:
     )
 
 
-def _is_same_render_failure(message: AgentMessage, figure_id: str) -> bool:
-    """Whether `message` is already a render-failure report for this figure_id."""
+def _is_same_render_failure(message: AgentMessage, text: str) -> bool:
+    """Whether `message` already reports this exact render failure.
+
+    Compared in full (figure_id and error both), not just the figure_id
+    prefix: a changed error after a re-attach -- the model's fix didn't work,
+    or failed differently -- must still reach the model as a new event.
+    """
     parts = message.parts.get("parts", []) if isinstance(message.parts, dict) else []
     if not parts:
         return False
-    text = parts[0].get("text")
-    return isinstance(text, str) and text.startswith(
-        f"Figure {figure_id} failed to render in the browser:"
-    )
+    return bool(parts[0].get("text") == text)
 
 
 def record_render_failure(
@@ -201,9 +203,11 @@ def record_render_failure(
     a turn of its own -- it just gives the next one something to react to.
 
     404s like any other figure lookup when `figure_id` is malformed or names
-    nothing in this session's figures dir; a repeat report for the figure the
-    latest event already names is a no-op, so a client that retries the probe
-    cannot flood the history with duplicates.
+    nothing in this session's figures dir; an exact repeat of the latest
+    event (same figure_id *and* the same error) is a no-op, so a client that
+    retries the probe cannot flood the history with duplicates -- but a
+    changed error (a re-attach's fix didn't work, or failed differently)
+    still gets its own event.
     """
     project = session.project
     if project is None:
@@ -214,22 +218,20 @@ def record_render_failure(
         msg = "Figure not found"
         raise FigureError(msg, status_code=404)
 
+    text = _render_failure_text(figure_id, error)
     latest_event = db.scalars(
         select(AgentMessage)
         .where(AgentMessage.session_id == session.id, AgentMessage.role == "event")
         .order_by(AgentMessage.created_at.desc())
         .limit(1)
     ).first()
-    if latest_event is not None and _is_same_render_failure(latest_event, figure_id):
+    if latest_event is not None and _is_same_render_failure(latest_event, text):
         return
 
     message = AgentMessage(
         session_id=session.id,
         role="event",
-        parts={
-            "version": 1,
-            "parts": [{"type": "text", "text": _render_failure_text(figure_id, error)}],
-        },
+        parts={"version": 1, "parts": [{"type": "text", "text": text}]},
     )
     db.add(message)
     session.updated_at = utcnow()

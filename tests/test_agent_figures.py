@@ -637,6 +637,36 @@ def test_render_failure_duplicate_report_inserts_only_one_event(
     assert len(events) == 1
 
 
+def test_render_failure_with_a_different_error_is_a_new_event(
+    app: FastAPI, agent_client: TestClient, db: Session
+) -> None:
+    """Only an exact repeat is deduped: a re-attach that fails a *different*
+    way must still reach the model, or it never learns the fix didn't work."""
+    user = add_user(db)
+    project = _add_project(db, user)
+    materialize(project)
+    token, session = mint_turn(db, user, project)
+    owner_client = _client_as(app, user)
+    figure_id = _upload(
+        agent_client, token, filename="figure.json", content=VALID_FIGURE_JSON
+    ).json()["figure_id"]
+
+    first = owner_client.post(
+        f"{AGENT_PREFIX}/sessions/{session.id}/figures/{figure_id}/render-failure",
+        json={"error": "ReferenceError: x is not defined"},
+    )
+    assert first.status_code == 204
+    second = owner_client.post(
+        f"{AGENT_PREFIX}/sessions/{session.id}/figures/{figure_id}/render-failure",
+        json={"error": "TypeError: cannot read property 'y' of undefined"},
+    )
+    assert second.status_code == 204
+
+    messages = owner_client.get(f"{AGENT_PREFIX}/sessions/{session.id}/messages").json()
+    events = [m for m in messages if m["role"] == "event"]
+    assert len(events) == 2
+
+
 # --- caps and temp-file hygiene ------------------------------------------------
 
 
@@ -665,15 +695,18 @@ def test_upload_json_over_the_figure_cap_is_422_naming_the_cap(
 def test_a_failed_json_write_leaves_no_stale_tmp_file(
     agent_client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    original_write_bytes = Path.write_bytes
+    """The rename, not the write, fails here: the tmp file exists on disk at
+    the point of failure, so this only passes if `finally` actually unlinks
+    it rather than the tmp file simply never having been created."""
+    original_replace = Path.replace
 
-    def failing_write_bytes(self: Path, data: bytes) -> int:
+    def failing_replace(self: Path, target: str | Path) -> Path:
         if self.name.endswith(".tmp"):
-            msg = "simulated disk failure"
+            msg = "simulated rename failure"
             raise OSError(msg)
-        return original_write_bytes(self, data)
+        return original_replace(self, target)
 
-    monkeypatch.setattr(Path, "write_bytes", failing_write_bytes)
+    monkeypatch.setattr(Path, "replace", failing_replace)
 
     user = add_user(db)
     project = _add_project(db, user)
@@ -683,7 +716,7 @@ def test_a_failed_json_write_leaves_no_stale_tmp_file(
     # An uncaught OSError isn't a DomainError, so it hits the bare-Exception
     # handler; the TestClient re-raises server errors like that one by
     # default rather than handing back the 500 response it also sent.
-    with pytest.raises(OSError, match="simulated disk failure"):
+    with pytest.raises(OSError, match="simulated rename failure"):
         _upload(agent_client, token, filename="figure.json", content=VALID_FIGURE_JSON)
 
     figures_dir = session_dir(project, session.id) / "figures"
