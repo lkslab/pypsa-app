@@ -2,13 +2,20 @@
  * How a single turn renders each part kind. The chip's own status logic lives
  * in RunChip.test; here we only assert the parts reach the right renderer.
  */
-import { render, screen } from "@testing-library/react"
+import { render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { MessagePart } from "@/lib/api/client"
 import { useTabStore } from "@/stores/tabs"
 import { LIST_META, RUN, stubFetch, testQueryClient, wrapper } from "@/test/query-harness"
 import { ChatMessage } from "./ChatMessage"
 import type { TurnView } from "./turn"
+
+// A json figure part renders FigureCard, which mounts an EChart; stand in for
+// the real module the same way EChart.test.tsx does, since jsdom cannot render one.
+vi.mock("echarts", () => ({
+  init: vi.fn(() => ({ setOption: vi.fn(), dispose: vi.fn(), resize: vi.fn(), dispatchAction: vi.fn() })),
+}))
+vi.mock("echarts/theme/dark", () => ({}))
 
 const RUN_ID = "33333333-3333-3333-3333-333333333333"
 
@@ -215,6 +222,37 @@ describe("ChatMessage parts", () => {
 
     const open = screen.getByRole("link", { name: "Open" })
     expect(open).toHaveAttribute("href", FIGURE_SRC)
+  })
+
+  it("routes a json figure part to FigureCard instead of the image/iframe path", async () => {
+    const fetch = stubFetch()
+    fetch.route("/api/v1/agent/sessions/s1/figures/fig1", {
+      version: 1,
+      option: { series: [] },
+      datasets: {},
+    })
+    renderTurn(
+      assistantTurn([
+        {
+          type: "figure",
+          figure_id: "fig1",
+          interactive_id: "",
+          name: "Load duration curve",
+          caption: "2023 vs 2024",
+          media_type: "application/json",
+        },
+      ]),
+    )
+
+    expect(screen.getByText("Load duration curve")).toBeInTheDocument()
+    expect(screen.getByText("2023 vs 2024")).toBeInTheDocument()
+    expect(document.querySelector("iframe")).toBeNull()
+    expect(screen.queryByRole("img")).not.toBeInTheDocument()
+    await waitFor(() =>
+      expect(fetch.requests.some((r) => r.path === "/api/v1/agent/sessions/s1/figures/fig1")).toBe(
+        true,
+      ),
+    )
   })
 
   it("renders a change-card part as plain text without an active project", () => {
