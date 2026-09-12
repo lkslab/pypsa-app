@@ -23,7 +23,7 @@ function LegendSwatch({ swatchClassName, label }: { swatchClassName: string; lab
 /**
  * The Jobs section: a filterable rule-by-rule timeline plus a drawer for one
  * job's detail. Polls at the run's own cadence while live, so the timeline
- * grows as the run reports more jobs — the growth is just this component
+ * grows as the run reports more jobs, the growth is just this component
  * re-rendering with a fresher `now` on every poll, nothing ticks on its own.
  */
 export function JobsTab({
