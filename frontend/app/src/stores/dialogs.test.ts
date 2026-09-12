@@ -13,8 +13,8 @@ describe("dialog store", () => {
 
   it("holds one dialog at a time — a second request replaces the first", () => {
     showDialog({ kind: "uploadNetwork" })
-    showDialog({ kind: "newRun" })
-    expect(useDialogStore.getState().open).toEqual({ kind: "newRun" })
+    showDialog({ kind: "open-local" })
+    expect(useDialogStore.getState().open).toEqual({ kind: "open-local" })
   })
 
   it("carries the subject with the request, so the confirm needs no other source", () => {
@@ -36,7 +36,7 @@ describe("dialog store", () => {
   })
 
   it("closes", () => {
-    showDialog({ kind: "newRun" })
+    showDialog({ kind: "uploadNetwork" })
     useDialogStore.getState().close()
     expect(useDialogStore.getState().open).toBeNull()
   })

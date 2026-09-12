@@ -80,6 +80,11 @@ export const keys = {
   agentSessions: () => ["agent-sessions"],
   agentSessionsList: (filterQ: string | undefined) => ["agent-sessions", filterQ ?? null],
   agentMessages: (sessionId: string | undefined) => ["agent-messages", sessionId],
+  agentFigure: (sessionId: string | undefined, figureId: string | undefined) => [
+    "agent-figure",
+    sessionId,
+    figureId,
+  ],
 
   agentLLMSettings: () => ["settings", "agent-llm"],
 }

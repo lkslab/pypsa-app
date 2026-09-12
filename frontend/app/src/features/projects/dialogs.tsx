@@ -2,7 +2,7 @@
  * Project dialogs for create, edit, and delete. Deleting a registered project
  * (local mode) only unregisters it, since the directory belongs to the user.
  */
-import { useCallback, useState, type FormEvent, type ReactNode } from "react"
+import { useState, type FormEvent, type ReactNode } from "react"
 import { Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ConfirmDialog"
@@ -16,7 +16,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
+import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Spinner } from "@/components/ui/spinner"
@@ -41,106 +41,6 @@ interface DialogProps {
   onOpenChange: (open: boolean) => void
 }
 
-/** The repo's own name from the URL, used as the clone's target directory. */
-const repoName = (url: string) =>
-  url.trim().replace(/\/+$/, "").split("/").pop()?.replace(/\.git$/, "") ?? ""
-
-const joinPath = (dir: string, name: string) =>
-  name ? `${dir.replace(/\/+$/, "")}/${name}` : dir
-
-/** What a new project clones unless told otherwise: nearly every study starts from PyPSA-Eur. */
-const DEFAULT_WORKFLOW = "https://github.com/PyPSA/pypsa-eur"
-
-/**
- * Clones a workflow into a user-chosen folder and registers it as a
- * project, local mode only. The projects page launcher covers the
- * zero-config path in both modes. The suggested target (folder + repo
- * name) stays editable.
- */
-export function NewProjectDialog({ open, onOpenChange }: DialogProps) {
-  const [dir, setDir] = useState<string>()
-  // Null until edited directly, so the suggestion keeps tracking the picked folder and URL.
-  const [edited, setEdited] = useState<string | null>(null)
-  const [workflow, setWorkflow] = useState(DEFAULT_WORKFLOW)
-  const [ref, setRef] = useState("")
-  const register = useRegisterProject()
-
-  const target = edited ?? (dir ? joinPath(dir, repoName(workflow)) : "")
-
-  // Stable so the memoized FileChooser is shielded from keystrokes in the other fields.
-  const pick = useCallback((folder: ChooserPick) => {
-    setDir(folder.path)
-    // Browsing elsewhere is a re-pick, so it takes the suggestion back over.
-    setEdited(null)
-  }, [])
-
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
-    if (!target || !workflow.trim()) return
-    // Clone runs long, so the dialog closes immediately and the tasks tool tracks progress.
-    register.mutate({ path: target, workflow: workflow.trim(), ref: ref.trim() || null })
-    onOpenChange(false)
-  }
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="md:max-w-2xl h-[85vh] md:h-[80vh] flex flex-col">
-        <DialogHeader>
-          <DialogTitle>Create project</DialogTitle>
-          <DialogDescription>
-            Clone a workflow into a folder on this machine. The folder becomes the project.
-          </DialogDescription>
-        </DialogHeader>
-        <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col gap-4">
-          <Field>
-            <FieldLabel htmlFor="clone-workflow">Workflow repository</FieldLabel>
-            <Input
-              id="clone-workflow"
-              autoFocus
-              value={workflow}
-              onChange={(e) => setWorkflow(e.target.value)}
-              placeholder={DEFAULT_WORKFLOW}
-            />
-          </Field>
-          <Field className="min-h-0 flex-1">
-            <FieldLabel>Where to put it</FieldLabel>
-            <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border">
-              <FileChooser select="dir" confirmLabel="Use this folder" onConfirm={pick} />
-            </div>
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="clone-target">Target folder</FieldLabel>
-            <Input
-              id="clone-target"
-              value={target}
-              onChange={(e) => setEdited(e.target.value)}
-              placeholder="/home/you/studies/pypsa-eur"
-            />
-            <FieldDescription>Must be empty or not exist yet.</FieldDescription>
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="clone-ref">Branch or tag</FieldLabel>
-            <Input
-              id="clone-ref"
-              value={ref}
-              onChange={(e) => setRef(e.target.value)}
-              placeholder="Default branch"
-            />
-          </Field>
-          <DialogFooter>
-            <DialogClose render={<Button variant="outline" className="min-w-24" />}>
-              Cancel
-            </DialogClose>
-            <Button type="submit" className="min-w-24" disabled={!target || !workflow.trim()}>
-              Clone and register
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
 /**
  * Adopt a checkout or a `.nc` file that already exists. Registration is synchronous
  * and offline, so unlike a clone this waits for its answer before closing.
@@ -160,9 +60,9 @@ export function OpenLocalDialog({ open, onOpenChange }: DialogProps) {
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="md:max-w-2xl h-[85vh] md:h-[80vh] flex flex-col">
         <DialogHeader>
-          <DialogTitle>Open</DialogTitle>
+          <DialogTitle>Import project</DialogTitle>
           <DialogDescription>
-            Open a workflow checkout as a project, or a NetCDF file as a network. Nothing is
+            Import a workflow checkout as a project, or a NetCDF file as a network. Nothing is
             copied or changed.
           </DialogDescription>
         </DialogHeader>

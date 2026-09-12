@@ -22,9 +22,6 @@ const DeleteNetworkConfirm = lazy(() =>
 const PublishNetworkConfirm = lazy(() =>
   import("@/features/networks/confirms").then((m) => ({ default: m.PublishNetworkConfirm })),
 )
-const CreateRunDialog = lazy(() =>
-  import("@/features/runs/CreateRunDialog").then((m) => ({ default: m.CreateRunDialog })),
-)
 const CancelRunConfirm = lazy(() =>
   import("@/features/runs/confirms").then((m) => ({ default: m.CancelRunConfirm })),
 )
@@ -39,9 +36,6 @@ const DeleteReportConfirm = lazy(() =>
 )
 const DiscardEditsConfirm = lazy(() =>
   import("@/features/reports/confirms").then((m) => ({ default: m.DiscardEditsConfirm })),
-)
-const NewProjectDialog = lazy(() =>
-  import("@/features/projects/dialogs").then((m) => ({ default: m.NewProjectDialog })),
 )
 const OpenLocalDialog = lazy(() =>
   import("@/features/projects/dialogs").then((m) => ({ default: m.OpenLocalDialog })),
@@ -76,9 +70,6 @@ export function AppDialogs() {
       {open?.kind === "uploadNetwork" && (
         <UploadNetworkDialog open onOpenChange={onOpenChange} initialFile={open.file} />
       )}
-      {open?.kind === "newRun" && (
-        <CreateRunDialog open initial={open.initial} onOpenChange={onOpenChange} />
-      )}
       {open?.kind === "renameNetwork" && (
         <RenameNetworkDialog network={open.network} open onOpenChange={onOpenChange} />
       )}
@@ -102,7 +93,6 @@ export function AppDialogs() {
       {open?.kind === "resetPassword" && (
         <ResetPasswordDialog request={open} open onOpenChange={onOpenChange} />
       )}
-      {open?.kind === "new-project" && <NewProjectDialog open onOpenChange={onOpenChange} />}
       {open?.kind === "open-local" && <OpenLocalDialog open onOpenChange={onOpenChange} />}
       {open?.kind === "edit-project" && (
         <EditProjectDialog projectId={open.projectId} open onOpenChange={onOpenChange} />

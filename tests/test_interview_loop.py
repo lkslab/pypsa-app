@@ -14,7 +14,6 @@ test_referee_network_asserts.py), so a bundle citing that recipe can only
 settle "pass" when the picked network is the prepared one.
 """
 
-import json
 import os
 import subprocess
 import time
@@ -56,15 +55,7 @@ from pypsa_app.backend.utils.agent_token import mint_turn_token
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
-FIXTURE_NETWORK = (
-    Path(__file__).parent
-    / "fixtures"
-    / "plots"
-    / "results"
-    / "baseline"
-    / "networks"
-    / "eur_mini.nc"
-)
+FIXTURE_NETWORK = Path(__file__).parent / "fixtures" / "networks" / "eur_mini.nc"
 # The default variant's rendered targets, run.name "baseline" per the
 # fixture's config.yaml, clusters 5, opts empty, sector_opts 168H, horizon
 # 2050. The solved half matches RENDERED_TARGET in test_agent_bundle.py.
@@ -242,24 +233,11 @@ def _filled_bullets(anchor: str, n: int, prefix: str) -> str:
     return f"{anchor}\n{bullets}\n"
 
 
-def _figure(
-    sdir: Path,
-    name: str,
-    plot_id: str,
-    params: dict | None = None,
-    *,
-    source: object | None = None,
-) -> str:
-    """Fabricate one rendered figure triple, the plot tool's contract shape,
-    without actually rendering anything."""
+def _figure(sdir: Path, name: str) -> str:
+    """Fabricate one attached figure file, without actually rendering anything."""
     fig_dir = sdir / "figures" / name
     fig_dir.mkdir(parents=True)
-    meta: dict[str, object] = {"plot_id": plot_id, "params": params or {}}
-    if source is not None:
-        meta["source"] = source
-    (fig_dir / "meta.json").write_text(json.dumps(meta))
     (fig_dir / "figure.png").write_bytes(b"")
-    (fig_dir / "figure.html").write_bytes(b"")
     return f"figures/{name}/figure.png"
 
 
@@ -328,13 +306,13 @@ async def test_interview_loop_walks_policy_to_post_oracle(
             "- The exit date, not a carbon price, is the binding constraint\n"
         )
         report_text = report_text.replace("<!-- z:policy-context -->\n", policy_block)
-        for name, plot_id, params, anchor in (
-            ("1-assumptions", "assumptions", {}, "<!-- z:fig-assumptions -->"),
-            ("2-fleet", "network_map", {"layer": "fleet"}, "<!-- z:fig-fleet -->"),
-            ("3-grid", "network_map", {"layer": "grid"}, "<!-- z:fig-grid -->"),
-            ("4-demand", "demand_validation", {}, "<!-- z:fig-demand -->"),
+        for name, anchor in (
+            ("1-assumptions", "<!-- z:fig-assumptions -->"),
+            ("2-fleet", "<!-- z:fig-fleet -->"),
+            ("3-grid", "<!-- z:fig-grid -->"),
+            ("4-demand", "<!-- z:fig-demand -->"),
         ):
-            src = _figure(sdir, name, plot_id, params)
+            src = _figure(sdir, name)
             report_text = report_text.replace(
                 f"{anchor}\n", f"{anchor}\n![fig]({src})\n*validation figure*\n"
             )
@@ -389,46 +367,31 @@ async def test_interview_loop_walks_policy_to_post_oracle(
         ]
         assert tracker_fails == []
 
-        # 7. Results: lead bullets, the four results figures (the run's own
-        # cited by run id), and a closing policy-read paragraph.
+        # 7. Results: lead bullets, the four results figures, and a closing
+        # policy-read paragraph.
         report_text = report_text.replace(
             "## Results\n",
             "## Results\n"
             "- The solved network still clears coal past the 2038 exit\n"
             "- Capacity shifts toward cheaper firm alternatives once it exits\n",
         )
-        run_id_str = str(run_id)
-        result_src = _figure(
-            sdir, "5-result", "compare_runs", source={"run_id": run_id_str}
-        )
+        result_src = _figure(sdir, "5-result")
         report_text = report_text.replace(
             "<!-- z:fig-result -->\n",
             f"<!-- z:fig-result -->\n![result]({result_src})\n*result figure*\n",
         )
-        capacity_src = _figure(
-            sdir,
-            "6-capacity-map",
-            "network_map",
-            {"layer": "fleet", "optimised": True},
-            source={"run_id": run_id_str},
-        )
+        capacity_src = _figure(sdir, "6-capacity-map")
         report_text = report_text.replace(
             "<!-- z:fig-capacity-map -->\n",
             f"<!-- z:fig-capacity-map -->\n![capacity]({capacity_src})\n"
             "*capacity map*\n",
         )
-        flows_src = _figure(sdir, "7-energy-flows", "energy_flows", {})
+        flows_src = _figure(sdir, "7-energy-flows")
         report_text = report_text.replace(
             "<!-- z:fig-energy-flows -->\n",
             f"<!-- z:fig-energy-flows -->\n![flows]({flows_src})\n*energy flows*\n",
         )
-        dispatch_src = _figure(
-            sdir,
-            "8-dispatch-weeks",
-            "dispatch_weeks",
-            {},
-            source={"run_id": run_id_str},
-        )
+        dispatch_src = _figure(sdir, "8-dispatch-weeks")
         report_text = report_text.replace(
             "<!-- z:fig-dispatch-weeks -->\n",
             f"<!-- z:fig-dispatch-weeks -->\n![dispatch]({dispatch_src})\n"

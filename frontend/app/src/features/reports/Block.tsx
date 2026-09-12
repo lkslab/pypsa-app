@@ -9,19 +9,18 @@
  */
 import { lazy, Suspense, useMemo, useRef, useState } from "react"
 import { Code, Image as ImageIcon, Maximize2, Pencil, RefreshCw } from "lucide-react"
-import type { ECharts } from "echarts/core"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { Spinner } from "@/components/ui/spinner"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { ErrorState } from "@/components/list-rows"
+import { EChart, downloadEChartPng, type ECharts } from "@/components/chart"
 import { formatNumber } from "@/lib/format"
 import { useCarrierColors } from "@/lib/registry/carriers"
 import { cn } from "@/lib/utils"
-import { EChart } from "./EChart"
 import { blockTitle, type Block as BlockModel, type ChartBlock, type KpiBlock, type TextBlock } from "./blocks"
 import { aggregate, buildOption, engineOf, useStatQuery, usePlotQuery } from "./data"
-import { downloadEChartPng, downloadPlotlyPng } from "./export"
+import { downloadPlotlyPng } from "./plotly-export"
 import { renderMarkdown } from "./markdown"
 
 const PlotlyChart = lazy(() => import("./PlotlyChart"))

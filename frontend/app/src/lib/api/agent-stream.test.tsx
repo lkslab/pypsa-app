@@ -6,6 +6,8 @@
  */
 import { act, renderHook } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { keys } from "./queries/keys"
+import { queryClient } from "./query-client"
 import { useAgentTurn } from "./agent-stream"
 
 /** Minimal stand-in, since jsdom ships no EventSource and named events need driving. */
@@ -150,6 +152,45 @@ describe("useAgentTurn", () => {
         media_type: "image/png",
       },
     ])
+  })
+
+  it("replaces a figure part with the same figure_id instead of appending a duplicate chip", () => {
+    vi.useFakeTimers()
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
+    const { result } = renderHook(() => useAgentTurn("s1", "m1"))
+    const source = MockEventSource.last()
+
+    act(() => {
+      source.emitOpen()
+      source.emit("figure", {
+        figure_id: "fig1",
+        name: "Load duration curve",
+        caption: "Draft",
+        media_type: "application/json",
+      })
+      vi.advanceTimersByTime(200)
+    })
+    act(() => {
+      source.emit("figure", {
+        figure_id: "fig1",
+        name: "Load duration curve",
+        caption: "Final",
+        media_type: "application/json",
+      })
+      vi.advanceTimersByTime(200)
+    })
+
+    expect(result.current.parts).toEqual([
+      {
+        type: "figure",
+        figure_id: "fig1",
+        name: "Load duration curve",
+        caption: "Final",
+        media_type: "application/json",
+      },
+    ])
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: keys.agentFigure("s1", "fig1") })
+    invalidateSpy.mockRestore()
   })
 
   it("patches each tool call's summary by id when results arrive out of order", () => {

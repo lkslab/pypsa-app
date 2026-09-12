@@ -72,6 +72,7 @@ describe("keys", () => {
     expect(keys.agentSessionsList("q")).toEqual(["agent-sessions", "q"])
     expect(keys.agentSessionsList(undefined)).toEqual(["agent-sessions", null])
     expect(keys.agentMessages("s1")).toEqual(["agent-messages", "s1"])
+    expect(keys.agentFigure("s1", "fig1")).toEqual(["agent-figure", "s1", "fig1"])
 
     expect(keys.agentLLMSettings()).toEqual(["settings", "agent-llm"])
   })

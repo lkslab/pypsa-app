@@ -17,6 +17,7 @@ import { projectPath } from "@/lib/open"
 import { ChangeCard } from "@/features/changes"
 import { RunChip } from "@/features/runs"
 import { useTabStore } from "@/stores/tabs"
+import { FigureCard } from "./FigureCard"
 import { partsText, type ExtendedPart, type TurnView } from "./turn"
 
 /** Compact token count, e.g. 175,983 -> 175k. Under 1000 stays exact. */
@@ -238,18 +239,15 @@ function PartView({
   }
 }
 
-/** A figure a tool attached to the turn. Images render inline, HTML runs
+/** A figure a tool attached to the turn. A `figure.json` chart artifact renders
+ * live through FigureCard, a static image renders inline, and HTML runs
  * sandboxed in an iframe so an agent-authored script cannot read the app's
  * cookies or DOM. A chat bubble can render an image too narrow to read, so
- * both kinds link out to the full-size figure in a new tab. */
+ * both of those kinds link out to the full-size figure in a new tab. */
 function FigureView({ sessionId, part }: { sessionId: string; part: FigurePart }) {
+  if (part.media_type === "application/json") return <FigureCard sessionId={sessionId} part={part} />
+
   const src = `/api/v1/agent/sessions/${sessionId}/figures/${part.figure_id}`
-  // A card can render a static png alongside an interactive html twin under the
-  // same session. The image stays inline either way; Open reaches the html when
-  // one exists, falling back to the figure itself when it does not.
-  const openSrc = part.interactive_id
-    ? `/api/v1/agent/sessions/${sessionId}/figures/${part.interactive_id}`
-    : src
   return (
     <div className="flex flex-col gap-1">
       {part.media_type.startsWith("image/") ? (
@@ -267,7 +265,7 @@ function FigureView({ sessionId, part }: { sessionId: string; part: FigurePart }
       <div className="flex items-center gap-2 text-xs text-muted-foreground">
         {part.caption && <span>{part.caption}</span>}
         <a
-          href={openSrc}
+          href={src}
           target="_blank"
           rel="noreferrer"
           className="underline underline-offset-2 hover:text-foreground"

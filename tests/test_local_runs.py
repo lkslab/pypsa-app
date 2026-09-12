@@ -34,11 +34,12 @@ from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Project, Run, RunStatus, SnakedispatchBackend, User
 from pypsa_app.backend.services import run_storage
 from pypsa_app.backend.services.backend_registry import LOCAL_BACKEND_URL
-from pypsa_app.backend.services.project_workdir import project_dir
+from pypsa_app.backend.services.project_workdir import project_dir, snakemake_cache_dir
 from pypsa_app.backend.services.run_record import job_rows
 from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
 from pypsa_app.backend.settings import settings
 from snakedispatch import control
+from snakedispatch.caching import output_cache_path, storage_prefix_path
 from tests.helpers.git import git
 from tests.helpers.waiting import wait_for
 from tests.snakedispatch.fakes import write_fake_pixi
@@ -198,6 +199,78 @@ def test_local_run_completes_end_to_end_through_the_api(
     assert len(jobs) == 1
     assert jobs[0].rule == "all"
     assert jobs[0].status.value == "COMPLETED"
+
+
+def test_local_run_gets_cache_flags_and_env_before_configfile(
+    app: FastAPI,
+    db: Session,
+    origin_repo: Path,
+    pixi_bin: Path,
+    tmp_path: Path,
+) -> None:
+    """``from_settings`` hands the launcher the app-wide cache dir, so a local
+    run's snakemake invocation carries the between-workflow cache flags."""
+    argv_log = tmp_path / "argv.log"
+    write_fake_pixi(pixi_bin, argv_log=argv_log)
+    project = _project(db, workflow_url=str(origin_repo))
+    _materialize_clone(project, origin_repo)
+    configfile = project_dir(project) / "config" / "test.yaml"
+    configfile.parent.mkdir()
+    configfile.write_text("x: 1\n")
+    add_local_backend(db)
+    client = TestClient(app)
+
+    res = client.post(
+        f"{API}/",
+        headers=JSON,
+        json={"project_id": str(project.id), "configfile": "config/test.yaml"},
+    )
+    assert res.status_code == 201, res.text
+
+    row = _wait_for_terminal_row(uuid.UUID(res.json()["id"]))
+    assert row.status is RunStatus.COMPLETED
+
+    argv = argv_log.read_text().splitlines()
+    cache_dir = str(snakemake_cache_dir())
+    cache_index = argv.index("--cache")
+    assert argv[cache_index : cache_index + 3] == [
+        "--cache",
+        "--local-storage-prefix",
+        storage_prefix_path(cache_dir),
+    ]
+    assert cache_index < argv.index("--configfile")
+    assert argv[-1] == f"SNAKEMAKE_OUTPUT_CACHE={output_cache_path(cache_dir)}"
+    assert Path(output_cache_path(cache_dir)).is_dir()
+    assert Path(storage_prefix_path(cache_dir)).is_dir()
+
+
+def test_registered_project_run_shares_the_app_wide_cache(
+    db: Session,
+    app: FastAPI,
+    origin_repo: Path,
+    pixi_bin: Path,
+    tmp_path: Path,
+) -> None:
+    """The cache is launcher-wide: a registered directory's run gets the same
+    cache flags as a provisioned project's, so its results may hold symlinks
+    into the app-wide cache (the per-run in-place opt-out did not survive the
+    move to the ``ComputeBackend`` seam)."""
+    argv_log = tmp_path / "argv.log"
+    write_fake_pixi(pixi_bin, argv_log=argv_log)
+    project = _project(db, path=str(origin_repo))
+    add_local_backend(db)
+    client = TestClient(app)
+
+    res = client.post(f"{API}/", headers=JSON, json={"project_id": str(project.id)})
+    assert res.status_code == 201, res.text
+
+    row = _wait_for_terminal_row(uuid.UUID(res.json()["id"]))
+    assert row.status is RunStatus.COMPLETED
+
+    argv = argv_log.read_text().splitlines()
+    assert "--cache" in argv
+    cache_dir = str(snakemake_cache_dir())
+    assert argv[-1] == f"SNAKEMAKE_OUTPUT_CACHE={output_cache_path(cache_dir)}"
 
 
 def _wait_for_deployment(name: str, timeout: float = 60) -> None:

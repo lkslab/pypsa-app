@@ -1692,7 +1692,7 @@ def test_agent_workspace_without_workflow_falls_back_to_the_default_workflow(
         {
             "project_id": str(project.id),
             "workflow_url": settings.default_workflow_repo,
-            "ref": None,
+            "ref": settings.default_workflow_ref,
         }
     ]
     # Recorded at request time, not once the (never-run, here) clone
@@ -1700,6 +1700,7 @@ def test_agent_workspace_without_workflow_falls_back_to_the_default_workflow(
     # materializing window.
     db.refresh(project)
     assert project.workflow_url == settings.default_workflow_repo
+    assert project.workflow_ref == settings.default_workflow_ref
 
 
 def test_agent_workspace_second_post_with_a_different_url_is_a_pin_conflict(

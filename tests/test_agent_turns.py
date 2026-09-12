@@ -156,9 +156,11 @@ async def test_local_turn_payload_carries_the_request_url(
             f"{AGENT_PREFIX}/sessions/{session_id}/messages", json={"content": "hi"}
         )
         assert r.status_code == 200
+        # The turn may already have finished and popped itself, so await it
+        # only if it is still registered; either way fake_stream has captured.
         task = local_app.state.turns.task(uuid.UUID(r.json()["message_id"]))
-        assert task is not None
-        await asyncio.wait_for(task, 5)
+        if task is not None:
+            await asyncio.wait_for(task, 5)
 
     assert captured["app"]["base_url"] == "http://testserver"
 
@@ -343,7 +345,6 @@ def test_accumulator_folds_figure_event_into_figure_part() -> None:
                 "name": "Chart",
                 "caption": "a caption",
                 "media_type": "image/png",
-                "interactive_id": "1-capacity_mix/figure.html",
             },
         )
     )
@@ -354,7 +355,46 @@ def test_accumulator_folds_figure_event_into_figure_part() -> None:
             "name": "Chart",
             "caption": "a caption",
             "media_type": "image/png",
-            "interactive_id": "1-capacity_mix/figure.html",
+        }
+    ]
+
+
+def test_accumulator_replaces_figure_part_with_same_figure_id() -> None:
+    """Re-attaching a chart under the same figure_id updates the part in
+    place instead of appending a second figure chip for the same edit."""
+    acc = turns._PartsAccumulator()
+    acc.take(TurnEvent("text-delta", {"delta": "before"}))
+    acc.take(
+        TurnEvent(
+            "figure",
+            {
+                "figure_id": "1-chart.json",
+                "name": "Chart",
+                "caption": "v1",
+                "media_type": "application/json",
+            },
+        )
+    )
+    acc.take(
+        TurnEvent(
+            "figure",
+            {
+                "figure_id": "1-chart.json",
+                "name": "Chart",
+                "caption": "v2",
+                "media_type": "application/json",
+            },
+        )
+    )
+
+    figure_parts = [p for p in acc.parts if p["type"] == "figure"]
+    assert figure_parts == [
+        {
+            "type": "figure",
+            "figure_id": "1-chart.json",
+            "name": "Chart",
+            "caption": "v2",
+            "media_type": "application/json",
         }
     ]
 
@@ -517,7 +557,6 @@ async def test_run_turn_persists_figure_part(
                 "name": "Chart",
                 "caption": "",
                 "media_type": "image/png",
-                "interactive_id": "1-capacity_mix/figure.html",
             },
         )
         yield TurnEvent("done", {})
@@ -546,7 +585,6 @@ async def test_run_turn_persists_figure_part(
             "name": "Chart",
             "caption": "",
             "media_type": "image/png",
-            "interactive_id": "1-capacity_mix/figure.html",
         }
     ]
 

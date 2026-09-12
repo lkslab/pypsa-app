@@ -310,3 +310,38 @@ class TestCancelAndDelete:
 
         assert not _control_dir(workdir).exists()
         assert (workdir / "Snakefile").exists()
+
+
+class TestCreateWithCache:
+    async def test_cache_flags_and_env_reach_the_fake_pixi(
+        self, workdir: Path, pixi_dir: Path, tmp_path: Path
+    ) -> None:
+        argv_log = tmp_path / "argv.log"
+        pixi = write_fake_pixi(pixi_dir, sleep=0.1, argv_log=argv_log)
+        cache_dir = tmp_path / "cache"
+        backend = _backend(pixi, cache_dir=str(cache_dir))
+
+        await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+        await _wait_for_exit(backend, JOB_ID, str(workdir))
+
+        lines = argv_log.read_text().splitlines()
+        assert "--cache" in lines
+        assert "--local-storage-prefix" in lines
+        assert str(cache_dir / "storage") in lines
+        assert lines[-1] == f"SNAKEMAKE_OUTPUT_CACHE={cache_dir / 'output-cache'}"
+        assert (cache_dir / "output-cache").is_dir()
+        assert (cache_dir / "storage").is_dir()
+
+    async def test_no_cache_flags_or_env_when_cache_dir_unset(
+        self, workdir: Path, pixi_dir: Path, tmp_path: Path
+    ) -> None:
+        argv_log = tmp_path / "argv.log"
+        pixi = write_fake_pixi(pixi_dir, sleep=0.1, argv_log=argv_log)
+        backend = _backend(pixi)
+
+        await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+        await _wait_for_exit(backend, JOB_ID, str(workdir))
+
+        lines = argv_log.read_text().splitlines()
+        assert "--cache" not in lines
+        assert lines[-1] == "SNAKEMAKE_OUTPUT_CACHE="

@@ -6,4 +6,4 @@
 	url = git@github.com:lkslab/zygon-knowledge.git
 [submodule "dev"]
 	path = dev
-	url = https://github.com/lkslab/pypsa-app-dev.git
+	url = git@github.com:lkslab/pypsa-app-dev.git

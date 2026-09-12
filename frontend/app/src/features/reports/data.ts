@@ -8,7 +8,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { api, unwrap } from "@/lib/api/client"
 import { runTask } from "@/lib/api/tasks"
-import type { EChartsOption } from "./EChart"
+import type { EChartsOption } from "@/components/chart"
 import type { ChartBlock, KpiBlock, VizType } from "./blocks"
 import { blockTitle, specKey, VIZ_ENGINE } from "./blocks"
 import { fetchStat, type TightFrame } from "./stat-batcher"

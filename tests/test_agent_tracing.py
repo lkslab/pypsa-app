@@ -7,23 +7,20 @@ process-global, so the autouse fixture resets it and the telemetry singleton
 around every test.
 """
 
-import json
 from collections.abc import AsyncIterator, Iterator
 
 import pytest
 from opentelemetry.sdk.trace import ReadableSpan
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.trace import StatusCode, get_current_span
-from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
+from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.test import TestModel
 
 from agent import telemetry
 from agent.loop import turn_events
-from agent.plotter import plotter_agent
 from agent.schemas import (
     AppConfig,
     ModelConfig,
-    ProjectDirInfo,
     TurnRequest,
 )
 from agent.tools import agent
@@ -52,25 +49,6 @@ def _request(prompt: str = "list my networks") -> TurnRequest:
             base_url="https://api.anthropic.com/v1/",
         ),
         app=AppConfig(base_url="http://app:8000", turn_token="tok"),
-    )
-
-
-def _plot_request() -> TurnRequest:
-    return TurnRequest(
-        session_id=SESSION_ID,
-        message_id=MESSAGE_ID,
-        prompt="plot the house assumptions",
-        model=ModelConfig(
-            model="claude-sonnet-4-5",
-            api_key="k",
-            base_url="https://api.anthropic.com/v1/",
-        ),
-        app=AppConfig(base_url="http://app:8000", turn_token="tok"),
-        project=ProjectDirInfo(
-            project_id="dead0000-0000-0000-0000-000000000000",
-            workflow_url="http://repo",
-            workdir="/nonexistent/projects/dead0000-0000-0000-0000-000000000000",
-        ),
     )
 
 
@@ -131,54 +109,6 @@ async def test_pydantic_ai_spans_nest_under_the_turn_span() -> None:
     names = {s.name for s in spans}
     assert "invoke_agent agent" in names
     assert any(n.startswith("chat ") for n in names)
-
-
-async def test_plot_turn_nests_plotter_under_execute_tool_under_turn() -> None:
-    exporter = InMemorySpanExporter()
-    telemetry.configure(exporter=exporter)
-
-    def plotter_model_fn(messages: list, info: AgentInfo):
-        tool_name = next(
-            t.name for t in info.output_tools if t.name.endswith("PlotOutcome")
-        )
-        from pydantic_ai.messages import ModelResponse, ToolCallPart
-
-        return ModelResponse(
-            parts=[
-                ToolCallPart(
-                    tool_name=tool_name,
-                    args={
-                        "card_used": "assumptions",
-                        "plot_id": "assumptions",
-                        "figure_id": "1-assumptions/figure.png",
-                        "interactive_id": "1-assumptions/figure.html",
-                        "caption": "House assumptions for the baseline.",
-                        "params": {},
-                        "numbers": {},
-                    },
-                )
-            ]
-        )
-
-    async def stream_model(messages, info: AgentInfo) -> AsyncIterator:
-        if len(messages) == 1:
-            args = json.dumps({"request": "show the house assumptions"})
-            yield {0: DeltaToolCall(name="plot", json_args=args)}
-        else:
-            yield "Here is the figure."
-
-    with (
-        plotter_agent.override(model=FunctionModel(plotter_model_fn)),
-        agent.override(model=FunctionModel(stream_function=stream_model)),
-    ):
-        await _drain(_plot_request())
-
-    spans = _finished(exporter)
-    turn = _by_name(spans, telemetry.TURN_SPAN_NAME)
-    execute_plot = _by_name(spans, "execute_tool plot")
-    plotter = _by_name(spans, "invoke_agent plotter_agent")
-    assert _has_ancestor(execute_plot, turn, spans)
-    assert _has_ancestor(plotter, execute_plot, spans)
 
 
 async def test_chat_span_carries_content_and_request_parameters() -> None:

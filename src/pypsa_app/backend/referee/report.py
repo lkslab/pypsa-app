@@ -15,12 +15,10 @@ Not ported from zygon, the --init/--repair CLI (callers own writing
 report_scaffold()'s output to disk).
 """
 
-import json
 import re
 import textwrap
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
 
 from pydantic import BaseModel, Field
 
@@ -46,7 +44,6 @@ _HEADING_RE = re.compile(r"^(#{1,6})\s+(.*)$")
 _FENCE_RE = re.compile(r"^\s*```")
 _BULLET_RE = re.compile(r"^- \S")
 _EXTRA_RE = re.compile(r'<!--\s*z:extra\s+reason\s*=\s*"([^"]*)"\s*-->')
-_MISSING = object()
 _STAGE_ORDER: tuple[Stage, ...] = ("scoping", "pre-bundle", "post-oracle")
 _H2_LEVEL = 2
 
@@ -92,13 +89,10 @@ class SlotSpec(BaseModel):
 
 
 class FigureSpec(BaseModel):
-    """One required figure: embedded in its section, backed by meta.json."""
+    """One required figure: embedded in its section as an existing file."""
 
     id: str
     anchor: str
-    plot_id: str
-    params: dict[str, Any] = Field(default_factory=dict)
-    source_cites_run: bool = False
     shows: str = ""
 
 
@@ -179,27 +173,21 @@ SECTIONS: tuple[SectionSpec, ...] = (
             FigureSpec(
                 id="assumptions",
                 anchor="<!-- z:fig-assumptions -->",
-                plot_id="assumptions",
                 shows="the techno-economics the optimiser actually sees",
             ),
             FigureSpec(
                 id="fleet",
                 anchor="<!-- z:fig-fleet -->",
-                plot_id="network_map",
-                params={"layer": "fleet"},
                 shows="the brownfield fleet on the map, what is already built, where",
             ),
             FigureSpec(
                 id="grid",
                 anchor="<!-- z:fig-grid -->",
-                plot_id="network_map",
-                params={"layer": "grid"},
                 shows="the network the study runs on, nodes and corridors",
             ),
             FigureSpec(
                 id="demand",
                 anchor="<!-- z:fig-demand -->",
-                plot_id="demand_validation",
                 shows="the demand time series the study will optimize against",
             ),
         ],
@@ -213,29 +201,21 @@ SECTIONS: tuple[SectionSpec, ...] = (
             FigureSpec(
                 id="result",
                 anchor="<!-- z:fig-result -->",
-                plot_id="*",
-                source_cites_run=True,
                 shows="the run's own solved network, compared against the baseline",
             ),
             FigureSpec(
                 id="capacity-map",
                 anchor="<!-- z:fig-capacity-map -->",
-                plot_id="network_map",
-                params={"layer": "fleet", "optimised": True},
-                source_cites_run=True,
                 shows="the run's optimised fleet on the map",
             ),
             FigureSpec(
                 id="energy-flows",
                 anchor="<!-- z:fig-energy-flows -->",
-                plot_id="energy_flows",
                 shows="the whole-system Sankey of at least one run",
             ),
             FigureSpec(
                 id="dispatch-weeks",
                 anchor="<!-- z:fig-dispatch-weeks -->",
-                plot_id="dispatch_weeks",
-                source_cites_run=True,
                 shows="how the run meets demand hour by hour",
             ),
         ],
@@ -277,17 +257,11 @@ def _comment(body: str, indent: str = "") -> list[str]:
 
 def _figure_todo(fig: FigureSpec) -> str:
     """The scaffold's instruction for one required figure slot."""
-    if fig.plot_id == "*":
-        call = "a library card of the run's solved network"
-    else:
-        call = f"card {fig.plot_id}"
-        if fig.params:
-            call += " with params " + json.dumps(fig.params)
     return (
-        f"TODO({fig.id}): {fig.shows} -- render with the plot tool: {call}, "
-        f"embed the figure here as `![<what it shows>](figures/<figure_id>)` "
-        f"using the figure_id it returns, and follow it with one italic "
-        f"caption line."
+        f"TODO({fig.id}): {fig.shows} -- write figure.json and call "
+        f"attach_figure, embed the figure here as "
+        f"`![<what it shows>](figures/<figure_id>)` using the figure_id it "
+        f"returns, and follow it with one italic caption line."
     )
 
 
@@ -422,61 +396,32 @@ def _slot_span(
 
 
 # ── figure checks ────────────────────────────────────────────────────────────
-def _embeds_in(lines: list[str], sdir: Path) -> list[tuple[str, dict[str, Any] | None]]:
-    """[(src, meta_or_None)] for every markdown image embed in these lines.
+def _figure_matches(lines: list[str], sdir: Path) -> tuple[str | None, list[str]]:
+    """The first embed in these lines whose target file exists under sdir/figures.
 
-    A src that resolves outside sdir (`../` traversal, an absolute path) is
-    never read: it comes back as unsatisfied (None) rather than echoing
-    session-external content -- or an absolute path -- into a model-facing
-    verdict message.
+    Returns (src, []) on a hit, or (None, reasons) with why every embed found
+    fell short. A src that resolves outside sdir/figures (`../` traversal, an
+    absolute path, or another session file such as report.md) is
+    never treated as a hit -- only an attached figure counts. Reasons may
+    echo the model-authored src verbatim, and no server-side path is ever
+    included.
     """
-    sdir_resolved = sdir.resolve()
-    out: list[tuple[str, dict[str, Any] | None]] = []
+    figures_root = (sdir / "figures").resolve()
+    reasons: list[str] = []
     for line in _strip_comments(lines):
         for src in _EMBED_RE.findall(line):
             if src.startswith(("http://", "https://")):
-                out.append((src, None))
+                reasons.append(f"{src} is an external link, not an attached figure")
                 continue
             path = (sdir / src).resolve()
-            if not path.is_relative_to(sdir_resolved):
-                out.append((src, None))
+            if not path.is_relative_to(figures_root):
+                reasons.append(f"{src} does not resolve under the session's figures/")
                 continue
-            meta_path = path.parent / "meta.json"
-            try:
-                out.append((src, json.loads(meta_path.read_text())))
-            except (OSError, json.JSONDecodeError):
-                out.append((src, None))
-    return out
-
-
-def _figure_matches(
-    meta: dict[str, Any], fig: FigureSpec, run_prefix: str | None
-) -> str | None:
-    """Why this embed does NOT satisfy the required figure, or None if it does."""
-    got = meta.get("plot_id")
-    if fig.plot_id not in ("*", got):
-        return f"plot_id {got!r}"
-    for key, value in fig.params.items():
-        actual = (meta.get("params") or {}).get(key, _MISSING)
-        if actual != value:
-            shown = "absent" if actual is _MISSING else repr(actual)
-            return f"{got}: params.{key} is {shown}, want {value!r}"
-    if (
-        fig.source_cites_run
-        and run_prefix is not None
-        and run_prefix not in json.dumps(meta.get("source"))
-    ):
-        return f"{got}: source does not cite {run_prefix}"
-    return None
-
-
-def _want_str(fig: FigureSpec) -> str:
-    out = fig.plot_id if fig.plot_id != "*" else "any card"
-    if fig.params:
-        out += " " + json.dumps(fig.params)
-    if fig.source_cites_run:
-        out += " citing the run's network"
-    return out
+            if not path.is_file():
+                reasons.append(f"{src} has no file there")
+                continue
+            return src, []
+    return None, reasons
 
 
 # ── the survey: per-section facts, computed once ────────────────────────────
@@ -512,7 +457,6 @@ class _FigureResult:
     fig: FigureSpec
     hit: str | None
     reasons: list[str]
-    skip_provenance: bool
 
 
 @dataclass
@@ -529,7 +473,6 @@ def _survey_sections(
     heads: list[tuple[int, int, str]],
     anchor_idx: dict[str, int],
     sdir: Path,
-    run_prefix: str | None,
 ) -> list[_SectionEntry]:
     """Per-section facts: each text slot's bullets, each figure's match."""
     out: list[_SectionEntry] = []
@@ -561,36 +504,28 @@ def _survey_sections(
                     bad=bad,
                 )
             )
-        found = _embeds_in(body, sdir)
         for fig in sec.figures:
-            if fig.source_cites_run and run_prefix is None:
-                entry.figs.append(
-                    _FigureResult(fig=fig, hit=None, reasons=[], skip_provenance=True)
+            idx = anchor_idx.get(fig.anchor)
+            anchored = idx is not None and span[0] < idx < span[1]
+            if anchored and idx is not None:
+                hit, reasons = _figure_matches(
+                    _slot_span(lines, span, idx, boundaries), sdir
                 )
-                continue
-            hit: str | None = None
-            reasons: list[str] = []
-            for src, meta in found:
-                if meta is None:
-                    reasons.append(f"{src} has no readable sibling meta.json")
-                    continue
-                why = _figure_matches(meta, fig, run_prefix)
-                if why is None:
-                    hit = src
-                    break
-                reasons.append(why)
-            entry.figs.append(
-                _FigureResult(fig=fig, hit=hit, reasons=reasons, skip_provenance=False)
-            )
+            else:
+                # the anchor is this figure's only identity now that cards
+                # are gone -- without it, no embed in the section can be
+                # attributed to this figure, so it is unsatisfied.
+                hit, reasons = None, [f"{fig.anchor} is missing from this section"]
+            entry.figs.append(_FigureResult(fig=fig, hit=hit, reasons=reasons))
     return out
 
 
 def _section_complete(entry: _SectionEntry) -> bool:
-    """Every text slot at its minimum, every required figure embedded (or skipped)."""
+    """Every text slot at its minimum, every required figure embedded."""
     if entry.span is None:
         return False
     return all(s.count >= _slot_min(s.spec) for s in entry.slots) and all(
-        f.hit or f.skip_provenance for f in entry.figs
+        f.hit for f in entry.figs
     )
 
 
@@ -609,7 +544,7 @@ def _incomplete_detail(entry: _SectionEntry) -> str:
         need, have = _slot_min(s.spec), s.count
         if have < need:
             parts.append(f"{s.id}: {have}/{need} bullets")
-    missing = [f.fig.id for f in entry.figs if not (f.hit or f.skip_provenance)]
+    missing = [f.fig.id for f in entry.figs if not f.hit]
     if missing:
         parts.append("figures missing: " + ", ".join(missing))
     return "; ".join(parts)
@@ -799,25 +734,19 @@ def _check_due_figures(
 ) -> None:
     for f in entry.figs:
         fig = f.fig
-        if f.skip_provenance:
-            verdict.skip(
-                f"figure-{fig.id}",
-                f"{sec.heading} needs {_want_str(fig)} -- provenance not "
-                f"checked: no run exists yet",
-            )
-        elif f.hit:
+        if f.hit:
             verdict.ok(f"figure-{fig.id}", f"{f.hit}")
         else:
             detail = (
                 "; ".join(dict.fromkeys(f.reasons))
                 if f.reasons
-                else "no image embedded in the section"
+                else "no image embedded in this figure's slot"
             )
             verdict.fail(
                 f"figure-{fig.id}",
-                f"{sec.heading} needs {_want_str(fig)} embedded with "
-                f"markdown image syntax and backed by its meta.json -- "
-                f"found: {detail}",
+                f"{sec.heading} needs {fig.shows or fig.id} embedded with "
+                f"markdown image syntax pointing at a file that exists "
+                f"under the session's figures/ -- found: {detail}",
             )
         if fig.anchor not in text:
             verdict.warn(
@@ -881,26 +810,6 @@ def _check_stage_requirements(
         _check_due_figures(sec, entry, text, verdict)
         _check_closing_paragraph(sec, span, body, anchor_idx, verdict)
         _check_stale_todos(sec, body, verdict)
-
-
-def _check_figure_index(sdir: Path, verdict: Verdict) -> None:
-    """Figure indices are session-global, never reused."""
-    figdir = sdir / "figures"
-    if not figdir.is_dir():
-        return
-    by_idx: dict[int, list[str]] = {}
-    for name in sorted(p.name for p in figdir.iterdir() if p.is_dir()):
-        m = re.match(r"^(\d+)-", name)
-        if m:
-            by_idx.setdefault(int(m.group(1)), []).append(name)
-    for idx, names in sorted(by_idx.items()):
-        if len(names) > 1:
-            verdict.warn(
-                "figure-index-dup",
-                f"figures/ has {len(names)} dirs with index {idx} "
-                f"({', '.join(names)}) -- the figure index is "
-                f"session-global: next is max existing + 1, never reused",
-            )
 
 
 def _check_registry_citations(
@@ -977,13 +886,10 @@ def _check_refs(text: str, knowledge_root: Path | None, verdict: Verdict) -> Non
 def check_report(
     sdir: Path,
     stage: Stage,
-    run_prefix: str | None = None,
     knowledge_root: Path | None = None,
 ) -> Verdict:
     """Validate sdir/report.md against SECTIONS for the given stage.
 
-    run_prefix=None (the phase-2 default, before runspaces exist) turns
-    every source_cites_run figure's check into a SKIP finding.
     knowledge_root=None turns the refs-unresolvable check into a SKIP.
     """
     verdict = Verdict(checker="report")
@@ -1006,12 +912,11 @@ def check_report(
     _check_stray_headings(lines, heads, contract, verdict)
 
     anchor_idx = _anchor_index(lines, verdict)
-    survey = _survey_sections(lines, spans, heads, anchor_idx, sdir, run_prefix)
+    survey = _survey_sections(lines, spans, heads, anchor_idx, sdir)
 
     _check_format(survey, verdict)
     _check_fill_order(survey, verdict)
     _check_stage_requirements(lines, text, survey, stage, anchor_idx, verdict)
-    _check_figure_index(sdir, verdict)
     _check_registry_citations(lines, text, survey, stage, verdict)
     _check_refs(text, knowledge_root, verdict)
 

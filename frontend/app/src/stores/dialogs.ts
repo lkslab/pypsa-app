@@ -1,7 +1,6 @@
 import { create } from "zustand"
 import type { NetworkResponse, ProjectResponse } from "@/lib/api/client"
 import type { ProjectMemberKind } from "@/lib/api/queries"
-import type { RunForm } from "@/features/runs"
 
 /**
  * App-level dialogs, so every surface (palette, list page, tool, admin) opens the
@@ -11,8 +10,6 @@ import type { RunForm } from "@/features/runs"
 export type DialogRequest =
   /** `file` preloads the upload from a drop onto the networks list. */
   | { kind: "uploadNetwork"; file?: File }
-  /** `initial` prefills the form, which is what "run it again" is. */
-  | { kind: "newRun"; initial?: RunForm }
   | { kind: "renameNetwork"; network: NetworkResponse }
   /** `admin` picks the /admin endpoint and cache, for the same dialog. */
   | { kind: "deleteNetwork"; id: string; label: string; admin?: boolean }
@@ -27,7 +24,6 @@ export type DialogRequest =
   | { kind: "deleteUser"; id: string; label: string }
   | { kind: "createUser" }
   | { kind: "resetPassword"; id: string; label: string }
-  | { kind: "new-project" }
   /** Adopt a checkout or a `.nc` file on this machine. Local mode only. */
   | { kind: "open-local" }
   /** The project is read by id, so a rename elsewhere cannot leave stale words here. */

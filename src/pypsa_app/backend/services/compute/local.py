@@ -24,6 +24,7 @@ from pypsa_app.backend.services.compute import (
     JobNotFoundError,
     validate_workdir,
 )
+from pypsa_app.backend.services.project_workdir import snakemake_cache_dir
 from pypsa_app.backend.settings import settings
 from snakedispatch.backend import JobNotFoundError as LauncherJobNotFoundError
 from snakedispatch.backend import LaunchError, ShellBackend
@@ -104,8 +105,15 @@ class LocalComputeBackend:
 
     @classmethod
     def from_settings(cls) -> LocalComputeBackend:
-        """Build over a `LocalTransport`, configured from the app's own settings."""
-        config = LauncherConfig(pixi_path=settings.pixi_path)
+        """Build over a `LocalTransport`, configured from the app's own settings.
+
+        `cache_dir` is launcher-wide, so every local run — a registered
+        directory's included — shares the app-wide between-workflow cache.
+        """
+        config = LauncherConfig(
+            pixi_path=settings.pixi_path,
+            cache_dir=str(snakemake_cache_dir()),
+        )
         return cls(ShellBackend(LocalTransport(), config))
 
     def create(self, job_id: str, spec: JobCreate) -> JobStatusResponse:

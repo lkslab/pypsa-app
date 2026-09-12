@@ -1,6 +1,5 @@
 """Artifact back-channel: report.md, tracker.yaml, bundle.yaml over turn tokens."""
 
-import json
 import uuid
 from pathlib import Path
 
@@ -17,6 +16,7 @@ from pypsa_app.backend.models import (
     User,
     UserRole,
 )
+from pypsa_app.backend.referee.report import report_scaffold
 from pypsa_app.backend.services.project_workdir import (
     ensure_session_dir,
     project_dir,
@@ -361,7 +361,7 @@ def test_check_at_pre_bundle_on_scaffold_fails_missing_slots(
     assert "key-missing" in tracker_fail_codes
 
 
-def test_check_post_oracle_uses_bundle_run_prefix_and_fails_uncited_figure(
+def test_check_post_oracle_populates_run_prefix_when_a_bundle_run_completed(
     agent_client: TestClient, db: Session
 ) -> None:
     user = add_user(db)
@@ -385,13 +385,14 @@ def test_check_post_oracle_uses_bundle_run_prefix_and_fails_uncited_figure(
     figdir = sdir / "figures" / "1-result"
     figdir.mkdir(parents=True)
     (figdir / "figure.png").write_bytes(b"fake")
-    (figdir / "meta.json").write_text(
-        json.dumps({"plot_id": "capacity_mix", "source": {"kind": "network"}})
+    # A full scaffold keeps every other figure's anchor in place, so only
+    # "result" (embedded below) is anchored to a real file. The other three
+    # required figures stay unanchored and fail on their own.
+    report_text = report_scaffold(title="Study").replace(
+        "<!-- z:fig-result -->\n",
+        "<!-- z:fig-result -->\n![result](figures/1-result/figure.png)\n",
     )
-    (sdir / "report.md").write_text(
-        "# Study\n\n## Results\n<!-- z:fig-result -->\n"
-        "![result](figures/1-result/figure.png)\n"
-    )
+    (sdir / "report.md").write_text(report_text)
 
     r = _check(agent_client, token, "post-oracle")
 
@@ -401,7 +402,10 @@ def test_check_post_oracle_uses_bundle_run_prefix_and_fails_uncited_figure(
     report_fail_codes = {
         f["code"] for f in body["report"]["findings"] if f["level"] == "fail"
     }
-    assert "figure-result" in report_fail_codes
+    # The embedded file exists, so "result" itself passes. Results still
+    # fails overall because its other three required figures are missing.
+    assert "figure-result" not in report_fail_codes
+    assert "figure-capacity-map" in report_fail_codes
     assert body["passed"] is False
 
 

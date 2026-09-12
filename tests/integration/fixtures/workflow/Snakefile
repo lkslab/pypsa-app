@@ -2,7 +2,8 @@
 # no real inputs, no conda envs, so a run reaches a terminal state in seconds.
 # Snakedispatch's wrapper script launches it as `pixi run snakemake --configfile
 # <configfile>`, with the app's logger plugin (snakemake_logger_plugin_pypsa_app)
-# turned on so job events reach the run row.
+# turned on so job events reach the run row. The launcher also runs it with
+# --cache, so build_shared below proves the cache wiring across projects.
 
 
 configfile: "config/config.yaml"
@@ -12,6 +13,7 @@ rule all:
     input:
         config.get("target", "results/output.txt"),
         expand("results/samples/{sample}.txt", sample=["a", "b"]),
+        "results/shared.txt",
 
 
 rule write_output:
@@ -61,4 +63,19 @@ rule make_network:
         """
         echo "fixture workflow: writing network"
         cp {input} {output}
+        """
+
+
+# Between-workflow cache proof. No inputs and no params, so its provenance hash
+# is identical across every project that clones this workflow. The first
+# project to run it writes the shared cache entry. Every project after that
+# (see test_second_project_run_obtains_the_shared_step_from_the_cache) gets it
+# symlinked back from the launcher's cache_dir instead of rerunning the shell.
+rule build_shared:
+    cache: True
+    output:
+        "results/shared.txt",
+    shell:
+        """
+        echo "fixture workflow: shared step" > {output}
         """

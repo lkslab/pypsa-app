@@ -25,7 +25,6 @@ from agent.deps import headers as _headers
 from agent.executor import ExecResult
 from agent.interview import CONSULTANT, study_instructions
 from agent.knowledge_tools import knowledge_toolset
-from agent.plot_tools import plot_toolset
 from agent.policy_tools import policy_toolset
 from agent.schemas import ExecConfig, ProjectDirInfo
 
@@ -42,7 +41,6 @@ agent: Agent[TurnDeps, str] = Agent(
         policy_toolset,
         artifact_toolset,
         baseline_toolset,
-        plot_toolset,
         bundle_toolset,
         check_toolset,
     ],
@@ -152,7 +150,7 @@ def _exec_result(result: ExecResult) -> dict[str, Any]:
 
 
 # Re-exported for this module's other call sites. Canonical helper lives in
-# agent.deps beside headers(), shared with plotter.py.
+# agent.deps beside headers().
 _back_channel_error = back_channel_error
 
 
@@ -363,7 +361,11 @@ async def promote_network_impl(
 
 
 async def attach_figure_impl(
-    deps: TurnDeps, path: str, name: str, caption: str = ""
+    deps: TurnDeps,
+    path: str,
+    name: str,
+    caption: str = "",
+    figure_id: str | None = None,
 ) -> dict[str, Any]:
     """Post a project-dir figure file to the back-channel, returning its reference."""
     _, root = _require_project_dir(deps)
@@ -373,17 +375,22 @@ async def attach_figure_impl(
     except OSError as e:
         msg = f"Could not read {path!r}: {e}"
         raise ModelRetry(msg) from e
+    form_data = {"name": name, "caption": caption}
+    if figure_id is not None:
+        form_data["figure_id"] = figure_id
     try:
         response = await deps.http.post(
             f"{deps.app_base_url}/api/v1/agent/figures",
             headers=_headers(deps),
-            data={"name": name, "caption": caption},
+            data=form_data,
             files={"file": (Path(path).name, data)},
         )
     except httpx.HTTPError as e:
         msg = f"Could not attach the figure: {e}"
         raise ModelRetry(msg) from e
     if not response.is_success:
+        # A 422 here carries one rejection finding per line (JSON path plus
+        # fix), the figure.json validator's output verbatim.
         raise ModelRetry(_back_channel_error(response))
     return json_dict(response)
 
@@ -488,13 +495,23 @@ async def edit_file(
     return await edit_file_impl(ctx.deps, path, old_string, new_string)
 
 
-@agent.tool(prepare=_exec_enabled)
+@agent.tool(prepare=_exec_enabled, retries=2)
 async def attach_figure(
-    ctx: RunContext[TurnDeps], path: str, name: str, caption: str = ""
+    ctx: RunContext[TurnDeps],
+    path: str,
+    name: str,
+    caption: str = "",
+    figure_id: str | None = None,
 ) -> dict[str, Any]:
-    """Attach a figure file (.png, .svg or .html) from the project dir to the chat.
+    """Attach a figure file from the project dir to the chat.
 
-    The path is relative to the project directory. Returns the created
-    figure's reference, which is shown inline in the conversation.
+    A `.json` file is a chart following the figure.json contract (see the
+    figure guide in your instructions); `.png`, `.svg` and `.html` files are
+    shown as static files. The path is relative to the project directory.
+    Pass `figure_id` from a prior attach to update that chart in place
+    instead of creating a new one, the edit path for a revised chart. A
+    rejected chart lists every finding with its JSON path and the fix;
+    correct them and retry. Returns the created figure's reference, which is
+    shown inline in the conversation.
     """
-    return await attach_figure_impl(ctx.deps, path, name, caption)
+    return await attach_figure_impl(ctx.deps, path, name, caption, figure_id)

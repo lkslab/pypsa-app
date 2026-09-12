@@ -513,7 +513,7 @@ def test_create_workspace_with_empty_body_falls_back_to_the_default_workflow(
         {
             "project_id": str(project.id),
             "workflow_url": settings.default_workflow_repo,
-            "ref": None,
+            "ref": settings.default_workflow_ref,
         }
     ]
     # The pin lands at request time, not once the (never-run, here) clone
@@ -521,6 +521,38 @@ def test_create_workspace_with_empty_body_falls_back_to_the_default_workflow(
     # materializing window.
     db.refresh(project)
     assert project.workflow_url == settings.default_workflow_repo
+    assert project.workflow_ref == settings.default_workflow_ref
+
+
+def test_create_workspace_with_explicit_workflow_and_no_ref_queues_ref_none(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """default_workflow_ref only fills in for the fallback-to-default-repo case."""
+    owner = add_user(db)
+    project = add_project(db, owner)
+    authenticate_as(app, owner)
+
+    calls: list[dict] = []
+
+    async def fake_queue_task(flow, *, owner, db, **kwargs):
+        calls.append(kwargs)
+        return TaskQueuedResponse(task_id="fake-task-id", status_url="/fake")
+
+    monkeypatch.setattr(projects_module, "queue_task", fake_queue_task)
+
+    res = TestClient(app).post(
+        f"/projects/{project.id}/workspace",
+        json={"workflow": "https://example.com/study.git"},
+    )
+
+    assert res.status_code == 202, res.text
+    assert calls == [
+        {
+            "project_id": str(project.id),
+            "workflow_url": "https://example.com/study.git",
+            "ref": None,
+        }
+    ]
 
 
 def test_create_workspace_second_post_with_a_different_url_is_a_pin_conflict(
