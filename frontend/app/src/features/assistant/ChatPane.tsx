@@ -16,7 +16,7 @@ import {
 } from "@/components/ui/select"
 import { ChatMessage } from "./ChatMessage"
 import { partsText, type TurnView } from "./turn"
-import { SUGGESTIONS } from "./suggestions"
+import { StudyTypeList } from "./StudyTypeList"
 import { type AgentTurnStatus, useAgentTurn } from "@/lib/api/agent-stream"
 import type { AgentMessageResponse } from "@/lib/api/client"
 import {
@@ -30,7 +30,6 @@ import {
   projectFilterQ,
 } from "@/lib/api/queries"
 import { KEYS } from "@/lib/keys"
-import { cn } from "@/lib/utils"
 import { useAuth } from "@/stores/auth"
 
 // The server commits the resume turn a beat after the run flips terminal, and
@@ -167,6 +166,10 @@ export function ChatPane({
   // Never true while the history is still in flight, so a session with turns
   // never flashes the greeting before its messages have loaded.
   const fresh = !isLoading && persisted.length === 0 && !liveMessageId
+  // The study-type landing belongs to a project's very first, empty chat only.
+  // An unresolved session list reads as "not first-ever" so the list never
+  // flashes before the list has loaded.
+  const firstEverEmpty = fresh && sessions != null && sessions.length <= 1
   // Name comes from the polled shell list, so a run past its 50-row window shows
   // the generic label. ponytail: fine until sessions routinely outrun the window.
   const waitingRun = activeRuns?.find((r) => r.id === pendingRun?.run_id)
@@ -233,6 +236,7 @@ export function ChatPane({
       disabled={send.isPending}
       placeholder="Ask about your networks…"
       autoFocus={fill}
+      modelSlot={<ModelPicker sessionId={sessionId} projectId={projectId} />}
     />
   )
 
@@ -248,8 +252,7 @@ export function ChatPane({
             Ask about this project&apos;s networks, or have a report written.
           </p>
           {composer}
-          <OpenerChips onPick={setInput} className="justify-center" />
-          <ModelPicker sessionId={sessionId} projectId={projectId} />
+          {firstEverEmpty && <StudyTypeList onPick={setInput} />}
           <div className="flex flex-wrap items-center justify-center gap-1.5 text-center text-xs text-muted-foreground">
             <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
               <span>Open a network from the sidebar to work beside the chat</span>
@@ -273,7 +276,9 @@ export function ChatPane({
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <Conversation>
         <ConversationContent className="mx-auto w-full max-w-3xl gap-4 px-6 py-6">
-          {fresh && <SessionOpeners onPick={setInput} />}
+          {fresh && (
+            <p className="py-8 text-sm text-muted-foreground">Where would you like to start?</p>
+          )}
           {persisted.map((m, i) => (
             <ChatMessage
               key={m.id}
@@ -307,7 +312,6 @@ export function ChatPane({
           </div>
         )}
         {composer}
-        <ModelPicker sessionId={sessionId} projectId={projectId} />
       </div>
     </div>
   )
@@ -343,42 +347,6 @@ function liveStatus(status: AgentTurnStatus): TurnView["status"] {
   return "streaming"
 }
 
-/** The suggestion buttons alone, shared between the side-pane greeting and the
- * wide empty-session layout, which supplies its own heading instead. */
-function OpenerChips({
-  onPick,
-  className,
-}: {
-  onPick: (text: string) => void
-  className?: string
-}) {
-  return (
-    <div className={cn("flex flex-wrap gap-2", className)}>
-      {SUGGESTIONS.map((s) => (
-        <button
-          key={s}
-          type="button"
-          className="rounded-full border border-border px-3 py-1.5 text-xs hover:bg-list-item-hover max-md:min-h-11"
-          onClick={() => onPick(s)}
-        >
-          {s}
-        </button>
-      ))}
-    </div>
-  )
-}
-
-/** What a new session opens with, inside the log. Picking one only loads the
- * composer, the reader still decides whether to send it. */
-function SessionOpeners({ onPick }: { onPick: (text: string) => void }) {
-  return (
-    <div className="flex flex-col gap-3 py-8">
-      <p className="text-sm text-muted-foreground">Where would you like to start?</p>
-      <OpenerChips onPick={onPick} />
-    </div>
-  )
-}
-
 /** The session's model, shown with the composer. A single configured model
  * renders as a plain label, two or more become a picker. Selecting the default
  * stores null, so the session follows a later change of the instance default. */
@@ -388,27 +356,26 @@ function ModelPicker({ sessionId, projectId }: { sessionId: string; projectId?: 
   const updateSession = useUpdateAgentSession(sessionId)
   const current = sessions?.find((s) => s.id === sessionId)?.model ?? agentModels[0]
   if (!current) return null
+  if (agentModels.length < 2)
+    return <span className="px-2 text-xs text-muted-foreground">{current}</span>
   return (
-    <div className="mx-auto flex w-full max-w-3xl items-center justify-end pt-1.5">
-      {agentModels.length < 2 ? (
-        <span className="px-2 text-xs text-muted-foreground">{current}</span>
-      ) : (
-        <Select
-          value={current}
-          onValueChange={(m) => updateSession.mutate({ model: m === agentModels[0] ? null : m })}
-        >
-          <SelectTrigger size="sm" className="w-56 text-xs">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {agentModels.map((m) => (
-              <SelectItem key={m} value={m}>
-                {m}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      )}
-    </div>
+    <Select
+      value={current}
+      onValueChange={(m) => updateSession.mutate({ model: m === agentModels[0] ? null : m })}
+    >
+      <SelectTrigger
+        size="sm"
+        className="max-w-40 gap-1 border-transparent bg-transparent text-xs shadow-none hover:bg-list-item-hover"
+      >
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {agentModels.map((m) => (
+          <SelectItem key={m} value={m}>
+            {m}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   )
 }
