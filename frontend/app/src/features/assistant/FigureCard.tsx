@@ -3,9 +3,8 @@
  * option plus its data, bound with the app's theme and carrier colours. Fixed
  * to a chat-bubble size; fullscreen and Source reuse the same bound option.
  */
-import { useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { Code2, Download, Maximize2 } from "lucide-react"
-import type { ECharts } from "echarts"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
@@ -16,6 +15,7 @@ import {
   downloadEChartPng,
   EChart,
   probeTooltip,
+  type ECharts,
   type EChartsOption,
   type FigureSpec,
 } from "@/components/chart"
@@ -23,16 +23,10 @@ import type { FigurePart } from "@/lib/api/client"
 import { useFigureSpec, useReportFigureRenderFailure } from "@/lib/api/queries"
 import { useCarrierColors } from "@/lib/registry/carriers"
 import { useFocusedNetworkId } from "@/stores/tabs"
+import { markFailureReported, wasFailureReported } from "./figure-render-failures"
 
-/**
- * Every `${figure_id}:${error}` already reported this page load. Module-level
- * so a remount (a tab switch, a scroll virtualiser) doesn't re-post the same
- * failure (the session's event history already carries it once that
- * happens), while a *different* error on the same id (a replace that traded
- * one failure for another) still goes through, matching the server's own
- * dedup of exact repeats.
- */
-const reportedFailures = new Set<string>()
+// Matches `FigureRenderFailure.error`'s `max_length` server-side.
+const RENDER_FAILURE_MAX_LENGTH = 2000
 
 export function FigureCard({ sessionId, part }: { sessionId: string; part: FigurePart }) {
   const { data, isLoading, error: loadError } = useFigureSpec(sessionId, part.figure_id)
@@ -62,6 +56,19 @@ export function FigureCard({ sessionId, part }: { sessionId: string; part: Figur
 
   const failedToLoad = !!loadError || !!bindError
 
+  // bindFigure throwing means the client and the stored spec disagree on a
+  // contract the server-side validator already should have caught (e.g. an
+  // unknown dataset id) -- worth a report the same way a tooltip probe
+  // failure is, deduped the same way, so a retrying model's history carries it.
+  useEffect(() => {
+    if (!bindError) return
+    const truncated = bindError.slice(0, RENDER_FAILURE_MAX_LENGTH)
+    const key = `${part.figure_id}:${truncated}`
+    if (wasFailureReported(key)) return
+    markFailureReported(key)
+    reportFailure.mutate({ figureId: part.figure_id, error: truncated })
+  }, [bindError, part.figure_id, reportFailure])
+
   const handleInit = (chart: ECharts | null) => {
     chartRef.current = chart
   }
@@ -80,8 +87,8 @@ export function FigureCard({ sessionId, part }: { sessionId: string; part: Figur
     if (!failure) return
     setBroken(true)
     const key = `${part.figure_id}:${failure}`
-    if (!reportedFailures.has(key)) {
-      reportedFailures.add(key)
+    if (!wasFailureReported(key)) {
+      markFailureReported(key)
       reportFailure.mutate({ figureId: part.figure_id, error: failure })
     }
   }
@@ -95,7 +102,7 @@ export function FigureCard({ sessionId, part }: { sessionId: string; part: Figur
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           {part.name}
-          {broken && <Badge variant="destructive">Tooltip broken</Badge>}
+          {broken && !failedToLoad && <Badge variant="destructive">Tooltip broken</Badge>}
         </CardTitle>
       </CardHeader>
       <CardContent>

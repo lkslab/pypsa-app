@@ -79,6 +79,42 @@ describe("bindFigure", () => {
     expect(series.color).toBe("#000000")
   })
 
+  it("does not override a series' own lineStyle.color", () => {
+    const owned = spec({
+      option: {
+        dataset: [{ id: "ldc" }],
+        series: [{ type: "line", name: "solar", lineStyle: { color: "#000000" } }],
+      },
+    })
+    const out = bindFigure(owned, () => "#f5a623")
+    const series = (out.series as Array<{ itemStyle?: { color?: string } }>)[0]
+    expect(series.itemStyle).toBeUndefined()
+  })
+
+  it("does not override a series' own areaStyle.color", () => {
+    const owned = spec({
+      option: {
+        dataset: [{ id: "ldc" }],
+        series: [{ type: "line", name: "solar", areaStyle: { color: "#000000" } }],
+      },
+    })
+    const out = bindFigure(owned, () => "#f5a623")
+    const series = (out.series as Array<{ itemStyle?: { color?: string } }>)[0]
+    expect(series.itemStyle).toBeUndefined()
+  })
+
+  it("handles a single-object series (not wrapped in an array)", () => {
+    const single = spec({
+      option: {
+        dataset: [{ id: "ldc" }],
+        series: { type: "line", name: "solar" },
+      },
+    })
+    const out = bindFigure(single, (name) => (name === "solar" ? "#f5a623" : undefined))
+    const series = out.series as { itemStyle?: { color?: string } }
+    expect(series.itemStyle?.color).toBe("#f5a623")
+  })
+
   it("skips a series whose name colorFor does not resolve", () => {
     const out = bindFigure(spec(), () => undefined)
     const series = (out.series as Array<{ itemStyle?: { color?: string } }>)[0]
@@ -90,6 +126,19 @@ describe("bindFigure", () => {
     const before = JSON.parse(JSON.stringify(input.option))
     bindFigure(input, (name) => (name === "solar" ? "#f5a623" : undefined))
     expect(input.option).toEqual(before)
+  })
+
+  it("aliases rather than deep-clones a dataset's columns/rows into the bound source", () => {
+    // Deliberate: bindFigure structuredClones `option`, but reuses the
+    // *dataset's* columns/rows arrays by reference (skipping a copy of what
+    // can be the bulk of a figure's payload) since nothing here mutates a row
+    // or column in place.
+    const input = spec()
+    const out = bindFigure(input, () => undefined)
+    const source = (out.dataset as Array<{ source?: unknown[] }>)[0]?.source
+    expect(source?.[0]).toBe(input.datasets.ldc.columns)
+    expect(source?.[1]).toBe(input.datasets.ldc.rows[0])
+    expect(source?.[2]).toBe(input.datasets.ldc.rows[1])
   })
 })
 

@@ -7,21 +7,11 @@
  * page and off any route that never draws a chart.
  */
 import { useEffect, useRef, useState } from "react"
-import type * as EchartsNamespace from "echarts"
 import type { ECharts, EChartsOption as FullEChartsOption } from "echarts"
 import { useIsDark } from "@/stores/theme"
+import { loadEcharts, type EchartsModule } from "./load-echarts"
 
 export type EChartsOption = FullEChartsOption
-
-type EchartsModule = typeof EchartsNamespace
-
-let echartsPromise: Promise<EchartsModule> | null = null
-
-/** Loads the full echarts build and its dark theme once per page. */
-function loadEcharts(): Promise<EchartsModule> {
-  echartsPromise ??= Promise.all([import("echarts"), import("echarts/theme/dark")]).then(([mod]) => mod)
-  return echartsPromise
-}
 
 export function EChart({
   option,
@@ -52,9 +42,13 @@ export function EChart({
 
   useEffect(() => {
     let cancelled = false
-    void loadEcharts().then((mod) => {
-      if (!cancelled) setEcharts(mod)
-    })
+    loadEcharts()
+      .then((mod) => {
+        if (!cancelled) setEcharts(mod)
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) console.error("Failed to load echarts", error)
+      })
     return () => {
       cancelled = true
     }

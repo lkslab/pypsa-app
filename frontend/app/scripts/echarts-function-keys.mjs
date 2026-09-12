@@ -112,6 +112,11 @@ function localEchartsMembers(type, echartsPath) {
   if (type.isIntersectionType()) {
     return type.getTypes().flatMap((member) => localEchartsMembers(member, echartsPath))
   }
+  // Neither a symbol-bearing type nor an intersection of them: a type shape
+  // with nothing local to walk (its non-structural constituents, e.g.
+  // primitives, are already filtered out by `suffixesFor` before this is
+  // called). Dropping it here is deliberate, not a gap -- there is no
+  // member list to contribute.
   return []
 }
 

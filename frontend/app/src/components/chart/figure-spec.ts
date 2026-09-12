@@ -21,6 +21,8 @@ interface SeriesEntry {
   name?: string
   color?: unknown
   itemStyle?: { color?: unknown; [key: string]: unknown }
+  lineStyle?: { color?: unknown; [key: string]: unknown }
+  areaStyle?: { color?: unknown; [key: string]: unknown }
   [key: string]: unknown
 }
 
@@ -42,12 +44,22 @@ export function bindFigure(spec: FigureSpec, colorFor: (name: string) => string 
     if (!dataset.id || dataset.source !== undefined) continue
     const bound = spec.datasets[dataset.id]
     if (!bound) throw new Error(`figure references unknown dataset "${dataset.id}"`)
+    // Intentionally aliases `bound`'s rows/columns arrays rather than deep-
+    // cloning them: `option` itself is a fresh structuredClone above, so
+    // sharing the underlying row data with `spec.datasets` is safe (nothing
+    // here mutates a row or column in place) and skips copying a dataset
+    // that can be the bulk of a figure's payload.
     dataset.source = [bound.columns, ...bound.rows]
   }
 
   for (const series of asList<SeriesEntry>(option.series)) {
     if (!series.name) continue
-    if (series.itemStyle?.color !== undefined || series.color !== undefined) continue
+    const hasOwnColor =
+      series.color !== undefined ||
+      series.itemStyle?.color !== undefined ||
+      series.lineStyle?.color !== undefined ||
+      series.areaStyle?.color !== undefined
+    if (hasOwnColor) continue
     const color = colorFor(series.name)
     if (!color) continue
     series.itemStyle = { ...series.itemStyle, color }

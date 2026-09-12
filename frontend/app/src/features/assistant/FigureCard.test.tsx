@@ -15,6 +15,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import type { FigurePart } from "@/lib/api/client"
 import { keys } from "@/lib/api/queries"
 import { stubFetch, testQueryClient, wrapper } from "@/test/query-harness"
+import { resetReportedFailuresForTest } from "./figure-render-failures"
 import { FigureCard } from "./FigureCard"
 
 const dispose = vi.fn()
@@ -33,6 +34,7 @@ vi.mock("echarts/theme/dark", () => ({}))
 afterEach(() => {
   vi.clearAllMocks()
   setOptionCalls = 0
+  resetReportedFailuresForTest()
 })
 
 const SPEC = {
@@ -65,7 +67,6 @@ function part(overrides: Partial<FigurePart> = {}): FigurePart {
   return {
     type: "figure",
     figure_id: "fig1",
-    interactive_id: "",
     name: "Load duration curve",
     caption: "2023 vs 2024",
     media_type: "application/json",
@@ -218,6 +219,59 @@ describe("FigureCard", () => {
 
     expect(await screen.findByText("Could not load this figure.")).toBeInTheDocument()
     expect(init).not.toHaveBeenCalled()
+  })
+
+  it("posts a bindFigure throw through the render-failure mutation, deduped like a tooltip failure", async () => {
+    const fetch = stubFetch()
+    fetch.route("/api/v1/agent/sessions/s1/figures/fig-bind-bad", BAD_SPEC)
+    fetch.route("/api/v1/agent/sessions/s1/figures/fig-bind-bad/render-failure", {}, 204)
+
+    renderCard(part({ figure_id: "fig-bind-bad" }))
+
+    expect(await screen.findByText("Could not load this figure.")).toBeInTheDocument()
+    await waitFor(() => expect(renderFailureRequests(fetch)).toHaveLength(1))
+    expect(renderFailureRequests(fetch)[0]?.body).toEqual({
+      error: 'figure references unknown dataset "missing"',
+    })
+  })
+
+  it("does not double-report the same bindFigure failure on a remount", async () => {
+    const fetch = stubFetch()
+    fetch.route("/api/v1/agent/sessions/s1/figures/fig-bind-remount", BAD_SPEC)
+    fetch.route("/api/v1/agent/sessions/s1/figures/fig-bind-remount/render-failure", {}, 204)
+
+    const { unmount } = renderCard(part({ figure_id: "fig-bind-remount" }))
+    await screen.findByText("Could not load this figure.")
+    unmount()
+
+    renderCard(part({ figure_id: "fig-bind-remount" }))
+    await screen.findByText("Could not load this figure.")
+
+    await waitFor(() => expect(renderFailureRequests(fetch)).toHaveLength(1))
+  })
+
+  it("hides the tooltip-broken badge once a replacement makes bindFigure throw instead", async () => {
+    // The badge is guarded by !failedToLoad rather than cleared through state,
+    // since a bindFigure throw unmounts the chart (no more onOptionSet calls
+    // to clear a stale "broken" state) -- the could-not-load slot must win
+    // outright rather than rendering alongside a stale badge.
+    dispatchAction.mockImplementation(() => {
+      throw new Error("boom")
+    })
+    const fetch = stubFetch()
+    fetch.route("/api/v1/agent/sessions/s1/figures/fig-broken-then-bad", SPEC)
+    fetch.route("/api/v1/agent/sessions/s1/figures/fig-broken-then-bad/render-failure", {}, 204)
+    const qc = testQueryClient()
+
+    render(<FigureCard sessionId="s1" part={part({ figure_id: "fig-broken-then-bad" })} />, {
+      wrapper: wrapper(qc),
+    })
+    expect(await screen.findByText("Tooltip broken")).toBeInTheDocument()
+
+    qc.setQueryData(keys.agentFigure("s1", "fig-broken-then-bad"), BAD_SPEC)
+
+    expect(await screen.findByText("Could not load this figure.")).toBeInTheDocument()
+    expect(screen.queryByText("Tooltip broken")).not.toBeInTheDocument()
   })
 
   it("opens a fullscreen dialog with a second chart at viewport height", async () => {
