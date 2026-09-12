@@ -3,13 +3,7 @@ import { Button } from "@/components/ui/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import type { RunResponse } from "@/lib/api/client"
 import { copyToClipboard } from "@/lib/clipboard"
-
-/** "key=value" pairs, in the order the job reported them. */
-function formatWildcards(wildcards: Record<string, unknown>): string {
-  return Object.entries(wildcards)
-    .map(([k, v]) => `${k}=${String(v)}`)
-    .join(", ")
-}
+import { formatWildcards } from "./jobs-model"
 
 /**
  * Why a run failed, shown on the Overview section. Reads straight off the
@@ -46,14 +40,11 @@ export function FailureBanner({
     )
   }
 
-  const wildcards =
-    failedJob?.wildcards && Object.keys(failedJob.wildcards).length > 0
-      ? failedJob.wildcards
-      : undefined
+  const wildcards = formatWildcards(failedJob?.wildcards)
   const text = failedJob
     ? [
         `rule: ${failedJob.rule}`,
-        wildcards ? `wildcards: ${formatWildcards(wildcards)}` : undefined,
+        wildcards ? `wildcards: ${wildcards}` : undefined,
         failedJob.error_message,
       ]
         .filter(Boolean)
@@ -86,9 +77,7 @@ export function FailureBanner({
           <div>
             <span className="font-mono text-xs">{failedJob.rule}</span>
             {wildcards && (
-              <span className="ml-2 font-mono text-xs text-muted-foreground">
-                {formatWildcards(wildcards)}
-              </span>
+              <span className="ml-2 font-mono text-xs text-muted-foreground">{wildcards}</span>
             )}
           </div>
           {failedJob.error_message && <p className="text-sm">{failedJob.error_message}</p>}
