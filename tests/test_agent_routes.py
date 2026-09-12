@@ -33,7 +33,6 @@ from pypsa_app.backend.models import (
     User,
     UserRole,
     UserStatus,
-    Visibility,
 )
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
 from pypsa_app.backend.services import backend_registry as registry_module
@@ -277,10 +276,14 @@ def _link_run(
     agent_resumed: bool = False,
 ) -> Run:
     session = db.get(AgentSession, uuid.UUID(session_id))
+    project = Project(user_id=session.user_id, name="p")
+    db.add(project)
+    db.flush()
     run = Run(
         id=uuid.uuid4(),
         user_id=session.user_id,
         backend_id=_add_backend(db).id,
+        project_id=project.id,
         workflow="pypsa-eur",
         status=status,
         agent_session_id=session.id,
@@ -349,12 +352,12 @@ def test_other_users_session_is_404(agent_client, other_user_client) -> None:
     assert r.status_code == 404
 
 
-def _put_in_project(db: Session, session_id: str, visibility: Visibility) -> None:
+def _put_in_project(db: Session, session_id: str, *, instance_visible: bool) -> None:
     session = db.get(AgentSession, uuid.UUID(session_id))
     project = Project(
         user_id=session.user_id,
         name="p",
-        instance_visible=visibility == Visibility.PUBLIC,
+        instance_visible=instance_visible,
     )
     db.add(project)
     db.flush()
@@ -366,7 +369,7 @@ def test_session_in_a_public_project_is_readable_by_a_stranger(
     agent_client, other_user_client, db: Session
 ) -> None:
     session_id = _create_session(agent_client)
-    _put_in_project(db, session_id, Visibility.PUBLIC)
+    _put_in_project(db, session_id, instance_visible=True)
 
     r = other_user_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/messages")
     assert r.status_code == 200
@@ -376,7 +379,7 @@ def test_session_in_a_private_project_stays_hidden(
     agent_client, other_user_client, db: Session
 ) -> None:
     session_id = _create_session(agent_client)
-    _put_in_project(db, session_id, Visibility.PRIVATE)
+    _put_in_project(db, session_id, instance_visible=False)
 
     r = other_user_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/messages")
     assert r.status_code == 404
@@ -386,7 +389,7 @@ def test_a_public_project_grants_reads_but_never_writes(
     agent_client, other_user_client, db: Session
 ) -> None:
     session_id = _create_session(agent_client)
-    _put_in_project(db, session_id, Visibility.PUBLIC)
+    _put_in_project(db, session_id, instance_visible=True)
 
     assert (
         other_user_client.patch(
@@ -404,7 +407,7 @@ def test_detaching_a_session_takes_the_reader_s_access_away(
     agent_client, other_user_client, db: Session
 ) -> None:
     session_id = _create_session(agent_client)
-    _put_in_project(db, session_id, Visibility.PUBLIC)
+    _put_in_project(db, session_id, instance_visible=True)
     session = db.get(AgentSession, uuid.UUID(session_id))
     session.project_id = None
     db.commit()
@@ -417,7 +420,7 @@ def test_a_stranger_never_sees_another_s_session_in_their_list(
     agent_client, other_user_client, db: Session
 ) -> None:
     session_id = _create_session(agent_client)
-    _put_in_project(db, session_id, Visibility.PUBLIC)
+    _put_in_project(db, session_id, instance_visible=True)
 
     assert other_user_client.get(f"{AGENT_PREFIX}/sessions/").json() == []
 
@@ -867,7 +870,7 @@ def test_a_project_reader_does_not_self_heal_someone_else_s_orphan(
     """Reading through a public project stays a read, so the row is left alone
     for its owner to heal."""
     session_id = _create_session(agent_client)
-    _put_in_project(db, session_id, Visibility.PUBLIC)
+    _put_in_project(db, session_id, instance_visible=True)
     orphan = AgentMessage(
         session_id=uuid.UUID(session_id), role="assistant", parts={}, status="streaming"
     )
@@ -1246,13 +1249,14 @@ def test_agent_run_requires_a_token(agent_client: TestClient) -> None:
 
 def test_agent_run_status_reads_the_row(agent_client: TestClient, db: Session) -> None:
     user = add_user(db, UserRole.ADMIN)
-    token, session, _ = _mint_turn_with_project(db, user)
+    token, session, project = _mint_turn_with_project(db, user)
     backend = _add_backend(db)
     run = Run(
         id=uuid.uuid4(),
         user_id=user.id,
         backend_id=backend.id,
         agent_session_id=session.id,
+        project_id=project.id,
         workflow="x",
         status=RunStatus.RUNNING,
         jobs_finished=3,
@@ -1284,13 +1288,14 @@ def test_agent_run_status_carries_status_reason_error_and_failed_job(
     agent_client: TestClient, db: Session
 ) -> None:
     user = add_user(db, UserRole.ADMIN)
-    token, session, _ = _mint_turn_with_project(db, user)
+    token, session, project = _mint_turn_with_project(db, user)
     backend = _add_backend(db)
     run = Run(
         id=uuid.uuid4(),
         user_id=user.id,
         backend_id=backend.id,
         agent_session_id=session.id,
+        project_id=project.id,
         workflow="x",
         status=RunStatus.FAILED,
         error="solve_network failed",
@@ -1330,13 +1335,14 @@ def test_agent_run_status_of_another_session_is_404(
 ) -> None:
     user = add_user(db, UserRole.ADMIN)
     token, _, _ = _mint_turn_with_project(db, user)
-    _other_token, other_session, _ = _mint_turn_with_project(db, user)
+    _other_token, other_session, other_project = _mint_turn_with_project(db, user)
     backend = _add_backend(db)
     run = Run(
         id=uuid.uuid4(),
         user_id=user.id,
         backend_id=backend.id,
         agent_session_id=other_session.id,
+        project_id=other_project.id,
         workflow="x",
         status=RunStatus.RUNNING,
     )

@@ -111,13 +111,6 @@ class Permission(enum.StrEnum):
     PROJECTS_MANAGE_ALL = "projects:manage_all"
 
 
-class Visibility(enum.StrEnum):
-    """Resource visibility options for access control"""
-
-    PUBLIC = "public"
-    PRIVATE = "private"
-
-
 class ProjectRole(enum.StrEnum):
     """A user's project-scoped role, gating what they may do within it.
 
@@ -129,37 +122,6 @@ class ProjectRole(enum.StrEnum):
     OWNER = "owner"
     EDITOR = "editor"
     VIEWER = "viewer"
-
-
-class ProjectScoped:
-    """A resource whose project, while attached, decides who can read it.
-
-    Bridge: until Task 4 cuts runs over to project roles too, ``Run`` is the
-    only remaining user of this mixin. Its own ``visibility`` column keeps
-    deciding access when detached, and ``Project.instance_visible`` stands in
-    for the project's own visibility while attached.
-    """
-
-    project_id: Mapped[uuid.UUID | None]
-    project: Mapped["Project | None"]
-    visibility: Mapped[Visibility]
-
-    @property
-    def effective_visibility(self) -> Visibility:
-        """The visibility that actually governs the row.
-
-        The project overrides the row's own column while it is attached, and the
-        column is left untouched, so detaching reverts to what it always said.
-        An attachment we cannot resolve fails closed rather than falling back to
-        the row's own flag, which would open something the project meant to hide.
-        """
-        if self.project_id is None:
-            return self.visibility
-        if self.project is None:
-            return Visibility.PRIVATE
-        return (
-            Visibility.PUBLIC if self.project.instance_visible else Visibility.PRIVATE
-        )
 
 
 class User(Base):
@@ -579,7 +541,7 @@ class RunJob(Base):
     io_out_mb: Mapped[float | None] = mapped_column(Float)
 
 
-class Run(Base, ProjectScoped):
+class Run(Base):
     """Persists run metadata for statistics.
 
     Job metadata is projected from the launcher's event stream onto
@@ -606,11 +568,14 @@ class Run(Base, ProjectScoped):
     backend: Mapped["SnakedispatchBackend | None"] = relationship(
         foreign_keys=[backend_id]
     )
-    project_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("projects.id", ondelete="SET NULL"),
+    # Every run lives in a project (policy.py resolves access through it), so
+    # this cascades with the project rather than detaching.
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"),
         index=True,
+        nullable=False,
     )
-    project: Mapped["Project | None"] = relationship(foreign_keys=[project_id])
+    project: Mapped["Project"] = relationship(foreign_keys=[project_id])
     # Set when an agent turn created the run, so the run links back to its chat.
     agent_session_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("agent_sessions.id", ondelete="SET NULL"),
@@ -644,12 +609,6 @@ class Run(Base, ProjectScoped):
     has_config_snapshot: Mapped[bool] = column_property(config_snapshot.isnot(None))
 
     callback_url: Mapped[str | None] = mapped_column(String(512))
-    visibility: Mapped[Visibility] = mapped_column(
-        str_enum(Visibility, "visibility"),
-        default=Visibility.PRIVATE,
-        nullable=False,
-        index=True,
-    )
 
     # Job metadata (synced from Snakedispatch)
     git_ref: Mapped[str | None] = mapped_column(String(255))

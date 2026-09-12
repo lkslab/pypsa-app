@@ -30,7 +30,6 @@ from pypsa_app.backend.models import (
     RunStatus,
     SnakedispatchBackend,
     User,
-    Visibility,
 )
 from pypsa_app.backend.permissions import is_admin
 from pypsa_app.backend.services.backend_registry import is_local_backend
@@ -67,7 +66,6 @@ class RunCreateParams:
     snakemake_args: list[str] | None = None
     extra_files: dict[str, str] | None = None
     callback_url: str | None = None
-    visibility: Visibility = Visibility.PRIVATE
     agent_session_id: uuid.UUID | None = None
     kind: RunKind = "study"
 
@@ -170,7 +168,6 @@ def _insert_run(
         snakemake_args=params.snakemake_args,
         extra_files=params.extra_files,
         callback_url=params.callback_url,
-        visibility=params.visibility,
         config_snapshot=config_snapshot,
         status=RunStatus.QUEUED,
         kind=params.kind,

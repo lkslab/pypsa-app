@@ -4,7 +4,7 @@ import enum
 import logging
 from collections.abc import Callable, Generator
 from dataclasses import dataclass, field
-from typing import Literal, Protocol, cast
+from typing import Protocol, cast
 from uuid import UUID
 
 from fastapi import Depends, HTTPException, Path, Request
@@ -23,9 +23,8 @@ from pypsa_app.backend.models import (
     SnakedispatchBackend,
     User,
     UserStatus,
-    Visibility,
 )
-from pypsa_app.backend.permissions import has_permission, is_admin
+from pypsa_app.backend.permissions import has_permission
 from pypsa_app.backend.policy import Access, effective_role, satisfies
 from pypsa_app.backend.services.agent.turns import TurnRegistry
 from pypsa_app.backend.services.backend_registry import BackendRegistry
@@ -105,99 +104,13 @@ def require_permission(
     return checker
 
 
-AccessLevel = Literal["read", "modify"]
-
-
 @dataclass
 class Authorized[T]:
-    """Bundle of a resource, the authenticated user, and how they reached it.
-
-    ``access`` carries a real resolution for a project, a network and a report
-    (each resolved by their own project's role); a run still authorizes through
-    the ownership/visibility ladder below until Task 4, so it leaves ``access``
-    at its no-role default.
-    """
+    """Bundle of a resource, the authenticated user, and how they reached it."""
 
     model: T
     user: User
     access: Access = field(default_factory=lambda: Access(role=None, via_admin=False))
-
-
-def load_run(db: Session, run_id: UUID) -> Run | None:
-    """A run with everything RunResponse serializes, in one query.
-
-    Shared with the admin routes, which authorize differently but need the same
-    row and the same eager loads.
-    """
-    return (
-        db.scalars(
-            select(Run)
-            .options(
-                joinedload(Run.owner),
-                joinedload(Run.backend),
-                joinedload(Run.networks),
-                joinedload(Run.project),
-                selectinload(Run.jobs),
-            )
-            .where(Run.id == run_id)
-        )
-        .unique()
-        .first()
-    )
-
-
-# Bridge (Task 4 cuts runs over to project roles too): the plain
-# ownership/visibility ladder permissions.py used to carry for every
-# ``ProjectScoped`` resource, narrowed to the one type that still needs it.
-
-
-def _run_visible(user: User, run: Run) -> bool:
-    return (
-        run.effective_visibility == Visibility.PUBLIC
-        or run.user_id == user.id
-        or is_admin(user)
-    )
-
-
-def _run_modifiable(user: User, run: Run) -> bool:
-    return run.user_id == user.id or is_admin(user)
-
-
-def _authorize_run(
-    db: Session,
-    user: User | None,
-    run_id: UUID,
-    *,
-    access: AccessLevel,
-) -> Authorized[Run]:
-    """The one authenticate->load->access ladder ``require_run`` runs.
-
-    No permission step: any active user may reach a run dependency, and
-    ownership/visibility decides from there. 404 on both a missing row and a
-    refused one, so a probe cannot tell them apart.
-    """
-    access_check = _run_visible if access == "read" else _run_modifiable
-
-    user = _require_active(user)
-    run = load_run(db, run_id)
-    if not run or not access_check(user, run):
-        raise HTTPException(404, "Run not found")
-    return Authorized(model=run, user=user)
-
-
-def require_run(
-    access: AccessLevel = "read",
-) -> Callable[..., Authorized[Run]]:
-    """Authenticate, fetch run, check access."""
-
-    def _dep(
-        run_id: UUID = Path(..., description="Run UUID"),
-        db: Session = Depends(get_db),
-        user: User | None = Depends(get_current_user_optional),
-    ) -> Authorized[Run]:
-        return _authorize_run(db, user, run_id, access=access)
-
-    return _dep
 
 
 def load_project(db: Session, project_id: UUID) -> Project | None:
@@ -424,6 +337,57 @@ def require_report(
     return _dep
 
 
+def load_run(db: Session, run_id: UUID) -> Run | None:
+    """A run with everything RunResponse serializes, in one query.
+
+    Shared with the admin routes, which authorize differently but need the same
+    row and the same eager loads. ``Project.members`` is loaded alongside it so
+    ``effective_role`` never triggers a second query for the run's own role.
+    """
+    return (
+        db.scalars(
+            select(Run)
+            .options(
+                joinedload(Run.owner),
+                joinedload(Run.backend),
+                joinedload(Run.networks),
+                joinedload(Run.project).selectinload(Project.members),
+                selectinload(Run.jobs),
+            )
+            .where(Run.id == run_id)
+        )
+        .unique()
+        .first()
+    )
+
+
+def require_run(
+    minimum: ProjectRole = ProjectRole.VIEWER,
+) -> Callable[..., Authorized[Run]]:
+    """Authenticate, fetch run, resolve access on its project.
+
+    A run always lives in a project (``Run.project_id`` is NOT NULL), so its
+    role follows that project's alone. 404 on both a missing run and one whose
+    project the caller holds no role on, so a probe cannot tell them apart.
+    """
+
+    def _dep(
+        request: Request,
+        run_id: UUID = Path(..., description="Run UUID"),
+        db: Session = Depends(get_db),
+        user: User = Depends(get_active_user),
+    ) -> Authorized[Run]:
+        run = load_run(db, run_id)
+        if run is None:
+            raise HTTPException(404, "Run not found")
+        access = resolve_access(
+            user, run.project, minimum, not_found="Run not found", request=request
+        )
+        return Authorized(model=run, user=user, access=access)
+
+    return _dep
+
+
 class Unset(enum.Enum):
     """Sentinel for an absent request field, distinct from an explicit null."""
 
@@ -438,8 +402,8 @@ class HasProjectId(Protocol):
 
     ``model_fields_set`` is what separates an omitted field from an explicit
     null, so it is part of the shape rather than an implementation detail.
-    Still used by the run and agent-session update bodies, which have not (yet)
-    moved to a project-role ladder of their own.
+    Still used by the agent-session update body, which has not (yet) moved to
+    a project-role ladder of its own.
     """
 
     # Read-only members, so a pydantic model's plain attributes satisfy them.
@@ -458,9 +422,8 @@ def resolve_project_assignment(
     An absent ``project_id`` means the caller said nothing about attachment, an
     explicit null detaches, and an id attaches. Either way it is the owner's
     call alone, so a manage_all admin editing someone else's row can neither
-    file it under their own project nor detach it, since both change which
-    project decides the row's effective visibility. Attaching further requires a
-    project the caller owns. Anything else is a 404, matching how a refused
+    file it under their own project nor detach it. Attaching further requires
+    a project the caller owns. Anything else is a 404, matching how a refused
     project reads elsewhere.
     """
     if "project_id" not in body.model_fields_set:

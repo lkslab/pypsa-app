@@ -28,6 +28,7 @@ from pypsa_app.backend.database import new_session
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.models import (
     AgentSession,
+    Project,
     Run,
     RunStatus,
     SnakedispatchBackend,
@@ -99,9 +100,13 @@ def add_run(
     agent_session_id: uuid.UUID | None = None,
 ) -> Run:
     owner = add_user(db)
+    project = Project(user_id=owner.id, name="p")
+    db.add(project)
+    db.flush()
     run = Run(
         id=run_id or uuid.uuid4(),
         user_id=owner.id,
+        project_id=project.id,
         workflow="pypsa-eur",
         status=status,
         callback_url=callback_url,
@@ -669,11 +674,16 @@ async def test_run_reconcile_loop_resumes_a_settled_agent_run(
     db.add(session)
     db.commit()
 
+    project = Project(user_id=user.id, name="p")
+    db.add(project)
+    db.flush()
+
     flow_run_id = _new_flow_run()
     await _set_state(flow_run_id, StateType.COMPLETED)
     run = Run(
         id=flow_run_id,
         user_id=user.id,
+        project_id=project.id,
         workflow="pypsa-eur",
         status=RunStatus.RUNNING,
         agent_session_id=session.id,

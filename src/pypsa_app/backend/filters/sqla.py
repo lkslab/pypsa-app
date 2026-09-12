@@ -73,14 +73,15 @@ def project_coercer(s: str) -> uuid.UUID:
     """Coerce a project facet value.
 
     Every project-bearing resource still filterable on this facet (networks,
-    reports) requires one, so there is no "unassigned" literal to special-case.
+    reports, runs) requires one, so there is no "unassigned" literal to
+    special-case.
     """
     return uuid.UUID(s)
 
 
 def nullable_project_coercer(s: str) -> uuid.UUID | None:
     """Coerce a project facet value for a resource whose attachment is still
-    optional (runs, agent sessions). The literal "none" selects unassigned rows."""
+    optional (agent sessions). The literal "none" selects unassigned rows."""
     return None if s == "none" else uuid.UUID(s)
 
 

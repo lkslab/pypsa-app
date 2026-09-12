@@ -19,7 +19,6 @@ from pypsa_app.backend.models import (
     User,
     UserRole,
     UserStatus,
-    Visibility,
 )
 from pypsa_app.backend.services.agent.figures import FigureError, figure_path
 from pypsa_app.backend.services.project_workdir import project_dir, session_dir
@@ -112,11 +111,9 @@ def other_user_client(app: FastAPI, db: Session) -> TestClient:
 
 
 def _add_project(
-    db: Session, owner: User, visibility: Visibility = Visibility.PRIVATE
+    db: Session, owner: User, *, instance_visible: bool = False
 ) -> Project:
-    project = Project(
-        user_id=owner.id, name="p", instance_visible=visibility == Visibility.PUBLIC
-    )
+    project = Project(user_id=owner.id, name="p", instance_visible=instance_visible)
     db.add(project)
     db.commit()
     return project
@@ -336,7 +333,7 @@ def test_reader_of_a_public_project_session_can_get(
     agent_client: TestClient, other_user_client: TestClient, db: Session
 ) -> None:
     user = add_user(db)
-    project = _add_project(db, user, Visibility.PUBLIC)
+    project = _add_project(db, user, instance_visible=True)
     materialize(project)
     token, session = mint_turn(db, user, project)
     figure_id = _upload(agent_client, token).json()["figure_id"]
@@ -352,7 +349,7 @@ def test_unrelated_user_cannot_get_a_private_sessions_figure(
     agent_client: TestClient, other_user_client: TestClient, db: Session
 ) -> None:
     user = add_user(db)
-    project = _add_project(db, user, Visibility.PRIVATE)
+    project = _add_project(db, user, instance_visible=False)
     materialize(project)
     token, session = mint_turn(db, user, project)
     figure_id = _upload(agent_client, token).json()["figure_id"]

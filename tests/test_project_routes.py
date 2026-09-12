@@ -72,13 +72,11 @@ def add_network(
     return network
 
 
-def add_run(
-    db: Session, owner: User, project: Project | None = None, workflow: str = "wf"
-) -> Run:
+def add_run(db: Session, owner: User, project: Project, workflow: str = "wf") -> Run:
     run = Run(
         id=uuid.uuid4(),
         user_id=owner.id,
-        project_id=project.id if project else None,
+        project_id=project.id,
         workflow=workflow,
     )
     db.add(run)
@@ -427,7 +425,7 @@ def test_delete_leaves_everything_outside_the_project_alone(
     other = add_project(db, owner, name="other")
     add_network(db, owner, project)
     elsewhere = add_network(db, owner, other, name="elsewhere")
-    loose_run = add_run(db, owner, None)
+    loose_run = add_run(db, owner, other)
     loose_report = add_report(db, owner, other)
     loose_session = add_session(db, owner, None)
 

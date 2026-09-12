@@ -16,13 +16,14 @@ from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.routes.runs import router as runs_router
 from pypsa_app.backend.models import (
+    Project,
     Run,
     RunStatus,
     SnakedispatchBackend,
     User,
-    Visibility,
 )
 from pypsa_app.backend.services.config_snapshot import fetch_config_snapshot
+from tests.helpers.users import add_project
 
 WORKFLOW = "https://github.com/PyPSA/pypsa-eur"
 CONFIGFILE = "config/test/config.validator.yaml"
@@ -98,14 +99,14 @@ def _admin(db: Session) -> User:
     return db.scalar(select(User).where(User.username == "system"))
 
 
-def _add_run(db: Session, owner: User, config_snapshot: str | None) -> Run:
+def _add_run(db: Session, project: Project, config_snapshot: str | None) -> Run:
     run = Run(
         id=uuid.uuid4(),
-        user_id=owner.id,
+        user_id=project.user_id,
         backend_id=_backend(db).id,
+        project_id=project.id,
         workflow="pypsa-eur",
         status=RunStatus.COMPLETED,
-        visibility=Visibility.PRIVATE,
         config_snapshot=config_snapshot,
     )
     db.add(run)
@@ -114,7 +115,7 @@ def _add_run(db: Session, owner: User, config_snapshot: str | None) -> Run:
 
 
 def test_config_endpoint_returns_the_snapshot_text(app: FastAPI, db: Session) -> None:
-    run = _add_run(db, _admin(db), CONFIG_BODY)
+    run = _add_run(db, add_project(db, _admin(db)), CONFIG_BODY)
 
     res = TestClient(app).get(f"/runs/{run.id}/config")
 
@@ -124,7 +125,7 @@ def test_config_endpoint_returns_the_snapshot_text(app: FastAPI, db: Session) ->
 
 
 def test_config_endpoint_404_for_a_legacy_run(app: FastAPI, db: Session) -> None:
-    run = _add_run(db, _admin(db), None)
+    run = _add_run(db, add_project(db, _admin(db)), None)
 
     res = TestClient(app).get(f"/runs/{run.id}/config")
 
@@ -136,9 +137,9 @@ def test_config_endpoint_404_for_an_unknown_run(app: FastAPI) -> None:
 
 
 def test_has_config_snapshot_flag_in_responses(app: FastAPI, db: Session) -> None:
-    owner = _admin(db)
-    with_snap = _add_run(db, owner, CONFIG_BODY)
-    without_snap = _add_run(db, owner, None)
+    project = add_project(db, _admin(db))
+    with_snap = _add_run(db, project, CONFIG_BODY)
+    without_snap = _add_run(db, project, None)
     client = TestClient(app)
 
     detail = client.get(f"/runs/{with_snap.id}").json()

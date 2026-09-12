@@ -79,13 +79,15 @@ def add_run(
     kind: str = "study",
     configfile: str | None = None,
 ) -> Run:
+    """A run row. Absent ``project_id`` gets a fresh project of its own,
+    since ``Run.project_id`` is required."""
     run_id = uuid.uuid4()
     run = Run(
         id=run_id,
         git_sha=("a" * 40) if backend_id else None,
         user_id=user.id,
         backend_id=backend_id,
-        project_id=project_id,
+        project_id=project_id or add_project(db, user).id,
         workflow="pypsa-eur",
         status=status,
         exit_code=exit_code,

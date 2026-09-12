@@ -1,7 +1,11 @@
-"""The run routes end-to-end, on the same 401/403/404 ladder as networks.
+"""The run routes end-to-end: route, guard dependency, service, model.
 
-Runs are seeded in a terminal status so the detail route does not try to sync
-from a Snakedispatch backend that does not exist in a test.
+A run always lives in a project and follows its role, the same ladder as
+networks and reports: VIEWER reads, EDITOR cancels/deletes/creates. Anonymous
+gets 401, a caller with no role on the project gets 404 rather than 403 so ids
+cannot be probed, and a role that exists but ranks too low gets 403. Runs are
+seeded in a terminal status so the detail route does not try to sync from a
+Snakedispatch backend that does not exist in a test.
 """
 
 import shutil
@@ -18,21 +22,19 @@ from prefect.exceptions import ObjectNotFound
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.api.deps import get_current_user_optional
 from pypsa_app.backend.api.routes.runs import router as runs_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
     AgentSession,
     Project,
+    ProjectRole,
     Run,
     RunJob,
     RunJobStatus,
     RunStatus,
     SnakedispatchBackend,
     User,
-    UserRole,
     UserStatus,
-    Visibility,
 )
 from pypsa_app.backend.services import run_dispatch, run_logs, run_storage
 from pypsa_app.backend.services.backend_registry import LOCAL_BACKEND_URL
@@ -42,6 +44,14 @@ from pypsa_app.backend.tasks import run_flow
 from snakedispatch.models import JobCreate, JobStatusResponse
 from tests.helpers.compute import FakeComputeBackend, install_fake_backend
 from tests.helpers.git import git
+from tests.helpers.users import (
+    add_member,
+    add_project,
+    add_user,
+    admin_user,
+    anonymous,
+    authenticate_as,
+)
 
 pytestmark = pytest.mark.prefect
 
@@ -51,17 +61,6 @@ JSON = {"Accept": "application/json"}
 @pytest.fixture
 def app(app_factory) -> FastAPI:
     return app_factory((runs_router, "/runs"))
-
-
-def add_user(
-    db: Session,
-    role: UserRole = UserRole.MEMBER,
-    status: UserStatus = UserStatus.ACTIVE,
-) -> User:
-    user = User(username=f"u-{uuid.uuid4().hex[:8]}", role=role, status=status)
-    db.add(user)
-    db.commit()
-    return user
 
 
 def backend(db: Session) -> SnakedispatchBackend:
@@ -77,46 +76,192 @@ def backend(db: Session) -> SnakedispatchBackend:
 
 def add_run(
     db: Session,
-    owner: User,
-    visibility: Visibility = Visibility.PRIVATE,
+    project: Project,
+    *,
+    owner: User | None = None,
     workflow: str = "pypsa-eur",
+    status: RunStatus = RunStatus.COMPLETED,
 ) -> Run:
     run = Run(
         id=uuid.uuid4(),
-        user_id=owner.id,
+        user_id=(owner.id if owner is not None else project.user_id),
         backend_id=backend(db).id,
+        project_id=project.id,
         workflow=workflow,
-        status=RunStatus.COMPLETED,
-        visibility=visibility,
+        status=status,
     )
     db.add(run)
     db.commit()
+    db.refresh(run)
     return run
 
 
-def authenticate_as(app: FastAPI, user: User) -> None:
-    user_id = user.id
-
-    async def _override() -> User:
-        with new_session() as session:
-            return session.get(User, user_id)
-
-    app.dependency_overrides[get_current_user_optional] = _override
+# ---------------------------------------------------------------------------
+# Role matrix
+# ---------------------------------------------------------------------------
 
 
-def anonymous(app: FastAPI) -> None:
-    async def _none() -> None:
-        return None
+def test_viewer_reads_the_run(app: FastAPI, db: Session) -> None:
+    owner = add_user(db)
+    project = add_project(db, owner)
+    run = add_run(db, project)
+    viewer = add_user(db)
+    add_member(db, project, viewer, ProjectRole.VIEWER)
+    authenticate_as(app, viewer)
 
-    app.dependency_overrides[get_current_user_optional] = _none
+    res = TestClient(app).get(f"/runs/{run.id}")
+
+    assert res.status_code == 200
+    assert res.json()["effective_role"] == "viewer"
 
 
-def admin_user(db: Session) -> User:
-    return db.scalar(select(User).where(User.username == "system"))
+def test_viewer_reads_run_jobs_config_logs_and_outputs(
+    app: FastAPI, db: Session
+) -> None:
+    owner = add_user(db)
+    project = add_project(db, owner)
+    run = add_run(db, project)
+    run.config_snapshot = "run:\n  name: test\n"
+    db.commit()
+    run_storage.append_console(run.id, "line one\n")
+    output_path = project_dir(project) / "results" / "out.csv"
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text("a,b\n1,2\n")
+    viewer = add_user(db)
+    add_member(db, project, viewer, ProjectRole.VIEWER)
+    authenticate_as(app, viewer)
+    client = TestClient(app)
+
+    logs = client.get(f"/runs/{run.id}/logs", params={"format": "text"})
+
+    assert client.get(f"/runs/{run.id}/jobs").status_code == 200
+    assert client.get(f"/runs/{run.id}/config").status_code == 200
+    assert logs.status_code == 200
+    assert client.get(f"/runs/{run.id}/outputs/results/out.csv").status_code == 200
+
+
+def test_viewer_is_403_on_cancel(app: FastAPI, db: Session) -> None:
+    owner = add_user(db)
+    project = add_project(db, owner)
+    run = add_run(db, project, status=RunStatus.RUNNING)
+    viewer = add_user(db)
+    add_member(db, project, viewer, ProjectRole.VIEWER)
+    authenticate_as(app, viewer)
+
+    res = TestClient(app).post(f"/runs/{run.id}/cancel")
+
+    assert res.status_code == 403
+
+
+def test_viewer_is_403_on_delete(app: FastAPI, db: Session) -> None:
+    owner = add_user(db)
+    project = add_project(db, owner)
+    run = add_run(db, project)
+    viewer = add_user(db)
+    add_member(db, project, viewer, ProjectRole.VIEWER)
+    authenticate_as(app, viewer)
+
+    res = TestClient(app).delete(f"/runs/{run.id}")
+
+    assert res.status_code == 403
+
+
+def test_editor_cancels_the_run(app: FastAPI, db: Session) -> None:
+    owner = add_user(db)
+    project = add_project(db, owner)
+    run = add_run(db, project, status=RunStatus.RUNNING)
+    editor = add_user(db)
+    add_member(db, project, editor, ProjectRole.EDITOR)
+    authenticate_as(app, editor)
+
+    res = TestClient(app).post(f"/runs/{run.id}/cancel")
+
+    assert res.status_code == 200
+    db.refresh(run)
+    assert run.status == RunStatus.CANCELLED
+
+
+def test_editor_deletes_the_run(app: FastAPI, db: Session) -> None:
+    owner = add_user(db)
+    project = add_project(db, owner)
+    run = add_run(db, project)
+    run_id = run.id
+    editor = add_user(db)
+    add_member(db, project, editor, ProjectRole.EDITOR)
+    authenticate_as(app, editor)
+
+    res = TestClient(app).delete(f"/runs/{run_id}")
+
+    assert res.status_code == 200
+    with new_session() as fresh:
+        assert fresh.get(Run, run_id) is None
+
+
+def test_stranger_is_404_on_read_cancel_and_delete(app: FastAPI, db: Session) -> None:
+    project = add_project(db, add_user(db))
+    run = add_run(db, project)
+    authenticate_as(app, add_user(db))
+    client = TestClient(app)
+
+    assert client.get(f"/runs/{run.id}").status_code == 404
+    assert client.post(f"/runs/{run.id}/cancel").status_code == 404
+    assert client.delete(f"/runs/{run.id}").status_code == 404
+
+
+def test_unknown_run_is_404(app: FastAPI) -> None:
+    res = TestClient(app).get(f"/runs/{uuid.uuid4()}")
+
+    assert res.status_code == 404
+
+
+def test_stranger_reads_a_run_in_an_instance_visible_project(
+    app: FastAPI, db: Session
+) -> None:
+    project = add_project(db, add_user(db), instance_visible=True)
+    run = add_run(db, project)
+    authenticate_as(app, add_user(db))
+
+    res = TestClient(app).get(f"/runs/{run.id}")
+
+    assert res.status_code == 200
+    assert res.json()["effective_role"] == "viewer"
+
+
+def test_patch_route_is_gone(app: FastAPI, db: Session) -> None:
+    project = add_project(db, admin_user(db))
+    run = add_run(db, project)
+
+    res = TestClient(app).patch(f"/runs/{run.id}", json={"project_id": str(project.id)})
+
+    assert res.status_code in (404, 405)
+
+
+def test_anonymous_gets_401(app: FastAPI, db: Session) -> None:
+    project = add_project(db, admin_user(db))
+    run = add_run(db, project)
+    anonymous(app)
+    client = TestClient(app)
+
+    assert client.get("/runs/").status_code == 401
+    assert client.get(f"/runs/{run.id}").status_code == 401
+
+
+def test_pending_user_gets_403(app: FastAPI, db: Session) -> None:
+    authenticate_as(app, add_user(db, status=UserStatus.PENDING))
+
+    res = TestClient(app).get("/runs/")
+
+    assert res.status_code == 403
+
+
+# ---------------------------------------------------------------------------
+# Detail payload
+# ---------------------------------------------------------------------------
 
 
 def test_list_runs_shape(app: FastAPI, db: Session) -> None:
-    run = add_run(db, admin_user(db))
+    project = add_project(db, admin_user(db))
+    run = add_run(db, project)
 
     res = TestClient(app).get("/runs/")
 
@@ -128,70 +273,9 @@ def test_list_runs_shape(app: FastAPI, db: Session) -> None:
     assert body["meta"]["workflows"] == ["pypsa-eur"]
 
 
-def add_project(db: Session, owner: User, visibility: Visibility) -> Project:
-    project = Project(
-        user_id=owner.id, name="p", instance_visible=visibility == Visibility.PUBLIC
-    )
-    db.add(project)
-    db.commit()
-    return project
-
-
-def put_in_project(db: Session, run: Run, project: Project) -> None:
-    run.project_id = project.id
-    db.commit()
-
-
-def test_a_private_project_hides_a_public_flagged_run_from_the_list(
-    app: FastAPI, db: Session
-) -> None:
-    """The project overrides the row's own flag in SQL, not just in can_access."""
-    stranger = add_user(db)
-    run = add_run(db, stranger, Visibility.PUBLIC, workflow="theirs-public")
-    put_in_project(db, run, add_project(db, stranger, Visibility.PRIVATE))
-    authenticate_as(app, add_user(db))
-
-    res = TestClient(app).get("/runs/")
-
-    assert res.status_code == 200
-    body = res.json()
-    assert body["data"] == []
-    assert body["meta"]["workflows"] == []
-
-
-def test_a_public_project_shows_a_private_flagged_run_in_the_list(
-    app: FastAPI, db: Session
-) -> None:
-    stranger = add_user(db)
-    run = add_run(db, stranger, Visibility.PRIVATE, workflow="theirs-private")
-    put_in_project(db, run, add_project(db, stranger, Visibility.PUBLIC))
-    authenticate_as(app, add_user(db))
-
-    res = TestClient(app).get("/runs/")
-
-    assert res.status_code == 200
-    assert {r["workflow"] for r in res.json()["data"]} == {"theirs-private"}
-
-
-def test_list_hides_other_users_private_runs(app: FastAPI, db: Session) -> None:
-    stranger = add_user(db)
-    add_run(db, stranger, Visibility.PRIVATE, workflow="theirs-private")
-    add_run(db, stranger, Visibility.PUBLIC, workflow="theirs-public")
-    caller = add_user(db)
-    add_run(db, caller, Visibility.PRIVATE, workflow="mine")
-    authenticate_as(app, caller)
-
-    res = TestClient(app).get("/runs/")
-
-    assert res.status_code == 200
-    body = res.json()
-    assert {r["workflow"] for r in body["data"]} == {"theirs-public", "mine"}
-    # The filter dropdowns are scoped by the same predicate as the rows.
-    assert set(body["meta"]["workflows"]) == {"theirs-public", "mine"}
-
-
 def test_get_own_run(app: FastAPI, db: Session) -> None:
-    run = add_run(db, admin_user(db))
+    project = add_project(db, admin_user(db))
+    run = add_run(db, project)
 
     res = TestClient(app).get(f"/runs/{run.id}")
 
@@ -205,7 +289,8 @@ def test_get_own_run(app: FastAPI, db: Session) -> None:
 
 
 def test_get_own_run_carries_exit_code(app: FastAPI, db: Session) -> None:
-    run = add_run(db, admin_user(db))
+    project = add_project(db, admin_user(db))
+    run = add_run(db, project)
     run.exit_code = 0
     db.commit()
 
@@ -218,7 +303,8 @@ def test_get_own_run_carries_exit_code(app: FastAPI, db: Session) -> None:
 def test_get_run_status_reason_is_null_for_a_fresh_run(
     app: FastAPI, db: Session
 ) -> None:
-    run = add_run(db, admin_user(db))
+    project = add_project(db, admin_user(db))
+    run = add_run(db, project)
 
     res = TestClient(app).get(f"/runs/{run.id}")
 
@@ -227,7 +313,8 @@ def test_get_run_status_reason_is_null_for_a_fresh_run(
 
 
 def test_get_run_carries_stored_status_reason(app: FastAPI, db: Session) -> None:
-    run = add_run(db, admin_user(db))
+    project = add_project(db, admin_user(db))
+    run = add_run(db, project)
     run.status_reason = "The run exceeded the maximum allowed duration and was stopped"
     db.commit()
 
@@ -242,13 +329,14 @@ def test_get_run_carries_stored_status_reason(app: FastAPI, db: Session) -> None
 
 def test_run_responses_carry_agent_session_id(app: FastAPI, db: Session) -> None:
     owner = admin_user(db)
+    project = add_project(db, owner)
     session = AgentSession(user_id=owner.id)
     db.add(session)
     db.commit()
-    agent_run = add_run(db, owner)
+    agent_run = add_run(db, project)
     agent_run.agent_session_id = session.id
     db.commit()
-    manual_run = add_run(db, owner)
+    manual_run = add_run(db, project)
 
     client = TestClient(app)
     detail = client.get(f"/runs/{agent_run.id}").json()
@@ -258,6 +346,29 @@ def test_run_responses_carry_agent_session_id(app: FastAPI, db: Session) -> None
     listed = {r["id"]: r["agent_session_id"] for r in data}
     assert listed[str(agent_run.id)] == str(session.id)
     assert listed[str(manual_run.id)] is None
+
+
+def _add_hpc_backend(db: Session) -> SnakedispatchBackend:
+    b = SnakedispatchBackend(
+        name=f"hpc-{uuid.uuid4().hex[:6]}", url="http://hpc.invalid", is_active=True
+    )
+    db.add(b)
+    db.commit()
+    return b
+
+
+def add_pinned_project(db: Session, owner: User, workflow_url: str) -> Project:
+    """A provisioned project pinned to ``workflow_url``, with a marker clone on disk.
+
+    Only ``has_workflow_clone``'s presence check needs satisfying here, not a
+    real git repository — the flow's own git operations on this empty ``.git``
+    are exactly what makes the FAILED-fast tests below fail fast.
+    """
+    project = Project(user_id=owner.id, name="p", workflow_url=workflow_url)
+    db.add(project)
+    db.commit()
+    (project_dir(project) / ".git").mkdir(parents=True, exist_ok=True)
+    return project
 
 
 def test_get_run_for_an_inflight_hpc_run_returns_the_row_without_touching_the_client(
@@ -298,160 +409,6 @@ def test_get_run_for_an_inflight_hpc_run_returns_the_row_without_touching_the_cl
     assert body["jobs_finished"] == 4
 
 
-def test_unknown_run_is_404(app: FastAPI) -> None:
-    res = TestClient(app).get(f"/runs/{uuid.uuid4()}")
-
-    assert res.status_code == 404
-
-
-def test_other_users_private_run_is_404_not_403(app: FastAPI, db: Session) -> None:
-    run = add_run(db, add_user(db), Visibility.PRIVATE)
-    authenticate_as(app, add_user(db))
-
-    res = TestClient(app).get(f"/runs/{run.id}")
-
-    assert res.status_code == 404
-
-
-def test_other_users_public_run_is_readable(app: FastAPI, db: Session) -> None:
-    run = add_run(db, add_user(db), Visibility.PUBLIC)
-    authenticate_as(app, add_user(db))
-
-    res = TestClient(app).get(f"/runs/{run.id}")
-
-    assert res.status_code == 200
-
-
-def test_owner_updates_visibility(app: FastAPI, db: Session) -> None:
-    owner = add_user(db)
-    run = add_run(db, owner)
-    authenticate_as(app, owner)
-
-    res = TestClient(app).patch(f"/runs/{run.id}", json={"visibility": "public"})
-
-    assert res.status_code == 200
-    db.refresh(run)
-    assert run.visibility == Visibility.PUBLIC
-
-
-def test_owner_attaches_detaches_and_moves_a_run(app: FastAPI, db: Session) -> None:
-    owner = add_user(db)
-    run = add_run(db, owner, Visibility.PUBLIC)
-    first = add_project(db, owner, Visibility.PRIVATE)
-    second = add_project(db, owner, Visibility.PRIVATE)
-    authenticate_as(app, owner)
-    client = TestClient(app)
-
-    attached = client.patch(f"/runs/{run.id}", json={"project_id": str(first.id)})
-    assert attached.status_code == 200
-    assert attached.json()["project_id"] == str(first.id)
-
-    moved = client.patch(f"/runs/{run.id}", json={"project_id": str(second.id)})
-    assert moved.json()["project_id"] == str(second.id)
-
-    detached = client.patch(f"/runs/{run.id}", json={"project_id": None})
-    assert detached.json()["project_id"] is None
-    db.refresh(run)
-    assert run.project_id is None
-    # The row's own flag survives the round trip untouched.
-    assert run.visibility == Visibility.PUBLIC
-
-
-def test_attaching_a_run_to_someone_elses_project_is_404(
-    app: FastAPI, db: Session
-) -> None:
-    owner = add_user(db)
-    run = add_run(db, owner)
-    stranger_project = add_project(db, add_user(db), Visibility.PUBLIC)
-    authenticate_as(app, owner)
-
-    res = TestClient(app).patch(
-        f"/runs/{run.id}", json={"project_id": str(stranger_project.id)}
-    )
-
-    assert res.status_code == 404
-    db.refresh(run)
-    assert run.project_id is None
-
-
-def test_run_patch_without_project_id_leaves_the_attachment(
-    app: FastAPI, db: Session
-) -> None:
-    owner = add_user(db)
-    run = add_run(db, owner)
-    project = add_project(db, owner, Visibility.PRIVATE)
-    put_in_project(db, run, project)
-    authenticate_as(app, owner)
-
-    res = TestClient(app).patch(f"/runs/{run.id}", json={"visibility": "public"})
-
-    assert res.status_code == 200
-    db.refresh(run)
-    assert run.project_id == project.id
-
-
-def test_run_list_filters_by_project_and_by_unassigned(
-    app: FastAPI, db: Session
-) -> None:
-    owner = admin_user(db)
-    project = add_project(db, owner, Visibility.PRIVATE)
-    inside = add_run(db, owner, workflow="inside")
-    put_in_project(db, inside, project)
-    add_run(db, owner, workflow="loose")
-    client = TestClient(app)
-
-    in_project = client.get(
-        "/runs/",
-        params={
-            "filter_q": f'{{"type":"in","field":"project","values":["{project.id}"]}}'
-        },
-    )
-    unassigned = client.get(
-        "/runs/",
-        params={"filter_q": '{"type":"in","field":"project","values":["none"]}'},
-    )
-
-    assert [r["workflow"] for r in in_project.json()["data"]] == ["inside"]
-    assert [r["workflow"] for r in unassigned.json()["data"]] == ["loose"]
-
-
-def test_public_run_is_not_writable_by_a_stranger(app: FastAPI, db: Session) -> None:
-    run = add_run(db, add_user(db), Visibility.PUBLIC)
-    authenticate_as(app, add_user(db))
-
-    res = TestClient(app).patch(f"/runs/{run.id}", json={"visibility": "private"})
-
-    assert res.status_code == 404
-    db.refresh(run)
-    assert run.visibility == Visibility.PUBLIC
-
-
-def test_user_without_backends_sees_an_empty_list(app: FastAPI, db: Session) -> None:
-    authenticate_as(app, add_user(db))
-
-    res = TestClient(app).get("/runs/backends")
-
-    assert res.status_code == 200
-    assert res.json() == []
-
-
-def test_anonymous_gets_401(app: FastAPI, db: Session) -> None:
-    run = add_run(db, admin_user(db))
-    anonymous(app)
-    client = TestClient(app)
-
-    assert client.get("/runs/").status_code == 401
-    assert client.get(f"/runs/{run.id}").status_code == 401
-
-
-def test_pending_user_gets_403(app: FastAPI, db: Session) -> None:
-    authenticate_as(app, add_user(db, status=UserStatus.PENDING))
-
-    res = TestClient(app).get("/runs/")
-
-    assert res.status_code == 403
-
-
 def test_invalid_filter_q_is_422(app: FastAPI) -> None:
     res = TestClient(app).get("/runs/", params={"filter_q": "not json"})
 
@@ -465,6 +422,83 @@ def test_disallowed_sort_by_is_422(app: FastAPI) -> None:
     assert "Cannot sort by" in res.json()["detail"]
 
 
+# ---------------------------------------------------------------------------
+# Listing
+# ---------------------------------------------------------------------------
+
+
+def test_list_shows_member_and_instance_visible_projects_only(
+    app: FastAPI, db: Session
+) -> None:
+    caller = add_user(db)
+    member_project = add_project(db, add_user(db), name="member")
+    add_member(db, member_project, caller, ProjectRole.VIEWER)
+    add_run(db, member_project, workflow="mine")
+    open_project = add_project(db, add_user(db), instance_visible=True, name="open")
+    add_run(db, open_project, workflow="open-run")
+    private_project = add_project(db, add_user(db), name="private")
+    add_run(db, private_project, workflow="hidden")
+    authenticate_as(app, caller)
+
+    res = TestClient(app).get("/runs/")
+
+    assert res.status_code == 200
+    body = res.json()
+    assert {r["workflow"] for r in body["data"]} == {"mine", "open-run"}
+    # The filter dropdowns are scoped by the same predicate as the rows.
+    assert set(body["meta"]["workflows"]) == {"mine", "open-run"}
+
+
+def test_admin_ordinary_list_is_the_same_as_a_members(
+    app: FastAPI, db: Session
+) -> None:
+    """No admin bypass in the ordinary list: a private project stays hidden
+    even from an admin who is not a member of it."""
+    add_run(db, add_project(db, add_user(db), name="private"), workflow="hidden")
+
+    res = TestClient(app).get("/runs/")
+
+    assert res.status_code == 200
+    assert res.json()["data"] == []
+
+
+def test_owners_facet_reflects_what_the_caller_can_see(
+    app: FastAPI, db: Session
+) -> None:
+    owner = admin_user(db)
+    add_run(db, add_project(db, owner), workflow="mine")
+    add_run(db, add_project(db, add_user(db), name="private"), workflow="hidden")
+
+    res = TestClient(app).get("/runs/")
+
+    assert [o["username"] for o in res.json()["meta"]["owners"]] == [owner.username]
+
+
+def test_list_filters_by_project(app: FastAPI, db: Session) -> None:
+    owner = admin_user(db)
+    project = add_project(db, owner)
+    inside = add_run(db, project, workflow="inside")
+    add_run(db, add_project(db, owner, name="other"), workflow="elsewhere")
+
+    res = TestClient(app).get(
+        "/runs/",
+        params={
+            "filter_q": f'{{"type":"in","field":"project","values":["{project.id}"]}}'
+        },
+    )
+
+    assert [r["workflow"] for r in res.json()["data"]] == [inside.workflow]
+
+
+def test_user_without_backends_sees_an_empty_list(app: FastAPI, db: Session) -> None:
+    authenticate_as(app, add_user(db))
+
+    res = TestClient(app).get("/runs/backends")
+
+    assert res.status_code == 200
+    assert res.json() == []
+
+
 # --- local-backend creation: dispatches the run flow ----------------------
 
 
@@ -475,18 +509,47 @@ def add_local_backend(db: Session) -> SnakedispatchBackend:
     return b
 
 
-def add_pinned_project(db: Session, owner: User, workflow_url: str) -> Project:
-    """A provisioned project pinned to ``workflow_url``, with a marker clone on disk.
+def test_create_by_viewer_is_403(app: FastAPI, db: Session) -> None:
+    owner = add_user(db)
+    project = add_project(db, owner)
+    add_local_backend(db)
+    viewer = add_user(db)
+    add_member(db, project, viewer, ProjectRole.VIEWER)
+    authenticate_as(app, viewer)
 
-    Only ``has_workflow_clone``'s presence check needs satisfying here, not a
-    real git repository — the flow's own git operations on this empty ``.git``
-    are exactly what makes the FAILED-fast tests below fail fast.
-    """
-    project = Project(user_id=owner.id, name="p", workflow_url=workflow_url)
-    db.add(project)
+    res = TestClient(app).post(
+        "/runs/", headers=JSON, json={"project_id": str(project.id)}
+    )
+
+    assert res.status_code == 403
+
+
+def test_create_by_editor_succeeds(app: FastAPI, db: Session, tmp_path: Path) -> None:
+    owner = add_user(db)
+    project = add_pinned_project(db, owner, str(tmp_path / "no-such-origin"))
+    local_backend = add_local_backend(db)
+    editor = add_user(db)
+    add_member(db, project, editor, ProjectRole.EDITOR)
+    local_backend.users.append(editor)
     db.commit()
-    (project_dir(project) / ".git").mkdir(parents=True, exist_ok=True)
-    return project
+    authenticate_as(app, editor)
+
+    res = TestClient(app).post(
+        "/runs/", headers=JSON, json={"project_id": str(project.id)}
+    )
+
+    assert res.status_code == 201, res.text
+    assert res.json()["effective_role"] == "editor"
+
+
+def test_create_in_unknown_project_is_404(app: FastAPI, db: Session) -> None:
+    authenticate_as(app, add_user(db))
+
+    res = TestClient(app).post(
+        "/runs/", headers=JSON, json={"project_id": str(uuid.uuid4())}
+    )
+
+    assert res.status_code == 404
 
 
 def test_local_run_creation_returns_queued_with_the_flow_run_id(
@@ -511,6 +574,7 @@ def test_local_run_creation_returns_queued_with_the_flow_run_id(
     assert res.status_code == 201, res.text
     body = res.json()
     assert body["status"] == "QUEUED"
+    assert body["effective_role"] == "owner"
     run_id = uuid.UUID(body["id"])
 
     row = None
@@ -643,19 +707,11 @@ def test_hpc_run_creation_returns_queued_with_the_flow_run_id(
 # --- error/failed_job, app-side logs, jobs, cancel, delete ---------------
 
 
-def _add_hpc_backend(db: Session) -> SnakedispatchBackend:
-    b = SnakedispatchBackend(
-        name=f"hpc-{uuid.uuid4().hex[:6]}", url="http://hpc.invalid", is_active=True
-    )
-    db.add(b)
-    db.commit()
-    return b
-
-
 def test_get_run_carries_error_and_failed_job_for_a_run_with_a_failed_job_row(
     app: FastAPI, db: Session
 ) -> None:
-    run = add_run(db, admin_user(db))
+    project = add_project(db, admin_user(db))
+    run = add_run(db, project)
     run.error = "solve_network failed"
     db.commit()
     db.add(
@@ -682,7 +738,8 @@ def test_get_run_carries_error_and_failed_job_for_a_run_with_a_failed_job_row(
 def test_get_run_error_and_failed_job_are_null_by_default(
     app: FastAPI, db: Session
 ) -> None:
-    run = add_run(db, admin_user(db))
+    project = add_project(db, admin_user(db))
+    run = add_run(db, project)
 
     res = TestClient(app).get(f"/runs/{run.id}")
 
@@ -695,7 +752,8 @@ def test_get_run_error_and_failed_job_are_null_by_default(
 def test_get_run_jobs_returns_rows_aggregates_and_rulegraph(
     app: FastAPI, db: Session
 ) -> None:
-    run = add_run(db, admin_user(db))
+    project = add_project(db, admin_user(db))
+    run = add_run(db, project)
     run.rulegraph = {"nodes": ["solve_network"]}
     db.commit()
     db.add(
@@ -730,10 +788,9 @@ def test_get_run_jobs_returns_rows_aggregates_and_rulegraph(
     assert body["rulegraph"] == {"nodes": ["solve_network"]}
 
 
-def test_get_run_jobs_404s_for_a_strangers_private_run(
-    app: FastAPI, db: Session
-) -> None:
-    run = add_run(db, add_user(db), Visibility.PRIVATE)
+def test_get_run_jobs_404s_for_a_strangers_run(app: FastAPI, db: Session) -> None:
+    project = add_project(db, add_user(db))
+    run = add_run(db, project)
     authenticate_as(app, add_user(db))
 
     res = TestClient(app).get(f"/runs/{run.id}/jobs")
@@ -746,7 +803,8 @@ def test_run_logs_sse_yields_one_frame_per_line_and_ends_done_on_terminal_row(
 ) -> None:
     """No backend, no Prefect, no job id: only the app-side console log and
     the row's own (already-terminal) status."""
-    run = add_run(db, admin_user(db))
+    project = add_project(db, admin_user(db))
+    run = add_run(db, project)
     run_storage.append_console(run.id, "line one\nline two\n")
 
     res = TestClient(app).get(f"/runs/{run.id}/logs")
@@ -762,7 +820,8 @@ def test_run_logs_sse_yields_one_frame_per_line_and_ends_done_on_terminal_row(
 def test_run_logs_text_format_returns_the_file_content(
     app: FastAPI, db: Session
 ) -> None:
-    run = add_run(db, admin_user(db))
+    project = add_project(db, admin_user(db))
+    run = add_run(db, project)
     run_storage.append_console(run.id, "line one\nline two\n")
 
     res = TestClient(app).get(f"/runs/{run.id}/logs", params={"format": "text"})
@@ -779,9 +838,8 @@ def test_run_logs_on_a_running_row_with_an_empty_file_ends_once_flipped_terminal
     until its row turns terminal, then ends — proof the log route needs no
     job id at all to know when to stop."""
     monkeypatch.setattr(run_logs, "LOG_POLL_INTERVAL", 0.01)
-    run = add_run(db, admin_user(db))
-    run.status = RunStatus.RUNNING
-    db.commit()
+    project = add_project(db, admin_user(db))
+    run = add_run(db, project, status=RunStatus.RUNNING)
     run_id = run.id
 
     def _flip() -> None:
@@ -808,16 +866,15 @@ def _new_local_flow_run_id() -> uuid.UUID:
     return flow_run.id
 
 
-def add_non_terminal_local_run(db: Session, owner: User, project: Project) -> Run:
+def add_non_terminal_local_run(db: Session, project: Project) -> Run:
     """A RUNNING run backed by a real, never-executed flow run."""
     run = Run(
         id=_new_local_flow_run_id(),
-        user_id=owner.id,
+        user_id=project.user_id,
         backend_id=add_local_backend(db).id,
         project_id=project.id,
         workflow="https://example.invalid/wf",
         status=RunStatus.RUNNING,
-        visibility=Visibility.PRIVATE,
     )
     db.add(run)
     db.commit()
@@ -825,9 +882,8 @@ def add_non_terminal_local_run(db: Session, owner: User, project: Project) -> Ru
 
 
 def test_local_run_cancel_marks_row_cancelled(app: FastAPI, db: Session) -> None:
-    owner = admin_user(db)
-    project = add_project(db, owner, Visibility.PRIVATE)
-    run = add_non_terminal_local_run(db, owner, project)
+    project = add_project(db, admin_user(db))
+    run = add_non_terminal_local_run(db, project)
 
     res = TestClient(app).post(f"/runs/{run.id}/cancel")
 
@@ -845,9 +901,8 @@ def test_local_run_delete_of_a_non_terminal_run_cancels_the_flow(
 ) -> None:
     from prefect.client.orchestration import get_client
 
-    owner = admin_user(db)
-    project = add_project(db, owner, Visibility.PRIVATE)
-    run = add_non_terminal_local_run(db, owner, project)
+    project = add_project(db, admin_user(db))
+    run = add_non_terminal_local_run(db, project)
     run_id = run.id
 
     res = TestClient(app).delete(f"/runs/{run_id}")
@@ -870,8 +925,7 @@ def test_cancel_calls_the_compute_backend_and_fires_the_callback_once(
     monkeypatch.setattr(
         callback_module, "_post", lambda url, payload: calls.append((url, payload))
     )
-    owner = admin_user(db)
-    project = add_project(db, owner, Visibility.PRIVATE)
+    project = add_project(db, admin_user(db))
     b = _add_hpc_backend(db)
     fake = install_fake_backend(
         monkeypatch,
@@ -880,7 +934,7 @@ def test_cancel_calls_the_compute_backend_and_fires_the_callback_once(
     app.state.backend_registry.register(b.id, b.name, b.url)
     run = Run(
         id=uuid.uuid4(),
-        user_id=owner.id,
+        user_id=project.user_id,
         backend_id=b.id,
         project_id=project.id,
         workflow="pypsa-eur",
@@ -904,8 +958,7 @@ def test_cancel_calls_the_compute_backend_and_fires_the_callback_once(
 def test_delete_calls_the_backend_removes_job_rows_and_storage(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    owner = admin_user(db)
-    project = add_project(db, owner, Visibility.PRIVATE)
+    project = add_project(db, admin_user(db))
     b = _add_hpc_backend(db)
     fake = install_fake_backend(
         monkeypatch,
@@ -916,7 +969,7 @@ def test_delete_calls_the_backend_removes_job_rows_and_storage(
     app.state.backend_registry.register(b.id, b.name, b.url)
     run = Run(
         id=uuid.uuid4(),
-        user_id=owner.id,
+        user_id=project.user_id,
         backend_id=b.id,
         project_id=project.id,
         workflow="pypsa-eur",
@@ -959,7 +1012,8 @@ def test_delete_of_a_terminal_run_does_not_ask_prefect(
         calls.append(run_id)
 
     monkeypatch.setattr(run_control, "cancel_prefect_run", _fake_cancel)
-    run = add_run(db, admin_user(db))  # COMPLETED by default: terminal
+    project = add_project(db, admin_user(db))
+    run = add_run(db, project)  # COMPLETED by default: terminal
 
     res = TestClient(app).delete(f"/runs/{run.id}")
 

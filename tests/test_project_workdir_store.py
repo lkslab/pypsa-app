@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient
 from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import PayloadTooLargeError, UnsupportedSourceError
-from pypsa_app.backend.models import Project, Run, User, Visibility
+from pypsa_app.backend.models import Project, Run, User
 from pypsa_app.backend.services.backend_registry import BackendRegistry
 from pypsa_app.backend.services.network_queries import delete_network_and_record
 from pypsa_app.backend.services.project import delete_project_cascade
@@ -836,7 +836,6 @@ def test_promotion_with_a_run_links_source_run_id(promote_env) -> None:
         user_id=user.id,
         project_id=project.id,
         workflow="https://example.com/wf",
-        visibility=Visibility.PRIVATE,
     )
     db.add(run)
     db.commit()

@@ -162,6 +162,7 @@ def test_user_stats_with_a_run_and_a_network_reports_counts(db: Session) -> None
     run = Run(
         id=uuid.uuid4(),
         user_id=user.id,
+        project_id=project.id,
         workflow="https://example.com/wf.git",
         created_at=latest,
     )

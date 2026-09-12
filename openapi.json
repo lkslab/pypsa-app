@@ -3661,35 +3661,6 @@
     "title": "RuleAggregate",
     "type": "object"
    },
-   "RunAdminUpdate": {
-    "description": "No ``project_id``: filing a run under a project is the owner's call.",
-    "properties": {
-     "user_id": {
-      "anyOf": [
-       {
-        "format": "uuid",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "User Id"
-     },
-     "visibility": {
-      "anyOf": [
-       {
-        "$ref": "#/components/schemas/Visibility"
-       },
-       {
-        "type": "null"
-       }
-      ]
-     }
-    },
-    "title": "RunAdminUpdate",
-    "type": "object"
-   },
    "RunCreate": {
     "description": "POST /runs request body.",
     "properties": {
@@ -3768,11 +3739,6 @@
       ],
       "description": "Additional snakemake arguments appended to the backend's execution defaults. No need to pass own execution defaults like `--cores` or `--profile`.",
       "title": "Snakemake Args"
-     },
-     "visibility": {
-      "$ref": "#/components/schemas/Visibility",
-      "default": "private",
-      "description": "Who can see this run. Public runs are visible to all logged-in users. Private runs only to you."
      }
     },
     "required": [
@@ -4339,9 +4305,8 @@
       "title": "Created At",
       "type": "string"
      },
-     "effective_visibility": {
-      "$ref": "#/components/schemas/Visibility",
-      "default": "private"
+     "effective_role": {
+      "$ref": "#/components/schemas/ProjectRole"
      },
      "error": {
       "anyOf": [
@@ -4465,16 +4430,9 @@
       "$ref": "#/components/schemas/UserPublicResponse"
      },
      "project_id": {
-      "anyOf": [
-       {
-        "format": "uuid",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Project Id"
+      "format": "uuid",
+      "title": "Project Id",
+      "type": "string"
      },
      "snakemake_args": {
       "anyOf": [
@@ -4527,10 +4485,6 @@
       ],
       "title": "Total Job Count"
      },
-     "visibility": {
-      "$ref": "#/components/schemas/Visibility",
-      "default": "private"
-     },
      "workflow": {
       "title": "Workflow",
       "type": "string"
@@ -4540,6 +4494,8 @@
      "id",
      "status",
      "owner",
+     "project_id",
+     "effective_role",
      "backend",
      "created_at",
      "workflow"
@@ -4606,9 +4562,8 @@
       "title": "Created At",
       "type": "string"
      },
-     "effective_visibility": {
-      "$ref": "#/components/schemas/Visibility",
-      "default": "private"
+     "effective_role": {
+      "$ref": "#/components/schemas/ProjectRole"
      },
      "exit_code": {
       "anyOf": [
@@ -4689,16 +4644,9 @@
       "$ref": "#/components/schemas/UserPublicResponse"
      },
      "project_id": {
-      "anyOf": [
-       {
-        "format": "uuid",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Project Id"
+      "format": "uuid",
+      "title": "Project Id",
+      "type": "string"
      },
      "started_at": {
       "anyOf": [
@@ -4737,10 +4685,6 @@
       ],
       "title": "Total Job Count"
      },
-     "visibility": {
-      "$ref": "#/components/schemas/Visibility",
-      "default": "private"
-     },
      "workflow": {
       "title": "Workflow",
       "type": "string"
@@ -4750,40 +4694,13 @@
      "id",
      "status",
      "owner",
+     "project_id",
+     "effective_role",
      "backend",
      "created_at",
      "workflow"
     ],
     "title": "RunSummary",
-    "type": "object"
-   },
-   "RunUpdate": {
-    "description": "An omitted ``project_id`` leaves the attachment alone, null detaches.",
-    "properties": {
-     "project_id": {
-      "anyOf": [
-       {
-        "format": "uuid",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Project Id"
-     },
-     "visibility": {
-      "anyOf": [
-       {
-        "$ref": "#/components/schemas/Visibility"
-       },
-       {
-        "type": "null"
-       }
-      ]
-     }
-    },
-    "title": "RunUpdate",
     "type": "object"
    },
    "Section": {
@@ -5559,15 +5476,6 @@
     "title": "VersionResponse",
     "type": "object"
    },
-   "Visibility": {
-    "description": "Resource visibility options for access control",
-    "enum": [
-     "public",
-     "private"
-    ],
-    "title": "Visibility",
-    "type": "string"
-   },
    "WorkdirEntryResponse": {
     "description": "One child of a listed workdir directory, keyed by its relative path.",
     "properties": {
@@ -6235,7 +6143,7 @@
   },
   "/api/v1/admin/runs": {
    "get": {
-    "description": "List ALL runs (admin only).\n\nDelegates to the shared list service, which already skips the visibility\nfilter for admins.",
+    "description": "List every run (admin only), regardless of project membership.",
     "operationId": "list_all_runs_api_v1_admin_runs_get",
     "parameters": [
      {
@@ -6383,58 +6291,6 @@
      }
     },
     "summary": "Delete Run Admin",
-    "tags": [
-     "admin"
-    ]
-   },
-   "patch": {
-    "description": "Update run properties (admin only) - can change owner, visibility",
-    "operationId": "update_run_admin_api_v1_admin_runs__run_id__patch",
-    "parameters": [
-     {
-      "in": "path",
-      "name": "run_id",
-      "required": true,
-      "schema": {
-       "format": "uuid",
-       "title": "Run Id",
-       "type": "string"
-      }
-     }
-    ],
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/RunAdminUpdate"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/RunResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Update Run Admin",
     "tags": [
      "admin"
     ]
@@ -10826,7 +10682,7 @@
     ]
    },
    "post": {
-    "description": "Submit a new run inside its project's workdir.\n\nA provisioned project runs its pinned workflow, a registered one the\nuser's own checkout in place. One creation path for every backend:\nevery run is the same Prefect flow (``tasks/run_flow.py``) over the\n``ComputeBackend`` resolved for it, in-process for local, over\nSnakedispatch's HTTP routes for anything else.",
+    "description": "Submit a new run inside its project's workdir.\n\nDemands EDITOR on ``body.project_id``. A provisioned project runs its\npinned workflow, a registered one the user's own checkout in place. One\ncreation path for every backend: every run is the same Prefect flow\n(``tasks/run_flow.py``) over the ``ComputeBackend`` resolved for it,\nin-process for local, over Snakedispatch's HTTP routes for anything else.",
     "operationId": "create_run_api_v1_runs__post",
     "requestBody": {
      "content": {
@@ -10977,60 +10833,6 @@
      }
     },
     "summary": "Get Run",
-    "tags": [
-     "runs"
-    ]
-   },
-   "patch": {
-    "description": "Update run properties. Only owner or admin can update.",
-    "operationId": "update_run_api_v1_runs__run_id__patch",
-    "parameters": [
-     {
-      "description": "Run UUID",
-      "in": "path",
-      "name": "run_id",
-      "required": true,
-      "schema": {
-       "description": "Run UUID",
-       "format": "uuid",
-       "title": "Run Id",
-       "type": "string"
-      }
-     }
-    ],
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/RunUpdate"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/RunResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Update Run",
     "tags": [
      "runs"
     ]

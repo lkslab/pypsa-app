@@ -27,7 +27,7 @@ from pypsa_app.backend.api.routes.runs import router as runs_router
 from pypsa_app.backend.auth.authenticate import _auth_disabled_user_id
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.main import create_app
-from pypsa_app.backend.models import Project, SnakedispatchBackend, Visibility
+from pypsa_app.backend.models import Project, SnakedispatchBackend
 from pypsa_app.backend.services import project_workdir, workdir_git
 from pypsa_app.backend.services.project_workdir import project_dir
 from pypsa_app.backend.services.workspace import (
@@ -537,11 +537,11 @@ def _git_wt(project_id, *args: str) -> str:
     ).stdout.strip()
 
 
-def _cloned_project(db, tmp_path, *, visibility=None) -> uuid.UUID:
+def _cloned_project(db, tmp_path, *, instance_visible: bool = False) -> uuid.UUID:
     """A project with a real workflow clone (a committed Snakefile) and a pin."""
-    project = Project(user_id=_only_user(db), name="p")
-    if visibility is not None:
-        project.instance_visible = visibility == Visibility.PUBLIC
+    project = Project(
+        user_id=_only_user(db), name="p", instance_visible=instance_visible
+    )
     db.add(project)
     db.commit()
     project_id = project.id
@@ -696,9 +696,9 @@ def test_diff_without_clone_is_404(app: FastAPI, db) -> None:
 def test_diff_readable_by_stranger_on_public_project(
     app: FastAPI, db, tmp_path
 ) -> None:
-    from pypsa_app.backend.models import User, UserRole, UserStatus, Visibility
+    from pypsa_app.backend.models import User, UserRole, UserStatus
 
-    project_id = _cloned_project(db, tmp_path, visibility=Visibility.PUBLIC)
+    project_id = _cloned_project(db, tmp_path, instance_visible=True)
     (provisioned_dir(project_id) / "new.txt").write_text("hello\n")
 
     stranger = User(username="stranger", role=UserRole.MEMBER, status=UserStatus.ACTIVE)
@@ -777,7 +777,7 @@ def _cloned_config_project(db, tmp_path, *, with_default: bool = True) -> uuid.U
 
 
 def _add_run(
-    project_id,
+    project_id: uuid.UUID,
     *,
     config_snapshot: str | None,
     configfile: str | None = "config/mine.yaml",
@@ -830,14 +830,6 @@ def test_run_deviations_use_frozen_snapshot(app: FastAPI, db, tmp_path) -> None:
 def test_run_deviations_404_without_snapshot(app: FastAPI, db, tmp_path) -> None:
     project_id = _cloned_config_project(db, tmp_path)
     run_id = _add_run(project_id, config_snapshot=None)
-    client = TestClient(app)
-
-    res = client.get(f"/runs/{run_id}/config/deviations")
-    assert res.status_code == 404, res.text
-
-
-def test_run_deviations_404_without_project(app: FastAPI, db) -> None:
-    run_id = _add_run(None, config_snapshot="a: 1\n")
     client = TestClient(app)
 
     res = client.get(f"/runs/{run_id}/config/deviations")

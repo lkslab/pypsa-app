@@ -1,8 +1,8 @@
 """initial schema
 
-Revision ID: 0006
+Revision ID: 0007
 Revises:
-Create Date: 2026-09-12 18:54:35.613470
+Create Date: 2026-09-12 21:43:54.566178
 
 """
 
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = "0006"
+revision: str = "0007"
 down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -302,7 +302,7 @@ def upgrade() -> None:
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("user_id", sa.Uuid(), nullable=False),
         sa.Column("backend_id", sa.Uuid(), nullable=True),
-        sa.Column("project_id", sa.Uuid(), nullable=True),
+        sa.Column("project_id", sa.Uuid(), nullable=False),
         sa.Column("agent_session_id", sa.Uuid(), nullable=True),
         sa.Column(
             "agent_resumed", sa.Boolean(), server_default=sa.false(), nullable=False
@@ -320,11 +320,6 @@ def upgrade() -> None:
         sa.Column("extra_files", sa.JSON(), nullable=True),
         sa.Column("config_snapshot", sa.Text(), nullable=True),
         sa.Column("callback_url", sa.String(length=512), nullable=True),
-        sa.Column(
-            "visibility",
-            sa.Enum("public", "private", name="visibility"),
-            nullable=False,
-        ),
         sa.Column("git_ref", sa.String(length=255), nullable=True),
         sa.Column("git_sha", sa.String(length=40), nullable=True),
         sa.Column("git_dirty", sa.Boolean(), nullable=True),
@@ -356,7 +351,7 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(
             ["backend_id"], ["snakedispatch_backends.id"], ondelete="SET NULL"
         ),
-        sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="SET NULL"),
+        sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="CASCADE"),
         sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
     )
@@ -367,7 +362,6 @@ def upgrade() -> None:
     op.create_index(op.f("ix_runs_kind"), "runs", ["kind"], unique=False)
     op.create_index(op.f("ix_runs_project_id"), "runs", ["project_id"], unique=False)
     op.create_index(op.f("ix_runs_user_id"), "runs", ["user_id"], unique=False)
-    op.create_index(op.f("ix_runs_visibility"), "runs", ["visibility"], unique=False)
     op.create_table(
         "networks",
         sa.Column("id", sa.Uuid(), nullable=False),
