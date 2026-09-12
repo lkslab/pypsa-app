@@ -21,7 +21,9 @@ describe("FailureBanner", () => {
     render(
       <FailureBanner
         run={{ ...RUN, failed_job: { ...FAILED_JOB_BASE, wildcards: {} } }}
+        job={undefined}
         onOpenLogs={vi.fn()}
+        onShowJob={vi.fn()}
       />,
     )
     expect(screen.queryByText(/wildcards/i)).not.toBeInTheDocument()
@@ -34,9 +36,51 @@ describe("FailureBanner", () => {
           ...RUN,
           failed_job: { ...FAILED_JOB_BASE, wildcards: { region: "DE" } },
         }}
+        job={undefined}
         onOpenLogs={vi.fn()}
+        onShowJob={vi.fn()}
       />,
     )
     expect(screen.getByText("region=DE")).toBeInTheDocument()
+  })
+
+  it("links Open log to the job's log path and hides it without one", () => {
+    render(
+      <FailureBanner
+        run={{
+          ...RUN,
+          failed_job: { ...FAILED_JOB_BASE, log_path: "logs/write_output.log" },
+        }}
+        job={undefined}
+        onOpenLogs={vi.fn()}
+        onShowJob={vi.fn()}
+      />,
+    )
+    expect(screen.getByRole("link", { name: /open log/i })).toHaveAttribute(
+      "href",
+      "/api/v1/runs/j1/outputs/logs/write_output.log?format=text",
+    )
+  })
+
+  it("hides Open log when the failed job has no log_path", () => {
+    render(
+      <FailureBanner run={{ ...RUN, failed_job: FAILED_JOB_BASE }} job={undefined} onOpenLogs={vi.fn()} onShowJob={vi.fn()} />,
+    )
+    expect(screen.queryByRole("link", { name: /open log/i })).not.toBeInTheDocument()
+  })
+
+  it("calls onShowJob with the failed job's snakemake_job_id", async () => {
+    const { default: userEvent } = await import("@testing-library/user-event")
+    const onShowJob = vi.fn()
+    render(
+      <FailureBanner
+        run={{ ...RUN, failed_job: { ...FAILED_JOB_BASE, snakemake_job_id: 3 } }}
+        job={undefined}
+        onOpenLogs={vi.fn()}
+        onShowJob={onShowJob}
+      />,
+    )
+    await userEvent.click(screen.getByRole("button", { name: /show job/i }))
+    expect(onShowJob).toHaveBeenCalledWith(3)
   })
 })
