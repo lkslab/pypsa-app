@@ -284,6 +284,10 @@ describe("RunDetailPage", () => {
         },
       },
     })
+    // The Jobs tab this navigates to fetches this on mount; job 3 must be in
+    // the payload or the tab's own "not in the payload" handling clears the
+    // field it is about to assert on.
+    http.route(`/api/v1/runs/${RUN_ID}/jobs`, RUN_JOBS)
     await screen.findByText("pypsa-eur")
     await userEvent.click(await screen.findByRole("button", { name: /show job/i }))
     await waitFor(() => {

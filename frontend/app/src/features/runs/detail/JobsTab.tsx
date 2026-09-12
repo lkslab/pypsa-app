@@ -1,0 +1,114 @@
+import { useEffect, useMemo, useState } from "react"
+import { ListChecks, Search } from "lucide-react"
+import { Badge } from "@/components/ui/badge"
+import { DetailSkeleton } from "@/components/skeletons"
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
+import { Input } from "@/components/ui/input"
+import { isTerminalRun, useRunJobs } from "@/lib/api/queries"
+import type { RunResponse } from "@/lib/api/client"
+import { cn } from "@/lib/utils"
+import { buildJobsView, currentTimeMs, filterLanes } from "./jobs-model"
+import { JobDrawer } from "./JobDrawer"
+import { JobTimeline } from "./JobTimeline"
+
+function LegendSwatch({ swatchClassName, label }: { swatchClassName: string; label: string }) {
+  return (
+    <span className="flex items-center gap-1.5 whitespace-nowrap">
+      <span className={cn("size-2 rounded-full", swatchClassName)} />
+      {label}
+    </span>
+  )
+}
+
+/**
+ * The Jobs section: a filterable rule-by-rule timeline plus a drawer for one
+ * job's detail. Polls at the run's own cadence while live, so the timeline
+ * grows as the run reports more jobs — the growth is just this component
+ * re-rendering with a fresher `now` on every poll, nothing ticks on its own.
+ */
+export function JobsTab({
+  run,
+  selectedJob,
+  onSelectJob,
+}: {
+  run: RunResponse
+  selectedJob: string
+  onSelectJob: (id: string) => void
+}) {
+  const terminal = isTerminalRun(run.status)
+  const { data, isPending } = useRunJobs(run.id, !terminal)
+  const [query, setQuery] = useState("")
+  const now = currentTimeMs()
+
+  const view = useMemo(() => (data ? buildJobsView(data, now) : null), [data, now])
+  const lanes = useMemo(() => (view ? filterLanes(view.lanes, query) : []), [view, query])
+
+  const selectedRow = data?.jobs.find((job) => String(job.snakemake_job_id) === selectedJob)
+
+  // A deep link or a stale drawer pointing at a job that fell out of the
+  // payload (or never existed) closes rather than sitting open on nothing.
+  useEffect(() => {
+    if (!data || selectedJob === "") return
+    if (!data.jobs.some((job) => String(job.snakemake_job_id) === selectedJob)) onSelectJob("")
+  }, [data, selectedJob, onSelectJob])
+
+  if (isPending) return <DetailSkeleton />
+
+  if (data && data.jobs.length === 0 && terminal) {
+    return (
+      <Empty className="h-full border-0">
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <ListChecks />
+          </EmptyMedia>
+          <EmptyTitle>No job records for this run</EmptyTitle>
+          <EmptyDescription>
+            The workflow reported no per-job events (Snakemake 8 or a run that never started)
+          </EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    )
+  }
+
+  if (!data || !view) return null
+
+  const totalFailed = data.rules.reduce((sum, rule) => sum + rule.failed, 0)
+
+  return (
+    <div className="flex h-full flex-col">
+      <div className="flex shrink-0 flex-wrap items-center gap-3 border-b px-3 py-2">
+        <div className="relative w-56">
+          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Filter rules"
+            aria-label="Filter rules"
+            className="h-8 pl-8 text-sm"
+          />
+        </div>
+        <Badge variant="secondary">{data.jobs.length} jobs</Badge>
+        {totalFailed > 0 && <Badge variant="destructive">{totalFailed} failed</Badge>}
+        <div className="ml-auto flex items-center gap-3 text-xs text-muted-foreground">
+          <LegendSwatch swatchClassName="bg-primary" label="Completed" />
+          <LegendSwatch swatchClassName="bg-destructive" label="Failed" />
+          {!terminal && <LegendSwatch swatchClassName="bg-info" label="Running" />}
+        </div>
+      </div>
+      <div className="min-h-0 flex-1 overflow-auto">
+        <JobTimeline
+          view={view}
+          lanes={lanes}
+          now={now}
+          onSelectJob={(id) => onSelectJob(String(id))}
+        />
+      </div>
+      <JobDrawer
+        run={run}
+        job={selectedRow}
+        open={selectedJob !== "" && !!selectedRow}
+        onClose={() => onSelectJob("")}
+      />
+    </div>
+  )
+}

@@ -1,0 +1,169 @@
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import type { RunJob } from "@/lib/api/client"
+import { formatMb, formatSeconds } from "@/lib/format"
+import { cn } from "@/lib/utils"
+import {
+  axisTicks,
+  barGeometry,
+  formatWildcards,
+  jobDuration,
+  requestedMb,
+  type JobsView,
+  type Lane,
+} from "./jobs-model"
+
+const STATUS_BAR: Record<RunJob["status"], string> = {
+  COMPLETED: "bg-primary",
+  FAILED: "bg-destructive",
+  RUNNING: "bg-info animate-pulse",
+  // Never drawn: a QUEUED job has no started_at, so barGeometry returns null.
+  QUEUED: "bg-muted",
+}
+
+/** Vertical guide lines shared by the axis header and every lane's timeline cell. */
+function TickLines({ ticks }: { ticks: { percent: number; label: string }[] }) {
+  return (
+    <>
+      {ticks.map((tick) => (
+        <div
+          key={tick.percent}
+          className="absolute inset-y-0 border-l border-border/50"
+          style={{ left: `${tick.percent}%` }}
+        />
+      ))}
+    </>
+  )
+}
+
+/** The dashed line marking the run's earliest failure, shared by header and lanes. */
+function FailureMarker({ percent }: { percent: number }) {
+  return (
+    <div
+      className="absolute inset-y-0 border-l border-dashed border-destructive"
+      style={{ left: `${percent}%` }}
+    />
+  )
+}
+
+function TimeAxis({
+  ticks,
+  failedPercent,
+  failedElapsedSeconds,
+}: {
+  ticks: { percent: number; label: string }[]
+  failedPercent: number | null
+  failedElapsedSeconds: number | null
+}) {
+  return (
+    <div className="relative h-6 border-l">
+      <TickLines ticks={ticks} />
+      {ticks.map((tick) => (
+        <span
+          key={tick.percent}
+          className="absolute top-0.5 pl-1 text-2xs whitespace-nowrap text-muted-foreground"
+          style={{ left: `${tick.percent}%` }}
+        >
+          {tick.label}
+        </span>
+      ))}
+      {failedPercent !== null && failedElapsedSeconds !== null && (
+        <>
+          <FailureMarker percent={failedPercent} />
+          <span
+            className="absolute top-0.5 -translate-x-full pr-1 text-2xs whitespace-nowrap text-destructive"
+            style={{ left: `${failedPercent}%` }}
+          >
+            failed {formatSeconds(failedElapsedSeconds)}
+          </span>
+        </>
+      )}
+    </div>
+  )
+}
+
+function JobBar({ job, view, now, onSelectJob }: { job: RunJob; view: JobsView; now: number; onSelectJob: (id: number) => void }) {
+  const geometry = barGeometry(job, view.domain, now)
+  if (!geometry) return null
+
+  const wildcards = formatWildcards(job.wildcards) ?? "no wildcards"
+  const duration = formatSeconds(jobDuration(job, now))
+  const memory = formatMb(requestedMb(job))
+  const label = `${job.rule} · ${wildcards} · ${duration} · ${memory}`
+
+  return (
+    <button
+      type="button"
+      className={cn("absolute inset-y-1 rounded-xs", STATUS_BAR[job.status])}
+      style={{ left: `${geometry.left}%`, width: `${geometry.width}%` }}
+      title={label}
+      aria-label={label}
+      onClick={() => onSelectJob(job.snakemake_job_id)}
+    />
+  )
+}
+
+/**
+ * The table itself: rules on the left, one bar per job on a shared time axis on
+ * the right. The header row carries the axis (ticks plus the failure marker's
+ * label), the lanes below carry the bars and matching guide lines.
+ */
+export function JobTimeline({
+  view,
+  lanes,
+  now,
+  onSelectJob,
+}: {
+  view: JobsView
+  lanes: Lane[]
+  now: number
+  onSelectJob: (id: number) => void
+}) {
+  const ticks = axisTicks(view.domain)
+  const failedPercent =
+    view.failedAt !== null ? ((view.failedAt - view.domain.start) / view.domain.span) * 100 : null
+  const failedElapsedSeconds =
+    view.failedAt !== null ? (view.failedAt - view.domain.start) / 1000 : null
+
+  return (
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead>Rule</TableHead>
+          <TableHead>Jobs</TableHead>
+          <TableHead>Wall max</TableHead>
+          <TableHead>Peak mem</TableHead>
+          <TableHead className="p-0">
+            <TimeAxis ticks={ticks} failedPercent={failedPercent} failedElapsedSeconds={failedElapsedSeconds} />
+          </TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {lanes.map((lane) => (
+          <TableRow key={lane.rule}>
+            <TableCell className="max-w-40 truncate p-0">
+              <button
+                type="button"
+                className="w-full truncate px-2 py-2 text-left font-mono hover:underline"
+                onClick={() => onSelectJob(lane.representative.snakemake_job_id)}
+              >
+                {lane.rule}
+              </button>
+            </TableCell>
+            <TableCell>
+              {lane.aggregate.completed}/{lane.aggregate.jobs}
+            </TableCell>
+            <TableCell>{formatSeconds(lane.aggregate.wall_max_seconds)}</TableCell>
+            <TableCell>{formatMb(lane.aggregate.peak_rss_mb)}</TableCell>
+            <TableCell className="relative h-6 border-l p-0">
+              <TickLines ticks={ticks} />
+              {failedPercent !== null && <FailureMarker percent={failedPercent} />}
+              {lane.jobs.map((job) => (
+                <JobBar key={job.snakemake_job_id} job={job} view={view} now={now} onSelectJob={onSelectJob} />
+              ))}
+            </TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
+  )
+}

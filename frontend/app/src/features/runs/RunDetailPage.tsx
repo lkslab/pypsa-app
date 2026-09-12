@@ -40,6 +40,7 @@ import { LogViewer } from "./detail/LogViewer"
 import { OutputsTab } from "./detail/OutputsTab"
 import { ConfigTab } from "./detail/ConfigTab"
 import { OverviewTab } from "./detail/OverviewTab"
+import { JobsTab } from "./detail/JobsTab"
 import { DurationChip, VisibilityIcon } from "./detail/chips"
 
 const SECTIONS: SectionDef[] = [
@@ -80,7 +81,7 @@ export default function RunDetailPage() {
   const section = SECTION_IDS.has(rawSection) ? rawSection : defaultSection
   // The job a viewer asked to see, e.g. from the failure banner's "Show job".
   // Rides its own URL field so it survives a refresh alongside the section.
-  const [job] = useUrlField("job", "")
+  const [job, setJob] = useUrlField("job", "")
   // Two sequential useUrlField setters would each compute their patch off the
   // same pre-click search params and the second would clobber the first, so
   // this jumps both fields in one navigation instead.
@@ -312,11 +313,7 @@ export default function RunDetailPage() {
         {section === "overview" && (
           <OverviewTab run={run} onOpenSection={setSection} onShowJob={onShowJob} />
         )}
-        {section === "jobs" && (
-          <div className="p-4 text-sm text-muted-foreground">
-            {job ? `Job ${job}` : "Select a job to inspect."}
-          </div>
-        )}
+        {section === "jobs" && <JobsTab run={run} selectedJob={job} onSelectJob={setJob} />}
         {section === "logs" && <LogViewer runId={id} />}
         {section === "outputs" && (
           <OutputsTab

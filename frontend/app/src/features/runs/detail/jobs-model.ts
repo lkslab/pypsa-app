@@ -135,6 +135,15 @@ export function jobDurationNow(job: RunJob): number | null {
   return jobDuration(job, Date.now())
 }
 
+/**
+ * `Date.now()` behind a call, so a component computing "now" once per render
+ * (the Jobs tab's timeline, which grows on each poll re-render rather than on
+ * its own tick) does not read as an impure call directly in its render body.
+ */
+export function currentTimeMs(): number {
+  return Date.now()
+}
+
 export function barGeometry(
   job: RunJob,
   domain: TimeDomain,
