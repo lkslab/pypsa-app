@@ -299,9 +299,7 @@ def test_a_failed_row_build_takes_the_record_back_down(
     )
 
     with pytest.raises(ValueError, match="metadata parse failed"):
-        import_network_file(
-            make_upload(), "net.nc", user.id, db, project_id=project.id
-        )
+        import_network_file(make_upload(), "net.nc", user.id, db, project_id=project.id)
 
     user_dir = settings.networks_path / str(user.id)
     assert not [p for p in user_dir.iterdir() if p.is_dir()]

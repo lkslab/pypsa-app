@@ -185,9 +185,7 @@ def test_the_file_import_flow_commits_and_removes_the_temp_file(
     session = _FakeSession()
     network = _FakeNetwork()
     monkeypatch.setattr(flows, "new_session", lambda: session)
-    monkeypatch.setattr(
-        flows, "import_network_file", lambda *_args, **_kwargs: network
-    )
+    monkeypatch.setattr(flows, "import_network_file", lambda *_args, **_kwargs: network)
     tmp = tmp_path / "upload.tmp"
     tmp.write_bytes(b"netcdf")
     user_id = uuid.uuid4()
