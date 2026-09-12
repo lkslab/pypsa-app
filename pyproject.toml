@@ -143,11 +143,13 @@ markers = [
     "integration: needs the running compose stack",
     "prefect: submits or executes Prefect flows and needs the harness",
     "prefect_serve: drives the real serve loop instead of the eager test seam",
+    "eval: runs a real model, needs EVAL_MODEL_URL",
 ]
-# tests/integration talks to a live stack, so it stays out of a plain run.
-# `pytest tests/integration -m integration` re-selects it, because a
+# tests/integration talks to a live stack and tests/evals talks to a real
+# model, so both stay out of a plain run. `pytest tests/integration -m
+# integration` (or tests/evals -m eval) re-selects one, because a
 # command-line -m overrides this one.
-addopts = "-m 'not integration'"
+addopts = "-m 'not integration and not eval'"
 
 [tool.coverage.run]
 branch = true
