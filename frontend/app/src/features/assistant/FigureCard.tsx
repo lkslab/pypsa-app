@@ -99,7 +99,10 @@ export function FigureCard({ sessionId, part }: { sessionId: string; part: Figur
   }
 
   return (
-    <Card size="sm" className="w-fit">
+    // A definite width, not w-fit: the card must never take its size from the
+    // caption's text (dead space beside the chart) and must shrink with a
+    // narrow chat column; the chart slot fills whatever the card gets.
+    <Card size="sm" className="w-full max-w-96">
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           {part.name}
@@ -107,7 +110,7 @@ export function FigureCard({ sessionId, part }: { sessionId: string; part: Figur
         </CardTitle>
       </CardHeader>
       <CardContent>
-        <div className="flex h-80 w-80 items-center justify-center">
+        <div className="flex h-80 w-full items-center justify-center">
           {isLoading ? (
             <Spinner />
           ) : failedToLoad ? (
@@ -121,7 +124,7 @@ export function FigureCard({ sessionId, part }: { sessionId: string; part: Figur
         {part.caption && (
           <span className="min-w-0 truncate text-xs text-muted-foreground">{part.caption}</span>
         )}
-        <div className="ml-auto flex items-center gap-0.5">
+        <div className="ml-auto flex shrink-0 items-center gap-0.5">
           <IconButton label="Source" type="button" onClick={() => setShowSource(true)}>
             <Code2 />
           </IconButton>
