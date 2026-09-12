@@ -317,8 +317,17 @@ def _check_dataset_ids(
     root_path: str,
     datasets: dict[str, Dataset],
     findings: list[Finding],
+    *,
+    is_top_level: bool,
 ) -> set[str]:
-    """Flags malformed dataset entries/ids and returns the ids this root declares."""
+    """Flags malformed dataset entries/ids and returns the ids this root declares.
+
+    The client (bindFigure) only fills a source-less `option.dataset` entry
+    from the `datasets` map at the *top-level* option root -- a matching
+    entry under `baseOption`/`options[]`/`media[].option` never gets bound,
+    even when its id is a valid `datasets` key, so such an entry must carry
+    its own inline `source` instead.
+    """
     dataset_ids: set[str] = set()
     for path, entry in _dataset_entries(root_option, root_path):
         if not isinstance(entry, dict):
@@ -343,7 +352,20 @@ def _check_dataset_ids(
             )
             continue
         dataset_ids.add(entry_id)
-        if "source" not in entry and entry_id not in datasets:
+        if "source" in entry:
+            continue
+        if not is_top_level:
+            findings.append(
+                Finding(
+                    f"{path}.id",
+                    f"dataset id {entry_id!r} has no inline source; the client "
+                    "only fills rows from datasets into the top-level "
+                    "option.dataset",
+                    "add an inline source to this dataset entry, or move it to "
+                    "the top-level option.dataset",
+                )
+            )
+        elif entry_id not in datasets:
             findings.append(
                 Finding(
                     f"{path}.id",
@@ -425,8 +447,10 @@ def _check_series(
                     f"{path}.datasetId",
                     f"datasetId {dataset_id!r} does not resolve to any "
                     "option.dataset entry",
-                    f'add {{"id": {dataset_id!r}}} to option.dataset (in any '
-                    "option root) -- a datasets map entry alone is not enough",
+                    f'add {{"id": {dataset_id!r}, "source": [...]}} to option.dataset '
+                    "in this option root, or add it to the top-level "
+                    "option.dataset to be filled from datasets -- a datasets map "
+                    "entry alone is not enough",
                 )
             )
 
@@ -449,7 +473,11 @@ def _check_series_and_datasets(
     all_dataset_ids: set[str] = set()
     for root_path, root_option in roots:
         all_dataset_ids |= _check_dataset_ids(
-            root_option, root_path, datasets, findings
+            root_option,
+            root_path,
+            datasets,
+            findings,
+            is_top_level=root_path == "option",
         )
     for root_path, root_option in roots:
         _check_series(root_option, root_path, all_dataset_ids, findings)

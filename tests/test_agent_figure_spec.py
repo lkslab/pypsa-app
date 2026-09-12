@@ -311,6 +311,36 @@ def test_dataset_id_under_base_option_resolves_for_series_under_options_array() 
     assert spec.option["options"][0]["series"][0]["datasetId"] == "ldc"
 
 
+def test_rejects_nested_root_dataset_entry_without_inline_source() -> None:
+    # bindFigure (the client) only fills option.dataset entries from the
+    # `datasets` map at the *top-level* option root -- a source-less entry
+    # under baseOption/options[]/media[].option relies on the same map but
+    # never gets filled, so it must carry its own inline source instead. This
+    # holds even when the id happens to match a `datasets` map key, which is
+    # what let this slip through validation before: "ldc" is a valid
+    # top-level dataset id, but the entry lives under baseOption.
+    option = _minimal_option()
+    del option["series"][0]["datasetId"]
+    option["baseOption"] = {
+        "dataset": [{"id": "ldc"}],
+        "series": [{"type": "line", "datasetId": "ldc"}],
+    }
+    findings = _findings(_figure(option=option))
+    finding = _by_path(findings, "option.baseOption.dataset[0].id")
+    assert "inline source" in finding.message
+
+
+def test_nested_root_dataset_entry_with_inline_source_is_fine() -> None:
+    option = _minimal_option()
+    del option["series"][0]["datasetId"]
+    option["baseOption"] = {
+        "dataset": [{"id": "ldc", "source": [["hour", "v"], [1, 2]]}],
+        "series": [{"type": "line", "datasetId": "ldc"}],
+    }
+    spec = validate_figure(_encode(_figure(option=option)), max_bytes=MAX_BYTES)
+    assert spec.option["baseOption"]["dataset"][0]["source"] == [["hour", "v"], [1, 2]]
+
+
 def test_rejects_dataset_rows_not_matching_columns_length() -> None:
     payload = _figure(
         datasets={"ldc": {"columns": ["hour", "v"], "rows": [[1, 2], [1, 2, 3]]}}
