@@ -1,7 +1,7 @@
 """HTTP-seam tests for the admin run endpoints, PATCH (owner/visibility) and
-DELETE (delete_run_and_remote).
+DELETE (``run_control.delete_run``).
 
-Runs are seeded terminal throughout, so delete_run_and_remote's Prefect-cancel
+Runs are seeded terminal throughout, so ``delete_run``'s Prefect-cancel
 branch (already covered under the ``prefect`` marker in test_run_routes.py)
 never fires here and this module needs no Prefect harness.
 """
@@ -53,7 +53,7 @@ def add_run(
     db: Session,
     owner: User,
     status: RunStatus = RunStatus.COMPLETED,
-    snakedispatch_job_id: uuid.UUID | None = None,
+    git_sha: str | None = None,
     project_id: uuid.UUID | None = None,
 ) -> Run:
     run = Run(
@@ -64,7 +64,7 @@ def add_run(
         workflow="pypsa-eur",
         status=status,
         visibility=Visibility.PRIVATE,
-        snakedispatch_job_id=snakedispatch_job_id,
+        git_sha=git_sha,
     )
     db.add(run)
     db.commit()
@@ -170,46 +170,38 @@ def test_admin_delete_removes_a_terminal_local_run(app: FastAPI, db: Session) ->
 def test_admin_delete_of_an_hpc_run_calls_delete_job_once(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    job_id = uuid.uuid4()
     project = add_project(db, admin_user(db), Visibility.PRIVATE)
-    run = add_run(
-        db, admin_user(db), snakedispatch_job_id=job_id, project_id=project.id
-    )
+    run = add_run(db, admin_user(db), git_sha="a" * 40, project_id=project.id)
     calls: list[str] = []
 
     class _StubClient:
-        def delete_job(self, jid: str, workdir: str) -> None:
+        def delete(self, jid: str, workdir: str) -> None:
             calls.append(jid)
 
     monkeypatch.setattr(
-        app.state.backend_registry, "get_client", lambda _backend_id: _StubClient()
+        app.state.backend_registry, "get_backend", lambda _backend_id: _StubClient()
     )
 
     res = TestClient(app).delete(f"/admin/runs/{run.id}")
 
     assert res.status_code == 200
-    assert calls == [str(job_id)]
+    assert calls == [str(run.id)]
 
 
 def test_admin_delete_removes_the_row_even_when_delete_job_raises(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     project = add_project(db, admin_user(db), Visibility.PRIVATE)
-    run = add_run(
-        db,
-        admin_user(db),
-        snakedispatch_job_id=uuid.uuid4(),
-        project_id=project.id,
-    )
+    run = add_run(db, admin_user(db), git_sha="a" * 40, project_id=project.id)
     run_id = run.id
 
     class _RaisingClient:
-        def delete_job(self, jid: str, workdir: str) -> None:
+        def delete(self, jid: str, workdir: str) -> None:
             msg = "backend unreachable"
             raise RuntimeError(msg)
 
     monkeypatch.setattr(
-        app.state.backend_registry, "get_client", lambda _backend_id: _RaisingClient()
+        app.state.backend_registry, "get_backend", lambda _backend_id: _RaisingClient()
     )
 
     res = TestClient(app).delete(f"/admin/runs/{run_id}")

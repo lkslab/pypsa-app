@@ -98,4 +98,7 @@ def get_agent_run(
         jobs_finished=run.jobs_finished,
         total_job_count=run.total_job_count,
         completed_at=run.completed_at,
+        status_reason=run.status_reason,
+        error=run.error,
+        failed_job=run.failed_job,
     )

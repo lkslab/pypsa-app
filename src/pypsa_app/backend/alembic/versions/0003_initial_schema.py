@@ -1,8 +1,8 @@
 """initial schema
 
-Revision ID: 0002
+Revision ID: 0003
 Revises:
-Create Date: 2026-09-07 11:22:56.815079
+Create Date: 2026-09-11 09:38:36.842924
 
 """
 
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = "0002"
+revision: str = "0003"
 down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -275,7 +275,6 @@ def upgrade() -> None:
     op.create_table(
         "runs",
         sa.Column("id", sa.Uuid(), nullable=False),
-        sa.Column("snakedispatch_job_id", sa.Uuid(), nullable=True),
         sa.Column("user_id", sa.Uuid(), nullable=False),
         sa.Column("backend_id", sa.Uuid(), nullable=True),
         sa.Column("project_id", sa.Uuid(), nullable=True),
@@ -324,6 +323,8 @@ def upgrade() -> None:
         sa.Column("heartbeat_at", sa.TIMESTAMP(), nullable=True),
         sa.Column("total_job_count", sa.Integer(), nullable=True),
         sa.Column("jobs_finished", sa.Integer(), nullable=True),
+        sa.Column("rulegraph", sa.JSON(), nullable=True),
+        sa.Column("error", sa.Text(), nullable=True),
         sa.ForeignKeyConstraint(
             ["agent_session_id"], ["agent_sessions.id"], ondelete="SET NULL"
         ),
@@ -340,12 +341,6 @@ def upgrade() -> None:
     op.create_index(op.f("ix_runs_backend_id"), "runs", ["backend_id"], unique=False)
     op.create_index(op.f("ix_runs_kind"), "runs", ["kind"], unique=False)
     op.create_index(op.f("ix_runs_project_id"), "runs", ["project_id"], unique=False)
-    op.create_index(
-        op.f("ix_runs_snakedispatch_job_id"),
-        "runs",
-        ["snakedispatch_job_id"],
-        unique=False,
-    )
     op.create_index(op.f("ix_runs_user_id"), "runs", ["user_id"], unique=False)
     op.create_index(op.f("ix_runs_visibility"), "runs", ["visibility"], unique=False)
     op.create_table(
@@ -396,6 +391,40 @@ def upgrade() -> None:
     op.create_index(
         op.f("ix_networks_visibility"), "networks", ["visibility"], unique=False
     )
+    op.create_table(
+        "run_jobs",
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column("run_id", sa.Uuid(), nullable=False),
+        sa.Column("snakemake_job_id", sa.Integer(), nullable=False),
+        sa.Column("rule", sa.String(length=255), nullable=False),
+        sa.Column("wildcards", sa.JSON(), nullable=True),
+        sa.Column("resources", sa.JSON(), nullable=True),
+        sa.Column("threads", sa.Integer(), nullable=True),
+        sa.Column(
+            "status",
+            sa.Enum("QUEUED", "RUNNING", "COMPLETED", "FAILED", name="run_job_status"),
+            nullable=False,
+        ),
+        sa.Column("started_at", sa.TIMESTAMP(), nullable=True),
+        sa.Column("finished_at", sa.TIMESTAMP(), nullable=True),
+        sa.Column("shellcmd", sa.Text(), nullable=True),
+        sa.Column("log_path", sa.Text(), nullable=True),
+        sa.Column("benchmark_path", sa.Text(), nullable=True),
+        sa.Column("error_message", sa.Text(), nullable=True),
+        sa.Column("traceback", sa.Text(), nullable=True),
+        sa.Column("wall_seconds", sa.Float(), nullable=True),
+        sa.Column("max_rss_mb", sa.Float(), nullable=True),
+        sa.Column("cpu_seconds", sa.Float(), nullable=True),
+        sa.Column("io_in_mb", sa.Float(), nullable=True),
+        sa.Column("io_out_mb", sa.Float(), nullable=True),
+        sa.ForeignKeyConstraint(["run_id"], ["runs.id"], ondelete="CASCADE"),
+        sa.PrimaryKeyConstraint("id"),
+        sa.UniqueConstraint(
+            "run_id", "snakemake_job_id", name="uq_run_jobs_run_snakemake_job"
+        ),
+    )
+    op.create_index(op.f("ix_run_jobs_rule"), "run_jobs", ["rule"], unique=False)
+    op.create_index(op.f("ix_run_jobs_run_id"), "run_jobs", ["run_id"], unique=False)
     op.create_table(
         "report_networks",
         sa.Column("report_id", sa.Uuid(), nullable=False),

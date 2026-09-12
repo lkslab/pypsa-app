@@ -145,8 +145,8 @@ private members.
 - **`backend/alembic/`** — Migrations (config in root `alembic.ini`, tested by `tests/test_migrations.py`)
 - **`backend/api/routes/`** — Endpoints under `/api/v1`, incl. `agent/` (assistant chat) and `admin/`
 - **`backend/process/`** — The backend's one subprocess boundary: `command.py` (`run_command`, `run_git`) owns timeouts, env overrides and one error family (`CommandError`/`CommandTimeoutError`/`GitError`); `supervise.py` owns generic process-group supervision (`supervise`, `heartbeat`) for the run flows. `src/snakedispatch` keeps its own runner — a deliberate process boundary, not an oversight.
-- **`backend/services/`** — Business logic (`auth.py` for account lifecycle, `users.py` for user administration and backend assignment, network_info/load/import/registration/queries, `uploads.py` for the shared byte-streaming helpers, project, runs/snakedispatch, `services/agent/`, statistics, sync). Every failure raises a `DomainError` subclass from `backend/errors.py` or its own module; `api/error_handlers.py` is the only place that translates one to HTTP (see Code Style). Networks are stored as datarecord parquet directories, `services/record.py` is the only module allowed to import datarecord, and its `RecordError` messages are client-facing (keep them path-free). The agent-facing services live under `services/agent/` (prefix dropped, e.g. `services/agent/client.py`, `services/agent/artifacts.py`); their back-channel routes live one module per resource under `routes/agent/backchannel/`, each taking the shared `get_turn_context` turn-token dependency from `backchannel/auth.py`. Rule for later Zygon phases: new agent-facing services go in `services/agent/`; new back-channel resources get their own module under `routes/agent/backchannel/` and take `get_turn_context`.
-- **`backend/tasks/`** — Background flows (Prefect): definitions in `flows.py`, serving in `serving.py`, submission/status in `dispatch.py`. Local mode serves in-process (ephemeral Prefect under data_dir); server mode serves from `python -m pypsa_app.worker`
+- **`backend/services/`** — Business logic (`auth.py` for account lifecycle, `users.py` for user administration and backend assignment, network_info/load/import/registration/queries, `uploads.py` for the shared byte-streaming helpers, project, `services/agent/`, statistics, sync). Every failure raises a `DomainError` subclass from `backend/errors.py` or its own module; `api/error_handlers.py` is the only place that translates one to HTTP (see Code Style). Networks are stored as datarecord parquet directories, `services/record.py` is the only module allowed to import datarecord, and its `RecordError` messages are client-facing (keep them path-free). Runs go through `services/compute/` (the `ComputeBackend` protocol and its `local.py`/`http.py` adapters — see Execution flow), `run_record.py` (projecting launcher events onto `run_jobs` rows), `run_storage.py` (the app-side console log file), `run_logs.py` (serving it back, SSE or text) and `run_control.py` (cancel/settle). The agent-facing services live under `services/agent/` (prefix dropped, e.g. `services/agent/client.py`, `services/agent/artifacts.py`); their back-channel routes live one module per resource under `routes/agent/backchannel/`, each taking the shared `get_turn_context` turn-token dependency from `backchannel/auth.py`. Rule for later Zygon phases: new agent-facing services go in `services/agent/`; new back-channel resources get their own module under `routes/agent/backchannel/` and take `get_turn_context`.
+- **`backend/tasks/`** — Background flows (Prefect): the run flow in `run_flow.py`, every other flow (network import, registration, statistics) in `flows.py`, serving in `serving.py`, submission/status in `dispatch.py`. Local mode serves in-process (ephemeral Prefect under data_dir); server mode serves from `python -m pypsa_app.worker`
 - **`backend/schemas/`** — Pydantic request/response schemas
 - **`backend/auth/`** — Session and password auth plus OIDC SSO (server mode). `oidc.py` wraps Authlib (discovery, PKCE code flow, ID-token validation; per-login flow state in Redis) and never touches DB or FastAPI; `federation.py` maps `(issuer, subject)` to users via the `federated_identities` table and JIT-provisions into PENDING — never link by email. Login stays session-based: the OIDC callback mints the same Redis session cookie, no per-request JWTs. Authlib is capped `<1.8` (1.8 transport-swaps to `httpx2` when importable, which respx can't intercept). `OIDC_ONLY=true` 403s the password routes; `python -m pypsa_app.manage enable-password-login` is the runtime escape hatch (no restart needed). The integration stack runs a real Dex IdP (`tests/integration/fixtures/dex/`); unit tests fake the IdP at the httpx transport with `tests/helpers/oidc.py`
 - **`backend/observability/`** — owns correlation contextvars, log formatting, the deep `/health` checks, `/metrics`, and Sentry init; `main.py` only wires them
@@ -198,14 +198,19 @@ neither derives a project directory from an id.
 
 ### Execution flow
 
-Client → FastAPI → Prefect flows (tasks + run wrappers) → local snakemake / Snakedispatch.
-Every run — local or HPC — is one Prefect flow run: the local flow (`tasks/run_local.py`)
-executes snakemake under pixi directly, the HPC flow (`tasks/run_hpc.py`) only submits to and
-polls Snakedispatch; `tasks/run_flows.py` keeps their shared base (exceptions, load constants).
-A reconcile poller (`run_sync_interval`) is the crash net for both. The same poller also
-enforces `RUN_MAX_QUEUE_AGE` and `RUN_MAX_DURATION`, writing `status_reason` on the forced
-terminal it produces, and its health (consecutive-failure escalation) lives on
-`app.state.reconcile_health`.
+Client → FastAPI → the run flow (`tasks/run_flow.py`) → `ComputeBackend`. Every run, local or
+HPC, is one Prefect flow run — the flow-run id is the run id, so the flow loads its own row
+instead of being handed one — and executes the same four Prefect tasks (prepare, launch, monitor,
+finalize) over a synchronous `ComputeBackend` protocol (`services/compute/`) whose vocabulary is
+the launcher's own pydantic models: `LocalComputeBackend` wraps Snakedispatch's `ShellBackend` over
+its in-process transport for local mode, `HttpComputeBackend` speaks the launcher's six HTTP routes
+for server mode. `monitor` tails the backend's console and event streams by byte offset, appending
+console text to the app-side log (`services/run_storage.py`) and projecting events onto `run_jobs`
+rows (`services/run_record.py`); `finalize` is the catch-all for every non-monitor way the flow
+ends (a forced crash, a preparation or submit failure, Prefect's own cancellation). A reconcile
+poller (`run_sync_interval`) is the crash net. The same poller also enforces `RUN_MAX_QUEUE_AGE`
+and `RUN_MAX_DURATION`, writing `status_reason` on the forced terminal it produces, and its health
+(consecutive-failure escalation) lives on `app.state.reconcile_health`.
 
 ## Config
 

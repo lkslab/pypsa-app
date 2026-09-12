@@ -22,8 +22,9 @@ from pypsa_app.backend.schemas.run import (
     RunListResponse,
     RunResponse,
 )
+from pypsa_app.backend.services import run_control
 from pypsa_app.backend.services.backend_registry import BackendRegistry
-from pypsa_app.backend.services.run_queries import delete_run_and_remote, list_runs_page
+from pypsa_app.backend.services.run_queries import list_runs_page
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -82,6 +83,6 @@ def delete_run_admin(
     if not run:
         raise HTTPException(404, "Run not found")
 
-    message = delete_run_and_remote(run, db, registry)
+    run_control.delete_run(db, run, registry)
     logger.info("Run deleted by admin: %s by %s", run_id, admin.username)
-    return MessageResponse(message=message)
+    return MessageResponse(message="Run removed")

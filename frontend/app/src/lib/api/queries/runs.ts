@@ -86,16 +86,6 @@ export function useRunConfigDeviations(id: string | undefined) {
   })
 }
 
-export function useRunWorkflow(id: string | undefined, live = false) {
-  return useQuery({
-    queryKey: keys.runWorkflow(id),
-    queryFn: async () =>
-      unwrap(await api.GET("/api/v1/runs/{run_id}/workflow", { params: { path: { run_id: id! } } })),
-    enabled: !!id,
-    refetchInterval: live ? 5000 : false,
-  })
-}
-
 export function useCancelRun() {
   const qc = useQueryClient()
   return useMutation({

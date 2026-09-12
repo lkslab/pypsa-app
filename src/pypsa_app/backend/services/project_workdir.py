@@ -99,7 +99,7 @@ def exclude_app_dir(path: Path, *, best_effort: bool = False) -> None:
     checkout's own tracked content and this is the app's business alone. The one
     shared write path for a fresh clone (`workspace.clone_workspace`), a
     registered directory (`project_registry.register_project_dir`), and a run's
-    prepared workdir (`run_local._prepare_workdir`).
+    prepared workdir (`tasks/run_flow.py`'s `prepare` task).
 
     best_effort swallows a write failure (logged instead) rather than raising:
     for a registered directory a read-only `.git` costs the user a dirty status
@@ -124,11 +124,6 @@ def exclude_app_dir(path: Path, *, best_effort: bool = False) -> None:
 def app_dir(project: Project) -> Path:
     """The app-owned dir inside the checkout. Pure path math, no I/O."""
     return project_dir(project) / APP_DIR
-
-
-def snkmt_db_path(project: Project) -> Path:
-    """The snkmt database the project's latest local run logs into."""
-    return app_dir(project) / "snkmt.db"
 
 
 def ensure_app_dir(project: Project) -> Path:

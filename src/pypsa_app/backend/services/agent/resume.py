@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections import deque
 from typing import TYPE_CHECKING, Any, cast
 
 from sqlalchemy import select, update
@@ -30,10 +29,10 @@ from pypsa_app.backend.models import (
     RunStatus,
     utcnow,
 )
+from pypsa_app.backend.services import run_storage
 from pypsa_app.backend.services.agent.bundle import settle_bundle_run
 from pypsa_app.backend.services.agent.history import build_history
 from pypsa_app.backend.services.project_workdir import project_dir
-from pypsa_app.backend.services.run_live import prefect_log_text
 
 logger = logging.getLogger(__name__)
 
@@ -110,58 +109,24 @@ def _truncate_tail(text: str) -> str:
     return tail
 
 
-def _log_tail(run: Run, registry: BackendRegistry) -> str:
-    """The last log lines of a failed run, degrading to a note on any failure.
+def _log_tail(run: Run) -> str:
+    """The last log lines of a failed run's app-side console log.
 
-    A local run has no Snakedispatch client to read from; its log lives in
-    Prefect under the run's own id (the flow run it executes as). This runs
-    on a plain thread (``_prepare_resume`` under ``asyncio.to_thread``), so
-    bridging into the async Prefect client with ``asyncio.run`` is safe here.
-
-    An HPC run's console is read with bounded ``tail`` calls rather than
-    ``iter_console_lines``. Resume fires for CRASHED and FAILED rows, and
-    both can be *forced* terminals the reconcile poller wrote while the
-    remote launcher job itself is still alive (a lost heartbeat,
-    ``RUN_MAX_DURATION``). ``iter_console_lines`` follows a still-running job
-    forever in that case, hanging this resume turn. This wants only the log
-    so far, so it stops at the first empty chunk instead of live-following.
+    The same ``stdout.log`` the flow appended to while it ran
+    (``services/run_storage.py``), local or HPC alike — there is no live
+    backend or Prefect read left in this path. Degrades to a note when the
+    file never got written (a run that crashed before it ever launched) or a
+    read fails outright.
     """
-    if run.snakedispatch_job_id is None:
-        try:
-            text = asyncio.run(prefect_log_text(run.id))
-        except Exception:
-            logger.warning("Log fetch failed for run %s", run.id, exc_info=True)
-            return _LOGS_UNAVAILABLE
-        return _truncate_tail(text) or _LOGS_UNAVAILABLE
-
-    client = registry.get_client(run.backend_id)
-    if client is None or run.project is None:
-        return _LOGS_UNAVAILABLE
     try:
-        window: deque[str] = deque()
-        size = 0
-        job_id = str(run.snakedispatch_job_id)
-        workdir = str(project_dir(run.project))
-        offset = 0
-        while True:
-            chunk = client.tail(job_id, workdir, "console", offset)
-            data = chunk["data"]
-            if not data:
-                break
-            offset = chunk["next_offset"]
-            for line in data.splitlines():
-                window.append(line)
-                size += len(line) + 1
-                while window and size - (len(window[0]) + 1) >= _LOG_READ_WINDOW:
-                    size -= len(window.popleft()) + 1
-        text = "\n".join(window)
-    except Exception:
-        logger.warning("Log fetch failed for run %s", run.id, exc_info=True)
+        text = run_storage.read_console_tail(run.id, _LOG_READ_WINDOW)
+    except OSError:
+        logger.warning("Log tail read failed for run %s", run.id, exc_info=True)
         return _LOGS_UNAVAILABLE
     return _truncate_tail(text) or _LOGS_UNAVAILABLE
 
 
-def _build_message_text(db: Session, run: Run, registry: BackendRegistry) -> str:
+def _build_message_text(db: Session, run: Run) -> str:
     """The injected user turn with status, imported networks, an optional
     bundle verdict, and a failure log tail."""
     networks = run.networks
@@ -176,17 +141,22 @@ def _build_message_text(db: Session, run: Run, registry: BackendRegistry) -> str
     if run.kind == "bundle":
         lines += ["", settle_bundle_run(db, run)]
     if run.status in _FAILURE_STATUSES:
-        lines += ["", "Recent logs:", _log_tail(run, registry)]
+        lines += ["", "Recent logs:", _log_tail(run)]
     return "\n".join(lines)
 
 
 def _prepare_resume(
-    run_id: uuid.UUID, registry: BackendRegistry
+    run_id: uuid.UUID,
+    registry: BackendRegistry,  # noqa: ARG001 kept for run_reconcile's call shape
 ) -> dict[str, Any] | None:
     """Build the payload and message rows for a resume, run in a thread.
 
     Returns the kwargs for TurnRegistry.start, or None when there is nothing to resume
     (run gone, unlinked, or the session was deleted without nulling the link).
+    ``registry`` is no longer read here: the log tail now comes from the
+    app-side console log (``_log_tail``), not a live backend read. Kept so
+    ``start_resume_turn``'s own signature, and ``run_reconcile.py``'s call
+    site, do not have to change.
     """
     with new_session() as db:
         run = db.get(Run, run_id)
@@ -198,7 +168,7 @@ def _prepare_resume(
         if session is None:
             return None
 
-        text = _build_message_text(db, run, registry)
+        text = _build_message_text(db, run)
         run_name = run.configfile or run.workflow
         # An "event" turn, a system-styled chat row the model still reads as user.
         user_message = AgentMessage(
