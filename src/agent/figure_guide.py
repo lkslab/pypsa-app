@@ -44,7 +44,9 @@ read a dataset, so give it nodes and links directly as series data, inline
 in the option (within the option's own size cap). The tooltip's trigger is
 "axis" for a shared axis tooltip or "item" for one series or point; both
 take a template formatter string. Add a legend when there is more than one
-series. A dataZoom of type "slider" lets the user scrub a long time series.
+series. A dataZoom of type "slider" lets the user scrub a long time series;
+give it room with grid.bottom of 80 or so, or the axis labels draw on top
+of the slider and turn illegible in dark mode.
 A visualMap maps a value to color, e.g. for a heatmap. Two series with
 different units share a chart via yAxisIndex and a second yAxis entry. Use
 an axis of type "log" when it spans orders of magnitude.
