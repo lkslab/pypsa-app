@@ -267,20 +267,22 @@ def test_satisfies_orders_the_ladder() -> None:
 # --- visible_projects_clause: the SQL twin --------------------------------
 
 
-def test_visible_projects_clause_agrees_with_effective_role_row_by_row(
+def test_visible_projects_clause_agrees_with_effective_role_row_by_row_for_non_admins(
     db: Session,
 ) -> None:
+    """For anyone without the admin capability, the clause and effective_role
+    agree on every row: a role exists iff the clause includes it. An admin is
+    the deliberate exception, pinned separately below."""
     owner = add_user(db)
     viewer = add_user(db)
     stranger = add_user(db)
-    admin = add_user(db, role=UserRole.ADMIN)
 
     mine = add_project(db, owner, name="mine")
     add_member(db, mine, viewer, ProjectRole.VIEWER)
     visible_to_all = add_project(db, owner, instance_visible=True, name="open")
     private_to_others = add_project(db, owner, name="private")
 
-    for caller in (owner, viewer, stranger, admin):
+    for caller in (owner, viewer, stranger):
         visible_ids = set(
             db.scalars(select(Project.id).where(visible_projects_clause(caller))).all()
         )
@@ -293,12 +295,39 @@ def test_visible_projects_clause_agrees_with_effective_role_row_by_row(
             )
 
 
-def test_visible_projects_clause_admin_sees_everything(db: Session) -> None:
+def test_visible_projects_clause_hides_from_admins_what_effective_role_would_grant(
+    db: Session,
+) -> None:
+    """The deliberate divergence: a listing never widens for the admin
+    capability, unlike a single project resolved through effective_role
+    (which grants owner, via_admin=True, on anything). Admin reach beyond
+    memberships/instance_visible is by id only (require_project's audited
+    via_admin path), never through a list."""
     owner = add_user(db)
     admin = add_user(db, role=UserRole.ADMIN)
-    add_project(db, owner, name="a")
-    add_project(db, owner, name="b")
+    hidden = add_project(db, owner, name="hidden-from-admins-list")
 
-    visible = db.scalars(select(Project).where(visible_projects_clause(admin))).all()
+    visible_ids = set(
+        db.scalars(select(Project.id).where(visible_projects_clause(admin))).all()
+    )
 
-    assert len(visible) == 2
+    assert hidden.id not in visible_ids
+    assert effective_role(admin, hidden) == Access(
+        role=ProjectRole.OWNER, via_admin=True
+    )
+
+
+def test_visible_projects_clause_admin_still_sees_memberships_and_instance_visible(
+    db: Session,
+) -> None:
+    owner = add_user(db)
+    admin = add_user(db, role=UserRole.ADMIN)
+    add_project(db, owner, name="not-a-member-and-hidden")
+    visible = add_project(db, owner, instance_visible=True, name="open-to-all")
+    mine = add_project(db, admin, name="mine")
+
+    visible_ids = set(
+        db.scalars(select(Project.id).where(visible_projects_clause(admin))).all()
+    )
+
+    assert visible_ids == {visible.id, mine.id}

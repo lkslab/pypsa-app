@@ -12,7 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from sqlalchemy import ColumnElement, or_, true
+from sqlalchemy import ColumnElement, or_
 
 from pypsa_app.backend.models import Project, ProjectMember, ProjectRole, UserStatus
 from pypsa_app.backend.permissions import is_admin
@@ -90,15 +90,17 @@ def satisfies(access: Access, minimum: ProjectRole) -> bool:
 
 
 def visible_projects_clause(user: User) -> ColumnElement[bool]:
-    """The SQL twin of ``effective_role``, for a project list query.
+    """Memberships plus instance-visible projects. No admin bypass, ever.
 
-    Only ever applied to an already-active caller (the route dependency chain
-    enforces that before it runs), so it skips the status check ``effective_role``
-    opens with: an admin sees everything, everyone else sees their memberships
-    plus whatever is ``instance_visible``.
+    Deliberately *not* the SQL twin of ``effective_role`` for an admin: a
+    listing enumerates rows in bulk, while the admin capability is meant to
+    reach one project at a time, by id, through ``require_project``'s audited
+    ``via_admin`` path. So an admin's ordinary list looks exactly like a
+    member's, only widening once ``effective_role`` is asked about one project
+    it isn't a member of. Only ever applied to an already-active caller (the
+    route dependency chain enforces that first), so it skips the status check
+    ``effective_role`` opens with.
     """
-    if is_admin(user):
-        return true()
     return or_(
         Project.members.any(ProjectMember.user_id == user.id),
         Project.instance_visible.is_(True),

@@ -233,28 +233,26 @@ def test_list_paginates(app: FastAPI, db: Session) -> None:
     assert body["meta"] == {"total": 3, "offset": 1, "limit": 2, "count": 2}
 
 
-def test_admins_ordinary_list_sees_every_project_like_effective_role_does(
+def test_admins_ordinary_list_shows_only_memberships_and_instance_visible(
     app: FastAPI, db: Session
 ) -> None:
-    """visible_projects_clause agrees with effective_role row by row
-    (test_policy.py), and effective_role never returns None for an admin, so
-    the list an admin gets from the ordinary GET /projects/ is unfiltered too
-    -- unlike a plain member, who only sees memberships and instance-visible
-    ones (test_list_hides_other_users_private_projects)."""
+    """visible_projects_clause carries no admin bypass (backend/policy.py):
+    a listing never widens for the admin capability, only a single project
+    resolved by id through require_project does (via_admin, audited). So an
+    admin's ordinary GET /projects/ looks exactly like a plain member's --
+    memberships plus instance-visible, hiding the rest
+    (test_list_hides_other_users_private_projects's counterpart for a
+    non-admin caller)."""
     admin = admin_user(db)
     stranger = add_user(db)
-    hidden = add_project(db, stranger, name="not-mine-and-hidden")
+    add_project(db, stranger, name="not-mine-and-hidden")
     visible = add_project(db, stranger, instance_visible=True, name="open-to-all")
     mine = add_project(db, admin, name="mine")
 
     res = TestClient(app).get("/projects/")
 
     assert res.status_code == 200
-    assert {p["name"] for p in res.json()["data"]} == {
-        mine.name,
-        visible.name,
-        hidden.name,
-    }
+    assert {p["name"] for p in res.json()["data"]} == {mine.name, visible.name}
 
 
 def test_invalid_filter_q_is_422(app: FastAPI) -> None:
