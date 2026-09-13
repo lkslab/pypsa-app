@@ -91,6 +91,24 @@ describe("EditProjectDialog", () => {
 
     expect(await screen.findByLabelText("Name")).toBeDisabled()
   })
+
+  it("saves a personal project without name, since the backend 409s any name on one", async () => {
+    const http = stubFetch()
+    http.route("/api/v1/version/", VERSION)
+    http.route(`/api/v1/projects/${PROJECT_ID}`, { ...PROJECT, is_personal: true })
+    const onOpenChange = vi.fn()
+    renderDialog(<EditProjectDialog projectId={PROJECT_ID} open onOpenChange={onOpenChange} />)
+
+    await screen.findByLabelText("Name")
+    await userEvent.type(screen.getByLabelText("Description"), "notes")
+    await userEvent.click(screen.getByRole("button", { name: "Save" }))
+
+    await waitFor(() => {
+      const patch = http.requests.find((r) => r.method === "PATCH")
+      expect(patch?.body).toEqual({ description: "notes", instance_visible: false })
+    })
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+  })
 })
 
 const HOME = "/home/ada"

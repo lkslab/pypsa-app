@@ -5,21 +5,53 @@
  */
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { useDialogStore } from "@/stores/dialogs"
 import { usePaletteStore } from "@/stores/palette"
+import { useTabStore } from "@/stores/tabs"
 import { useThemeStore } from "@/stores/theme"
 import { stubFetch, testQueryClient, wrapper } from "@/test/query-harness"
 import { CommandPalette } from "./CommandPalette"
 
 const setup = () => {
-  stubFetch()
+  const http = stubFetch()
   const Wrapper = wrapper(testQueryClient())
   render(<CommandPalette />, { wrapper: Wrapper })
+  return http
+}
+
+const projectList = (id: string, role: "owner" | "editor" | "viewer") => ({
+  data: [
+    {
+      id,
+      name: "Alpha",
+      effective_role: role,
+      instance_visible: false,
+      is_personal: false,
+      via_admin: false,
+      path_missing: false,
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    },
+  ],
+  meta: { total: 1, offset: 0, limit: 100, count: 1 },
+})
+
+const runImportNetwork = async () => {
+  const user = userEvent.setup()
+  await user.keyboard("{Control>}k{/Control}")
+  await user.type(screen.getByPlaceholderText(/type a command/i), "Import network")
+  await user.click(await screen.findByRole("option", { name: "Import network" }))
 }
 
 beforeEach(() => {
   usePaletteStore.setState({ open: false })
   useThemeStore.setState({ theme: "system", isDark: false })
+  useDialogStore.setState({ open: null })
+})
+
+afterEach(() => {
+  useTabStore.setState({ activeProjectId: null })
 })
 
 describe("CommandPalette", () => {
@@ -75,5 +107,27 @@ describe("CommandPalette", () => {
     await user.type(screen.getByPlaceholderText(/type a command/i), "zzzzqqqq")
     expect(screen.getByText("No results found.")).toBeInTheDocument()
     expect(screen.queryByRole("option")).not.toBeInTheDocument()
+  })
+})
+
+describe("Import network project scoping", () => {
+  it("omits the active project when the caller can only view it, since the upload would only 403", async () => {
+    const http = setup()
+    http.route("/api/v1/projects/", projectList("p1", "viewer"))
+    useTabStore.setState({ activeProjectId: "p1" })
+
+    await runImportNetwork()
+
+    expect(useDialogStore.getState().open).toEqual({ kind: "uploadNetwork", projectId: undefined })
+  })
+
+  it("names the active project when the caller can edit it", async () => {
+    const http = setup()
+    http.route("/api/v1/projects/", projectList("p1", "editor"))
+    useTabStore.setState({ activeProjectId: "p1" })
+
+    await runImportNetwork()
+
+    expect(useDialogStore.getState().open).toEqual({ kind: "uploadNetwork", projectId: "p1" })
   })
 })

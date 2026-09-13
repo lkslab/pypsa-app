@@ -233,6 +233,7 @@ export default function RunDetailPage() {
             runId={id}
             networks={run.networks}
             live={!terminal}
+            canPromote={writable}
           />
         )}
         {section === "config" && <ConfigTab runId={id} />}

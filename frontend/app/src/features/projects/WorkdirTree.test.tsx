@@ -36,7 +36,9 @@ const routeDirs = (byPath: Record<string, Entry[]>) =>
 const dirRequests = (path: string) =>
   http.requests.filter((r) => r.path === WORKDIR && (new URL(r.url).searchParams.get("path") ?? "") === path)
 
-const mount = (props: { live?: boolean; runId?: string; openDiff?: (path: string) => void } = {}) => {
+const mount = (
+  props: { live?: boolean; runId?: string; openDiff?: (path: string) => void; canPromote?: boolean } = {},
+) => {
   const client = testQueryClient()
   const Wrapper = wrapper(client)
   return render(
@@ -225,6 +227,26 @@ describe("WorkdirTree", () => {
     routeDirs({ "": [] })
     mount()
     expect(await screen.findByText(/no files yet/i)).toBeInTheDocument()
+  })
+
+  it("hides Promote on every network file when the caller cannot edit the project", async () => {
+    routeDirs({
+      "": [
+        { name: "base.nc", path: "base.nc", kind: "file", size: 2048 },
+        { name: "base.h5", path: "base.h5", kind: "file", size: 2048 },
+        { name: "base.xlsx", path: "base.xlsx", kind: "file", size: 2048 },
+      ],
+    })
+    mount({ canPromote: false })
+    await screen.findByText("base.nc")
+
+    for (const name of ["base.nc", "base.h5", "base.xlsx"]) {
+      const row = screen.getByTitle(name)
+      await userEvent.click(within(row).getByRole("button", { name: /actions/i }))
+      expect(await screen.findByRole("menu")).toBeInTheDocument()
+      expect(screen.queryByRole("menuitem", { name: /promote to network/i })).not.toBeInTheDocument()
+      await userEvent.keyboard("{Escape}")
+    }
   })
 
   it("shows an empty label inside an empty directory", async () => {

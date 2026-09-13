@@ -437,6 +437,24 @@ describe("RunDetailPage outputs tab", () => {
     expect(workdirCalls.length).toBeGreaterThan(0)
     expect(workdirCalls.every((r) => (new URL(r.url).searchParams.get("path") ?? "") === "")).toBe(true)
   })
+
+  it("hides Promote from a viewer, whose call would only 403", async () => {
+    const { default: userEvent } = await import("@testing-library/user-event")
+    setup({
+      runOverrides: { status: "COMPLETED", project_id: "proj-1", effective_role: "viewer" },
+    })
+    http.route("/api/v1/projects/proj-1/workdir", {
+      path: "",
+      entries: [{ name: "base.nc", path: "base.nc", kind: "file", size: 2048 }],
+    })
+
+    await screen.findByText("pypsa-eur")
+    await userEvent.click(screen.getByRole("tab", { name: /outputs/i }))
+
+    await userEvent.click(await screen.findByRole("button", { name: /actions for base\.nc/i }))
+    expect(await screen.findByRole("menu")).toBeInTheDocument()
+    expect(screen.queryByRole("menuitem", { name: /promote to network/i })).not.toBeInTheDocument()
+  })
 })
 
 describe("RunDetailPage config tab", () => {

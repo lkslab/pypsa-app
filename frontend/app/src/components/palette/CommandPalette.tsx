@@ -13,8 +13,9 @@ import { Kbd } from "@/components/ui/kbd"
 import { useAuth } from "@/stores/auth"
 import { NETWORK_NAME_LOOKUP, useNetworks, useProjects, useRuns } from "@/lib/api/queries"
 import { isMac } from "@/lib/keys"
+import { canEdit } from "@/lib/roles"
 import { usePaletteStore } from "@/stores/palette"
-import { useFocusedNetworkId } from "@/stores/tabs"
+import { useFocusedNetworkId, useTabStore } from "@/stores/tabs"
 import { groupedCommands, networkCommands, projectCommands, runCommands, type CommandCtx } from "./commands"
 import { searchCommandGroups } from "./search"
 
@@ -33,6 +34,8 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
   const { data: runs } = useRuns({ limit: 50, sort_by: "created_at", sort_dir: "desc" }, runsEnabled)
   // Same params as the sidebar and the project facet, so this shares their cache entry.
   const { data: projects } = useProjects()
+  const activeProjectId = useTabStore((s) => s.activeProjectId)
+  const activeProjectRole = projects?.data?.find((p) => p.id === activeProjectId)?.effective_role
   const [query, setQuery] = useState("")
 
   const ctx: CommandCtx = {
@@ -41,6 +44,7 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
     canAdminister,
     inWorkspace,
     isLocal: deploymentMode === "local",
+    canEditActiveProject: activeProjectRole !== undefined && canEdit(activeProjectRole),
     navigate,
   }
 

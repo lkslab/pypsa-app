@@ -126,10 +126,12 @@ function EditProjectForm({
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    if (!form.name.trim()) return
+    // A personal project's name is never sent: the backend 409s any non-null
+    // name on it, even one that matches, since renaming it is forbidden outright.
+    if (canRename && !form.name.trim()) return
     update.mutate(
       {
-        name: form.name.trim(),
+        ...(canRename ? { name: form.name.trim() } : {}),
         description: form.description.trim() || null,
         instance_visible: form.instanceVisible,
       },
@@ -172,7 +174,11 @@ function EditProjectForm({
         <DialogClose render={<Button variant="outline" className="min-w-24" />}>
           Cancel
         </DialogClose>
-        <Button type="submit" className="min-w-24" disabled={!form.name.trim() || update.isPending}>
+        <Button
+          type="submit"
+          className="min-w-24"
+          disabled={(canRename && !form.name.trim()) || update.isPending}
+        >
           {update.isPending && <Loader2 className="size-4 animate-spin" />}
           Save
         </Button>

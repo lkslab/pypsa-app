@@ -18,6 +18,7 @@ import { RunStatusDot } from "@/components/run-status"
 import { PROJECT_NAME_LOOKUP, useProjectContents, useProjects, useWorkdirDir } from "@/lib/api/queries"
 import { WorkdirTree } from "@/features/projects"
 import { useOpenInProject } from "@/lib/open"
+import { canEdit } from "@/lib/roles"
 import { groupsOf, tabKey, useTabStore, type TabDescriptor } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { cn } from "@/lib/utils"
@@ -71,7 +72,7 @@ function useVisibleKeys(): Set<string> {
  * open as tabs, runs go to their own pages. Empty categories vanish, and loading
  * or error states render nothing rather than prose in the rail.
  */
-function ProjectTree({ projectId }: { projectId: string }) {
+function ProjectTree({ projectId, canPromote }: { projectId: string; canPromote: boolean }) {
   const { data } = useProjectContents(projectId)
   const { data: workdir } = useWorkdirDir(projectId, "")
   const open = useOpenInProject(projectId)
@@ -149,7 +150,11 @@ function ProjectTree({ projectId }: { projectId: string }) {
       )}
       {workdir?.entries?.length ? (
         <Category title="Files" count={workdir.entries.length}>
-          <WorkdirTree projectId={projectId} openDiff={() => open({ kind: "changes" })} />
+          <WorkdirTree
+            projectId={projectId}
+            openDiff={() => open({ kind: "changes" })}
+            canPromote={canPromote}
+          />
         </Category>
       ) : null}
     </div>
@@ -164,6 +169,8 @@ export function SidebarProjects({ expanded }: { expanded: boolean }) {
   const { data } = useProjects(PROJECT_NAME_LOOKUP)
 
   const names = new Map((data?.data ?? []).map((p) => [p.id, p.name] as const))
+  // Only the current project renders a tree, so only its role is looked up.
+  const roles = new Map((data?.data ?? []).map((p) => [p.id, p.effective_role] as const))
   // Ids the query no longer returns are deleted projects, so they are dropped.
   const resolve = (ids: string[]) => ids.flatMap((id) => (names.has(id) ? [{ id, name: names.get(id)! }] : []))
   // The shown project is the one in the URL; off a project route there is none.
@@ -217,7 +224,7 @@ export function SidebarProjects({ expanded }: { expanded: boolean }) {
               <span className="truncate">{current.name}</span>
             </Link>
           </div>
-          <ProjectTree projectId={current.id} />
+          <ProjectTree projectId={current.id} canPromote={canEdit(roles.get(current.id) ?? "viewer")} />
         </div>
       )}
       {recent.length > 0 && <SidebarGroupLabel>Recent</SidebarGroupLabel>}

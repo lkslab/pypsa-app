@@ -31,7 +31,6 @@ import { canEdit } from "@/lib/roles"
 import { ProjectCell, useProjectFacetOptions } from "@/features/projects"
 import { useListState, useOffsetGuard } from "@/stores/use-list-state"
 import { showDialog } from "@/stores/dialogs"
-import { useTabStore } from "@/stores/tabs"
 
 const ACCEPTED_UPLOAD_EXTENSIONS = /\.(nc|h5|xlsx)$/i
 
@@ -109,12 +108,9 @@ export default function NetworksListPage() {
   // disappear from this page there.
   const isLocal = deploymentMode === "local"
   // Local mode links a .nc file in place through the same Open from disk dialog a project checkout uses.
-  const openAddNetwork = () =>
-    showDialog(
-      isLocal
-        ? { kind: "open-local" }
-        : { kind: "uploadNetwork", projectId: useTabStore.getState().activeProjectId ?? undefined },
-    )
+  // This page is only routed at /networks, off any project route, so there is
+  // never an active project to preload the upload with (UrlSync clears it).
+  const openAddNetwork = () => showDialog(isLocal ? { kind: "open-local" } : { kind: "uploadNetwork" })
   const navigate = useNavigate()
   const openNetwork = useOpenStandalone()
   const activeRuns = useActiveRunCount({ enabled: runsEnabled }).active
