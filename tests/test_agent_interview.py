@@ -105,8 +105,8 @@ def test_a_turns_instruction_text_is_under_the_line_budget(stage: Stage) -> None
         + STUDY_CORE.count("\n")
         + STUDY_STAGES[stage].count("\n")
     )
-    # The scoping block enumerates the thirteen tracker keys, one item each.
-    assert per_turn < 125
+    # The scoping block enumerates the fourteen tracker keys, one item each.
+    assert per_turn < 130
 
 
 @pytest.mark.parametrize("stage", STAGES)

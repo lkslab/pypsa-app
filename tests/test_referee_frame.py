@@ -325,7 +325,13 @@ def test_scenario_changes_may_vary_a_frame_value() -> None:
             ],
         },
     ]
-    tracker = {**TRACKER, "scenarios": ["reference", "coarse"]}
+    tracker = {
+        **TRACKER,
+        "scenarios": [
+            {"name": "reference", "varies": "reference case"},
+            {"name": "coarse", "varies": "coarse case"},
+        ],
+    }
 
     verdict = check_frame(_bundle(FRAME, scenarios=scenarios), tracker)
 
@@ -337,7 +343,7 @@ def test_scenario_changes_still_need_a_governing_citation() -> None:
     scenarios = [
         {"name": "a", "changes": [_change("countries", ["FR"], "demand", "load")]},
     ]
-    tracker = {**TRACKER, "scenarios": ["a"]}
+    tracker = {**TRACKER, "scenarios": [{"name": "a", "varies": "a case"}]}
 
     verdict = check_frame(_bundle(FRAME, scenarios=scenarios), tracker)
 
@@ -348,11 +354,25 @@ def test_scenarios_must_match_the_tracker_in_order() -> None:
     scenarios = [{"name": "a", "changes": []}, {"name": "b", "changes": []}]
 
     reversed_order = check_frame(
-        _bundle(FRAME, scenarios=scenarios), {**TRACKER, "scenarios": ["b", "a"]}
+        _bundle(FRAME, scenarios=scenarios),
+        {
+            **TRACKER,
+            "scenarios": [
+                {"name": "b", "varies": "b case"},
+                {"name": "a", "varies": "a case"},
+            ],
+        },
     )
     undeclared = check_frame(_bundle(FRAME, scenarios=scenarios), TRACKER)
     matching = check_frame(
-        _bundle(FRAME, scenarios=scenarios), {**TRACKER, "scenarios": ["a", "b"]}
+        _bundle(FRAME, scenarios=scenarios),
+        {
+            **TRACKER,
+            "scenarios": [
+                {"name": "a", "varies": "a case"},
+                {"name": "b", "varies": "b case"},
+            ],
+        },
     )
 
     assert "scenarios-mismatch" in _codes(reversed_order)

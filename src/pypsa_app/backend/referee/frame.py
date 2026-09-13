@@ -344,6 +344,15 @@ def _as_list(value: Any) -> list[Any]:
     return list(value) if isinstance(value, list) else []
 
 
+def _scenario_names(value: Any) -> list[str]:
+    """The tracker's scenarios key lists {name, varies} cases, reference first."""
+    if not isinstance(value, list):
+        return []
+    return [
+        str(case["name"]) for case in value if isinstance(case, dict) and "name" in case
+    ]
+
+
 def check_frame(bundle: Bundle, tracker: dict[str, Any]) -> Verdict:
     """Hold the bundle's frame changes, scenarios and methods to the tracker."""
     verdict = Verdict(checker="frame")
@@ -360,12 +369,13 @@ def check_frame(bundle: Bundle, tracker: dict[str, Any]) -> Verdict:
             _check_change(addr, change, tracker, verdict, compare=False)
 
     declared = [scenario.name for scenario in scenarios]
-    settled_scenarios = _as_list(tracker.get("scenarios"))
+    settled_scenarios = _scenario_names(tracker.get("scenarios"))
     if declared != settled_scenarios:
         verdict.fail(
             "scenarios-mismatch",
             f"bundle declares scenarios {declared} but the tracker settles "
-            f"{settled_scenarios} -- the two lists match, reference first",
+            f"{settled_scenarios} -- the bundle names the tracker's cases in "
+            f"its order, reference first",
         )
     elif declared:
         verdict.ok("scenarios-ok", f"scenarios {declared}")

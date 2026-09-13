@@ -69,7 +69,9 @@ _CO2_YEAR_MIN, _CO2_YEAR_MAX = 1990, 2100
 _CO2_FRACTION_MAX = 1.5
 # Types whose null is a legal settled value (an explicit decision, the why
 # says why) rather than an empty entry.
-_NULLABLE = frozenset({"str-or-null", "list-str-or-null", "co2-fractions-or-null"})
+_NULLABLE = frozenset(
+    {"str-or-null", "list-str-or-null", "scenarios-or-null", "co2-fractions-or-null"}
+)
 
 
 def is_all(value: Any) -> bool:
@@ -185,10 +187,15 @@ KEYS: tuple[KeySpec, ...] = (
     ),
     KeySpec(
         id="scenarios",
-        required_from=None,
-        type="list-str",
+        required_from="pre-bundle",
+        type="scenarios-or-null",
         pattern=SCENARIO_SLUG_RE,
-        desc="the cases compared, reference first; exactly the bundle's scenarios",
+        desc=(
+            "the sensitivities: a list of cases, each {name, varies} (a slug and "
+            "one sentence on what it changes against the reference), reference "
+            "or baseline first, at least two; exactly the bundle's scenarios. "
+            "null = one central case answers the question, the why says why"
+        ),
     ),
     KeySpec(
         id="emissions_target",
@@ -329,6 +336,34 @@ def _shape_error_str_or_list(value: Any, _spec: KeySpec) -> str | None:
     return None if ok else "want a string or a list of non-empty strings"
 
 
+def _scenario_case_error(case: Any, spec: KeySpec) -> str | None:
+    """Why one entry of the scenarios list is not a {name, varies} case."""
+    if not isinstance(case, dict) or set(case) != {"name", "varies"}:
+        return "each case is a mapping with exactly name and varies"
+    name, varies = case["name"], case["varies"]
+    if not _nonempty_str(name) or (
+        spec.pattern and not re.match(spec.pattern, name.strip())
+    ):
+        return f"{name!r} is not a case name matching {spec.pattern}"
+    if not _nonempty_str(varies):
+        return f"{name!r}: say in a sentence what this case varies"
+    return None
+
+
+def _shape_error_scenarios(value: Any, spec: KeySpec) -> str | None:
+    """Null (one central case), or two or more {name, varies} cases, reference first."""
+    if value is None:
+        return None
+    if not isinstance(value, list):
+        return (
+            "want a list of cases, each {name: <slug>, varies: <what it changes "
+            f"against the reference>}}, or null, got {type(value).__name__}"
+        )
+    if len(value) == 1:
+        return "one case is not a comparison: settle null when one case answers"
+    return next((e for e in (_scenario_case_error(c, spec) for c in value) if e), None)
+
+
 def _shape_error_co2_fractions(value: Any, _spec: KeySpec) -> str | None:
     """Null, or a mapping of planning year to a fraction of 1990 emissions."""
     if value is None:
@@ -367,6 +402,7 @@ _SHAPE_CHECKS: dict[str, Callable[[Any, KeySpec], str | None]] = {
     "str-or-null": _shape_error_str_or_null,
     "str-or-list": _shape_error_str_or_list,
     "all-or-list-str": _shape_error_all_or_list_str,
+    "scenarios-or-null": _shape_error_scenarios,
     "co2-fractions-or-null": _shape_error_co2_fractions,
 }
 

@@ -110,6 +110,9 @@ keys:
   extraction:
     value: "system cost"
     why: "the number that answers the question"
+  scenarios:
+    value: null
+    why: "one case: the question asks for a level, not a comparison"
   policy:
     value: "the 2040 heat decarbonisation target, no subsidy in scope"
     why: "the user named the target; subsidies are out of scope"
@@ -567,7 +570,12 @@ def test_build_run_specs_one_config_per_scenario(
     _write_passing_session(
         sdir,
         _bundle_text(scenarios=scenarios),
-        _tracker(scenarios=["reference", "more-wind"]),
+        _tracker(
+            scenarios=[
+                {"name": "reference", "varies": "reference case"},
+                {"name": "more-wind", "varies": "more-wind case"},
+            ]
+        ),
     )
 
     submission = build_run_specs(project, session.id, KNOWLEDGE_ROOT)
@@ -656,7 +664,12 @@ async def test_submit_bundle_dispatches_one_run_per_scenario(
     _write_passing_session(
         sdir,
         _bundle_text(scenarios=scenarios),
-        _tracker(scenarios=["reference", "tight"]),
+        _tracker(
+            scenarios=[
+                {"name": "reference", "varies": "reference case"},
+                {"name": "tight", "varies": "tight case"},
+            ]
+        ),
     )
     _add_backend(db)
 

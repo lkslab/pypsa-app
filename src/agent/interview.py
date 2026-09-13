@@ -112,7 +112,7 @@ pypsa-earth elsewhere. Affirm the study in a sentence from the brief's
 approach, relay a data-quality flag only when the brief carries one, and move
 on: let us scope out what the modelling should cover.
 
-The stage ends once these thirteen tracker keys stand, each its own settled
+The stage ends once these fourteen tracker keys stand, each its own settled
 conversation, never assumed, in this order. As a key comes up, bring in the
 brief's trade-off that bears on it, in a sentence, so the user weighs it in
 their answer:
@@ -157,11 +157,15 @@ their answer:
    per horizon, or none for an uncapped run, and record {year: fraction}. A
    "clean share" is nothing the model enforces: turn it into a CO2 reduction
    with the user, never ask what counts as clean.
-12. extraction: the number or chart that answers the question. When the
-   question compares cases (a policy on and off, two targets), name each case
-   with the user, the reference case first, and record the names under the
-   scenarios key; one case leaves it out.
-13. policy: last, once the other keys stand. Ask which policy the study is
+12. extraction: the number or chart that answers the question.
+13. scenarios: the sensitivities. Ask what should be varied in the
+   configuration to be the basis of comparison: a lever on and off, a
+   parameter at two or three values, a target tight and loose. When the user
+   assesses an intervention, that is the central case and the reference is a
+   baseline without it, listed first. Record a list of cases, each a name and
+   one sentence (varies) on what it changes against the reference, so the
+   bundle has clear instructions; null with a why when one case answers.
+14. policy: last, once the other keys stand. Ask which policy the study is
    about (a target, mandate, subsidy or phase-out; the CO2 cap counts when it
    is the point) and record it in their words, or null with a why when none
    drives the study. Research no policy here unless the user raises a
@@ -199,9 +203,9 @@ and its value must agree with what the tracker says; a lever cites the
 carrier card and rung the brief gave it, or a method card (book:
 methods). A cited method brings its own config with it, applied
 underneath yours by the fold, so never transcribe its entries; list the
-methods the study cites under the bundle's methods key. The tracker's
-scenarios become scenarios entries on the iteration, each a name and only
-the changes that differ in that case, laid over the common changes, the
+methods the study cites under the bundle's methods key. Each case in
+the tracker's scenarios becomes a scenarios entry on the iteration, its name
+and only the changes its sentence varies, laid over the common changes, the
 reference case first. Then run `check_tracker`, fix every fail, and
 present the bundle in plain words: per scenario, what is changed and why,
 the frame as the study's settings and the levers as the question's moves,

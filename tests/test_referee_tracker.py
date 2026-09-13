@@ -51,6 +51,9 @@ keys:
   extraction:
     value: "system cost"
     why: "the number that answers the question"
+  scenarios:
+    value: null
+    why: "one case: the question asks for a level, not a comparison"
   policy:
     value: "the 2040 heat decarbonisation target, no subsidy in scope"
     why: "the user named the target; subsidies are out of scope"
@@ -81,7 +84,7 @@ def test_good_tracker_has_zero_fails_at_pre_bundle(tmp_path: Path) -> None:
     assert verdict.failed is False
 
 
-def test_thirteen_required_keys_empty_fails_at_pre_bundle_not_scoping(
+def test_fourteen_required_keys_empty_fails_at_pre_bundle_not_scoping(
     tmp_path: Path,
 ) -> None:
     _write(tmp_path, tracker_scaffold())
@@ -91,7 +94,7 @@ def test_thirteen_required_keys_empty_fails_at_pre_bundle_not_scoping(
 
     assert scoping.failed is False
     assert pre_bundle.failed is True
-    assert _fail_codes(pre_bundle).count("key-missing") == 13
+    assert _fail_codes(pre_bundle).count("key-missing") == 14
 
 
 @pytest.mark.parametrize(
@@ -244,7 +247,9 @@ def test_policy_is_due_at_pre_bundle_not_scoping(tmp_path: Path) -> None:
 def test_emissions_target_is_a_year_to_fraction_mapping_or_null(
     tmp_path: Path, good: str
 ) -> None:
-    _write(tmp_path, GOOD_TRACKER.replace("value: null", good))
+    _write(
+        tmp_path, GOOD_TRACKER.replace(UNCAPPED, good + '\n    why: "the agreed cap"')
+    )
 
     assert check_tracker(tmp_path, "pre-bundle").failed is False
 
@@ -262,7 +267,9 @@ def test_emissions_target_is_a_year_to_fraction_mapping_or_null(
 def test_emissions_target_shapes_that_no_cap_can_express_fail(
     tmp_path: Path, bad: str
 ) -> None:
-    _write(tmp_path, GOOD_TRACKER.replace("value: null", bad))
+    _write(
+        tmp_path, GOOD_TRACKER.replace(UNCAPPED, bad + '\n    why: "the agreed cap"')
+    )
 
     codes = _fail_codes(check_tracker(tmp_path, "pre-bundle"))
 
@@ -321,19 +328,61 @@ def test_temporal_resolution_is_hourly_or_an_offset(tmp_path: Path) -> None:
     assert "key-shape" in _fail_codes(check_tracker(tmp_path, "pre-bundle"))
 
 
-def test_scenarios_are_slugs(tmp_path: Path) -> None:
-    good = (
-        GOOD_TRACKER
-        + '  scenarios:\n    value: [reference, tight-cap]\n    why: "two cases"\n'
-    )
-    bad = (
-        GOOD_TRACKER
-        + '  scenarios:\n    value: [Reference Case]\n    why: "two cases"\n'
-    )
-    _write(tmp_path, good)
+UNCAPPED = 'value: null\n    why: "the user wants an uncapped run"'
+SCENARIOS_NULL = (
+    'value: null\n    why: "one case: the question asks for a level, not a comparison"'
+)
+
+
+@pytest.mark.parametrize(
+    "good",
+    [
+        (
+            "value: [{name: reference, varies: as shipped}, "
+            "{name: tight-cap, varies: CO2 at 10% of 1990}]\n    why: two"
+        ),
+        (
+            "value:\n      - {name: baseline, varies: no phase-out}\n"
+            "      - {name: phase-out, varies: coal off by 2030}\n"
+            "      - {name: early, varies: coal off by 2028}\n"
+            "    why: an intervention against a baseline"
+        ),
+    ],
+)
+def test_scenarios_are_named_cases_with_what_each_varies(
+    tmp_path: Path, good: str
+) -> None:
+    _write(tmp_path, GOOD_TRACKER.replace(SCENARIOS_NULL, good))
+
     assert check_tracker(tmp_path, "pre-bundle").failed is False
-    _write(tmp_path, bad)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "value: [reference, tight-cap]\n    why: names only",
+        "value: {reference: as shipped, tight: capped}\n    why: a mapping",
+        "value: [{name: Reference Case, varies: a}, {name: t, varies: b}]\n    why: x",
+        'value: [{name: reference, varies: a}, {name: tight, varies: ""}]\n    why: x',
+        "value: [{name: reference, varies: a}, {name: tight}]\n    why: x",
+        "value: [{name: study, varies: the one case}]\n    why: one",
+    ],
+)
+def test_scenarios_that_are_not_a_comparison_list_fail(
+    tmp_path: Path, bad: str
+) -> None:
+    _write(tmp_path, GOOD_TRACKER.replace(SCENARIOS_NULL, bad))
+
     assert "key-shape" in _fail_codes(check_tracker(tmp_path, "pre-bundle"))
+
+
+def test_scenarios_is_due_at_pre_bundle_not_scoping(tmp_path: Path) -> None:
+    without = GOOD_TRACKER.replace("  scenarios:\n    " + SCENARIOS_NULL + "\n", "")
+    assert "scenarios" not in without
+    _write(tmp_path, without)
+
+    assert check_tracker(tmp_path, "scoping").failed is False
+    assert "key-missing" in _fail_codes(check_tracker(tmp_path, "pre-bundle"))
 
 
 def test_non_mapping_keys_fails_tracker_shape(tmp_path: Path) -> None:
