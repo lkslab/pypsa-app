@@ -83,6 +83,17 @@ describe("DeleteUserConfirm", () => {
     expect(screen.getByRole("button", { name: "Delete user" })).toBeDisabled()
   })
 
+  it("renders the sole-owner refusal detail verbatim on a 409", async () => {
+    setup({ networks_count: 0, runs_total: 0 })
+    await screen.findByText(/owns no networks or runs/)
+    http.reply({ detail: "User still owns 2 project(s)" }, 409)
+
+    await userEvent.click(screen.getByRole("button", { name: "Delete user" }))
+    expect(await screen.findByText("User still owns 2 project(s)")).toBeInTheDocument()
+    // The dialog stays open so the admin can see why, rather than closing on refusal.
+    expect(screen.getByRole("button", { name: "Delete user" })).toBeInTheDocument()
+  })
+
   it("sends nothing on cancel", async () => {
     const { onOpenChange } = setup({ networks_count: 5 })
     await screen.findByText(/5 networks/)

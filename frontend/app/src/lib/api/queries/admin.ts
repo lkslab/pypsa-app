@@ -10,6 +10,7 @@ import {
   api,
   unwrap,
   unwrapVoid,
+  type AgentSessionListResponse,
   type NetworkListResponse,
   type RunListResponse,
   type UserCreate,
@@ -85,6 +86,15 @@ export const USER_ROLES = ["admin", "member"] as const satisfies readonly UserRo
 type _EveryRoleListed = Exclude<UserRole, (typeof USER_ROLES)[number]> extends never ? true : never
 const _everyRoleListed: _EveryRoleListed = true
 void _everyRoleListed
+
+/**
+ * Account lifecycle states, in the order the admin UI reasons about them.
+ * `UserResponse.status` comes over the wire as a plain string (the schema has
+ * no enum to tie this to), so this list is the one place the three values are
+ * spelled out.
+ */
+export const USER_STATUSES = ["pending", "active", "disabled"] as const
+export type UserStatus = (typeof USER_STATUSES)[number]
 
 const invalidateUsers = (qc: ReturnType<typeof useQueryClient>) =>
   qc.invalidateQueries({ queryKey: keys.adminUsers() })
@@ -188,6 +198,44 @@ export function useEnableUser() {
     onSuccess: () => {
       toast.success("User enabled")
       invalidateUsers(qc)
+    },
+    onError: showApiError,
+  })
+}
+
+// ---------- Admin sessions ----------
+
+export interface AdminSessionListParams {
+  offset?: number
+  limit?: number
+  sort_by?: string
+  sort_dir?: "asc" | "desc"
+}
+
+/**
+ * Every assistant session across every user and project — identity and
+ * placement only, the admin listing never carries messages.
+ */
+export function useAdminSessions(params: AdminSessionListParams) {
+  return useQuery<AgentSessionListResponse>({
+    queryKey: keys.adminSessionsList(params),
+    queryFn: async () => unwrap(await api.GET("/api/v1/admin/sessions", { params: { query: params } })),
+    placeholderData: keepPreviousData,
+  })
+}
+
+export function useAdminDeleteSession() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (sessionId: string) =>
+      unwrapVoid(
+        await api.DELETE("/api/v1/admin/sessions/{session_id}", {
+          params: { path: { session_id: sessionId } },
+        }),
+      ),
+    onSuccess: () => {
+      toast.success("Session deleted")
+      qc.invalidateQueries({ queryKey: keys.adminSessions() })
     },
     onError: showApiError,
   })

@@ -12,7 +12,10 @@ import { useDocumentTitle } from "@/lib/document-title"
 import { useAuth } from "@/stores/auth"
 
 export default function RegisterPage() {
-  const { mode, setupRequired, registrationEnabled } = useAuth()
+  const { mode, setupRequired, registrationEnabled, version } = useAuth()
+  // Approval off means the account is usable the moment it exists, so the
+  // success screen tells the truth instead of promising a wait no admin owes.
+  const approvalRequired = version?.auth?.registration_approval ?? true
 
   const [username, setUsername] = useState("")
   const [email, setEmail] = useState("")
@@ -58,8 +61,9 @@ export default function RegisterPage() {
               <div className="flex flex-col items-center gap-4 text-center">
                 <CheckCircle2 className="size-8 text-muted-foreground" />
                 <p className="text-sm text-muted-foreground">
-                  Your account was created and is awaiting approval by an administrator. You will be
-                  able to sign in once it is approved.
+                  {approvalRequired
+                    ? "Your account was created and is awaiting approval by an administrator. You will be able to sign in once it is approved."
+                    : "Your account was created. You can log in now."}
                 </p>
                 <Button variant="outline" render={<Link to="/login" />}>
                   Back to sign in
@@ -70,7 +74,7 @@ export default function RegisterPage() {
                 <div className="flex flex-col items-center gap-2 text-center">
                   <h1 className="text-2xl font-bold">Create an account</h1>
                   <p className="text-sm text-balance text-muted-foreground">
-                    New accounts need admin approval
+                    {approvalRequired ? "New accounts need admin approval" : "You can sign in right away"}
                   </p>
                 </div>
                 <FieldGroup>

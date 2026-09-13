@@ -17,10 +17,14 @@ import {
 import { ApiError } from "./client"
 import {
   showApiError,
+  useAdminDeleteSession,
+  useAdminSessions,
   useCancelRun,
   useDeleteNetwork,
   useDeleteProject,
   useDeleteRun,
+  useDisableUser,
+  useEnableUser,
   useImportNetwork,
   useSetUserRole,
   useUpdateNetwork,
@@ -238,6 +242,48 @@ describe("useSetUserRole", () => {
       body: { role: "admin" },
     })
     expect(keys(invalidated)).toEqual([`["admin","users"]`])
+  })
+})
+
+describe("useDisableUser", () => {
+  it("POSTs the disable endpoint and refreshes the user list", async () => {
+    const { result, invalidated } = setup(() => useDisableUser())
+    result.current.mutate("u1")
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(http.last()).toMatchObject({ method: "POST", path: "/api/v1/admin/users/u1/disable" })
+    expect(keys(invalidated)).toEqual([`["admin","users"]`])
+  })
+})
+
+describe("useEnableUser", () => {
+  it("POSTs the enable endpoint and refreshes the user list", async () => {
+    const { result, invalidated } = setup(() => useEnableUser())
+    result.current.mutate("u1")
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(http.last()).toMatchObject({ method: "POST", path: "/api/v1/admin/users/u1/enable" })
+    expect(keys(invalidated)).toEqual([`["admin","users"]`])
+  })
+})
+
+describe("useAdminSessions", () => {
+  it("GETs the sessions list with the given params", async () => {
+    http.route("/api/v1/admin/sessions", {
+      data: [],
+      meta: { count: 0, limit: 50, offset: 0, total: 0 },
+    })
+    const { result } = setup(() => useAdminSessions({ offset: 0, limit: 50, sort_by: "updated_at" }))
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(http.last()).toMatchObject({ method: "GET", path: "/api/v1/admin/sessions" })
+  })
+})
+
+describe("useAdminDeleteSession", () => {
+  it("DELETEs the session and refreshes the sessions list", async () => {
+    const { result, invalidated } = setup(() => useAdminDeleteSession())
+    result.current.mutate("s1")
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(http.last()).toMatchObject({ method: "DELETE", path: "/api/v1/admin/sessions/s1" })
+    expect(keys(invalidated)).toEqual([`["admin","sessions"]`])
   })
 })
 
