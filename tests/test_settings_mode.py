@@ -21,6 +21,7 @@ EXPECTED_SERVER_ONLY = {
     "oidc_initial_admin",
     "session_ttl",
     "database_url",
+    "db_reset_on_drift",
     "base_url",
     "cors_origins",
     "projects_root",

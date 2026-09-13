@@ -170,6 +170,16 @@ class Settings(BaseSettings):
         json_schema_extra={"server_only": True, "category": "Database"},
     )
 
+    db_reset_on_drift: bool = Field(
+        default=False,
+        description=(
+            "On boot, drop and recreate the schema instead of refusing when the "
+            "database is stamped with an unknown revision. For disposable "
+            "greenfield stacks (dev.pypsa.org) only, never production data."
+        ),
+        json_schema_extra={"server_only": True, "category": "Database"},
+    )
+
     # Authentication
     session_ttl: int = Field(
         default=604800,
