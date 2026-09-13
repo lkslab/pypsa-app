@@ -8,7 +8,7 @@
  * the same in both. There is no eager session. An empty project shows the new-chat
  * composer directly, and the session is created on the first message.
  */
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { useNavigate } from "react-router"
 import { History, Settings } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -56,6 +56,13 @@ export default function ProjectAssistantPanel({
     agent === "ready" && mode !== "loading",
   )
 
+  // A just-created session is set as opened before the invalidated list has
+  // refetched it. Once it lands, drop the starting-new flag so a later deletion
+  // of it falls back to the latest session as usual.
+  useEffect(() => {
+    if (startingNew && openedId && sessions?.some((s) => s.id === openedId)) setStartingNew(false)
+  }, [startingNew, openedId, sessions])
+
   if (mode === "loading") return null
 
   // Say what is missing in the panel's slot, so the surface exists before any key does.
@@ -99,10 +106,11 @@ export default function ProjectAssistantPanel({
 
   // Nothing remembered, or a remembered session that has since been deleted,
   // lands on the most recently touched one, which is where the reader left off.
-  // Starting a new chat overrides both, so the composer shows instead.
-  const active = startingNew
-    ? undefined
-    : (openedId && sessions?.find((s) => s.id === openedId)) || sessions?.[0]
+  // A just-created session is opened before the refetched list carries it, so
+  // suppress the latest-session fallback while starting new until it lands, or
+  // the first message would stream into the previously open session.
+  const opened = openedId ? sessions?.find((s) => s.id === openedId) : undefined
+  const active = opened || (startingNew ? undefined : sessions?.[0])
 
   const startNewChat = () => {
     setStartingNew(true)
@@ -165,8 +173,9 @@ export default function ProjectAssistantPanel({
         <NewChatComposer
           projectId={projectId}
           onStarted={(id, msg) => {
+            // Keep startingNew set until the created session lands in the list;
+            // the effect above clears it, and `opened` shows it the moment it does.
             setActiveSession(projectId, id)
-            setStartingNew(false)
             setPendingMessage(msg)
           }}
         />

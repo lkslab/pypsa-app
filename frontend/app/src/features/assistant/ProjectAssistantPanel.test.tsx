@@ -171,6 +171,29 @@ describe("ProjectAssistantPanel", () => {
     await waitFor(() => expect(box).toHaveValue(""))
   })
 
+  it("does not stream the first new-chat message into the previously open session", async () => {
+    routes({ sessions: TWO })
+    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
+    await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
+
+    await userEvent.click(screen.getByRole("button", { name: "New chat" }))
+    const box = await screen.findByPlaceholderText(/ask/i)
+    http.reply(session("s9", "New session", ALPHA))
+    await userEvent.type(box, "Into the new one")
+    await userEvent.click(screen.getByRole("button", { name: "Send" }))
+
+    await waitFor(() =>
+      expect(http.requests.some((r) => r.method === "POST" && r.path === SESSIONS_PATH)).toBe(true),
+    )
+    // The stale session list must not dock the first message onto the old session.
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(
+      http.requests.some(
+        (r) => r.method === "POST" && r.path === "/api/v1/agent/sessions/s1/messages",
+      ),
+    ).toBe(false)
+  })
+
   it("swaps to the new-chat composer when New chat is clicked with a session open", async () => {
     routes({ sessions: TWO })
     renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
