@@ -1,0 +1,70 @@
+[
+ {
+  "route": "/admin/sessions",
+  "viewport": 1280,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/admin/sessions",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "admin_sessions-1280-light.png"
+ },
+ {
+  "route": "/admin/sessions",
+  "viewport": 1280,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/admin/sessions",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "admin_sessions-1280-dark.png"
+ },
+ {
+  "route": "/admin/sessions",
+  "viewport": 375,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/admin/sessions",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [
+    "table.w-full.caption-bottom",
+    "thead.[&_tr]:border-b",
+    "tr.border-b.transition-colors",
+    "th.h-10.text-left",
+    "th.h-10.text-left"
+   ],
+   "count": 22
+  },
+  "file": "admin_sessions-375-light.png"
+ },
+ {
+  "route": "/admin/sessions",
+  "viewport": 375,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/admin/sessions",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [
+    "table.w-full.caption-bottom",
+    "thead.[&_tr]:border-b",
+    "tr.border-b.transition-colors",
+    "th.h-10.text-left",
+    "th.h-10.text-left"
+   ],
+   "count": 22
+  },
+  "file": "admin_sessions-375-dark.png"
+ }
+]
