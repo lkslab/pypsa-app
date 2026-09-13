@@ -7,14 +7,8 @@ import { PromptInput } from "@/components/ai-elements/prompt-input"
 import { RunChip } from "@/features/runs"
 import { Button } from "@/components/ui/button"
 import { Kbd } from "@/components/ui/kbd"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
 import { ChatMessage } from "./ChatMessage"
+import { ModelPicker } from "./ModelPicker"
 import { partsText, type TurnView } from "./turn"
 import { StudyTypeList } from "./StudyTypeList"
 import { type AgentTurnStatus, useAgentTurn } from "@/lib/api/agent-stream"
@@ -57,6 +51,11 @@ export function ChatPane({
   const { data: sessions } = useAgentSessions(projectId ? projectFilterQ(projectId) : undefined)
   const send = useSendAgentMessage(sessionId)
   const cancel = useCancelAgentSession(sessionId)
+  const updateSession = useUpdateAgentSession(sessionId)
+  const { agentModels } = useAuth()
+  // Selecting the default stores null, so the session follows a later change of
+  // the instance default.
+  const sessionModel = sessions?.find((s) => s.id === sessionId)?.model ?? agentModels[0]
   const [liveMessageId, setLiveMessageId] = useState<string | null>(null)
   const turn = useAgentTurn(sessionId, liveMessageId)
   const activeRuns = useActiveRunSummaries()
@@ -236,7 +235,12 @@ export function ChatPane({
       disabled={send.isPending}
       placeholder="Ask about your networks…"
       autoFocus={fill}
-      modelSlot={<ModelPicker sessionId={sessionId} projectId={projectId} />}
+      modelSlot={
+        <ModelPicker
+          value={sessionModel}
+          onChange={(m) => updateSession.mutate({ model: m === agentModels[0] ? null : m })}
+        />
+      }
     />
   )
 
@@ -345,37 +349,4 @@ function liveStatus(status: AgentTurnStatus): TurnView["status"] {
   if (status === "cancelled") return "cancelled"
   if (status === "done") return "complete"
   return "streaming"
-}
-
-/** The session's model, shown with the composer. A single configured model
- * renders as a plain label, two or more become a picker. Selecting the default
- * stores null, so the session follows a later change of the instance default. */
-function ModelPicker({ sessionId, projectId }: { sessionId: string; projectId?: string }) {
-  const { agentModels } = useAuth()
-  const { data: sessions } = useAgentSessions(projectId ? projectFilterQ(projectId) : undefined)
-  const updateSession = useUpdateAgentSession(sessionId)
-  const current = sessions?.find((s) => s.id === sessionId)?.model ?? agentModels[0]
-  if (!current) return null
-  if (agentModels.length < 2)
-    return <span className="px-2 text-xs text-muted-foreground">{current}</span>
-  return (
-    <Select
-      value={current}
-      onValueChange={(m) => updateSession.mutate({ model: m === agentModels[0] ? null : m })}
-    >
-      <SelectTrigger
-        size="sm"
-        className="max-w-40 gap-1 border-transparent bg-transparent text-xs shadow-none hover:bg-list-item-hover"
-      >
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        {agentModels.map((m) => (
-          <SelectItem key={m} value={m}>
-            {m}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
-  )
 }
