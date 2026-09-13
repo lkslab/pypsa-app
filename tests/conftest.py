@@ -28,7 +28,7 @@ from pypsa_app.backend.auth import oidc as oidc_module
 from pypsa_app.backend.auth import session as session_module
 from pypsa_app.backend.database import _session_factory, get_engine, new_session
 from pypsa_app.backend.migrations import run_migrations
-from pypsa_app.backend.models import User, UserRole
+from pypsa_app.backend.models import User, UserRole, UserStatus
 from pypsa_app.backend.services.agent.turns import TurnRegistry
 from pypsa_app.backend.services.backend_registry import BackendRegistry
 from pypsa_app.backend.services.record import write_network_record
@@ -433,7 +433,9 @@ def app_factory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         # The real new_session, now that it resolves the URL on first use
         # rather than at import, so get_db needs no override.
         with new_session() as db:
-            admin = User(username="system", role=UserRole.ADMIN)
+            admin = User(
+                username="system", role=UserRole.ADMIN, status=UserStatus.ACTIVE
+            )
             db.add(admin)
             db.commit()
             user_id = admin.id

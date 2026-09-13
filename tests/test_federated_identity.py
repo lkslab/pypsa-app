@@ -12,7 +12,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import FederatedIdentity, User, UserRole
+from pypsa_app.backend.models import FederatedIdentity, User, UserRole, UserStatus
 
 
 @pytest.fixture
@@ -24,7 +24,7 @@ def db(app_factory) -> Iterator[Session]:
 
 
 def _seed_user(db: Session, username: str) -> User:
-    user = User(username=username, role=UserRole.USER)
+    user = User(username=username, role=UserRole.MEMBER, status=UserStatus.ACTIVE)
     db.add(user)
     db.commit()
     db.refresh(user)

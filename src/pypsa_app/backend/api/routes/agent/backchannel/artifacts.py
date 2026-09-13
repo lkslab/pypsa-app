@@ -9,7 +9,7 @@ from pypsa_app.backend.api.deps import get_db
 from pypsa_app.backend.api.routes.agent.backchannel.auth import (
     TurnContext,
     get_turn_context,
-    session_project,
+    require_editor,
 )
 from pypsa_app.backend.referee.verdict import Stage
 from pypsa_app.backend.schemas.agent import AgentArtifactCheckResponse
@@ -44,7 +44,7 @@ def check_agent_artifacts(
     ``post-oracle``: the run ids of the session's newest settled bundle
     submission, empty when none has settled.
     """
-    project = session_project(db, context)
+    project = context.project
     session = context.turn.session
     run_prefixes = oracle_run_ids(db, session.id) if stage == "post-oracle" else []
     verdicts = check_artifacts(project, session.id, stage)
@@ -62,12 +62,10 @@ def check_agent_artifacts(
 @router.get("/artifacts/{name}")
 def get_agent_artifact(
     name: str,
-    db: Annotated[Session, Depends(get_db)],
     context: Annotated[TurnContext, Depends(get_turn_context)],
 ) -> ArtifactContent:
     """Read a session artifact, scaffolding report.md/tracker.yaml on first read."""
-    project = session_project(db, context)
-    content = read_artifact(project, context.turn.session.id, name)
+    content = read_artifact(context.project, context.turn.session.id, name)
     return ArtifactContent(name=name, content=content)
 
 
@@ -76,13 +74,13 @@ def put_agent_artifact(
     name: str,
     body: ArtifactWrite,
     db: Annotated[Session, Depends(get_db)],
-    context: Annotated[TurnContext, Depends(get_turn_context)],
+    context: Annotated[TurnContext, Depends(require_editor)],
 ) -> ArtifactVerdict:
     """Write a session artifact and run its referee check at the study's stage.
 
     Persists regardless of the verdict.
     """
-    project = session_project(db, context)
+    project = context.project
     session_id = context.turn.session.id
     stage = study_stage(db, project, session_id)
     verdict = write_artifact(project, session_id, name, body.content, stage)
@@ -94,10 +92,10 @@ def edit_agent_artifact(
     name: str,
     body: ArtifactEdit,
     db: Annotated[Session, Depends(get_db)],
-    context: Annotated[TurnContext, Depends(get_turn_context)],
+    context: Annotated[TurnContext, Depends(require_editor)],
 ) -> ArtifactVerdict:
     """Replace the unique occurrence of old_string, then check at the study's stage."""
-    project = session_project(db, context)
+    project = context.project
     session_id = context.turn.session.id
     stage = study_stage(db, project, session_id)
     verdict = edit_artifact(

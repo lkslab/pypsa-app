@@ -13,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import User, UserRole
+from pypsa_app.backend.models import User, UserRole, UserStatus
 from pypsa_app.backend.pagination import (
     PaginationError,
     PaginationParams,
@@ -29,7 +29,9 @@ def db(app_factory) -> Session:
     app_factory()
     with new_session() as session:
         for name in ("carol", "alice", "bob"):
-            session.add(User(username=name, role=UserRole.USER))
+            session.add(
+                User(username=name, role=UserRole.MEMBER, status=UserStatus.ACTIVE)
+            )
         session.commit()
         yield session
 

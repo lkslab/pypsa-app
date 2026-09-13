@@ -19,9 +19,11 @@ from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
     AgentMessage,
     Project,
+    ProjectMember,
+    ProjectRole,
     User,
     UserRole,
-    Visibility,
+    UserStatus,
 )
 from pypsa_app.backend.services.agent.figures import FigureError, figure_path
 from pypsa_app.backend.services.project_workdir import project_dir, session_dir
@@ -121,8 +123,12 @@ def agent_client(app: FastAPI) -> TestClient:
     return TestClient(app)
 
 
-def add_user(db: Session, role: UserRole = UserRole.USER) -> User:
-    user = User(username=f"u-{uuid.uuid4().hex[:8]}", role=role)
+def add_user(
+    db: Session,
+    role: UserRole = UserRole.MEMBER,
+    status: UserStatus = UserStatus.ACTIVE,
+) -> User:
+    user = User(username=f"u-{uuid.uuid4().hex[:8]}", role=role, status=status)
     db.add(user)
     db.commit()
     return user
@@ -151,9 +157,10 @@ def other_user_client(app: FastAPI, db: Session) -> TestClient:
 
 
 def _add_project(
-    db: Session, owner: User, visibility: Visibility = Visibility.PRIVATE
+    db: Session, owner: User, *, instance_visible: bool = False
 ) -> Project:
-    project = Project(user_id=owner.id, name="p", visibility=visibility)
+    project = Project(user_id=owner.id, name="p", instance_visible=instance_visible)
+    project.members.append(ProjectMember(user_id=owner.id, role=ProjectRole.OWNER))
     db.add(project)
     db.commit()
     return project
@@ -178,7 +185,7 @@ def _upload(agent_client: TestClient, token: str, **overrides):
 
 
 def test_upload_png_then_get_returns_it_inline(
-    agent_client: TestClient, db: Session
+    app: FastAPI, agent_client: TestClient, db: Session
 ) -> None:
     user = add_user(db)
     project = _add_project(db, user)
@@ -192,7 +199,7 @@ def test_upload_png_then_get_returns_it_inline(
     assert body["name"] == "Chart"
     assert body["caption"] == ""
 
-    got = agent_client.get(
+    got = _client_as(app, user).get(
         f"{AGENT_PREFIX}/sessions/{session.id}/figures/{body['figure_id']}"
     )
     assert got.status_code == 200
@@ -203,7 +210,7 @@ def test_upload_png_then_get_returns_it_inline(
 
 
 def test_html_figure_is_served_with_sandbox_csp(
-    agent_client: TestClient, db: Session
+    app: FastAPI, agent_client: TestClient, db: Session
 ) -> None:
     user = add_user(db)
     project = _add_project(db, user)
@@ -220,7 +227,9 @@ def test_html_figure_is_served_with_sandbox_csp(
     assert r.status_code == 201, r.text
     figure_id = r.json()["figure_id"]
 
-    got = agent_client.get(f"{AGENT_PREFIX}/sessions/{session.id}/figures/{figure_id}")
+    got = _client_as(app, user).get(
+        f"{AGENT_PREFIX}/sessions/{session.id}/figures/{figure_id}"
+    )
     assert got.status_code == 200
     assert got.headers["content-type"].startswith("text/html")
     assert got.headers["content-security-policy"] == "sandbox allow-scripts"
@@ -228,7 +237,7 @@ def test_html_figure_is_served_with_sandbox_csp(
 
 
 def test_svg_figure_is_served_with_sandbox_csp_and_nosniff(
-    agent_client: TestClient, db: Session
+    app: FastAPI, agent_client: TestClient, db: Session
 ) -> None:
     """An inline `<script>` in an agent-authored SVG must not execute on the
     app origin, so the SVG gets the same sandbox CSP as HTML."""
@@ -247,7 +256,9 @@ def test_svg_figure_is_served_with_sandbox_csp_and_nosniff(
     assert r.status_code == 201, r.text
     figure_id = r.json()["figure_id"]
 
-    got = agent_client.get(f"{AGENT_PREFIX}/sessions/{session.id}/figures/{figure_id}")
+    got = _client_as(app, user).get(
+        f"{AGENT_PREFIX}/sessions/{session.id}/figures/{figure_id}"
+    )
     assert got.status_code == 200
     assert got.headers["content-type"].startswith("image/svg+xml")
     assert got.headers["content-security-policy"] == "sandbox allow-scripts"
@@ -423,16 +434,6 @@ def test_assumptions_figure_without_a_checkout_is_409(
     assert "workspace" in response.json()["detail"]
 
 
-def test_upload_without_a_project_is_409(agent_client: TestClient, db: Session) -> None:
-    user = add_user(db)
-    token, _session = mint_turn(db, user)
-
-    r = _upload(agent_client, token)
-
-    assert r.status_code == 409
-    assert "project" in r.json()["detail"].lower()
-
-
 def test_upload_on_a_provisioned_project_without_checkout_is_409(
     agent_client: TestClient, db: Session
 ) -> None:
@@ -525,24 +526,12 @@ def test_get_unknown_figure_id_is_404(agent_client: TestClient, db: Session) -> 
     assert r.status_code == 404
 
 
-def test_get_session_without_project_is_404(
-    agent_client: TestClient, db: Session
-) -> None:
-    user = add_user(db)
-    _token, session = mint_turn(db, user)
-
-    r = agent_client.get(
-        f"{AGENT_PREFIX}/sessions/{session.id}/figures/{uuid.uuid4().hex}.png"
-    )
-
-    assert r.status_code == 404
-
-
-def test_reader_of_a_public_project_session_can_get(
+def test_a_strangers_get_stays_404_even_in_a_public_project(
     agent_client: TestClient, other_user_client: TestClient, db: Session
 ) -> None:
+    """`instance_visible` does not extend figure access beyond the session's creator."""
     user = add_user(db)
-    project = _add_project(db, user, Visibility.PUBLIC)
+    project = _add_project(db, user, instance_visible=True)
     materialize(project)
     token, session = mint_turn(db, user, project)
     figure_id = _upload(agent_client, token).json()["figure_id"]
@@ -551,14 +540,14 @@ def test_reader_of_a_public_project_session_can_get(
         f"{AGENT_PREFIX}/sessions/{session.id}/figures/{figure_id}"
     )
 
-    assert r.status_code == 200
+    assert r.status_code == 404
 
 
 def test_unrelated_user_cannot_get_a_private_sessions_figure(
     agent_client: TestClient, other_user_client: TestClient, db: Session
 ) -> None:
     user = add_user(db)
-    project = _add_project(db, user, Visibility.PRIVATE)
+    project = _add_project(db, user, instance_visible=False)
     materialize(project)
     token, session = mint_turn(db, user, project)
     figure_id = _upload(agent_client, token).json()["figure_id"]
@@ -608,7 +597,7 @@ def test_get_with_card_shaped_id_is_404(agent_client: TestClient, db: Session) -
 
 
 def test_upload_valid_json_stores_and_returns_a_hex_json_id(
-    agent_client: TestClient, db: Session
+    app: FastAPI, agent_client: TestClient, db: Session
 ) -> None:
     user = add_user(db)
     project = _add_project(db, user)
@@ -629,7 +618,9 @@ def test_upload_valid_json_stores_and_returns_a_hex_json_id(
     figure_id = body["figure_id"]
     assert re.fullmatch(r"[0-9a-f]{32}\.json", figure_id)
 
-    got = agent_client.get(f"{AGENT_PREFIX}/sessions/{session.id}/figures/{figure_id}")
+    got = _client_as(app, user).get(
+        f"{AGENT_PREFIX}/sessions/{session.id}/figures/{figure_id}"
+    )
     assert got.status_code == 200
     assert got.headers["content-type"].startswith("application/json")
     assert got.headers["x-content-type-options"] == "nosniff"
@@ -659,7 +650,7 @@ def test_upload_invalid_json_is_422_with_every_finding(
 
 
 def test_replace_overwrites_and_keeps_the_id(
-    agent_client: TestClient, db: Session
+    app: FastAPI, agent_client: TestClient, db: Session
 ) -> None:
     user = add_user(db)
     project = _add_project(db, user)
@@ -681,7 +672,9 @@ def test_replace_overwrites_and_keeps_the_id(
     assert second.status_code == 201, second.text
     assert second.json()["figure_id"] == figure_id
 
-    got = agent_client.get(f"{AGENT_PREFIX}/sessions/{session.id}/figures/{figure_id}")
+    got = _client_as(app, user).get(
+        f"{AGENT_PREFIX}/sessions/{session.id}/figures/{figure_id}"
+    )
     assert got.json() == json.loads(OTHER_VALID_FIGURE_JSON)
 
 

@@ -29,12 +29,14 @@ from pypsa_app.backend.models import (
     AgentMessage,
     AgentSession,
     Project,
+    ProjectMember,
+    ProjectRole,
     Run,
     RunStatus,
     SnakedispatchBackend,
     User,
     UserRole,
-    Visibility,
+    UserStatus,
 )
 from pypsa_app.backend.referee.report import report_scaffold
 from pypsa_app.backend.services.agent.bundle import (
@@ -318,8 +320,12 @@ def client(app: FastAPI) -> TestClient:
     return TestClient(app)
 
 
-def add_user(db: Session, role: UserRole = UserRole.USER) -> User:
-    user = User(username=f"u-{uuid.uuid4().hex[:8]}", role=role)
+def add_user(
+    db: Session,
+    role: UserRole = UserRole.MEMBER,
+    status: UserStatus = UserStatus.ACTIVE,
+) -> User:
+    user = User(username=f"u-{uuid.uuid4().hex[:8]}", role=role, status=status)
     db.add(user)
     db.commit()
     return user
@@ -335,9 +341,8 @@ def _add_backend(
 
 
 def _registered_project(db: Session, user: User, repo: Path) -> Project:
-    project = Project(
-        user_id=user.id, name="p", visibility=Visibility.PRIVATE, path=str(repo)
-    )
+    project = Project(user_id=user.id, name="p", path=str(repo))
+    project.members.append(ProjectMember(user_id=user.id, role=ProjectRole.OWNER))
     db.add(project)
     db.commit()
     db.refresh(project)
@@ -354,12 +359,8 @@ def _system_session(db: Session, tmp_path: Path) -> tuple[User, Project, AgentSe
     return user, project, session
 
 
-def _mint_turn(
-    db: Session, user: User, project: Project | None
-) -> tuple[str, AgentSession]:
-    session = AgentSession(
-        user_id=user.id, project_id=project.id if project is not None else None
-    )
+def _mint_turn(db: Session, user: User, project: Project) -> tuple[str, AgentSession]:
+    session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.flush()
     turn = AgentMessage(session_id=session.id, role="user", parts={})
@@ -782,19 +783,6 @@ def test_route_on_hpc_backend_is_422_with_local_only_message(
 
     assert r.status_code == 422, r.text
     assert "local backend" in r.json()["detail"]
-
-
-def test_route_without_project_is_409(client: TestClient, db: Session) -> None:
-    user = add_user(db, UserRole.ADMIN)
-    token, _session = _mint_turn(db, user, None)
-
-    r = client.post(
-        f"{AGENT_PREFIX}/bundle/submit",
-        json={},
-        headers={"Authorization": f"Bearer {token}"},
-    )
-
-    assert r.status_code == 409
 
 
 # --- settle_bundle_run --------------------------------------------------------

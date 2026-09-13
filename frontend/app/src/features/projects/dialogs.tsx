@@ -24,16 +24,14 @@ import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import type { ProjectResponse } from "@/lib/api/client"
 import {
-  projectFilterQ,
   useDeleteProject,
-  useNetworks,
   useProject,
   useProjectContents,
   useRegisterNetwork,
   useRegisterProject,
-  useRuns,
   useUpdateProject,
 } from "@/lib/api/queries"
+import { canOwn } from "@/lib/roles"
 import { useAuth } from "@/stores/auth"
 
 interface DialogProps {
@@ -53,7 +51,7 @@ export function OpenLocalDialog({ open, onOpenChange }: DialogProps) {
   const confirm = (pick: ChooserPick) => {
     const close = () => onOpenChange(false)
     if (pick.kind === "dir") registerProject.mutate({ path: pick.path }, { onSuccess: close })
-    else registerNetwork.mutate(pick.path, { onSuccess: close })
+    else registerNetwork.mutate({ path: pick.path }, { onSuccess: close })
   }
 
   return (
@@ -115,33 +113,26 @@ function EditProjectForm({
   onOpenChange: (open: boolean) => void
 }) {
   const update = useUpdateProject(project.id)
-  // Local mode has no one to share with, so the visibility controls do not exist there.
+  // Local mode has no one to share with, so the instance-visible switch does not exist there.
   const canShare = useAuth().deploymentMode !== "local"
+  // A personal project's name is the account's own, not the owner's to rename.
+  const canRename = canOwn(project.effective_role) && !project.is_personal
   const [form, setForm] = useState({
     name: project.name,
     description: project.description ?? "",
-    isPublic: project.visibility === "public",
+    instanceVisible: project.instance_visible,
   })
   const set = (patch: Partial<typeof form>) => setForm({ ...form, ...patch })
 
-  const publishing = canShare && form.isPublic && project.visibility !== "public"
-  const exposed = usePrivateMembers(publishing ? project.id : undefined)
-  // Reports and chats have no visibility of their own, so the project's reach is
-  // the whole of theirs and a publish hands over every one of them.
-  const { data: contents } = useProjectContents(publishing ? project.id : undefined)
-  const alsoExposed = [
-    countOf(contents?.reports.length ?? 0, "report"),
-    countOf(contents?.sessions.length ?? 0, "chat"),
-  ].filter(Boolean)
-
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    if (!form.name.trim()) return
+    // Never send a personal project's name, the backend 409s on any non-null value since renaming it is forbidden.
+    if (canRename && !form.name.trim()) return
     update.mutate(
       {
-        name: form.name.trim(),
+        ...(canRename ? { name: form.name.trim() } : {}),
         description: form.description.trim() || null,
-        visibility: form.isPublic ? "public" : "private",
+        instance_visible: form.instanceVisible,
       },
       { onSuccess: () => onOpenChange(false) },
     )
@@ -155,6 +146,7 @@ function EditProjectForm({
           id="edit-project-name"
           autoFocus
           value={form.name}
+          disabled={!canRename}
           onChange={(e) => set({ name: e.target.value })}
         />
       </Field>
@@ -169,73 +161,29 @@ function EditProjectForm({
       </Field>
       {canShare && (
         <div className="flex items-center justify-between">
-          <Label htmlFor="edit-project-public">Public project</Label>
+          <Label htmlFor="edit-project-visible">Visible to everyone on this instance</Label>
           <Switch
-            id="edit-project-public"
-            checked={form.isPublic}
-            onCheckedChange={(v) => set({ isPublic: v })}
+            id="edit-project-visible"
+            checked={form.instanceVisible}
+            onCheckedChange={(v) => set({ instanceVisible: v })}
           />
-        </div>
-      )}
-      {publishing && (
-        <div className="border border-warning/50 bg-warning/10 p-3 text-xs">
-          <p className="font-medium">Everyone signed in to this server will be able to open it.</p>
-          {exposed.length > 0 && (
-            <>
-              <p className="mt-1 text-muted-foreground">
-                {exposed.length} private object{exposed.length === 1 ? "" : "s"} in this project
-                become readable:
-              </p>
-              <ul className="mt-1 list-disc pl-4 text-muted-foreground">
-                {exposed.map((m) => (
-                  <li key={m.key}>{m.label}</li>
-                ))}
-              </ul>
-            </>
-          )}
-          {alsoExposed.length > 0 && (
-            <p className="mt-1 text-muted-foreground">
-              The project&apos;s {alsoExposed.join(" and ")} become readable too, since they have no
-              visibility of their own.
-            </p>
-          )}
         </div>
       )}
       <DialogFooter>
         <DialogClose render={<Button variant="outline" className="min-w-24" />}>
           Cancel
         </DialogClose>
-        <Button type="submit" className="min-w-24" disabled={!form.name.trim() || update.isPending}>
+        <Button
+          type="submit"
+          className="min-w-24"
+          disabled={(canRename && !form.name.trim()) || update.isPending}
+        >
           {update.isPending && <Loader2 className="size-4 animate-spin" />}
           Save
         </Button>
       </DialogFooter>
     </form>
   )
-}
-
-/** "2 reports", or nothing at all when there are none. */
-const countOf = (n: number, noun: string) => (n ? `${n} ${noun}${n === 1 ? "" : "s"}` : "")
-
-/**
- * The members a publish would expose. The contents endpoint carries only id and
- * name, so visibility comes from the list endpoints scoped to the project, which
- * is the one source that has it.
- */
-function usePrivateMembers(projectId: string | undefined) {
-  const { runsEnabled } = useAuth()
-  const params = { limit: 100, filter_q: projectId ? projectFilterQ(projectId) : undefined }
-  const networks = useNetworks(params, !!projectId)
-  const runs = useRuns(params, !!projectId && runsEnabled)
-  if (!projectId) return []
-  return [
-    ...(networks.data?.data ?? [])
-      .filter((n) => n.visibility !== "public")
-      .map((n) => ({ key: `network-${n.id}`, label: `Network ${n.name || n.filename}` })),
-    ...(runs.data?.data ?? [])
-      .filter((r) => r.visibility !== "public")
-      .map((r) => ({ key: `run-${r.id}`, label: `Run ${r.workflow}` })),
-  ]
 }
 
 export function DeleteProjectDialog({

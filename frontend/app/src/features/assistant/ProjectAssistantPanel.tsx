@@ -19,7 +19,8 @@ import { SessionHistory } from "./SessionHistory"
 import { useOpenInProject } from "@/lib/open"
 import { RunStatusDot } from "@/components/run-status"
 import type { RunStatus } from "@/lib/api/client"
-import { projectFilterQ, useAgentSessions, useCreateAgentSession } from "@/lib/api/queries"
+import { projectFilterQ, useAgentSessions, useCreateAgentSession, useProject } from "@/lib/api/queries"
+import { canEdit } from "@/lib/roles"
 import { cn } from "@/lib/utils"
 import { useAuth } from "@/stores/auth"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
@@ -37,6 +38,9 @@ export default function ProjectAssistantPanel({
   const setActiveSession = useWorkspaceLayout((s) => s.setActiveSession)
   const [showHistory, setShowHistory] = useState(false)
   const openInProject = useOpenInProject(projectId)
+  const { data: project } = useProject(projectId)
+  // A viewer may read every session in the project but starts none of their own.
+  const canStartSession = !project || canEdit(project.effective_role)
   const { data: sessions } = useAgentSessions(
     projectFilterQ(projectId),
     agent === "ready" && mode !== "loading",
@@ -95,7 +99,7 @@ export default function ProjectAssistantPanel({
           activeSessionId={active?.id}
           creating={createSession.isPending}
           onBack={() => setShowHistory(false)}
-          onNewChat={() => createSession.mutate(undefined)}
+          onNewChat={canStartSession ? () => createSession.mutate(undefined) : undefined}
           onPick={(id) => {
             setActiveSession(projectId, id)
             setShowHistory(false)
@@ -122,14 +126,16 @@ export default function ProjectAssistantPanel({
         <IconButton label="Session history" onClick={() => setShowHistory(true)}>
           <History className="size-4" />
         </IconButton>
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() => createSession.mutate(undefined)}
-          disabled={createSession.isPending}
-        >
-          Start chat
-        </Button>
+        {canStartSession && (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => createSession.mutate(undefined)}
+            disabled={createSession.isPending}
+          >
+            Start chat
+          </Button>
+        )}
       </div>
       {active ? (
         <div className="flex min-h-0 flex-1 flex-col">
@@ -146,9 +152,11 @@ export default function ProjectAssistantPanel({
           <p className="text-panel text-muted-foreground">
             Ask about this project's networks, or have a report written.
           </p>
-          <Button size="sm" onClick={() => createSession.mutate(undefined)}>
-            Start chat
-          </Button>
+          {canStartSession && (
+            <Button size="sm" onClick={() => createSession.mutate(undefined)}>
+              Start chat
+            </Button>
+          )}
         </div>
       )}
     </div>

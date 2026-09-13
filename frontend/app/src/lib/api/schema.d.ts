@@ -194,10 +194,7 @@ export interface paths {
         };
         /**
          * List All Networks
-         * @description List ALL networks (admin only).
-         *
-         *     Delegates to the shared list service, which already skips the visibility
-         *     filter for NETWORKS_MANAGE_ALL holders.
+         * @description List every network (admin only), regardless of project membership.
          */
         get: operations["list_all_networks_api_v1_admin_networks_get"];
         put?: never;
@@ -225,11 +222,7 @@ export interface paths {
         delete: operations["delete_network_admin_api_v1_admin_networks__network_id__delete"];
         options?: never;
         head?: never;
-        /**
-         * Update Network Admin
-         * @description Update network properties (admin only) - can change owner, visibility, name
-         */
-        patch: operations["update_network_admin_api_v1_admin_networks__network_id__patch"];
+        patch?: never;
         trace?: never;
     };
     "/api/v1/admin/permissions": {
@@ -261,10 +254,7 @@ export interface paths {
         };
         /**
          * List All Runs
-         * @description List ALL runs (admin only).
-         *
-         *     Delegates to the shared list service, which already skips the visibility
-         *     filter for RUNS_MANAGE_ALL holders.
+         * @description List every run (admin only), regardless of project membership.
          */
         get: operations["list_all_runs_api_v1_admin_runs_get"];
         put?: never;
@@ -292,11 +282,49 @@ export interface paths {
         delete: operations["delete_run_admin_api_v1_admin_runs__run_id__delete"];
         options?: never;
         head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
         /**
-         * Update Run Admin
-         * @description Update run properties (admin only) - can change owner, visibility
+         * List All Sessions
+         * @description List every assistant session (admin only), across every user and project.
+         *
+         *     Identity and placement only, never a session's messages.
          */
-        patch: operations["update_run_admin_api_v1_admin_runs__run_id__patch"];
+        get: operations["list_all_sessions_api_v1_admin_sessions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/sessions/{session_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Session Admin
+         * @description Delete any assistant session (admin only).
+         */
+        delete: operations["delete_session_admin_api_v1_admin_sessions__session_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/admin/users": {
@@ -314,7 +342,7 @@ export interface paths {
         put?: never;
         /**
          * Create User
-         * @description Create an active user with a password. USER or ADMIN only.
+         * @description Create an active user with a password. MEMBER or ADMIN, admin's choice.
          */
         post: operations["create_user_api_v1_admin_users_post"];
         delete?: never;
@@ -413,7 +441,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/users/{user_id}/deactivate": {
+    "/api/v1/admin/users/{user_id}/disable": {
         parameters: {
             query?: never;
             header?: never;
@@ -423,10 +451,30 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Deactivate User
-         * @description Block a user's login by moving them to pending. Also serves as reject.
+         * Disable User
+         * @description Block a user's login and revoke their sessions. Also serves as reject.
          */
-        post: operations["deactivate_user_api_v1_admin_users__user_id__deactivate_post"];
+        post: operations["disable_user_api_v1_admin_users__user_id__disable_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/users/{user_id}/enable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Enable User
+         * @description Return a disabled user to active.
+         */
+        post: operations["enable_user_api_v1_admin_users__user_id__enable_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -651,9 +699,6 @@ export interface paths {
         /**
          * List Agent Networks
          * @description Minimal network listing for the agent, scoped to the session's project.
-         *
-         *     A project and its contents share one owner, so the project filter alone is
-         *     already owner scoped. Sessions outside a project see everything they own.
          */
         get: operations["list_agent_networks_api_v1_agent_networks_get"];
         put?: never;
@@ -769,7 +814,12 @@ export interface paths {
         /** List Sessions */
         get: operations["list_sessions_api_v1_agent_sessions__get"];
         put?: never;
-        /** Create Session */
+        /**
+         * Create Session
+         * @description Create a session in ``body.project_id``, the caller's personal project
+         *     when omitted. Either way requires EDITOR there, a viewer of an explicit
+         *     project gets 403, a stranger's project id gets 404.
+         */
         post: operations["create_session_api_v1_agent_sessions__post"];
         delete?: never;
         options?: never;
@@ -804,7 +854,7 @@ export interface paths {
         };
         /**
          * Check Session Artifacts
-         * @description Run the report and tracker checks at stage, for an owner or reader.
+         * @description Run the report and tracker checks at stage, owner only.
          *
          *     Registered ahead of ``/artifacts/{name}`` so check is never swallowed as
          *     an artifact name.
@@ -827,7 +877,7 @@ export interface paths {
         };
         /**
          * Get Session Artifact
-         * @description Peek a session artifact for an owner or reader, never scaffolding it.
+         * @description Peek a session artifact, owner only, never scaffolding it.
          *
          *     Unlike the model's own back-channel read, an observer leaves no trace.
          *     A fresh report.md/tracker.yaml stay unwritten.
@@ -876,8 +926,7 @@ export interface paths {
          *     orphaned, most likely by a process restart mid-turn: nothing will ever fill
          *     the buffer or move the row past "streaming" again. Self-heal it to
          *     "interrupted" here so a client that resumes on load gets a terminal status
-         *     instead of re-arming the same stuck id forever. Only the owner heals it, so a
-         *     reader who reached the session through a public project cannot write to it.
+         *     instead of re-arming the same stuck id forever.
          */
         get: operations["stream_events_api_v1_agent_sessions__session_id__events_get"];
         put?: never;
@@ -897,7 +946,7 @@ export interface paths {
         };
         /**
          * Get Agent Figure
-         * @description Serve a figure a turn stored under this session, readable like its messages.
+         * @description Serve a figure a turn stored under this session, owner only like its messages.
          *
          *     Sandboxed on an opaque origin so an agent-authored `<script>` in the HTML
          *     or SVG cannot read the app's cookies or DOM. SVG needs the same sandbox
@@ -942,7 +991,7 @@ export interface paths {
         };
         /**
          * Get Session Knowledge Document
-         * @description What the session read beyond its files, for an owner or reader.
+         * @description What the session read beyond its files, for the owner.
          *
          *     `instructions` is the prompt text, `tools/…` a tool definition,
          *     `policy/…` a registry answer, the rest a knowledge base card, each
@@ -974,6 +1023,10 @@ export interface paths {
          *     route would execute in a threadpool thread without one. Every DB touch
          *     behind the refusals and the new message pair happens in `open_turn`,
          *     off the loop.
+         *
+         *     Starting a turn demands EDITOR on the session's project, not just
+         *     ownership. A caller demoted to viewer since the session was created still
+         *     owns the session but gets 403 here.
          */
         post: operations["post_message_api_v1_agent_sessions__session_id__messages_post"];
         delete?: never;
@@ -1185,6 +1238,9 @@ export interface paths {
         /**
          * Upload Network
          * @description Accept a network file upload and enqueue import as a background task.
+         *
+         *     Lands in the caller's personal project unless ``project_id`` names another
+         *     one the caller can edit.
          */
         post: operations["upload_network_api_v1_networks__post"];
         delete?: never;
@@ -1205,6 +1261,9 @@ export interface paths {
         /**
          * Create Network From Url
          * @description Enqueue a task to download ``url`` and import it as a network.
+         *
+         *     Lands in the caller's personal project unless ``project_id`` names another
+         *     one the caller can edit.
          */
         post: operations["create_network_from_url_api_v1_networks_from_url_post"];
         delete?: never;
@@ -1226,8 +1285,10 @@ export interface paths {
          * Register Network
          * @description Adopt a network file on this machine, reading it where it lies.
          *
-         *     Registering a path already known re-reads the file onto its existing row, so
-         *     the same call both adds a network and picks up an edit to one.
+         *     Registering a path already known re-reads the file onto its existing row,
+         *     so the same call both adds a network and picks up an edit to one. Lands in
+         *     the caller's personal project unless ``project_id`` names another one the
+         *     caller can edit.
          */
         post: operations["register_network_api_v1_networks_register_post"];
         delete?: never;
@@ -1259,7 +1320,7 @@ export interface paths {
         head?: never;
         /**
          * Update Network
-         * @description Update network properties. Only owner or admin can update.
+         * @description Update network properties. Demands EDITOR on the network's project.
          */
         patch: operations["update_network_api_v1_networks__network_id__patch"];
         trace?: never;
@@ -1366,10 +1427,10 @@ export interface paths {
         get: operations["list_projects_api_v1_projects__get"];
         put?: never;
         /**
-         * Create Project
+         * Create Project Endpoint
          * @description Create a project owned by the caller.
          */
-        post: operations["create_project_api_v1_projects__post"];
+        post: operations["create_project_endpoint_api_v1_projects__post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1411,7 +1472,8 @@ export interface paths {
          *
          *     Without a workflow this is synchronous, the directory is already a
          *     checkout. With one, the clone runs as a background task and the response
-         *     is the usual queued envelope.
+         *     is the usual queued envelope. Either way the caller ends up an owner, so
+         *     the response's access can be a plain OWNER role.
          */
         post: operations["register_project_api_v1_projects_register_post"];
         delete?: never;
@@ -1439,14 +1501,19 @@ export interface paths {
          * @description Delete a project and everything in it.
          *
          *     A registered project's directory is the user's, so deleting one only
-         *     forgets it, the rows go and nothing inside the directory is touched.
+         *     forgets it, the rows go and nothing inside the directory is touched. A
+         *     personal project refuses instead, since it cascades away with the user
+         *     rather than being deleted on its own.
          */
         delete: operations["delete_project_api_v1_projects__project_id__delete"];
         options?: never;
         head?: never;
         /**
          * Update Project
-         * @description Update project properties. Only owner or admin can update.
+         * @description Update project properties. Owner (or admin) only.
+         *
+         *     A personal project's name cannot be changed, only its description and
+         *     instance_visible.
          */
         patch: operations["update_project_api_v1_projects__project_id__patch"];
         trace?: never;
@@ -1654,13 +1721,16 @@ export interface paths {
         };
         /**
          * List Reports
-         * @description Reports the caller may read, newest first. Scoped to a network if given.
+         * @description Reports visible to the caller, newest first. Scoped to a network if given.
+         *
+         *     Visibility follows only the report's own project, not the networks it
+         *     references.
          */
         get: operations["list_reports_api_v1_reports__get"];
         put?: never;
         /**
          * Create Report
-         * @description Create a report in a project the caller owns, over networks they can read.
+         * @description Create a report in a project the caller can edit, over networks they can view.
          *
          *     Omitting ``content`` asks for the default template — this endpoint is the
          *     template mechanism, so there is nothing else to keep in step with it.
@@ -1714,11 +1784,11 @@ export interface paths {
          * Create Run
          * @description Submit a new run inside its project's workdir.
          *
-         *     A provisioned project runs its pinned workflow, a registered one the
-         *     user's own checkout in place. One creation path for every backend:
-         *     every run is the same Prefect flow (``tasks/run_flow.py``) over the
-         *     ``ComputeBackend`` resolved for it, in-process for local, over
-         *     Snakedispatch's HTTP routes for anything else.
+         *     Demands EDITOR on ``body.project_id``. A provisioned project runs its
+         *     pinned workflow, a registered one the user's own checkout in place. One
+         *     creation path for every backend: every run is the same Prefect flow
+         *     (``tasks/run_flow.py``) over the ``ComputeBackend`` resolved for it,
+         *     in-process for local, over Snakedispatch's HTTP routes for anything else.
          */
         post: operations["create_run_api_v1_runs__post"];
         delete?: never;
@@ -1772,11 +1842,7 @@ export interface paths {
         delete: operations["delete_run_api_v1_runs__run_id__delete"];
         options?: never;
         head?: never;
-        /**
-         * Update Run
-         * @description Update run properties. Only owner or admin can update.
-         */
-        patch: operations["update_run_api_v1_runs__run_id__patch"];
+        patch?: never;
         trace?: never;
     };
     "/api/v1/runs/{run_id}/cancel": {
@@ -2334,7 +2400,43 @@ export interface components {
             /** Total Job Count */
             total_job_count?: number | null;
         };
-        /** AgentSessionCreate */
+        /**
+         * AgentSessionAdminResponse
+         * @description One session as the admin listing sees it, identity and placement, no messages.
+         */
+        AgentSessionAdminResponse: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+        };
+        /**
+         * AgentSessionCreate
+         * @description A null ``project_id`` lands the session in the caller's personal project.
+         */
         AgentSessionCreate: {
             /** Instructions */
             instructions?: string | null;
@@ -2347,6 +2449,12 @@ export interface components {
             name: string;
             /** Project Id */
             project_id?: string | null;
+        };
+        /** AgentSessionListResponse */
+        AgentSessionListResponse: {
+            /** Data */
+            data: components["schemas"]["AgentSessionAdminResponse"][];
+            meta: components["schemas"]["ListMeta"];
         };
         /** AgentSessionResponse */
         AgentSessionResponse: {
@@ -2367,8 +2475,11 @@ export interface components {
             /** Name */
             name: string;
             pending_run?: components["schemas"]["PendingRun"] | null;
-            /** Project Id */
-            project_id?: string | null;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
             /**
              * Updated At
              * Format: date-time
@@ -2379,10 +2490,9 @@ export interface components {
          * AgentSessionUpdate
          * @description Null model resets the session to the instance default.
          *
-         *     An omitted ``project_id`` leaves the attachment alone, null detaches.
-         *     An omitted ``instructions`` leaves it alone, null clears it, the same
-         *     omitted-vs-null contract as ``project_id``.
-         *     A null ``name`` is a no-op; only a real value renames.
+         *     A session's project is fixed at creation, so there is no ``project_id``
+         *     here. An omitted ``instructions`` leaves it alone, null clears it. A null
+         *     ``name`` is a no-op; only a real value renames.
          */
         AgentSessionUpdate: {
             /** Instructions */
@@ -2391,8 +2501,6 @@ export interface components {
             model?: string | null;
             /** Name */
             name?: string | null;
-            /** Project Id */
-            project_id?: string | null;
         };
         /**
          * AgentSiblingRun
@@ -2472,6 +2580,8 @@ export interface components {
             oidc_provider_name: string | null;
             /** Password Login Enabled */
             password_login_enabled: boolean;
+            /** Registration Approval */
+            registration_approval: boolean;
             /** Registration Enabled */
             registration_enabled: boolean;
             /** Setup Required */
@@ -2553,6 +2663,8 @@ export interface components {
         };
         /** Body_create_network_from_url_api_v1_networks_from_url_post */
         Body_create_network_from_url_api_v1_networks_from_url_post: {
+            /** Project Id */
+            project_id?: string | null;
             /**
              * Url
              * Format: uri
@@ -2563,6 +2675,8 @@ export interface components {
         Body_upload_network_api_v1_networks__post: {
             /** File */
             file: string;
+            /** Project Id */
+            project_id?: string | null;
         };
         /** Body_upload_project_workdir_file_api_v1_projects__project_id__workdir_files_post */
         Body_upload_project_workdir_file_api_v1_projects__project_id__workdir_files_post: {
@@ -3023,20 +3137,6 @@ export interface components {
             /** Message */
             message: string;
         };
-        /**
-         * NetworkAdminUpdate
-         * @description Admin-only fields.
-         *
-         *     No ``project_id``: filing a row under a project is the owner's call, so
-         *     advertising the field here would only promise something the handler drops.
-         */
-        NetworkAdminUpdate: {
-            /** Name */
-            name?: string | null;
-            /** User Id */
-            user_id?: string | null;
-            visibility?: components["schemas"]["Visibility"] | null;
-        };
         /** NetworkCacheStatsResponse */
         NetworkCacheStatsResponse: {
             /** Cached Networks */
@@ -3083,6 +3183,8 @@ export interface components {
         NetworkRegisterRequest: {
             /** Path */
             path: string;
+            /** Project Id */
+            project_id?: string | null;
         };
         /**
          * NetworkResponse
@@ -3099,8 +3201,7 @@ export interface components {
              */
             created_at: string;
             dimensions?: components["schemas"]["DimensionsInfo"] | null;
-            /** @default private */
-            effective_visibility: components["schemas"]["Visibility"];
+            effective_role: components["schemas"]["ProjectRole"];
             /** Facets */
             facets?: {
                 [key: string]: unknown;
@@ -3119,8 +3220,11 @@ export interface components {
             /** Name */
             name?: string | null;
             owner: components["schemas"]["UserPublicResponse"];
-            /** Project Id */
-            project_id?: string | null;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
             /**
              * Record Missing
              * @default false
@@ -3138,21 +3242,15 @@ export interface components {
             })[] | null;
             /** Update History */
             update_history?: unknown[] | null;
-            /** @default private */
-            visibility: components["schemas"]["Visibility"];
         };
         /**
          * NetworkUpdate
-         * @description Fields any network owner can update.
-         *
-         *     An omitted ``project_id`` leaves the attachment alone, null detaches.
+         * @description The one field an editor can change directly. A network's project is
+         *     fixed at creation, so moving it between projects is not exposed here.
          */
         NetworkUpdate: {
             /** Name */
             name?: string | null;
-            /** Project Id */
-            project_id?: string | null;
-            visibility?: components["schemas"]["Visibility"] | null;
         };
         /**
          * PasswordChangeRequest
@@ -3247,8 +3345,6 @@ export interface components {
             description?: string | null;
             /** Name */
             name: string;
-            /** @default private */
-            visibility: components["schemas"]["Visibility"];
         };
         /**
          * ProjectListMeta
@@ -3308,7 +3404,11 @@ export interface components {
         };
         /**
          * ProjectResponse
-         * @description Project API response
+         * @description Project API response.
+         *
+         *     A project can have multiple owners under membership roles, so there is
+         *     no ``user_id`` field. Ownership is expressed per caller as
+         *     ``effective_role`` and ``via_admin``.
          */
         ProjectResponse: {
             /**
@@ -3318,11 +3418,22 @@ export interface components {
             created_at: string;
             /** Description */
             description?: string | null;
+            effective_role: components["schemas"]["ProjectRole"];
             /**
              * Id
              * Format: uuid
              */
             id: string;
+            /**
+             * Instance Visible
+             * @default false
+             */
+            instance_visible: boolean;
+            /**
+             * Is Personal
+             * @default false
+             */
+            is_personal: boolean;
             /** Name */
             name: string;
             /** Path */
@@ -3338,12 +3449,10 @@ export interface components {
              */
             updated_at: string;
             /**
-             * User Id
-             * Format: uuid
+             * Via Admin
+             * @default false
              */
-            user_id: string;
-            /** @default private */
-            visibility: components["schemas"]["Visibility"];
+            via_admin: boolean;
             /** Workflow Ref */
             workflow_ref?: string | null;
             /** Workflow Sha */
@@ -3351,6 +3460,15 @@ export interface components {
             /** Workflow Url */
             workflow_url?: string | null;
         };
+        /**
+         * ProjectRole
+         * @description A user's project-scoped role, gating what they may do within it.
+         *
+         *     Ranked viewer < editor < owner, always resolved per user and project
+         *     rather than read off a row directly.
+         * @enum {string}
+         */
+        ProjectRole: "owner" | "editor" | "viewer";
         /** ProjectRunRef */
         ProjectRunRef: {
             /** Configfile */
@@ -3384,9 +3502,10 @@ export interface components {
         ProjectUpdate: {
             /** Description */
             description?: string | null;
+            /** Instance Visible */
+            instance_visible?: boolean | null;
             /** Name */
             name?: string | null;
-            visibility?: components["schemas"]["Visibility"] | null;
         };
         /**
          * PromoteRequest
@@ -3470,6 +3589,7 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            effective_role: components["schemas"]["ProjectRole"];
             /**
              * Id
              * Format: uuid
@@ -3480,8 +3600,11 @@ export interface components {
             /** Network Ids */
             network_ids: string[];
             owner: components["schemas"]["UserPublicResponse"];
-            /** Project Id */
-            project_id?: string | null;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
             /**
              * Updated At
              * Format: date-time
@@ -3491,6 +3614,9 @@ export interface components {
         /**
          * ReportUpdate
          * @description A save, carrying the updated_at it was based on as a concurrency token.
+         *
+         *     A report's project is fixed at creation, so there is no ``project_id``
+         *     field here.
          */
         ReportUpdate: {
             content?: components["schemas"]["ReportContent"] | null;
@@ -3498,8 +3624,6 @@ export interface components {
             name?: string | null;
             /** Network Ids */
             network_ids?: string[] | null;
-            /** Project Id */
-            project_id?: string | null;
             /**
              * Updated At
              * Format: date-time
@@ -3529,15 +3653,6 @@ export interface components {
             wall_max_seconds?: number | null;
             /** Wall Total Seconds */
             wall_total_seconds?: number | null;
-        };
-        /**
-         * RunAdminUpdate
-         * @description No ``project_id``: filing a run under a project is the owner's call.
-         */
-        RunAdminUpdate: {
-            /** User Id */
-            user_id?: string | null;
-            visibility?: components["schemas"]["Visibility"] | null;
         };
         /**
          * RunCreate
@@ -3577,11 +3692,6 @@ export interface components {
              * @description Additional snakemake arguments appended to the backend's execution defaults. No need to pass own execution defaults like `--cores` or `--profile`.
              */
             snakemake_args?: string[] | null;
-            /**
-             * @description Who can see this run. Public runs are visible to all logged-in users. Private runs only to you.
-             * @default private
-             */
-            visibility: components["schemas"]["Visibility"];
         };
         /**
          * RunJobFailure
@@ -3753,8 +3863,7 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
-            /** @default private */
-            effective_visibility: components["schemas"]["Visibility"];
+            effective_role: components["schemas"]["ProjectRole"];
             /** Error */
             error?: string | null;
             /** Exit Code */
@@ -3794,8 +3903,11 @@ export interface components {
              */
             networks: components["schemas"]["RunNetworkSummary"][];
             owner: components["schemas"]["UserPublicResponse"];
-            /** Project Id */
-            project_id?: string | null;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
             /** Snakemake Args */
             snakemake_args?: string[] | null;
             /** Started At */
@@ -3805,8 +3917,6 @@ export interface components {
             status_reason?: string | null;
             /** Total Job Count */
             total_job_count?: number | null;
-            /** @default private */
-            visibility: components["schemas"]["Visibility"];
             /** Workflow */
             workflow: string;
         };
@@ -3837,8 +3947,7 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
-            /** @default private */
-            effective_visibility: components["schemas"]["Visibility"];
+            effective_role: components["schemas"]["ProjectRole"];
             /** Exit Code */
             exit_code?: number | null;
             /** Git Dirty */
@@ -3866,8 +3975,11 @@ export interface components {
              */
             kind: "study" | "bundle";
             owner: components["schemas"]["UserPublicResponse"];
-            /** Project Id */
-            project_id?: string | null;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
             /** Started At */
             started_at?: string | null;
             status: components["schemas"]["RunStatus"];
@@ -3875,19 +3987,8 @@ export interface components {
             status_reason?: string | null;
             /** Total Job Count */
             total_job_count?: number | null;
-            /** @default private */
-            visibility: components["schemas"]["Visibility"];
             /** Workflow */
             workflow: string;
-        };
-        /**
-         * RunUpdate
-         * @description An omitted ``project_id`` leaves the attachment alone, null detaches.
-         */
-        RunUpdate: {
-            /** Project Id */
-            project_id?: string | null;
-            visibility?: components["schemas"]["Visibility"] | null;
         };
         /** Section */
         Section: {
@@ -4116,7 +4217,7 @@ export interface components {
             email?: string | null;
             /** Password */
             password: string;
-            /** @default user */
+            /** @default member */
             role: components["schemas"]["UserRole"];
             /** Username */
             username: string;
@@ -4173,15 +4274,19 @@ export interface components {
             permissions: string[];
             /** Role */
             role: string;
+            /** Status */
+            status: string;
             /** Username */
             username: string;
         };
         /**
          * UserRole
-         * @description User roles for access control
+         * @description A user's instance-wide admin role, distinct from account status.
+         *
+         *     A disabled admin still carries the ADMIN role, it just cannot sign in.
          * @enum {string}
          */
-        UserRole: "admin" | "user" | "pending";
+        UserRole: "admin" | "member";
         /**
          * UserRoleUpdate
          * @description Request body for role update
@@ -4262,12 +4367,6 @@ export interface components {
             /** Version */
             version: string;
         };
-        /**
-         * Visibility
-         * @description Resource visibility options for access control
-         * @enum {string}
-         */
-        Visibility: "public" | "private";
         /**
          * WorkdirEntryResponse
          * @description One child of a listed workdir directory, keyed by its relative path.
@@ -4655,41 +4754,6 @@ export interface operations {
             };
         };
     };
-    update_network_admin_api_v1_admin_networks__network_id__patch: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                network_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["NetworkAdminUpdate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["NetworkResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     get_permissions_api_v1_admin_permissions_get: {
         parameters: {
             query?: never;
@@ -4777,20 +4841,21 @@ export interface operations {
             };
         };
     };
-    update_run_admin_api_v1_admin_runs__run_id__patch: {
+    list_all_sessions_api_v1_admin_sessions_get: {
         parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                run_id: string;
+            query?: {
+                offset?: number;
+                limit?: number;
+                sort_by?: string | null;
+                sort_dir?: ("asc" | "desc") | null;
+                /** @description JSON-encoded FilterAst (see backend.filters). */
+                filter_q?: string | null;
             };
+            header?: never;
+            path?: never;
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RunAdminUpdate"];
-            };
-        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -4798,8 +4863,37 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RunResponse"];
+                    "application/json": components["schemas"]["AgentSessionListResponse"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_session_admin_api_v1_admin_sessions__session_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -5078,7 +5172,7 @@ export interface operations {
             };
         };
     };
-    deactivate_user_api_v1_admin_users__user_id__deactivate_post: {
+    disable_user_api_v1_admin_users__user_id__disable_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -5091,11 +5185,45 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Successful Response */
-            204: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["UserResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    enable_user_api_v1_admin_users__user_id__enable_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User UUID */
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserResponse"];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -6787,7 +6915,7 @@ export interface operations {
             };
         };
     };
-    create_project_api_v1_projects__post: {
+    create_project_endpoint_api_v1_projects__post: {
         parameters: {
             query?: never;
             header?: never;
@@ -7652,42 +7780,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MessageResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    update_run_api_v1_runs__run_id__patch: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Run UUID */
-                run_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RunUpdate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RunResponse"];
                 };
             };
             /** @description Validation Error */

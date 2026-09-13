@@ -26,18 +26,20 @@ const ME = "u1"
 
 const SESSIONS_PATH = "/api/v1/agent/sessions/"
 
-const project = (id: string, name: string) => ({
+const project = (id: string, name: string, effective_role: "owner" | "editor" | "viewer" = "owner") => ({
   id,
-  user_id: ME,
   name,
   description: null,
-  visibility: "private" as const,
+  effective_role,
+  instance_visible: false,
+  is_personal: false,
+  via_admin: false,
   path_missing: false,
   created_at: "2025-01-01T00:00:00Z",
   updated_at: "2025-01-01T00:00:00Z",
 })
 
-const session = (id: string, name: string, project_id: string | null = null) => ({
+const session = (id: string, name: string, project_id: string = ALPHA) => ({
   id,
   name,
   model: null,
@@ -78,7 +80,8 @@ const routes = ({ agent = "ready", mode = "server", sessions = [] }: SetupOption
   http.route("/api/v1/auth/me", {
     id: ME,
     username: "alice",
-    role: "user",
+    role: "member",
+    status: "active",
     permissions: [],
     created_at: "2025-01-01T00:00:00Z",
   })
@@ -255,6 +258,18 @@ describe("ProjectAssistantPanel", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Back to chat" }))
     await waitFor(() => expect(openSessionName()).toBe("Cost curve"))
+  })
+
+  it("hides every new-session control for a viewer", async () => {
+    routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
+    http.route(`/api/v1/projects/${ALPHA}`, project(ALPHA, "Alpha", "viewer"))
+    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
+
+    await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
+    expect(screen.queryByRole("button", { name: "Start chat" })).not.toBeInTheDocument()
+
+    await openHistory()
+    expect(screen.queryByRole("button", { name: "Start chat" })).not.toBeInTheDocument()
   })
 
   it("carries no chat toggle of its own, the shell header owns it", async () => {

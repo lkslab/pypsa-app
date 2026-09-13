@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient
 from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import PayloadTooLargeError, UnsupportedSourceError
-from pypsa_app.backend.models import Project, Run, User, Visibility
+from pypsa_app.backend.models import Project, Run, User
 from pypsa_app.backend.services.backend_registry import BackendRegistry
 from pypsa_app.backend.services.network_queries import delete_network_and_record
 from pypsa_app.backend.services.project import delete_project_cascade
@@ -53,7 +53,7 @@ def store_env(app_factory):
     app_factory()
     with new_session() as db:
         user = db.scalars(sa.select(User)).one()
-        project = Project(user_id=user.id, name="p", visibility=Visibility.PRIVATE)
+        project = Project(user_id=user.id, name="p")
         db.add(project)
         db.commit()
         db.refresh(project)
@@ -73,7 +73,6 @@ def registered_env(app_factory, tmp_path: Path):
             user_id=user.id,
             name="registered",
             path=str(owned),
-            visibility=Visibility.PRIVATE,
         )
         db.add(project)
         db.commit()
@@ -435,7 +434,7 @@ def test_ensure_session_dir_refuses_a_checkout_less_provisioned_project(
     app_factory()
     with new_session() as db:
         user = db.scalars(sa.select(User)).one()
-        project = Project(user_id=user.id, name="p", visibility=Visibility.PRIVATE)
+        project = Project(user_id=user.id, name="p")
         db.add(project)
         db.commit()
         db.refresh(project)
@@ -496,7 +495,7 @@ def test_scenario_run_dir_refuses_a_checkout_less_provisioned_project(
     app_factory()
     with new_session() as db:
         user = db.scalars(sa.select(User)).one()
-        project = Project(user_id=user.id, name="p", visibility=Visibility.PRIVATE)
+        project = Project(user_id=user.id, name="p")
         db.add(project)
         db.commit()
         db.refresh(project)
@@ -641,7 +640,7 @@ def test_write_before_the_clone_refuses(app_factory) -> None:
     app_factory()
     with new_session() as db:
         user = db.scalars(sa.select(User)).one()
-        project = Project(user_id=user.id, name="p", visibility=Visibility.PRIVATE)
+        project = Project(user_id=user.id, name="p")
         db.add(project)
         db.commit()
         db.refresh(project)
@@ -776,7 +775,6 @@ def test_promotion_with_a_run_links_source_run_id(promote_env) -> None:
         user_id=user.id,
         project_id=project.id,
         workflow="https://example.com/wf",
-        visibility=Visibility.PRIVATE,
     )
     db.add(run)
     db.commit()

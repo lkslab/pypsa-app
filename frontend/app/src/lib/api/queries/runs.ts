@@ -2,11 +2,12 @@
  * Runs: their lifecycle, config snapshot and workflow diff, and the shell's
  * shared view of what is active.
  */
+import { useEffect, useRef } from "react"
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { api, ApiError, unwrap, type RunListResponse } from "../client"
 import { invalidateRunLists, keys } from "./keys"
-import { showApiError, visibilityMessage } from "./shared"
+import { showApiError } from "./shared"
 
 export interface RunListParams {
   offset?: number
@@ -44,6 +45,32 @@ export function useRun(id: string | undefined) {
 
 // Rules and outputs change while a run progresses, so viewers of a live run
 // poll at the same cadence as the run itself.
+/**
+ * Every job row for a run plus per-rule aggregates, at the same poll cadence as
+ * the run itself while it is live. On the render where `live` flips to false the
+ * hook refetches once, so the rows a finalize step writes last (the terminal
+ * job, the failure detail) land without waiting for a remount.
+ */
+export function useRunJobs(id: string | undefined, live: boolean) {
+  const query = useQuery({
+    queryKey: keys.runJobs(id),
+    queryFn: async () =>
+      unwrap(await api.GET("/api/v1/runs/{run_id}/jobs", { params: { path: { run_id: id! } } })),
+    enabled: !!id,
+    staleTime: 5000,
+    refetchInterval: live ? 5000 : false,
+  })
+
+  const wasLive = useRef(live)
+  useEffect(() => {
+    if (wasLive.current && !live) void query.refetch()
+    wasLive.current = live
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on live alone, query.refetch is stable enough for this one-shot flip
+  }, [live])
+
+  return query
+}
+
 /**
  * The config file snapshot captured when a run was created. It never changes, so
  * it is cached forever, and a run predating snapshots answers 404, which is a
@@ -110,20 +137,6 @@ export function useDeleteRun() {
         : unwrap(await api.DELETE("/api/v1/runs/{run_id}", { params: { path: { run_id: id } } })),
     onSuccess: () => {
       toast.success("Run deleted")
-      invalidateRunLists(qc)
-    },
-    onError: showApiError,
-  })
-}
-
-export function useSetRunVisibility() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: async ({ id, visibility }: { id: string; visibility: "public" | "private" }) =>
-      unwrap(await api.PATCH("/api/v1/runs/{run_id}", { params: { path: { run_id: id } }, body: { visibility } })),
-    onSuccess: (_data, { id, visibility }) => {
-      toast.success(visibilityMessage("Run", visibility))
-      qc.invalidateQueries({ queryKey: keys.run(id) })
       invalidateRunLists(qc)
     },
     onError: showApiError,

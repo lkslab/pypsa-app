@@ -20,7 +20,13 @@ from sqlalchemy import select
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import RegistrationError
-from pypsa_app.backend.models import Project, SnakedispatchBackend, User, Visibility
+from pypsa_app.backend.models import (
+    Project,
+    ProjectMember,
+    ProjectRole,
+    SnakedispatchBackend,
+    User,
+)
 from pypsa_app.backend.process.command import GitError
 from pypsa_app.backend.schemas.project import DirectoryEntry, DirectoryListingResponse
 from pypsa_app.backend.services import workdir_git
@@ -53,17 +59,20 @@ def register_project_dir(
     """
     _validate_checkout(path)
 
-    project = _reattach(db, path)
+    project = _reattach(db, path, user)
     if project is None:
         _forget_replaced_checkout(db, path, registry)
+        # This bypasses services.project.create_project because that signature
+        # has no room for workflow_url/sha, and a second commit to set them
+        # afterward would let a poller see the row before they land.
         project = Project(
             user_id=user.id,
             name=path.name,
             path=str(path),
             workflow_url=workdir_git.origin_url(path),
             workflow_sha=workdir_git.head_sha_at(path),
-            visibility=Visibility.PRIVATE,
         )
+        project.members.append(ProjectMember(user_id=user.id, role=ProjectRole.OWNER))
         db.add(project)
         db.commit()
         db.refresh(project)
@@ -180,12 +189,18 @@ def _validate_clone_target(target: Path) -> None:
         raise RegistrationError(422, msg)
 
 
-def _reattach(db: Session, path: Path) -> Project | None:
+def _reattach(db: Session, path: Path, user: User) -> Project | None:
     """The project this directory already belongs to, repointed at ``path``.
 
     Returns None when the directory carries no identity, an unreadable one,
     or one naming a project that no longer exists, all of which fall back to
-    registering fresh rather than failing.
+    registering fresh rather than failing. A checkout whose identity file is
+    gone is never reattached: a re-clone at a known path starts a fresh
+    project (see ``_forget_replaced_checkout``).
+
+    On a reattach ``user`` ends up an owner. Re-registering a directory they
+    hold no membership on, for example after a fresh machine or a restored
+    database, adds them as owner rather than refusing.
     """
     project_id = _stored_project_id(path)
     if project_id is None:
@@ -194,6 +209,8 @@ def _reattach(db: Session, path: Path) -> Project | None:
     if project is None:
         return None
     project.path = str(path)
+    if not any(member.user_id == user.id for member in project.members):
+        project.members.append(ProjectMember(user_id=user.id, role=ProjectRole.OWNER))
     db.commit()
     db.refresh(project)
     return project

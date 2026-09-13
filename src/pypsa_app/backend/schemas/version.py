@@ -13,6 +13,9 @@ class AuthCapabilities(BaseModel):
 
     enabled: bool
     registration_enabled: bool
+    # True when a self-registered account lands PENDING instead of ACTIVE, so
+    # the register page can word its success message accordingly.
+    registration_approval: bool
     # True only while auth is on and no user exists yet, i.e. first-run bootstrap.
     setup_required: bool
     password_login_enabled: bool

@@ -67,9 +67,8 @@ export const AuthContext = createContext<AuthState>({
  * are read from there rather than re-derived from the role string here.
  */
 const PERM = {
-  networksManageAll: "networks:manage_all",
-  runsManageAll: "runs:manage_all",
   usersManage: "users:manage",
+  projectsManageAll: "projects:manage_all",
 } as const
 
 /**
@@ -83,9 +82,7 @@ export function capabilities(
 ): Pick<AuthState, "isAdmin" | "canAdminister"> {
   const perms = new Set(user?.permissions ?? [])
   return {
-    isAdmin:
-      mode === "single-user" ||
-      (perms.has(PERM.networksManageAll) && perms.has(PERM.runsManageAll)),
+    isAdmin: mode === "single-user" || perms.has(PERM.projectsManageAll),
     canAdminister: mode === "authenticated" && perms.has(PERM.usersManage),
   }
 }
@@ -105,34 +102,6 @@ export async function fetchMe(): Promise<MeResult> {
 }
 
 export const useAuth = () => useContext(AuthContext)
-
-/**
- * Whether the signed-in user may write to something owned by `owner`. The server
- * refuses writes on other people's networks and runs, so the UI offers none.
- * In single-user mode there is no user to compare against and nothing is foreign.
- */
-export function mayWriteOwned(
-  owner: string,
-  { isAdmin, user }: Pick<AuthState, "isAdmin" | "user">,
-): boolean {
-  return isAdmin || !user || owner === user.username
-}
-
-/** Bound to the current auth state, for row menus and action bars. */
-export function useMayWrite(): (owner: string) => boolean {
-  const { isAdmin, user } = useAuth()
-  return (owner) => mayWriteOwned(owner, { isAdmin, user })
-}
-
-/**
- * Whether the signed-in user owns something. Narrower than mayWrite, for the
- * writes the server keeps to the owner even against an admin. Filing an object
- * under a project is one, and an admin's click there only ever comes back 404.
- */
-export function useIsOwner(): (owner: string) => boolean {
-  const { user } = useAuth()
-  return (owner) => !user || owner === user.username
-}
 
 /** POST the logout (204 either way), then land on the login screen. */
 export function logout() {

@@ -44,7 +44,6 @@ from pypsa_app.backend.models import (
     RunStatus,
     SnakedispatchBackend,
     User,
-    Visibility,
 )
 from pypsa_app.backend.services.agent import resume as resume_module
 from pypsa_app.backend.services.backend_registry import LOCAL_BACKEND_URL
@@ -119,9 +118,7 @@ def _add_backend(db: Session) -> SnakedispatchBackend:
 def _mint_turn_with_registered_project(
     db: Session, user: User, repo: Path
 ) -> tuple[str, Project, AgentSession]:
-    project = Project(
-        user_id=user.id, name="p", visibility=Visibility.PRIVATE, path=str(repo)
-    )
+    project = Project(user_id=user.id, name="p", path=str(repo))
     db.add(project)
     db.flush()
     session = AgentSession(user_id=user.id, project_id=project.id)
