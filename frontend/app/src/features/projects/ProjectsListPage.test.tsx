@@ -265,6 +265,22 @@ describe("ProjectsListPage new project launcher", () => {
     ).toHaveLength(1)
   })
 
+  it("leaves no session behind, so the workspace opens on the launch page", async () => {
+    setup({ agent: "ready" })
+    await screen.findByText("Nordics 2040")
+
+    http.route("/api/v1/agent/sessions/", { id: "s9", name: "New session", project_id: NEW_ID }, 200)
+    http.reply({ ...project, id: NEW_ID, name: "Untitled project 1" })
+
+    await userEvent.click(screen.getByRole("button", { name: /^new project$/i }))
+
+    await waitFor(() => expect(location()).toBe(`/projects/${NEW_ID}`))
+    expect(useWorkspaceLayout.getState().activeSessions[NEW_ID]).toBeUndefined()
+    expect(
+      http.requests.filter((r) => r.method === "POST" && r.path === "/api/v1/agent/sessions/"),
+    ).toHaveLength(0)
+  })
+
   it("still navigates to the project when the session create fails", async () => {
     setup()
     await screen.findByText("Nordics 2040")
