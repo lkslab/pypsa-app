@@ -34,6 +34,7 @@ from pypsa_app.backend.services.workdir_git import (
     snapshot_tree,
 )
 from pypsa_app.backend.settings import settings
+from snakedispatch.control import APP_DIR
 from tests.helpers.git import git
 
 
@@ -341,6 +342,67 @@ def test_clone_repo_without_a_ref_stays_on_the_default_branch(
     assert git("rev-parse", "HEAD", cwd=dest) == git("rev-parse", "HEAD", cwd=origin)
 
 
+def test_clone_repo_into_a_dir_holding_only_the_app_dir_keeps_it(
+    tmp_path: Path,
+) -> None:
+    """A provisioned project's app dir exists before its first clone (eager
+    creation at project creation time), so `dest` already holds `.pypsa-app/`
+    when `clone_repo` runs. init+fetch populates the repo in place around it
+    rather than needing an empty-looking target the way `git clone` does, so
+    the dir must survive untouched.
+    """
+    origin = tmp_path / "origin"
+    origin.mkdir()
+    git("init", "-b", "main", cwd=origin)
+    (origin / "a.txt").write_text("hi\n")
+    git("add", ".", cwd=origin)
+    git("commit", "-m", "init", cwd=origin)
+
+    dest = tmp_path / "clone"
+    (dest / APP_DIR).mkdir(parents=True)
+    (dest / APP_DIR / "project.json").write_text('{"project_id": "keep-me"}')
+
+    clone_repo(str(origin), dest)
+
+    assert (dest / "a.txt").read_text() == "hi\n"
+    assert (dest / APP_DIR / "project.json").read_text() == '{"project_id": "keep-me"}'
+    assert git("rev-parse", "HEAD", cwd=dest) == git("rev-parse", "HEAD", cwd=origin)
+
+
+def test_clone_repo_cleans_up_git_dir_on_failure_and_keeps_app_dir(
+    tmp_path: Path,
+) -> None:
+    """A failed fetch (a ref that doesn't exist on the remote) must not wedge
+    the destination. A half-initialized `.git` with no commit would make
+    `clone_workspace` treat the clone as already under way forever, and a
+    retry would then hit `remote origin already exists`. `.pypsa-app/` must
+    survive untouched, and a second attempt into the same dir must succeed
+    cleanly.
+    """
+    origin = tmp_path / "origin"
+    origin.mkdir()
+    git("init", "-b", "main", cwd=origin)
+    (origin / "a.txt").write_text("hi\n")
+    git("add", ".", cwd=origin)
+    git("commit", "-m", "init", cwd=origin)
+
+    dest = tmp_path / "clone"
+    (dest / APP_DIR).mkdir(parents=True)
+    (dest / APP_DIR / "project.json").write_text('{"project_id": "keep-me"}')
+
+    with pytest.raises(GitError):
+        clone_repo(str(origin), dest, "no-such-ref")
+
+    assert not (dest / ".git").exists()
+    assert (dest / APP_DIR / "project.json").read_text() == '{"project_id": "keep-me"}'
+
+    clone_repo(str(origin), dest)
+
+    assert (dest / "a.txt").read_text() == "hi\n"
+    assert (dest / APP_DIR / "project.json").read_text() == '{"project_id": "keep-me"}'
+    assert git("rev-parse", "HEAD", cwd=dest) == git("rev-parse", "HEAD", cwd=origin)
+
+
 def test_clone_repo_on_a_local_path_origin_works_with_a_token_configured(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -390,11 +452,59 @@ def test_clone_repo_passes_the_auth_env_to_run_git_for_a_matching_url(
 
     expected_env = clone_auth_env("https://example.com/org/repo")
     assert expected_env
-    assert calls[0] == (
-        ("clone", "https://example.com/org/repo", str(dest)),
+    assert calls[0] == (("init",), None)
+    assert calls[1] == (
+        ("remote", "add", "origin", "https://example.com/org/repo"),
+        None,
+    )
+    assert calls[2] == (("fetch", "origin", "abc123"), expected_env)
+    assert calls[3] == (("checkout", "--detach", "FETCH_HEAD"), None)
+
+
+def test_clone_repo_passes_the_auth_env_to_the_default_branch_lookup(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Without a ref, the default-branch lookup is itself a network call
+    (`git ls-remote`) and must carry the same auth env as the fetch."""
+    monkeypatch.setattr(
+        settings, "default_workflow_repo", "https://example.com/org/repo"
+    )
+    monkeypatch.setattr(settings, "workflow_repo_token", "secret-token")
+    calls: list[tuple[tuple[str, ...], dict[str, str] | None]] = []
+
+    def fake_run_git(
+        args: list[str],
+        *,
+        cwd: Path,
+        timeout: float | None = None,
+        env: dict[str, str] | None = None,
+        check: bool = True,
+    ):
+        calls.append((tuple(args), env))
+
+        class _Result:
+            stdout = "ref: refs/heads/main\tHEAD\n" if args[0] == "ls-remote" else ""
+
+        return _Result()
+
+    monkeypatch.setattr(workdir_git, "run_git", fake_run_git)
+    dest = tmp_path / "clone"
+
+    clone_repo("https://example.com/org/repo", dest)
+
+    expected_env = clone_auth_env("https://example.com/org/repo")
+    assert expected_env
+    assert calls[0] == (("init",), None)
+    assert calls[1] == (
+        ("remote", "add", "origin", "https://example.com/org/repo"),
+        None,
+    )
+    assert calls[2] == (
+        ("ls-remote", "--symref", "https://example.com/org/repo", "HEAD"),
         expected_env,
     )
-    assert calls[1] == (("fetch", "origin", "abc123"), expected_env)
+    assert calls[3] == (("fetch", "origin", "main"), expected_env)
+    assert calls[4] == (("checkout", "--detach", "FETCH_HEAD"), None)
 
 
 # --- clone_auth_env ----------------------------------------------------------

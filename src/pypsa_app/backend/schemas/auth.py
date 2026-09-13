@@ -31,6 +31,7 @@ class UserResponse(UserPublicResponse):
 
     email: str | None = None
     role: str
+    status: str
     created_at: datetime
     last_login: datetime | None = None
     # Derived from the role here rather than on the User model, so models does
@@ -70,7 +71,7 @@ class UserCreate(BaseModel):
     username: str = Field(..., min_length=1, max_length=255)
     password: NewPassword
     email: EmailStr | None = None
-    role: UserRole = UserRole.USER
+    role: UserRole = UserRole.MEMBER
     avatar_url: str | None = Field(None, max_length=512)
 
 

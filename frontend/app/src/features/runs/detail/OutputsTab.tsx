@@ -9,11 +9,14 @@ export function OutputsTab({
   runId,
   networks,
   live,
+  canPromote,
 }: {
   projectId: string | undefined
   runId: string
   networks: { id: string; name?: string | null; filename: string }[]
   live: boolean
+  /** The run's own role gate, so a viewer's promote call never fires. */
+  canPromote: boolean
 }) {
   return (
     <ScrollArea className="h-full">
@@ -41,7 +44,7 @@ export function OutputsTab({
         )}
         <div>
           <div className="mb-2 text-sm font-medium">Workdir files</div>
-          <WorkdirTree projectId={projectId} live={live} runId={runId} />
+          <WorkdirTree projectId={projectId} live={live} runId={runId} canPromote={canPromote} />
         </div>
       </div>
     </ScrollArea>

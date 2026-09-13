@@ -1,29 +1,33 @@
 import { describe, expect, it } from "vitest"
-import { capabilities, mayWriteOwned } from "./auth"
-import type { UserResponse } from "@/lib/api/client"
-
-const asUser = (username: string) => ({ username }) as UserResponse
-
-const ADMIN_PERMS = ["networks:manage_all", "runs:manage_all", "users:manage"]
+import { capabilities } from "./auth"
 
 describe("capabilities", () => {
   it("reads admin rights from the server's permission set, not the role name", () => {
-    expect(capabilities("authenticated", { permissions: ADMIN_PERMS })).toEqual({
+    expect(
+      capabilities("authenticated", {
+        permissions: ["users:manage", "backends:manage", "system:manage", "projects:manage_all"],
+      }),
+    ).toEqual({
       isAdmin: true,
       canAdminister: true,
     })
   })
 
-  it("gives a plain user neither flag", () => {
-    const perms = ["networks:view", "networks:modify", "runs:view", "runs:modify"]
-    expect(capabilities("authenticated", { permissions: perms })).toEqual({
+  it("gives a plain member neither flag", () => {
+    expect(capabilities("authenticated", { permissions: [] })).toEqual({
       isAdmin: false,
       canAdminister: false,
     })
   })
 
-  it("withholds isAdmin when manage_all covers only one resource", () => {
-    expect(capabilities("authenticated", { permissions: ["networks:manage_all"] }).isAdmin).toBe(false)
+  it("withholds isAdmin when only users:manage is held", () => {
+    expect(capabilities("authenticated", { permissions: ["users:manage"] }).isAdmin).toBe(false)
+  })
+
+  it("withholds canAdminister when only projects:manage_all is held", () => {
+    expect(capabilities("authenticated", { permissions: ["projects:manage_all"] }).canAdminister).toBe(
+      false,
+    )
   })
 
   it("treats single-user mode as owning everything, with no account to ask", () => {
@@ -32,23 +36,5 @@ describe("capabilities", () => {
 
   it("offers no admin surface to an anonymous visitor", () => {
     expect(capabilities("anonymous", null)).toEqual({ isAdmin: false, canAdminister: false })
-  })
-})
-
-describe("mayWriteOwned", () => {
-  it("allows the owner", () => {
-    expect(mayWriteOwned("ada", { isAdmin: false, user: asUser("ada") })).toBe(true)
-  })
-
-  it("refuses someone else's resource", () => {
-    expect(mayWriteOwned("grace", { isAdmin: false, user: asUser("ada") })).toBe(false)
-  })
-
-  it("allows an admin on someone else's resource", () => {
-    expect(mayWriteOwned("grace", { isAdmin: true, user: asUser("ada") })).toBe(true)
-  })
-
-  it("allows single-user mode, where there is no user to compare against", () => {
-    expect(mayWriteOwned("system", { isAdmin: true, user: null })).toBe(true)
   })
 })

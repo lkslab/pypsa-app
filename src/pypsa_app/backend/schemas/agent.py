@@ -9,6 +9,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from pypsa_app.backend.models import DEFAULT_SESSION_NAME, RunStatus
 from pypsa_app.backend.referee.bundle import ModelName
 from pypsa_app.backend.referee.verdict import Stage, Verdict
+from pypsa_app.backend.schemas.common import ListMeta
+from pypsa_app.backend.schemas.run import RunJobFailure
 
 
 class TextPart(BaseModel):
@@ -95,7 +97,7 @@ class AgentSessionResponse(BaseModel):
     name: str
     # Null means the instance default model.
     model: str | None
-    project_id: UUID | None = None
+    project_id: UUID
     instructions: str | None = None
     created_at: datetime
     updated_at: datetime
@@ -106,6 +108,8 @@ class AgentSessionResponse(BaseModel):
 
 
 class AgentSessionCreate(BaseModel):
+    """A null ``project_id`` lands the session in the caller's personal project."""
+
     name: str = Field(default=DEFAULT_SESSION_NAME, min_length=1, max_length=255)
     model: str | None = Field(default=None, max_length=255)
     project_id: UUID | None = None
@@ -115,16 +119,32 @@ class AgentSessionCreate(BaseModel):
 class AgentSessionUpdate(BaseModel):
     """Null model resets the session to the instance default.
 
-    An omitted ``project_id`` leaves the attachment alone, null detaches.
-    An omitted ``instructions`` leaves it alone, null clears it, the same
-    omitted-vs-null contract as ``project_id``.
-    A null ``name`` is a no-op; only a real value renames.
+    A session's project is fixed at creation, so there is no ``project_id``
+    here. An omitted ``instructions`` leaves it alone, null clears it. A null
+    ``name`` is a no-op; only a real value renames.
     """
 
     name: str | None = Field(default=None, max_length=255)
     model: str | None = Field(default=None, max_length=255)
-    project_id: UUID | None = None
     instructions: str | None = Field(default=None, max_length=64_000)
+
+
+class AgentSessionAdminResponse(BaseModel):
+    """One session as the admin listing sees it, identity and placement, no messages."""
+
+    id: UUID
+    name: str
+    project_id: UUID
+    user_id: UUID
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class AgentSessionListResponse(BaseModel):
+    data: list[AgentSessionAdminResponse]
+    meta: ListMeta
 
 
 class AgentMessageResponse(BaseModel):
@@ -182,6 +202,13 @@ class AgentRunStatusResponse(BaseModel):
     jobs_finished: int | None = None
     total_job_count: int | None = None
     completed_at: datetime | None = None
+    # Set only when a forced terminal fires, null for a run that ended
+    # through its own natural report.
+    status_reason: str | None = None
+    # The workflow-level failure message, null unless the run's `error` event fired.
+    error: str | None = None
+    # The run's earliest failed job, null for a run with no FAILED job row.
+    failed_job: RunJobFailure | None = None
 
 
 class AgentNetworkPromotedResponse(BaseModel):

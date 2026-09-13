@@ -1,5 +1,5 @@
-import { ArrowUp, Square } from "lucide-react"
-import type { FormEvent, KeyboardEvent } from "react"
+import { ArrowUp, Mic, Plus, Square } from "lucide-react"
+import type { FormEvent, KeyboardEvent, ReactNode } from "react"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { cn } from "@/lib/utils"
@@ -14,11 +14,15 @@ interface PromptInputProps {
   placeholder?: string
   className?: string
   autoFocus?: boolean
+  /** Rendered in the toolbar's right cluster, before the send/stop button. */
+  modelSlot?: ReactNode
 }
 
 /**
- * Chat composer. Enter sends, Shift+Enter breaks the line, and the send button
- * turns into a stop button for as long as a turn is streaming.
+ * Chat composer. A glass rounded box with the textarea on top and a toolbar
+ * below: attach/dictate affordances on the left, the model picker and the
+ * send button on the right. Enter sends, Shift+Enter breaks the line, and the
+ * send button turns into a stop button for as long as a turn is streaming.
  */
 function PromptInput({
   onSubmit,
@@ -30,6 +34,7 @@ function PromptInput({
   placeholder = "Ask anything…",
   className,
   autoFocus,
+  modelSlot,
 }: PromptInputProps) {
   const streaming = status === "streaming"
   const canSubmit = !disabled && !streaming && value.trim().length > 0
@@ -51,7 +56,7 @@ function PromptInput({
       data-slot="ai-prompt-input"
       onSubmit={submit}
       className={cn(
-        "flex items-end gap-2 rounded-2xl border border-border bg-background p-1.5 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring",
+        "flex flex-col gap-1.5 rounded-2xl border border-border bg-background/80 p-1.5 shadow-sm backdrop-blur focus-within:border-ring focus-within:ring-2 focus-within:ring-ring",
         className
       )}
     >
@@ -64,32 +69,57 @@ function PromptInput({
         autoFocus={autoFocus}
         onChange={(event) => onChange(event.target.value)}
         onKeyDown={handleKeyDown}
-        className="max-h-48 min-h-8 flex-1 resize-none border-transparent bg-transparent px-2 py-1.5 text-sm focus-visible:border-transparent focus-visible:ring-0 md:text-sm dark:bg-transparent"
+        className="max-h-48 min-h-8 resize-none border-transparent bg-transparent px-2 py-1.5 text-sm focus-visible:border-transparent focus-visible:ring-0 md:text-sm dark:bg-transparent"
       />
-      {streaming ? (
+      <div className="flex items-center gap-1">
+        {/* Visual stubs: the affordances are discoverable before the features
+            behind them (file upload, dictation) are wired up. */}
         <Button
-          data-slot="ai-prompt-input-stop"
           type="button"
           size="icon"
-          variant="secondary"
-          aria-label="Stop"
-          className="rounded-full"
-          onClick={onStop}
+          variant="ghost"
+          aria-label="Attach"
+          className="rounded-full text-muted-foreground"
         >
-          <Square className="fill-current" />
+          <Plus />
         </Button>
-      ) : (
         <Button
-          data-slot="ai-prompt-input-submit"
-          type="submit"
+          type="button"
           size="icon"
-          aria-label="Send"
-          className="rounded-full"
-          disabled={!canSubmit}
+          variant="ghost"
+          aria-label="Dictate"
+          className="rounded-full text-muted-foreground"
         >
-          <ArrowUp />
+          <Mic />
         </Button>
-      )}
+        <div className="ml-auto flex items-center gap-1">
+          {modelSlot}
+          {streaming ? (
+            <Button
+              data-slot="ai-prompt-input-stop"
+              type="button"
+              size="icon"
+              variant="secondary"
+              aria-label="Stop"
+              className="rounded-full"
+              onClick={onStop}
+            >
+              <Square className="fill-current" />
+            </Button>
+          ) : (
+            <Button
+              data-slot="ai-prompt-input-submit"
+              type="submit"
+              size="icon"
+              aria-label="Send"
+              className="rounded-full"
+              disabled={!canSubmit}
+            >
+              <ArrowUp />
+            </Button>
+          )}
+        </div>
+      </div>
     </form>
   )
 }

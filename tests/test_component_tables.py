@@ -22,7 +22,7 @@ from sqlalchemy import select
 from pypsa_app.backend.api.routes.networks import router as networks_router
 from pypsa_app.backend.cache import get_network_cache
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import Network, User
+from pypsa_app.backend.models import Network, Project, User
 from pypsa_app.backend.services.record import write_network_record
 
 if TYPE_CHECKING:
@@ -89,8 +89,14 @@ def tables(app: FastAPI, network: pypsa.Network, tmp_path: Path) -> Tables:
 
     with new_session() as db:
         owner = db.scalars(select(User)).one()
+        project = Project(user_id=owner.id, name="p")
+        db.add(project)
+        db.flush()
         row = Network(
-            user_id=owner.id, filename="grid.nc", record_path=str(record_path)
+            user_id=owner.id,
+            project_id=project.id,
+            filename="grid.nc",
+            record_path=str(record_path),
         )
         db.add(row)
         db.commit()

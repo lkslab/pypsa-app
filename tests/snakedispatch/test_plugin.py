@@ -244,12 +244,40 @@ class TestEmit:
     def test_error(self, tmp_path):
         path = tmp_path / "events.jsonl"
         handler = _handler(path)
-        handler.emit(_record("error", msg="boom", exception="ValueError"))
+        handler.emit(
+            _record(
+                "error",
+                msg="boom",
+                exception="ValueError",
+                rule_name="my_rule",
+                location="Snakefile:12",
+                traceback="Traceback ...",
+                file="Snakefile",
+                line=12,
+            )
+        )
         handler.close()
         (line,) = _lines(path)
         assert line["event"] == "error"
         assert line["message"] == "boom"
         assert line["exception"] == "ValueError"
+        assert line["rule"] == "my_rule"
+        assert line["location"] == "Snakefile:12"
+        assert line["traceback"] == "Traceback ..."
+        assert line["file"] == "Snakefile"
+        assert line["line"] == 12
+
+    def test_error_missing_fields_serialize_as_null(self, tmp_path):
+        path = tmp_path / "events.jsonl"
+        handler = _handler(path)
+        handler.emit(_record("error", msg="boom"))
+        handler.close()
+        (line,) = _lines(path)
+        assert line["rule"] is None
+        assert line["location"] is None
+        assert line["traceback"] is None
+        assert line["file"] is None
+        assert line["line"] is None
 
     def test_missing_attribute_serializes_as_null(self, tmp_path):
         path = tmp_path / "events.jsonl"
@@ -273,6 +301,34 @@ class TestEmit:
         handler.emit(_record(event))
         handler.close()
         assert path.read_text() == ""
+
+    def test_namedlist_shaped_resources_keep_their_names(self, tmp_path):
+        """Snakemake hands `resources` over as a `Namedlist`: a `list` subclass
+
+        that also supports named, dict-like access through `.items()`/`.keys()`
+        (unlike `wildcards`, which Snakemake already unwraps to a plain dict
+        before logging). The plain-list branch would otherwise flatten it to
+        `["/tmp", 1000]` and lose which value is which.
+        """
+
+        class FakeNamedlist(list):
+            def __init__(self, mapping: dict[str, object]) -> None:
+                super().__init__(mapping.values())
+                self._mapping = mapping
+
+            def items(self):
+                return self._mapping.items()
+
+            def keys(self):
+                return self._mapping.keys()
+
+        resources = FakeNamedlist({"tmpdir": "/tmp", "mem_mb": 1000})
+        path = tmp_path / "events.jsonl"
+        handler = _handler(path)
+        handler.emit(_record("job_info", resources=resources))
+        handler.close()
+        (line,) = _lines(path)
+        assert line["resources"] == {"tmpdir": "/tmp", "mem_mb": 1000}
 
     def test_non_json_resource_value_is_stringified(self, tmp_path):
         class Weird:
@@ -305,6 +361,75 @@ class TestEmit:
         assert path.exists()
 
 
+class TestBenchmark:
+    def _write_benchmark_tsv(
+        self, tmp_path, rows="s\tmax_rss\tcpu_time\tio_in\tio_out\n"
+    ) -> str:
+        bench_path = tmp_path / "bench.tsv"
+        bench_path.write_text(rows)
+        return str(bench_path)
+
+    def test_job_finished_emits_benchmark_after_job_info_with_path(self, tmp_path):
+        path = tmp_path / "events.jsonl"
+        bench_path = tmp_path / "bench.tsv"
+        bench_path.write_text(
+            "s\th:m:s\tmax_rss\tmax_vms\tmax_uss\tmax_pss\tio_in\tio_out\t"
+            "mean_load\tcpu_time\n"
+            "12.5\t0:00:12\t100.0\t120.0\t90.0\t95.0\t1.5\t-\t50.0\t10.0\n"
+        )
+        handler = _handler(path)
+        handler.emit(_record("job_info", jobid=1, benchmark=str(bench_path)))
+        handler.emit(_record("job_finished", job_id=1))
+        handler.close()
+        lines = _lines(path)
+        assert [line["event"] for line in lines] == [
+            "job_info",
+            "job_finished",
+            "benchmark",
+        ]
+        benchmark = lines[2]
+        assert benchmark["jobid"] == 1
+        assert benchmark["s"] == 12.5
+        assert benchmark["max_rss"] == 100.0
+        assert benchmark["cpu_time"] == 10.0
+        assert benchmark["io_in"] == 1.5
+        assert benchmark["io_out"] is None
+
+    def test_job_finished_with_no_benchmark_path_emits_no_benchmark_event(
+        self, tmp_path
+    ):
+        path = tmp_path / "events.jsonl"
+        handler = _handler(path)
+        handler.emit(_record("job_info", jobid=1, benchmark=None))
+        handler.emit(_record("job_finished", job_id=1))
+        handler.close()
+        lines = _lines(path)
+        assert [line["event"] for line in lines] == ["job_info", "job_finished"]
+
+    def test_job_finished_with_missing_benchmark_file_emits_nothing_and_does_not_raise(
+        self, tmp_path
+    ):
+        path = tmp_path / "events.jsonl"
+        handler = _handler(path)
+        handler.emit(
+            _record("job_info", jobid=1, benchmark=str(tmp_path / "does-not-exist.tsv"))
+        )
+        handler.emit(_record("job_finished", job_id=1))
+        handler.close()
+        lines = _lines(path)
+        assert [line["event"] for line in lines] == ["job_info", "job_finished"]
+
+    def test_job_finished_with_no_prior_job_info_emits_no_benchmark_event(
+        self, tmp_path
+    ):
+        path = tmp_path / "events.jsonl"
+        handler = _handler(path)
+        handler.emit(_record("job_finished", job_id=42))
+        handler.close()
+        lines = _lines(path)
+        assert [line["event"] for line in lines] == ["job_finished"]
+
+
 class TestHandlerContract:
     def test_flags(self, tmp_path):
         handler = _handler(tmp_path / "events.jsonl")
@@ -315,5 +440,5 @@ class TestHandlerContract:
         assert handler.needs_rulegraph is True
         handler.close()
 
-    def test_event_names_has_eight_entries(self):
-        assert len(EVENT_NAMES) == 8
+    def test_event_names_has_nine_entries(self):
+        assert len(EVENT_NAMES) == 9

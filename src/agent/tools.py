@@ -2,7 +2,9 @@
 
 Most tools call the pypsa-app API. The exec tools additionally run commands
 through the executor seam inside the session's project directory, and are hidden
-unless the turn carries both an exec config and a project.
+unless the turn carries both an exec config and a project. create_workspace is
+the exception, since it only queues an app-owned Prefect git clone, not
+unsandboxed exec, so it is hidden only for lack of a project.
 """
 
 import logging
@@ -66,11 +68,28 @@ async def _exec_enabled(
     return tool_def if active else None
 
 
+async def _project_present(
+    ctx: RunContext[TurnDeps], tool_def: ToolDefinition
+) -> ToolDefinition | None:
+    """Hide create_workspace unless the turn has a project.
+
+    Unlike the other exec tools, create_workspace only queues an app-owned
+    Prefect git clone, so it needs no exec config to be safe to expose.
+    """
+    return tool_def if ctx.deps.project is not None else None
+
+
 @agent.instructions
 def project_instructions(ctx: RunContext[TurnDeps]) -> str:
-    """Tell the model about the session's project working tree."""
+    """Tell the model about the session's project working tree.
+
+    The working-directory and clone guidance applies whenever a project
+    exists, exec on or off, since create_workspace only queues an app-owned
+    clone. The code-execution workflow lines (dispatch, promote, check git
+    status/diff) only apply when the turn also carries an exec config.
+    """
     deps = ctx.deps
-    if deps.exec_config is None or deps.project is None:
+    if deps.project is None:
         return ""
     root = _project_dir_path(deps.project)
     workflow = deps.project.workflow_url
@@ -87,12 +106,17 @@ def project_instructions(ctx: RunContext[TurnDeps]) -> str:
             "If the directory is empty, call create_workspace to clone and "
             "pin a workflow into it."
         )
-    return (
+    project_context = (
         f"This session works in {root}, {checkout_clause}; tool paths "
         "are relative to it. .pypsa-app/ inside it is app state, not workflow "
         "content; report.md, tracker.yaml and bundle.yaml there are managed "
         "through the artifact tools, direct writes under .pypsa-app/ remain "
-        f"off limits. {empty_clause} Otherwise edit the "
+        f"off limits. {empty_clause}"
+    )
+    if deps.exec_config is None:
+        return project_context
+    return (
+        f"{project_context} Otherwise edit the "
         "config, dispatch with the snakemake tool, read outputs in place, and "
         "promote a solved network with promote_network. Check `git status` and "
         "`git diff` first; the tree may carry edits from earlier turns."
@@ -409,7 +433,7 @@ async def save_report(
     return json_dict(response)
 
 
-@agent.tool(prepare=_exec_enabled)
+@agent.tool(prepare=_project_present)
 async def create_workspace(
     ctx: RunContext[TurnDeps], workflow: str | None = None, ref: str | None = None
 ) -> dict[str, Any]:

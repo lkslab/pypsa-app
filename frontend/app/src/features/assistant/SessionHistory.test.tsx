@@ -1,7 +1,7 @@
 /**
  * The full session history view, in place of the old flyout. Sessions grouped
  * by age with a search box, each row renamed inline or deleted in place, plus a
- * back action and a Start chat action the panel wires to session creation.
+ * back action and a New chat action the panel wires to a fresh composer.
  */
 import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
@@ -101,7 +101,7 @@ describe("SessionHistory", () => {
     renderHistory({ onBack, onNewChat })
 
     await userEvent.click(await screen.findByRole("button", { name: "Back to chat" }))
-    await userEvent.click(screen.getByRole("button", { name: "Start chat" }))
+    await userEvent.click(screen.getByRole("button", { name: "New chat" }))
 
     expect(onBack).toHaveBeenCalledOnce()
     expect(onNewChat).toHaveBeenCalledOnce()

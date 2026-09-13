@@ -7,7 +7,7 @@ import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
-import { DeleteUserConfirm } from "./confirms"
+import { DeleteSessionConfirm, DeleteUserConfirm } from "./confirms"
 
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
@@ -83,11 +83,58 @@ describe("DeleteUserConfirm", () => {
     expect(screen.getByRole("button", { name: "Delete user" })).toBeDisabled()
   })
 
+  it("renders the sole-owner refusal detail verbatim on a 409", async () => {
+    setup({ networks_count: 0, runs_total: 0 })
+    await screen.findByText(/owns no networks or runs/)
+    http.reply({ detail: "User still owns 2 project(s)" }, 409)
+
+    await userEvent.click(screen.getByRole("button", { name: "Delete user" }))
+    expect(await screen.findByText("User still owns 2 project(s)")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Delete user" })).toBeInTheDocument()
+  })
+
   it("sends nothing on cancel", async () => {
     const { onOpenChange } = setup({ networks_count: 5 })
     await screen.findByText(/5 networks/)
     await userEvent.click(screen.getByRole("button", { name: "Keep user" }))
     expect(deleted()).toBeUndefined()
     expect(onOpenChange.mock.calls[0]?.[0]).toBe(false)
+  })
+})
+
+describe("DeleteSessionConfirm", () => {
+  const setupSession = () => {
+    const onOpenChange = vi.fn()
+    const Wrapper = wrapper(testQueryClient())
+    render(
+      <Wrapper>
+        <DeleteSessionConfirm
+          request={{ kind: "deleteSession", id: "s1", label: "Grid study" }}
+          onOpenChange={onOpenChange}
+        />
+      </Wrapper>,
+    )
+    return { onOpenChange }
+  }
+
+  it("names the session and warns its messages go too", () => {
+    setupSession()
+    expect(screen.getByText(/“Grid study” and its messages are removed permanently/)).toBeInTheDocument()
+  })
+
+  it("deletes only once confirmed", async () => {
+    const { onOpenChange } = setupSession()
+    expect(deleted()).toBeUndefined()
+
+    await userEvent.click(screen.getByRole("button", { name: "Delete session" }))
+    await waitFor(() => expect(deleted()?.path).toBe("/api/v1/admin/sessions/s1"))
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+  })
+
+  it("sends nothing on cancel", async () => {
+    const { onOpenChange } = setupSession()
+    await userEvent.click(screen.getByRole("button", { name: "Keep session" }))
+    expect(deleted()).toBeUndefined()
+    expect(onOpenChange).toHaveBeenCalledWith(false)
   })
 })

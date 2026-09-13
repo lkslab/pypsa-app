@@ -30,6 +30,7 @@ Environment variables for PyPSA App.
 | Variable | Description | Default | Mode |
 |----------|-------------|---------|------|
 | `DATABASE_URL` | Database URL (SQLite and PostgreSQL are supported). Defaults to a SQLite file inside data_dir. | - | server |
+| `DB_RESET_ON_DRIFT` | On boot, drop and recreate the schema instead of refusing when the database is stamped with an unknown revision. For disposable greenfield stacks (dev.pypsa.org) only, never production data. | `false` | server |
 
 ## Authentication
 
@@ -37,6 +38,7 @@ Environment variables for PyPSA App.
 |----------|-------------|---------|------|
 | `SESSION_TTL` | Session time-to-live in seconds (default: 7 days) | `604800` | server |
 | `AUTH_REGISTRATION_ENABLED` | Allow self-service account registration in server mode. | `false` | server |
+| `AUTH_REGISTRATION_APPROVAL` | Require admin approval before a self-registered account can sign in. Off activates new accounts immediately. | `true` | server |
 | `OIDC_ISSUER_URL` | OIDC provider issuer URL (e.g. https://accounts.example.com). Enables SSO login when set together with the client id and secret. | - | server |
 | `OIDC_CLIENT_ID` | OIDC client id registered with the provider. | - | server |
 | `OIDC_CLIENT_SECRET` | OIDC client secret registered with the provider. | - | server |
@@ -62,9 +64,9 @@ Environment variables for PyPSA App.
 
 | Variable | Description | Default | Mode |
 |----------|-------------|---------|------|
-| `RUN_CONCURRENCY` | How many workflow runs execute at once. The HPC wrapper flow only submits and polls, so a server worker can afford far more than one. | `1` | both |
+| `RUN_CONCURRENCY` | How many workflow runs execute at once. Every run, local or HPC, only launches and polls a compute backend job, so a server worker can afford far more than one. | `1` | both |
 | `RUN_SYNC_INTERVAL` | Interval in seconds between background run-reconciliation cycles (the crash net that catches a run whose flow never got to report its own terminal status) | `10.0` | server |
-| `PIXI_PATH` | Pixi executable a local-mode run uses to execute snakemake. A bare name is resolved via PATH; a full path bypasses PATH lookup. | `pixi` | both |
+| `PIXI_PATH` | Pixi executable the local compute backend uses to run snakemake in-process. A bare name is resolved via PATH; a full path bypasses PATH lookup. | `pixi` | both |
 | `RUN_MAX_QUEUE_AGE` | Maximum seconds a run may stay QUEUED before the reconcile loop fails the run with a 'no worker' reason | `1800` | server |
 | `RUN_MAX_DURATION` | Maximum seconds a run may stay RUNNING before the reconcile loop stops and fails the run | `259200` | server |
 | `CALLBACK_URL_ALLOWED_DOMAINS` | Comma-separated list of allowed domains for run callback URLs (e.g. hooks.myorg.dev,example.com). Callbacks are rejected unless the host matches. Empty disables callbacks entirely. | `` | server |
