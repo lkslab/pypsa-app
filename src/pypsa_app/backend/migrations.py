@@ -7,6 +7,7 @@ database that does not match this build refuses to boot, in line with the
 greenfield policy that keeps one squashed revision and no data migrations.
 """
 
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +21,9 @@ from alembic.util.exc import CommandError
 from sqlalchemy import Engine
 
 from pypsa_app.backend.database import Base, get_engine
+from pypsa_app.backend.settings import settings
+
+logger = logging.getLogger(__name__)
 
 _ALEMBIC_DIR = Path(__file__).parent / "alembic"
 
@@ -58,14 +62,38 @@ def run_migrations() -> None:
         # get_revision wraps an unknown id's ResolutionError in a CommandError,
         # so catch both rather than let the raw alembic error leak.
         except (ResolutionError, CommandError):
-            head = script.get_current_head()
-            msg = (
-                f"Database is stamped with revision {stamped}, which this build "
-                f"does not know (head is {head}). The greenfield policy has no "
-                "data migrations: recreate the database."
-            )
-            raise SchemaDriftError(msg) from None
+            if settings.db_reset_on_drift:
+                _reset_schema(get_engine(), stamped)
+            else:
+                head = script.get_current_head()
+                msg = (
+                    f"Database is stamped with revision {stamped}, which this "
+                    f"build does not know (head is {head}). The greenfield "
+                    "policy has no data migrations: recreate the database."
+                )
+                raise SchemaDriftError(msg) from None
     command.upgrade(cfg, "head")
+
+
+def _reset_schema(engine: Engine, stamped: str) -> None:
+    """Drop everything so the upgrade rebuilds from scratch.
+
+    Guarded by ``db_reset_on_drift`` and reserved for disposable greenfield
+    stacks. Postgres drops and recreates the ``public`` schema (leaving other
+    databases on the server, e.g. Prefect's, untouched); SQLite drops every
+    ORM table plus the alembic stamp.
+    """
+    logger.warning(
+        "db_reset_on_drift: dropping the schema stamped with unknown revision %s",
+        stamped,
+    )
+    with engine.begin() as conn:
+        if engine.dialect.name == "sqlite":
+            Base.metadata.drop_all(conn)
+            conn.exec_driver_sql("DROP TABLE IF EXISTS alembic_version")
+        else:
+            conn.exec_driver_sql("DROP SCHEMA public CASCADE")
+            conn.exec_driver_sql("CREATE SCHEMA public")
 
 
 def _difference_target(entry: tuple[Any, ...]) -> str:
