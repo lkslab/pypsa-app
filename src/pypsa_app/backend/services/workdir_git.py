@@ -14,20 +14,18 @@ exception, writing only to a fresh checkout of its own.
 from __future__ import annotations
 
 import base64
-import contextlib
 import shutil
 import tempfile
 import urllib.parse
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
-from pypsa_app.backend.process.command import CLONE_TIMEOUT, run_git
+from pypsa_app.backend.process.command import CLONE_TIMEOUT, GitError, run_git
 from pypsa_app.backend.services.project_workdir import (
     has_workflow_clone,
     project_dir,
 )
 from pypsa_app.backend.settings import settings
-from snakedispatch.control import APP_DIR
 
 if TYPE_CHECKING:
     from pypsa_app.backend.models import Project
@@ -193,69 +191,53 @@ def clone_auth_env(url: str) -> dict[str, str]:
     }
 
 
-def _stash_app_dir(dest: Path) -> Path | None:
-    """Move a pre-existing app dir out of `dest` so git sees an empty target.
+def _default_branch(dest: Path, url: str, env: dict[str, str]) -> str:
+    """The remote's default branch name, read off its HEAD symref.
 
-    A provisioned project's `.pypsa-app/` container exists before its first
-    clone (`services.project.create_project` creates it eagerly), so `dest` is
-    never truly empty for `git clone`, which refuses a non-empty destination.
-    The temp dir is created next to `dest` (`dir=dest.parent`), not wherever
-    the system temp root happens to be: in the server-mode stack the
-    provisioned-projects root is a separate volume from the container's own
-    `/tmp`, and a plain `rename` across that boundary raises `OSError:
-    Invalid cross-device link`. Returns the stashed path, or None when there
-    was nothing to move.
+    `git ls-remote --symref` works over the dumb-http transport the
+    integration gitserver uses (it just serves the plain `HEAD` file over
+    HTTP), unlike `git remote set-head --auto`, whose auto-detection leans on
+    a capability only the smart protocol advertises.
     """
-    app_dir_path = dest / APP_DIR
-    if not app_dir_path.is_dir():
-        return None
-    stash = (
-        Path(tempfile.mkdtemp(prefix="pypsa-app-clone-stash-", dir=dest.parent))
-        / APP_DIR
+    result = run_git(
+        ["ls-remote", "--symref", url, "HEAD"], cwd=dest, timeout=CLONE_TIMEOUT, env=env
     )
-    app_dir_path.rename(stash)
-    return stash
-
-
-def _unstash_app_dir(dest: Path, stash: Path | None) -> None:
-    """Move a stashed app dir back into `dest`, recreating it if the clone
-    failed and took it with it, so a `GitError` from the clone itself is what
-    propagates rather than a surprise from this cleanup.
-    """
-    if stash is None:
-        return
-    dest.mkdir(parents=True, exist_ok=True)
-    stash.rename(dest / APP_DIR)
-    with contextlib.suppress(OSError):
-        stash.parent.rmdir()
+    for line in result.stdout.splitlines():
+        if line.startswith("ref:"):
+            # Line shape is "ref: <symref> HEAD"; the symref is a refs/heads/ path.
+            return line.split()[1].removeprefix("refs/heads/")
+    msg = f"could not resolve the default branch of {url}"
+    raise GitError(msg)
 
 
 def clone_repo(url: str, dest: Path, ref: str | None = None) -> None:
-    """Clone url into dest, at ref when given, creating the parent directory.
+    """Populate dest from url at ref, creating the parent directory.
 
-    ref may be a branch, tag, or commit sha: cloned at the default branch first,
-    then fetched and checked out detached, since a plain `--branch` clone only
-    accepts a branch or tag, never a sha. Terminal prompts are disabled
-    (`run_git`'s standing behavior), so a private url fails instead of hanging a
-    background flow on a credential prompt. A configured default-repo token rides
-    the clone and fetch in the env (`clone_auth_env`), never in argv or on disk.
+    `git init` + fetch rather than `git clone`: a provisioned project's
+    `.pypsa-app/` container exists in `dest` before its first clone
+    (`services.project.create_project` creates it eagerly), and `git clone`
+    refuses a non-empty destination. Initializing in place needs no such
+    guarantee — only the fetched objects and refs land under `dest/.git`, so
+    a pre-existing `.pypsa-app/` is left untouched.
 
-    An eagerly-created app dir already sitting in `dest` is stashed aside for
-    the clone and moved back once it lands, so it never makes `dest` look
-    non-empty to git.
+    ref may be a branch, tag, or commit sha: fetched by name, then checked out
+    detached, since a plain `--branch` clone only accepts a branch or tag,
+    never a sha. When ref is None, the remote's default branch is resolved
+    first (`_default_branch`) and fetched the same way, landing on it exactly
+    as a plain `git clone` would have. Terminal prompts are disabled
+    (`run_git`'s standing behavior), so a private url fails instead of hanging
+    a background flow on a credential prompt. A configured default-repo token
+    rides every network call (the default-branch lookup and the fetch) in the
+    env (`clone_auth_env`), never in argv or on disk.
     """
     dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.mkdir(exist_ok=True)
     env = clone_auth_env(url)
-    stash = _stash_app_dir(dest)
-    try:
-        run_git(
-            ["clone", url, str(dest)], cwd=dest.parent, timeout=CLONE_TIMEOUT, env=env
-        )
-    finally:
-        _unstash_app_dir(dest, stash)
-    if ref is not None:
-        run_git(["fetch", "origin", ref], cwd=dest, timeout=CLONE_TIMEOUT, env=env)
-        run_git(["checkout", "--detach", "FETCH_HEAD"], cwd=dest, timeout=CLONE_TIMEOUT)
+    run_git(["init"], cwd=dest, timeout=CLONE_TIMEOUT)
+    run_git(["remote", "add", "origin", url], cwd=dest, timeout=CLONE_TIMEOUT)
+    target_ref = ref if ref is not None else _default_branch(dest, url, env)
+    run_git(["fetch", "origin", target_ref], cwd=dest, timeout=CLONE_TIMEOUT, env=env)
+    run_git(["checkout", "--detach", "FETCH_HEAD"], cwd=dest, timeout=CLONE_TIMEOUT)
 
 
 def _git(
