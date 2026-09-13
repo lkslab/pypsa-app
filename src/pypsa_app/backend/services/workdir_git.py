@@ -223,21 +223,35 @@ def clone_repo(url: str, dest: Path, ref: str | None = None) -> None:
     ref may be a branch, tag, or commit sha: fetched by name, then checked out
     detached, since a plain `--branch` clone only accepts a branch or tag,
     never a sha. When ref is None, the remote's default branch is resolved
-    first (`_default_branch`) and fetched the same way, landing on it exactly
-    as a plain `git clone` would have. Terminal prompts are disabled
-    (`run_git`'s standing behavior), so a private url fails instead of hanging
-    a background flow on a credential prompt. A configured default-repo token
-    rides every network call (the default-branch lookup and the fetch) in the
-    env (`clone_auth_env`), never in argv or on disk.
+    first (`_default_branch`) and fetched the same way, landing on the same
+    commit a plain `git clone` would have, detached rather than on that
+    branch. Terminal prompts are disabled (`run_git`'s standing behavior), so
+    a private url fails instead of hanging a background flow on a credential
+    prompt. A configured default-repo token rides every network call (the
+    default-branch lookup and the fetch) in the env (`clone_auth_env`), never
+    in argv or on disk.
+
+    A failure partway through (a bad ref, an unreachable url) removes
+    `dest/.git` before re-raising, so a half-initialized repo never wedges a
+    retry: left behind, its mere existence would make `clone_workspace`'s
+    "is there a `.git` already" check treat the clone as already under way
+    forever. `.pypsa-app/`, which may already sit in `dest` from project
+    creation, is never touched by this cleanup.
     """
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.mkdir(exist_ok=True)
     env = clone_auth_env(url)
-    run_git(["init"], cwd=dest, timeout=CLONE_TIMEOUT)
-    run_git(["remote", "add", "origin", url], cwd=dest, timeout=CLONE_TIMEOUT)
-    target_ref = ref if ref is not None else _default_branch(dest, url, env)
-    run_git(["fetch", "origin", target_ref], cwd=dest, timeout=CLONE_TIMEOUT, env=env)
-    run_git(["checkout", "--detach", "FETCH_HEAD"], cwd=dest, timeout=CLONE_TIMEOUT)
+    try:
+        run_git(["init"], cwd=dest, timeout=CLONE_TIMEOUT)
+        run_git(["remote", "add", "origin", url], cwd=dest, timeout=CLONE_TIMEOUT)
+        target_ref = ref if ref is not None else _default_branch(dest, url, env)
+        run_git(
+            ["fetch", "origin", target_ref], cwd=dest, timeout=CLONE_TIMEOUT, env=env
+        )
+        run_git(["checkout", "--detach", "FETCH_HEAD"], cwd=dest, timeout=CLONE_TIMEOUT)
+    except Exception:
+        shutil.rmtree(dest / ".git", ignore_errors=True)
+        raise
 
 
 def _git(

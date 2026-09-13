@@ -369,6 +369,41 @@ def test_clone_repo_into_a_dir_holding_only_the_app_dir_keeps_it(
     assert git("rev-parse", "HEAD", cwd=dest) == git("rev-parse", "HEAD", cwd=origin)
 
 
+def test_clone_repo_cleans_up_git_dir_on_failure_and_keeps_app_dir(
+    tmp_path: Path,
+) -> None:
+    """A failed fetch (here, a ref that doesn't exist on the remote) must not
+    wedge the destination: a half-initialized `.git` with no commit would make
+    `clone_workspace`'s `(dest / ".git").is_dir()` guard treat the clone as
+    already under way forever, and a raw `git init` retry would then hit
+    "remote origin already exists". `.pypsa-app/`, already sitting in `dest`
+    before this first (failing) attempt, must survive untouched, and a second
+    attempt into the same dir must succeed cleanly.
+    """
+    origin = tmp_path / "origin"
+    origin.mkdir()
+    git("init", "-b", "main", cwd=origin)
+    (origin / "a.txt").write_text("hi\n")
+    git("add", ".", cwd=origin)
+    git("commit", "-m", "init", cwd=origin)
+
+    dest = tmp_path / "clone"
+    (dest / APP_DIR).mkdir(parents=True)
+    (dest / APP_DIR / "project.json").write_text('{"project_id": "keep-me"}')
+
+    with pytest.raises(GitError):
+        clone_repo(str(origin), dest, "no-such-ref")
+
+    assert not (dest / ".git").exists()
+    assert (dest / APP_DIR / "project.json").read_text() == '{"project_id": "keep-me"}'
+
+    clone_repo(str(origin), dest)
+
+    assert (dest / "a.txt").read_text() == "hi\n"
+    assert (dest / APP_DIR / "project.json").read_text() == '{"project_id": "keep-me"}'
+    assert git("rev-parse", "HEAD", cwd=dest) == git("rev-parse", "HEAD", cwd=origin)
+
+
 def test_clone_repo_on_a_local_path_origin_works_with_a_token_configured(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
