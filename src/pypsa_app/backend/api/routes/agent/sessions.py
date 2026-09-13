@@ -149,8 +149,7 @@ def create_session(
     db.add(session)
     db.commit()
     db.refresh(session)
-    if session.project_id is not None:
-        create_session_dir(project, session.id)
+    create_session_dir(project, session.id)
     return session
 
 
