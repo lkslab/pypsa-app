@@ -19,19 +19,13 @@ import { ColumnsMenu, ListTable, type ListColumn } from "@/components/list-contr
 import { ListBody, ListShell, PAGE_SIZE } from "@/components/list-page"
 import { IconButton } from "@/components/icon-button"
 import type { ProjectResponse } from "@/lib/api/client"
-import {
-  createAgentSession,
-  showApiError,
-  useCreateProject,
-  useProjects,
-} from "@/lib/api/queries"
+import { useCreateProject, useProjects } from "@/lib/api/queries"
 import { DateTime } from "@/components/date-time"
 import { useNavigate } from "react-router"
 import { canOwn, ROLE_LABEL } from "@/lib/roles"
 import { useAuth } from "@/stores/auth"
 import { showDialog } from "@/stores/dialogs"
 import { useListState, useOffsetGuard } from "@/stores/use-list-state"
-import { useWorkspaceLayout } from "@/stores/workspace-layout"
 
 const COLUMNS: ListColumn<ProjectResponse>[] = [
   {
@@ -72,9 +66,9 @@ function untitledName(projects: ProjectResponse[]): string {
 }
 
 /**
- * Names a project, opens a chat inside it, then navigates there. The workspace
- * stays empty, the assistant clones a workflow into it on request. Only the
- * create step blocks the click.
+ * Names a project and navigates there, leaving no session behind so the
+ * workspace opens on the launch page. The workspace stays empty, the
+ * assistant clones a workflow into it on request.
  */
 function NewProjectLauncher({
   projects,
@@ -86,7 +80,6 @@ function NewProjectLauncher({
 } & Pick<React.ComponentProps<typeof Button>, "variant">) {
   const navigate = useNavigate()
   const createProject = useCreateProject()
-  const setActiveSession = useWorkspaceLayout((s) => s.setActiveSession)
   const [starting, setStarting] = useState(false)
 
   const start = async () => {
@@ -98,12 +91,6 @@ function NewProjectLauncher({
       // The mutation has already reported it.
       setStarting(false)
       return
-    }
-    try {
-      const session = await createAgentSession(project.id)
-      setActiveSession(project.id, session.id)
-    } catch (error) {
-      showApiError(error)
     }
     navigate(`/projects/${project.id}`)
   }
