@@ -69,7 +69,7 @@ _CO2_YEAR_MIN, _CO2_YEAR_MAX = 1990, 2100
 _CO2_FRACTION_MAX = 1.5
 # Types whose null is a legal settled value (an explicit decision, the why
 # says why) rather than an empty entry.
-_NULLABLE = frozenset({"str-or-null", "co2-fractions-or-null"})
+_NULLABLE = frozenset({"str-or-null", "list-str-or-null", "co2-fractions-or-null"})
 
 
 def is_all(value: Any) -> bool:
@@ -150,9 +150,12 @@ KEYS: tuple[KeySpec, ...] = (
     ),
     KeySpec(
         id="carriers",
-        required_from=None,
-        type="list-str",
-        desc="carrier card ids the study hinges on, agreed with the user",
+        required_from="pre-bundle",
+        type="list-str-or-null",
+        desc=(
+            "carrier card ids the study hinges on, agreed with the user; null = "
+            "no carrier in particular, the whole system, the why says why"
+        ),
     ),
     KeySpec(
         id="foresight",
@@ -291,6 +294,13 @@ def _shape_error_list_str(value: Any, spec: KeySpec) -> str | None:
     return None
 
 
+def _shape_error_list_str_or_null(value: Any, spec: KeySpec) -> str | None:
+    """null (the study hinges on no carrier in particular) or a list of strings."""
+    if value is None:
+        return None
+    return _shape_error_list_str(value, spec)
+
+
 def _shape_error_all_or_list_str(value: Any, spec: KeySpec) -> str | None:
     """The literal "all" (the model's whole default set) or a list of strings."""
     if is_all(value):
@@ -352,6 +362,7 @@ _SHAPE_CHECKS: dict[str, Callable[[Any, KeySpec], str | None]] = {
     "enum": _shape_error_enum,
     "list-int": _shape_error_list_int,
     "list-str": _shape_error_list_str,
+    "list-str-or-null": _shape_error_list_str_or_null,
     "int": _shape_error_int,
     "str-or-null": _shape_error_str_or_null,
     "str-or-list": _shape_error_str_or_list,

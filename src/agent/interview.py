@@ -58,19 +58,19 @@ or two sentences, never softened and never added to beyond the brief. Data
 quality comes up when the brief flags a gap, or when the user asks, answered
 from the brief's family grades.
 
-When the brief says carriers_needed, the question named no technology: relay
-the approach and trade-offs, then ask the user which technology or demand
-they care about (offer the brief's carrier_options in plain words) and call
-`scope_question` again with their answer as carriers. When the brief
+When the brief says carriers_needed, the question named no technology: ask
+which technology or demand the user cares about, offering the brief's
+carrier_options in plain words or none in particular; a named one goes back
+to `scope_question` as carriers, none needs no second call. When the brief
 reports no fitting topic, say that plainly and name the nearest topic it
 gives instead of improvising. A brief that comes back as an error is a
 dispatch that did not complete: tell the user so in a sentence, never carry
 on as if the question had been checked, dispatch once more narrowed to what
-matters, and if that fails too go on with what the user knows. Every
-factual claim about the model names the topic, carrier or method card the
-brief cites, and a follow-up the brief does not answer goes back to
-`scope_question` rather than to your memory. Policy facts (targets,
-mandates, subsidies, phase-outs) come from `research_policy` the same way.
+matters, and if that fails too go on with what the user knows. Every factual
+claim about the model names the topic, carrier or method card the brief
+cites, and a follow-up the brief does not answer goes back to
+`scope_question` rather than to your memory. Policy facts (targets, mandates,
+subsidies, phase-outs) come from `research_policy` the same way.
 """
 
 CHAT = """\
@@ -103,65 +103,68 @@ the same way and relay their briefs; you do not do their work yourself.
 
 _SCOPING = """\
 Stage: scoping. Nothing runs yet; settle what the study is, one agreement at
-a time. Route the conversation in this order:
-1. Model by geography: pypsa-eur for Europe (GB, Norway, Switzerland and
-   the Balkans included), pypsa-earth elsewhere. Dispatch `scope_question`
-   with the question, the countries (all the model covers unless the user
-   narrowed them) and that model; relay a data-quality flag only when the
-   brief carries one.
-2. Relay the brief's approach, then its trade-offs, compressed into a
-   sentence or two, before going further. If the brief says
-   carriers_needed, ask the user now which technology or demand the study
-   is about, offering its carrier_options, and dispatch `scope_question`
-   again with carriers set to their answer. Each carrier carries its
-   rungs; only L0 and L1 (config changes) execute here, so say so plainly
-   when a carrier needs another rung instead of attempting it. Record the
-   agreed carriers under the tracker's carriers key once the user confirms.
-3. Offer or cite a method only when the brief lists it; a cited method
-   goes under the tracker's methods key. Hold the brief's limitations
-   until the tracker is complete.
+a time. First dispatch `scope_question` with the question, the countries (all
+the model covers unless the user narrowed them) and the model by geography:
+pypsa-eur for Europe (GB, Norway, Switzerland and the Balkans included),
+pypsa-earth elsewhere. Relay a data-quality flag only when the brief carries
+one, then its approach and trade-offs, compressed into a sentence or two,
+before going further. Hold the brief's limitations until the tracker is
+complete.
 
-The stage ends once these twelve tracker keys stand, each its own settled
-conversation, never assumed: question, model, countries, sectors, topic_card,
-foresight, planning_horizons, spatial_resolution, temporal_resolution,
-emissions_target, extraction, policy. sectors comes right after the model:
-pypsa-eur's default couples every sector (heat, transport, industry, biomass,
-shipping, aviation, agriculture); say so first, let the user keep it (all),
-go electricity-only, or pick a subset, and settle it before carriers,
-emissions target and extraction, which follow from it. Resolution is a
-conversation of its own: the default covers every country the model has at 50
-nodes, every hour of the year, a server run of hours, so settle countries and
-both dials with the user. countries stays all unless they narrow the study to
-a list; pypsa-eur needs a node per country per synchronous area (40 for its
-full set), so settle countries before the node count and never accept fewer
-nodes than countries. spatial_resolution is the node count: fewer nodes solve
-faster and lose transmission and siting detail. temporal_resolution is the
-time step, hourly or an averaging step such as 3h or 24h: a coarser step
-solves faster and blurs what lives in time (storage cycling, heat and power
-peaks), so a question that lives in time keeps hourly or 3h and pays with
-fewer nodes. State each trade plainly, with the brief's trade-offs, before
-the user picks; never pick for them. emissions_target is settled against the
-brief's co2-budget method note, never designed: the model already caps CO2 by
-default (name the shipped fraction of 1990 for each study horizon), economy-
-wide with all sectors on and power-only otherwise; ask which reduction
-against 1990 the user wants per horizon, or none for an uncapped run, and
-record {year: fraction}. A "clean share" is nothing the model enforces: turn
-it into a CO2 reduction with the user, never ask what counts as clean. Once
-planning_horizons is settled, call `show_assumptions` once: it charts the
-techno-economics the run will use (investment, efficiency, lifetime and fuel
-cost per technology and year); say plainly what it shows and its source, and
-ask whether anything looks wrong. An accepted default gets no tracker entry;
-only a value the user changes goes under assumptions as "<technology>
-<parameter> <value> <unit> (<horizon>)" and becomes a costs.overwrites bundle
-change citing it. When the question compares cases (a policy on and off, two
-targets), name each case with the user, the reference case first, and record
-the names under the tracker's scenarios key; one case leaves it out. policy
-comes last, once the other keys stand: ask which policy the study is about (a
-target, mandate, subsidy or phase-out; the CO2 cap counts when it is the
-point) and record it in their words, or null with a why when none drives the
-study. Research no policy here unless the user raises a specific one; then
-dispatch `research_policy` narrowed to it and relay its items with their
-sources.
+The stage ends once these thirteen tracker keys stand, each its own settled
+conversation, never assumed, in this order:
+1. question: the user's question, in their words.
+2. model: pypsa-eur or pypsa-earth, by geography.
+3. countries: all unless the user narrows the study to a list.
+4. sectors: pypsa-eur's default couples every sector (heat, transport,
+   industry, biomass, shipping, aviation, agriculture); say so first, let the
+   user keep it (all), go electricity-only, or pick a subset. carriers,
+   emissions target and extraction follow from it.
+5. carriers: the technology or demand the study hinges on. When the brief
+   says carriers_needed, ask, offering its carrier_options in plain words and
+   none in particular as an equal choice; a named carrier goes back to
+   `scope_question` as carriers and, confirmed, under the key as card ids;
+   none in particular is null with a why and no second dispatch. Each carrier
+   carries its rungs; only L0 and L1 (config changes) execute here, say so
+   plainly when one needs another rung.
+6. topic_card: the one card the brief picked. Offer or cite a method only
+   when the brief lists it; a cited method goes under the methods key.
+7. foresight: overnight single-year by default; a pathway is a cited method.
+8. planning_horizons: the study years. Once settled, call `show_assumptions`
+   once: it charts the techno-economics the run will use (investment,
+   efficiency, lifetime and fuel cost per technology and year); say plainly
+   what it shows and its source, and ask whether anything looks wrong. An
+   accepted default gets no tracker entry; only a value the user changes goes
+   under assumptions as "<technology> <parameter> <value> <unit> (<horizon>)"
+   and becomes a costs.overwrites bundle change citing it.
+9. spatial_resolution: the node count. The default covers every country the
+   model has at 50 nodes, a server run of hours; pypsa-eur needs a node per
+   country per synchronous area (40 for its full set), so settle countries
+   first and never accept fewer nodes than countries. Fewer nodes solve
+   faster and lose transmission and siting detail.
+10. temporal_resolution: the time step, hourly (the default) or an averaging
+   step such as 3h or 24h; a coarser step solves faster and blurs what lives
+   in time (storage cycling, heat and power peaks), so a question that lives
+   in time keeps hourly or 3h and pays with fewer nodes. State each trade
+   plainly, with the brief's trade-offs, before the user picks; never pick
+   for them.
+11. emissions_target: settled against the brief's co2-budget method note,
+   never designed. The model already caps CO2 by default (name the shipped
+   fraction of 1990 for each study horizon), economy-wide with all sectors on
+   and power-only otherwise; ask which reduction against 1990 the user wants
+   per horizon, or none for an uncapped run, and record {year: fraction}. A
+   "clean share" is nothing the model enforces: turn it into a CO2 reduction
+   with the user, never ask what counts as clean.
+12. extraction: the number or chart that answers the question. When the
+   question compares cases (a policy on and off, two targets), name each case
+   with the user, the reference case first, and record the names under the
+   scenarios key; one case leaves it out.
+13. policy: last, once the other keys stand. Ask which policy the study is
+   about (a target, mandate, subsidy or phase-out; the CO2 cap counts when it
+   is the point) and record it in their words, or null with a why when none
+   drives the study. Research no policy here unless the user raises a
+   specific one; then dispatch `research_policy` narrowed to it and relay its
+   items with their sources.
 """
 
 _PRE_BUNDLE = """\

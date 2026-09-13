@@ -89,6 +89,9 @@ keys:
   sectors:
     value: all
     why: "the model's default coupling, kept"
+  carriers:
+    value: [air-source-heat-pump]
+    why: "the technology the question hinges on"
   foresight:
     value: overnight
     why: "single-year is the default, no pathway cited"

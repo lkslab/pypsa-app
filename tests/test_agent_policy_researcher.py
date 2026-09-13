@@ -44,6 +44,7 @@ keys:
   question: {value: "What does offshore wind cost by 2030?", why: user's words}
   planning_horizons: {value: [2030], why: single year}
   emissions_target: {value: null, why: none agreed yet}
+  carriers: {value: [offshore-wind], why: the technology at stake}
   policy: {value: "the offshore wind target", why: the user's instrument}
 """
 

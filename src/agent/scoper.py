@@ -155,7 +155,8 @@ class ScopingBrief(BaseModel):
     topic: TopicVerdict
     carriers: list[CarrierNote] = Field(default_factory=list)
     # True when neither the dispatch nor the question named a carrier, so the
-    # consultant asks the user which one and dispatches again with it.
+    # consultant settles the tracker's carriers key: which one (and dispatches
+    # again with it) or none in particular (null, no second dispatch).
     carriers_needed: bool = False
     # Titles from list_carriers that fit the topic, for the consultant to offer
     # when carriers_needed; empty otherwise.

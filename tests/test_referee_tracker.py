@@ -30,6 +30,9 @@ keys:
   sectors:
     value: all
     why: "the model's default coupling, kept"
+  carriers:
+    value: [air-source-heat-pump]
+    why: "the technology the question hinges on"
   foresight:
     value: overnight
     why: "single-year is the default, no pathway cited"
@@ -78,7 +81,7 @@ def test_good_tracker_has_zero_fails_at_pre_bundle(tmp_path: Path) -> None:
     assert verdict.failed is False
 
 
-def test_twelve_required_keys_empty_fails_at_pre_bundle_not_scoping(
+def test_thirteen_required_keys_empty_fails_at_pre_bundle_not_scoping(
     tmp_path: Path,
 ) -> None:
     _write(tmp_path, tracker_scaffold())
@@ -88,7 +91,7 @@ def test_twelve_required_keys_empty_fails_at_pre_bundle_not_scoping(
 
     assert scoping.failed is False
     assert pre_bundle.failed is True
-    assert _fail_codes(pre_bundle).count("key-missing") == 12
+    assert _fail_codes(pre_bundle).count("key-missing") == 13
 
 
 @pytest.mark.parametrize(
@@ -156,6 +159,45 @@ def test_all_countries_on_pypsa_eur_needs_forty_nodes(tmp_path: Path) -> None:
 
 
 POLICY_VALUE = 'value: "the 2040 heat decarbonisation target, no subsidy in scope"'
+CARRIERS_VALUE = "value: [air-source-heat-pump]"
+
+
+@pytest.mark.parametrize(
+    "good", ["value: [onshore-wind, battery-storage]", "value: null"]
+)
+def test_carriers_are_card_ids_or_an_explicit_none_in_particular(
+    tmp_path: Path, good: str
+) -> None:
+    _write(tmp_path, GOOD_TRACKER.replace(CARRIERS_VALUE, good))
+
+    assert check_tracker(tmp_path, "pre-bundle").failed is False
+
+
+@pytest.mark.parametrize("bad", ["value: onshore-wind", 'value: [""]', "value: 3"])
+def test_carriers_shapes_that_are_not_a_list_fail(tmp_path: Path, bad: str) -> None:
+    _write(tmp_path, GOOD_TRACKER.replace(CARRIERS_VALUE, bad))
+
+    assert "key-shape" in _fail_codes(check_tracker(tmp_path, "pre-bundle"))
+
+
+def test_an_empty_carriers_list_is_not_a_settled_key(tmp_path: Path) -> None:
+    """None in particular is null with a why; [] is an unsettled entry."""
+    _write(tmp_path, GOOD_TRACKER.replace(CARRIERS_VALUE, "value: []"))
+
+    assert "value-empty" in _fail_codes(check_tracker(tmp_path, "pre-bundle"))
+
+
+def test_carriers_is_due_at_pre_bundle_not_scoping(tmp_path: Path) -> None:
+    without = GOOD_TRACKER.replace(
+        "  carriers:\n    " + CARRIERS_VALUE + "\n"
+        '    why: "the technology the question hinges on"\n',
+        "",
+    )
+    assert "carriers" not in without
+    _write(tmp_path, without)
+
+    assert check_tracker(tmp_path, "scoping").failed is False
+    assert check_tracker(tmp_path, "pre-bundle").failed is True
 
 
 @pytest.mark.parametrize("good", ['value: "the coal phase-out by 2038"', "value: null"])

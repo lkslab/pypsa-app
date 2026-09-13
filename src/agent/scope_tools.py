@@ -50,9 +50,10 @@ async def scope_question(
     trade_offs (where the study leans in and what it pays for that: what
     you open with) and limitations (what the model does not capture: stated
     once, at the end), carriers with their rungs and whether each executes
-    here, carriers_needed (true when no carrier was named: relay the
-    approach, ask the user which technology they care about, offer
-    carrier_options, then call again with carriers), methods, and a
+    here, carriers_needed (true when no carrier was named: ask the user
+    which technology they care about, offering carrier_options or none in
+    particular, and call again with carriers only when they name one),
+    methods, and a
     plain_summary to relay. Or {"error": ..., "nearest_topic": ...} when no
     card fits.
 

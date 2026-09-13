@@ -191,8 +191,8 @@ limitations, the carrier cards the question or its `carriers` argument names, th
 over `knowledge_tools.py`'s impls; every topic can be modelled, the trade-offs are what the
 consultant opens with (where the study spends resolution, compute and scenarios), the limitations
 what it states once the tracker is complete, a data-quality flag is only an absent family the
-answer rests on, and a brief with `carriers_needed` tells it to ask the user which technology and
-dispatch again), `policy_researcher.py` (`research_policy`: coverage then rows, over
+answer rests on, and a brief with `carriers_needed` tells it to settle the tracker's `carriers`
+key: which technology, dispatching again with it, or none in particular, null), `policy_researcher.py` (`research_policy`: coverage then rows, over
 `policy_tools.py`'s impls, each item carrying the name, source URL, table and record id a Policy
 Context bullet needs; dispatched in pre-bundle from the tracker's `policy` key, the last scoping
 key, and at scoping only when the user raises a policy), `diagnostician.py` (`diagnose_run`: log tail, inspection, a dry-run-validated
