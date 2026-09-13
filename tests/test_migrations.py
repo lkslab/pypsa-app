@@ -72,6 +72,20 @@ def test_run_migrations_refuses_an_unknown_stamped_revision(
     assert "0008" in message  # the head this build knows
 
 
+def test_run_migrations_resets_on_unknown_revision_when_enabled(
+    db_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run_migrations()
+    with db_engine.begin() as conn:
+        conn.execute(text("ALTER TABLE users ADD COLUMN stray INTEGER"))
+        conn.execute(text("UPDATE alembic_version SET version_num = 'deadbeef'"))
+    monkeypatch.setattr(settings_module.settings, "db_reset_on_drift", True)
+
+    run_migrations()  # no raise: drops and rebuilds from scratch
+
+    verify_schema(db_engine)  # clean schema, stray column gone
+
+
 def _point_settings_at(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Local mode on a fresh sqlite under tmp_path, as the lifespan tests do."""
     monkeypatch.setattr(settings_module.settings, "mode", "local")
