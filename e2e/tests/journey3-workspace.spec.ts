@@ -120,8 +120,19 @@ test("a network opens from the list and as a tab in its project", async ({ page,
   // own page. No count or emptiness is asserted, other rows are expected.
   await page.goto("/networks")
   await page.getByPlaceholder("Search networks…").fill(networkName)
+
+  // The page's default lens is the map, and maplibre loads its tile-processing
+  // code as a separate worker script it resolves at runtime, a seam the bundler
+  // cannot see. When that script is missing from the build the request 404s and
+  // maplibre swallows the failure, leaving the network on a bare canvas. The
+  // worker response is the internal, deterministic thing to pin — never the
+  // external tile hosts.
+  const workerScript = page.waitForResponse(
+    (response) => response.url().includes("maplibre-gl-worker") && response.ok(),
+  )
   await page.getByRole("table").getByText(networkName, { exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/networks/${networkId}`))
+  expect((await workerScript).headers()["content-type"]).toContain("text/javascript")
 
   // The routed page, not the whole shell. The app nests a <main> for the routed
   // outlet (components/shell/AppShell.tsx) inside the sidebar's own
