@@ -47,9 +47,10 @@ async def scope_question(
     aviation demand), and the methods the topic names. Returns a brief:
     data_quality (every family's worst grade, and flags only where data the
     answer rests on is absent, usually none), the topic's approach,
-    trade_offs (where the study leans in and what it pays for that: what
-    you open with) and limitations (what the model does not capture: stated
-    once, at the end), carriers with their rungs and whether each executes
+    trade_offs (where the study leans in and what it pays for that: raised
+    at the question each bears on) and limitations (what the model does not
+    capture: stated once, at the end), carriers with their rungs and whether
+    each executes
     here, carriers_needed (true when no carrier was named: ask the user
     which technology they care about, offering carrier_options or none in
     particular, and call again with carriers only when they name one),

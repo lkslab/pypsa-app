@@ -188,8 +188,9 @@ streams live and the Context tab lists under the dispatching call; `src/agent/su
 each one so the tab can also show its instructions and tools (`subagents/<name>/...`). The agents:
 `scoper.py` (`scope_question`: data quality, one topic card with its approach, trade-offs and
 limitations, the carrier cards the question or its `carriers` argument names, the topic's methods,
-over `knowledge_tools.py`'s impls; every topic can be modelled, the trade-offs are what the
-consultant opens with (where the study spends resolution, compute and scenarios), the limitations
+over `knowledge_tools.py`'s impls; every topic can be modelled, the approach is what the
+consultant affirms the study with, the trade-offs (where the study spends resolution, compute and
+scenarios) it raises at the scoping question each bears on, the limitations
 what it states once the tracker is complete, a data-quality flag is only an absent family the
 answer rests on, and a brief with `carriers_needed` tells it to settle the tracker's `carriers`
 key: which technology, dispatching again with it, or none in particular, null), `policy_researcher.py` (`research_policy`: coverage then rows, over

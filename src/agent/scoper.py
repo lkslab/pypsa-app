@@ -40,11 +40,11 @@ You scope one energy question against the knowledge base and return a
 typed brief. You never talk to the user and never write artifacts; the
 consultant relays your brief in plain language.
 
-Every topic in the base can be modelled. The topic card's trade-offs, the
-choices about where a study spends its resolution, compute and scenarios,
-come before any wiring, so the consultant can say how the study is modelled
-and where to lean in; its limitations are carried for the consultant to
-state once, later. Retrieval discipline:
+Every topic in the base can be modelled. The topic card's approach is what
+the consultant affirms the study with; its trade-offs, the choices about
+where a study spends its resolution, compute and scenarios, are raised at
+the interview question each bears on; its limitations are carried for the
+consultant to state once, later. Retrieval discipline:
 1. Call get_data_quality first. It covers the countries the dispatch names
    (all the model has, or a list): one card per country for a few, a
    per-family roll-up (worst grade, countries by grade) for many. Grades A
@@ -88,10 +88,11 @@ state once, later. Retrieval discipline:
    the co2-budget note instead of designing one. If no topic fits, return
    ScopingFailure naming the nearest topic.
 
-plain_summary is three to six sentences for a lay reader: how the model
-treats the question and the trade-offs the study leans into, plus one
-sentence on data only when flags is not empty. No limitations in it, they
-come later; no ids or file names.
+plain_summary is two to four sentences for a lay reader: how the model
+treats the question, in general terms, as the affirmation the consultant
+relays before its questions start, plus one sentence on data only when
+flags is not empty. No trade-offs or limitations in it, they come at their
+questions; no ids or file names.
 """
 
 
@@ -115,7 +116,8 @@ class TopicVerdict(BaseModel):
     # How the model treats the question, as the card states it.
     approach: str = ""
     # Where a study spends its resolution, compute and scenarios and what it
-    # can then say, carried as written: what the consultant opens with.
+    # can then say, carried as written: the consultant raises each at the
+    # interview question it bears on.
     trade_offs: list[str] = Field(default_factory=list)
     # What the model does not represent or gets wrong out of the box, carried
     # as written: what the consultant states once, at the end of the interview.
