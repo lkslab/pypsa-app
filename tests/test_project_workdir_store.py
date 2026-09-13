@@ -892,7 +892,7 @@ def test_create_project_route_leaves_only_the_app_dir(app_factory) -> None:
     workdir = settings.projects_path / project_id
     # The app-owned container exists the moment the row does, no clone needed.
     assert (workdir / ".pypsa-app" / "project.json").is_file()
-    # But no workflow content: the clone still needs an empty-of-repo target.
+    # But no workflow content yet, the clone still needs an empty-of-repo target.
     assert not (workdir / ".git").exists()
 
 

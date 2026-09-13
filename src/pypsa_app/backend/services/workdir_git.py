@@ -204,7 +204,7 @@ def _default_branch(dest: Path, url: str, env: dict[str, str]) -> str:
     )
     for line in result.stdout.splitlines():
         if line.startswith("ref:"):
-            # Line shape is "ref: <symref> HEAD"; the symref is a refs/heads/ path.
+            # The line reads `ref: <symref> HEAD`, symref a refs/heads/ path.
             return line.split()[1].removeprefix("refs/heads/")
     msg = f"could not resolve the default branch of {url}"
     raise GitError(msg)
@@ -213,30 +213,22 @@ def _default_branch(dest: Path, url: str, env: dict[str, str]) -> str:
 def clone_repo(url: str, dest: Path, ref: str | None = None) -> None:
     """Populate dest from url at ref, creating the parent directory.
 
-    `git init` + fetch rather than `git clone`: a provisioned project's
-    `.pypsa-app/` container exists in `dest` before its first clone
-    (`services.project.create_project` creates it eagerly), and `git clone`
-    refuses a non-empty destination. Initializing in place needs no such
-    guarantee — only the fetched objects and refs land under `dest/.git`, so
-    a pre-existing `.pypsa-app/` is left untouched.
+    Uses `git init` plus fetch instead of `git clone`, since a provisioned
+    project's `.pypsa-app/` container may already exist under dest and `git
+    clone` refuses a non-empty destination. Only the fetched objects and refs
+    land under `dest/.git`, so a pre-existing `.pypsa-app/` is left untouched.
 
-    ref may be a branch, tag, or commit sha: fetched by name, then checked out
-    detached, since a plain `--branch` clone only accepts a branch or tag,
-    never a sha. When ref is None, the remote's default branch is resolved
-    first (`_default_branch`) and fetched the same way, landing on the same
-    commit a plain `git clone` would have, detached rather than on that
-    branch. Terminal prompts are disabled (`run_git`'s standing behavior), so
-    a private url fails instead of hanging a background flow on a credential
-    prompt. A configured default-repo token rides every network call (the
-    default-branch lookup and the fetch) in the env (`clone_auth_env`), never
-    in argv or on disk.
+    ref may be a branch, tag, or commit sha, fetched by name and checked out
+    detached, since a plain `--branch` clone only accepts a branch or tag.
+    When ref is None, `_default_branch` resolves the remote's default branch
+    first. Terminal prompts stay disabled (`run_git`'s standing behavior), so
+    a private url fails instead of hanging on a credential prompt, and the
+    default-repo token rides every network call through the env
+    (`clone_auth_env`), never argv or disk.
 
-    A failure partway through (a bad ref, an unreachable url) removes
-    `dest/.git` before re-raising, so a half-initialized repo never wedges a
-    retry: left behind, its mere existence would make `clone_workspace`'s
-    "is there a `.git` already" check treat the clone as already under way
-    forever. `.pypsa-app/`, which may already sit in `dest` from project
-    creation, is never touched by this cleanup.
+    On failure, `dest/.git` is removed before re-raising, so a retry never
+    finds a stale `.git` and treats the clone as already under way. A
+    pre-existing `.pypsa-app/` is left untouched by this cleanup.
     """
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.mkdir(exist_ok=True)

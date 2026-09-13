@@ -221,10 +221,8 @@ def _submit(client: TestClient, project_id: str) -> str:
         if project.workflow_url is None:
             origin = local_git_origin()
             clone = provisioned_dir(project_id)
-            # The project's app dir already exists (created eagerly at
-            # project creation), so this goes through the same clone helper
-            # the app uses rather than a raw `git clone`, which refuses a
-            # non-empty destination.
+            # The app dir already exists from project creation, so a raw
+            # `git clone` would refuse it. Use the app's own clone helper.
             workdir_git.clone_repo(origin, clone)
             head_sha = subprocess.run(
                 ["git", "rev-parse", "HEAD"],
@@ -397,8 +395,8 @@ def test_upload_before_the_workspace_exists_is_409(local_app: TestClient) -> Non
     )
 
     assert res.status_code == 409, res.text
-    # An early write would leave the clone a non-empty-of-content target it
-    # refuses; the eagerly-created app dir is the only thing there.
+    # An early write would leave a non-empty-of-content target the clone
+    # refuses. The eagerly-created app dir is the only thing there.
     workdir = provisioned_dir(project_id)
     assert [p.name for p in workdir.iterdir()] == [".pypsa-app"]
 

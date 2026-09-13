@@ -3,8 +3,8 @@
 Most tools call the pypsa-app API. The exec tools additionally run commands
 through the executor seam inside the session's project directory, and are hidden
 unless the turn carries both an exec config and a project. create_workspace is
-the exception: it only queues an app-owned Prefect git clone, not unsandboxed
-exec, so it is hidden only for lack of a project.
+the exception, since it only queues an app-owned Prefect git clone, not
+unsandboxed exec, so it is hidden only for lack of a project.
 """
 
 import logging
@@ -74,7 +74,7 @@ async def _project_present(
     """Hide create_workspace unless the turn has a project.
 
     Unlike the other exec tools, create_workspace only queues an app-owned
-    Prefect git clone; it needs no exec config to be safe to expose.
+    Prefect git clone, so it needs no exec config to be safe to expose.
     """
     return tool_def if ctx.deps.project is not None else None
 

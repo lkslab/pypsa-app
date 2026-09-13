@@ -92,8 +92,7 @@ def dir_holds_only_app_dir(path: Path) -> bool:
     """True when `path` is absent or holds nothing but the app-owned dir.
 
     A provisioned project's `.pypsa-app/` container exists before its first
-    clone, so an empty-of-workflow-content target is never a literally empty
-    directory; this is what "clonable into" means for such a project.
+    clone, so this counts as empty for cloning purposes.
     """
     if not path.is_dir():
         return True
@@ -162,7 +161,7 @@ def create_session_dir(project: Project, session_id: uuid.UUID) -> Path:
     """Create a session's dir and return it. No clone gate.
 
     The app-owned container (`ensure_app_dir`) exists from project creation,
-    and a session works against it directly -- unlike a bundle run, a plain
+    and a session works against it directly. Unlike a bundle run, a plain
     session never folds config into the workflow checkout, so it needs no
     clone first.
     """
@@ -183,8 +182,8 @@ def bundle_run_reldir(session_id: uuid.UUID, index: int) -> str:
 def bundle_run_dir(project: Project, session_id: uuid.UUID, index: int) -> Path:
     """Create and return one bundle run's dir under its session.
 
-    Gated on the checkout, unlike `create_session_dir`: a bundle run folds
-    config into the workflow, so it genuinely needs the checkout.
+    Gated on the checkout, unlike `create_session_dir`, since a bundle run
+    folds config into the workflow and genuinely needs it.
     """
     if project.path is None and not has_workflow_clone(project):
         msg = "workspace not ready"
@@ -234,7 +233,7 @@ def _validate_variant_name(variant: str) -> None:
 def write_baseline_config(project: Project, variant: str, text: str) -> str:
     """Write a baseline config overlay under the app-owned tree.
 
-    Gated on the checkout the same way `bundle_run_dir` is: a provisioned
+    Gated on the checkout the same way `bundle_run_dir` is. A provisioned
     project needs its clone first, a registered directory never does.
     """
     _validate_variant_name(variant)

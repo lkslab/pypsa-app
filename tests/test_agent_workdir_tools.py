@@ -547,7 +547,7 @@ EXEC_TOOLS = {
 
 async def test_create_workspace_visible_without_exec_config(deps: TurnDeps) -> None:
     """create_workspace only queues an app-owned clone, so it stays available
-    with a project even when exec is off; the exec-only tools stay hidden."""
+    with a project even when exec is off. The exec-only tools stay hidden."""
     deps.exec_config = None
 
     names = await tool_names(deps)

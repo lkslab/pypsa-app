@@ -136,8 +136,8 @@ def test_create_leaves_an_app_dir_with_no_workflow_clone(
     app: FastAPI, db: Session
 ) -> None:
     """A provisioned project's `.pypsa-app/` container exists the moment the row
-    does, with no clone: the assistant's artifacts work before any workspace is
-    materialized.
+    does, with no clone needed, so the assistant's artifacts work before any
+    workspace is materialized.
     """
     client = TestClient(app)
 

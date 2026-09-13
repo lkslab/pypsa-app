@@ -372,13 +372,12 @@ def test_clone_repo_into_a_dir_holding_only_the_app_dir_keeps_it(
 def test_clone_repo_cleans_up_git_dir_on_failure_and_keeps_app_dir(
     tmp_path: Path,
 ) -> None:
-    """A failed fetch (here, a ref that doesn't exist on the remote) must not
-    wedge the destination: a half-initialized `.git` with no commit would make
-    `clone_workspace`'s `(dest / ".git").is_dir()` guard treat the clone as
-    already under way forever, and a raw `git init` retry would then hit
-    "remote origin already exists". `.pypsa-app/`, already sitting in `dest`
-    before this first (failing) attempt, must survive untouched, and a second
-    attempt into the same dir must succeed cleanly.
+    """A failed fetch (a ref that doesn't exist on the remote) must not wedge
+    the destination. A half-initialized `.git` with no commit would make
+    `clone_workspace` treat the clone as already under way forever, and a
+    retry would then hit `remote origin already exists`. `.pypsa-app/` must
+    survive untouched, and a second attempt into the same dir must succeed
+    cleanly.
     """
     origin = tmp_path / "origin"
     origin.mkdir()

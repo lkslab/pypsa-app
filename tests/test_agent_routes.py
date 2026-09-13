@@ -320,7 +320,7 @@ def test_create_session_creates_its_dir_eagerly(
     agent_client: TestClient, db: Session
 ) -> None:
     """A session with a project gets its `sessions/{id}/` dir at create time,
-    with no clone gate: report.md/tracker.yaml are usable from turn one."""
+    with no clone gate. report.md/tracker.yaml are usable from turn one."""
     r = agent_client.post(f"{AGENT_PREFIX}/sessions/", json={"name": "chat"})
     assert r.status_code == 201, r.text
     session_id = uuid.UUID(r.json()["id"])
