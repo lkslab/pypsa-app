@@ -6,7 +6,7 @@ from fastapi import APIRouter, FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 from pypsa_app.backend.errors import DomainError
-from pypsa_app.backend.services.snakedispatch import SnakedispatchError
+from pypsa_app.backend.services.compute import ComputeError
 from pypsa_app.backend.utils.errors import sanitize_task_error
 from pypsa_app.backend.utils.validation import InvalidPathError
 
@@ -82,8 +82,8 @@ def test_str_of_a_domain_error_is_its_detail() -> None:
     assert str(exc) == exc.detail == "nope"
 
 
-def test_sanitize_task_error_returns_the_snakedispatch_detail() -> None:
-    assert sanitize_task_error(SnakedispatchError(503, "x")) == "x"
+def test_sanitize_task_error_returns_the_compute_error_detail() -> None:
+    assert sanitize_task_error(ComputeError(503, "x")) == "x"
 
 
 def test_sanitize_task_error_returns_the_invalid_path_detail() -> None:

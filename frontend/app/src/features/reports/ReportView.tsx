@@ -31,7 +31,7 @@ import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { DetailSkeleton } from "@/components/skeletons"
 import { useNetwork, useReport } from "@/lib/api/queries"
-import { useMayWrite } from "@/stores/auth"
+import { canEdit } from "@/lib/roles"
 import { showDialog } from "@/stores/dialogs"
 import { useTabField } from "@/stores/tab-context"
 import { AttachNetworksDialog } from "./AttachNetworksDialog"
@@ -62,7 +62,6 @@ export default function ReportView({
   unavailable: (error: unknown, retry: () => void) => ReactNode
 }) {
   const { data: fetched, isLoading, error, refetch } = useReport(reportId)
-  const mayWrite = useMayWrite()
   // The block the dialog is configuring, reached from a widget's toolbar. The
   // editor holds the text, so a save goes back through the fence it came from.
   const [editing, setEditing] = useState<ChartBlock | KpiBlock | null>(null)
@@ -84,8 +83,8 @@ export default function ReportView({
   }
   if (!report) return <DetailSkeleton />
 
-  // Reports are authored, not shared: only the owner edits.
-  const editable = mayWrite(report.owner.username)
+  // Reports are authored by an editor or owner. A viewer only reads.
+  const editable = canEdit(report.effective_role)
   // Nobody who cannot write gets an editor, so there is nothing to toggle either.
   const effectiveMode: Mode = editable ? mode : "read"
   const networkIds = report.network_ids

@@ -22,11 +22,12 @@ from pypsa_app.backend.models import (
     SnakedispatchBackend,
     User,
     UserRole,
+    UserStatus,
 )
+from pypsa_app.backend.services import run_storage
 from pypsa_app.backend.services.agent import history as build_history_module
 from pypsa_app.backend.services.agent import resume as resume_module
-
-pytestmark = pytest.mark.prefect
+from tests.helpers.networks import add_network as _add_network_row
 
 
 @pytest.fixture
@@ -35,7 +36,11 @@ def app(app_factory) -> FastAPI:
 
 
 def add_user(db: Session) -> User:
-    user = User(username=f"u-{uuid.uuid4().hex[:8]}", role=UserRole.USER)
+    user = User(
+        username=f"u-{uuid.uuid4().hex[:8]}",
+        role=UserRole.MEMBER,
+        status=UserStatus.ACTIVE,
+    )
     db.add(user)
     db.commit()
     return user
@@ -57,7 +62,7 @@ def add_project(db: Session, owner: User) -> Project:
 
 
 def add_session(db: Session, user: User) -> AgentSession:
-    session = AgentSession(user_id=user.id)
+    session = AgentSession(user_id=user.id, project_id=add_project(db, user).id)
     db.add(session)
     db.commit()
     return session
@@ -75,13 +80,14 @@ def add_run(
     kind: str = "study",
     configfile: str | None = None,
 ) -> Run:
+    """Without ``project_id`` a fresh project is created; runs require one."""
     run_id = uuid.uuid4()
     run = Run(
         id=run_id,
-        snakedispatch_job_id=run_id if backend_id else None,
+        git_sha=("a" * 40) if backend_id else None,
         user_id=user.id,
         backend_id=backend_id,
-        project_id=project_id,
+        project_id=project_id or add_project(db, user).id,
         workflow="pypsa-eur",
         status=status,
         exit_code=exit_code,
@@ -104,16 +110,11 @@ def add_message(
 
 
 def add_network(db: Session, *, user: User, run: Run, name: str) -> Network:
-    network = Network(
-        user_id=user.id,
-        source_run_id=run.id,
-        name=name,
-        filename=f"{name}.nc",
-        record_path=f"/tmp/{uuid.uuid4().hex}",
-    )
-    db.add(network)
-    db.commit()
-    return network
+    """Like the shared factory, but builds its own project from ``user`` and
+    links the network back to ``run`` (source_run_id), the linkage this
+    module's resume tests exercise."""
+    project = add_project(db, user)
+    return _add_network_row(db, project, user=user, name=name, source_run_id=run.id)
 
 
 # --- find_pending_resumes -------------------------------------------------
@@ -327,6 +328,10 @@ def test_resume_passes_prompt_and_history_built_by_build_history(
 def test_resume_failed_run_includes_log_tail(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """The log tail comes from the app-side console log
+    (``services/run_storage.py``), the same file the flow appended to while
+    it ran, local or HPC alike.
+    """
     calls = _capture_start_turn(app, monkeypatch)
     user = add_user(db)
     backend = add_backend(db)
@@ -341,21 +346,7 @@ def test_resume_failed_run_includes_log_tail(
         project_id=project.id,
         exit_code=1,
     )
-
-    class _Client:
-        def tail(self, job_id: str, workdir: str, stream: str, offset: int):
-            assert stream == "console"
-            if offset == 0:
-                return {
-                    "data": "line one\nboom: it failed\n",
-                    "next_offset": 24,
-                    "exited": False,
-                }
-            return {"data": "", "next_offset": offset, "exited": False}
-
-    monkeypatch.setattr(
-        app.state.backend_registry, "get_client", lambda _bid: _Client()
-    )
+    run_storage.append_console(run.id, "line one\nboom: it failed\n")
 
     asyncio.run(
         resume_module.start_resume_turn(
@@ -371,77 +362,21 @@ def test_resume_failed_run_includes_log_tail(
     assert len(calls) == 1
 
 
-def test_resume_failed_run_log_tail_does_not_follow_a_still_running_job(
+def test_resume_failed_run_log_tail_degrades_without_a_log_file(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A CRASHED/FAILED row can be a *forced* terminal the reconcile poller
-    wrote while the remote launcher job is still alive (a lost heartbeat,
-    RUN_MAX_DURATION). The log tail must consume what is there and stop,
-    never polling a job that never reports ``exited``, or this resume turn
-    hangs forever."""
+    """A run that crashed before it ever wrote a console log degrades to a
+    note rather than failing the whole resume turn."""
     _capture_start_turn(app, monkeypatch)
     user = add_user(db)
-    backend = add_backend(db)
-    project = add_project(db, user)
     session = add_session(db, user)
     run = add_run(
         db,
         user=user,
         status=RunStatus.CRASHED,
         session_id=session.id,
-        backend_id=backend.id,
-        project_id=project.id,
         exit_code=None,
     )
-
-    class _StillRunningClient:
-        def __init__(self) -> None:
-            self.calls = 0
-
-        def tail(self, job_id: str, workdir: str, stream: str, offset: int):
-            self.calls += 1
-            if self.calls > 2:
-                msg = "must not keep polling a still-running job"
-                raise AssertionError(msg)
-            if self.calls == 1:
-                return {"data": "still going\n", "next_offset": 12, "exited": False}
-            return {"data": "", "next_offset": 12, "exited": False}
-
-    monkeypatch.setattr(
-        app.state.backend_registry,
-        "get_client",
-        lambda _bid: _StillRunningClient(),
-    )
-
-    asyncio.run(
-        resume_module.start_resume_turn(
-            run.id, app.state.backend_registry, app.state.turns
-        )
-    )
-
-    session = db.get(AgentSession, session.id)
-    db.refresh(session)
-    text = session.messages[0].parts["parts"][0]["text"]
-    assert "still going" in text
-
-
-def test_resume_failed_run_log_fetch_failure_degrades(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _capture_start_turn(app, monkeypatch)
-    user = add_user(db)
-    backend = add_backend(db)
-    session = add_session(db, user)
-    run = add_run(
-        db,
-        user=user,
-        status=RunStatus.CRASHED,
-        session_id=session.id,
-        backend_id=backend.id,
-        exit_code=1,
-    )
-
-    monkeypatch.setattr(app.state.backend_registry, "get_client", lambda _bid: None)
 
     asyncio.run(
         resume_module.start_resume_turn(
@@ -453,58 +388,6 @@ def test_resume_failed_run_log_fetch_failure_degrades(
     db.refresh(session)
     text = session.messages[0].parts["parts"][0]["text"]
     assert "logs unavailable" in text
-
-
-def test_resume_failed_local_run_reads_the_log_tail_from_prefect(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A local run has no Snakedispatch client; its log lives in Prefect."""
-    from prefect import flow, get_run_logger
-    from prefect.client.orchestration import get_client
-    from prefect.flow_engine import run_flow
-
-    @flow(name="test-agent-resume-log-flow")
-    def _failing_flow() -> None:
-        get_run_logger().info("boom: it failed")
-        msg = "boom"
-        raise RuntimeError(msg)
-
-    with get_client(sync_client=True) as client:
-        flow_run = client.create_flow_run(_failing_flow)
-    try:
-        run_flow(_failing_flow, flow_run=flow_run)
-    except RuntimeError:
-        pass
-
-    calls = _capture_start_turn(app, monkeypatch)
-    user = add_user(db)
-    session = add_session(db, user)
-    run_id = flow_run.id
-    run = Run(
-        id=run_id,
-        snakedispatch_job_id=None,
-        user_id=user.id,
-        backend_id=None,
-        workflow="pypsa-eur",
-        status=RunStatus.FAILED,
-        exit_code=1,
-        agent_session_id=session.id,
-    )
-    db.add(run)
-    db.commit()
-
-    asyncio.run(
-        resume_module.start_resume_turn(
-            run.id, app.state.backend_registry, app.state.turns
-        )
-    )
-
-    session = db.get(AgentSession, session.id)
-    db.refresh(session)
-    text = session.messages[0].parts["parts"][0]["text"]
-    assert "Recent logs:" in text
-    assert "boom: it failed" in text
-    assert len(calls) == 1
 
 
 def test_resume_deleted_session_is_skipped(

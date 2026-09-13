@@ -617,6 +617,17 @@
       ],
       "title": "Completed At"
      },
+     "error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Error"
+     },
      "exit_code": {
       "anyOf": [
        {
@@ -627,6 +638,16 @@
        }
       ],
       "title": "Exit Code"
+     },
+     "failed_job": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/RunJobFailure"
+       },
+       {
+        "type": "null"
+       }
+      ]
      },
      "jobs_finished": {
       "anyOf": [
@@ -648,6 +669,17 @@
       "title": "Status",
       "type": "string"
      },
+     "status_reason": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Status Reason"
+     },
      "total_job_count": {
       "anyOf": [
        {
@@ -667,7 +699,52 @@
     "title": "AgentRunStatusResponse",
     "type": "object"
    },
+   "AgentSessionAdminResponse": {
+    "description": "One session as the admin listing sees it, identity and placement, no messages.",
+    "properties": {
+     "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     },
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "project_id": {
+      "format": "uuid",
+      "title": "Project Id",
+      "type": "string"
+     },
+     "updated_at": {
+      "format": "date-time",
+      "title": "Updated At",
+      "type": "string"
+     },
+     "user_id": {
+      "format": "uuid",
+      "title": "User Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "project_id",
+     "user_id",
+     "created_at",
+     "updated_at"
+    ],
+    "title": "AgentSessionAdminResponse",
+    "type": "object"
+   },
    "AgentSessionCreate": {
+    "description": "A null ``project_id`` lands the session in the caller's personal project.",
     "properties": {
      "instructions": {
       "anyOf": [
@@ -714,6 +791,26 @@
      }
     },
     "title": "AgentSessionCreate",
+    "type": "object"
+   },
+   "AgentSessionListResponse": {
+    "properties": {
+     "data": {
+      "items": {
+       "$ref": "#/components/schemas/AgentSessionAdminResponse"
+      },
+      "title": "Data",
+      "type": "array"
+     },
+     "meta": {
+      "$ref": "#/components/schemas/ListMeta"
+     }
+    },
+    "required": [
+     "data",
+     "meta"
+    ],
+    "title": "AgentSessionListResponse",
     "type": "object"
    },
    "AgentSessionResponse": {
@@ -765,16 +862,9 @@
       ]
      },
      "project_id": {
-      "anyOf": [
-       {
-        "format": "uuid",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Project Id"
+      "format": "uuid",
+      "title": "Project Id",
+      "type": "string"
      },
      "updated_at": {
       "format": "date-time",
@@ -786,6 +876,7 @@
      "id",
      "name",
      "model",
+     "project_id",
      "created_at",
      "updated_at"
     ],
@@ -793,7 +884,7 @@
     "type": "object"
    },
    "AgentSessionUpdate": {
-    "description": "Null model resets the session to the instance default.\n\nAn omitted ``project_id`` leaves the attachment alone, null detaches.\nAn omitted ``instructions`` leaves it alone, null clears it, the same\nomitted-vs-null contract as ``project_id``.\nA null ``name`` is a no-op; only a real value renames.",
+    "description": "Null model resets the session to the instance default.\n\nA session's project is fixed at creation, so there is no ``project_id``\nhere. An omitted ``instructions`` leaves it alone, null clears it. A null\n``name`` is a no-op; only a real value renames.",
     "properties": {
      "instructions": {
       "anyOf": [
@@ -830,18 +921,6 @@
        }
       ],
       "title": "Name"
-     },
-     "project_id": {
-      "anyOf": [
-       {
-        "format": "uuid",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Project Id"
      }
     },
     "title": "AgentSessionUpdate",
@@ -991,6 +1070,10 @@
       "title": "Password Login Enabled",
       "type": "boolean"
      },
+     "registration_approval": {
+      "title": "Registration Approval",
+      "type": "boolean"
+     },
      "registration_enabled": {
       "title": "Registration Enabled",
       "type": "boolean"
@@ -1003,6 +1086,7 @@
     "required": [
      "enabled",
      "registration_enabled",
+     "registration_approval",
      "setup_required",
      "password_login_enabled",
      "oidc_enabled",
@@ -1167,6 +1251,18 @@
    },
    "Body_create_network_from_url_api_v1_networks_from_url_post": {
     "properties": {
+     "project_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Project Id"
+     },
      "url": {
       "format": "uri",
       "maxLength": 2083,
@@ -1187,6 +1283,18 @@
       "contentMediaType": "application/octet-stream",
       "title": "File",
       "type": "string"
+     },
+     "project_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Project Id"
      }
     },
     "required": [
@@ -2349,46 +2457,6 @@
     "title": "MessageResponse",
     "type": "object"
    },
-   "NetworkAdminUpdate": {
-    "description": "Admin-only fields.\n\nNo ``project_id``: filing a row under a project is the owner's call, so\nadvertising the field here would only promise something the handler drops.",
-    "properties": {
-     "name": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Name"
-     },
-     "user_id": {
-      "anyOf": [
-       {
-        "format": "uuid",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "User Id"
-     },
-     "visibility": {
-      "anyOf": [
-       {
-        "$ref": "#/components/schemas/Visibility"
-       },
-       {
-        "type": "null"
-       }
-      ]
-     }
-    },
-    "title": "NetworkAdminUpdate",
-    "type": "object"
-   },
    "NetworkCacheStatsResponse": {
     "properties": {
      "cached_networks": {
@@ -2504,6 +2572,18 @@
      "path": {
       "title": "Path",
       "type": "string"
+     },
+     "project_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Project Id"
      }
     },
     "required": [
@@ -2544,9 +2624,8 @@
        }
       ]
      },
-     "effective_visibility": {
-      "$ref": "#/components/schemas/Visibility",
-      "default": "private"
+     "effective_role": {
+      "$ref": "#/components/schemas/ProjectRole"
      },
      "facets": {
       "anyOf": [
@@ -2596,16 +2675,9 @@
       "$ref": "#/components/schemas/UserPublicResponse"
      },
      "project_id": {
-      "anyOf": [
-       {
-        "format": "uuid",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Project Id"
+      "format": "uuid",
+      "title": "Project Id",
+      "type": "string"
      },
      "record_missing": {
       "default": false,
@@ -2679,23 +2751,21 @@
        }
       ],
       "title": "Update History"
-     },
-     "visibility": {
-      "$ref": "#/components/schemas/Visibility",
-      "default": "private"
      }
     },
     "required": [
      "id",
      "created_at",
      "filename",
-     "owner"
+     "owner",
+     "project_id",
+     "effective_role"
     ],
     "title": "NetworkResponse",
     "type": "object"
    },
    "NetworkUpdate": {
-    "description": "Fields any network owner can update.\n\nAn omitted ``project_id`` leaves the attachment alone, null detaches.",
+    "description": "The one field an editor can change directly. A network's project is\nfixed at creation, so moving it between projects is not exposed here.",
     "properties": {
      "name": {
       "anyOf": [
@@ -2707,28 +2777,6 @@
        }
       ],
       "title": "Name"
-     },
-     "project_id": {
-      "anyOf": [
-       {
-        "format": "uuid",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Project Id"
-     },
-     "visibility": {
-      "anyOf": [
-       {
-        "$ref": "#/components/schemas/Visibility"
-       },
-       {
-        "type": "null"
-       }
-      ]
      }
     },
     "title": "NetworkUpdate",
@@ -2948,10 +2996,6 @@
       "minLength": 1,
       "title": "Name",
       "type": "string"
-     },
-     "visibility": {
-      "$ref": "#/components/schemas/Visibility",
-      "default": "private"
      }
     },
     "required": [
@@ -3091,7 +3135,7 @@
     "type": "object"
    },
    "ProjectResponse": {
-    "description": "Project API response",
+    "description": "Project API response.\n\nA project can have multiple owners under membership roles, so there is\nno ``user_id`` field. Ownership is expressed per caller as\n``effective_role`` and ``via_admin``.",
     "properties": {
      "created_at": {
       "format": "date-time",
@@ -3109,10 +3153,23 @@
       ],
       "title": "Description"
      },
+     "effective_role": {
+      "$ref": "#/components/schemas/ProjectRole"
+     },
      "id": {
       "format": "uuid",
       "title": "Id",
       "type": "string"
+     },
+     "instance_visible": {
+      "default": false,
+      "title": "Instance Visible",
+      "type": "boolean"
+     },
+     "is_personal": {
+      "default": false,
+      "title": "Is Personal",
+      "type": "boolean"
      },
      "name": {
       "title": "Name",
@@ -3139,14 +3196,10 @@
       "title": "Updated At",
       "type": "string"
      },
-     "user_id": {
-      "format": "uuid",
-      "title": "User Id",
-      "type": "string"
-     },
-     "visibility": {
-      "$ref": "#/components/schemas/Visibility",
-      "default": "private"
+     "via_admin": {
+      "default": false,
+      "title": "Via Admin",
+      "type": "boolean"
      },
      "workflow_ref": {
       "anyOf": [
@@ -3184,13 +3237,23 @@
     },
     "required": [
      "id",
-     "user_id",
      "name",
+     "effective_role",
      "created_at",
      "updated_at"
     ],
     "title": "ProjectResponse",
     "type": "object"
+   },
+   "ProjectRole": {
+    "description": "A user's project-scoped role, gating what they may do within it.\n\nRanked viewer < editor < owner, always resolved per user and project\nrather than read off a row directly.",
+    "enum": [
+     "owner",
+     "editor",
+     "viewer"
+    ],
+    "title": "ProjectRole",
+    "type": "string"
    },
    "ProjectRunRef": {
     "properties": {
@@ -3259,6 +3322,17 @@
       ],
       "title": "Description"
      },
+     "instance_visible": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Instance Visible"
+     },
      "name": {
       "anyOf": [
        {
@@ -3271,16 +3345,6 @@
        }
       ],
       "title": "Name"
-     },
-     "visibility": {
-      "anyOf": [
-       {
-        "$ref": "#/components/schemas/Visibility"
-       },
-       {
-        "type": "null"
-       }
-      ]
      }
     },
     "title": "ProjectUpdate",
@@ -3466,6 +3530,9 @@
       "title": "Created At",
       "type": "string"
      },
+     "effective_role": {
+      "$ref": "#/components/schemas/ProjectRole"
+     },
      "id": {
       "format": "uuid",
       "title": "Id",
@@ -3487,16 +3554,9 @@
       "$ref": "#/components/schemas/UserPublicResponse"
      },
      "project_id": {
-      "anyOf": [
-       {
-        "format": "uuid",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Project Id"
+      "format": "uuid",
+      "title": "Project Id",
+      "type": "string"
      },
      "updated_at": {
       "format": "date-time",
@@ -3510,6 +3570,8 @@
      "owner",
      "network_ids",
      "content",
+     "project_id",
+     "effective_role",
      "created_at",
      "updated_at"
     ],
@@ -3517,7 +3579,7 @@
     "type": "object"
    },
    "ReportUpdate": {
-    "description": "A save, carrying the updated_at it was based on as a concurrency token.",
+    "description": "A save, carrying the updated_at it was based on as a concurrency token.\n\nA report's project is fixed at creation, so there is no ``project_id``\nfield here.",
     "properties": {
      "content": {
       "anyOf": [
@@ -3555,18 +3617,6 @@
       ],
       "title": "Network Ids"
      },
-     "project_id": {
-      "anyOf": [
-       {
-        "format": "uuid",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Project Id"
-     },
      "updated_at": {
       "format": "date-time",
       "title": "Updated At",
@@ -3579,33 +3629,88 @@
     "title": "ReportUpdate",
     "type": "object"
    },
-   "RunAdminUpdate": {
-    "description": "No ``project_id``: filing a run under a project is the owner's call.",
+   "RuleAggregate": {
+    "description": "Per-rule roll-up of a run's job rows.",
     "properties": {
-     "user_id": {
+     "completed": {
+      "title": "Completed",
+      "type": "integer"
+     },
+     "cpu_seconds": {
       "anyOf": [
        {
-        "format": "uuid",
-        "type": "string"
+        "type": "number"
        },
        {
         "type": "null"
        }
       ],
-      "title": "User Id"
+      "title": "Cpu Seconds"
      },
-     "visibility": {
+     "failed": {
+      "title": "Failed",
+      "type": "integer"
+     },
+     "jobs": {
+      "title": "Jobs",
+      "type": "integer"
+     },
+     "mem_mb_requested_max": {
       "anyOf": [
        {
-        "$ref": "#/components/schemas/Visibility"
+        "type": "number"
        },
        {
         "type": "null"
        }
-      ]
+      ],
+      "title": "Mem Mb Requested Max"
+     },
+     "peak_rss_mb": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Peak Rss Mb"
+     },
+     "rule": {
+      "title": "Rule",
+      "type": "string"
+     },
+     "wall_max_seconds": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Wall Max Seconds"
+     },
+     "wall_total_seconds": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Wall Total Seconds"
      }
     },
-    "title": "RunAdminUpdate",
+    "required": [
+     "rule",
+     "jobs",
+     "completed",
+     "failed"
+    ],
+    "title": "RuleAggregate",
     "type": "object"
    },
    "RunCreate": {
@@ -3686,17 +3791,313 @@
       ],
       "description": "Additional snakemake arguments appended to the backend's execution defaults. No need to pass own execution defaults like `--cores` or `--profile`.",
       "title": "Snakemake Args"
-     },
-     "visibility": {
-      "$ref": "#/components/schemas/Visibility",
-      "default": "private",
-      "description": "Who can see this run. Public runs are visible to all logged-in users. Private runs only to you."
      }
     },
     "required": [
      "project_id"
     ],
     "title": "RunCreate",
+    "type": "object"
+   },
+   "RunJobFailure": {
+    "description": "Summary of a run's earliest failed job, surfaced on ``RunResponse``.\n\n``from_attributes`` so it validates straight off a ``RunJob`` ORM row\n(``Run.failed_job``'s return type), field-for-field the same names as\n``RunJobResponse``.",
+    "properties": {
+     "error_message": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Error Message"
+     },
+     "log_path": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Log Path"
+     },
+     "rule": {
+      "title": "Rule",
+      "type": "string"
+     },
+     "snakemake_job_id": {
+      "title": "Snakemake Job Id",
+      "type": "integer"
+     },
+     "traceback": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Traceback"
+     },
+     "wildcards": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Wildcards"
+     }
+    },
+    "required": [
+     "snakemake_job_id",
+     "rule"
+    ],
+    "title": "RunJobFailure",
+    "type": "object"
+   },
+   "RunJobResponse": {
+    "description": "One ``run_jobs`` row, everything but its own and its run's id.",
+    "properties": {
+     "benchmark_path": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Benchmark Path"
+     },
+     "cpu_seconds": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cpu Seconds"
+     },
+     "error_message": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Error Message"
+     },
+     "finished_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Finished At"
+     },
+     "io_in_mb": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Io In Mb"
+     },
+     "io_out_mb": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Io Out Mb"
+     },
+     "log_path": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Log Path"
+     },
+     "max_rss_mb": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Max Rss Mb"
+     },
+     "resources": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Resources"
+     },
+     "rule": {
+      "title": "Rule",
+      "type": "string"
+     },
+     "shellcmd": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Shellcmd"
+     },
+     "snakemake_job_id": {
+      "title": "Snakemake Job Id",
+      "type": "integer"
+     },
+     "started_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Started At"
+     },
+     "status": {
+      "$ref": "#/components/schemas/RunJobStatus"
+     },
+     "threads": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Threads"
+     },
+     "traceback": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Traceback"
+     },
+     "wall_seconds": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Wall Seconds"
+     },
+     "wildcards": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Wildcards"
+     }
+    },
+    "required": [
+     "snakemake_job_id",
+     "rule",
+     "status"
+    ],
+    "title": "RunJobResponse",
+    "type": "object"
+   },
+   "RunJobStatus": {
+    "description": "Coarse status of one Snakemake job within a run.",
+    "enum": [
+     "QUEUED",
+     "RUNNING",
+     "COMPLETED",
+     "FAILED"
+    ],
+    "title": "RunJobStatus",
+    "type": "string"
+   },
+   "RunJobsResponse": {
+    "description": "``GET /runs/{run_id}/jobs`` payload: rows, per-rule aggregates, DAG.",
+    "properties": {
+     "jobs": {
+      "items": {
+       "$ref": "#/components/schemas/RunJobResponse"
+      },
+      "title": "Jobs",
+      "type": "array"
+     },
+     "rulegraph": {
+      "anyOf": [
+       {},
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Rulegraph"
+     },
+     "rules": {
+      "items": {
+       "$ref": "#/components/schemas/RuleAggregate"
+      },
+      "title": "Rules",
+      "type": "array"
+     }
+    },
+    "required": [
+     "jobs",
+     "rules"
+    ],
+    "title": "RunJobsResponse",
     "type": "object"
    },
    "RunListMeta": {
@@ -3956,9 +4357,19 @@
       "title": "Created At",
       "type": "string"
      },
-     "effective_visibility": {
-      "$ref": "#/components/schemas/Visibility",
-      "default": "private"
+     "effective_role": {
+      "$ref": "#/components/schemas/ProjectRole"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Error"
      },
      "exit_code": {
       "anyOf": [
@@ -3984,6 +4395,16 @@
        }
       ],
       "title": "Extra Files"
+     },
+     "failed_job": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/RunJobFailure"
+       },
+       {
+        "type": "null"
+       }
+      ]
      },
      "git_dirty": {
       "anyOf": [
@@ -4061,16 +4482,9 @@
       "$ref": "#/components/schemas/UserPublicResponse"
      },
      "project_id": {
-      "anyOf": [
-       {
-        "format": "uuid",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Project Id"
+      "format": "uuid",
+      "title": "Project Id",
+      "type": "string"
      },
      "snakemake_args": {
       "anyOf": [
@@ -4123,10 +4537,6 @@
       ],
       "title": "Total Job Count"
      },
-     "visibility": {
-      "$ref": "#/components/schemas/Visibility",
-      "default": "private"
-     },
      "workflow": {
       "title": "Workflow",
       "type": "string"
@@ -4136,6 +4546,8 @@
      "id",
      "status",
      "owner",
+     "project_id",
+     "effective_role",
      "backend",
      "created_at",
      "workflow"
@@ -4144,7 +4556,7 @@
     "type": "object"
    },
    "RunStatus": {
-    "description": "Coarse run status, shared by every execution backend.\n\nSnakedispatch's JobStatus and Prefect's StateType each collapse onto these\nsix members through the mapping tables in ``services/run_status.py``,\nrather than the app tracking either vocabulary's finer-grained states.",
+    "description": "Coarse run status, shared by every execution backend.\n\nThe launcher's job state and Prefect's StateType each collapse onto these\nsix members through the mapping tables in ``services/run_status.py``,\nrather than the app tracking either vocabulary's finer-grained states.",
     "enum": [
      "QUEUED",
      "RUNNING",
@@ -4202,9 +4614,8 @@
       "title": "Created At",
       "type": "string"
      },
-     "effective_visibility": {
-      "$ref": "#/components/schemas/Visibility",
-      "default": "private"
+     "effective_role": {
+      "$ref": "#/components/schemas/ProjectRole"
      },
      "exit_code": {
       "anyOf": [
@@ -4285,16 +4696,9 @@
       "$ref": "#/components/schemas/UserPublicResponse"
      },
      "project_id": {
-      "anyOf": [
-       {
-        "format": "uuid",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Project Id"
+      "format": "uuid",
+      "title": "Project Id",
+      "type": "string"
      },
      "started_at": {
       "anyOf": [
@@ -4333,10 +4737,6 @@
       ],
       "title": "Total Job Count"
      },
-     "visibility": {
-      "$ref": "#/components/schemas/Visibility",
-      "default": "private"
-     },
      "workflow": {
       "title": "Workflow",
       "type": "string"
@@ -4346,40 +4746,13 @@
      "id",
      "status",
      "owner",
+     "project_id",
+     "effective_role",
      "backend",
      "created_at",
      "workflow"
     ],
     "title": "RunSummary",
-    "type": "object"
-   },
-   "RunUpdate": {
-    "description": "An omitted ``project_id`` leaves the attachment alone, null detaches.",
-    "properties": {
-     "project_id": {
-      "anyOf": [
-       {
-        "format": "uuid",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Project Id"
-     },
-     "visibility": {
-      "anyOf": [
-       {
-        "$ref": "#/components/schemas/Visibility"
-       },
-       {
-        "type": "null"
-       }
-      ]
-     }
-    },
-    "title": "RunUpdate",
     "type": "object"
    },
    "Section": {
@@ -4804,7 +5177,7 @@
      },
      "role": {
       "$ref": "#/components/schemas/UserRole",
-      "default": "user"
+      "default": "member"
      },
      "username": {
       "maxLength": 255,
@@ -4931,6 +5304,10 @@
       "title": "Role",
       "type": "string"
      },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     },
      "username": {
       "title": "Username",
       "type": "string"
@@ -4940,17 +5317,17 @@
      "id",
      "username",
      "role",
+     "status",
      "created_at"
     ],
     "title": "UserResponse",
     "type": "object"
    },
    "UserRole": {
-    "description": "User roles for access control",
+    "description": "A user's instance-wide admin role, distinct from account status.\n\nA disabled admin still carries the ADMIN role, it just cannot sign in.",
     "enum": [
      "admin",
-     "user",
-     "pending"
+     "member"
     ],
     "title": "UserRole",
     "type": "string"
@@ -5150,15 +5527,6 @@
     ],
     "title": "VersionResponse",
     "type": "object"
-   },
-   "Visibility": {
-    "description": "Resource visibility options for access control",
-    "enum": [
-     "public",
-     "private"
-    ],
-    "title": "Visibility",
-    "type": "string"
    },
    "WorkdirEntryResponse": {
     "description": "One child of a listed workdir directory, keyed by its relative path.",
@@ -5650,7 +6018,7 @@
   },
   "/api/v1/admin/networks": {
    "get": {
-    "description": "List ALL networks (admin only).\n\nDelegates to the shared list service, which already skips the visibility\nfilter for NETWORKS_MANAGE_ALL holders.",
+    "description": "List every network (admin only), regardless of project membership.",
     "operationId": "list_all_networks_api_v1_admin_networks_get",
     "parameters": [
      {
@@ -5801,58 +6169,6 @@
     "tags": [
      "admin"
     ]
-   },
-   "patch": {
-    "description": "Update network properties (admin only) - can change owner, visibility, name",
-    "operationId": "update_network_admin_api_v1_admin_networks__network_id__patch",
-    "parameters": [
-     {
-      "in": "path",
-      "name": "network_id",
-      "required": true,
-      "schema": {
-       "format": "uuid",
-       "title": "Network Id",
-       "type": "string"
-      }
-     }
-    ],
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/NetworkAdminUpdate"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/NetworkResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Update Network Admin",
-    "tags": [
-     "admin"
-    ]
    }
   },
   "/api/v1/admin/permissions": {
@@ -5879,7 +6195,7 @@
   },
   "/api/v1/admin/runs": {
    "get": {
-    "description": "List ALL runs (admin only).\n\nDelegates to the shared list service, which already skips the visibility\nfilter for RUNS_MANAGE_ALL holders.",
+    "description": "List every run (admin only), regardless of project membership.",
     "operationId": "list_all_runs_api_v1_admin_runs_get",
     "parameters": [
      {
@@ -6030,38 +6346,97 @@
     "tags": [
      "admin"
     ]
-   },
-   "patch": {
-    "description": "Update run properties (admin only) - can change owner, visibility",
-    "operationId": "update_run_admin_api_v1_admin_runs__run_id__patch",
+   }
+  },
+  "/api/v1/admin/sessions": {
+   "get": {
+    "description": "List every assistant session (admin only), across every user and project.\n\nIdentity and placement only, never a session's messages.",
+    "operationId": "list_all_sessions_api_v1_admin_sessions_get",
     "parameters": [
      {
-      "in": "path",
-      "name": "run_id",
-      "required": true,
+      "in": "query",
+      "name": "offset",
+      "required": false,
       "schema": {
-       "format": "uuid",
-       "title": "Run Id",
-       "type": "string"
+       "default": 0,
+       "minimum": 0,
+       "title": "Offset",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 100,
+       "maximum": 500,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "sort_by",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Sort By"
+      }
+     },
+     {
+      "in": "query",
+      "name": "sort_dir",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "enum": [
+          "asc",
+          "desc"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Sort Dir"
+      }
+     },
+     {
+      "description": "JSON-encoded FilterAst (see backend.filters).",
+      "in": "query",
+      "name": "filter_q",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "JSON-encoded FilterAst (see backend.filters).",
+       "title": "Filter Q"
       }
      }
     ],
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/RunAdminUpdate"
-       }
-      }
-     },
-     "required": true
-    },
     "responses": {
      "200": {
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/RunResponse"
+         "$ref": "#/components/schemas/AgentSessionListResponse"
         }
        }
       },
@@ -6078,7 +6453,44 @@
       "description": "Validation Error"
      }
     },
-    "summary": "Update Run Admin",
+    "summary": "List All Sessions",
+    "tags": [
+     "admin"
+    ]
+   }
+  },
+  "/api/v1/admin/sessions/{session_id}": {
+   "delete": {
+    "description": "Delete any assistant session (admin only).",
+    "operationId": "delete_session_admin_api_v1_admin_sessions__session_id__delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Session Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Delete Session Admin",
     "tags": [
      "admin"
     ]
@@ -6195,7 +6607,7 @@
     ]
    },
    "post": {
-    "description": "Create an active user with a password. USER or ADMIN only.",
+    "description": "Create an active user with a password. MEMBER or ADMIN, admin's choice.",
     "operationId": "create_user_api_v1_admin_users_post",
     "requestBody": {
      "content": {
@@ -6531,10 +6943,10 @@
     ]
    }
   },
-  "/api/v1/admin/users/{user_id}/deactivate": {
+  "/api/v1/admin/users/{user_id}/disable": {
    "post": {
-    "description": "Block a user's login by moving them to pending. Also serves as reject.",
-    "operationId": "deactivate_user_api_v1_admin_users__user_id__deactivate_post",
+    "description": "Block a user's login and revoke their sessions. Also serves as reject.",
+    "operationId": "disable_user_api_v1_admin_users__user_id__disable_post",
     "parameters": [
      {
       "description": "User UUID",
@@ -6550,7 +6962,14 @@
      }
     ],
     "responses": {
-     "204": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/UserResponse"
+        }
+       }
+      },
       "description": "Successful Response"
      },
      "422": {
@@ -6564,7 +6983,53 @@
       "description": "Validation Error"
      }
     },
-    "summary": "Deactivate User",
+    "summary": "Disable User",
+    "tags": [
+     "admin"
+    ]
+   }
+  },
+  "/api/v1/admin/users/{user_id}/enable": {
+   "post": {
+    "description": "Return a disabled user to active.",
+    "operationId": "enable_user_api_v1_admin_users__user_id__enable_post",
+    "parameters": [
+     {
+      "description": "User UUID",
+      "in": "path",
+      "name": "user_id",
+      "required": true,
+      "schema": {
+       "description": "User UUID",
+       "format": "uuid",
+       "title": "User Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/UserResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Enable User",
     "tags": [
      "admin"
     ]
@@ -7226,7 +7691,7 @@
   },
   "/api/v1/agent/networks": {
    "get": {
-    "description": "Minimal network listing for the agent, scoped to the session's project.\n\nA project and its contents share one owner, so the project filter alone is\nalready owner scoped. Sessions outside a project see everything they own.",
+    "description": "Minimal network listing for the agent, scoped to the session's project.",
     "operationId": "list_agent_networks_api_v1_agent_networks_get",
     "parameters": [
      {
@@ -7541,6 +8006,7 @@
     ]
    },
    "post": {
+    "description": "Create a session in ``body.project_id``, the caller's personal project\nwhen omitted. Either way requires EDITOR there, a viewer of an explicit\nproject gets 403, a stranger's project id gets 404.",
     "operationId": "create_session_api_v1_agent_sessions__post",
     "requestBody": {
      "content": {
@@ -7669,7 +8135,7 @@
   },
   "/api/v1/agent/sessions/{session_id}/artifacts/check": {
    "get": {
-    "description": "Run the report and tracker checks at stage, for an owner or reader.\n\nRegistered ahead of ``/artifacts/{name}`` so check is never swallowed as\nan artifact name.",
+    "description": "Run the report and tracker checks at stage, owner only.\n\nRegistered ahead of ``/artifacts/{name}`` so check is never swallowed as\nan artifact name.",
     "operationId": "check_session_artifacts_api_v1_agent_sessions__session_id__artifacts_check_get",
     "parameters": [
      {
@@ -7728,7 +8194,7 @@
   },
   "/api/v1/agent/sessions/{session_id}/artifacts/{name}": {
    "get": {
-    "description": "Peek a session artifact for an owner or reader, never scaffolding it.\n\nUnlike the model's own back-channel read, an observer leaves no trace.\nA fresh report.md/tracker.yaml stay unwritten.",
+    "description": "Peek a session artifact, owner only, never scaffolding it.\n\nUnlike the model's own back-channel read, an observer leaves no trace.\nA fresh report.md/tracker.yaml stay unwritten.",
     "operationId": "get_session_artifact_api_v1_agent_sessions__session_id__artifacts__name__get",
     "parameters": [
      {
@@ -7829,7 +8295,7 @@
   },
   "/api/v1/agent/sessions/{session_id}/events": {
    "get": {
-    "description": "SSE for one turn. Replays the buffer, or a bare done for finished turns.\n\nA missing buffer with a message still marked \"streaming\" means the turn was\norphaned, most likely by a process restart mid-turn: nothing will ever fill\nthe buffer or move the row past \"streaming\" again. Self-heal it to\n\"interrupted\" here so a client that resumes on load gets a terminal status\ninstead of re-arming the same stuck id forever. Only the owner heals it, so a\nreader who reached the session through a public project cannot write to it.",
+    "description": "SSE for one turn. Replays the buffer, or a bare done for finished turns.\n\nA missing buffer with a message still marked \"streaming\" means the turn was\norphaned, most likely by a process restart mid-turn: nothing will ever fill\nthe buffer or move the row past \"streaming\" again. Self-heal it to\n\"interrupted\" here so a client that resumes on load gets a terminal status\ninstead of re-arming the same stuck id forever.",
     "operationId": "stream_events_api_v1_agent_sessions__session_id__events_get",
     "parameters": [
      {
@@ -7881,7 +8347,7 @@
   },
   "/api/v1/agent/sessions/{session_id}/figures/{figure_id}": {
    "get": {
-    "description": "Serve a figure a turn stored under this session, readable like its messages.\n\nSandboxed on an opaque origin so an agent-authored `<script>` in the HTML\nor SVG cannot read the app's cookies or DOM. SVG needs the same sandbox\nas HTML since a directly opened SVG runs its scripts too.",
+    "description": "Serve a figure a turn stored under this session, owner only like its messages.\n\nSandboxed on an opaque origin so an agent-authored `<script>` in the HTML\nor SVG cannot read the app's cookies or DOM. SVG needs the same sandbox\nas HTML since a directly opened SVG runs its scripts too.",
     "operationId": "get_agent_figure_api_v1_agent_sessions__session_id__figures__figure_id__get",
     "parameters": [
      {
@@ -8033,7 +8499,7 @@
     ]
    },
    "post": {
-    "description": "Async on purpose. turns.start needs the running event loop, and a sync\nroute would execute in a threadpool thread without one. Every DB touch\nbehind the refusals and the new message pair happens in `open_turn`,\noff the loop.",
+    "description": "Async on purpose. turns.start needs the running event loop, and a sync\nroute would execute in a threadpool thread without one. Every DB touch\nbehind the refusals and the new message pair happens in `open_turn`,\noff the loop.\n\nStarting a turn demands EDITOR on the session's project, not just\nownership. A caller demoted to viewer since the session was created still\nowns the session but gets 403 here.",
     "operationId": "post_message_api_v1_agent_sessions__session_id__messages_post",
     "parameters": [
      {
@@ -8488,7 +8954,7 @@
     ]
    },
    "post": {
-    "description": "Accept a network file upload and enqueue import as a background task.",
+    "description": "Accept a network file upload and enqueue import as a background task.\n\nLands in the caller's personal project unless ``project_id`` names another\none the caller can edit.",
     "operationId": "upload_network_api_v1_networks__post",
     "requestBody": {
      "content": {
@@ -8530,7 +8996,7 @@
   },
   "/api/v1/networks/from-url": {
    "post": {
-    "description": "Enqueue a task to download ``url`` and import it as a network.",
+    "description": "Enqueue a task to download ``url`` and import it as a network.\n\nLands in the caller's personal project unless ``project_id`` names another\none the caller can edit.",
     "operationId": "create_network_from_url_api_v1_networks_from_url_post",
     "requestBody": {
      "content": {
@@ -8572,7 +9038,7 @@
   },
   "/api/v1/networks/register": {
    "post": {
-    "description": "Adopt a network file on this machine, reading it where it lies.\n\nRegistering a path already known re-reads the file onto its existing row, so\nthe same call both adds a network and picks up an edit to one.",
+    "description": "Adopt a network file on this machine, reading it where it lies.\n\nRegistering a path already known re-reads the file onto its existing row,\nso the same call both adds a network and picks up an edit to one. Lands in\nthe caller's personal project unless ``project_id`` names another one the\ncaller can edit.",
     "operationId": "register_network_api_v1_networks_register_post",
     "requestBody": {
      "content": {
@@ -8702,7 +9168,7 @@
     ]
    },
    "patch": {
-    "description": "Update network properties. Only owner or admin can update.",
+    "description": "Update network properties. Demands EDITOR on the network's project.",
     "operationId": "update_network_api_v1_networks__network_id__patch",
     "parameters": [
      {
@@ -9162,7 +9628,7 @@
    },
    "post": {
     "description": "Create a project owned by the caller.",
-    "operationId": "create_project_api_v1_projects__post",
+    "operationId": "create_project_endpoint_api_v1_projects__post",
     "requestBody": {
      "content": {
       "application/json": {
@@ -9195,7 +9661,7 @@
       "description": "Validation Error"
      }
     },
-    "summary": "Create Project",
+    "summary": "Create Project Endpoint",
     "tags": [
      "projects"
     ]
@@ -9255,7 +9721,7 @@
   },
   "/api/v1/projects/register": {
    "post": {
-    "description": "Adopt a local directory as a project, cloning a workflow into it first.\n\nWithout a workflow this is synchronous, the directory is already a\ncheckout. With one, the clone runs as a background task and the response\nis the usual queued envelope.",
+    "description": "Adopt a local directory as a project, cloning a workflow into it first.\n\nWithout a workflow this is synchronous, the directory is already a\ncheckout. With one, the clone runs as a background task and the response\nis the usual queued envelope. Either way the caller ends up an owner, so\nthe response's access can be a plain OWNER role.",
     "operationId": "register_project_api_v1_projects_register_post",
     "requestBody": {
      "content": {
@@ -9307,7 +9773,7 @@
   },
   "/api/v1/projects/{project_id}": {
    "delete": {
-    "description": "Delete a project and everything in it.\n\nA registered project's directory is the user's, so deleting one only\nforgets it, the rows go and nothing inside the directory is touched.",
+    "description": "Delete a project and everything in it.\n\nA registered project's directory is the user's, so deleting one only\nforgets it, the rows go and nothing inside the directory is touched. A\npersonal project refuses instead, since it cascades away with the user\nrather than being deleted on its own.",
     "operationId": "delete_project_api_v1_projects__project_id__delete",
     "parameters": [
      {
@@ -9395,7 +9861,7 @@
     ]
    },
    "patch": {
-    "description": "Update project properties. Only owner or admin can update.",
+    "description": "Update project properties. Owner (or admin) only.\n\nA personal project's name cannot be changed, only its description and\ninstance_visible.",
     "operationId": "update_project_api_v1_projects__project_id__patch",
     "parameters": [
      {
@@ -10051,7 +10517,7 @@
   },
   "/api/v1/reports/": {
    "get": {
-    "description": "Reports the caller may read, newest first. Scoped to a network if given.",
+    "description": "Reports visible to the caller, newest first. Scoped to a network if given.\n\nVisibility follows only the report's own project, not the networks it\nreferences.",
     "operationId": "list_reports_api_v1_reports__get",
     "parameters": [
      {
@@ -10124,7 +10590,7 @@
     ]
    },
    "post": {
-    "description": "Create a report in a project the caller owns, over networks they can read.\n\nOmitting ``content`` asks for the default template \u2014 this endpoint is the\ntemplate mechanism, so there is nothing else to keep in step with it.",
+    "description": "Create a report in a project the caller can edit, over networks they can view.\n\nOmitting ``content`` asks for the default template \u2014 this endpoint is the\ntemplate mechanism, so there is nothing else to keep in step with it.",
     "operationId": "create_report_api_v1_reports__post",
     "requestBody": {
      "content": {
@@ -10417,7 +10883,7 @@
     ]
    },
    "post": {
-    "description": "Submit a new run inside its project's workdir.\n\nA provisioned project runs its pinned workflow, a registered one the\nuser's own checkout in place. One creation path for every backend:\n``dispatch_run`` picks the flow that executes it (in-process for local,\nthrough Snakedispatch for anything else).",
+    "description": "Submit a new run inside its project's workdir.\n\nDemands EDITOR on ``body.project_id``. A provisioned project runs its\npinned workflow, a registered one the user's own checkout in place. One\ncreation path for every backend: every run is the same Prefect flow\n(``tasks/run_flow.py``) over the ``ComputeBackend`` resolved for it,\nin-process for local, over Snakedispatch's HTTP routes for anything else.",
     "operationId": "create_run_api_v1_runs__post",
     "requestBody": {
      "content": {
@@ -10529,7 +10995,7 @@
     ]
    },
    "get": {
-    "description": "Get run detail.\n\nOnly a local run refreshes its job counts here. An HPC run's counts come\nfrom the wrapper flow's own poll tick instead, so this route never\ntouches the Snakedispatch client.",
+    "description": "Get run detail, read straight off the row.\n\nProgress, job counts and status all come off the run's own flow\n(``tasks/run_flow.py``, with the reconcile poller as crash net), so this\nnever refreshes anything live.",
     "operationId": "get_run_api_v1_runs__run_id__get",
     "parameters": [
      {
@@ -10571,65 +11037,11 @@
     "tags": [
      "runs"
     ]
-   },
-   "patch": {
-    "description": "Update run properties. Only owner or admin can update.",
-    "operationId": "update_run_api_v1_runs__run_id__patch",
-    "parameters": [
-     {
-      "description": "Run UUID",
-      "in": "path",
-      "name": "run_id",
-      "required": true,
-      "schema": {
-       "description": "Run UUID",
-       "format": "uuid",
-       "title": "Run Id",
-       "type": "string"
-      }
-     }
-    ],
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/RunUpdate"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/RunResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Update Run",
-    "tags": [
-     "runs"
-    ]
    }
   },
   "/api/v1/runs/{run_id}/cancel": {
    "post": {
-    "description": "Cancel a running run. Keeps the record visible.\n\nEvery run, local or HPC, executes as a Prefect flow now, so stopping that\nflow is what actually tears down execution either way \u2014 the flow's own\nteardown does the process killing (local) or the remote cancel (HPC's\n``finally``). The Snakedispatch cancel below is a courtesy on top of that\nfor an HPC run, best-effort: the flow's own poll loop would eventually\ngive up on a 404'd job regardless.",
+    "description": "Cancel a running run. Keeps the record visible.\n\nEvery run, local or HPC, executes as a Prefect flow now, so stopping that\nflow is what actually tears down execution either way \u2014 the flow's own\n``finally`` does the process killing (local) or the remote cancel (HPC).\n``run_control.cancel_run`` settles the row and hands back its callback,\nsent here once the response itself has gone out.",
     "operationId": "cancel_run_api_v1_runs__run_id__cancel_post",
     "parameters": [
      {
@@ -10765,9 +11177,55 @@
     ]
    }
   },
+  "/api/v1/runs/{run_id}/jobs": {
+   "get": {
+    "description": "Every ``run_jobs`` row for this run, plus per-rule aggregates and the DAG.\n\nOne query over the projected rows (``services/run_record.py``), identical\nfor a live and a finished run.",
+    "operationId": "get_run_jobs_api_v1_runs__run_id__jobs_get",
+    "parameters": [
+     {
+      "description": "Run UUID",
+      "in": "path",
+      "name": "run_id",
+      "required": true,
+      "schema": {
+       "description": "Run UUID",
+       "format": "uuid",
+       "title": "Run Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RunJobsResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Run Jobs",
+    "tags": [
+     "runs"
+    ]
+   }
+  },
   "/api/v1/runs/{run_id}/logs": {
    "get": {
-    "description": "Stream live logs via SSE, or plain text with ?format=text.\n\nA local run has no Snakedispatch client to ask. Its logs live in Prefect,\nkeyed by the run's own id. An HPC run with no job id yet is mid-dispatch,\nso this waits for the id rather than falling into the Prefect branch,\nwhere it would stay for the run's whole life since callers open this\nstream once on mount and never re-branch.",
+    "description": "Stream the run's app-side console log via SSE, or plain text with\n?format=text.\n\nReads only ``services/run_logs.py``'s tail over the log file the flow\nitself appended to (``services/run_storage.py``) plus the row's own\nstatus; no backend and no Prefect involved. A run that has not launched\nyet streams an empty file until its row turns terminal or lines land.",
     "operationId": "stream_run_logs_api_v1_runs__run_id__logs_get",
     "parameters": [
      {
@@ -10897,54 +11355,6 @@
      }
     },
     "summary": "Download Run Output",
-    "tags": [
-     "runs"
-    ]
-   }
-  },
-  "/api/v1/runs/{run_id}/workflow": {
-   "get": {
-    "description": "Get workflow metadata (DAG, rules, jobs, errors) for a run.\n\nBranches on the run's backend, not job-id presence. An HPC run with no\njob id yet is mid-dispatch, not local, and must not read whatever the\nproject's local snkmt database happens to hold from an unrelated local\nrun. A single GET, polled by the frontend, so a pre-submit HPC run simply\n404s until the wrapper flow's submit call lands rather than waiting here.\n\nThe stateless launcher carries no DAG/rules data of its own (it only\ntracks one job's console and events streams), so an HPC run has no\nsubstitute for this yet, 404 same as a run with no data at all.",
-    "operationId": "get_run_workflow_api_v1_runs__run_id__workflow_get",
-    "parameters": [
-     {
-      "description": "Run UUID",
-      "in": "path",
-      "name": "run_id",
-      "required": true,
-      "schema": {
-       "description": "Run UUID",
-       "format": "uuid",
-       "title": "Run Id",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "additionalProperties": true,
-         "title": "Response Get Run Workflow Api V1 Runs  Run Id  Workflow Get",
-         "type": "object"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Get Run Workflow",
     "tags": [
      "runs"
     ]

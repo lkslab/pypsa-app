@@ -10,6 +10,7 @@
  * one left out.
  */
 import type { QueryClient } from "@tanstack/react-query"
+import type { AdminSessionListParams } from "./admin"
 import type { ComponentParams, NetworkListParams } from "./networks"
 import type { ProjectListParams } from "./projects"
 import type { RunListParams } from "./runs"
@@ -65,9 +66,9 @@ export const keys = {
   runs: () => ["runs"],
   runsList: (params: RunListParams) => ["runs", params],
   run: (id: string | undefined) => ["run", id],
+  runJobs: (id: string | undefined) => ["run", id, "jobs"],
   runConfig: (id: string | undefined) => ["run-config", id],
   runConfigDeviations: (id: string | undefined) => ["run", id, "config-deviations"],
-  runWorkflow: (id: string | undefined) => ["run-workflow", id],
   backends: () => ["backends"],
 
   adminNetworks: () => ["admin", "networks"],
@@ -77,6 +78,8 @@ export const keys = {
   adminUsers: () => ["admin", "users"],
   adminBackends: () => ["admin", "backends"],
   adminUserStats: (userId: string | undefined) => ["admin", "user-stats", userId],
+  adminSessions: () => ["admin", "sessions"],
+  adminSessionsList: (params: AdminSessionListParams) => ["admin", "sessions", params],
 
   agentSessions: () => ["agent-sessions"],
   agentSessionsList: (filterQ: string | undefined) => ["agent-sessions", filterQ ?? null],

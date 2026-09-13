@@ -1,4 +1,7 @@
-"""Assistant chat sessions. Owner-only, refusals are 404 like other resources."""
+"""Assistant chat sessions. Private to their creator, everyone else including
+admins gets 404 on the ordinary routes. A project's other members and
+editors reach a session's project-scoped side effects through the back
+channel instead, gated by role rather than ownership."""
 
 import json
 import uuid
@@ -12,22 +15,20 @@ from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
 from pypsa_app.backend.api.deps import (
-    UNSET,
     get_active_user,
     get_db,
     get_turn_registry,
-    resolve_project_assignment,
+    resolve_access,
+    resolve_owner_project,
 )
 from pypsa_app.backend.filters import FieldSpec, apply_filter_to_query, project_coercer
 from pypsa_app.backend.models import (
     AgentMessage,
     AgentSession,
-    Permission,
+    ProjectRole,
     Run,
     User,
-    Visibility,
 )
-from pypsa_app.backend.permissions import has_permission
 from pypsa_app.backend.referee.verdict import Stage
 from pypsa_app.backend.schemas.agent import (
     AgentArtifactCheckResponse,
@@ -55,42 +56,20 @@ from pypsa_app.backend.services.agent.figures import (
 )
 from pypsa_app.backend.services.agent.session import delete_agent_session, open_turn
 from pypsa_app.backend.services.agent.turns import TurnRegistry
-from pypsa_app.backend.services.project_workdir import (
-    WorkspaceNotReadyError,
-    project_dir,
-)
+from pypsa_app.backend.services.project_workdir import create_session_dir, project_dir
 from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
 
 router = APIRouter()
 
 
-def _owned_session(db: Session, user: User, session_id: uuid.UUID) -> AgentSession:
-    """The session, for writes. Owner only, whatever project it sits in."""
-    session = db.get(AgentSession, session_id)
-    if session is None or session.user_id != user.id:
-        raise HTTPException(404, "Session not found")
-    return session
+def _own_session(db: Session, user: User, session_id: uuid.UUID) -> AgentSession:
+    """The session, 404 unless the caller created it.
 
-
-def _readable_session(db: Session, user: User, session_id: uuid.UUID) -> AgentSession:
-    """The session, for reads. A public project opens it to everyone.
-
-    Detached again it is the owner's alone, since a session carries no
-    visibility of its own to fall back to.
+    Ownership is private even to an admin. Admin listing and delete live in
+    ``routes/admin/sessions.py`` instead.
     """
     session = db.get(AgentSession, session_id)
-    if session is None:
-        raise HTTPException(404, "Session not found")
-    readable = (
-        session.user_id == user.id
-        or has_permission(user, Permission.PROJECTS_MANAGE_ALL)
-        or (
-            session.project_id is not None
-            and session.project is not None
-            and session.project.visibility == Visibility.PUBLIC
-        )
-    )
-    if not readable:
+    if session is None or session.user_id != user.id:
         raise HTTPException(404, "Session not found")
     return session
 
@@ -150,20 +129,27 @@ def list_sessions(
 @router.post("/sessions/", response_model=AgentSessionResponse, status_code=201)
 def create_session(
     body: AgentSessionCreate,
+    request: Request,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
 ) -> AgentSession:
-    project = resolve_project_assignment(db, user, user.id, body)
+    """Create a session in ``body.project_id``, the caller's personal project
+    when omitted. Either way requires EDITOR there, a viewer of an explicit
+    project gets 403, a stranger's project id gets 404."""
+    project = resolve_owner_project(
+        db, user, body.project_id, ProjectRole.EDITOR, request=request
+    )
     session = AgentSession(
         user_id=user.id,
         name=body.name,
         model=_validated_model(db, body.model, user.id),
-        project_id=None if project is UNSET else project,
+        project_id=project.id,
         instructions=body.instructions or None,
     )
     db.add(session)
     db.commit()
     db.refresh(session)
+    create_session_dir(project, session.id)
     return session
 
 
@@ -174,19 +160,16 @@ def update_session(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
 ) -> AgentSession:
-    session = _owned_session(db, user, session_id)
+    session = _own_session(db, user, session_id)
     # A null name means nothing here, so only a real value renames.
     if "name" in body.model_fields_set and body.name is not None:
         session.name = body.name
     # Presence, not the value. A null model resets to the default, but an
-    # omitted one must survive a patch that only moves the session.
+    # omitted one must survive a patch that only renames or edits instructions.
     if "model" in body.model_fields_set:
         session.model = _validated_model(db, body.model, user.id)
-    project = resolve_project_assignment(db, user, session.user_id, body)
-    if project is not UNSET:
-        session.project_id = project
-    # Presence, not the value, mirroring project_id. Omitted leaves it alone,
-    # null or blank clears it.
+    # Presence, not the value, mirroring model. Omitted leaves it alone, null
+    # or blank clears it.
     if "instructions" in body.model_fields_set:
         session.instructions = body.instructions or None
     db.commit()
@@ -200,7 +183,7 @@ def delete_session(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
 ) -> None:
-    delete_agent_session(_owned_session(db, user, session_id), db)
+    delete_agent_session(_own_session(db, user, session_id), db)
 
 
 @router.get(
@@ -211,7 +194,7 @@ def list_messages(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
 ) -> list[AgentMessage]:
-    return list(_readable_session(db, user, session_id).messages)
+    return list(_own_session(db, user, session_id).messages)
 
 
 @router.get("/sessions/{session_id}/figures/{figure_id:path}")
@@ -221,17 +204,14 @@ def get_agent_figure(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
 ) -> FileResponse:
-    """Serve a figure a turn stored under this session, readable like its messages.
+    """Serve a figure a turn stored under this session, owner only like its messages.
 
     Sandboxed on an opaque origin so an agent-authored `<script>` in the HTML
     or SVG cannot read the app's cookies or DOM. SVG needs the same sandbox
     as HTML since a directly opened SVG runs its scripts too.
     """
-    session = _readable_session(db, user, session_id)
-    project = session.project
-    if project is None:
-        raise HTTPException(404, "Figure not found")
-    path = figure_path(project, session.id, figure_id)
+    session = _own_session(db, user, session_id)
+    path = figure_path(session.project, session.id, figure_id)
     if not path.is_file():
         raise HTTPException(404, "Figure not found")
     media_type = FIGURE_MEDIA[path.suffix]
@@ -256,7 +236,7 @@ def report_figure_render_failure(
 ) -> None:
     """The browser couldn't render a `figure.json`. Post an event so the next
     turn's history carries the failure. Owner only, like every other write here."""
-    session = _owned_session(db, user, session_id)
+    session = _own_session(db, user, session_id)
     record_render_failure(db, session, figure_id, body.error)
 
 
@@ -267,24 +247,19 @@ def check_session_artifacts(
     user: Annotated[User, Depends(get_active_user)],
     stage: Stage = "scoping",
 ) -> AgentArtifactCheckResponse:
-    """Run the report and tracker checks at stage, for an owner or reader.
+    """Run the report and tracker checks at stage, owner only.
 
     Registered ahead of ``/artifacts/{name}`` so check is never swallowed as
     an artifact name.
     """
-    session = _readable_session(db, user, session_id)
-    project = session.project
-    if project is None:
-        raise HTTPException(409, "Session has no project")
+    session = _own_session(db, user, session_id)
     run_prefix = (
         latest_bundle_run_id(db, session.id) if stage == "post-oracle" else None
     )
     try:
-        verdicts = check_artifacts(project, session.id, stage)
+        verdicts = check_artifacts(session.project, session.id, stage)
     except ArtifactError as exc:
         raise HTTPException(422, str(exc)) from exc
-    except WorkspaceNotReadyError as exc:
-        raise HTTPException(409, str(exc)) from exc
     report = verdicts["report.md"]
     tracker = verdicts["tracker.yaml"]
     return AgentArtifactCheckResponse(
@@ -303,17 +278,14 @@ def get_session_artifact(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
 ) -> ArtifactContent:
-    """Peek a session artifact for an owner or reader, never scaffolding it.
+    """Peek a session artifact, owner only, never scaffolding it.
 
     Unlike the model's own back-channel read, an observer leaves no trace.
     A fresh report.md/tracker.yaml stay unwritten.
     """
-    session = _readable_session(db, user, session_id)
-    project = session.project
-    if project is None:
-        raise HTTPException(409, "Session has no project")
+    session = _own_session(db, user, session_id)
     try:
-        content = peek_artifact(project, session.id, name)
+        content = peek_artifact(session.project, session.id, name)
     except ArtifactError as exc:
         raise HTTPException(404, "Unknown artifact") from exc
     if content is None:
@@ -333,8 +305,19 @@ async def post_message(
     """Async on purpose. turns.start needs the running event loop, and a sync
     route would execute in a threadpool thread without one. Every DB touch
     behind the refusals and the new message pair happens in `open_turn`,
-    off the loop."""
-    session = _owned_session(db, user, session_id)
+    off the loop.
+
+    Starting a turn demands EDITOR on the session's project, not just
+    ownership. A caller demoted to viewer since the session was created still
+    owns the session but gets 403 here."""
+    session = _own_session(db, user, session_id)
+    resolve_access(
+        user,
+        session.project,
+        ProjectRole.EDITOR,
+        not_found="Session not found",
+        request=request,
+    )
     # open_turn resolves the assistant's capability, which may fetch the
     # provider's model list; run_in_threadpool keeps that blocking call off the
     # event loop this async route runs on.
@@ -346,8 +329,8 @@ async def post_message(
         history=opened.history,
         prompt=body.content,
         project_id=session.project_id,
-        workflow_url=session.project.workflow_url if session.project else None,
-        workdir=project_dir(session.project) if session.project else None,
+        workflow_url=session.project.workflow_url,
+        workdir=project_dir(session.project),
         model=session.model,
         instructions=session.instructions,
         # In local mode the back-channel dials the address the browser reached
@@ -371,16 +354,15 @@ def stream_events(
     orphaned, most likely by a process restart mid-turn: nothing will ever fill
     the buffer or move the row past "streaming" again. Self-heal it to
     "interrupted" here so a client that resumes on load gets a terminal status
-    instead of re-arming the same stuck id forever. Only the owner heals it, so a
-    reader who reached the session through a public project cannot write to it.
+    instead of re-arming the same stuck id forever.
     """
-    session = _readable_session(db, user, session_id)
+    _own_session(db, user, session_id)
     row = db.get(AgentMessage, message)
     if row is None or row.session_id != session_id or row.role != "assistant":
         raise HTTPException(404, "Message not found")
 
     buffer = turns.get_buffer(message)
-    if buffer is None and row.status == "streaming" and session.user_id == user.id:
+    if buffer is None and row.status == "streaming":
         row.status = "interrupted"
         db.commit()
 
@@ -402,7 +384,7 @@ async def cancel(
     turns: Annotated[TurnRegistry, Depends(get_turn_registry)],
 ) -> dict[str, bool]:
     """Async so task.cancel() runs on the event loop that owns the task."""
-    session = _owned_session(db, user, session_id)
+    session = _own_session(db, user, session_id)
     cancelled = any(
         turns.cancel(m.id) for m in session.messages if m.status == "streaming"
     )

@@ -56,9 +56,9 @@ describe("keys", () => {
     expect(keys.runs()).toEqual(["runs"])
     expect(keys.runsList({ limit: 10 })).toEqual(["runs", { limit: 10 }])
     expect(keys.run("r1")).toEqual(["run", "r1"])
+    expect(keys.runJobs("r1")).toEqual(["run", "r1", "jobs"])
     expect(keys.runConfig("r1")).toEqual(["run-config", "r1"])
     expect(keys.runConfigDeviations("r1")).toEqual(["run", "r1", "config-deviations"])
-    expect(keys.runWorkflow("r1")).toEqual(["run-workflow", "r1"])
     expect(keys.backends()).toEqual(["backends"])
 
     expect(keys.adminNetworks()).toEqual(["admin", "networks"])

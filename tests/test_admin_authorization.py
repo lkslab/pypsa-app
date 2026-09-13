@@ -13,10 +13,10 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from pypsa_app.backend.api.deps import get_current_user_optional
 from pypsa_app.backend.api.routes.admin import router as admin_router
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import User, UserRole
+from pypsa_app.backend.models import User, UserRole, UserStatus
+from tests.helpers.users import anonymous, authenticate_as
 
 
 @pytest.fixture
@@ -27,31 +27,24 @@ def app(app_factory) -> FastAPI:
 @pytest.fixture
 def real_user_id(app: FastAPI) -> uuid.UUID:
     with new_session() as db:
-        user = User(username="target", role=UserRole.USER)
+        user = User(username="target", role=UserRole.MEMBER, status=UserStatus.ACTIVE)
         db.add(user)
         db.commit()
         return user.id
 
 
-def anonymous(app: FastAPI) -> None:
-    async def _none() -> None:
-        return None
-
-    app.dependency_overrides[get_current_user_optional] = _none
-
-
 def as_plain_user(app: FastAPI) -> None:
     with new_session() as db:
-        user = User(username=f"plain-{uuid.uuid4().hex[:6]}", role=UserRole.USER)
+        user = User(
+            username=f"plain-{uuid.uuid4().hex[:6]}",
+            role=UserRole.MEMBER,
+            status=UserStatus.ACTIVE,
+        )
         db.add(user)
         db.commit()
-        user_id = user.id
+        db.refresh(user)
 
-    async def _plain() -> User:
-        with new_session() as db:
-            return db.get(User, user_id)
-
-    app.dependency_overrides[get_current_user_optional] = _plain
+    authenticate_as(app, user)
 
 
 BACKEND_ROUTES = [

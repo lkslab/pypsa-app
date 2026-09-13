@@ -22,13 +22,32 @@ const projectList = (...names: [string, string][]) => ({
   data: names.map(([id, name]) => ({
     id,
     name,
-    user_id: "u1",
-    visibility: "private" as const,
+    effective_role: "owner" as const,
+    instance_visible: false,
+    is_personal: false,
+    via_admin: false,
     path_missing: false,
     created_at: "2026-01-01T00:00:00Z",
     updated_at: "2026-01-01T00:00:00Z",
   })),
   meta: { total: names.length, offset: 0, limit: 100, count: names.length },
+})
+
+const projectListWithRole = (id: string, name: string, effective_role: "owner" | "editor" | "viewer") => ({
+  data: [
+    {
+      id,
+      name,
+      effective_role,
+      instance_visible: false,
+      is_personal: false,
+      via_admin: false,
+      path_missing: false,
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    },
+  ],
+  meta: { total: 1, offset: 0, limit: 100, count: 1 },
 })
 
 type ProjectContents = components["schemas"]["ProjectContentsResponse"]
@@ -326,5 +345,34 @@ describe("SidebarProjects tree rows", () => {
     // Folded, the category shows the number of root entries.
     const files = await screen.findByRole("button", { name: /files/i })
     expect(files).toHaveTextContent("2")
+  })
+
+  it("hides Promote from a viewer of the current project", async () => {
+    fetchStub.route("/api/v1/projects/", projectListWithRole("A", "Alpha", "viewer"))
+    fetchStub.route("/api/v1/projects/A/contents", contents())
+    fetchStub.route("/api/v1/projects/A/workdir", {
+      path: "",
+      entries: [{ name: "base.nc", path: "base.nc", kind: "file", size: 2048 }],
+    })
+    useWorkspaceLayout.setState({ currentProjectId: "A" })
+    renderProjects("A")
+
+    await userEvent.click(await screen.findByRole("button", { name: /actions for base\.nc/i }))
+    expect(await screen.findByRole("menu")).toBeInTheDocument()
+    expect(screen.queryByRole("menuitem", { name: /promote to network/i })).not.toBeInTheDocument()
+  })
+
+  it("offers Promote to an editor of the current project", async () => {
+    fetchStub.route("/api/v1/projects/", projectListWithRole("A", "Alpha", "editor"))
+    fetchStub.route("/api/v1/projects/A/contents", contents())
+    fetchStub.route("/api/v1/projects/A/workdir", {
+      path: "",
+      entries: [{ name: "base.nc", path: "base.nc", kind: "file", size: 2048 }],
+    })
+    useWorkspaceLayout.setState({ currentProjectId: "A" })
+    renderProjects("A")
+
+    await userEvent.click(await screen.findByRole("button", { name: /actions for base\.nc/i }))
+    expect(await screen.findByRole("menuitem", { name: /promote to network/i })).toBeInTheDocument()
   })
 })

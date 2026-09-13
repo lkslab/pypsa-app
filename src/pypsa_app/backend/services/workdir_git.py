@@ -20,7 +20,7 @@ import urllib.parse
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
-from pypsa_app.backend.process.command import CLONE_TIMEOUT, run_git
+from pypsa_app.backend.process.command import CLONE_TIMEOUT, GitError, run_git
 from pypsa_app.backend.services.project_workdir import (
     has_workflow_clone,
     project_dir,
@@ -191,22 +191,59 @@ def clone_auth_env(url: str) -> dict[str, str]:
     }
 
 
-def clone_repo(url: str, dest: Path, ref: str | None = None) -> None:
-    """Clone url into dest, at ref when given, creating the parent directory.
+def _default_branch(dest: Path, url: str, env: dict[str, str]) -> str:
+    """The remote's default branch name, read off its HEAD symref.
 
-    ref may be a branch, tag, or commit sha: cloned at the default branch first,
-    then fetched and checked out detached, since a plain `--branch` clone only
-    accepts a branch or tag, never a sha. Terminal prompts are disabled
-    (`run_git`'s standing behavior), so a private url fails instead of hanging a
-    background flow on a credential prompt. A configured default-repo token rides
-    the clone and fetch in the env (`clone_auth_env`), never in argv or on disk.
+    `git ls-remote --symref` works over the dumb-http transport the
+    integration gitserver uses (it just serves the plain `HEAD` file over
+    HTTP), unlike `git remote set-head --auto`, whose auto-detection leans on
+    a capability only the smart protocol advertises.
+    """
+    result = run_git(
+        ["ls-remote", "--symref", url, "HEAD"], cwd=dest, timeout=CLONE_TIMEOUT, env=env
+    )
+    for line in result.stdout.splitlines():
+        if line.startswith("ref:"):
+            # The line reads `ref: <symref> HEAD`, symref a refs/heads/ path.
+            return line.split()[1].removeprefix("refs/heads/")
+    msg = f"could not resolve the default branch of {url}"
+    raise GitError(msg)
+
+
+def clone_repo(url: str, dest: Path, ref: str | None = None) -> None:
+    """Populate dest from url at ref, creating the parent directory.
+
+    Uses `git init` plus fetch instead of `git clone`, since a provisioned
+    project's `.pypsa-app/` container may already exist under dest and `git
+    clone` refuses a non-empty destination. Only the fetched objects and refs
+    land under `dest/.git`, so a pre-existing `.pypsa-app/` is left untouched.
+
+    ref may be a branch, tag, or commit sha, fetched by name and checked out
+    detached, since a plain `--branch` clone only accepts a branch or tag.
+    When ref is None, `_default_branch` resolves the remote's default branch
+    first. Terminal prompts stay disabled (`run_git`'s standing behavior), so
+    a private url fails instead of hanging on a credential prompt, and the
+    default-repo token rides every network call through the env
+    (`clone_auth_env`), never argv or disk.
+
+    On failure, `dest/.git` is removed before re-raising, so a retry never
+    finds a stale `.git` and treats the clone as already under way. A
+    pre-existing `.pypsa-app/` is left untouched by this cleanup.
     """
     dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.mkdir(exist_ok=True)
     env = clone_auth_env(url)
-    run_git(["clone", url, str(dest)], cwd=dest.parent, timeout=CLONE_TIMEOUT, env=env)
-    if ref is not None:
-        run_git(["fetch", "origin", ref], cwd=dest, timeout=CLONE_TIMEOUT, env=env)
+    try:
+        run_git(["init"], cwd=dest, timeout=CLONE_TIMEOUT)
+        run_git(["remote", "add", "origin", url], cwd=dest, timeout=CLONE_TIMEOUT)
+        target_ref = ref if ref is not None else _default_branch(dest, url, env)
+        run_git(
+            ["fetch", "origin", target_ref], cwd=dest, timeout=CLONE_TIMEOUT, env=env
+        )
         run_git(["checkout", "--detach", "FETCH_HEAD"], cwd=dest, timeout=CLONE_TIMEOUT)
+    except Exception:
+        shutil.rmtree(dest / ".git", ignore_errors=True)
+        raise
 
 
 def _git(

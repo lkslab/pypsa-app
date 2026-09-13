@@ -9,8 +9,7 @@ from sqlalchemy.orm import Session
 from pypsa_app.backend.api.deps import get_db
 from pypsa_app.backend.api.routes.agent.backchannel.auth import (
     TurnContext,
-    get_turn_context,
-    session_project,
+    require_editor,
 )
 from pypsa_app.backend.schemas.agent import AgentBundleSubmitResponse
 from pypsa_app.backend.services.agent.bundle import (
@@ -29,7 +28,7 @@ router = APIRouter()
 @router.post("/bundle/submit", status_code=201)
 async def create_agent_bundle_submit(
     db: Annotated[Session, Depends(get_db)],
-    context: Annotated[TurnContext, Depends(get_turn_context)],
+    context: Annotated[TurnContext, Depends(require_editor)],
 ) -> AgentBundleSubmitResponse:
     """Gate the session's bundle.yaml and dispatch it as a bundle run.
 
@@ -38,7 +37,7 @@ async def create_agent_bundle_submit(
     """
     user = context.user
     session = context.turn.session
-    project = session_project(db, context)
+    project = context.project
 
     available = get_user_backends(user, db)
     if not available:

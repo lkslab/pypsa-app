@@ -27,7 +27,13 @@ from pypsa_app.backend.api.routes.auth_oidc import STATE_COOKIE_NAME
 from pypsa_app.backend.api.routes.auth_oidc import router as oidc_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.migrations import run_migrations
-from pypsa_app.backend.models import FederatedIdentity, User, UserRole
+from pypsa_app.backend.models import (
+    FederatedIdentity,
+    Project,
+    User,
+    UserRole,
+    UserStatus,
+)
 from pypsa_app.backend.settings import SESSION_COOKIE_NAME
 from tests.conftest import FakeSessionStore
 from tests.helpers.oidc import (
@@ -95,12 +101,19 @@ def _seed_user(
     username: str,
     *,
     email: str | None,
-    role: UserRole = UserRole.USER,
+    role: UserRole = UserRole.MEMBER,
+    status: UserStatus = UserStatus.ACTIVE,
     subject: str | None = None,
 ) -> UUID:
     """A user, optionally pre-linked to `subject` at ISSUER via a FederatedIdentity."""
     with new_session() as s:
-        user = User(username=username, email=email, password_hash=None, role=role)
+        user = User(
+            username=username,
+            email=email,
+            password_hash=None,
+            role=role,
+            status=status,
+        )
         s.add(user)
         s.flush()
         if subject is not None:
@@ -206,9 +219,7 @@ def test_full_callback_signs_in_returning_user(
     _mock_discovery()
     _mock_jwks(jwks)
     app = build_app()
-    _seed_user(
-        "alice", email=DEFAULT_EMAIL, role=UserRole.USER, subject=DEFAULT_SUBJECT
-    )
+    _seed_user("alice", email=DEFAULT_EMAIL, subject=DEFAULT_SUBJECT)
 
     client = TestClient(app)
     state = _login_and_get_state(client)
@@ -221,6 +232,32 @@ def test_full_callback_signs_in_returning_user(
     me = client.get("/auth/me")
     assert me.status_code == 200
     assert me.json()["username"] == "alice"
+
+
+@respx.mock
+def test_callback_for_a_disabled_user_redirects_with_error_disabled(
+    build_app: Callable[..., FastAPI],
+    fake_session_store: FakeSessionStore,
+    rsa_key: Any,
+    jwks: dict[str, Any],
+) -> None:
+    _mock_discovery()
+    _mock_jwks(jwks)
+    app = build_app()
+    _seed_user(
+        "alice",
+        email=DEFAULT_EMAIL,
+        status=UserStatus.DISABLED,
+        subject=DEFAULT_SUBJECT,
+    )
+
+    client = TestClient(app)
+    state = _login_and_get_state(client)
+    res = _complete_callback(client, fake_session_store, state, rsa_key)
+
+    assert res.status_code == 307
+    assert res.headers["location"] == "/login?error=disabled"
+    assert SESSION_COOKIE_NAME not in res.cookies
 
 
 @respx.mock
@@ -245,7 +282,8 @@ def test_first_login_jit_provisions_pending_and_redirects_with_error_pending(
     with new_session() as s:
         user = s.scalar(select(User).where(User.email == DEFAULT_EMAIL))
         assert user is not None
-        assert user.role == UserRole.PENDING
+        assert user.status == UserStatus.PENDING
+        assert user.role == UserRole.MEMBER
         assert user.password_hash is None
         identity = s.scalar(
             select(FederatedIdentity).where(
@@ -255,6 +293,9 @@ def test_first_login_jit_provisions_pending_and_redirects_with_error_pending(
         )
         assert identity is not None
         assert identity.user_id == user.id
+        project = s.scalar(select(Project).where(Project.user_id == user.id))
+        assert project is not None
+        assert project.is_personal is True
 
 
 @respx.mock
@@ -289,7 +330,7 @@ def test_email_conflict_redirects_error_email_conflict_and_creates_no_user(
     _mock_discovery()
     _mock_jwks(jwks)
     app = build_app()
-    _seed_user("taken", email=DEFAULT_EMAIL, role=UserRole.USER)
+    _seed_user("taken", email=DEFAULT_EMAIL, role=UserRole.MEMBER)
     before = _user_count()
 
     client = TestClient(app)
@@ -374,7 +415,7 @@ def test_absolute_next_url_is_ignored(
     _mock_jwks(jwks)
     app = build_app()
     _seed_user(
-        "alice", email=DEFAULT_EMAIL, role=UserRole.USER, subject=DEFAULT_SUBJECT
+        "alice", email=DEFAULT_EMAIL, role=UserRole.MEMBER, subject=DEFAULT_SUBJECT
     )
 
     client = TestClient(app)
@@ -398,7 +439,7 @@ def test_identity_keyed_on_issuer_subject_survives_changed_email(
     user_id = _seed_user(
         "alice",
         email="original@example.com",
-        role=UserRole.USER,
+        role=UserRole.MEMBER,
         subject=DEFAULT_SUBJECT,
     )
 

@@ -5,7 +5,6 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import {
@@ -18,7 +17,7 @@ import {
 import { ColumnsMenu, FacetFilter, ListTable, type ListColumn } from "@/components/list-controls"
 import { ListBody, ListShell, PAGE_SIZE } from "@/components/list-page"
 import { IconButton } from "@/components/icon-button"
-import { useAuth, useIsOwner, useMayWrite } from "@/stores/auth"
+import { useAuth } from "@/stores/auth"
 import type { RunStatus, RunSummary } from "@/lib/api/client"
 import { isTerminalRun, useRuns } from "@/lib/api/queries"
 import { DateTime } from "@/components/date-time"
@@ -27,7 +26,8 @@ import { useListState, useOffsetGuard } from "@/stores/use-list-state"
 import { showDialog } from "@/stores/dialogs"
 import { RunProgress, RunStatusBadge } from "@/components/run-status"
 import { RUN_STATUS_LABEL } from "@/lib/run-status"
-import { AssignProjectItems, ProjectCell, useProjectFacetOptions } from "@/features/projects"
+import { canEdit } from "@/lib/roles"
+import { ProjectCell, useProjectFacetOptions } from "@/features/projects"
 
 const COLUMNS: ListColumn<RunSummary>[] = [
   { value: "status", label: "Status", cell: (r) => <RunStatusBadge status={r.status} /> },
@@ -74,9 +74,6 @@ const COLUMNS: ListColumn<RunSummary>[] = [
 export default function RunsListPage() {
   const { runsEnabled, mode, deploymentMode } = useAuth()
   const navigate = useNavigate()
-  const mayWrite = useMayWrite()
-  // Filing under a project is the owner's alone, admin or not.
-  const isOwner = useIsOwner()
 
   const { list, setList, params, visibleColumns, toggleSort, filtered, clearFilters } = useListState(
     "list",
@@ -209,7 +206,7 @@ export default function RunsListPage() {
             </>
           )}
           rowMenu={(r) =>
-            mayWrite(r.owner.username) && (
+            canEdit(r.effective_role) && (
               <DropdownMenu>
                 <DropdownMenuTrigger
                   render={<IconButton label="Run actions" size="icon" className="size-7" />}
@@ -224,17 +221,6 @@ export default function RunsListPage() {
                       <Ban className="size-4" />
                       Cancel
                     </DropdownMenuItem>
-                  )}
-                  {isOwner(r.owner.username) && (
-                    <>
-                      <AssignProjectItems
-                        kind="run"
-                        objectId={r.id}
-                        projectId={r.project_id}
-                        effectiveVisibility={r.effective_visibility}
-                      />
-                      <DropdownMenuSeparator />
-                    </>
                   )}
                   <DropdownMenuItem
                     variant="destructive"

@@ -29,7 +29,7 @@ from sqlalchemy import select
 from pypsa_app.backend.api.routes.statistics import router as statistics_router
 from pypsa_app.backend.api.routes.tasks import router as tasks_router
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import Network, TaskOwner, User
+from pypsa_app.backend.models import Network, Project, TaskOwner, User
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.tasks import dispatch
 from pypsa_app.backend.tasks.flows import get_statistics_flow
@@ -199,7 +199,17 @@ async def test_queue_task_is_503_while_the_prefect_api_is_unreachable(
 def _stored_network(record: Path) -> None:
     with new_session() as db:
         owner = db.scalar(select(User).where(User.username == "system"))
-        db.add(Network(user_id=owner.id, filename="sample.nc", record_path=str(record)))
+        project = Project(user_id=owner.id, name="p")
+        db.add(project)
+        db.flush()
+        db.add(
+            Network(
+                user_id=owner.id,
+                project_id=project.id,
+                filename="sample.nc",
+                record_path=str(record),
+            )
+        )
         db.commit()
 
 

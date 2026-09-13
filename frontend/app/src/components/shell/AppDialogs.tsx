@@ -19,17 +19,11 @@ const RenameNetworkDialog = lazy(() =>
 const DeleteNetworkConfirm = lazy(() =>
   import("@/features/networks/confirms").then((m) => ({ default: m.DeleteNetworkConfirm })),
 )
-const PublishNetworkConfirm = lazy(() =>
-  import("@/features/networks/confirms").then((m) => ({ default: m.PublishNetworkConfirm })),
-)
 const CancelRunConfirm = lazy(() =>
   import("@/features/runs/confirms").then((m) => ({ default: m.CancelRunConfirm })),
 )
 const DeleteRunConfirm = lazy(() =>
   import("@/features/runs/confirms").then((m) => ({ default: m.DeleteRunConfirm })),
-)
-const PublishRunConfirm = lazy(() =>
-  import("@/features/runs/confirms").then((m) => ({ default: m.PublishRunConfirm })),
 )
 const DeleteReportConfirm = lazy(() =>
   import("@/features/reports/confirms").then((m) => ({ default: m.DeleteReportConfirm })),
@@ -46,11 +40,11 @@ const EditProjectDialog = lazy(() =>
 const DeleteProjectDialog = lazy(() =>
   import("@/features/projects/dialogs").then((m) => ({ default: m.DeleteProjectDialog })),
 )
-const AssignToPublicProjectConfirm = lazy(() =>
-  import("@/features/projects/confirms").then((m) => ({ default: m.AssignToPublicProjectConfirm })),
-)
 const DeleteUserConfirm = lazy(() =>
   import("@/features/admin/confirms").then((m) => ({ default: m.DeleteUserConfirm })),
+)
+const DeleteSessionConfirm = lazy(() =>
+  import("@/features/admin/confirms").then((m) => ({ default: m.DeleteSessionConfirm })),
 )
 const CreateUserDialog = lazy(() =>
   import("@/features/admin/dialogs").then((m) => ({ default: m.CreateUserDialog })),
@@ -68,7 +62,12 @@ export function AppDialogs() {
   return (
     <Suspense fallback={null}>
       {open?.kind === "uploadNetwork" && (
-        <UploadNetworkDialog open onOpenChange={onOpenChange} initialFile={open.file} />
+        <UploadNetworkDialog
+          open
+          onOpenChange={onOpenChange}
+          initialFile={open.file}
+          projectId={open.projectId}
+        />
       )}
       {open?.kind === "renameNetwork" && (
         <RenameNetworkDialog network={open.network} open onOpenChange={onOpenChange} />
@@ -76,11 +75,7 @@ export function AppDialogs() {
       {open?.kind === "deleteNetwork" && (
         <DeleteNetworkConfirm request={open} onOpenChange={onOpenChange} />
       )}
-      {open?.kind === "publishNetwork" && (
-        <PublishNetworkConfirm request={open} onOpenChange={onOpenChange} />
-      )}
       {open?.kind === "deleteRun" && <DeleteRunConfirm request={open} onOpenChange={onOpenChange} />}
-      {open?.kind === "publishRun" && <PublishRunConfirm request={open} onOpenChange={onOpenChange} />}
       {open?.kind === "cancelRun" && <CancelRunConfirm request={open} onOpenChange={onOpenChange} />}
       {open?.kind === "deleteReport" && (
         <DeleteReportConfirm request={open} onOpenChange={onOpenChange} />
@@ -89,6 +84,9 @@ export function AppDialogs() {
         <DiscardEditsConfirm request={open} onOpenChange={onOpenChange} />
       )}
       {open?.kind === "deleteUser" && <DeleteUserConfirm request={open} onOpenChange={onOpenChange} />}
+      {open?.kind === "deleteSession" && (
+        <DeleteSessionConfirm request={open} onOpenChange={onOpenChange} />
+      )}
       {open?.kind === "createUser" && <CreateUserDialog open onOpenChange={onOpenChange} />}
       {open?.kind === "resetPassword" && (
         <ResetPasswordDialog request={open} open onOpenChange={onOpenChange} />
@@ -99,9 +97,6 @@ export function AppDialogs() {
       )}
       {open?.kind === "delete-project" && (
         <DeleteProjectDialog projectId={open.projectId} onOpenChange={onOpenChange} />
-      )}
-      {open?.kind === "assignToPublicProject" && (
-        <AssignToPublicProjectConfirm request={open} onOpenChange={onOpenChange} />
       )}
     </Suspense>
   )

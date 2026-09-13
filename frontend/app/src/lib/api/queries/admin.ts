@@ -10,6 +10,7 @@ import {
   api,
   unwrap,
   unwrapVoid,
+  type AgentSessionListResponse,
   type NetworkListResponse,
   type RunListResponse,
   type UserCreate,
@@ -78,12 +79,17 @@ export function useAdminUserStats(userId: string | undefined) {
 /**
  * Assignable roles, in the order the admin UI offers them. `satisfies` ties the
  * members to the generated union, and the sentinel below fails to compile if the
- * schema grows a role this list forgets.
+ * schema grows a role this list forgets. Account lifecycle (pending, active,
+ * disabled) is a separate `status` field, not one of these.
  */
-export const USER_ROLES = ["admin", "user", "pending"] as const satisfies readonly UserRole[]
+export const USER_ROLES = ["admin", "member"] as const satisfies readonly UserRole[]
 type _EveryRoleListed = Exclude<UserRole, (typeof USER_ROLES)[number]> extends never ? true : never
 const _everyRoleListed: _EveryRoleListed = true
 void _everyRoleListed
+
+/** `UserResponse.status` comes over the wire as a plain string with no enum in the schema, so this list is the one place the three lifecycle values are spelled out. */
+export const USER_STATUSES = ["pending", "active", "disabled"] as const
+export type UserStatus = (typeof USER_STATUSES)[number]
 
 const invalidateUsers = (qc: ReturnType<typeof useQueryClient>) =>
   qc.invalidateQueries({ queryKey: keys.adminUsers() })
@@ -101,9 +107,7 @@ export function useSetUserRole() {
     onSuccess: (_data, { role }) => {
       // Its siblings toast; without one the select just closes and the admin
       // cannot tell whether a privilege change took.
-      toast.success(
-        role === "pending" ? "Access revoked, user set to pending" : `Role set to ${humanize(role)}`,
-      )
+      toast.success(`Role set to ${humanize(role)}`)
       invalidateUsers(qc)
     },
     onError: showApiError,
@@ -162,18 +166,65 @@ export function useResetUserPassword() {
   })
 }
 
-/**
- * Deactivate sets the account back to pending. It doubles as "reject" for a
- * pending signup, and comes back 409 when it would remove the last admin.
- */
-export function useDeactivateUser() {
+/** Disable blocks a user's login and revokes their sessions, doubles as reject for a pending signup, and 409s if it would remove the last admin. */
+export function useDisableUser() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async (userId: string) =>
-      unwrapVoid(await api.POST("/api/v1/admin/users/{user_id}/deactivate", { params: { path: { user_id: userId } } })),
+      unwrapVoid(await api.POST("/api/v1/admin/users/{user_id}/disable", { params: { path: { user_id: userId } } })),
     onSuccess: () => {
-      toast.success("Access revoked, user set to pending")
+      toast.success("Access revoked")
       invalidateUsers(qc)
+    },
+    onError: showApiError,
+  })
+}
+
+/** Returns a disabled user to active. */
+export function useEnableUser() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (userId: string) =>
+      unwrapVoid(await api.POST("/api/v1/admin/users/{user_id}/enable", { params: { path: { user_id: userId } } })),
+    onSuccess: () => {
+      toast.success("User enabled")
+      invalidateUsers(qc)
+    },
+    onError: showApiError,
+  })
+}
+
+// ---------- Admin sessions ----------
+
+export interface AdminSessionListParams {
+  offset?: number
+  limit?: number
+  sort_by?: string
+  sort_dir?: "asc" | "desc"
+  filter_q?: string
+}
+
+/** Every assistant session across every user and project. Identity and placement only, the admin listing never carries messages. */
+export function useAdminSessions(params: AdminSessionListParams) {
+  return useQuery<AgentSessionListResponse>({
+    queryKey: keys.adminSessionsList(params),
+    queryFn: async () => unwrap(await api.GET("/api/v1/admin/sessions", { params: { query: params } })),
+    placeholderData: keepPreviousData,
+  })
+}
+
+export function useAdminDeleteSession() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (sessionId: string) =>
+      unwrapVoid(
+        await api.DELETE("/api/v1/admin/sessions/{session_id}", {
+          params: { path: { session_id: sessionId } },
+        }),
+      ),
+    onSuccess: () => {
+      toast.success("Session deleted")
+      qc.invalidateQueries({ queryKey: keys.adminSessions() })
     },
     onError: showApiError,
   })

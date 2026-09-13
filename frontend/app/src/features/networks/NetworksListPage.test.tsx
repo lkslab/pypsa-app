@@ -15,19 +15,18 @@ vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
 }))
 
-const network = {
+const network = (effectiveRole: "owner" | "editor" | "viewer" = "editor") => ({
   id: "n1",
   name: "Base",
   filename: "base.nc",
-  visibility: "private" as const,
-  effective_visibility: "private" as const,
+  project_id: "p1",
+  effective_role: effectiveRole,
   owner: { id: "u1", username: "alice" },
-  project_id: null,
   created_at: "2026-01-01T00:00:00Z",
   record_size: 1024,
   record_missing: false,
   components_count: { Bus: 3 },
-}
+})
 
 let http: FetchStub
 
@@ -36,7 +35,10 @@ beforeEach(() => {
   http = stubFetch()
 })
 
-const setup = ({ mode = "server" as "server" | "local" } = {}) => {
+const setup = ({
+  mode = "server" as "server" | "local",
+  effectiveRole = "editor" as "owner" | "editor" | "viewer",
+} = {}) => {
   // The explicit auth block makes local mode single-user, the way it really runs.
   http.route("/api/v1/version/", {
     ...VERSION,
@@ -46,7 +48,7 @@ const setup = ({ mode = "server" as "server" | "local" } = {}) => {
   })
   http.route("/api/v1/auth/me", ME)
   http.route("/api/v1/networks/", {
-    data: [network],
+    data: [network(effectiveRole)],
     meta: { total: 1, offset: 0, limit: 25, count: 1, owners: [{ id: "u1", username: "alice" }] },
   })
   http.route("/api/v1/projects/", { data: [], meta: LIST_META })
@@ -67,14 +69,29 @@ const dropFile = (name = "grid.nc") =>
   })
 
 describe("NetworksListPage on a server", () => {
-  it("offers Import network, the visibility facet and the publish toggle", async () => {
+  it("offers Import network and no visibility facet or assign menu", async () => {
     setup()
     expect(await screen.findByText("Base")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Import network" })).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: /visibility/i })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /visibility/i })).not.toBeInTheDocument()
 
     await userEvent.click(screen.getByRole("button", { name: /network actions/i }))
-    expect(await screen.findByRole("menuitem", { name: /make public/i })).toBeInTheDocument()
+    expect(screen.queryByRole("menuitem", { name: /make (public|private)/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole("menuitem", { name: /move to project/i })).not.toBeInTheDocument()
+  })
+
+  it("shows rename and delete to an editor", async () => {
+    setup({ effectiveRole: "editor" })
+    await screen.findByText("Base")
+    await userEvent.click(screen.getByRole("button", { name: /network actions/i }))
+    expect(await screen.findByRole("menuitem", { name: /rename/i })).toBeInTheDocument()
+    expect(screen.getByRole("menuitem", { name: /delete/i })).toBeInTheDocument()
+  })
+
+  it("hides the row menu entirely from a viewer", async () => {
+    setup({ effectiveRole: "viewer" })
+    await screen.findByText("Base")
+    expect(screen.queryByRole("button", { name: /network actions/i })).not.toBeInTheDocument()
   })
 
   it("opens the add dialog preloaded with a dropped file", async () => {

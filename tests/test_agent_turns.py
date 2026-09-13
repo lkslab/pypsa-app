@@ -20,7 +20,7 @@ from pypsa_app.backend.models import (
     Project,
     User,
     UserRole,
-    Visibility,
+    UserStatus,
 )
 from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.agent.client import TurnEvent
@@ -65,6 +65,8 @@ async def test_two_registries_do_not_share_turns(
         user_id=test_user.id,
         history=[],
         prompt="hi",
+        project_id=session.project_id,
+        workdir=Path("/data/x"),
     )
 
     assert msg.id in registry_a.active
@@ -85,8 +87,12 @@ async def test_two_registries_do_not_share_turns(
     assert msg.id not in registry_a.active
 
 
-def add_user(db: Session, role: UserRole = UserRole.USER) -> User:
-    user = User(username=f"u-{uuid.uuid4().hex[:8]}", role=role)
+def add_user(
+    db: Session,
+    role: UserRole = UserRole.MEMBER,
+    status: UserStatus = UserStatus.ACTIVE,
+) -> User:
+    user = User(username=f"u-{uuid.uuid4().hex[:8]}", role=role, status=status)
     db.add(user)
     db.commit()
     return user
@@ -94,7 +100,10 @@ def add_user(db: Session, role: UserRole = UserRole.USER) -> User:
 
 def seed_streaming_message(db: Session) -> tuple[User, AgentSession, AgentMessage]:
     test_user = add_user(db)
-    session = AgentSession(user_id=test_user.id, name="x")
+    project = Project(user_id=test_user.id, name="p")
+    db.add(project)
+    db.flush()
+    session = AgentSession(user_id=test_user.id, name="x", project_id=project.id)
     db.add(session)
     db.flush()
     msg = AgentMessage(
@@ -111,7 +120,7 @@ def test_build_payload_app_base_url_falls_back_to_base_url(
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
     monkeypatch.setattr(turns.settings, "agent_app_url", None)
     monkeypatch.setattr(turns.settings, "base_url", "http://localhost:5173")
-    payload = turns._build_payload(uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), [], None)
+    payload = turns._build_payload(*_build_payload_args())
     assert payload["app"]["base_url"] == "http://localhost:5173"
 
 
@@ -121,7 +130,7 @@ def test_build_payload_app_base_url_prefers_agent_app_url(
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
     monkeypatch.setattr(turns.settings, "agent_app_url", "http://172.17.0.1:8000")
     monkeypatch.setattr(turns.settings, "base_url", "http://localhost:5173")
-    payload = turns._build_payload(uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), [], None)
+    payload = turns._build_payload(*_build_payload_args())
     assert payload["app"]["base_url"] == "http://172.17.0.1:8000"
 
 
@@ -193,6 +202,8 @@ async def test_resume_turn_reuses_the_last_interactive_app_url(
         user_id=test_user.id,
         history=[],
         prompt="hi",
+        project_id=session.project_id,
+        workdir=Path("/data/x"),
         app_url="http://127.0.0.1:8000",
     )
     await asyncio.wait_for(registry._tasks[msg.id], 5)
@@ -202,10 +213,17 @@ async def test_resume_turn_reuses_the_last_interactive_app_url(
         user_id=test_user.id,
         history=[],
         prompt="run finished",
+        project_id=session.project_id,
+        workdir=Path("/data/x"),
     )
     await asyncio.wait_for(registry._tasks[resume_msg.id], 5)
 
     assert [p["app"]["base_url"] for p in captured] == ["http://127.0.0.1:8000"] * 2
+
+
+def _build_payload_args() -> tuple:
+    """Every session lives in a project, so project_id and workdir are required."""
+    return (uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), [], uuid.uuid4(), Path("/data/x"))
 
 
 def test_build_payload_exec_absent_when_disabled(
@@ -214,7 +232,7 @@ def test_build_payload_exec_absent_when_disabled(
     # Server mode leaves exec off unless explicitly enabled.
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
     monkeypatch.setattr(turns.settings, "mode", "server")
-    payload = turns._build_payload(uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), [])
+    payload = turns._build_payload(*_build_payload_args())
     assert payload["exec"] is None
 
 
@@ -232,7 +250,7 @@ def test_build_payload_exec_present_when_enabled(
         "default_workflow_repo",
         "https://github.com/PyPSA/pypsa-eur",
     )
-    payload = turns._build_payload(uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), [])
+    payload = turns._build_payload(*_build_payload_args())
     assert payload["exec"] == {
         "python": "/usr/bin/python3",
         "timeout": 120,
@@ -241,12 +259,13 @@ def test_build_payload_exec_present_when_enabled(
     }
 
 
-def test_build_payload_project_none_by_default(
+def test_build_payload_project_always_present(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Every session lives in a project, so the block is never absent."""
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
-    payload = turns._build_payload(uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), [])
-    assert payload["project"] is None
+    payload = turns._build_payload(*_build_payload_args())
+    assert payload["project"] is not None
 
 
 def test_build_payload_project_maps_fields(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -257,9 +276,9 @@ def test_build_payload_project_maps_fields(monkeypatch: pytest.MonkeyPatch) -> N
         uuid.uuid4(),
         uuid.uuid4(),
         [],
-        project_id=project_id,
+        project_id,
+        Path("/data/projects/x"),
         workflow_url="https://github.com/PyPSA/pypsa-eur",
-        workdir=Path("/data/projects/x"),
     )
     assert payload["project"] == {
         "project_id": str(project_id),
@@ -271,7 +290,7 @@ def test_build_payload_project_maps_fields(monkeypatch: pytest.MonkeyPatch) -> N
 def test_build_payload_model_resolution(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
     monkeypatch.setattr(turns.settings, "agent_llm_models", "default-model,other-model")
-    args = (uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), [])
+    args = _build_payload_args()
     assert turns._build_payload(*args, model=None)["model"]["model"] == "default-model"
     assert (
         turns._build_payload(*args, model="other-model")["model"]["model"]
@@ -286,7 +305,7 @@ def test_build_payload_instructions_none_by_default(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
-    payload = turns._build_payload(uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), [])
+    payload = turns._build_payload(*_build_payload_args())
     assert payload["instructions"] is None
 
 
@@ -295,21 +314,24 @@ def test_build_payload_instructions_forwarded(
 ) -> None:
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
     payload = turns._build_payload(
-        uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), [], instructions="Answer in French."
+        *_build_payload_args(), instructions="Answer in French."
     )
     assert payload["instructions"] == "Answer in French."
 
 
 def test_build_payload_knowledge_root(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
-    payload = turns._build_payload(uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), [])
+    payload = turns._build_payload(*_build_payload_args())
     assert payload["knowledge"] == {"root": str(turns.settings.knowledge_path)}
 
 
 def test_build_payload_carries_message_id(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
     message_id = uuid.uuid4()
-    payload = turns._build_payload(uuid.uuid4(), message_id, uuid.uuid4(), [])
+    _, _, user_id, history, project_id, workdir = _build_payload_args()
+    payload = turns._build_payload(
+        uuid.uuid4(), message_id, user_id, history, project_id, workdir
+    )
     assert payload["message_id"] == str(message_id)
 
 
@@ -425,7 +447,6 @@ async def test_start_turn_passes_session_project_into_payload(
     project = Project(
         user_id=test_user.id,
         name="p",
-        visibility=Visibility.PRIVATE,
         workflow_url="https://github.com/PyPSA/pypsa-eur",
     )
     db.add(project)
@@ -489,6 +510,8 @@ async def test_start_turn_passes_session_instructions_into_payload(
         user_id=test_user.id,
         history=[],
         prompt="hi",
+        project_id=session.project_id,
+        workdir=Path("/data/x"),
         instructions=session.instructions,
     )
     await asyncio.wait_for(registry._tasks[msg.id], 5)
@@ -500,7 +523,10 @@ async def test_run_turn_persists_message(
     db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
 ) -> None:
     test_user = add_user(db)
-    session = AgentSession(user_id=test_user.id, name="x")
+    project = Project(user_id=test_user.id, name="p")
+    db.add(project)
+    db.flush()
+    session = AgentSession(user_id=test_user.id, name="x", project_id=project.id)
     db.add(session)
     db.flush()
     msg = AgentMessage(
@@ -531,6 +557,8 @@ async def test_run_turn_persists_message(
         user_id=test_user.id,
         history=[],
         prompt="hi",
+        project_id=session.project_id,
+        workdir=Path("/data/x"),
     )
     await asyncio.wait_for(registry._tasks[msg.id], 5)
 
@@ -572,6 +600,8 @@ async def test_run_turn_persists_figure_part(
         user_id=test_user.id,
         history=[],
         prompt="hi",
+        project_id=session.project_id,
+        workdir=Path("/data/x"),
     )
     await asyncio.wait_for(registry._tasks[msg.id], 5)
 
@@ -620,6 +650,8 @@ async def test_run_turn_persists_model_messages_and_cache_counts(
         user_id=test_user.id,
         history=[],
         prompt="hi",
+        project_id=session.project_id,
+        workdir=Path("/data/x"),
     )
     await asyncio.wait_for(registry._tasks[msg.id], 5)
 
@@ -652,6 +684,8 @@ async def test_subscriber_never_sees_the_history_event(
         user_id=test_user.id,
         history=[],
         prompt="hi",
+        project_id=session.project_id,
+        workdir=Path("/data/x"),
     )
     task = registry._tasks[msg.id]
     buffer = registry.get_buffer(msg.id)
@@ -682,6 +716,8 @@ async def test_upstream_done_not_duplicated(
         user_id=test_user.id,
         history=[],
         prompt="hi",
+        project_id=session.project_id,
+        workdir=Path("/data/x"),
     )
     task = registry._tasks[msg.id]
     buffer = registry.get_buffer(msg.id)
@@ -715,6 +751,8 @@ async def test_done_is_emitted_only_after_the_row_is_persisted(
         user_id=test_user.id,
         history=[],
         prompt="hi",
+        project_id=session.project_id,
+        workdir=Path("/data/x"),
     )
     task = registry._tasks[msg.id]
     buffer = registry.get_buffer(msg.id)
@@ -755,6 +793,8 @@ async def test_persist_failure_still_cleans_up_registries(
         user_id=test_user.id,
         history=[],
         prompt="hi",
+        project_id=session.project_id,
+        workdir=Path("/data/x"),
     )
     task = registry._tasks[msg.id]
     await asyncio.wait_for(task, 5)
@@ -785,7 +825,7 @@ def _make_local_repo(tmp_path: Path) -> str:
 
 def _cloned_project(db: Session, user: User, tmp_path: Path) -> Project:
     """A project whose workdir is a real workflow clone with a pin."""
-    project = Project(user_id=user.id, name="p", visibility=Visibility.PRIVATE)
+    project = Project(user_id=user.id, name="p")
     db.add(project)
     db.commit()
     origin = _make_local_repo(tmp_path)
@@ -826,6 +866,8 @@ async def test_empty_model_list_ends_turn_with_service_error(
         user_id=test_user.id,
         history=[],
         prompt="hi",
+        project_id=session.project_id,
+        workdir=Path("/data/x"),
     )
     buffer = registry.get_buffer(msg.id)
     task = registry._tasks[msg.id]
@@ -865,6 +907,8 @@ async def test_build_payload_failure_ends_turn_with_internal_error(
         user_id=test_user.id,
         history=[],
         prompt="hi",
+        project_id=session.project_id,
+        workdir=Path("/data/x"),
     )
     buffer = registry.get_buffer(msg.id)
     task = registry._tasks[msg.id]
@@ -904,6 +948,8 @@ async def test_generic_failure_message_is_truncated_and_typed(
         user_id=test_user.id,
         history=[],
         prompt="hi",
+        project_id=session.project_id,
+        workdir=Path("/data/x"),
     )
     buffer = registry.get_buffer(msg.id)
     task = registry._tasks[msg.id]
@@ -936,7 +982,7 @@ async def _run_stream(
         history=[],
         prompt="hi",
         project_id=session.project_id,
-        workdir=project_dir(session.project) if session.project else None,
+        workdir=project_dir(session.project),
     )
     task = registry._tasks[msg.id]
     buffer = registry.get_buffer(msg.id)
@@ -1052,9 +1098,11 @@ async def test_consecutive_edits_chain_from_previous_tree(
     assert cards[0]["to_tree"] == saved2.tree_sha
 
 
-async def test_session_without_project_skips_snapshot(
+async def test_session_without_a_clone_skips_snapshot(
     db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
 ) -> None:
+    """The session's project exists (every session has one), but nothing has
+    ever cloned its workflow, so there is no tree to snapshot."""
     test_user, session, msg = seed_streaming_message(db)
 
     async def fake_stream(payload):
@@ -1141,6 +1189,8 @@ async def test_double_cancel_does_not_abort_cleanup(
         user_id=test_user.id,
         history=[],
         prompt="hi",
+        project_id=session.project_id,
+        workdir=Path("/data/x"),
     )
     task = registry._tasks[msg.id]
     await asyncio.sleep(0.01)

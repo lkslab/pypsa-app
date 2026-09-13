@@ -5,17 +5,17 @@ asserted through HTTP like the other resources. Anonymous gets 401, pending gets
 403, and someone else's private project 404 rather than 403.
 """
 
+import json
+import logging
 import uuid
 from pathlib import Path
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 import pypsa_app.backend.api.routes.projects as projects_module
-from pypsa_app.backend.api.deps import get_current_user_optional
 from pypsa_app.backend.api.routes.projects import local_router as projects_local_router
 from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.database import new_session
@@ -23,17 +23,26 @@ from pypsa_app.backend.models import (
     AgentSession,
     Network,
     Project,
+    ProjectRole,
     Report,
     Run,
     User,
-    UserRole,
-    Visibility,
+    UserStatus,
 )
 from pypsa_app.backend.process.command import GitError
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
 from pypsa_app.backend.services import workdir_git
 from pypsa_app.backend.services.project_workdir import project_dir
 from pypsa_app.backend.settings import settings
+from tests.helpers.networks import add_network as _add_network_row
+from tests.helpers.users import (
+    add_member,
+    add_project,
+    add_user,
+    admin_user,
+    anonymous,
+    authenticate_as,
+)
 from tests.helpers.waiting import wait_for
 
 
@@ -46,72 +55,23 @@ def app(app_factory) -> FastAPI:
     )
 
 
-def add_user(db: Session, role: UserRole = UserRole.USER) -> User:
-    user = User(username=f"u-{uuid.uuid4().hex[:8]}", role=role)
-    db.add(user)
-    db.commit()
-    return user
-
-
-def add_project(
-    db: Session,
-    owner: User,
-    visibility: Visibility = Visibility.PRIVATE,
-    name: str = "proj",
-) -> Project:
-    project = Project(user_id=owner.id, name=name, visibility=visibility)
-    db.add(project)
-    db.commit()
-    return project
-
-
-def authenticate_as(app: FastAPI, user: User) -> None:
-    user_id = user.id
-
-    async def _override() -> User:
-        with new_session() as session:
-            return session.get(User, user_id)
-
-    app.dependency_overrides[get_current_user_optional] = _override
-
-
-def anonymous(app: FastAPI) -> None:
-    async def _none() -> None:
-        return None
-
-    app.dependency_overrides[get_current_user_optional] = _none
-
-
-def admin_user(db: Session) -> User:
-    return db.scalar(select(User).where(User.username == "system"))
-
-
 def add_network(
-    db: Session, owner: User, project: Project | None = None, name: str = "net"
+    db: Session, owner: User, project: Project, name: str = "net"
 ) -> Network:
-    # Real records live under networks_path, which delete treats as owned.
+    """Like the shared factory, but with a real on-disk record (under
+    networks_path, which delete treats as owned) since this file's cascade
+    tests check that the file, not just the row, is cleaned up."""
     path = settings.networks_path / str(uuid.uuid4())
     path.mkdir(parents=True, exist_ok=True)
     (path / "record.parquet").write_bytes(b"parquet-ish")
-    network = Network(
-        user_id=owner.id,
-        project_id=project.id if project else None,
-        filename=f"{name}.nc",
-        record_path=str(path),
-        name=name,
-    )
-    db.add(network)
-    db.commit()
-    return network
+    return _add_network_row(db, project, user=owner, name=name, record_path=str(path))
 
 
-def add_run(
-    db: Session, owner: User, project: Project | None = None, workflow: str = "wf"
-) -> Run:
+def add_run(db: Session, owner: User, project: Project, workflow: str = "wf") -> Run:
     run = Run(
         id=uuid.uuid4(),
         user_id=owner.id,
-        project_id=project.id if project else None,
+        project_id=project.id,
         workflow=workflow,
     )
     db.add(run)
@@ -119,12 +79,10 @@ def add_run(
     return run
 
 
-def add_report(
-    db: Session, owner: User, project: Project | None = None, name: str = "rep"
-) -> Report:
+def add_report(db: Session, owner: User, project: Project, name: str = "rep") -> Report:
     report = Report(
         user_id=owner.id,
-        project_id=project.id if project else None,
+        project_id=project.id,
         name=name,
     )
     db.add(report)
@@ -133,11 +91,11 @@ def add_report(
 
 
 def add_session(
-    db: Session, owner: User, project: Project | None = None, name: str = "sess"
+    db: Session, owner: User, project: Project, name: str = "sess"
 ) -> AgentSession:
     session = AgentSession(
         user_id=owner.id,
-        project_id=project.id if project else None,
+        project_id=project.id,
         name=name,
     )
     db.add(session)
@@ -153,8 +111,9 @@ def test_create_read_update_delete_a_project(app: FastAPI, db: Session) -> None:
     body = created.json()
     assert body["name"] == "grid"
     assert body["description"] == "d"
-    assert body["visibility"] == "private"
-    assert body["user_id"] == str(admin_user(db).id)
+    assert body["instance_visible"] is False
+    assert body["effective_role"] == "owner"
+    assert body["via_admin"] is False
     project_id = body["id"]
 
     fetched = client.get(f"/projects/{project_id}")
@@ -162,15 +121,70 @@ def test_create_read_update_delete_a_project(app: FastAPI, db: Session) -> None:
     assert fetched.json()["name"] == "grid"
 
     patched = client.patch(
-        f"/projects/{project_id}", json={"name": "grid2", "visibility": "public"}
+        f"/projects/{project_id}", json={"name": "grid2", "instance_visible": True}
     )
     assert patched.status_code == 200
     assert patched.json()["name"] == "grid2"
-    assert patched.json()["visibility"] == "public"
+    assert patched.json()["instance_visible"] is True
 
     deleted = client.delete(f"/projects/{project_id}")
     assert deleted.status_code == 200
     assert client.get(f"/projects/{project_id}").status_code == 404
+
+
+def test_create_leaves_an_app_dir_with_no_workflow_clone(
+    app: FastAPI, db: Session
+) -> None:
+    """A provisioned project's `.pypsa-app/` container exists the moment the row
+    does, with no clone needed, so the assistant's artifacts work before any
+    workspace is materialized.
+    """
+    client = TestClient(app)
+
+    created = client.post("/projects/", json={"name": "grid"})
+    assert created.status_code == 201
+    project_id = created.json()["id"]
+
+    workdir = project_dir(db.get(Project, uuid.UUID(project_id)))
+    app_dir = workdir / ".pypsa-app"
+    assert app_dir.is_dir()
+    identity = app_dir / "project.json"
+    assert identity.is_file()
+    assert json.loads(identity.read_text())["project_id"] == project_id
+
+    assert not (workdir / ".git").exists()
+    status = client.get(f"/projects/{project_id}/workspace")
+    assert status.status_code == 200
+    assert status.json()["status"] == "absent"
+
+
+def test_a_personal_project_refuses_rename_and_delete_but_not_other_edits(
+    app: FastAPI, db: Session
+) -> None:
+    owner = admin_user(db)
+    personal = add_project(db, owner, name="Personal", is_personal=True)
+    client = TestClient(app)
+
+    renamed = client.patch(f"/projects/{personal.id}", json={"name": "renamed"})
+    assert renamed.status_code == 409
+    assert (
+        renamed.json()["detail"] == "The personal project cannot be deleted or renamed"
+    )
+
+    edited = client.patch(
+        f"/projects/{personal.id}",
+        json={"description": "notes", "instance_visible": True},
+    )
+    assert edited.status_code == 200
+    assert edited.json()["description"] == "notes"
+    assert edited.json()["instance_visible"] is True
+
+    deleted = client.delete(f"/projects/{personal.id}")
+    assert deleted.status_code == 409
+    assert (
+        deleted.json()["detail"] == "The personal project cannot be deleted or renamed"
+    )
+    assert client.get(f"/projects/{personal.id}").status_code == 200
 
 
 def test_create_rejects_an_empty_name(app: FastAPI) -> None:
@@ -212,10 +226,10 @@ def test_patch_leaves_an_absent_description_alone(app: FastAPI, db: Session) -> 
 
 def test_list_hides_other_users_private_projects(app: FastAPI, db: Session) -> None:
     stranger = add_user(db)
-    add_project(db, stranger, Visibility.PRIVATE, name="theirs-private")
-    add_project(db, stranger, Visibility.PUBLIC, name="theirs-public")
+    add_project(db, stranger, name="theirs-private")
+    add_project(db, stranger, instance_visible=True, name="theirs-public")
     caller = add_user(db)
-    add_project(db, caller, Visibility.PRIVATE, name="mine")
+    add_project(db, caller, name="mine")
     authenticate_as(app, caller)
 
     res = TestClient(app).get("/projects/")
@@ -236,30 +250,20 @@ def test_list_paginates(app: FastAPI, db: Session) -> None:
     assert body["meta"] == {"total": 3, "offset": 1, "limit": 2, "count": 2}
 
 
-def test_list_filters_by_owner_and_visibility(app: FastAPI, db: Session) -> None:
-    caller = add_user(db)
-    add_project(db, caller, Visibility.PUBLIC, name="mine-public")
-    add_project(db, caller, Visibility.PRIVATE, name="mine-private")
-    add_project(db, add_user(db), Visibility.PUBLIC, name="theirs-public")
-    authenticate_as(app, caller)
-    client = TestClient(app)
+def test_admins_ordinary_list_shows_only_memberships_and_instance_visible(
+    app: FastAPI, db: Session
+) -> None:
+    """The admin bypass widens single-project lookup by id, never the list query."""
+    admin = admin_user(db)
+    stranger = add_user(db)
+    add_project(db, stranger, name="not-mine-and-hidden")
+    visible = add_project(db, stranger, instance_visible=True, name="open-to-all")
+    mine = add_project(db, admin, name="mine")
 
-    mine = client.get(
-        "/projects/",
-        params={"filter_q": '{"type":"in","field":"owner","values":["me"]}'},
-    )
-    assert mine.status_code == 200
-    assert {p["name"] for p in mine.json()["data"]} == {"mine-public", "mine-private"}
+    res = TestClient(app).get("/projects/")
 
-    public = client.get(
-        "/projects/",
-        params={"filter_q": '{"type":"in","field":"visibility","values":["public"]}'},
-    )
-    assert public.status_code == 200
-    assert {p["name"] for p in public.json()["data"]} == {
-        "mine-public",
-        "theirs-public",
-    }
+    assert res.status_code == 200
+    assert {p["name"] for p in res.json()["data"]} == {mine.name, visible.name}
 
 
 def test_invalid_filter_q_is_422(app: FastAPI) -> None:
@@ -269,7 +273,7 @@ def test_invalid_filter_q_is_422(app: FastAPI) -> None:
 
 
 def test_other_users_private_project_is_404_not_403(app: FastAPI, db: Session) -> None:
-    project = add_project(db, add_user(db), Visibility.PRIVATE)
+    project = add_project(db, add_user(db))
     authenticate_as(app, add_user(db))
 
     res = TestClient(app).get(f"/projects/{project.id}")
@@ -280,18 +284,87 @@ def test_other_users_private_project_is_404_not_403(app: FastAPI, db: Session) -
 def test_public_project_is_readable_but_not_writable_by_a_stranger(
     app: FastAPI, db: Session
 ) -> None:
-    project = add_project(db, add_user(db), Visibility.PUBLIC)
+    """A viewer role from instance_visible still 403s writes rather than 404ing."""
+    project = add_project(db, add_user(db), instance_visible=True)
     authenticate_as(app, add_user(db))
     client = TestClient(app)
 
     assert client.get(f"/projects/{project.id}").status_code == 200
     assert (
         client.patch(f"/projects/{project.id}", json={"name": "hijacked"}).status_code
-        == 404
+        == 403
     )
-    assert client.delete(f"/projects/{project.id}").status_code == 404
+    assert client.delete(f"/projects/{project.id}").status_code == 403
     db.refresh(project)
     assert project.name == "proj"
+
+
+def test_a_viewers_patch_is_403(app: FastAPI, db: Session) -> None:
+    owner = add_user(db)
+    project = add_project(db, owner)
+    viewer = add_user(db)
+    add_member(db, project, viewer, ProjectRole.VIEWER)
+    authenticate_as(app, viewer)
+
+    res = TestClient(app).patch(
+        f"/projects/{project.id}", json={"instance_visible": True}
+    )
+
+    assert res.status_code == 403
+    assert res.json()["detail"] == "You need the owner role on this project."
+
+
+def test_an_editors_rename_is_403_but_an_owner_renames_and_toggles_visibility(
+    app: FastAPI, db: Session
+) -> None:
+    owner = add_user(db)
+    project = add_project(db, owner)
+    editor = add_user(db)
+    add_member(db, project, editor, ProjectRole.EDITOR)
+    client = TestClient(app)
+
+    authenticate_as(app, editor)
+    assert (
+        client.patch(f"/projects/{project.id}", json={"name": "hijacked"}).status_code
+        == 403
+    )
+
+    authenticate_as(app, owner)
+    res = client.patch(
+        f"/projects/{project.id}", json={"name": "renamed", "instance_visible": True}
+    )
+    assert res.status_code == 200
+    assert res.json()["name"] == "renamed"
+    assert res.json()["instance_visible"] is True
+
+
+def test_admin_reading_a_hidden_project_they_do_not_belong_to_is_audited(
+    app: FastAPI, db: Session, caplog: pytest.LogCaptureFixture
+) -> None:
+    project = add_project(db, add_user(db), name="secret")
+    admin = admin_user(db)
+    authenticate_as(app, admin)
+
+    with caplog.at_level(logging.INFO, logger="pypsa_app.backend.api.deps"):
+        res = TestClient(app).get(f"/projects/{project.id}")
+
+    assert res.status_code == 200
+    [record] = [r for r in caplog.records if r.message == "Admin override"]
+    assert record.admin_id == str(admin.id)
+    assert record.project_id == str(project.id)
+
+
+def test_admin_reading_an_instance_visible_project_is_not_audited(
+    app: FastAPI, db: Session, caplog: pytest.LogCaptureFixture
+) -> None:
+    project = add_project(db, add_user(db), instance_visible=True, name="open")
+    authenticate_as(app, admin_user(db))
+
+    with caplog.at_level(logging.INFO, logger="pypsa_app.backend.api.deps"):
+        res = TestClient(app).get(f"/projects/{project.id}")
+
+    assert res.status_code == 200
+    assert not [r for r in caplog.records if r.message == "Admin override"]
 
 
 def test_unknown_project_is_404(app: FastAPI) -> None:
@@ -317,7 +390,6 @@ def test_contents_lists_all_four_kinds(app: FastAPI, db: Session) -> None:
     run = add_run(db, owner, project, workflow="in-wf")
     report = add_report(db, owner, project, name="in-rep")
     session = add_session(db, owner, project, name="in-sess")
-    add_network(db, owner, None, name="loose-net")
     add_network(db, owner, other, name="other-net")
 
     res = TestClient(app).get(f"/projects/{project.id}/contents")
@@ -365,17 +437,15 @@ def test_delete_leaves_everything_outside_the_project_alone(
     project = add_project(db, owner)
     other = add_project(db, owner, name="other")
     add_network(db, owner, project)
-    loose = add_network(db, owner, None, name="loose")
     elsewhere = add_network(db, owner, other, name="elsewhere")
-    loose_run = add_run(db, owner, None)
-    loose_report = add_report(db, owner, None)
-    loose_session = add_session(db, owner, None)
+    loose_run = add_run(db, owner, other)
+    loose_report = add_report(db, owner, other)
+    loose_session = add_session(db, owner, other)
 
     res = TestClient(app).delete(f"/projects/{project.id}")
 
     assert res.status_code == 200
     with new_session() as fresh:
-        assert fresh.get(Network, loose.id) is not None
         assert fresh.get(Network, elsewhere.id) is not None
         assert fresh.get(Run, loose_run.id) is not None
         assert fresh.get(Report, loose_report.id) is not None
@@ -386,7 +456,7 @@ def test_delete_leaves_everything_outside_the_project_alone(
 def test_contents_of_a_strangers_private_project_is_404(
     app: FastAPI, db: Session
 ) -> None:
-    project = add_project(db, add_user(db), Visibility.PRIVATE)
+    project = add_project(db, add_user(db))
     authenticate_as(app, add_user(db))
 
     res = TestClient(app).get(f"/projects/{project.id}/contents")
@@ -395,7 +465,7 @@ def test_contents_of_a_strangers_private_project_is_404(
 
 
 def test_pending_user_gets_403(app: FastAPI, db: Session) -> None:
-    authenticate_as(app, add_user(db, UserRole.PENDING))
+    authenticate_as(app, add_user(db, status=UserStatus.PENDING))
 
     res = TestClient(app).get("/projects/")
 
@@ -405,7 +475,7 @@ def test_pending_user_gets_403(app: FastAPI, db: Session) -> None:
 def test_read_only_user_can_browse_public_project_workdir(
     app: FastAPI, db: Session
 ) -> None:
-    project = add_project(db, add_user(db), Visibility.PUBLIC)
+    project = add_project(db, add_user(db), instance_visible=True)
     dest = project_dir(project) / "results" / "out.csv"
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_bytes(b"data")
@@ -424,7 +494,8 @@ def test_read_only_user_can_browse_public_project_workdir(
 def test_read_only_user_cannot_upload_to_public_project(
     app: FastAPI, db: Session
 ) -> None:
-    project = add_project(db, add_user(db), Visibility.PUBLIC)
+    """A viewer role from instance_visible cannot upload, which needs EDITOR."""
+    project = add_project(db, add_user(db), instance_visible=True)
     authenticate_as(app, add_user(db))
 
     res = TestClient(app).post(
@@ -433,13 +504,13 @@ def test_read_only_user_cannot_upload_to_public_project(
         files={"file": ("a.txt", b"x", "text/plain")},
     )
 
-    assert res.status_code == 404
+    assert res.status_code == 403
 
 
 def test_read_only_user_cannot_promote_in_public_project(
     app: FastAPI, db: Session
 ) -> None:
-    project = add_project(db, add_user(db), Visibility.PUBLIC)
+    project = add_project(db, add_user(db), instance_visible=True)
     authenticate_as(app, add_user(db))
 
     res = TestClient(app).post(
@@ -447,7 +518,7 @@ def test_read_only_user_cannot_promote_in_public_project(
         json={"path": "results/net.nc"},
     )
 
-    assert res.status_code == 404
+    assert res.status_code == 403
 
 
 def test_upload_over_the_limit_is_a_413(

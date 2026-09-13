@@ -111,6 +111,26 @@ def test_successful_run_produces_logs_and_outputs(
     # presence here proves the workdir store follows cache symlinks when listing.
     assert "results/shared.txt" in paths, paths
 
+    # The jobs endpoint projects one row per Snakemake job: `per_sample` runs
+    # twice (wildcards a/b) and `write_output` once, each COMPLETED with its
+    # benchmark TSV parsed into `max_rss_mb`, proving the launcher's per-job
+    # events (including the logger plugin's own `benchmark` event) reached
+    # `run_jobs` through the flow rather than only the run's own terminal status.
+    jobs = api.get(f"/api/v1/runs/{run['id']}/jobs")
+    assert jobs.status_code == 200, jobs.text
+    jobs_body = jobs.json()
+    per_sample_jobs = [j for j in jobs_body["jobs"] if j["rule"] == "per_sample"]
+    assert len(per_sample_jobs) == 2, jobs_body
+    sample_wildcards = {job["wildcards"].get("sample") for job in per_sample_jobs}
+    assert sample_wildcards == {"a", "b"}, jobs_body
+    for job in per_sample_jobs:
+        assert job["status"] == "COMPLETED", job
+        assert job["max_rss_mb"] is not None, job
+
+    write_output_jobs = [j for j in jobs_body["jobs"] if j["rule"] == "write_output"]
+    assert len(write_output_jobs) == 1, jobs_body
+    assert write_output_jobs[0]["status"] == "COMPLETED", write_output_jobs[0]
+
 
 def test_failing_run_reaches_a_failed_status(
     api: httpx.Client, project: dict[str, Any], local_backend_id: str
@@ -134,6 +154,30 @@ def test_failing_run_reaches_a_failed_status(
     logs = api.get(f"/api/v1/runs/{run['id']}/logs", params={"format": "text"})
     assert logs.status_code == 200, logs.text
     assert "fixture workflow: failing on purpose" in logs.text, logs.text[-2000:]
+
+    # The run's own `failed_job`/`error` summary and the jobs endpoint agree:
+    # `write_output` is the one job that failed, both `per_sample` jobs (which
+    # have no dependency on it) still ran to completion.
+    finished = api.get(f"/api/v1/runs/{run['id']}")
+    assert finished.status_code == 200, finished.text
+    body = finished.json()
+    assert body["error"], body
+    failed_job = body["failed_job"]
+    assert failed_job is not None, body
+    assert failed_job["rule"] == "write_output", failed_job
+    assert failed_job["error_message"], failed_job
+
+    jobs = api.get(f"/api/v1/runs/{run['id']}/jobs")
+    assert jobs.status_code == 200, jobs.text
+    jobs_body = jobs.json()
+    write_output_jobs = [j for j in jobs_body["jobs"] if j["rule"] == "write_output"]
+    assert len(write_output_jobs) == 1, jobs_body
+    assert write_output_jobs[0]["status"] == "FAILED", write_output_jobs[0]
+
+    per_sample_jobs = [j for j in jobs_body["jobs"] if j["rule"] == "per_sample"]
+    assert len(per_sample_jobs) == 2, jobs_body
+    for job in per_sample_jobs:
+        assert job["status"] == "COMPLETED", job
 
 
 def test_run_without_a_workspace_is_rejected(

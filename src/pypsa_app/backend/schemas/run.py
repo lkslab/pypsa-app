@@ -7,7 +7,7 @@ from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
 
-from pypsa_app.backend.models import RunStatus, Visibility
+from pypsa_app.backend.models import ProjectRole, RunJobStatus, RunStatus
 from pypsa_app.backend.schemas.auth import UserPublicResponse
 from pypsa_app.backend.schemas.backend import BackendPublicResponse
 from pypsa_app.backend.schemas.common import ListMeta
@@ -62,13 +62,6 @@ class RunCreate(BaseModel):
             "Required when more than one backend is active."
         ),
     )
-    visibility: Visibility = Field(
-        default=Visibility.PRIVATE,
-        description=(
-            "Who can see this run. Public runs are visible to all logged-in users. "
-            "Private runs only to you."
-        ),
-    )
     callback_url: HttpUrl | None = Field(
         default=None,
         description=(
@@ -102,11 +95,10 @@ class RunSummary(BaseModel):
     status: RunStatus
     kind: RunKind = "study"
     owner: UserPublicResponse
-    visibility: Visibility = Visibility.PRIVATE
-    # What the run's reach actually is, which the project overrides while
-    # attached. Clients read this rather than recomputing it from the project.
-    effective_visibility: Visibility = Visibility.PRIVATE
-    project_id: uuid.UUID | None = None
+    project_id: uuid.UUID
+    # The caller's role on the run's project, stamped by the route/service
+    # that resolved it rather than recomputed from a raw project_id.
+    effective_role: ProjectRole
     # Set when an agent turn created the run, so the run links back to its chat.
     agent_session_id: uuid.UUID | None = None
     backend: BackendPublicResponse
@@ -128,6 +120,71 @@ class RunSummary(BaseModel):
     has_config_snapshot: bool = False
 
 
+class RunJobFailure(BaseModel):
+    """Summary of a run's earliest failed job, surfaced on ``RunResponse``.
+
+    ``from_attributes`` so it validates straight off a ``RunJob`` ORM row
+    (``Run.failed_job``'s return type), field-for-field the same names as
+    ``RunJobResponse``.
+    """
+
+    model_config = ConfigDict(from_attributes=True)
+
+    snakemake_job_id: int
+    rule: str
+    wildcards: dict[str, Any] | None = None
+    error_message: str | None = None
+    traceback: str | None = None
+    log_path: str | None = None
+
+
+class RunJobResponse(BaseModel):
+    """One ``run_jobs`` row, everything but its own and its run's id."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    snakemake_job_id: int
+    rule: str
+    wildcards: dict[str, Any] | None = None
+    resources: dict[str, Any] | None = None
+    threads: int | None = None
+    status: RunJobStatus
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    shellcmd: str | None = None
+    log_path: str | None = None
+    benchmark_path: str | None = None
+    error_message: str | None = None
+    traceback: str | None = None
+    wall_seconds: float | None = None
+    max_rss_mb: float | None = None
+    cpu_seconds: float | None = None
+    io_in_mb: float | None = None
+    io_out_mb: float | None = None
+
+
+class RuleAggregate(BaseModel):
+    """Per-rule roll-up of a run's job rows."""
+
+    rule: str
+    jobs: int
+    completed: int
+    failed: int
+    wall_max_seconds: float | None = None
+    wall_total_seconds: float | None = None
+    peak_rss_mb: float | None = None
+    cpu_seconds: float | None = None
+    mem_mb_requested_max: float | None = None
+
+
+class RunJobsResponse(BaseModel):
+    """``GET /runs/{run_id}/jobs`` payload: rows, per-rule aggregates, DAG."""
+
+    jobs: list[RunJobResponse]
+    rules: list[RuleAggregate]
+    rulegraph: Any | None = None
+
+
 class RunResponse(RunSummary):
     """Full run detail returned by the API."""
 
@@ -135,6 +192,10 @@ class RunResponse(RunSummary):
     extra_files: dict[str, str] | None = None
     callback_url: str | None = None
     networks: list[RunNetworkSummary] = []
+    # The workflow-level failure message, null unless the run's `error` event fired.
+    error: str | None = None
+    # The run's earliest failed job, null for a run with no FAILED job row.
+    failed_job: RunJobFailure | None = None
 
     @field_validator("callback_url", mode="before")
     @classmethod
@@ -176,21 +237,3 @@ class RunListMeta(ListMeta):
 class RunListResponse(BaseModel):
     data: list[RunSummary]
     meta: RunListMeta
-
-
-class _RunUpdateBase(BaseModel):
-    """Fields both the owner and the admin form can set."""
-
-    visibility: Visibility | None = None
-
-
-class RunUpdate(_RunUpdateBase):
-    """An omitted ``project_id`` leaves the attachment alone, null detaches."""
-
-    project_id: uuid.UUID | None = None
-
-
-class RunAdminUpdate(_RunUpdateBase):
-    """No ``project_id``: filing a run under a project is the owner's call."""
-
-    user_id: uuid.UUID | None = None

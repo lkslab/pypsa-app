@@ -1,35 +1,34 @@
-import { CircleAlert, Copy } from "lucide-react"
+import { CircleAlert, Copy, ExternalLink } from "lucide-react"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { useRunWorkflow } from "@/lib/api/queries"
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
+import type { RunJob, RunResponse } from "@/lib/api/client"
 import { copyToClipboard } from "@/lib/clipboard"
-import { errorLine } from "./workflow-errors"
-
-interface WorkflowData {
-  rules?: unknown[]
-  rulegraph?: unknown
-  errors?: unknown[]
-}
+import { formatSeconds } from "@/lib/format"
+import { formatWildcards, jobDurationNow, jobLogHref } from "./jobs-model"
 
 /**
- * Why a run failed, shown on the Overview section. The reason exists in the
- * workflow payload but used to sit behind an unmarked sub-tab, so "Failed" plus a
- * wall of log lines was the whole explanation a user got.
+ * Why a run failed, shown on the Overview section. Reads straight off the
+ * already-fetched run: `failed_job` names the rule Snakemake was running,
+ * `error` is a looser reason (e.g. the workflow never got that far), and
+ * neither means the run died without reporting why. `job` is the matching
+ * `run_jobs` row (for its start/finish times), undefined while that query is
+ * still loading or when the job is not among the rows fetched yet.
  */
 export function FailureBanner({
-  runId,
-  onOpenWorkflow,
+  run,
+  job,
   onOpenLogs,
+  onShowJob,
 }: {
-  runId: string
-  onOpenWorkflow: () => void
+  run: RunResponse
+  job: RunJob | undefined
   onOpenLogs: () => void
+  onShowJob: (snakemakeJobId: number) => void
 }) {
-  const { data } = useRunWorkflow(runId)
-  const errors = ((data ?? {}) as WorkflowData).errors ?? []
+  const { failed_job: failedJob, error } = run
 
-  // Not every failure reports a rule error, and "Failed" on its own is not an
-  // explanation — point at where the reason will be.
-  if (errors.length === 0) {
+  if (!failedJob && !error) {
     return (
       <div className="flex shrink-0 items-center gap-2 border-b border-destructive/40 bg-destructive/10 px-4 py-2.5">
         <CircleAlert className="size-4 shrink-0 text-destructive" />
@@ -37,34 +36,125 @@ export function FailureBanner({
           This run failed without reporting a rule error. The reason is usually near the end of the
           log.
         </span>
-        <Button variant="outline" size="sm" className="ml-auto h-6 text-xs" onClick={onOpenLogs}>
+        <Button
+          variant="outline"
+          size="sm"
+          className="ml-auto h-8 text-xs md:h-6"
+          onClick={onOpenLogs}
+        >
           View logs
         </Button>
       </div>
     )
   }
 
-  const text = errors.map(errorLine).join("\n")
+  const wildcardEntries = failedJob?.wildcards ? Object.entries(failedJob.wildcards) : []
+  const wildcards = failedJob ? formatWildcards(failedJob.wildcards) : null
+  const text = failedJob
+    ? [`rule: ${failedJob.rule}`, wildcards ? `wildcards: ${wildcards}` : undefined, failedJob.error_message]
+        .filter(Boolean)
+        .join("\n")
+    : (error ?? "")
   const copy = () => copyToClipboard(text)
+
+  // "after" needs a matching job row with a start time; "job N of total" only
+  // needs the failed_job summary and the run's own total.
+  const duration = job ? jobDurationNow(job) : null
+  const contextLine = [
+    duration !== null ? `after ${formatSeconds(duration)}` : undefined,
+    failedJob && run.total_job_count
+      ? `job ${failedJob.snakemake_job_id} of ${run.total_job_count}`
+      : undefined,
+  ]
+    .filter(Boolean)
+    .join(" · ")
+
+  const tracebackLines = failedJob?.traceback ? failedJob.traceback.split("\n").length : 0
 
   return (
     <div className="shrink-0 border-b border-destructive/40 bg-destructive/10 px-4 py-2.5">
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <CircleAlert className="size-4 shrink-0 text-destructive" />
-        <span className="text-sm font-medium">This run failed</span>
-        <div className="ml-auto flex items-center gap-1">
-          <Button variant="outline" size="sm" className="h-6 text-xs" onClick={copy}>
+        <span className="text-sm font-medium">
+          {failedJob ? (
+            <>
+              Rule <span className="font-mono">{failedJob.rule}</span> failed
+            </>
+          ) : (
+            "This run failed"
+          )}
+        </span>
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
+          <Button variant="outline" size="sm" className="h-8 text-xs md:h-6" onClick={copy}>
             <Copy className="size-3" />
             Copy error
           </Button>
-          <Button variant="outline" size="sm" className="h-6 text-xs" onClick={onOpenWorkflow}>
-            Rule details
+          {failedJob?.log_path && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-8 text-xs md:h-6"
+              render={<a href={jobLogHref(run.id, failedJob.log_path)} target="_blank" rel="noopener" />}
+            >
+              <ExternalLink className="size-3" />
+              Open log
+            </Button>
+          )}
+          {failedJob && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-8 text-xs md:h-6"
+              onClick={() => onShowJob(failedJob.snakemake_job_id)}
+            >
+              Show job
+            </Button>
+          )}
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-8 text-xs md:h-6"
+            onClick={onOpenLogs}
+          >
+            View logs
           </Button>
         </div>
       </div>
-      <pre className="mt-1.5 max-h-40 overflow-auto whitespace-pre-wrap break-words font-mono text-xs">
-        {text}
-      </pre>
+      {failedJob ? (
+        <div className="mt-1.5 space-y-1 text-sm">
+          {wildcardEntries.length > 0 && (
+            <div className="flex flex-wrap gap-1">
+              {wildcardEntries.map(([k, v]) => (
+                <Badge key={k} variant="outline" className="font-mono text-xs">
+                  {k}={String(v)}
+                </Badge>
+              ))}
+            </div>
+          )}
+          {contextLine && <div className="text-xs text-muted-foreground">{contextLine}</div>}
+          {failedJob.error_message && (
+            <p className="font-mono text-xs">{failedJob.error_message}</p>
+          )}
+          {failedJob.traceback && (
+            <Collapsible>
+              <CollapsibleTrigger
+                render={<Button variant="ghost" size="sm" className="h-6 px-1 text-xs" />}
+              >
+                Show traceback ({tracebackLines} lines)
+              </CollapsibleTrigger>
+              <CollapsibleContent>
+                <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-words font-mono text-xs">
+                  {failedJob.traceback}
+                </pre>
+              </CollapsibleContent>
+            </Collapsible>
+          )}
+        </div>
+      ) : (
+        <pre className="mt-1.5 max-h-40 overflow-auto whitespace-pre-wrap break-words font-mono text-xs">
+          {text}
+        </pre>
+      )}
     </div>
   )
 }
