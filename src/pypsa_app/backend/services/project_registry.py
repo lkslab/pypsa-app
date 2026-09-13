@@ -47,9 +47,9 @@ def register_project_dir(db: Session, path: Path, user: User) -> Project:
 
     project = _reattach(db, path, user)
     if project is None:
-        # Not services.project.create_project: that signature has no room for
-        # workflow_url/sha, and setting them in a second commit after it would
-        # open a window where a poller sees the row before they land.
+        # This bypasses services.project.create_project because that signature
+        # has no room for workflow_url/sha, and a second commit to set them
+        # afterward would let a poller see the row before they land.
         project = Project(
             user_id=user.id,
             name=path.name,
@@ -187,9 +187,9 @@ def _reattach(db: Session, path: Path, user: User) -> Project | None:
     owns its path, all of which fall back to registering fresh rather than
     failing on the unique path.
 
-    Either way, ``user`` ends up an owner: someone re-registering a directory
-    they hold no membership on (a fresh machine, a database restored without
-    them) is added as one rather than refused.
+    Either way, ``user`` ends up an owner. Re-registering a directory they
+    hold no membership on, for example after a fresh machine or a restored
+    database, adds them as owner rather than refusing.
     """
     project_id = _stored_project_id(path)
     project = db.get(Project, project_id) if project_id is not None else None

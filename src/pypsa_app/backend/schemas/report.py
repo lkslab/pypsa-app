@@ -97,8 +97,8 @@ class ReportCreate(BaseModel):
 class ReportUpdate(BaseModel):
     """A save, carrying the updated_at it was based on as a concurrency token.
 
-    No ``project_id``: a report's project is fixed at creation, same as a
-    network's.
+    A report's project is fixed at creation, so there is no ``project_id``
+    field here.
     """
 
     updated_at: datetime

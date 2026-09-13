@@ -121,10 +121,7 @@ const setup = ({
     http.route(`/api/v1/runs/${RUN_ID}`, run(runOverrides))
   }
   http.route("/api/v1/runs/", { data: runsList.map((r) => ({ ...RUN, ...r })), meta: LIST_META })
-  // The Outputs tab's workdir tree mounts for any run with a project, so give
-  // it something to render even when a test doesn't care about its content.
-  // RUN.project_id is typed as a plain string, so a literal keeps the route
-  // path a schema-checkable literal rather than widening to `string`.
+  // A literal path keeps the route schema-checked against RUN.project_id, a template string would widen it to `string`.
   http.route("/api/v1/projects/p1/workdir", { path: "", entries: [] })
 
   const client = testQueryClient()

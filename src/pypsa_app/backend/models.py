@@ -78,11 +78,9 @@ class SnakedispatchBackend(Base):
 
 
 class UserRole(enum.StrEnum):
-    """A user's instance-wide role: what admin capabilities they hold.
+    """A user's instance-wide admin role, distinct from account status.
 
-    Distinct from ``UserStatus``, which tracks account lifecycle (pending
-    approval, active, disabled). A disabled admin still carries the ADMIN
-    role, it just cannot sign in.
+    A disabled admin still carries the ADMIN role, it just cannot sign in.
     """
 
     ADMIN = "admin"
@@ -98,11 +96,10 @@ class UserStatus(enum.StrEnum):
 
 
 class Permission(enum.StrEnum):
-    """The instance-admin capabilities. Format: resource:action.
+    """The instance-admin capabilities, named resource:action.
 
-    Project-level authorization (who can read or modify a given project and
-    its contents) is a separate, project-scoped concern layered on top of
-    these, not one of these permissions.
+    Project-level authorization is a separate, project-scoped concern layered
+    on top of these.
     """
 
     USERS_MANAGE = "users:manage"
@@ -114,9 +111,8 @@ class Permission(enum.StrEnum):
 class ProjectRole(enum.StrEnum):
     """A user's project-scoped role, gating what they may do within it.
 
-    Ranked viewer < editor < owner (``policy.ROLE_RANK``), resolved for a given
-    (user, project) pair by ``policy.effective_role``, never read off a row
-    directly outside that module.
+    Ranked viewer < editor < owner, always resolved per user and project
+    rather than read off a row directly.
     """
 
     OWNER = "owner"
@@ -151,8 +147,8 @@ class User(Base):
         nullable=False,
         index=True,
     )
-    # Account lifecycle, independent of role. Gates sign-in (_require_active),
-    # not what an active user is allowed to do.
+    # Account lifecycle, independent of role. Gates sign-in, not what an
+    # active user is allowed to do.
     status: Mapped[UserStatus] = mapped_column(
         str_enum(UserStatus, "user_status"),
         default=UserStatus.PENDING,
@@ -182,8 +178,8 @@ class Network(Base):
     )
     owner: Mapped["User"] = relationship(foreign_keys=[user_id])
 
-    # Grouping. Every network lives in a project (policy.py resolves access
-    # through it), so this cascades with the project rather than detaching.
+    # Every network lives in a project, so this cascades with it rather than
+    # detaching.
     project_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("projects.id", ondelete="CASCADE"),
         index=True,
@@ -271,14 +267,13 @@ class Project(Base):
     # Ref the pin was resolved from, kept for display only.
     workflow_ref: Mapped[str | None] = mapped_column(String(255))
 
-    # Whether a viewer role is open to every active user with no membership row,
-    # the project's own analogue of the old per-row Visibility.PUBLIC.
+    # When true, every active user without a membership row gets implicit
+    # VIEWER access.
     instance_visible: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=false(), nullable=False, index=True
     )
     # The one project every user gets for free, created alongside the account.
-    # Its name and existence are never the caller's to remove (services/project.py's
-    # PersonalProjectError), it just cascades away with the user.
+    # It cannot be deleted directly, it only cascades away with the user.
     is_personal: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=false(), nullable=False
     )
@@ -300,9 +295,8 @@ class Project(Base):
 class ProjectMember(Base):
     """One user's explicit role on a project. Composite PK, no surrogate id.
 
-    Resolved by ``policy.effective_role``, never read directly at a call site:
-    a membership row is one input among status, admin capability and
-    ``Project.instance_visible``.
+    Always resolved through ``policy.effective_role`` rather than read
+    directly, a membership row is only one input among several.
     """
 
     __tablename__ = "project_members"
@@ -406,9 +400,8 @@ class AgentSession(Base):
     )
     owner: Mapped["User"] = relationship(foreign_keys=[user_id])
 
-    # Every session lives in a project (policy.py resolves access through it),
-    # so this cascades with the project rather than detaching. Sessions are
-    # otherwise private: only the owner ever reaches one, on any route.
+    # Every session lives in a project, so this cascades with it rather than
+    # detaching. Sessions are otherwise private, only the owner ever reaches one.
     project_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("projects.id", ondelete="CASCADE"),
         index=True,
@@ -572,8 +565,8 @@ class Run(Base):
     backend: Mapped["SnakedispatchBackend | None"] = relationship(
         foreign_keys=[backend_id]
     )
-    # Every run lives in a project (policy.py resolves access through it), so
-    # this cascades with the project rather than detaching.
+    # Every run lives in a project, so this cascades with it rather than
+    # detaching.
     project_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("projects.id", ondelete="CASCADE"),
         index=True,

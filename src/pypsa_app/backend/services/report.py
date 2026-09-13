@@ -30,12 +30,12 @@ if TYPE_CHECKING:
 def report_response(report: Report, access: Access) -> ReportResponse:
     """A report's response, stamped with the access it was resolved under.
 
-    ``access.role`` is only ``None`` before a caller has cleared a report
-    dependency at all, which never happens here: every call site first
-    resolved (or itself is) the access that let it reach this report.
+    ``access.role`` is only ``None`` before any access check runs, which
+    never happens here because every caller already resolved the access
+    that reached this report.
     """
     role = access.role
-    if role is None:  # pragma: no cover - defensive, see docstring above
+    if role is None:  # pragma: no cover, access is always resolved by this point
         msg = "report_response called without a resolved role"
         raise AssertionError(msg)
     return ReportResponse(

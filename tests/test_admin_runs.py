@@ -1,4 +1,4 @@
-"""HTTP-seam tests for the admin run endpoints: GET (list everything) and
+"""HTTP-seam tests for the admin run endpoints, GET (list everything) and
 DELETE (bypasses project membership, ``run_control.delete_run``).
 
 Runs are seeded terminal throughout, so ``delete_run``'s Prefect-cancel

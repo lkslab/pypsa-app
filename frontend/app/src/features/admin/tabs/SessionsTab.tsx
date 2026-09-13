@@ -9,8 +9,7 @@ import { useListState, useOffsetGuard } from "@/stores/use-list-state"
 import type { AgentSessionAdminResponse } from "@/lib/api/client"
 import { useAdminSessions } from "@/lib/api/queries"
 
-// Identity and placement only — the admin listing never carries a session's
-// messages, so there is nothing here to join a name onto beyond the raw ids.
+// Only ids, not names, come back for project and user, so the columns show them raw.
 const SESSION_COLUMNS: ListColumn<AgentSessionAdminResponse>[] = [
   {
     value: "project",
@@ -33,11 +32,7 @@ const SESSION_COLUMNS: ListColumn<AgentSessionAdminResponse>[] = [
   },
 ]
 
-/**
- * Every assistant session across every user and project. The backend's list
- * route takes no `filter_q` (pagination and sort only), so unlike its sibling
- * tabs this one offers no search box — one would silently do nothing.
- */
+/** No search box, unlike sibling tabs, since the backend's session list route takes no `filter_q` and one would silently do nothing. */
 export function SessionsTab() {
   const { list, setList, params, toggleSort } = useListState("admin:sessions", SESSION_COLUMNS, {
     sortBy: "updated_at",

@@ -245,7 +245,7 @@ def test_server_mode_omits_the_registration_routes() -> None:
 
 
 def test_local_mode_omits_the_admin_router() -> None:
-    """Local mode has one user, the synthetic admin; there is no one to admin."""
+    """Local mode has one user, the synthetic admin, so there is no one to admin."""
     assert not any(p.startswith(f"{API_V1_PREFIX}/admin") for p in paths(build()))
 
 

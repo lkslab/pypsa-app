@@ -25,9 +25,8 @@ interface DialogProps {
 }
 
 /**
- * `initialFile` preloads the file tab, which is what a drop onto the list
- * starts. `projectId` files the new network under that project; omitted (the
- * global Networks list), the server defaults to the caller's personal project.
+ * `initialFile` preloads the file tab, which is what a drop onto the list starts.
+ * `projectId` files the new network under that project, omitted the server defaults to the caller's personal project.
  */
 export function UploadNetworkDialog({
   open,

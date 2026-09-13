@@ -1,8 +1,8 @@
 """The instance-admin capability table.
 
-Project-scoped authorization (who can read or modify a project and its
-contents) lives in ``policy.py``. What is left here is instance-wide: whether
-a user's ``UserRole`` carries one of the fixed admin capabilities.
+Project-scoped authorization, who can read or modify a project and its
+contents, lives in ``policy.py``. This file covers only whether a user's
+``UserRole`` carries one of the fixed admin capabilities.
 """
 
 from __future__ import annotations
@@ -29,10 +29,8 @@ _ROLE_PERMISSIONS: dict[UserRole, set[Permission]] = {
 def is_admin(user: User) -> bool:
     """Whether ``user`` holds the instance admin role.
 
-    The one bypass resource-ownership and project-role rules defer to: an
-    admin holds every instance capability, so this is equivalent to holding
-    any of them, and reads better at a resource-ownership call site than
-    naming one.
+    The single bypass resource-ownership and project-role checks defer to,
+    since an admin implicitly holds every instance capability.
     """
     return user.role == UserRole.ADMIN
 

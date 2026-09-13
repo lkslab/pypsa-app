@@ -126,16 +126,11 @@ def anon(base_url: str, _stack_is_up: None) -> Iterator[httpx.Client]:
 def member(api: httpx.Client, base_url: str) -> Iterator[httpx.Client]:
     """A second, approved, non-admin user with their own authenticated client.
 
-    Registration lands the account PENDING (`AUTH_REGISTRATION_APPROVAL`
-    defaults true), so the admin-authenticated `api` client approves it before
-    it can log in. There is no membership-management endpoint yet (phase 2),
-    so this is the only way the suite gets a second identity at all: good for
-    exercising `instance_visible`/personal-project access from a non-member,
-    not for joining a project the `api` admin owns.
-
-    Left behind on the stack afterwards, like every other throwaway account
-    this suite creates (see test_auth.py) -- deleting it would also delete its
-    personal project, which is more state to juggle for no benefit.
+    Registered and approved by hand since there is no membership-management
+    endpoint yet, this is the only way the suite gets a second identity. Good
+    for non-member access checks, not for membership in a project the `api`
+    admin owns. Left on the stack afterward, deleting it would also delete its
+    personal project.
     """
     suffix = uuid4().hex[:8]
     credentials = {

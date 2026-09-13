@@ -73,8 +73,8 @@ class NetworkListResponse(BaseModel):
 
 
 class NetworkUpdate(BaseModel):
-    """The one field an editor can change directly. Moving a network between
-    projects is not exposed here: a network's project is fixed at creation."""
+    """The one field an editor can change directly. A network's project is
+    fixed at creation, so moving it between projects is not exposed here."""
 
     name: str | None = None
 

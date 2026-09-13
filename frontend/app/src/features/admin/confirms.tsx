@@ -20,9 +20,7 @@ export function DeleteUserConfirm({
   // Every owner FK cascades, so this is not a deactivation. Read what the user
   // owns and say it, rather than letting "loses access" imply it is reversible.
   const { data: stats, isLoading } = useAdminUserStats(request.id)
-  // A sole project owner refuses the delete with a 409 naming the count; that
-  // detail has to reach the dialog itself, not just a toast, since the dialog
-  // is what stays open.
+  // A sole-owner refusal's 409 detail renders in the dialog, not a toast, since the dialog stays open.
   const [refusal, setRefusal] = useState<string | null>(null)
 
   const owned: string[] = []
@@ -66,12 +64,7 @@ export function DeleteUserConfirm({
 
 type DeleteSessionRequest = Extract<DialogRequest, { kind: "deleteSession" }>
 
-/**
- * Admin-only: another user's assistant session. Unlike the owner's own
- * SessionHistory delete (a one-click affordance over their own chats), this
- * destroys someone else's conversation and its messages, so it gets the same
- * confirm gate as every other admin-only delete.
- */
+/** Admin deleting another user's session, unlike the owner's one-click SessionHistory delete, needs a confirm gate since it destroys someone else's conversation. */
 export function DeleteSessionConfirm({
   request,
   onOpenChange,

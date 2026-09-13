@@ -173,8 +173,7 @@ export function WorkdirTree({
   runId?: string
   /** When set, workflow files offer to open the diff. Wired from the workspace. */
   openDiff?: (path: string) => void
-  /** Gates the per-file Promote action by the caller's role. Defaults to shown,
-   * since only the two mount points that can see a viewer's project pass false. */
+  /** Defaults to shown, since only the two mount points that can see a viewer's project pass false. */
   canPromote?: boolean
 }) {
   const promote = usePromoteNetwork(projectId ?? "")

@@ -1,4 +1,4 @@
-"""HTTP-seam tests for the admin network endpoints: GET (list everything) and
+"""HTTP-seam tests for the admin network endpoints, GET (list everything) and
 DELETE (bypasses project membership).
 
 Split out of tests/test_network_routes.py, which now only carries the

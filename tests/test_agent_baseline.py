@@ -356,8 +356,9 @@ def _mint_turn_with_registered_project(
 
 
 def _mint_turn_with_bare_project(db: Session, user: User) -> str:
-    """A session in a fresh, unpinned project: enough for routes that never
-    touch the workdir, like the variants lookup."""
+    """A session in a fresh, unpinned project, enough for routes that never
+    touch a workdir.
+    """
     project = Project(user_id=user.id, name="p")
     db.add(project)
     db.flush()

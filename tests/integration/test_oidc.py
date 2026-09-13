@@ -179,7 +179,7 @@ def test_oidc_login_provisions_then_approval_grants_a_working_session(
     may already have the fixture user approved from a prior run, the first
     login below then just logs it straight in instead of landing on
     `error=pending`. Either way, by the end a fresh login carries a session
-    that authenticates as role "member", status "active": JIT-provisioned
+    that authenticates as role `member`, status `active`. JIT-provisioned
     users never get the admin role.
     """
     first = _complete_oidc_login(base_url)

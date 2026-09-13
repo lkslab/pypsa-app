@@ -1,11 +1,8 @@
-"""policy.py: the pure project-membership matrix every project route sits on.
+"""Tests for policy.py, the project-membership matrix every project route relies on.
 
-Replaces test_resource_authorization.py's old project-visibility assertions
-(that file is adapted, not deleted, until Task 3 removes it outright). Most
-cases here need no database at all: effective_role/satisfies/membership_role
-read an in-memory Project with its members already attached, the way
-api/deps.py's load_project eager-loads them. Only visible_projects_clause is a
-SQL twin and needs one.
+Most cases build in-memory Project/User objects since effective_role, satisfies
+and membership_role never touch the database. Only visible_projects_clause is a
+SQL query and needs the db fixture.
 """
 
 import uuid
@@ -117,8 +114,8 @@ def db(app_factory) -> Iterator[Session]:
             UserStatus.DISABLED,
             Access(role=None, via_admin=False),
         ),
-        # an explicit membership row, at every rank, for both a plain member
-        # and an admin -- the row wins over the admin bypass either way
+        # an explicit membership row wins over the admin bypass, at every rank,
+        # for both a plain member and an admin
         (
             ProjectRole.VIEWER,
             False,
@@ -220,7 +217,7 @@ def test_disabled_admin_resolves_no_access() -> None:
 
 
 def test_local_modes_synthetic_system_admin_gets_the_same_admin_bypass() -> None:
-    """No mode branch lives in policy.py: the "system" admin is just an admin."""
+    """No mode branch lives in policy.py, the system admin is just an admin."""
     system = User(username="system", role=UserRole.ADMIN, status=UserStatus.ACTIVE)
     system.id = uuid.uuid4()
     p = project()
@@ -270,9 +267,9 @@ def test_satisfies_orders_the_ladder() -> None:
 def test_visible_projects_clause_agrees_with_effective_role_row_by_row_for_non_admins(
     db: Session,
 ) -> None:
-    """For anyone without the admin capability, the clause and effective_role
-    agree on every row: a role exists iff the clause includes it. An admin is
-    the deliberate exception, pinned separately below."""
+    """For non-admins, the clause and effective_role agree on every row, since a
+    role exists only when the clause includes it. Admins are the deliberate
+    exception, covered separately below."""
     owner = add_user(db)
     viewer = add_user(db)
     stranger = add_user(db)
@@ -298,11 +295,8 @@ def test_visible_projects_clause_agrees_with_effective_role_row_by_row_for_non_a
 def test_visible_projects_clause_hides_from_admins_what_effective_role_would_grant(
     db: Session,
 ) -> None:
-    """The deliberate divergence: a listing never widens for the admin
-    capability, unlike a single project resolved through effective_role
-    (which grants owner, via_admin=True, on anything). Admin reach beyond
-    memberships/instance_visible is by id only (require_project's audited
-    via_admin path), never through a list."""
+    """The admin capability deliberately does not widen this listing, unlike
+    effective_role, which grants owner access to any single project by id."""
     owner = add_user(db)
     admin = add_user(db, role=UserRole.ADMIN)
     hidden = add_project(db, owner, name="hidden-from-admins-list")

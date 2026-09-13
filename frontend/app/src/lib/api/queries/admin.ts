@@ -87,12 +87,7 @@ type _EveryRoleListed = Exclude<UserRole, (typeof USER_ROLES)[number]> extends n
 const _everyRoleListed: _EveryRoleListed = true
 void _everyRoleListed
 
-/**
- * Account lifecycle states, in the order the admin UI reasons about them.
- * `UserResponse.status` comes over the wire as a plain string (the schema has
- * no enum to tie this to), so this list is the one place the three values are
- * spelled out.
- */
+/** `UserResponse.status` comes over the wire as a plain string with no enum in the schema, so this list is the one place the three lifecycle values are spelled out. */
 export const USER_STATUSES = ["pending", "active", "disabled"] as const
 export type UserStatus = (typeof USER_STATUSES)[number]
 
@@ -171,11 +166,7 @@ export function useResetUserPassword() {
   })
 }
 
-/**
- * Disable blocks a user's login and revokes their sessions. It doubles as
- * "reject" for a pending signup, and comes back 409 when it would remove the
- * last admin.
- */
+/** Disable blocks a user's login and revokes their sessions, doubles as reject for a pending signup, and 409s if it would remove the last admin. */
 export function useDisableUser() {
   const qc = useQueryClient()
   return useMutation({
@@ -212,10 +203,7 @@ export interface AdminSessionListParams {
   sort_dir?: "asc" | "desc"
 }
 
-/**
- * Every assistant session across every user and project — identity and
- * placement only, the admin listing never carries messages.
- */
+/** Every assistant session across every user and project. Identity and placement only, the admin listing never carries messages. */
 export function useAdminSessions(params: AdminSessionListParams) {
   return useQuery<AgentSessionListResponse>({
     queryKey: keys.adminSessionsList(params),

@@ -1,7 +1,4 @@
-/**
- * The admin sessions list is identity and placement only — the backend route
- * never returns messages, and this tab must never ask for them either.
- */
+/** The admin sessions list is identity and placement only, the backend route never returns messages and this tab must never ask for them either. */
 import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -61,8 +58,6 @@ describe("SessionsTab", () => {
     await screen.findByText("Grid study")
     await userEvent.click(screen.getByRole("button", { name: "Delete session" }))
 
-    // The tab itself never calls the delete endpoint — AppDialogs' confirm does,
-    // and only once the admin agrees, since this destroys someone else's chat.
     expect(useDialogStore.getState().open).toEqual({ kind: "deleteSession", id: "s1", label: "Grid study" })
     expect(http.requests.some((r) => r.method === "DELETE")).toBe(false)
   })

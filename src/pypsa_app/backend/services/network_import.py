@@ -80,9 +80,8 @@ def import_network_file(  # noqa: PLR0913
 
     The row is flushed last, so a source that fails to convert leaves neither
     row nor directory. A failed flush takes the directory back down with it.
-    The caller (a route behind ``get_active_user``, or a background flow
-    queued by one) has already authorized the request and resolved the
-    project; this is pure conversion, not a second authorization gate.
+    The caller has already authorized the request and resolved the project,
+    this function only converts.
     """
     n = load_source_network(file_path, display_name=original_filename)
     network_id = uuid.uuid4()

@@ -1,9 +1,8 @@
-"""Admin assistant-session management routes (bypasses session privacy).
+"""Admin assistant-session management routes, bypassing session privacy.
 
-Sessions are otherwise private to their creator (``routes/agent/sessions.py``'s
-``_own_session``, 404 for everyone else). This is the one door around that:
-list every session across every user and project, or delete one, never
-reading its messages.
+Sessions are otherwise private to their creator. This is the one door around
+that, listing every session across every user and project, or deleting one,
+never reading its messages.
 """
 
 import logging
@@ -62,7 +61,7 @@ def list_all_sessions(
 ) -> AgentSessionListResponse:
     """List every assistant session (admin only), across every user and project.
 
-    Identity and placement only — never a session's messages.
+    Identity and placement only, never a session's messages.
     """
     query = select(AgentSession)
     sessions_query, total = apply_pagination(
@@ -89,10 +88,8 @@ def delete_session_admin(
     agent_session = _load_session(db, session_id)
 
     access = effective_role(admin, agent_session.project)
-    # Audited whenever PROJECTS_MANAGE_ALL did some or all of the work: either
-    # no membership row at all (via_admin, effective_role's own bypass always
-    # resolves that to OWNER, which trivially satisfies every minimum), or an
-    # explicit row that ranks below what this action would ordinarily need.
+    # via_admin already resolves to OWNER and would pass the check below
+    # silently, so audit it explicitly.
     if access.via_admin or not satisfies(access, ProjectRole.EDITOR):
         audit_admin_override(admin, agent_session.project, action="delete session")
 

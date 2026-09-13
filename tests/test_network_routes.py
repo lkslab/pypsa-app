@@ -1,6 +1,6 @@
 """The network routes end-to-end: route, guard dependency, service, model.
 
-A network always lives in a project and follows its role: VIEWER reads,
+A network always lives in a project and follows its role. VIEWER reads,
 EDITOR writes. Anonymous gets 401, a caller with no role on the project gets
 404 rather than 403 so ids cannot be probed, and a role that exists but ranks
 too low gets 403.
@@ -45,9 +45,7 @@ def add_network(db: Session, project: Project, name: str = "net") -> Network:
     return network
 
 
-# ---------------------------------------------------------------------------
-# Role matrix
-# ---------------------------------------------------------------------------
+# --- Role matrix -------------------------------------------------------------
 
 
 def test_viewer_reads_the_network(app: FastAPI, db: Session) -> None:
@@ -152,9 +150,7 @@ def test_anonymous_gets_401(app: FastAPI, db: Session) -> None:
     assert client.get(f"/networks/{network.id}").status_code == 401
 
 
-# ---------------------------------------------------------------------------
-# Listing
-# ---------------------------------------------------------------------------
+# --- Listing -------------------------------------------------------------
 
 
 def test_list_shows_member_and_instance_visible_projects_only(
@@ -179,7 +175,7 @@ def test_list_shows_member_and_instance_visible_projects_only(
 def test_admin_ordinary_list_is_the_same_as_a_members(
     app: FastAPI, db: Session
 ) -> None:
-    """No admin bypass in the ordinary list: a private project stays hidden
+    """The ordinary list has no admin bypass, a private project stays hidden
     even from an admin who is not a member of it."""
     add_network(db, add_project(db, add_user(db), name="private"), name="hidden")
 

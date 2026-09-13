@@ -83,7 +83,7 @@ export default function ReportView({
   }
   if (!report) return <DetailSkeleton />
 
-  // Reports are authored by an editor or owner; a viewer only reads.
+  // Reports are authored by an editor or owner. A viewer only reads.
   const editable = canEdit(report.effective_role)
   // Nobody who cannot write gets an editor, so there is nothing to toggle either.
   const effectiveMode: Mode = editable ? mode : "read"

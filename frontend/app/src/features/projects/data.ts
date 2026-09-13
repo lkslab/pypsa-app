@@ -8,8 +8,7 @@ export function useProjectLookup(): Map<string, ProjectResponse> {
   return useMemo(() => new Map((projects ?? []).map((p) => [p.id, p])), [projects])
 }
 
-/** Facet options: every project the caller has. Every network, run and report
- * belongs to a project now, so there is no "unassigned" option to offer. */
+/** Facet options: every project the caller has, since every network, run and report belongs to one there is no unassigned option. */
 export function useProjectFacetOptions() {
   const projects = useProjects().data?.data
   return useMemo(() => (projects ?? []).map((p) => ({ value: p.id, label: p.name })), [projects])

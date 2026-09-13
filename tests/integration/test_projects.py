@@ -7,11 +7,10 @@ import httpx
 
 
 def test_new_user_has_a_personal_project(member: httpx.Client) -> None:
-    """Every user gets a "Personal" project, owned outright, on first contact.
+    """Every user gets a project named `Personal`, owned outright, on first contact.
 
-    `ensure_personal_project` runs off the registration path itself, so the
-    `member` fixture's freshly-approved user already has one without ever
-    creating a project explicitly.
+    `ensure_personal_project` runs off the registration path, so the `member`
+    fixture's user already has one without ever creating a project.
     """
     listing = member.get("/api/v1/projects/")
     assert listing.status_code == 200, listing.text
@@ -60,10 +59,8 @@ def test_a_non_member_is_refused_until_the_project_turns_instance_visible(
 ) -> None:
     """No membership row and no `instance_visible` reads the same as no project.
 
-    `member` holds no role on `project` at all (there is no membership-
-    management endpoint yet), so it gets the project's owner (`api`) turning
-    on `instance_visible` to open a viewer role to it -- and nothing more,
-    since an editor-only action still refuses.
+    With no membership-management endpoint yet, the owner turning on
+    `instance_visible` is the only way to grant `member` a viewer role here.
     """
     project_id = project["id"]
 
@@ -88,14 +85,14 @@ def test_a_non_member_is_refused_until_the_project_turns_instance_visible(
     assert visible_listing.status_code == 200, visible_listing.text
     assert project_id in [p["id"] for p in visible_listing.json()["data"]]
 
-    # A viewer role is not an editor role: creating the workspace needs EDITOR.
+    # Creating a workspace needs EDITOR, a viewer role does not qualify.
     refused = member.post(
         f"/api/v1/projects/{project_id}/workspace",
         json={"workflow": "https://example.invalid/other-workflow.git"},
     )
     assert refused.status_code == 403, refused.text
 
-    # And a viewer cannot grant themselves more: OWNER-only.
+    # Changing instance_visible is OWNER-only, a viewer cannot grant itself more.
     refused_update = member.patch(
         f"/api/v1/projects/{project_id}", json={"instance_visible": False}
     )

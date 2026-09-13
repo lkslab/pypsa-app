@@ -316,8 +316,7 @@ def test_get_unknown_figure_id_is_404(agent_client: TestClient, db: Session) -> 
 def test_a_strangers_get_stays_404_even_in_a_public_project(
     agent_client: TestClient, other_user_client: TestClient, db: Session
 ) -> None:
-    """Session privacy is absolute: ``instance_visible`` never reopens a
-    session's figures to anyone but its creator."""
+    """`instance_visible` does not extend figure access beyond the session's creator."""
     user = add_user(db)
     project = _add_project(db, user, instance_visible=True)
     materialize(project)

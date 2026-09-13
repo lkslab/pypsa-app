@@ -152,8 +152,8 @@ def update_project(
 ) -> ProjectResponse:
     """Update project properties. Owner (or admin) only.
 
-    A personal project keeps its description and instance_visible editable,
-    but refuses a rename, matching delete_project's refusal below.
+    A personal project's name cannot be changed, only its description and
+    instance_visible.
     """
     project = auth.model
 
@@ -184,9 +184,8 @@ def delete_project(
 
     A registered project's directory is the user's, so deleting one only
     forgets it, the rows go and nothing inside the directory is touched. A
-    personal project refuses instead: it cascades away with the user, never on
-    its own. Checked ahead of the try below, so PersonalProjectError (409)
-    is never mistaken for the cascade's own failure (500).
+    personal project refuses instead, since it cascades away with the user
+    rather than being deleted on its own.
     """
     project = auth.model
     if project.is_personal:
@@ -221,9 +220,8 @@ async def register_project(
 
     Without a workflow this is synchronous, the directory is already a
     checkout. With one, the clone runs as a background task and the response
-    is the usual queued envelope. Either way register_project_dir leaves the
-    caller as an owner (register_project_dir writes the membership itself, or
-    _reattach adds one), so the response's access is always a real owner role.
+    is the usual queued envelope. Either way the caller ends up an owner, so
+    the response's access can be a plain OWNER role.
     """
     if body.workflow is not None:
         queued = await queue_task(

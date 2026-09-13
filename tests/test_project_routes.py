@@ -232,13 +232,7 @@ def test_list_paginates(app: FastAPI, db: Session) -> None:
 def test_admins_ordinary_list_shows_only_memberships_and_instance_visible(
     app: FastAPI, db: Session
 ) -> None:
-    """visible_projects_clause carries no admin bypass (backend/policy.py):
-    a listing never widens for the admin capability, only a single project
-    resolved by id through require_project does (via_admin, audited). So an
-    admin's ordinary GET /projects/ looks exactly like a plain member's --
-    memberships plus instance-visible, hiding the rest
-    (test_list_hides_other_users_private_projects's counterpart for a
-    non-admin caller)."""
+    """The admin bypass widens single-project lookup by id, never the list query."""
     admin = admin_user(db)
     stranger = add_user(db)
     add_project(db, stranger, name="not-mine-and-hidden")
@@ -269,9 +263,7 @@ def test_other_users_private_project_is_404_not_403(app: FastAPI, db: Session) -
 def test_public_project_is_readable_but_not_writable_by_a_stranger(
     app: FastAPI, db: Session
 ) -> None:
-    """A viewer role (opened by instance_visible) is still a role: PATCH/DELETE
-    (OWNER minimum) 403 rather than 404, unlike a project the caller holds no
-    role on at all."""
+    """A viewer role from instance_visible still 403s writes rather than 404ing."""
     project = add_project(db, add_user(db), instance_visible=True)
     authenticate_as(app, add_user(db))
     client = TestClient(app)
@@ -481,8 +473,7 @@ def test_read_only_user_can_browse_public_project_workdir(
 def test_read_only_user_cannot_upload_to_public_project(
     app: FastAPI, db: Session
 ) -> None:
-    """instance_visible only opens a viewer role; upload needs EDITOR, so a
-    viewer's attempt is 403, not the 404 a project they hold no role on gets."""
+    """A viewer role from instance_visible cannot upload, which needs EDITOR."""
     project = add_project(db, add_user(db), instance_visible=True)
     authenticate_as(app, add_user(db))
 

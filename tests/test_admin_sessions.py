@@ -1,4 +1,4 @@
-"""HTTP-seam tests for the admin assistant-session endpoints: GET (list every
+"""HTTP-seam tests for the admin assistant-session endpoints, GET (list every
 session, across every user and project, no messages) and DELETE (bypasses
 session privacy, ``services.agent.session.delete_agent_session``).
 """
@@ -154,8 +154,8 @@ def test_admin_holding_only_a_viewer_row_still_deletes_and_is_audited(
 
 
 def test_admin_messages_route_is_gone(app: FastAPI, db: Session) -> None:
-    """Admin sessions expose no messages route: reading a message body stays
-    entirely off-limits, even to PROJECTS_MANAGE_ALL."""
+    """Admin sessions expose no messages route, reading a message body stays
+    off-limits even to PROJECTS_MANAGE_ALL."""
     session = add_session(db, add_project(db, add_user(db)))
 
     res = TestClient(app).get(f"/admin/sessions/{session.id}/messages")

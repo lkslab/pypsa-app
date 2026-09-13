@@ -148,7 +148,7 @@ def user_stats(db: Session, user: User) -> UserStatsResponse:
 
 
 def create_user(db: Session, body: UserCreate, *, actor: User) -> User:
-    """Create an active user with a password. MEMBER or ADMIN, admin's choice."""
+    """Create an active user with a password."""
     if db.scalar(select(User.id).where(User.username == body.username)) is not None:
         raise UserAdminError(409, "Username already taken")
     if body.email is not None and (
@@ -238,9 +238,9 @@ def reset_password(db: Session, user: User, password: str, *, actor: User) -> No
 def disable_user(db: Session, user: User, *, actor: User) -> User:
     """Block a user's login and revoke their sessions. Also serves as reject.
 
-    Refuses to disable the last admin or the caller's own account. The status
-    change commits before sessions are revoked, so a store outage never undoes
-    the disable, it only leaves an already-open session live a little longer.
+    Commits the status change before revoking sessions, so a store outage
+    can't undo the disable, only leave an already-open session live a little
+    longer.
     """
     if _is_last_admin(db, user):
         raise UserAdminError(409, "Cannot disable the last admin")
@@ -281,14 +281,10 @@ def enable_user(db: Session, user: User, *, actor: User) -> User:
 def _still_owned_non_personal_project_count(db: Session, user: User) -> int:
     """How many non-personal projects ``user`` still has an ownership stake in.
 
-    Two ways a project counts, and either is enough on its own. ``user``
-    created it (``Project.user_id``): that FK carries ``ondelete=CASCADE``
-    unconditionally, so it would hard-delete the project (and everything in
-    it, skipping ``delete_project_cascade``'s own cleanup) the moment the user
-    goes, no matter how many other OWNER membership rows sit on it. Or
-    ``user`` holds the *only* OWNER membership row on a project created by
-    someone else, which would leave it ownerless. The personal project is
-    excluded either way: it cascades away with the account by design.
+    Counts projects ``user`` created, since ``Project.user_id`` cascade-deletes
+    the project the moment the user goes, and projects where ``user`` is the
+    sole OWNER member, which would otherwise go ownerless. The personal
+    project never counts, it cascades away with the account by design.
     """
     created = set(
         db.scalars(
@@ -330,11 +326,9 @@ def _still_owned_non_personal_project_count(db: Session, user: User) -> int:
 def delete_user(db: Session, user: User, *, actor: User) -> str:
     """Delete a user and return the deleted username.
 
-    Refuses while the user still owns a non-personal project (see
-    ``_still_owned_non_personal_project_count``): the personal one cascades
-    away with the account since it is theirs alone by construction, but
-    nothing else is left ownerless, or worse, silently destroyed by the
-    ``projects.user_id`` cascade out from under a co-owner.
+    Refuses while the user still owns a non-personal project, so nothing is
+    left ownerless or silently destroyed by the cascade out from under a
+    co-owner.
     """
     if user.id == actor.id:
         raise UserAdminError(400, "Cannot delete yourself")

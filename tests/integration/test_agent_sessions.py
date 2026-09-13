@@ -49,18 +49,15 @@ def test_artifact_routes_over_a_project_session(
 def test_a_session_is_private_to_its_creator_even_from_an_admin(
     api: httpx.Client, member: httpx.Client, project: dict[str, Any]
 ) -> None:
-    """Every ordinary route 404s a session for anyone but the user who made it.
+    """Ordinary session routes 404 for anyone but the creator, admin included.
 
-    `api` is the admin here, and the admin capability still does not reach in:
-    the back channel under `/admin/sessions` is the one sanctioned door around
-    that, exercised separately below. No workspace needed: session creation
-    only demands EDITOR on the project, not a materialized clone.
+    The admin back channel under `/admin/sessions`, exercised below, is the
+    one sanctioned door around that.
     """
     session = _create_session(api, project["id"])
     session_id = session["id"]
 
-    # Ownership-gated, not project-gated: even a project member or an admin
-    # reaching through the admin capability would read the same 404 here.
+    # Ownership-gated, not project-gated, a mere project member reads a 404 too.
     refused = member.patch(
         f"/api/v1/agent/sessions/{session_id}", json={"name": "hijacked"}
     )
@@ -71,9 +68,7 @@ def test_a_session_is_private_to_its_creator_even_from_an_admin(
     assert listed.status_code == 200, listed.text
     assert session_id in [s["id"] for s in listed.json()]
 
-    # The admin back channel across every user/project, paginated like other
-    # admin listings; a high limit keeps a warm stack's history from pushing
-    # this session off the default page.
+    # High limit keeps a warm stack's history from pushing this session off the page.
     admin_listed = api.get(
         "/api/v1/admin/sessions",
         params={"limit": 500, "sort_by": "created_at", "sort_dir": "desc"},

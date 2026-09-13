@@ -1,7 +1,7 @@
-"""Assistant chat sessions. Private to their creator: everyone else, admins
-included, gets 404 on the ordinary routes — the back channel is where a
-project's other members and its editors reach a session's project-scoped
-side effects, gated by role instead of ownership."""
+"""Assistant chat sessions. Private to their creator, everyone else including
+admins gets 404 on the ordinary routes. A project's other members and
+editors reach a session's project-scoped side effects through the back
+channel instead, gated by role rather than ownership."""
 
 import json
 import uuid
@@ -65,10 +65,8 @@ router = APIRouter()
 def _own_session(db: Session, user: User, session_id: uuid.UUID) -> AgentSession:
     """The session, 404 unless the caller created it.
 
-    Ownership is private: another project member, an editor, even an admin
-    reaching through the admin capability all read the same 404 a stranger
-    would, on every route here. The admin-only listing and delete live in
-    ``routes/admin/sessions.py`` instead of widening this check.
+    Ownership is private even to an admin. Admin listing and delete live in
+    ``routes/admin/sessions.py`` instead.
     """
     session = db.get(AgentSession, session_id)
     if session is None or session.user_id != user.id:
@@ -136,8 +134,8 @@ def create_session(
     user: Annotated[User, Depends(get_active_user)],
 ) -> AgentSession:
     """Create a session in ``body.project_id``, the caller's personal project
-    when omitted. Demands EDITOR there either way: a viewer of an explicit
-    project is 403, a stranger's project id is 404."""
+    when omitted. Either way requires EDITOR there, a viewer of an explicit
+    project gets 403, a stranger's project id gets 404."""
     project = resolve_owner_project(
         db, user, body.project_id, ProjectRole.EDITOR, request=request
     )
@@ -309,8 +307,8 @@ async def post_message(
     off the loop.
 
     Starting a turn demands EDITOR on the session's project, not just
-    ownership: a caller demoted to viewer since the session was created gets
-    403 here even though the session is still theirs to read."""
+    ownership. A caller demoted to viewer since the session was created still
+    owns the session but gets 403 here."""
     session = _own_session(db, user, session_id)
     resolve_access(
         user,

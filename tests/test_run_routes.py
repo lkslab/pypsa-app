@@ -1,11 +1,10 @@
-"""The run routes end-to-end: route, guard dependency, service, model.
+"""The run routes end-to-end, on the same 401/403/404 ladder as networks and reports.
 
-A run always lives in a project and follows its role, the same ladder as
-networks and reports: VIEWER reads, EDITOR cancels/deletes/creates. Anonymous
-gets 401, a caller with no role on the project gets 404 rather than 403 so ids
-cannot be probed, and a role that exists but ranks too low gets 403. Runs are
-seeded in a terminal status so the detail route does not try to sync from a
-Snakedispatch backend that does not exist in a test.
+A run lives in a project and follows the project's role, VIEWER reads, EDITOR
+cancels, deletes and creates. A caller with no role on the project gets 404
+rather than 403, so ids cannot be probed, and a role that exists but ranks too
+low gets 403. Runs are seeded in a terminal status so the detail route does
+not try to sync from a Snakedispatch backend that does not exist in a test.
 """
 
 import shutil
@@ -453,7 +452,7 @@ def test_list_shows_member_and_instance_visible_projects_only(
 def test_admin_ordinary_list_is_the_same_as_a_members(
     app: FastAPI, db: Session
 ) -> None:
-    """No admin bypass in the ordinary list: a private project stays hidden
+    """The ordinary list has no admin bypass, a private project stays hidden
     even from an admin who is not a member of it."""
     add_run(db, add_project(db, add_user(db), name="private"), workflow="hidden")
 

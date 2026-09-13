@@ -74,9 +74,7 @@ def test_register_creates_a_pending_user_that_cannot_log_in(
     registered = anon.post("/api/v1/auth/register", json=credentials)
     assert registered.status_code == 201, registered.text
     assert registered.json()["username"] == credentials["username"]
-    # Role (instance-wide admin capability) and status (account lifecycle) are
-    # split: a fresh self-registration is an ordinary member, just not yet
-    # active.
+    # Role and status are independent, self-registration only affects status.
     assert registered.json()["role"] == "member"
     assert registered.json()["status"] == "pending"
 
@@ -92,13 +90,7 @@ def test_register_creates_a_pending_user_that_cannot_log_in(
 def test_approve_then_disable_then_enable_gate_login(
     api: httpx.Client, anon: httpx.Client
 ) -> None:
-    """The admin-side account lifecycle, each step checked at login.
-
-    `approve` moves pending -> active and login starts working; `disable`
-    revokes that regardless of role, `.../deactivate` no longer exists; `enable`
-    restores it. Chained in one test because each step's login check is the
-    only black-box evidence the previous admin action actually landed.
-    """
+    """Steps chained since login is the only black-box evidence each one landed."""
     suffix = uuid4().hex[:8]
     credentials = {
         "username": f"lifecycle-{suffix}",

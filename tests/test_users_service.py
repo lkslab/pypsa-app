@@ -424,10 +424,8 @@ def test_delete_user_removes_row_and_returns_username(db: Session) -> None:
 
 
 def test_delete_user_takes_their_personal_project_with_them(db: Session) -> None:
-    """No relationship carries this, it exercises the schema's ON DELETE CASCADE
-    on ``projects.user_id`` -- see test_federated_identity.py's
-    test_user_delete_cascades_the_identity_row for why the pragma dance below
-    is needed to see it fire on sqlite at all."""
+    """sqlite only enforces ON DELETE CASCADE on ``projects.user_id`` once
+    foreign_keys is pragma'd on per connection, hence the dance below."""
     admin = _system_admin(db)
     user = users_service.create_user(
         db,
@@ -470,10 +468,9 @@ def test_delete_user_sole_owner_of_two_projects_is_409_with_the_count(
 def test_delete_user_who_created_a_shared_project_is_refused_even_with_a_co_owner(
     db: Session,
 ) -> None:
-    """Being the creator (projects.user_id) blocks the delete on its own,
-    co-owner or not: that FK cascades unconditionally on delete, so letting
-    this through would silently destroy the project -- and the co-owner's
-    stake in it -- out from under them."""
+    """Creator ownership (projects.user_id) alone blocks the delete, since that
+    FK cascades unconditionally and would destroy the project out from under
+    any co-owner."""
     admin = _system_admin(db)
     user = _seed_user(db, "alice", email="alice@example.com")
     project = add_project(db, user, name="shared")
@@ -489,9 +486,8 @@ def test_delete_user_who_created_a_shared_project_is_refused_even_with_a_co_owne
 def test_delete_user_co_owning_someone_elses_project_does_not_block_delete(
     db: Session,
 ) -> None:
-    """Neither creator nor sole owner: admin created it, and another OWNER
-    (admin) still sits on it once ``user`` is gone, so it does not count
-    toward the refusal and survives the delete untouched."""
+    """user is neither the creator nor the sole owner here, so the delete
+    leaves the project untouched."""
     admin = _system_admin(db)
     user = _seed_user(db, "alice", email="alice@example.com")
     project = add_project(db, admin, name="shared")

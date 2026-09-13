@@ -13,8 +13,7 @@ import { useAuth } from "@/stores/auth"
 
 export default function RegisterPage() {
   const { mode, setupRequired, registrationEnabled, version } = useAuth()
-  // Approval off means the account is usable the moment it exists, so the
-  // success screen tells the truth instead of promising a wait no admin owes.
+  // Approval off means the account is usable immediately, so the success screen must not promise a wait.
   const approvalRequired = version?.auth?.registration_approval ?? true
 
   const [username, setUsername] = useState("")

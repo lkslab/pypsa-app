@@ -222,8 +222,7 @@ async def test_resume_turn_reuses_the_last_interactive_app_url(
 
 
 def _build_payload_args() -> tuple:
-    """The four positional args every _build_payload call needs: every session
-    lives in a project, so project_id and workdir are never optional."""
+    """Every session lives in a project, so project_id and workdir are required."""
     return (uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), [], uuid.uuid4(), Path("/data/x"))
 
 

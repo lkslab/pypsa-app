@@ -49,10 +49,8 @@ def delete_network_admin(
         raise HTTPException(404, "Network not found")
 
     access = effective_role(admin, network.project)
-    # Audited whenever PROJECTS_MANAGE_ALL did some or all of the work: either
-    # no membership row at all (via_admin, effective_role's own bypass always
-    # resolves that to OWNER, which trivially satisfies every minimum), or an
-    # explicit row that ranks below what this action would ordinarily need.
+    # via_admin always resolves to OWNER, so it must be audited explicitly or
+    # satisfies would silently wave it through.
     if access.via_admin or not satisfies(access, ProjectRole.EDITOR):
         audit_admin_override(admin, network.project, action="delete network")
 

@@ -46,11 +46,10 @@ logger = logging.getLogger(__name__)
 
 
 class PersonalProjectError(DomainError):
-    """A personal project was asked to rename or delete. Neither is allowed.
+    """Raised when a personal project is asked to rename or delete.
 
-    It exists for every user unconditionally (``ensure_personal_project``) and
-    cascades away with the account, so there is nothing for the caller to name
-    or remove separately.
+    A personal project cascades away with the account, so there is nothing
+    for the caller to rename or remove separately.
     """
 
     status_code = 409
@@ -121,20 +120,18 @@ def delete_project_cascade(
 
 
 def _build_project_field_map() -> FieldMap:
-    """No facets left: the old ``owner`` filter is gone with per-row ownership,
-    and a ``role`` facet is future work (phase 2), so only the text search
-    (``text_fields`` in ``list_projects_page``) applies for now."""
+    """No facets yet, filtering happens through the text search in
+    ``list_projects_page``."""
     return {}
 
 
 def list_projects_page(
     db: Session, user: User, filters: FilteredListParams
 ) -> ProjectListResponse:
-    """List the projects visible to ``user``: memberships plus instance-visible ones.
+    """List the projects visible to ``user``, memberships plus instance-visible ones.
 
-    An admin's ordinary list is not exempted from that filter (unlike the old
-    visibility one): the admin capability still resolves access to anything
-    through ``require_project``, it just no longer widens what shows up here.
+    An admin isn't exempted from this filter, admin access to other projects
+    is still resolved through ``require_project``.
     """
     query = (
         select(Project)
@@ -174,9 +171,8 @@ def create_project(
 ) -> Project:
     """Create a project and its owner membership row in one commit.
 
-    No ``path``: a registered (as opposed to provisioned) project needs its
-    workflow_url/sha set atomically with the row, which this generic
-    signature has no room for, so ``project_registry.register_project_dir``
+    Takes no ``path``, a registered project needs its workflow_url/sha set
+    atomically with the row, so ``project_registry.register_project_dir``
     builds its own ``Project`` instead of calling this.
     """
     project = Project(
@@ -193,11 +189,10 @@ def create_project(
 
 
 def ensure_personal_project(db: Session, user: User) -> Project:
-    """The user's personal project, creating it the first time. Idempotent.
+    """The user's personal project, created on first call. Idempotent.
 
-    Called from every path that can bring a user into being (setup, register,
-    create_user, OIDC JIT provisioning, ensure_system_user), so a user is never
-    without one.
+    Called from every path that can create a user, so every user is
+    guaranteed one.
     """
     existing = db.scalar(
         select(Project)
@@ -214,12 +209,10 @@ def ensure_personal_project(db: Session, user: User) -> Project:
 def project_response(project: Project, access: Access) -> ProjectResponse:
     """A project's response, stamped with the access it was resolved under.
 
-    ``access.role`` is only ``None`` before a caller has cleared a project
-    dependency at all, which never happens here: every call site first
-    resolved (or itself is) the access that let it reach this project.
+    The role is always resolved by the caller. The check below is defensive.
     """
     role = access.role
-    if role is None:  # pragma: no cover - defensive, see docstring above
+    if role is None:  # pragma: no cover - defensive
         msg = "project_response called without a resolved role"
         raise AssertionError(msg)
     return ProjectResponse(

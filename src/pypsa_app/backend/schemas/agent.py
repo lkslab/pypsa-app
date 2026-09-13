@@ -130,7 +130,7 @@ class AgentSessionUpdate(BaseModel):
 
 
 class AgentSessionAdminResponse(BaseModel):
-    """One session as the admin listing sees it: identity and placement, no messages."""
+    """One session as the admin listing sees it, identity and placement, no messages."""
 
     id: UUID
     name: str

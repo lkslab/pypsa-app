@@ -23,16 +23,13 @@ def get_turn_context(
     authorization: Annotated[str, Header()],
     db: Session = Depends(get_db),
 ) -> TurnContext:
-    """Resolve the Bearer turn token to its user, message and project. 401 on
+    """Resolve the Bearer turn token to its user, message and project, 401 on
     anything invalid at the token layer.
 
-    The turn's message must exist and belong to the token's user, since every
-    route here works from the message's session. From there the session's
-    project (every session lives in one) is resolved through the same
-    ``resolve_access`` ladder every project-scoped route uses: 404 when the
-    caller holds no role on it (e.g. removed from the project since the token
-    was minted), 403 when it ranks below VIEWER — vacuous today since VIEWER
-    is the bottom rung, kept for parity with every other call site.
+    The message must belong to the token's user, since every route here works
+    from its session. Every session has a project, resolved through the same
+    ``resolve_access`` ladder every project-scoped route uses, 404 without a
+    role, 403 below VIEWER (vacuous today, kept for parity).
     """
     token = authorization.removeprefix("Bearer ").strip()
     data = verify_turn_token(token)

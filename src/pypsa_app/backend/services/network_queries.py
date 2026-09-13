@@ -82,12 +82,10 @@ def delete_network_and_record(network: Network, db: Session) -> str:
 def network_response(network: Network, access: Access) -> NetworkResponse:
     """A network's response, stamped with the access it was resolved under.
 
-    ``access.role`` is only ``None`` before a caller has cleared a network
-    dependency at all, which never happens here: every call site first
-    resolved (or itself is) the access that let it reach this network.
+    The role is always resolved by the caller. The check below is defensive.
     """
     role = access.role
-    if role is None:  # pragma: no cover - defensive, see docstring above
+    if role is None:  # pragma: no cover - defensive
         msg = "network_response called without a resolved role"
         raise AssertionError(msg)
     return NetworkResponse(
@@ -125,9 +123,9 @@ def _list_networks(
 ) -> NetworkListResponse:
     """The query and response shared by the ordinary and admin network lists.
 
-    ``restrict`` scopes to ``visible_projects_clause`` for the ordinary list;
-    the admin list passes ``False`` to see every row, still stamping each with
-    the admin's own resolved role.
+    ``restrict=True`` scopes to ``visible_projects_clause``. The admin route
+    passes ``False`` to see every row, each still stamped with the caller's
+    own resolved role.
     """
     query: Select[tuple[Network]] = (
         select(Network)
@@ -182,9 +180,9 @@ def _list_networks(
 def list_networks_page(
     db: Session, user: User, filters: FilteredListParams
 ) -> NetworkListResponse:
-    """List the networks visible to ``user``: memberships plus instance-visible
-    projects, same universe as ``list_projects_page``. No admin bypass: an
-    admin's ordinary list looks exactly like a member's."""
+    """List the networks visible to ``user``, memberships plus instance-visible
+    projects, the same universe as ``list_projects_page``. An admin's ordinary
+    list looks exactly like a member's, with no bypass."""
     return _list_networks(db, user, filters, restrict=True)
 
 
@@ -193,8 +191,8 @@ def list_all_networks_page(
 ) -> NetworkListResponse:
     """List every network, for the admin management route alone.
 
-    Distinct from ``list_networks_page``: this is the one place a caller's
-    reach is not bounded by ``visible_projects_clause``, gated instead by the
+    Distinct from ``list_networks_page``, this is the one place a caller's
+    reach isn't bounded by ``visible_projects_clause``, gated instead by the
     ``PROJECTS_MANAGE_ALL`` permission at the route.
     """
     return _list_networks(db, admin, filters, restrict=False)

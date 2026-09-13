@@ -127,9 +127,7 @@ def _create_report(agent_client: TestClient, token: str) -> dict:
 
 
 def test_backchannel_creates_report(agent_client: TestClient, db: Session) -> None:
-    """A session created with no explicit project (the ordinary route's own
-    fallback) lands in the caller's personal project, and a report the agent
-    writes there follows."""
+    """A report written without an explicit project lands in the personal project."""
     test_user = add_user(db)
     personal = ensure_personal_project(db, test_user)
     body = _create_report(agent_client, _mint_turn(db, test_user, personal))
@@ -155,8 +153,7 @@ def test_backchannel_report_joins_the_sessions_project(
 def test_backchannel_member_removed_from_project_is_404_on_networks(
     agent_client: TestClient, db: Session
 ) -> None:
-    """The turn token still verifies, but the session owner's role is
-    re-resolved on every back-channel call, not cached from mint time."""
+    """The owner's role is re-resolved on every back-channel call, not cached."""
     owner = add_user(db)
     project = _add_project(db, owner)
     member = add_user(db)
@@ -443,8 +440,7 @@ def test_a_stranger_is_404_on_every_route_of_someone_elses_session(
 def test_another_project_member_is_404_on_someone_elses_session(
     app: FastAPI, agent_client: TestClient, db: Session
 ) -> None:
-    """Project membership grants nothing here: a session is private to its
-    creator, not shared project state like a network or a report."""
+    """A session is private to its creator, unlike shared state such as a network."""
     project = _add_project(db, _caller(db))
     session_id = agent_client.post(
         f"{AGENT_PREFIX}/sessions/", json={"name": "c", "project_id": str(project.id)}
@@ -459,7 +455,7 @@ def test_another_project_member_is_404_on_someone_elses_session(
 def test_an_admin_is_404_on_someone_elses_session(
     app: FastAPI, agent_client: TestClient, db: Session
 ) -> None:
-    """Even the admin capability stops at session privacy; the admin-only
+    """Even the admin capability stops at session privacy. The admin-only
     door is routes/admin/sessions.py instead of a widened ordinary route."""
     stranger = add_user(db)
     authenticate_as(app, stranger)
@@ -485,8 +481,8 @@ def _put_in_project(db: Session, session_id: str, *, instance_visible: bool) -> 
 def test_a_strangers_session_stays_hidden_even_in_a_public_project(
     agent_client, other_user_client, db: Session
 ) -> None:
-    """Session privacy is absolute: ``instance_visible`` only ever widens
-    project access, never who may reach someone else's session."""
+    """``instance_visible`` only ever widens project access, never who may
+    reach someone else's session."""
     session_id = _create_session(agent_client)
     _put_in_project(db, session_id, instance_visible=True)
 
@@ -784,8 +780,7 @@ def _post(agent_client, session_id: str, content: str) -> httpx.Response:
 def test_viewer_demoted_after_starting_a_session_gets_403_on_next_message(
     app: FastAPI, agent_client, db: Session, stub_turn
 ) -> None:
-    """Ownership alone is not enough to keep posting: the project role is
-    re-checked on every turn, not just at creation."""
+    """The project role is re-checked on every turn, not just at session creation."""
     project = _add_project(db, add_user(db))
     editor = add_user(db)
     member = add_member(db, project, editor, ProjectRole.EDITOR)
@@ -940,8 +935,8 @@ def test_events_for_orphaned_streaming_message_self_heals(
 def test_a_stranger_cannot_reach_or_self_heal_someone_else_s_orphan(
     agent_client, other_user_client, db: Session
 ) -> None:
-    """A stranger 404s outright, project visibility notwithstanding, and never
-    touches the orphaned row: that stays for its owner to heal."""
+    """A stranger 404s outright and never touches the orphaned row, which
+    stays for its owner to heal."""
     session_id = _create_session(agent_client)
     _put_in_project(db, session_id, instance_visible=True)
     orphan = AgentMessage(

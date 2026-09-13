@@ -169,7 +169,6 @@ export function SidebarProjects({ expanded }: { expanded: boolean }) {
   const { data } = useProjects(PROJECT_NAME_LOOKUP)
 
   const names = new Map((data?.data ?? []).map((p) => [p.id, p.name] as const))
-  // Only the current project renders a tree, so only its role is looked up.
   const roles = new Map((data?.data ?? []).map((p) => [p.id, p.effective_role] as const))
   // Ids the query no longer returns are deleted projects, so they are dropped.
   const resolve = (ids: string[]) => ids.flatMap((id) => (names.has(id) ? [{ id, name: names.get(id)! }] : []))

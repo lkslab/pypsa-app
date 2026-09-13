@@ -108,8 +108,7 @@ export default function NetworksListPage() {
   // disappear from this page there.
   const isLocal = deploymentMode === "local"
   // Local mode links a .nc file in place through the same Open from disk dialog a project checkout uses.
-  // This page is only routed at /networks, off any project route, so there is
-  // never an active project to preload the upload with (UrlSync clears it).
+  // This page is only routed at /networks, off any project route, so there is never an active project to preload the upload with.
   const openAddNetwork = () => showDialog(isLocal ? { kind: "open-local" } : { kind: "uploadNetwork" })
   const navigate = useNavigate()
   const openNetwork = useOpenStandalone()

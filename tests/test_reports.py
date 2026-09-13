@@ -1,7 +1,7 @@
 """Report CRUD and the rules that are easy to get wrong.
 
 A report always lives in a project, and read/write access follows the caller's
-role on it: VIEWER reads, EDITOR creates/saves/deletes.
+role on it. VIEWER reads, EDITOR creates, saves, and deletes.
 """
 
 import uuid
@@ -471,7 +471,7 @@ def test_a_stranger_cannot_write_a_report_they_can_read(
 def test_a_save_cannot_move_a_report_between_projects(
     client: TestClient, db: Session, project: Project
 ) -> None:
-    """project_id is absent from ReportUpdate: a save cannot change it."""
+    """project_id is absent from ReportUpdate, so a save cannot change it."""
     report = create(client, project, add_network(db, project))
     other = add_project(db, caller(db))
 

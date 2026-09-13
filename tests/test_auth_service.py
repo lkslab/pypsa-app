@@ -141,7 +141,7 @@ def test_register_enabled_creates_a_pending_user_when_approval_is_on(
 
     assert result.user.status == UserStatus.PENDING
     assert result.user.role == UserRole.MEMBER
-    # Even a pending account gets one: it is never the caller's to withhold.
+    # A pending account still gets a personal project.
     project = db.scalar(select(Project).where(Project.user_id == result.user.id))
     assert project is not None
     assert project.is_personal is True

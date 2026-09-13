@@ -93,8 +93,7 @@ async def create_run(
         not_found="Project not found",
         request=request,
     )
-    # resolve_access raises above whenever project is None, so it is narrowed
-    # to Project by the time it is used below.
+    # resolve_access already raised if project is None, so this cast is safe.
     project = cast("Project", project)
 
     backend, workflow = resolve_run_target(

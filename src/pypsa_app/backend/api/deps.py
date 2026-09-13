@@ -144,11 +144,10 @@ def resolve_access(
 ) -> Access:
     """The project ladder every project-scoped route dependency shares.
 
-    404 when the project does not exist or the caller holds no role at all on
-    it, so a refused project cannot be told apart from a missing one. 403 once
-    a role exists but ranks below ``minimum``. An admin who resolved access
-    purely through the admin capability (no membership row) is audited, unless
-    this is a plain read of a project already open to everyone.
+    404 when the caller holds no role at all on the project, so a refused
+    project cannot be told apart from a missing one. An admin who resolved
+    access purely through the admin capability is audited, unless the request
+    is a plain read of a project already open to everyone.
     """
     if project is None:
         raise HTTPException(404, not_found)
@@ -182,8 +181,7 @@ def require_project(
         access = resolve_access(
             user, project, minimum, not_found="Project not found", request=request
         )
-        # resolve_access raises above whenever project is None, so it is
-        # narrowed to Project by the time it is bundled below.
+        # resolve_access already raised if project were None, so the cast is safe.
         return Authorized(model=cast("Project", project), user=user, access=access)
 
     return _dep
@@ -199,10 +197,8 @@ def resolve_owner_project(
 ) -> Project:
     """The project an optional body field names, defaulting to the caller's own.
 
-    For routes whose project attachment is a body field rather than a path
-    parameter (uploading, registering a network): an absent ``project_id``
-    lands in the caller's personal project — always at least an EDITOR there,
-    so no further check is needed — an explicit one goes through the same
+    An absent ``project_id`` resolves to the caller's personal project, where
+    they're always at least an EDITOR, an explicit one goes through the same
     ladder ``require_project`` uses.
     """
     if project_id is None:

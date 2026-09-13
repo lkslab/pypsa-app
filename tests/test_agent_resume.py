@@ -79,8 +79,7 @@ def add_run(
     kind: str = "study",
     configfile: str | None = None,
 ) -> Run:
-    """A run row. Absent ``project_id`` gets a fresh project of its own,
-    since ``Run.project_id`` is required."""
+    """Without ``project_id`` a fresh project is created; runs require one."""
     run_id = uuid.uuid4()
     run = Run(
         id=run_id,

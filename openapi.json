@@ -700,7 +700,7 @@
     "type": "object"
    },
    "AgentSessionAdminResponse": {
-    "description": "One session as the admin listing sees it: identity and placement, no messages.",
+    "description": "One session as the admin listing sees it, identity and placement, no messages.",
     "properties": {
      "created_at": {
       "format": "date-time",
@@ -2765,7 +2765,7 @@
     "type": "object"
    },
    "NetworkUpdate": {
-    "description": "The one field an editor can change directly. Moving a network between\nprojects is not exposed here: a network's project is fixed at creation.",
+    "description": "The one field an editor can change directly. A network's project is\nfixed at creation, so moving it between projects is not exposed here.",
     "properties": {
      "name": {
       "anyOf": [
@@ -3135,7 +3135,7 @@
     "type": "object"
    },
    "ProjectResponse": {
-    "description": "Project API response.\n\nCarries no ``user_id``: with membership roles a project can have more than\none owner, so \"who can I treat as the owner\" is ``effective_role``/\n``via_admin``, resolved for the caller that fetched this response, not a\nsingle stored id.",
+    "description": "Project API response.\n\nA project can have multiple owners under membership roles, so there is\nno ``user_id`` field. Ownership is expressed per caller as\n``effective_role`` and ``via_admin``.",
     "properties": {
      "created_at": {
       "format": "date-time",
@@ -3246,7 +3246,7 @@
     "type": "object"
    },
    "ProjectRole": {
-    "description": "A user's project-scoped role, gating what they may do within it.\n\nRanked viewer < editor < owner (``policy.ROLE_RANK``), resolved for a given\n(user, project) pair by ``policy.effective_role``, never read off a row\ndirectly outside that module.",
+    "description": "A user's project-scoped role, gating what they may do within it.\n\nRanked viewer < editor < owner, always resolved per user and project\nrather than read off a row directly.",
     "enum": [
      "owner",
      "editor",
@@ -3579,7 +3579,7 @@
     "type": "object"
    },
    "ReportUpdate": {
-    "description": "A save, carrying the updated_at it was based on as a concurrency token.\n\nNo ``project_id``: a report's project is fixed at creation, same as a\nnetwork's.",
+    "description": "A save, carrying the updated_at it was based on as a concurrency token.\n\nA report's project is fixed at creation, so there is no ``project_id``\nfield here.",
     "properties": {
      "content": {
       "anyOf": [
@@ -5324,7 +5324,7 @@
     "type": "object"
    },
    "UserRole": {
-    "description": "A user's instance-wide role: what admin capabilities they hold.\n\nDistinct from ``UserStatus``, which tracks account lifecycle (pending\napproval, active, disabled). A disabled admin still carries the ADMIN\nrole, it just cannot sign in.",
+    "description": "A user's instance-wide admin role, distinct from account status.\n\nA disabled admin still carries the ADMIN role, it just cannot sign in.",
     "enum": [
      "admin",
      "member"
@@ -6350,7 +6350,7 @@
   },
   "/api/v1/admin/sessions": {
    "get": {
-    "description": "List every assistant session (admin only), across every user and project.\n\nIdentity and placement only \u2014 never a session's messages.",
+    "description": "List every assistant session (admin only), across every user and project.\n\nIdentity and placement only, never a session's messages.",
     "operationId": "list_all_sessions_api_v1_admin_sessions_get",
     "parameters": [
      {
@@ -8006,7 +8006,7 @@
     ]
    },
    "post": {
-    "description": "Create a session in ``body.project_id``, the caller's personal project\nwhen omitted. Demands EDITOR there either way: a viewer of an explicit\nproject is 403, a stranger's project id is 404.",
+    "description": "Create a session in ``body.project_id``, the caller's personal project\nwhen omitted. Either way requires EDITOR there, a viewer of an explicit\nproject gets 403, a stranger's project id gets 404.",
     "operationId": "create_session_api_v1_agent_sessions__post",
     "requestBody": {
      "content": {
@@ -8499,7 +8499,7 @@
     ]
    },
    "post": {
-    "description": "Async on purpose. turns.start needs the running event loop, and a sync\nroute would execute in a threadpool thread without one. Every DB touch\nbehind the refusals and the new message pair happens in `open_turn`,\noff the loop.\n\nStarting a turn demands EDITOR on the session's project, not just\nownership: a caller demoted to viewer since the session was created gets\n403 here even though the session is still theirs to read.",
+    "description": "Async on purpose. turns.start needs the running event loop, and a sync\nroute would execute in a threadpool thread without one. Every DB touch\nbehind the refusals and the new message pair happens in `open_turn`,\noff the loop.\n\nStarting a turn demands EDITOR on the session's project, not just\nownership. A caller demoted to viewer since the session was created still\nowns the session but gets 403 here.",
     "operationId": "post_message_api_v1_agent_sessions__session_id__messages_post",
     "parameters": [
      {
@@ -9721,7 +9721,7 @@
   },
   "/api/v1/projects/register": {
    "post": {
-    "description": "Adopt a local directory as a project, cloning a workflow into it first.\n\nWithout a workflow this is synchronous, the directory is already a\ncheckout. With one, the clone runs as a background task and the response\nis the usual queued envelope. Either way register_project_dir leaves the\ncaller as an owner (register_project_dir writes the membership itself, or\n_reattach adds one), so the response's access is always a real owner role.",
+    "description": "Adopt a local directory as a project, cloning a workflow into it first.\n\nWithout a workflow this is synchronous, the directory is already a\ncheckout. With one, the clone runs as a background task and the response\nis the usual queued envelope. Either way the caller ends up an owner, so\nthe response's access can be a plain OWNER role.",
     "operationId": "register_project_api_v1_projects_register_post",
     "requestBody": {
      "content": {
@@ -9773,7 +9773,7 @@
   },
   "/api/v1/projects/{project_id}": {
    "delete": {
-    "description": "Delete a project and everything in it.\n\nA registered project's directory is the user's, so deleting one only\nforgets it, the rows go and nothing inside the directory is touched. A\npersonal project refuses instead: it cascades away with the user, never on\nits own. Checked ahead of the try below, so PersonalProjectError (409)\nis never mistaken for the cascade's own failure (500).",
+    "description": "Delete a project and everything in it.\n\nA registered project's directory is the user's, so deleting one only\nforgets it, the rows go and nothing inside the directory is touched. A\npersonal project refuses instead, since it cascades away with the user\nrather than being deleted on its own.",
     "operationId": "delete_project_api_v1_projects__project_id__delete",
     "parameters": [
      {
@@ -9861,7 +9861,7 @@
     ]
    },
    "patch": {
-    "description": "Update project properties. Owner (or admin) only.\n\nA personal project keeps its description and instance_visible editable,\nbut refuses a rename, matching delete_project's refusal below.",
+    "description": "Update project properties. Owner (or admin) only.\n\nA personal project's name cannot be changed, only its description and\ninstance_visible.",
     "operationId": "update_project_api_v1_projects__project_id__patch",
     "parameters": [
      {
@@ -10517,7 +10517,7 @@
   },
   "/api/v1/reports/": {
    "get": {
-    "description": "Reports visible to the caller, newest first. Scoped to a network if given.\n\nVisibility follows the report's own project alone: memberships plus\ninstance-visible projects, the same universe as any other project-scoped list.",
+    "description": "Reports visible to the caller, newest first. Scoped to a network if given.\n\nVisibility follows only the report's own project, not the networks it\nreferences.",
     "operationId": "list_reports_api_v1_reports__get",
     "parameters": [
      {

@@ -1,8 +1,4 @@
-"""Shared user fixtures: creation, auth-override, and the app_factory admin.
-
-Consolidates the per-file ``add_user``/``authenticate_as``/``anonymous``
-duplicates that used to live in each route test module.
-"""
+"""Shared user creation, auth-override, and admin lookup helpers for route tests."""
 
 from __future__ import annotations
 

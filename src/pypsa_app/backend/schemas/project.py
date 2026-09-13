@@ -14,10 +14,9 @@ from pypsa_app.backend.schemas.common import ListMeta
 class ProjectResponse(BaseModel):
     """Project API response.
 
-    Carries no ``user_id``: with membership roles a project can have more than
-    one owner, so "who can I treat as the owner" is ``effective_role``/
-    ``via_admin``, resolved for the caller that fetched this response, not a
-    single stored id.
+    A project can have multiple owners under membership roles, so there is
+    no ``user_id`` field. Ownership is expressed per caller as
+    ``effective_role`` and ``via_admin``.
     """
 
     id: UUID

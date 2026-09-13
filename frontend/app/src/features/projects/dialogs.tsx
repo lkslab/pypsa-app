@@ -126,8 +126,7 @@ function EditProjectForm({
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    // A personal project's name is never sent: the backend 409s any non-null
-    // name on it, even one that matches, since renaming it is forbidden outright.
+    // Never send a personal project's name, the backend 409s on any non-null value since renaming it is forbidden.
     if (canRename && !form.name.trim()) return
     update.mutate(
       {

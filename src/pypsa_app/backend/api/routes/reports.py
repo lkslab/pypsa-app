@@ -59,8 +59,8 @@ def list_reports(
 ) -> list[ReportResponse]:
     """Reports visible to the caller, newest first. Scoped to a network if given.
 
-    Visibility follows the report's own project alone: memberships plus
-    instance-visible projects, the same universe as any other project-scoped list.
+    Visibility follows only the report's own project, not the networks it
+    references.
     """
     query = (
         select(Report)

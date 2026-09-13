@@ -401,7 +401,9 @@ def test_enabling_an_already_active_user_is_400(auth_app: FastAPI) -> None:
 
 
 def test_disable_refuses_to_disable_self(app: FastAPI, db: Session) -> None:
-    add_user(db, role=UserRole.ADMIN)  # a spare, so this is the self-refusal path
+    add_user(
+        db, role=UserRole.ADMIN
+    )  # a spare, so this hits self-refusal, not last-admin
     with new_session() as session:
         my_id = session.query(User).filter_by(username="system").one().id
 

@@ -90,7 +90,6 @@ describe("DeleteUserConfirm", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Delete user" }))
     expect(await screen.findByText("User still owns 2 project(s)")).toBeInTheDocument()
-    // The dialog stays open so the admin can see why, rather than closing on refusal.
     expect(screen.getByRole("button", { name: "Delete user" })).toBeInTheDocument()
   })
 

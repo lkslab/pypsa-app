@@ -49,10 +49,9 @@ from pypsa_app.backend.schemas.run import (
 
 
 def _resolved_role(access: Access) -> ProjectRole:
-    """``access.role``, or an assertion — every call site here first resolved
-    (or itself is) the access that let it reach the run."""
+    """``access.role``, asserting since every call site here already resolved it."""
     role = access.role
-    if role is None:  # pragma: no cover - defensive, see docstring above
+    if role is None:  # pragma: no cover - defensive
         msg = "run summary/response called without a resolved role"
         raise AssertionError(msg)
     return role
@@ -61,10 +60,8 @@ def _resolved_role(access: Access) -> ProjectRole:
 def _run_summary_fields(run: Run, role: ProjectRole) -> dict[str, Any]:
     """The fields ``RunSummary`` (and, extended, ``RunResponse``) serializes.
 
-    Reads only columns and the ``owner``/``backend``/``project`` relationships
-    the list and detail queries already eager-load — never ``run.networks`` or
-    ``run.jobs`` (behind ``run.failed_job``), which a per-row access here would
-    turn into an extra query per listed run.
+    Reads only eager-loaded columns and relationships, never ``run.networks``
+    or ``run.jobs``, which would add a query per listed run.
     """
     return {
         "id": run.id,
@@ -99,9 +96,9 @@ def run_summary(run: Run, access: Access) -> RunSummary:
 
 def run_response(run: Run, access: Access) -> RunResponse:
     """A run's full detail response, stamped with the access it was resolved
-    under. Unlike ``run_summary``, reads ``run.networks`` and ``run.failed_job``
-    (over ``run.jobs``), each a query of its own for a detail/create route's
-    single row — never called from the list path."""
+    under. Unlike ``run_summary``, reads ``run.networks`` and ``run.failed_job``,
+    each an extra query, affordable for a single row but never called from the
+    list path."""
     role = _resolved_role(access)
     failed_job = run.failed_job
     return RunResponse(
@@ -184,9 +181,9 @@ def _list_runs(
 ) -> RunListResponse:
     """The query and response shared by the ordinary and admin run lists.
 
-    ``restrict`` scopes to ``visible_projects_clause`` for the ordinary list;
-    the admin list passes ``False`` to see every row, still stamping each with
-    the admin's own resolved role.
+    ``restrict=True`` scopes to ``visible_projects_clause``. The admin route
+    passes ``False`` to see every row, each still stamped with the caller's
+    own resolved role.
     """
     restrict_clause = visible_projects_clause(user) if restrict else None
 
@@ -231,9 +228,9 @@ def _list_runs(
 def list_runs_page(
     db: Session, user: User, filters: FilteredListParams
 ) -> RunListResponse:
-    """List the runs visible to ``user``: memberships plus instance-visible
-    projects, same universe as ``list_projects_page``. No admin bypass: an
-    admin's ordinary list looks exactly like a member's."""
+    """List the runs visible to ``user``, memberships plus instance-visible
+    projects, the same universe as ``list_projects_page``. An admin's ordinary
+    list looks exactly like a member's, with no bypass."""
     return _list_runs(db, user, filters, restrict=True)
 
 
@@ -242,8 +239,8 @@ def list_all_runs_page(
 ) -> RunListResponse:
     """List every run, for the admin management route alone.
 
-    Distinct from ``list_runs_page``: this is the one place a caller's reach is
-    not bounded by ``visible_projects_clause``, gated instead by the
+    Distinct from ``list_runs_page``, this is the one place a caller's reach
+    isn't bounded by ``visible_projects_clause``, gated instead by the
     ``PROJECTS_MANAGE_ALL`` permission at the route.
     """
     return _list_runs(db, admin, filters, restrict=False)

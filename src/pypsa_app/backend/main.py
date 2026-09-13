@@ -285,8 +285,8 @@ def _include_routers(app: FastAPI, settings: Settings) -> None:
                 prefix=f"{API_V1_PREFIX}/auth/oidc",
                 tags=["auth"],
             )
-        # Local mode has no admin surface: the synthetic system user is the
-        # only account, and it is already an admin.
+        # Local mode has no admin surface, the synthetic system user is the
+        # only account and it is already an admin.
         api.include_router(
             admin.router, prefix=f"{API_V1_PREFIX}/admin", tags=["admin"]
         )

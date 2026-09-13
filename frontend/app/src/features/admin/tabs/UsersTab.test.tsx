@@ -1,9 +1,4 @@
-/**
- * The status column drives which lifecycle action a row's menu offers: a
- * pending signup gets Approve/Reject, an active account gets Disable, a
- * disabled one gets Enable. Each has to land on the matching endpoint rather
- * than a stale "deactivate always disables" branch.
- */
+/** Status drives which lifecycle action a row offers, pending gets Approve/Reject, active gets Disable, disabled gets Enable, and each must hit its matching endpoint. */
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"

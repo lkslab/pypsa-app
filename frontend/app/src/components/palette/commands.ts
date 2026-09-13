@@ -50,11 +50,7 @@ export interface CommandCtx {
   inWorkspace?: boolean
   /** True in local mode, gates commands that need a real filesystem (e.g. Import project). */
   isLocal?: boolean
-  /**
-   * Whether the active workspace project (if any) is one the caller can write
-   * to. A viewer's upload only 403s, so Import network falls back to the
-   * caller's personal project instead of naming a project it can't write to.
-   */
+  /** False falls back Import network to the caller's personal project rather than naming one they can't write to. */
   canEditActiveProject?: boolean
   /** Route navigation, supplied by the palette (commands have no hook scope). */
   navigate: (to: string) => void
@@ -99,9 +95,6 @@ export const commands: Command[] = [
     label: "Import network",
     group: "Create",
     icon: Plus,
-    // Inside a workspace the new network files under that project; outside
-    // one (the global Networks list), or when the active project is one the
-    // caller can only view, it falls back to the caller's personal project.
     run: (c) => {
       const projectId = useTabStore.getState().activeProjectId
       showDialog({

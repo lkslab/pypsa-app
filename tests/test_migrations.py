@@ -111,9 +111,7 @@ def test_startup_boots_over_a_clean_database(
         body = client.get("/health").json()
         assert body["checks"]["database"]["status"] == "healthy"
 
-    # ensure_system_user runs in this same lifespan (local mode, auth off),
-    # and it is one of the paths that must leave the system user with a
-    # personal project (services/project.py's ensure_personal_project).
+    # ensure_system_user runs in this same boot, so it gets a personal project too.
     with new_session() as db:
         system = db.scalar(select(User).where(User.username == "system"))
         assert system is not None

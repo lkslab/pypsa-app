@@ -72,9 +72,8 @@ def enum_coercer[E: enum.Enum](cls: type[E]) -> Callable[[str], E]:
 def project_coercer(s: str) -> uuid.UUID:
     """Coerce a project facet value.
 
-    Every project-bearing resource still filterable on this facet (networks,
-    reports, runs) requires one, so there is no "unassigned" literal to
-    special-case.
+    Every project-bearing resource filterable on this facet now requires a
+    project, so there is no unassigned literal to special-case.
     """
     return uuid.UUID(s)
 
