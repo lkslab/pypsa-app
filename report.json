@@ -1,0 +1,126 @@
+[
+ {
+  "route": "/networks/38757910-2348-4230-a7d8-f66442e271e6",
+  "viewport": 1280,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8100/networks/38757910-2348-4230-a7d8-f66442e271e6",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "networks_38757910_2348_4230_a7d8_f66442e271e6-1280-light.png"
+ },
+ {
+  "route": "/networks/38757910-2348-4230-a7d8-f66442e271e6",
+  "viewport": 1280,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8100/networks/38757910-2348-4230-a7d8-f66442e271e6",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "networks_38757910_2348_4230_a7d8_f66442e271e6-1280-dark.png"
+ },
+ {
+  "route": "/networks/38757910-2348-4230-a7d8-f66442e271e6",
+  "viewport": 375,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8100/networks/38757910-2348-4230-a7d8-f66442e271e6",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "networks_38757910_2348_4230_a7d8_f66442e271e6-375-light.png"
+ },
+ {
+  "route": "/networks/38757910-2348-4230-a7d8-f66442e271e6",
+  "viewport": 375,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8100/networks/38757910-2348-4230-a7d8-f66442e271e6",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "networks_38757910_2348_4230_a7d8_f66442e271e6-375-dark.png"
+ },
+ {
+  "route": "/networks",
+  "viewport": 1280,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8100/networks",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [
+    "table.w-full.caption-bottom",
+    "thead.[&_tr]:border-b",
+    "tr.border-b.transition-colors",
+    "th.h-10.text-left",
+    "th.h-10.text-left"
+   ],
+   "count": 22
+  },
+  "file": "networks-1280-light.png"
+ },
+ {
+  "route": "/networks",
+  "viewport": 1280,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8100/networks",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [
+    "table.w-full.caption-bottom",
+    "thead.[&_tr]:border-b",
+    "tr.border-b.transition-colors",
+    "th.h-10.text-left",
+    "th.h-10.text-left"
+   ],
+   "count": 22
+  },
+  "file": "networks-1280-dark.png"
+ },
+ {
+  "route": "/networks",
+  "viewport": 375,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8100/networks",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "networks-375-light.png"
+ },
+ {
+  "route": "/networks",
+  "viewport": 375,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8100/networks",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "networks-375-dark.png"
+ }
+]
