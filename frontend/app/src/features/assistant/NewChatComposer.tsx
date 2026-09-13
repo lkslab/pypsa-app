@@ -48,6 +48,7 @@ export function NewChatComposer({
           onChange={setInput}
           onSubmit={submit}
           status="ready"
+          onStop={() => {}}
           disabled={sending}
           placeholder="Ask about your networks…"
           autoFocus
