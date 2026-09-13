@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from pypsa_app.backend.api.deps import get_db
 from pypsa_app.backend.api.routes.agent.backchannel.auth import (
     TurnContext,
-    get_turn_context,
+    require_editor,
 )
 from pypsa_app.backend.models import Report
 from pypsa_app.backend.schemas.agent import (
@@ -27,7 +27,7 @@ router = APIRouter()
 def create_agent_report(
     body: AgentReportCreate,
     db: Annotated[Session, Depends(get_db)],
-    context: Annotated[TurnContext, Depends(get_turn_context)],
+    context: Annotated[TurnContext, Depends(require_editor)],
 ) -> AgentReportCreatedResponse:
     """Save agent markdown as a regular report, filed where the session is.
 
@@ -35,10 +35,11 @@ def create_agent_report(
     asked for it, so it reads like the rest of the project's work.
     """
     user = context.user
+    project = context.project
     content = markdown_to_report_content(body.markdown)
     report = Report(
         user_id=user.id,
-        project_id=context.turn.session.project_id,
+        project_id=project.id,
         name=body.name,
         content=content.model_dump(mode="json"),
     )

@@ -1,0 +1,152 @@
+"""A scripted `ComputeBackend` double for the run flow's lifecycle tests.
+
+`FakeComputeBackend` replaces `tests.helpers.flows`' retired
+`mock_snakedispatch_client`: rather than a bare `Mock`, it walks a fixed
+sequence of launcher responses the same way the old `_StubClient` classes in
+`test_run_flows.py`/`test_run_routes.py` did, but as one shared, reusable
+double now that a single flow (`tasks/run_flow.py`) drives both local and HPC
+runs through the one `ComputeBackend` seam.
+"""
+
+from __future__ import annotations
+
+import time
+from typing import TYPE_CHECKING
+
+from pypsa_app.backend.services import backend_registry
+from pypsa_app.backend.tasks import run_flow
+from snakedispatch.models import JobStatusResponse, TailResponse
+
+if TYPE_CHECKING:
+    import pytest
+
+    from snakedispatch.control import Stream
+    from snakedispatch.models import JobCreate
+
+__all__ = ["FakeComputeBackend", "install_fake_backend", "wait_for_create_calls"]
+
+
+class FakeComputeBackend:
+    """Walks a scripted sequence of launcher job-status responses.
+
+    ``create`` and ``status`` share one position in ``statuses``: the first
+    call (``create``, or a bare ``status`` in a test that skips it) reads
+    entry 0, and *every* call after that — another ``create`` retry included,
+    since the launch task can retry a transient failure — advances one step
+    further, holding on the last entry once exhausted. An entry that is an
+    ``Exception`` instance is raised instead of returned. A returned entry's
+    ``job_id`` is substituted for the one it was actually called with, the
+    same way a real backend echoes it back.
+
+    ``tail`` hands out ``console``/``events`` text one entry per call (each
+    stream keeping its own position, holding on the last entry once
+    exhausted; empty string once a stream's list is exhausted with none
+    given), and reports ``exited`` off the current status rather than
+    advancing anything itself. An entry that is an ``Exception`` instance is
+    raised instead of returned, same as a ``statuses`` entry, so a test can
+    script a transient tail failure on a specific call.
+    """
+
+    def __init__(
+        self,
+        statuses: list[JobStatusResponse | Exception],
+        console: list[str | Exception] = (),  # type: ignore[assignment]
+        events: list[str | Exception] = (),  # type: ignore[assignment]
+    ) -> None:
+        self._statuses = statuses
+        self._console = list(console)
+        self._events = list(events)
+        self._position = 0
+        self._console_calls = 0
+        self._events_calls = 0
+        self._current: JobStatusResponse | None = None
+        self.created: list[tuple[str, JobCreate]] = []
+        self.cancelled: list[str] = []
+        self.deleted: list[str] = []
+        # Every (stream, offset) a tail call was made with, in order, so a
+        # test can assert an offset actually carried forward across ticks.
+        self.tail_calls: list[tuple[Stream, int]] = []
+
+    def _next(self, job_id: str) -> JobStatusResponse:
+        index = min(self._position, len(self._statuses) - 1)
+        self._position += 1
+        entry = self._statuses[index]
+        if isinstance(entry, Exception):
+            raise entry
+        current = entry.model_copy(update={"job_id": job_id})
+        self._current = current
+        return current
+
+    def create(self, job_id: str, spec: JobCreate) -> JobStatusResponse:
+        self.created.append((job_id, spec))
+        return self._next(job_id)
+
+    def status(self, job_id: str, workdir: str) -> JobStatusResponse:
+        return self._next(job_id)
+
+    def tail(
+        self,
+        job_id: str,
+        workdir: str,
+        stream: Stream,
+        offset: int,
+        limit: int = 65536,
+    ) -> TailResponse:
+        self.tail_calls.append((stream, offset))
+        if stream == "console":
+            index = min(self._console_calls, max(len(self._console) - 1, 0))
+            entry = self._console[index] if self._console else ""
+            self._console_calls += 1
+        else:
+            index = min(self._events_calls, max(len(self._events) - 1, 0))
+            entry = self._events[index] if self._events else ""
+            self._events_calls += 1
+        if isinstance(entry, Exception):
+            raise entry
+        data = entry
+        exited = self._current is not None and self._current.state == "exited"
+        return TailResponse(
+            stream=stream,
+            offset=offset,
+            next_offset=offset + len(data),
+            data=data,
+            exited=exited,
+        )
+
+    def cancel(self, job_id: str, workdir: str) -> JobStatusResponse:
+        self.cancelled.append(job_id)
+        return JobStatusResponse(job_id=job_id, state="exited", exit_code=None)
+
+    def delete(self, job_id: str, workdir: str) -> None:
+        self.deleted.append(job_id)
+
+    def health(self) -> bool:
+        return True
+
+
+def install_fake_backend(
+    monkeypatch: pytest.MonkeyPatch, fake: FakeComputeBackend
+) -> FakeComputeBackend:
+    """Patch both places a backend row resolves to a ``ComputeBackend``.
+
+    The flow worker resolves its own backend straight from a row
+    (``run_flow.compute_backend_for``); the app's registry, used by the
+    cancel/delete routes and startup health probe, resolves it separately
+    (``backend_registry.compute_backend_for``). A test driving both the flow
+    and a route needs the same fake behind each.
+    """
+    monkeypatch.setattr(run_flow, "compute_backend_for", lambda _row: fake)
+    monkeypatch.setattr(backend_registry, "compute_backend_for", lambda _row: fake)
+    return fake
+
+
+def wait_for_create_calls(
+    fake: FakeComputeBackend, count: int, timeout: float = 5.0
+) -> None:
+    """Block until the flow's background ``create`` call has run ``count`` times."""
+    deadline = time.monotonic() + timeout
+    while len(fake.created) < count:
+        if time.monotonic() > deadline:
+            msg = f"create was called {len(fake.created)} times, expected {count}"
+            raise AssertionError(msg)
+        time.sleep(0.02)

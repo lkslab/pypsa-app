@@ -4,8 +4,7 @@ The pin fills from the first run's git_sha and never moves, a run always
 executes whatever the project is pinned to (per-run ref switching was
 removed along with ``git_ref`` on ``RunCreate``), and ensure_ground_truth
 repairs a missing pin off the clone HEAD. The full lifecycle runs through the
-ASGI-mounted snakedispatch with the ComputeBackend stubbed so no real
-snakemake executes.
+real run flow with the ComputeBackend faked so no real snakemake executes.
 """
 
 from __future__ import annotations
@@ -36,13 +35,13 @@ from pypsa_app.backend.services.workspace import (
     clone_workspace,
     ensure_ground_truth,
 )
-from tests.helpers.flows import (
-    create_project,
-    create_project_full,
-    local_git_origin,
-    mock_snakedispatch_client,
-    wait_for_submit_calls,
+from snakedispatch.models import JobStatusResponse
+from tests.helpers.compute import (
+    FakeComputeBackend,
+    install_fake_backend,
+    wait_for_create_calls,
 )
+from tests.helpers.flows import create_project, create_project_full, local_git_origin
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -62,7 +61,7 @@ JSON = {"Accept": "application/json"}
 WORKFLOW = "https://github.com/PyPSA/pypsa-eur"
 
 
-# --- workspace requirement and payload, against a mocked client ----------
+# --- workspace requirement and payload, against a fake compute backend ----
 
 
 @pytest.fixture
@@ -75,6 +74,22 @@ def add_backend(db) -> SnakedispatchBackend:
     db.add(b)
     db.commit()
     return b
+
+
+def _terminal_backend(monkeypatch: pytest.MonkeyPatch) -> FakeComputeBackend:
+    """A fake compute backend for the flow to submit through.
+
+    Submission happens inside the flow (in the background), not on the
+    route, so this patches ``compute_backend_for`` rather than the registry.
+    A terminal status lets each submission return without entering the
+    flow's monitor loop.
+    """
+    return install_fake_backend(
+        monkeypatch,
+        FakeComputeBackend(
+            [JobStatusResponse(job_id="x", state="exited", exit_code=0)]
+        ),
+    )
 
 
 def _pin_project(project_id: str, sha: str, ref: str | None = None) -> None:
@@ -94,7 +109,7 @@ def test_a_ground_truth_pin_without_a_workflow_url_still_needs_a_workspace(
     shape a repaired-but-never-cloned project can be in) still fails the
     resolver's workspace check, same as an entirely unpinned project."""
     add_backend(db)
-    mock_snakedispatch_client(monkeypatch)
+    _terminal_backend(monkeypatch)
     client = TestClient(app)
     project_id = create_project(client)
     _pin_project(project_id, "abc123", ref="main")
@@ -112,7 +127,7 @@ def test_run_ignores_a_git_ref_in_the_body_and_dispatches_the_pin(
     older client, or one naming a ref that would have conflicted with the
     pin under the old guard) is ignored outright."""
     add_backend(db)
-    mock = mock_snakedispatch_client(monkeypatch)
+    fake = _terminal_backend(monkeypatch)
     client = TestClient(app)
     project_id = create_project(client)
     _pin_project(project_id, "abc123", ref="main")
@@ -128,10 +143,8 @@ def test_run_ignores_a_git_ref_in_the_body_and_dispatches_the_pin(
     )
 
     assert res.status_code == 201, res.text
-    wait_for_submit_calls(mock, 1)
-    assert mock.create_job.call_args[0][1]["workdir_path"] == str(
-        provisioned_dir(project_id)
-    )
+    wait_for_create_calls(fake, 1)
+    assert fake.created[0][1].workdir_path == str(provisioned_dir(project_id))
 
 
 # --- ensure_ground_truth, against a stubbed clone ------------------------
@@ -489,7 +502,7 @@ def test_run_creation_succeeds_after_workspace_created(
 ) -> None:
     """Agent-first flow. Materialize the workspace, then a run needs no workflow."""
     add_backend(db)
-    mock = mock_snakedispatch_client(monkeypatch)
+    fake = _terminal_backend(monkeypatch)
     client = TestClient(app)
     project_id = create_project(client)
     client.post(f"/projects/{project_id}/workspace", json={"workflow": WORKFLOW})
@@ -498,10 +511,8 @@ def test_run_creation_succeeds_after_workspace_created(
     # No workflow in the body. The earlier workspace pin is the only source.
     res = client.post("/runs/", json={"project_id": project_id})
     assert res.status_code == 201, res.text
-    wait_for_submit_calls(mock, 1)
-    assert mock.create_job.call_args[0][1]["workdir_path"] == str(
-        provisioned_dir(project_id)
-    )
+    wait_for_create_calls(fake, 1)
+    assert fake.created[0][1].workdir_path == str(provisioned_dir(project_id))
 
 
 # --- diff endpoints, against a real clone -------------------------------
@@ -526,11 +537,11 @@ def _git_wt(project_id, *args: str) -> str:
     ).stdout.strip()
 
 
-def _cloned_project(db, tmp_path, *, visibility=None) -> uuid.UUID:
+def _cloned_project(db, tmp_path, *, instance_visible: bool = False) -> uuid.UUID:
     """A project with a real workflow clone (a committed Snakefile) and a pin."""
-    project = Project(user_id=_only_user(db), name="p")
-    if visibility is not None:
-        project.visibility = visibility
+    project = Project(
+        user_id=_only_user(db), name="p", instance_visible=instance_visible
+    )
     db.add(project)
     db.commit()
     project_id = project.id
@@ -685,12 +696,12 @@ def test_diff_without_clone_is_404(app: FastAPI, db) -> None:
 def test_diff_readable_by_stranger_on_public_project(
     app: FastAPI, db, tmp_path
 ) -> None:
-    from pypsa_app.backend.models import User, UserRole, Visibility
+    from pypsa_app.backend.models import User, UserRole, UserStatus
 
-    project_id = _cloned_project(db, tmp_path, visibility=Visibility.PUBLIC)
+    project_id = _cloned_project(db, tmp_path, instance_visible=True)
     (provisioned_dir(project_id) / "new.txt").write_text("hello\n")
 
-    stranger = User(username="stranger", role=UserRole.USER)
+    stranger = User(username="stranger", role=UserRole.MEMBER, status=UserStatus.ACTIVE)
     db.add(stranger)
     db.commit()
     stranger_id = stranger.id
@@ -766,7 +777,7 @@ def _cloned_config_project(db, tmp_path, *, with_default: bool = True) -> uuid.U
 
 
 def _add_run(
-    project_id,
+    project_id: uuid.UUID,
     *,
     config_snapshot: str | None,
     configfile: str | None = "config/mine.yaml",
@@ -819,14 +830,6 @@ def test_run_deviations_use_frozen_snapshot(app: FastAPI, db, tmp_path) -> None:
 def test_run_deviations_404_without_snapshot(app: FastAPI, db, tmp_path) -> None:
     project_id = _cloned_config_project(db, tmp_path)
     run_id = _add_run(project_id, config_snapshot=None)
-    client = TestClient(app)
-
-    res = client.get(f"/runs/{run_id}/config/deviations")
-    assert res.status_code == 404, res.text
-
-
-def test_run_deviations_404_without_project(app: FastAPI, db) -> None:
-    run_id = _add_run(None, config_snapshot="a: 1\n")
     client = TestClient(app)
 
     res = client.get(f"/runs/{run_id}/config/deviations")
@@ -977,10 +980,9 @@ def _submit(client: TestClient, project_id: str) -> str:
         if project.workflow_url is None:
             origin = local_git_origin()
             clone = provisioned_dir(project_id)
-            clone.parent.mkdir(parents=True, exist_ok=True)
-            subprocess.run(
-                ["git", "clone", origin, str(clone)], check=True, capture_output=True
-            )
+            # The app dir already exists from project creation, so a raw
+            # `git clone` would refuse it. Use the app's own clone helper.
+            workdir_git.clone_repo(origin, clone)
             project.workflow_url = origin
             db.commit()
     res = client.post(f"{API}/runs/", headers=JSON, json={"project_id": project_id})

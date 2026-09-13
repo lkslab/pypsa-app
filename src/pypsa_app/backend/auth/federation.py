@@ -13,7 +13,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.auth.oidc import OIDCIdentity
-from pypsa_app.backend.models import FederatedIdentity, User, UserRole
+from pypsa_app.backend.models import FederatedIdentity, User, UserRole, UserStatus
+from pypsa_app.backend.services.project import ensure_personal_project
 from pypsa_app.backend.settings import settings
 
 logger = logging.getLogger(__name__)
@@ -113,12 +114,15 @@ def resolve_oidc_user(db: Session, identity: OIDCIdentity) -> User:
         if conflict is not None:
             raise EmailConflictError
 
-    role = UserRole.ADMIN if _is_initial_admin(identity) else UserRole.PENDING
+    initial_admin = _is_initial_admin(identity)
+    role = UserRole.ADMIN if initial_admin else UserRole.MEMBER
+    status = UserStatus.ACTIVE if initial_admin else UserStatus.PENDING
     user = User(
         username=_unique_username(db, _derive_username(identity)),
         email=identity.email,
         password_hash=None,
         role=role,
+        status=status,
     )
     db.add(user)
     db.flush()
@@ -132,8 +136,9 @@ def resolve_oidc_user(db: Session, identity: OIDCIdentity) -> User:
     )
     db.commit()
     db.refresh(user)
+    ensure_personal_project(db, user)
     logger.info(
         "OIDC JIT-provisioned a new user",
-        extra={"user_id": str(user.id), "role": role.value},
+        extra={"user_id": str(user.id), "role": role.value, "status": status.value},
     )
     return user

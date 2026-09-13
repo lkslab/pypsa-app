@@ -20,7 +20,7 @@ from pypsa_app.backend.api.deps import get_current_user_optional
 from pypsa_app.backend.api.routes.admin import router as admin_router
 from pypsa_app.backend.cache import get_network_cache
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import User, UserRole
+from pypsa_app.backend.models import User, UserRole, UserStatus
 
 
 @pytest.fixture
@@ -37,8 +37,12 @@ def fresh_network_cache():
     get_network_cache.cache_clear()
 
 
-def add_user(db: Session, role: UserRole = UserRole.USER) -> User:
-    user = User(username=f"u-{uuid.uuid4().hex[:8]}", role=role)
+def add_user(
+    db: Session,
+    role: UserRole = UserRole.MEMBER,
+    status: UserStatus = UserStatus.ACTIVE,
+) -> User:
+    user = User(username=f"u-{uuid.uuid4().hex[:8]}", role=role, status=status)
     db.add(user)
     db.commit()
     return user

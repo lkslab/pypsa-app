@@ -1,22 +1,61 @@
-"""Shared upload/import helpers for the network ingest tests."""
+"""Shared network-row and upload/import helpers for network tests."""
 
 from __future__ import annotations
 
+import uuid
 from typing import TYPE_CHECKING
 
+from pypsa_app.backend.models import Network
 from tests.helpers.waiting import wait_for
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from fastapi.testclient import TestClient
+    from sqlalchemy.orm import Session
+
+    from pypsa_app.backend.models import Project, User
 
 
-def upload(client: TestClient, path: Path) -> str:
-    """Upload ``path`` and return the queued task id."""
+def add_network(
+    db: Session,
+    project: Project,
+    *,
+    user: User | None = None,
+    name: str = "net",
+    record_path: str | None = None,
+    source_run_id: uuid.UUID | None = None,
+) -> Network:
+    """A committed network row in ``project``, owned by ``user`` (default the
+    project's creator).
+
+    ``record_path`` defaults to a fake, nonexistent path; pass a real one for
+    tests that exercise on-disk record cleanup.
+    """
+    network = Network(
+        user_id=user.id if user is not None else project.user_id,
+        project_id=project.id,
+        filename=f"{name}.nc",
+        record_path=record_path or f"/nonexistent/{uuid.uuid4()}",
+        name=name,
+        source_run_id=source_run_id,
+    )
+    db.add(network)
+    db.commit()
+    db.refresh(network)
+    return network
+
+
+def upload(client: TestClient, path: Path, project_id: str | None = None) -> str:
+    """Upload ``path`` and return the queued task id.
+
+    Absent ``project_id`` lands in the caller's personal project.
+    """
+    data = {"project_id": project_id} if project_id is not None else {}
     res = client.post(
         "/networks/",
         files={"file": (path.name, path.read_bytes(), "application/octet-stream")},
+        data=data,
     )
     assert res.status_code == 202, res.text
     return res.json()["task_id"]

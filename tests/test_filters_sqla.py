@@ -28,7 +28,7 @@ from pypsa_app.backend.filters.sqla import (
     resolve_filter_ast,
     to_sqla,
 )
-from pypsa_app.backend.models import User, UserRole
+from pypsa_app.backend.models import User, UserRole, UserStatus
 
 FIELD_MAP = {
     "username": FieldSpec(User.username, str),
@@ -186,7 +186,9 @@ def test_apply_filter_translates_filter_errors_to_422() -> None:
 def db(app_factory) -> Session:
     app_factory()
     with new_session() as session:
-        session.add(User(username="alice", role=UserRole.USER))
+        session.add(
+            User(username="alice", role=UserRole.MEMBER, status=UserStatus.ACTIVE)
+        )
         session.commit()
         yield session
 

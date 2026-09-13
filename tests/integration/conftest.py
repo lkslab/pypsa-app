@@ -123,6 +123,53 @@ def anon(base_url: str, _stack_is_up: None) -> Iterator[httpx.Client]:
 
 
 @pytest.fixture
+def member(api: httpx.Client, base_url: str) -> Iterator[httpx.Client]:
+    """A second, approved, non-admin user with their own authenticated client.
+
+    Registered and approved by hand since there is no membership-management
+    endpoint yet, this is the only way the suite gets a second identity. Good
+    for non-member access checks, not for membership in a project the `api`
+    admin owns. Left on the stack afterward, deleting it would also delete its
+    personal project.
+    """
+    suffix = uuid4().hex[:8]
+    credentials = {
+        "username": f"member-{suffix}",
+        "email": f"member-{suffix}@example.com",
+        "password": "throwaway-account-password",
+    }
+    with _new_client(base_url) as client:
+        registered = client.post("/api/v1/auth/register", json=credentials)
+        if registered.status_code != 201:
+            pytest.fail(
+                f"POST /api/v1/auth/register answered {registered.status_code}: "
+                f"{registered.text[:500]}"
+            )
+        user_id = registered.json()["id"]
+
+        approved = api.post(f"/api/v1/admin/users/{user_id}/approve")
+        if approved.status_code != 200:
+            pytest.fail(
+                f"POST /api/v1/admin/users/{user_id}/approve answered "
+                f"{approved.status_code}: {approved.text[:500]}"
+            )
+
+        login = client.post(
+            "/api/v1/auth/login",
+            json={
+                "identifier": credentials["username"],
+                "password": credentials["password"],
+            },
+        )
+        if login.status_code != 200:
+            pytest.fail(
+                f"POST /api/v1/auth/login answered {login.status_code}: "
+                f"{login.text[:500]}"
+            )
+        yield client
+
+
+@pytest.fixture
 def project(api: httpx.Client) -> Iterator[dict[str, Any]]:
     """A throwaway project, uniquely named so re-runs never collide."""
     response = api.post("/api/v1/projects/", json={"name": f"it-{uuid4().hex[:8]}"})

@@ -1,4 +1,4 @@
-"""Users service: admin list/stats/create/role/approve/reset/deactivate/delete,
+"""Users service: admin list/stats/create/role/approve/reset/disable/enable/delete,
 plus user-backend assignment."""
 
 import logging
@@ -17,7 +17,17 @@ from pypsa_app.backend.filters import (
     apply_filter_to_query,
     enum_coercer,
 )
-from pypsa_app.backend.models import Network, Run, SnakedispatchBackend, User, UserRole
+from pypsa_app.backend.models import (
+    Network,
+    Project,
+    ProjectMember,
+    ProjectRole,
+    Run,
+    SnakedispatchBackend,
+    User,
+    UserRole,
+    UserStatus,
+)
 from pypsa_app.backend.pagination import (
     FilteredListParams,
     apply_pagination,
@@ -30,11 +40,13 @@ from pypsa_app.backend.schemas.auth import (
     UserStatsResponse,
 )
 from pypsa_app.backend.schemas.common import ListMeta
+from pypsa_app.backend.services.project import ensure_personal_project
 
 logger = logging.getLogger(__name__)
 
 _USER_FIELD_MAP: FieldMap = {
     "role": FieldSpec(User.role, enum_coercer(UserRole)),
+    "status": FieldSpec(User.status, enum_coercer(UserStatus)),
 }
 
 
@@ -136,11 +148,7 @@ def user_stats(db: Session, user: User) -> UserStatsResponse:
 
 
 def create_user(db: Session, body: UserCreate, *, actor: User) -> User:
-    """Create an active user with a password. USER or ADMIN only."""
-    if body.role not in (UserRole.USER, UserRole.ADMIN):
-        msg = f"Cannot create a user with role '{body.role.value}'"
-        raise UserAdminError(400, msg)
-
+    """Create an active user with a password."""
     if db.scalar(select(User.id).where(User.username == body.username)) is not None:
         raise UserAdminError(409, "Username already taken")
     if body.email is not None and (
@@ -152,6 +160,7 @@ def create_user(db: Session, body: UserCreate, *, actor: User) -> User:
         username=body.username,
         email=body.email,
         role=body.role,
+        status=UserStatus.ACTIVE,
         avatar_url=body.avatar_url,
         password_hash=hash_password(body.password),
     )
@@ -162,6 +171,7 @@ def create_user(db: Session, body: UserCreate, *, actor: User) -> User:
         db.rollback()
         raise UserAdminError(409, "Username or email already taken") from e
     db.refresh(user)
+    ensure_personal_project(db, user)
 
     logger.info(
         "User created: %s (role=%s) by %s",
@@ -196,12 +206,12 @@ def update_role(db: Session, user: User, role: UserRole, *, actor: User) -> User
 
 
 def approve_user(db: Session, user: User, *, actor: User) -> User:
-    """Approve a pending user."""
-    if user.role != UserRole.PENDING:
-        msg = f"User is not pending approval (current role: {user.role.value})"
+    """Approve a pending user, moving it to active. Role is untouched."""
+    if user.status != UserStatus.PENDING:
+        msg = f"User is not pending approval (current status: {user.status.value})"
         raise UserAdminError(400, msg)
 
-    user.role = UserRole.USER
+    user.status = UserStatus.ACTIVE
     db.commit()
     db.refresh(user)
 
@@ -225,21 +235,108 @@ def reset_password(db: Session, user: User, password: str, *, actor: User) -> No
     logger.info("Password reset for %s by %s", user.username, actor.username)
 
 
-def deactivate_user(db: Session, user: User, *, actor: User) -> None:
-    """Block a user's login by moving them to pending. Also serves as reject."""
+def disable_user(db: Session, user: User, *, actor: User) -> User:
+    """Block a user's login and revoke their sessions. Also serves as reject.
+
+    Commits the status change before revoking sessions, so a store outage
+    can't undo the disable, only leave an already-open session live a little
+    longer.
+    """
     if _is_last_admin(db, user):
-        raise UserAdminError(409, "Cannot deactivate the last admin")
+        raise UserAdminError(409, "Cannot disable the last admin")
+    if user.id == actor.id:
+        raise UserAdminError(400, "Cannot disable your own account")
 
-    user.role = UserRole.PENDING
+    user.status = UserStatus.DISABLED
     db.commit()
+    db.refresh(user)
 
-    logger.info("User deactivated: %s by %s", user.username, actor.username)
+    try:
+        session_module.get_session_store().delete_user_sessions(user.id)
+    except session_module.STORE_TRANSIENT_ERRORS:
+        logger.warning(
+            "Could not revoke sessions after disabling user",
+            exc_info=True,
+            extra={"user_id": str(user.id)},
+        )
+
+    logger.info("User disabled: %s by %s", user.username, actor.username)
+    return user
+
+
+def enable_user(db: Session, user: User, *, actor: User) -> User:
+    """Return a disabled user to active. Role is untouched."""
+    if user.status != UserStatus.DISABLED:
+        msg = f"User is not disabled (current status: {user.status.value})"
+        raise UserAdminError(400, msg)
+
+    user.status = UserStatus.ACTIVE
+    db.commit()
+    db.refresh(user)
+
+    logger.info("User enabled: %s by %s", user.username, actor.username)
+    return user
+
+
+def _still_owned_non_personal_project_count(db: Session, user: User) -> int:
+    """How many non-personal projects ``user`` still has an ownership stake in.
+
+    Counts projects ``user`` created, since ``Project.user_id`` cascade-deletes
+    the project the moment the user goes, and projects where ``user`` is the
+    sole OWNER member, which would otherwise go ownerless. The personal
+    project never counts, it cascades away with the account by design.
+    """
+    created = set(
+        db.scalars(
+            select(Project.id).where(
+                Project.user_id == user.id, Project.is_personal.is_(False)
+            )
+        ).all()
+    )
+
+    owned = db.scalars(
+        select(ProjectMember.project_id).where(
+            ProjectMember.user_id == user.id, ProjectMember.role == ProjectRole.OWNER
+        )
+    ).all()
+    sole_owned: set[UUID] = set()
+    if owned:
+        other_owner_project_ids = set(
+            db.scalars(
+                select(ProjectMember.project_id).where(
+                    ProjectMember.project_id.in_(owned),
+                    ProjectMember.user_id != user.id,
+                    ProjectMember.role == ProjectRole.OWNER,
+                )
+            ).all()
+        )
+        candidates = [p for p in owned if p not in other_owner_project_ids]
+        if candidates:
+            sole_owned = set(
+                db.scalars(
+                    select(Project.id).where(
+                        Project.id.in_(candidates), Project.is_personal.is_(False)
+                    )
+                ).all()
+            )
+
+    return len(created | sole_owned)
 
 
 def delete_user(db: Session, user: User, *, actor: User) -> str:
-    """Delete a user and return the deleted username."""
+    """Delete a user and return the deleted username.
+
+    Refuses while the user still owns a non-personal project, so nothing is
+    left ownerless or silently destroyed by the cascade out from under a
+    co-owner.
+    """
     if user.id == actor.id:
         raise UserAdminError(400, "Cannot delete yourself")
+
+    still_owned = _still_owned_non_personal_project_count(db, user)
+    if still_owned:
+        msg = f"User still owns {still_owned} project(s)"
+        raise UserAdminError(409, msg)
 
     username = user.username
     db.delete(user)

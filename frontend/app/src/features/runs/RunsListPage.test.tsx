@@ -53,7 +53,7 @@ const runRow = (patch: Partial<typeof RUN> = {}) => ({
   jobs_finished: 1,
   total_job_count: 1,
   backend: { id: "b1", name: "local", is_active: true },
-  project_id: null,
+  project_id: "p1",
   workflow: "https://github.com/org/wf.git",
   git_sha: "abcdef1234",
   git_ref: null,

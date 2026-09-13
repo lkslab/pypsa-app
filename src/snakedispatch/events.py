@@ -27,6 +27,7 @@ EVENT_NAMES: frozenset[str] = frozenset(
         "job_error",
         "progress",
         "error",
+        "benchmark",
     }
 )
 

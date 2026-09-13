@@ -2,13 +2,14 @@
 
 from pathlib import PurePosixPath
 from typing import Annotated
+from uuid import UUID
 
-from fastapi import APIRouter, Body, Depends, HTTPException, UploadFile
+from fastapi import APIRouter, Body, Depends, Form, HTTPException, Request, UploadFile
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.api.deps import get_db, require_permission
+from pypsa_app.backend.api.deps import get_active_user, get_db, resolve_owner_project
 from pypsa_app.backend.api.utils.streaming import iter_upload_file
-from pypsa_app.backend.models import Permission, User
+from pypsa_app.backend.models import ProjectRole, User
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
 from pypsa_app.backend.services.network_import import check_source_suffix
 from pypsa_app.backend.services.uploads import make_temp_path, stream_to_file_with_limit
@@ -26,10 +27,19 @@ router = APIRouter()
 @router.post("/", status_code=202)
 async def upload_network(
     file: UploadFile,
-    user: Annotated[User, Depends(require_permission(Permission.NETWORKS_MODIFY))],
+    request: Request,
+    user: Annotated[User, Depends(get_active_user)],
     db: Annotated[Session, Depends(get_db)],
+    project_id: Annotated[UUID | None, Form()] = None,
 ) -> TaskQueuedResponse:
-    """Accept a network file upload and enqueue import as a background task."""
+    """Accept a network file upload and enqueue import as a background task.
+
+    Lands in the caller's personal project unless ``project_id`` names another
+    one the caller can edit.
+    """
+    project = resolve_owner_project(
+        db, user, project_id, ProjectRole.EDITOR, request=request
+    )
     name = PurePosixPath(file.filename or "").name
     suffix = check_source_suffix(name)
     safe_filename = name[:255]
@@ -50,6 +60,7 @@ async def upload_network(
             tmp_path=str(tmp),
             original_filename=safe_filename,
             user_id=str(user.id),
+            project_id=str(project.id),
         )
     except Exception:
         tmp.unlink(missing_ok=True)
@@ -58,11 +69,20 @@ async def upload_network(
 
 @router.post("/from-url", status_code=202)
 async def create_network_from_url(
-    url: Annotated[ExternalHttpUrl, Body(embed=True)],
-    user: Annotated[User, Depends(require_permission(Permission.NETWORKS_MODIFY))],
+    request: Request,
+    user: Annotated[User, Depends(get_active_user)],
     db: Annotated[Session, Depends(get_db)],
+    url: Annotated[ExternalHttpUrl, Body()],
+    project_id: Annotated[UUID | None, Body()] = None,
 ) -> TaskQueuedResponse:
-    """Enqueue a task to download ``url`` and import it as a network."""
+    """Enqueue a task to download ``url`` and import it as a network.
+
+    Lands in the caller's personal project unless ``project_id`` names another
+    one the caller can edit.
+    """
+    project = resolve_owner_project(
+        db, user, project_id, ProjectRole.EDITOR, request=request
+    )
     url_str = str(url)
     if url.scheme not in {"http", "https"}:
         raise HTTPException(400, "URL must use http or https")
@@ -74,4 +94,5 @@ async def create_network_from_url(
         db=db,
         url=url_str,
         user_id=str(user.id),
+        project_id=str(project.id),
     )

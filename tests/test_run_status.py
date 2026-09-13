@@ -18,9 +18,9 @@ from pypsa_app.backend.services.run_status import (
     REASON_PROCESS_DIED,
     TERMINAL_STATUSES,
     apply_launcher_status,
-    apply_progress,
     coarse_from_prefect_state,
 )
+from snakedispatch.models import JobStatusResponse
 
 pytestmark = pytest.mark.prefect
 
@@ -86,7 +86,9 @@ def _run(status: RunStatus) -> Run:
 def test_apply_launcher_status_queued() -> None:
     run = _run(RunStatus.QUEUED)
 
-    fresh_terminal = apply_launcher_status(run, {"job_id": "x", "state": "queued"})
+    fresh_terminal = apply_launcher_status(
+        run, JobStatusResponse(job_id="x", state="queued")
+    )
 
     assert run.status is RunStatus.QUEUED
     assert fresh_terminal is False
@@ -95,14 +97,16 @@ def test_apply_launcher_status_queued() -> None:
 def test_apply_launcher_status_running_sets_started_at_once() -> None:
     run = _run(RunStatus.QUEUED)
 
-    fresh_terminal = apply_launcher_status(run, {"job_id": "x", "state": "running"})
+    fresh_terminal = apply_launcher_status(
+        run, JobStatusResponse(job_id="x", state="running")
+    )
 
     assert run.status is RunStatus.RUNNING
     assert fresh_terminal is False
     assert run.started_at is not None
     first_started_at = run.started_at
 
-    apply_launcher_status(run, {"job_id": "x", "state": "running"})
+    apply_launcher_status(run, JobStatusResponse(job_id="x", state="running"))
 
     assert run.started_at == first_started_at
 
@@ -111,7 +115,7 @@ def test_apply_launcher_status_exited_zero_is_completed() -> None:
     run = _run(RunStatus.RUNNING)
 
     fresh_terminal = apply_launcher_status(
-        run, {"job_id": "x", "state": "exited", "exit_code": 0}
+        run, JobStatusResponse(job_id="x", state="exited", exit_code=0)
     )
 
     assert run.status is RunStatus.COMPLETED
@@ -124,7 +128,7 @@ def test_apply_launcher_status_exited_nonzero_is_failed() -> None:
     run = _run(RunStatus.RUNNING)
 
     fresh_terminal = apply_launcher_status(
-        run, {"job_id": "x", "state": "exited", "exit_code": 3}
+        run, JobStatusResponse(job_id="x", state="exited", exit_code=3)
     )
 
     assert run.status is RunStatus.FAILED
@@ -138,7 +142,7 @@ def test_apply_launcher_status_exited_none_is_failed_process_died() -> None:
     run = _run(RunStatus.RUNNING)
 
     fresh_terminal = apply_launcher_status(
-        run, {"job_id": "x", "state": "exited", "exit_code": None}
+        run, JobStatusResponse(job_id="x", state="exited", exit_code=None)
     )
 
     assert run.status is RunStatus.FAILED
@@ -155,7 +159,7 @@ def test_apply_launcher_status_exited_from_queued_backfills_started_at() -> None
     assert run.started_at is None
 
     fresh_terminal = apply_launcher_status(
-        run, {"job_id": "x", "state": "exited", "exit_code": 1}
+        run, JobStatusResponse(job_id="x", state="exited", exit_code=1)
     )
 
     assert fresh_terminal is True
@@ -167,7 +171,9 @@ def test_apply_launcher_status_a_terminal_row_never_regresses_to_non_terminal() 
     """A stale report arriving after the row settled must not resurrect it."""
     run = _run(RunStatus.CRASHED)
 
-    fresh_terminal = apply_launcher_status(run, {"job_id": "x", "state": "running"})
+    fresh_terminal = apply_launcher_status(
+        run, JobStatusResponse(job_id="x", state="running")
+    )
 
     assert run.status is RunStatus.CRASHED
     assert fresh_terminal is False
@@ -180,7 +186,7 @@ def test_apply_launcher_status_cancelled_never_overwritten_by_exited() -> None:
     run = _run(RunStatus.CANCELLED)
 
     fresh_terminal = apply_launcher_status(
-        run, {"job_id": "x", "state": "exited", "exit_code": None}
+        run, JobStatusResponse(job_id="x", state="exited", exit_code=None)
     )
 
     assert run.status is RunStatus.CANCELLED
@@ -193,7 +199,9 @@ def test_apply_launcher_status_running_never_regresses_to_queued() -> None:
     queued. A launcher report of ``queued`` must not walk that back."""
     run = _run(RunStatus.RUNNING)
 
-    fresh_terminal = apply_launcher_status(run, {"job_id": "x", "state": "queued"})
+    fresh_terminal = apply_launcher_status(
+        run, JobStatusResponse(job_id="x", state="queued")
+    )
 
     assert run.status is RunStatus.RUNNING
     assert fresh_terminal is False
@@ -203,10 +211,10 @@ def test_apply_launcher_status_fresh_terminal_true_exactly_once() -> None:
     run = _run(RunStatus.RUNNING)
 
     first = apply_launcher_status(
-        run, {"job_id": "x", "state": "exited", "exit_code": 0}
+        run, JobStatusResponse(job_id="x", state="exited", exit_code=0)
     )
     second = apply_launcher_status(
-        run, {"job_id": "x", "state": "exited", "exit_code": 0}
+        run, JobStatusResponse(job_id="x", state="exited", exit_code=0)
     )
 
     assert first is True
@@ -218,12 +226,12 @@ def test_apply_launcher_status_copies_git_sha_and_dirty() -> None:
 
     apply_launcher_status(
         run,
-        {
-            "job_id": "x",
-            "state": "running",
-            "git_sha": "abc123",
-            "git_dirty": True,
-        },
+        JobStatusResponse(
+            job_id="x",
+            state="running",
+            git_sha="abc123",
+            git_dirty=True,
+        ),
     )
 
     assert run.git_sha == "abc123"
@@ -235,11 +243,15 @@ def test_apply_launcher_status_pins_project_workflow_sha_once_for_provisioned() 
     run = _run(RunStatus.RUNNING)
     run.project = project
 
-    apply_launcher_status(run, {"job_id": "x", "state": "running", "git_sha": "sha1"})
+    apply_launcher_status(
+        run, JobStatusResponse(job_id="x", state="running", git_sha="sha1")
+    )
 
     assert project.workflow_sha == "sha1"
 
-    apply_launcher_status(run, {"job_id": "x", "state": "running", "git_sha": "sha2"})
+    apply_launcher_status(
+        run, JobStatusResponse(job_id="x", state="running", git_sha="sha2")
+    )
 
     assert project.workflow_sha == "sha1"
 
@@ -249,18 +261,8 @@ def test_apply_launcher_status_never_pins_registered_project() -> None:
     run = _run(RunStatus.RUNNING)
     run.project = project
 
-    apply_launcher_status(run, {"job_id": "x", "state": "running", "git_sha": "sha1"})
+    apply_launcher_status(
+        run, JobStatusResponse(job_id="x", state="running", git_sha="sha1")
+    )
 
     assert project.workflow_sha is None
-
-
-# --- apply_progress -----------------------------------------------------------
-
-
-def test_apply_progress_writes_both_counts() -> None:
-    run = _run(RunStatus.RUNNING)
-
-    apply_progress(run, 3, 12)
-
-    assert run.jobs_finished == 3
-    assert run.total_job_count == 12
