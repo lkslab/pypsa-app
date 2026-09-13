@@ -171,27 +171,53 @@ describe("ProjectAssistantPanel", () => {
     await waitFor(() => expect(box).toHaveValue(""))
   })
 
-  it("does not stream the first new-chat message into the previously open session", async () => {
+  it("holds the first new-chat message for the created session, never the old one", async () => {
     routes({ sessions: TWO })
-    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
+    // A client under the test's control, so the list refetch that createAgentSession
+    // drives off the app's module-level singleton in production can be stood in for.
+    const client = testQueryClient()
+    const Wrapper = wrapper(client, ["/"])
+    render(
+      <Wrapper>
+        <AuthProvider>
+          <ProjectAssistantPanel projectId={ALPHA} />
+        </AuthProvider>
+      </Wrapper>,
+    )
     await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
 
     await userEvent.click(screen.getByRole("button", { name: "New chat" }))
     const box = await screen.findByPlaceholderText(/ask/i)
     http.reply(session("s9", "New session", ALPHA))
+    http.route("/api/v1/agent/sessions/s9/messages", [])
     await userEvent.type(box, "Into the new one")
     await userEvent.click(screen.getByRole("button", { name: "Send" }))
 
     await waitFor(() =>
       expect(http.requests.some((r) => r.method === "POST" && r.path === SESSIONS_PATH)).toBe(true),
     )
-    // The stale session list must not dock the first message onto the old session.
+    // Before the new session lands, the stale list must not dock the message onto
+    // the old session.
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(
       http.requests.some(
         (r) => r.method === "POST" && r.path === "/api/v1/agent/sessions/s1/messages",
       ),
     ).toBe(false)
+
+    // Once the created session lands, it opens and takes the first message.
+    http.route(SESSIONS_PATH, [session("s9", "New session", ALPHA), ...TWO])
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ["agent-sessions"] })
+    })
+    await waitFor(() => expect(openSessionName()).toBe("New session"))
+    await waitFor(() =>
+      expect(
+        http.requests.find(
+          (r) => r.method === "POST" && r.path === "/api/v1/agent/sessions/s9/messages",
+        )?.body,
+      ).toEqual({ content: "Into the new one" }),
+    )
   })
 
   it("swaps to the new-chat composer when New chat is clicked with a session open", async () => {
