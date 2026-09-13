@@ -7,12 +7,10 @@ import { setWorkerUrl, type MapOptions } from "maplibre-gl"
 import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url"
 import type { Basemap } from "./palette"
 
-// maplibre resolves its tile-processing worker relative to the running bundle
-// at runtime, a path the bundler cannot see, so without this the worker file
-// is absent from the build, its request 404s (an error maplibre swallows), and
-// every basemap sits blank behind the network. The ?worker&url import makes
-// Vite emit the worker as an asset; registering at module scope runs before
-// any Map is constructed, since MapView imports this module.
+// maplibre resolves its worker script at runtime, a path Vite cannot see, so
+// without this ?worker&url import the file is missing from the build and every
+// basemap sits blank behind a 404 maplibre swallows. Module scope keeps the
+// registration ahead of any Map construction.
 setWorkerUrl(maplibreWorkerUrl)
 
 /** maplibre-gl re-exports MapOptions but not the style type itself. */

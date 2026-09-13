@@ -121,12 +121,10 @@ test("a network opens from the list and as a tab in its project", async ({ page,
   await page.goto("/networks")
   await page.getByPlaceholder("Search networks…").fill(networkName)
 
-  // The page's default lens is the map, and maplibre loads its tile-processing
-  // code as a separate worker script it resolves at runtime, a seam the bundler
-  // cannot see. When that script is missing from the build the request 404s and
-  // maplibre swallows the failure, leaving the network on a bare canvas. The
-  // worker response is the internal, deterministic thing to pin — never the
-  // external tile hosts.
+  // The page's default lens is the map, and maplibre resolves its worker
+  // script at runtime, invisible to the bundler. When it is missing from the
+  // build maplibre swallows the 404 and the basemap sits blank, so pin the
+  // worker request succeeding, never the external tile hosts.
   const workerScript = page.waitForResponse(
     (response) => response.url().includes("maplibre-gl-worker") && response.ok(),
   )
